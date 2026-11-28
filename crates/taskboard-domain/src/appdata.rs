@@ -7190,6 +7190,7 @@ mod habit_events_codec_tests {
     use crate::habit_event::{HabitEventKind, HabitEventTombstone};
     use crate::ids::{AuthorId, HabitId};
     use chrono::TimeZone;
+    use proptest::prelude::*;
 
     fn ts(secs: i64) -> DateTime<Utc> {
         Utc.timestamp_opt(secs, 0).unwrap()
@@ -8115,5 +8116,164 @@ mod habit_events_codec_tests {
             gc.sections.habit_log.as_ref().unwrap_or(&BTreeMap::new()),
         );
         assert_eq!(converged.events.len(), 0);
+    }
+
+    /// The events lane's randomized retention property (#1567) — the
+    /// deterministic convergence test's law over random documents:
+    /// union is commutative, associative and idempotent; GC is
+    /// wire-only; union-then-GC equals GC-then-union (GC never
+    /// resurrects, union never arbitrates); and the converged document
+    /// is exactly the in-window set of the union.
+    fn in_window(date: chrono::NaiveDate, today: chrono::NaiveDate) -> bool {
+        date >= today
+            .checked_sub_days(chrono::Days::new(
+                u64::try_from(HABIT_EVENT_SYNC_RETENTION_DAYS).unwrap(),
+            ))
+            .unwrap_or(chrono::NaiveDate::MIN)
+    }
+
+    proptest! {
+        #![proptest_config(crate::test_support::proptest_config(64))]
+
+        #[test]
+        fn the_habit_events_lane_union_is_a_lattice_and_gc_converges_to_the_in_window_set(
+            (habit, pool, doc_masks, today)
+                in crate::test_support::habit_strategy().prop_flat_map(|habit| (
+                    Just(habit),
+                    proptest::collection::vec(
+                        (-400_i64..=10, proptest::option::of(1_i64..=9_999)),
+                        0..10,
+                    ),
+                    proptest::collection::vec(
+                        proptest::collection::vec(any::<bool>(), 0..10),
+                        2..=4,
+                    ),
+                    crate::test_support::naive_date_strategy(),
+                )),
+        ) {
+            // One shared fact pool: same id means the same fact
+            // everywhere (ids mint once), so the only per-document
+            // variance is membership and the tombstone slot.
+            let fact = |today: chrono::NaiveDate, offset: i64| HabitEventRecord::Event {
+                habit: habit.id,
+                kind: HabitEventKind::Completion,
+                at: today
+                    .checked_add_signed(chrono::TimeDelta::try_days(offset).unwrap())
+                    .unwrap()
+                    .and_time(chrono::NaiveTime::MIN)
+                    .and_utc(),
+                by: None,
+                deleted: None,
+            };
+            let events_section =
+                |today: chrono::NaiveDate, mask: &[bool]| -> Option<BTreeMap<String, HabitEventRecord>> {
+                    let rows: BTreeMap<String, HabitEventRecord> = pool
+                        .iter()
+                        .enumerate()
+                        .zip(mask.iter())
+                        .filter_map(|((i, (offset, tomb_clock)), present)| {
+                            if !present {
+                                return None;
+                            }
+                            let mut row = fact(today, *offset);
+                            if let HabitEventRecord::Event { deleted, .. } = &mut row {
+                                *deleted = tomb_clock.map(|clock| {
+                                    HabitEventTombstone { at: ts(clock), by: None }
+                                });
+                            }
+                            Some((
+                                crate::habit_event::HabitEventId::from(uuid::Uuid::from_u128(
+                                    0x100 + i as u128,
+                                ))
+                                .as_uuid()
+                                .to_string(),
+                                row,
+                            ))
+                        })
+                        .collect();
+                    (!rows.is_empty()).then_some(rows)
+                };
+            let doc = |today: chrono::NaiveDate, mask: &[bool]| {
+                document(
+                    7,
+                    AppDataSections {
+                        habit_events: events_section(today, mask),
+                        ..AppDataSections::default()
+                    },
+                )
+            };
+            let docs: Vec<AppDataDocument> =
+                doc_masks.iter().map(|mask| doc(today, mask)).collect();
+
+            // (a) union is a lattice over the section: commutative,
+            // associative, idempotent.
+            let ab = union(&docs[0], &docs[1]);
+            let ba = union(&docs[1], &docs[0]);
+            prop_assert_eq!(&ab.sections.habit_events, &ba.sections.habit_events);
+            // The third lattice operand: a derived document (the
+            // complement mask) — the masks are 2..=4 documents, the
+            // law itself needs any third one.
+            let complement: Vec<bool> = doc_masks[0]
+                .iter()
+                .map(|present| !present)
+                .collect();
+            let c = doc(today, &complement);
+            let ab_c = union(&union(&docs[0], &docs[1]), &c);
+            let a_bc = union(&docs[0], &union(&docs[1], &c));
+            prop_assert_eq!(&ab_c.sections.habit_events, &a_bc.sections.habit_events);
+            let aa = union(&docs[0], &docs[0]);
+            prop_assert_eq!(&aa.sections.habit_events, &docs[0].sections.habit_events);
+
+            // (b) GC is wire-only: the input document is untouched.
+            let before = docs[0].sections.habit_events.clone();
+            let _ = lane_gc_old_habit_events(&docs[0], today);
+            prop_assert_eq!(&docs[0].sections.habit_events, &before);
+
+            // (c) union-then-GC equals GC-then-union: GC drops exactly
+            // the rows GC would drop from the union, and union never
+            // resurrects a dropped row.
+            let gc_ab = lane_gc_old_habit_events(&ab, today);
+            let gc_a = lane_gc_old_habit_events(&docs[0], today);
+            let gc_b = lane_gc_old_habit_events(&docs[1], today);
+            let gc_gcab = lane_gc_old_habit_events(&union(&gc_a, &docs[1]), today);
+            let gc_abgc = lane_gc_old_habit_events(&union(&docs[0], &gc_b), today);
+            prop_assert_eq!(&gc_ab.sections.habit_events, &gc_gcab.sections.habit_events);
+            prop_assert_eq!(&gc_ab.sections.habit_events, &gc_abgc.sections.habit_events);
+
+            // (d) the converged document is exactly the in-window set
+            // of the union.
+            let union_rows = ab.sections.habit_events.unwrap_or_default();
+            let converged = gc_ab.sections.habit_events.unwrap_or_default();
+            let expected = union_rows
+                .iter()
+                .filter(|(_, row)| match row {
+                    HabitEventRecord::Event { at, .. } => in_window(at.date_naive(), today),
+                    HabitEventRecord::Verbatim(_) => true,
+                })
+                .count();
+            prop_assert_eq!(converged.len(), expected);
+            for (key, row) in &converged {
+                let at = match row {
+                    HabitEventRecord::Event { at, .. } => *at,
+                    HabitEventRecord::Verbatim(_) => continue,
+                };
+                prop_assert!(
+                    in_window(at.date_naive(), today),
+                    "no aged row survives: {key}"
+                );
+                prop_assert!(union_rows.contains_key(key), "no row is invented: {key}");
+            }
+            for (key, row) in &union_rows {
+                let keep = match row {
+                    HabitEventRecord::Event { at, .. } => in_window(at.date_naive(), today),
+                    HabitEventRecord::Verbatim(_) => true,
+                };
+                prop_assert_eq!(
+                    converged.contains_key(key),
+                    keep,
+                    "the converged set is exactly the in-window subset"
+                );
+            }
+        }
     }
 }
