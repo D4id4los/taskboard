@@ -636,13 +636,20 @@ fn record_entry(
         // (issue #506): the recur pre-image inverts it exactly (the
         // UpdateTask class restores the whole rule verbatim).
         | StateCommand::PauseSeries { .. } => journaled_pre_images(app, actions),
+        // The wave-1 board-edit reclassification (#357, design §2.1):
+        // the three mechanical single-field board stamps journal the
+        // arm-agnostic `PreImage::Board` capture, and the inverse is
+        // literally the same verb planned with the pre-image value
+        // (the handler re-stamps a fresh field clock — the D-U2
+        // new-edit law). The ceremony fence stays for the remaining
+        // six board verbs.
+        StateCommand::RenameBoard { .. }
+        | StateCommand::SetBoardColor { .. }
+        | StateCommand::SetBoardArchived { .. } => journaled_pre_images(app, actions),
         // ---- the typed families (§3 rows; the lockstep's other half)
         StateCommand::CreateBoard { .. }
         | StateCommand::BindBoard { .. }
         | StateCommand::RebindBoard { .. }
-        | StateCommand::RenameBoard { .. }
-        | StateCommand::SetBoardColor { .. }
-        | StateCommand::SetBoardArchived { .. }
         | StateCommand::DeleteBoard { .. }
         | StateCommand::ResetBoard { .. }
         | StateCommand::UnbindBoard { .. }
@@ -1508,6 +1515,12 @@ enum InverseClass {
     RenameStack,
     /// `MoveStack`: the order clock.
     MoveStack,
+    /// `RenameBoard` (#357): the board title clock.
+    RenameBoard,
+    /// `SetBoardColor` (#357): the board color clock.
+    SetBoardColor,
+    /// `SetBoardArchived` (#357): the board archived clock.
+    SetBoardArchived,
     /// `CreateLabel`: title + color stamps.
     CreatedLabel,
     /// `UpdateLabel`: the changed clocks (title / color).
@@ -1665,6 +1678,13 @@ impl JournalEntry {
             StateCommand::AddReminderRule { .. } => Ok(InverseClass::AddedReminderRule),
             StateCommand::RemoveReminderRule { .. }
             | StateCommand::ClearReminderRules { .. } => Ok(InverseClass::RemovedReminderRules),
+            // The wave-1 board-edit rows (#357, design §2.1): each
+            // verb's checked scope is exactly its own field clock
+            // (the D7 law); the synthesis arms carry the same-verb
+            // inverse from the `PreImage::Board` row.
+            StateCommand::RenameBoard { .. } => Ok(InverseClass::RenameBoard),
+            StateCommand::SetBoardColor { .. } => Ok(InverseClass::SetBoardColor),
+            StateCommand::SetBoardArchived { .. } => Ok(InverseClass::SetBoardArchived),
             // NotUndoable heads refuse before the class is consulted;
             // every other arm is unreachable here (the wrapper only
             // journals the arms above). The engine-routed/no-op arms
@@ -1672,9 +1692,6 @@ impl JournalEntry {
             StateCommand::CreateBoard { .. }
             | StateCommand::BindBoard { .. }
             | StateCommand::RebindBoard { .. }
-            | StateCommand::RenameBoard { .. }
-            | StateCommand::SetBoardColor { .. }
-            | StateCommand::SetBoardArchived { .. }
             | StateCommand::DeleteBoard { .. }
             | StateCommand::ResetBoard { .. }
             | StateCommand::UnbindBoard { .. }
@@ -2405,6 +2422,85 @@ fn synthesize_undo(
             Ok(vec![StateCommand::MoveStack {
                 id: pre.id,
                 order: pre.order,
+            }])
+        }
+        // The wave-1 board-edit rows (#357, design §2.1): the inverse
+        // is the same verb planned with the pre-image value — the
+        // handler re-stamps a fresh field clock (the D-U2 law), so
+        // the checked scope is exactly that one field clock.
+        InverseClass::RenameBoard => {
+            let Some(pre) = images.iter().find_map(|image| match image {
+                PreImage::Board {
+                    before: Some(board),
+                    ..
+                } => Some(board.as_ref()),
+                _ => None,
+            }) else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let entity = JournalEntity::Board(pre.id);
+            let Some(EntityStamps::Board(clocks)) = watermark.0.get(&entity) else {
+                return Err(refuse(entity, UndoField::Title));
+            };
+            let Some(current) = app.boards.get(&pre.id) else {
+                return Err(refuse(entity, UndoField::Title));
+            };
+            if current.clocks.title != clocks.title {
+                return Err(refuse(entity, UndoField::Title));
+            }
+            Ok(vec![StateCommand::RenameBoard {
+                board: pre.id,
+                title: pre.title.clone(),
+            }])
+        }
+        InverseClass::SetBoardColor => {
+            let Some(pre) = images.iter().find_map(|image| match image {
+                PreImage::Board {
+                    before: Some(board),
+                    ..
+                } => Some(board.as_ref()),
+                _ => None,
+            }) else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let entity = JournalEntity::Board(pre.id);
+            let Some(EntityStamps::Board(clocks)) = watermark.0.get(&entity) else {
+                return Err(refuse(entity, UndoField::Color));
+            };
+            let Some(current) = app.boards.get(&pre.id) else {
+                return Err(refuse(entity, UndoField::Color));
+            };
+            if current.clocks.color != clocks.color {
+                return Err(refuse(entity, UndoField::Color));
+            }
+            Ok(vec![StateCommand::SetBoardColor {
+                board: pre.id,
+                color: pre.color.clone(),
+            }])
+        }
+        InverseClass::SetBoardArchived => {
+            let Some(pre) = images.iter().find_map(|image| match image {
+                PreImage::Board {
+                    before: Some(board),
+                    ..
+                } => Some(board.as_ref()),
+                _ => None,
+            }) else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let entity = JournalEntity::Board(pre.id);
+            let Some(EntityStamps::Board(clocks)) = watermark.0.get(&entity) else {
+                return Err(refuse(entity, UndoField::Archived));
+            };
+            let Some(current) = app.boards.get(&pre.id) else {
+                return Err(refuse(entity, UndoField::Archived));
+            };
+            if current.clocks.archived != clocks.archived {
+                return Err(refuse(entity, UndoField::Archived));
+            }
+            Ok(vec![StateCommand::SetBoardArchived {
+                board: pre.id,
+                archived: pre.archived,
             }])
         }
         InverseClass::CreatedLabel => {

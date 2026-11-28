@@ -3683,27 +3683,17 @@ proptest! {
     }
 }
 
-/// P3 (D-6 fence property): over the board-ceremony family,
-/// every journaled entry's facts are `NotUndoable(BoardCeremony)` — the
-/// ceremony family never journals pre-images, so no stack-entry
-/// reclassification moved the fence.
+/// P3 (D-6 fence property): over the still-fenced board-ceremony
+/// family, every journaled entry's facts are
+/// `NotUndoable(BoardCeremony)` — the ceremony family never journals
+/// pre-images. (The wave-1 board-edit reclassification, #357, moved
+/// `RenameBoard`/`SetBoardColor`/`SetBoardArchived` out of the fence;
+/// the remaining ceremonies keep pinning it.)
 #[test]
 fn board_ceremony_commands_never_journal_pre_images() {
     let mut h = Harness::new();
     let board = h.board();
     let ceremonies = [
-        StateCommand::RenameBoard {
-            board,
-            title: "renamed".into(),
-        },
-        StateCommand::SetBoardColor {
-            board,
-            color: crate::entities::Color::new("ff0000"),
-        },
-        StateCommand::SetBoardArchived {
-            board,
-            archived: true,
-        },
         StateCommand::UnbindBoard { board },
         StateCommand::ReconcileByTitle { board },
     ];
@@ -3815,11 +3805,12 @@ fn scoped_undo_on_a_none_tagged_head_refuses() {
 fn scoped_undo_on_a_not_undoable_head_still_names_the_reason() {
     let mut h = Harness::new();
     let board = h.board();
-    h.exec(&StateCommand::RenameBoard {
-        board,
-        title: "renamed".into(),
-    })
-    .expect("renamed");
+    let stack = h.stack(board);
+    h.task(stack, "t");
+    // A still-fenced ceremony head (#357 moved the mechanical board
+    // edits out of the fence; `ResetBoard` stays in it). The board is
+    // non-empty so the reset plans a real batch and journals the head.
+    h.exec(&StateCommand::ResetBoard { board }).expect("reset");
     // In scope, so the classification check runs — the D-5 passthrough
     // row, verbatim from the global undo.
     let err = h
@@ -5291,11 +5282,11 @@ fn ceremony_and_surface_fences_hold() {
         flags: std::collections::BTreeSet::default(),
     }];
     let ceremonies = [
-        StateCommand::RenameBoard {
-            board,
-            title: "renamed".into(),
-        },
+        // The wave-1 board-edit reclassification (#357) moved the
+        // mechanical board edits out of the fence; the representatives
+        // stay still-fenced verbs.
         StateCommand::ResetBoard { board },
+        StateCommand::UnbindBoard { board },
     ];
     for command in reminder_surface
         .into_iter()
