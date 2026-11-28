@@ -448,7 +448,10 @@ export component HabitsSection inherits Rectangle {
                             }
                         }
                         IconButton {
-                            icon: IconKind.remove;
+                            // #1466: the time-step-back affordance (the
+                            // minus glyph, round-3 D9) — the remove x is
+                            // the delete affordance, not the −1 undo.
+                            icon: IconKind.minus;
                             tone: Tone.neutral;
                             label: "Take one habit log back";
                             enabled: root.editing-enabled;

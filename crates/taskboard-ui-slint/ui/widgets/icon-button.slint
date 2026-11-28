@@ -19,6 +19,13 @@ export { IconKind }
 
 export component IconButton inherits Rectangle {
     in property <IconKind> icon: IconKind.menu;
+    // The glyph gate (#1465, ruling 1 default): false renders the
+    // button's 32 px square EMPTY — the slot geometry is invariant
+    // (the §5 gating law: the slot stays, only the glyph gates, via
+    // an `if` mount, never a `visible:false` leak). The unchecked
+    // ToggleStrip arm is the consumer; the default keeps every other
+    // call site unchanged.
+    in property <bool> shows-icon: true;
     in property <Tone> tone: Tone.neutral;
     // The enablement (UX R-1 D-2, #790): false renders the disabled
     // affordance — visible, grey (the recorded disabled tone, the
@@ -124,7 +131,7 @@ export component IconButton inherits Rectangle {
             : Semantic.tone-color(root.tone)
         }
 
-        Icon {
+        if root.shows-icon: Icon {
             kind: root.icon;
             colorize: icon-color();
         }

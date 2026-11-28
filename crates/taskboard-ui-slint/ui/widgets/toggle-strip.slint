@@ -29,8 +29,9 @@ export component ToggleStrip inherits HorizontalLayout {
     in property <[bool]> checked-mask;
     // The per-slot glyphs, positionally aligned with `options` (the
     // mode-selector grammar, #1430/US-12/S3). A slot past the array's
-    // end falls to the founding check glyph — the state-toggle
-    // posture stays the default.
+    // end falls to the founding check glyph (gated by the checked
+    // bit, `slot-shows-icon`) — the state-toggle posture stays the
+    // default.
     in property <[IconKind]> icons;
     // The visible-label posture (US-12/S1): each slot renders its
     // option name beside the toggle.
@@ -49,6 +50,19 @@ export component ToggleStrip inherits HorizontalLayout {
         return root.icons.length > index ? root.icons[index] : IconKind.check;
     }
 
+    // The slot's glyph gate (#1465, ruling 1 default): the founding
+    // state-toggle posture renders the check only in the CHECKED arm
+    // — the unchecked slot is the empty IconButton square (the tone
+    // flip stays the secondary cue). A slot with a pushed semantic
+    // `icons` entry shows it in BOTH states: those glyphs are
+    // semantic identities (mode selectors), not state signals. The
+    // gate rides IconButton's `shows-icon` (no glyph renders nothing
+    // by itself) — the slot geometry is invariant under the mask
+    // flip.
+    public pure function slot-shows-icon(index: int) -> bool {
+        return root.icons.length > index || root.checked-mask[index];
+    }
+
     // The slot's description: the caller's text where one is pushed,
     // empty otherwise (no description renders, the founding posture).
     public pure function slot-description(index: int) -> string {
@@ -60,6 +74,7 @@ export component ToggleStrip inherits HorizontalLayout {
         spacing: Theme.space-1;
         IconButton {
             icon: root.slot-icon(i);
+            shows-icon: root.slot-shows-icon(i);
             tone: root.checked-mask[i] ? Tone.info : Tone.neutral;
             label: label;
             description: root.slot-description(i);
