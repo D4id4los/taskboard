@@ -965,6 +965,71 @@ fn g_strip_reports_picked_index() {
     });
 }
 
+/// #1465 (ruling 1 default): the founding state-toggle posture gates
+/// the check glyph by the pushed bit — the unchecked slot renders the
+/// empty 32 px square, the checked slot the check glyph — and the
+/// strip's realized extents are invariant under the mask flip (the
+/// empty-square law). A slot with a pushed semantic icon shows it in
+/// BOTH states: those glyphs are identities, not state signals.
+#[test]
+fn g_strip_gates_the_check_glyph_by_the_checked_bit() {
+    run_probe(|window| {
+        // The founding mask (flip false): slot0 unchecked, slot1
+        // checked.
+        assert!(
+            !window.get_strip_slot0_shows_icon(),
+            "the unchecked slot renders the empty square"
+        );
+        assert!(
+            window.get_strip_slot1_shows_icon(),
+            "the checked slot renders the check glyph"
+        );
+        let (w, h) = (window.get_strip_w(), window.get_strip_h());
+
+        // The mask flip re-gates the glyphs and moves nothing (the
+        // slot geometry is the IconButton square plus the spacing).
+        window.set_probe_strip_flip(true);
+        advance_probe_clock(0);
+        assert!(window.get_strip_slot0_shows_icon());
+        assert!(!window.get_strip_slot1_shows_icon());
+        assert_eq!(
+            window.get_strip_w(),
+            w,
+            "the strip width is invariant under the mask flip"
+        );
+        assert_eq!(
+            window.get_strip_h(),
+            h,
+            "the strip height is invariant under the mask flip"
+        );
+
+        // The mode-selector posture: a pushed semantic icon renders in
+        // both states, on every slot.
+        let icons = slint::VecModel::from(vec![
+            IconKind::CalendarDays,
+            IconKind::AlarmClock,
+            IconKind::CalendarDays,
+        ]);
+        window.set_probe_strip_icons(slint::ModelRc::new(icons));
+        window.set_probe_strip_flip(true);
+        advance_probe_clock(0);
+        assert!(
+            window.get_strip_slot0_shows_icon()
+                && window.get_strip_slot1_shows_icon()
+                && window.get_strip_slot2_shows_icon(),
+            "semantic icons render checked"
+        );
+        window.set_probe_strip_flip(false);
+        advance_probe_clock(0);
+        assert!(
+            window.get_strip_slot0_shows_icon()
+                && window.get_strip_slot1_shows_icon()
+                && window.get_strip_slot2_shows_icon(),
+            "semantic icons render unchecked too"
+        );
+    });
+}
+
 /// #995 currently pins: the raw focus restoration across a
 /// visibility toggle. A scope that held focus is disabled and its
 /// panel hidden and re-shown — the recorded behavior of the testing

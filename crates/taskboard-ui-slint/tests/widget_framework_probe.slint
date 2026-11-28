@@ -20,6 +20,7 @@ import { AnchoredOverlayHost, OverlayPlacement } from "../ui/widgets/anchored-ov
 import { TextButton } from "../ui/widgets/text-button.slint";
 import { CheckBox } from "../ui/widgets/check-box.slint";
 import { ToggleStrip } from "../ui/widgets/toggle-strip.slint";
+import { IconKind } from "../ui/widgets/icon-button.slint";
 
 export component WidgetFrameworkProbeWindow inherits Window {
     // The window-default tokens (the token lint forbids literal px
@@ -64,6 +65,10 @@ export component WidgetFrameworkProbeWindow inherits Window {
     in-out property <bool> probe-check2-focusable: false;
     // The ToggleStrip proof mount's controls (round-9 W3, plan §6).
     in-out property <bool> probe-strip-flip: false;
+    // The strip's semantic-glyph posture control (#1465): empty (the
+    // default) keeps the founding state-toggle posture; a pushed row
+    // per slot swaps in the mode-selector grammar.
+    in-out property <[IconKind]> probe-strip-icons: [];
 
     // ---- Intent counters (read from Rust) ---------------------------
     in-out property <int> accepted-count: 0;
@@ -125,11 +130,18 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <length> check-y: probe-check.y;
     out property <length> check-w: probe-check.width;
     out property <length> check-h: probe-check.height;
-    // The ToggleStrip seams: the realized origin (the slot geometry
-    // is the IconButton square plus the strip's spacing) and the
+    // The ToggleStrip seams: the realized origin and extents (the
+    // slot geometry is the IconButton square plus the strip's
+    // spacing — invariant under the mask flip, the empty-square law),
+    // the per-slot glyph gate (#1465's typed oracle), and the
     // model-pushed mask witness.
     out property <length> strip-x: probe-strip.x;
     out property <length> strip-y: probe-strip.y;
+    out property <length> strip-w: probe-strip.width;
+    out property <length> strip-h: probe-strip.height;
+    out property <bool> strip-slot0-shows-icon: probe-strip.slot-shows-icon(0);
+    out property <bool> strip-slot1-shows-icon: probe-strip.slot-shows-icon(1);
+    out property <bool> strip-slot2-shows-icon: probe-strip.slot-shows-icon(2);
 
     // The opener (the focus-restore target, G-12) and the fixture
     // anchor (G-2..G-5) share the top strip; the sibling witnesses
@@ -216,7 +228,11 @@ export component WidgetFrameworkProbeWindow inherits Window {
     // ---- The CheckBox proof mounts (round-9 W3) ----------------------
     // Right of the button, on the same strip: the view-side box
     // (focusable, tab-reachable) and the card-posture variant
-    // (focusable: false — the no-tab-stop posture).
+    // (focusable: false — the no-tab-stop posture). #1460 grows both
+    // mounts to the 32 px hit pad, so the second box sits one
+    // space-6 + one space-1 right of the first — the pads must not
+    // overlap (the fixture spacing serves the tests, never the tests
+    // the fixture).
     probe-check := CheckBox {
         x: Theme.space-15 + Theme.space-4;
         y: Theme.space-8 + Theme.space-7 + Theme.space-7 + Theme.space-1;
@@ -227,7 +243,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
         toggled => { root.check-toggled-count += 1; }
     }
     probe-check2 := CheckBox {
-        x: Theme.space-15 + Theme.space-6;
+        x: Theme.space-15 + Theme.space-4 + Theme.space-6 + Theme.space-1;
         y: Theme.space-8 + Theme.space-7 + Theme.space-7 + Theme.space-1;
         focusable: root.probe-check2-focusable;
         checked: false;
@@ -238,11 +254,14 @@ export component WidgetFrameworkProbeWindow inherits Window {
 
     // ---- The ToggleStrip proof mount (round-9 W3) --------------------
     // Three slots on the same strip as the boxes; the mask flips from
-    // Rust so the model-pushed checked render is exercised.
+    // Rust so the model-pushed checked render is exercised. #1460
+    // drops the strip one space-1 below the widened check pads (the
+    // pads' rows must not intersect — see the mounts above).
     probe-strip := ToggleStrip {
         x: Theme.space-15 + Theme.space-6;
-        y: Theme.space-8 + Theme.space-7 + Theme.space-7 + Theme.space-8;
+        y: Theme.space-8 + Theme.space-7 + Theme.space-7 + Theme.space-7 + Theme.space-1;
         options: ["One", "Two", "Three"];
+        icons: root.probe-strip-icons;
         checked-mask: [root.probe-strip-flip, !root.probe-strip-flip, false];
         picked(index) => {
             root.strip-picked-count += 1;

@@ -45,18 +45,36 @@ export component CheckBox inherits Rectangle {
     // the model property and nothing else).
     out property <bool> shows-check: root.checked;
 
-    // The canonical square (the done-box anatomy, space-4).
-    width: Theme.space-4;
-    height: Theme.space-4;
-    border-radius: Theme.radius-small;
-    border-width: Theme.focus-ring-width;
-    border-color: check-focus.has-focus
-        ? Semantic.focus-ring
-        : root.checked ? Semantic.success : Theme.text-secondary;
+    // The pointer-target law (docs/widget_interactions.org sizing
+    // table, #1460, ruling 2 default): the outer element is the
+    // invisible 32 px hit pad (space-6) — TouchArea and FocusScope
+    // ride it at 100% — while the visual anatomy (border, hover
+    // surface, focus ring, check Path) stays the canonical 16 px
+    // space-4 box, centered on an inner Rectangle. The a11y/keyboard
+    // grammar is untouched.
+    width: Theme.space-6;
+    height: Theme.space-6;
+
+    // The visual box: the canonical square (the done-box anatomy).
+    box := Rectangle {
+        width: Theme.space-4;
+        height: Theme.space-4;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Theme.radius-small;
+        border-width: Theme.focus-ring-width;
+        border-color: check-focus.has-focus
+            ? Semantic.focus-ring
+            : root.checked ? Semantic.success : Theme.text-secondary;
+    }
 
     // The hover surface first (z-under the box fill): the closed
-    // cells' hover grammar.
+    // cells' hover grammar, on the same 16 px box.
     if (check-touch.has-hover): Rectangle {
+        width: Theme.space-4;
+        height: Theme.space-4;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
         background: Theme.surface-hover;
         border-radius: Theme.radius-small;
     }
@@ -100,6 +118,9 @@ export component CheckBox inherits Rectangle {
     }
 
     check-touch := TouchArea {
+        // The pad IS the target: the full 32 px footprint.
+        width: 100%;
+        height: 100%;
         mouse-cursor: MouseCursor.pointer;
         // The tooltip arm (blanket rule a): the same verb pair the
         // a11y layer reads; the derived-property wrap — `changed`

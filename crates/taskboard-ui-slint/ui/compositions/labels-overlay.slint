@@ -313,6 +313,11 @@ export component LabelsPanel inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: Theme.space-2;
+                    // #1460's swatch half is DEFERRED to #1598 (operator
+                    // ruling 2026-11-28): the 27-cell row has no wrap, so
+                    // 32 px cells overflow the 360 px dialog worse than the
+                    // pre-existing 16 px overflow — the cells regrow to the
+                    // pointer-target law WITH the row's wrap design.
                     for swatch[index] in root.swatches: Rectangle {
                         width: Theme.space-4;
                         height: Theme.space-4;
