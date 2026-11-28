@@ -147,7 +147,7 @@ pub fn files_sync_spawn_decision(config: &AppConfig) -> Option<FilesSyncSpawnSpe
 async fn resolve_device_identity(
     clock: &dyn taskboard_domain::Clock,
 ) -> Option<taskboard_sync_files::ids::DeviceId> {
-    resolve_device_identity_at(dirs::data_dir()?.join("taskboard"), clock).await
+    resolve_device_identity_at(crate::platform_dirs::data_dir()?.join("taskboard"), clock).await
 }
 
 /// The device-identity home for one boot (#1013): `Platform` is the
@@ -168,7 +168,7 @@ impl BootIdentity {
     /// dir; `At` is total.
     fn resolve_dir(&self) -> std::io::Result<std::path::PathBuf> {
         match self {
-            BootIdentity::Platform => dirs::data_dir()
+            BootIdentity::Platform => crate::platform_dirs::data_dir()
                 .map(|dir| dir.join("taskboard"))
                 .ok_or_else(|| {
                     std::io::Error::new(

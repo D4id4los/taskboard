@@ -1904,7 +1904,7 @@ pub(crate) fn export_pdf_state(
                 .as_deref(),
             // No documents dir on the platform: the platform data
             // dir is the device-local fallback (a kiosk's).
-            dirs::data_dir().as_deref(),
+            crate::platform_dirs::data_dir().as_deref(),
         );
         PdfDestination::mint(
             dir.join(crate::pdf::deliver::pdf_file_name(day.date, sheet)),

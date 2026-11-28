@@ -363,7 +363,9 @@ fn spawn_pty_session(
         .stderr(std::process::Stdio::piped())
         // History persistence must never touch the developer's real
         // data dir: every pty session's XDG data home is the test's own
-        // tempdir (see `run_login_under_pty`).
+        // tempdir (see `run_login_under_pty`; #1561 — the platform_dirs
+        // seam behind `dirs::data_dir()` honors this on every platform,
+        // not just Linux).
         .env("XDG_DATA_HOME", data_home);
     // A supported TERM is part of the fixture where marker-gated pacing is
     // used: rustyline treats `dumb` (the CI/agent default) as an

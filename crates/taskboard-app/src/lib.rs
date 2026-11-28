@@ -49,6 +49,7 @@ pub mod lockfile;
 pub mod masked_read;
 pub mod migration;
 pub mod notifications;
+pub(crate) mod platform_dirs;
 pub mod repl;
 mod repl_history;
 pub mod secrets;

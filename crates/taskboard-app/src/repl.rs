@@ -268,7 +268,8 @@ pub fn spawn_line_reader(
             // sandbox sentinel a real-home data dir degrades to
             // in-memory recall — persistence never touches the
             // operator's home (the module's infallible contract).
-            let data_dir = dirs::data_dir().filter(|dir| !sandbox_path_refused(dir));
+            let data_dir =
+                crate::platform_dirs::data_dir().filter(|dir| !sandbox_path_refused(dir));
             let history = repl_history::SessionHistory::open(data_dir.as_deref());
             history.load(editor.history_mut());
             loop {

@@ -1368,7 +1368,7 @@ impl AppConfig {
         if let Some(env) = std::env::var_os("TASKBOARD_CONFIG") {
             return Some(PathBuf::from(env));
         }
-        xdg_if_present(dirs::config_dir().as_deref())
+        xdg_if_present(crate::platform_dirs::config_dir().as_deref())
     }
 
     /// The `login` write target: [`AppConfig::config_path`]'s answer when
@@ -1382,7 +1382,7 @@ impl AppConfig {
         match Self::config_path(explicit_path) {
             Some(path) => path,
             None => first_run_write_target(
-                dirs::config_dir().as_deref(),
+                crate::platform_dirs::config_dir().as_deref(),
                 Path::new(DEFAULT_CONFIG_PATH),
             ),
         }
@@ -2172,7 +2172,7 @@ fn warn_theme_env_near_miss() {
 /// `<data-dir>/taskboard/taskboard.db`, or `None` when the platform has
 /// no data dir (documented: `~` is not expanded).
 fn default_db_path() -> Option<PathBuf> {
-    dirs::data_dir().map(|d| d.join("taskboard").join("taskboard.db"))
+    crate::platform_dirs::data_dir().map(|d| d.join("taskboard").join("taskboard.db"))
 }
 
 /// The real-home guard's pure core (#1554): when `sandboxed` (the
