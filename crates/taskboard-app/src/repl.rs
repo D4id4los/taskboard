@@ -234,6 +234,7 @@ pub struct EditorIo {
 pub fn spawn_line_reader(
     state: Arc<arc_swap::ArcSwap<taskboard_domain::AppState>>,
     connector_names: Vec<String>,
+    remote_boards: Arc<arc_swap::ArcSwap<Vec<RemoteBoardRow>>>,
 ) -> EditorIo {
     let (tx, rx) = mpsc::channel(1);
     let (verdicts_tx, mut verdicts_rx) = mpsc::channel::<Disposition>(1);
@@ -258,7 +259,11 @@ pub fn spawn_line_reader(
                     return;
                 }
             };
-            editor.set_helper(Some(completion::ReplHelper::new(state, connector_names)));
+            editor.set_helper(Some(completion::ReplHelper::new(
+                state,
+                connector_names,
+                remote_boards,
+            )));
             // File-backed recall: submitted lines persist in the data
             // dir across sessions, best-effort — a missing, corrupt, or
             // unwritable history file never ends the session (see
@@ -500,6 +505,18 @@ impl connect::PromptReader for ReplPrompts {
     }
 }
 
+/// One cached remote-board row (#191): the remote id `boards select`
+/// parses plus the title — both are completion keys. The ids are
+/// server-stable in practice, so a stale cache is kept over an empty
+/// one (failures leave the previous rows untouched).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteBoardRow {
+    /// The remote Deck board id.
+    pub remote_id: u64,
+    /// The board title on the server.
+    pub title: String,
+}
+
 /// The cross-line session state: the resolved config, the production
 /// credential store it selected, and the launch-time `--json` default.
 /// Per-line client-building verbs (`boards list/select/publish`)
@@ -528,6 +545,14 @@ pub struct ReplSession {
     pub config_path: Option<std::path::PathBuf>,
     /// The session-side prompt reader over the editor handshake.
     pub(crate) prompts: ReplPrompts,
+    /// The remote-board listing cache (`boards select` positional's
+    /// completion source, #191). `ArcSwap` — the AGENTS §3 read
+    /// primitive, the same shared-state discipline as `AppState`: the
+    /// session thread stores once per successful `boards list` line,
+    /// the editor thread reads one snapshot per Tab. Empty until the
+    /// first successful `boards list` line (never listed ⇒ no
+    /// candidates; the one-shot CLI never constructs the helper).
+    pub remote_boards: Arc<arc_swap::ArcSwap<Vec<RemoteBoardRow>>>,
 }
 
 impl ReplSession {
@@ -549,6 +574,7 @@ impl ReplSession {
             json_default,
             config_path: None,
             prompts: ReplPrompts::new(orphan),
+            remote_boards: Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new())),
         }
     }
 }
@@ -781,6 +807,37 @@ fn boards_use_line(
     };
     crate::commands::emit_to(io, &view, &render_board_use_text(&view));
     0
+}
+
+/// The `boards list` line (#191): the one-shot verb plus the session
+/// bookkeeping — on a successful listing, the rows' (remote id, title)
+/// pairs replace the cache; a failure reports typed and leaves the
+/// previous cache untouched (stale is better than empty).
+async fn boards_list_line(
+    session: &mut ReplSession,
+    connector: Option<&str>,
+    io: &mut CommandIo<'_>,
+) -> u8 {
+    match crate::commands::boards::list(&session.config, &session.store, connector).await {
+        Ok(entries) => {
+            session.remote_boards.store(Arc::new(
+                entries
+                    .iter()
+                    .map(|entry| RemoteBoardRow {
+                        remote_id: entry.id,
+                        title: entry.title.clone(),
+                    })
+                    .collect(),
+            ));
+            crate::commands::emit_to(
+                io,
+                &entries,
+                &crate::commands::boards::render_text_list(&entries),
+            );
+            0
+        }
+        Err(err) => crate::commands::report_to(io, &err),
+    }
 }
 
 /// The human `boards use` answer (presentation, never asserted).
@@ -1025,6 +1082,25 @@ pub async fn repl_loop(
                         Command::Boards {
                             cmd: crate::cli::BoardsCmd::Use { board },
                         } => boards_use_line(&mut session, &app, board, &mut line_io),
+                        // `boards list` is intercepted like `Use`: on a
+                        // successful listing the session stores the rows
+                        // for the `boards select` positional's completion
+                        // (#191); the render is the one-shot dispatch's.
+                        // The dispatch log line is the shared dispatch
+                        // seam (the tty ^C gate reads it, #1583) — the
+                        // interceptor emits the same fields.
+                        list @ Command::Boards {
+                            cmd: crate::cli::BoardsCmd::List { .. },
+                        } => {
+                            tracing::info!(?list, json = line_io.json, "session line");
+                            let Command::Boards {
+                                cmd: crate::cli::BoardsCmd::List { connector },
+                            } = list
+                            else {
+                                unreachable!("matched above")
+                            };
+                            boards_list_line(&mut session, connector.as_deref(), &mut line_io).await
+                        }
                         other => {
                             let command = prefill_boards(other, session.current_board);
                             dispatch_line(&session, &app, command, &mut line_io).await
@@ -1081,7 +1157,11 @@ pub async fn run_session_with_lines(
     config: AppConfig,
     config_path: Option<std::path::PathBuf>,
     json_default: bool,
-    editor_io: impl FnOnce(Arc<arc_swap::ArcSwap<taskboard_domain::AppState>>, Vec<String>) -> EditorIo,
+    editor_io: impl FnOnce(
+        Arc<arc_swap::ArcSwap<taskboard_domain::AppState>>,
+        Vec<String>,
+        Arc<arc_swap::ArcSwap<Vec<RemoteBoardRow>>>,
+    ) -> EditorIo,
     io: &mut CommandIo<'_>,
 ) -> u8 {
     let store: Arc<dyn CredentialStore> = crate::commands::production_store(
@@ -1114,7 +1194,11 @@ pub async fn run_session_with_parts(
     store: Arc<dyn CredentialStore>,
     json_default: bool,
     signals: SessionSignals,
-    editor_io: impl FnOnce(Arc<arc_swap::ArcSwap<taskboard_domain::AppState>>, Vec<String>) -> EditorIo,
+    editor_io: impl FnOnce(
+        Arc<arc_swap::ArcSwap<taskboard_domain::AppState>>,
+        Vec<String>,
+        Arc<arc_swap::ArcSwap<Vec<RemoteBoardRow>>>,
+    ) -> EditorIo,
     io: &mut CommandIo<'_>,
 ) -> u8 {
     // The gate half is set-emptiness; the display half is the default
@@ -1134,13 +1218,19 @@ pub async fn run_session_with_parts(
         Ok(specs) => specs.iter().map(|spec| spec.name.to_string()).collect(),
         Err(err) => return crate::commands::report_to(io, &CommandError::from(err)),
     };
-    let editor_io = editor_io(app.engine.shared_state(), connector_names);
+    let remote_boards = Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new()));
+    let editor_io = editor_io(
+        app.engine.shared_state(),
+        connector_names,
+        Arc::clone(&remote_boards),
+    );
     let session = ReplSession {
         config: app.config.clone(),
         current_board: None,
         store,
         json_default,
         config_path,
+        remote_boards,
         #[cfg(unix)]
         prompts: ReplPrompts::for_editor(editor_io.dispositions.clone(), editor_io.wake.clone()),
         #[cfg(not(unix))]

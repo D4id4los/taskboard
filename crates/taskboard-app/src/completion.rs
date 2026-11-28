@@ -91,6 +91,12 @@ pub(crate) enum Kind {
     /// The configured connector names (boot-fixed for a session; config
     /// is not engine state).
     Connectors,
+    /// The session's cached remote-board listing (`boards select`'s
+    /// positional, #191): prefix-match the decimal remote id and the
+    /// title over the rows a successful session `boards list` line
+    /// stored. An empty cache (never listed, one-shot CLI) offers
+    /// nothing.
+    RemoteBoards,
     /// Static enumerable literals for one flag (`--due` → `none`).
     Literals(&'static [&'static str]),
     /// Free text or unclassifiable: offer nothing.
@@ -274,14 +280,17 @@ fn flag_value_kind(long: &str) -> Kind {
 /// selector positions (`resolve_task`/`resolve_stack`/`resolve_label`
 /// parity), `board` is `boards use`'s positional (the `--board` flag's
 /// kind); `remote_board` (`boards select`'s positional — a remote u64,
-/// server state) completes nothing locally, `boards list` is its
-/// source.
+/// server state) reads the session's cached listing
+/// ([`Kind::RemoteBoards`] — a successful session `boards list` line
+/// fills it; the one-shot CLI never constructs the helper, so its
+/// behavior is unchanged by construction).
 fn positional_kind(id: &str) -> Kind {
     match id {
         "task" => Kind::Tasks,
         "stack" => Kind::Stacks,
         "label" => Kind::Labels,
         "board" => Kind::Boards,
+        "remote_board" => Kind::RemoteBoards,
         _ => Kind::None,
     }
 }
@@ -633,6 +642,7 @@ pub(crate) fn candidates(
     spec: &CompletionSpec,
     state: &AppState,
     connector_names: &[String],
+    remote_boards: &[crate::repl::RemoteBoardRow],
     plan: &CompletionPlan,
 ) -> Vec<Candidate> {
     let stem = plan.stem.as_str();
@@ -708,8 +718,34 @@ pub(crate) fn candidates(
             .filter(|n| n.starts_with(stem))
             .map(|n| quoted(n))
             .collect(),
+        Kind::RemoteBoards => remote_board_entries(remote_boards, stem),
         Kind::None => Vec::new(),
     }
+}
+
+/// The `boards select` positional's rows over the session's cached
+/// listing (#191): prefix-match the decimal remote id first (ascending
+/// id — the key the verb parses), then title matches; a row already
+/// offered by its id is not repeated as a title row. An empty cache is
+/// the honest empty menu (`boards list` is the discoverability floor).
+fn remote_board_entries(rows: &[crate::repl::RemoteBoardRow], stem: &str) -> Vec<Candidate> {
+    let row_candidate = |row: &crate::repl::RemoteBoardRow| Candidate {
+        display: format!("{} - {}", row.remote_id, row.title),
+        replacement: format!("{} ", shell_words::quote(&row.remote_id.to_string())),
+    };
+    let mut id_hits: Vec<&crate::repl::RemoteBoardRow> = rows
+        .iter()
+        .filter(|row| row.remote_id.to_string().starts_with(stem))
+        .collect();
+    id_hits.sort_by_key(|row| row.remote_id);
+    let mut out: Vec<Candidate> = id_hits.iter().map(|row| row_candidate(row)).collect();
+    for row in rows
+        .iter()
+        .filter(|row| !id_hits.contains(row) && row.title.starts_with(stem))
+    {
+        out.push(row_candidate(row));
+    }
+    out
 }
 
 /// Builds the menu rows for one live kind: prefix-matches (case-
@@ -784,6 +820,7 @@ pub(crate) fn complete(
     spec: &CompletionSpec,
     state: &AppState,
     connector_names: &[String],
+    remote_boards: &[crate::repl::RemoteBoardRow],
     line: &str,
     pos: usize,
 ) -> Option<(usize, Vec<Candidate>)> {
@@ -792,7 +829,7 @@ pub(crate) fn complete(
     if plan.kind == Kind::None {
         return None;
     }
-    let out = candidates(spec, state, connector_names, &plan);
+    let out = candidates(spec, state, connector_names, remote_boards, &plan);
     Some((plan.start, out))
 }
 
@@ -817,6 +854,11 @@ pub(crate) struct ReplHelper {
     /// the name set). Config is not engine state, so it rides beside
     /// the state handle, not through it.
     connector_names: Vec<String>,
+    /// The session's remote-board cache (the `boards select`
+    /// positional's source, #191). Same discipline as `state`: the
+    /// session thread writes, the editor thread reads one lock-free
+    /// snapshot per Tab.
+    remote_boards: Arc<arc_swap::ArcSwap<Vec<crate::repl::RemoteBoardRow>>>,
 }
 
 impl ReplHelper {
@@ -824,12 +866,14 @@ impl ReplHelper {
     pub(crate) fn new(
         state: Arc<arc_swap::ArcSwap<AppState>>,
         connector_names: Vec<String>,
+        remote_boards: Arc<arc_swap::ArcSwap<Vec<crate::repl::RemoteBoardRow>>>,
     ) -> Self {
         Self {
             spec: CompletionSpec::from_cli(),
             suspended: std::sync::atomic::AtomicBool::new(false),
             state,
             connector_names,
+            remote_boards,
         }
     }
 
@@ -858,8 +902,16 @@ impl rustyline::completion::Completer for ReplHelper {
             return Ok((pos, Vec::new()));
         }
         let state = self.state.load_full();
-        let out = complete(&self.spec, &state, &self.connector_names, line, pos)
-            .unwrap_or((pos, Vec::new()));
+        let remote_boards = self.remote_boards.load_full();
+        let out = complete(
+            &self.spec,
+            &state,
+            &self.connector_names,
+            &remote_boards,
+            line,
+            pos,
+        )
+        .unwrap_or((pos, Vec::new()));
         Ok((
             out.0,
             out.1
@@ -1271,8 +1323,8 @@ mod tests {
         );
         assert_eq!(
             kinds(["boards", "select"]),
-            &[Kind::None],
-            "select's remote positional is server state (completes nothing locally)"
+            &[Kind::RemoteBoards],
+            "select's remote positional reads the session's cached listing (#191)"
         );
         assert_eq!(kinds(["tasks", "list"]), &[] as &[Kind]);
         assert_eq!(
@@ -1517,18 +1569,26 @@ mod tests {
             &spec,
             &state,
             &[],
+            &[],
             &kind_plan(Kind::Stacks, ""),
         ));
         assert_eq!(titles, ["Archived", "Todo"]);
 
         // Tasks: done and archived in, tombstoned out.
-        let titles = titles_of(&candidates(&spec, &state, &[], &kind_plan(Kind::Tasks, "")));
+        let titles = titles_of(&candidates(
+            &spec,
+            &state,
+            &[],
+            &[],
+            &kind_plan(Kind::Tasks, ""),
+        ));
         assert_eq!(titles, ["Archived chore", "Buy milk", "Done report"]);
 
         // Labels: tombstoned out.
         let titles = titles_of(&candidates(
             &spec,
             &state,
+            &[],
             &[],
             &kind_plan(Kind::Labels, ""),
         ));
@@ -1547,12 +1607,12 @@ mod tests {
 
         // Case-sensitive: `buy` matches only the lowercase title, never
         // `Buy milk` (selectors are exact-match).
-        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Tasks, "buy"));
+        let out = candidates(&spec, &state, &[], &[], &kind_plan(Kind::Tasks, "buy"));
         assert_eq!(titles_of(&out), ["buy milk later"]);
 
         // A hard collision replaces the deduped title row with one
         // uuid row per entity: title first, the uuid the distinguisher.
-        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Tasks, "Buy"));
+        let out = candidates(&spec, &state, &[], &[], &kind_plan(Kind::Tasks, "Buy"));
         assert_eq!(out.len(), 2, "one uuid row per colliding entity");
         let offered: std::collections::BTreeMap<String, String> = out
             .iter()
@@ -1593,7 +1653,7 @@ mod tests {
         // Stacks: two uuid rows, each resolving exactly; display is
         // title-first. Canonical order is (order, id) — the fixture's
         // orders (0, 1) decide, so the rows are deterministic.
-        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Stacks, "Spr"));
+        let out = candidates(&spec, &state, &[], &[], &kind_plan(Kind::Stacks, "Spr"));
         assert_eq!(out.len(), 2);
         for (cand, id) in out.iter().zip([first, second]) {
             let uuid = id.as_uuid().to_string();
@@ -1608,7 +1668,7 @@ mod tests {
 
         // Labels: same rule (id canonical order — order-agnostic set
         // assertion, the fixture ids are generated).
-        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Labels, "urg"));
+        let out = candidates(&spec, &state, &[], &[], &kind_plan(Kind::Labels, "urg"));
         assert_eq!(out.len(), 2);
         let offered: Vec<(String, LabelId)> = out
             .iter()
@@ -1643,7 +1703,7 @@ mod tests {
         task(&mut state, todo, 1, "Solo", false, false, false);
         let dup_high = task(&mut state, todo, 2, "Dup", false, false, false);
 
-        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Tasks, ""));
+        let out = candidates(&spec, &state, &[], &[], &kind_plan(Kind::Tasks, ""));
         // Group order = first encounter: the Dup group (order 0) leads,
         // the unique title follows; no plain `Dup` row anywhere.
         assert_eq!(out.len(), 3);
@@ -1683,6 +1743,7 @@ mod tests {
                 &spec,
                 &state,
                 &[],
+                &[],
                 &kind_plan(kind.clone(), &uuid[..8].to_uppercase()),
             );
             assert_eq!(out.len(), 1, "{kind:?}: one row for the unique prefix");
@@ -1712,16 +1773,34 @@ mod tests {
 
         // "deadbeef" is 8 hex chars: uuid mode — the hex-looking title
         // is not offered, and no uuid carries that prefix either.
-        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Stacks, "deadbeef"));
+        let out = candidates(
+            &spec,
+            &state,
+            &[],
+            &[],
+            &kind_plan(Kind::Stacks, "deadbeef"),
+        );
         assert_eq!(out, [], "uuid mode offers no title rows");
 
         // A space is not a hex char: the title mode returns.
-        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Stacks, "deadbeef "));
+        let out = candidates(
+            &spec,
+            &state,
+            &[],
+            &[],
+            &kind_plan(Kind::Stacks, "deadbeef "),
+        );
         assert_eq!(titles_of(&out), ["deadbeef duty"]);
 
         // Seven hex chars stay in the title mode (below the resolve_task
         // prefix floor as well).
-        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Stacks, &uuid[..7]));
+        let out = candidates(
+            &spec,
+            &state,
+            &[],
+            &[],
+            &kind_plan(Kind::Stacks, &uuid[..7]),
+        );
         assert_eq!(out, []);
     }
 
@@ -1757,6 +1836,105 @@ mod tests {
     }
 
     #[test]
+    fn remote_board_candidates_match_ids_first_then_titles() {
+        let spec = CompletionSpec::from_cli();
+        let rows = [
+            crate::repl::RemoteBoardRow {
+                remote_id: 41,
+                title: "gamma".to_owned(),
+            },
+            crate::repl::RemoteBoardRow {
+                remote_id: 7,
+                title: "beta".to_owned(),
+            },
+            crate::repl::RemoteBoardRow {
+                remote_id: 71,
+                title: "7 seas".to_owned(),
+            },
+        ];
+        // Id hits lead, ascending id; a row already offered by its id
+        // is not repeated as a title row.
+        let out = candidates(
+            &spec,
+            &AppState::default(),
+            &[],
+            &rows,
+            &kind_plan(Kind::RemoteBoards, "7"),
+        );
+        assert_eq!(titles_of(&out), ["7 - beta", "71 - 7 seas"]);
+        assert_eq!(replacements(&out), ["7 ", "71 "], "the bare id inserts");
+        // A title stem finds the title-only row (case-sensitive like
+        // every title key).
+        let out = candidates(
+            &spec,
+            &AppState::default(),
+            &[],
+            &rows,
+            &kind_plan(Kind::RemoteBoards, "ga"),
+        );
+        assert_eq!(titles_of(&out), ["41 - gamma"]);
+        // No hit: the honest empty menu.
+        let out = candidates(
+            &spec,
+            &AppState::default(),
+            &[],
+            &rows,
+            &kind_plan(Kind::RemoteBoards, "zz"),
+        );
+        assert_eq!(out, []);
+        // An empty cache (never listed) is the same empty menu.
+        let out = candidates(
+            &spec,
+            &AppState::default(),
+            &[],
+            &[],
+            &kind_plan(Kind::RemoteBoards, ""),
+        );
+        assert_eq!(out, []);
+    }
+
+    /// The editor glue reads the cache per Tab: `boards select ` with a
+    /// seeded cache offers the listed row, and an empty cache offers
+    /// nothing (the one-shot shape — no helper, no cache — by
+    /// construction).
+    #[test]
+    fn a_board_select_tab_reads_the_session_cache() {
+        use rustyline::completion::Completer as _;
+        use rustyline::history::DefaultHistory;
+
+        let (state, _) = fresh_state();
+        let helper = super::ReplHelper::new(
+            std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(state)),
+            Vec::new(),
+            std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(vec![
+                crate::repl::RemoteBoardRow {
+                    remote_id: 41,
+                    title: "alpha".to_owned(),
+                },
+            ])),
+        );
+        let history = DefaultHistory::new();
+        let ctx = rustyline::Context::new(&history);
+        let (_, out) = helper
+            .complete("boards select ", "boards select ".len(), &ctx)
+            .expect("completes");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].display, "41 - alpha");
+        assert_eq!(out[0].replacement, "41 ");
+
+        // Empty cache: no candidates, never an error.
+        let helper = super::ReplHelper::new(
+            std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(AppState::default())),
+            Vec::new(),
+            std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new())),
+        );
+        let (_, out) = helper
+            .complete("boards select ", "boards select ".len(), &ctx)
+            .expect("no error");
+        assert_eq!(out.len(), 0);
+    }
+
+    #[test]
     fn verb_subverb_flag_and_literal_candidates_prefix_match_from_the_spec() {
         let spec = CompletionSpec::from_cli();
         let state = AppState::default();
@@ -1765,11 +1943,11 @@ mod tests {
         // none of the session-refused verbs.
         let prefix = tokenize_prefix("ta", 2);
         assert_eq!(
-            replacements(&candidates(&spec, &state, &[], &plan(&spec, &prefix))),
+            replacements(&candidates(&spec, &state, &[], &[], &plan(&spec, &prefix))),
             ["tasks "]
         );
         let prefix = tokenize_prefix("", 0);
-        let all_verbs = candidates(&spec, &state, &[], &plan(&spec, &prefix));
+        let all_verbs = candidates(&spec, &state, &[], &[], &plan(&spec, &prefix));
         let all = replacements(&all_verbs);
         assert!(all.contains(&"exit "));
         assert!(all.contains(&"boards "));
@@ -1784,19 +1962,19 @@ mod tests {
 
         // Subverbs: `tasks l` → label, list.
         let prefix = tokenize_prefix("tasks l", 7);
-        let out = candidates(&spec, &state, &[], &plan(&spec, &prefix));
+        let out = candidates(&spec, &state, &[], &[], &plan(&spec, &prefix));
         assert_eq!(replacements(&out), ["label ", "list "]);
 
         // Flags: `--st` on `tasks list` → only `--stack`.
         let prefix = tokenize_prefix("tasks list --st", 15);
         assert_eq!(
-            replacements(&candidates(&spec, &state, &[], &plan(&spec, &prefix))),
+            replacements(&candidates(&spec, &state, &[], &[], &plan(&spec, &prefix))),
             ["--stack "]
         );
 
         // Bare `--` before any verb: the root globals, `--config` excluded.
         let prefix = tokenize_prefix("--", 2);
-        let out = candidates(&spec, &state, &[], &plan(&spec, &prefix));
+        let out = candidates(&spec, &state, &[], &[], &plan(&spec, &prefix));
         let flags: Vec<&str> = out.iter().map(|c| c.display.as_str()).collect();
         assert_eq!(flags, ["--help", "--json", "--version"]);
 
@@ -1805,11 +1983,11 @@ mod tests {
         // usage error.
         let prefix = tokenize_prefix("--ver", 5);
         assert_eq!(
-            replacements(&candidates(&spec, &state, &[], &plan(&spec, &prefix))),
+            replacements(&candidates(&spec, &state, &[], &[], &plan(&spec, &prefix))),
             ["--version "]
         );
         let prefix = tokenize_prefix("tasks list --ver", 16);
-        let out = candidates(&spec, &state, &[], &plan(&spec, &prefix));
+        let out = candidates(&spec, &state, &[], &[], &plan(&spec, &prefix));
         assert!(
             out.is_empty(),
             "--version is root-local: {:?}",
@@ -1827,7 +2005,7 @@ mod tests {
         // Literals: `--due` offers exactly `none`.
         let prefix = tokenize_prefix("tasks edit t2 --due ", 20);
         assert_eq!(
-            replacements(&candidates(&spec, &state, &[], &plan(&spec, &prefix))),
+            replacements(&candidates(&spec, &state, &[], &[], &plan(&spec, &prefix))),
             ["none "]
         );
 
@@ -1836,18 +2014,18 @@ mod tests {
         // `--effort` stays free text.
         let prefix = tokenize_prefix("tasks edit t2 --scheduled ", 26);
         assert_eq!(
-            replacements(&candidates(&spec, &state, &[], &plan(&spec, &prefix))),
+            replacements(&candidates(&spec, &state, &[], &[], &plan(&spec, &prefix))),
             ["none "]
         );
         let prefix = tokenize_prefix("tasks edit t2 --importance h", 28);
         assert_eq!(
-            replacements(&candidates(&spec, &state, &[], &plan(&spec, &prefix))),
+            replacements(&candidates(&spec, &state, &[], &[], &plan(&spec, &prefix))),
             ["high "],
             "the h-prefix matches only `high`"
         );
         let prefix = tokenize_prefix("tasks edit t2 --urgency ", 24);
         assert_eq!(
-            replacements(&candidates(&spec, &state, &[], &plan(&spec, &prefix))),
+            replacements(&candidates(&spec, &state, &[], &[], &plan(&spec, &prefix))),
             [
                 "very-low ",
                 "low ",
@@ -1859,7 +2037,7 @@ mod tests {
         );
         let prefix = tokenize_prefix("tasks edit t2 --effort ", 23);
         assert!(
-            candidates(&spec, &state, &[], &plan(&spec, &prefix)).is_empty(),
+            candidates(&spec, &state, &[], &[], &plan(&spec, &prefix)).is_empty(),
             "--effort is free text"
         );
     }
@@ -1906,7 +2084,7 @@ mod tests {
     fn board_candidates_list_live_boards_with_stacks_parity() {
         let spec = CompletionSpec::from_cli();
         let state = board_state();
-        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Boards, ""));
+        let out = candidates(&spec, &state, &[], &[], &kind_plan(Kind::Boards, ""));
         assert_eq!(titles_of(&out), ["Personal", "Work"], "tombstoned is out");
 
         // A hard title collision: one uuid row per board, replacement
@@ -1935,7 +2113,7 @@ mod tests {
             )
         };
         state.boards.insert(dup, board);
-        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Boards, "Wor"));
+        let out = candidates(&spec, &state, &[], &[], &kind_plan(Kind::Boards, "Wor"));
         assert_eq!(out.len(), 2, "one uuid row per colliding board");
         for cand in &out {
             let uuid = cand.display.split(" - ").nth(1).expect("uuid suffix");
@@ -1954,9 +2132,15 @@ mod tests {
         let spec = CompletionSpec::from_cli();
         let state = AppState::default();
         let names = vec!["alpha".to_owned(), "beta".to_owned()];
-        let out = candidates(&spec, &state, &names, &kind_plan(Kind::Connectors, ""));
+        let out = candidates(&spec, &state, &names, &[], &kind_plan(Kind::Connectors, ""));
         assert_eq!(titles_of(&out), ["alpha", "beta"]);
-        let out = candidates(&spec, &state, &names, &kind_plan(Kind::Connectors, "b"));
+        let out = candidates(
+            &spec,
+            &state,
+            &names,
+            &[],
+            &kind_plan(Kind::Connectors, "b"),
+        );
         assert_eq!(titles_of(&out), ["beta"]);
     }
 
@@ -1982,8 +2166,8 @@ mod tests {
             Kind::Boards
         );
         assert_eq!(routed(&spec, "boards use ", 11), Kind::Boards);
-        // The remote positional completes nothing (server state).
-        assert_eq!(routed(&spec, "boards select ", 14), Kind::None);
+        // The remote positional reads the session's cached listing (#191).
+        assert_eq!(routed(&spec, "boards select ", 14), Kind::RemoteBoards);
         // Unchanged selector positions.
         assert_eq!(routed(&spec, "tasks label ", 12), Kind::Tasks);
         assert_eq!(routed(&spec, "stacks rename ", 14), Kind::Stacks);
@@ -2007,12 +2191,12 @@ mod tests {
         let mut subjects: Vec<String> = Vec::new();
         for line in ["", "tasks ", "tasks list --"] {
             let prefix = tokenize_prefix(line, line.len());
-            for c in candidates(&spec, &state, &[], &plan(&spec, &prefix)) {
+            for c in candidates(&spec, &state, &[], &[], &plan(&spec, &prefix)) {
                 subjects.push(c.replacement);
             }
         }
         for kind in [Kind::Stacks, Kind::Tasks, Kind::Labels] {
-            for c in candidates(&spec, &state, &[], &kind_plan(kind, "")) {
+            for c in candidates(&spec, &state, &[], &[], &kind_plan(kind, "")) {
                 subjects.push(c.replacement);
             }
         }
@@ -2050,16 +2234,17 @@ mod tests {
 
         // `stacks rename To|` → the live title, inserted at the stem.
         let (start, out) =
-            complete(&spec, &state, &[], "stacks rename To", 16).expect("stack kind");
+            complete(&spec, &state, &[], &[], "stacks rename To", 16).expect("stack kind");
         assert_eq!(start, "stacks rename ".len());
         assert_eq!(replacements(&out), ["Todo "]);
 
         // No match → an empty list, still Some (never an error).
-        let (_, out) = complete(&spec, &state, &[], "stacks rename Zzz", 17).expect("stack kind");
+        let (_, out) =
+            complete(&spec, &state, &[], &[], "stacks rename Zzz", 17).expect("stack kind");
         assert_eq!(out, Vec::new());
 
         // Unclassifiable → None (the glue maps that to no candidates).
-        assert!(complete(&spec, &state, &[], "frobnicate ", 11).is_none());
+        assert!(complete(&spec, &state, &[], &[], "frobnicate ", 11).is_none());
     }
 
     #[test]
@@ -2072,6 +2257,7 @@ mod tests {
         let helper = super::ReplHelper::new(
             std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(state)),
             Vec::new(),
+            std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new())),
         );
         let history = DefaultHistory::new();
         let ctx = rustyline::Context::new(&history);
@@ -2109,6 +2295,7 @@ mod tests {
         let helper = super::ReplHelper::new(
             std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(state)),
             Vec::new(),
+            std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(Vec::new())),
         );
         let history = DefaultHistory::new();
         let ctx = rustyline::Context::new(&history);

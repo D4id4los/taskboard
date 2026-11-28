@@ -79,7 +79,7 @@ async fn run_session(
         standalone_config(db),
         None,
         json_default,
-        |_, _| EditorIo {
+        |_, _, _| EditorIo {
             lines: rx,
             dispositions: verdicts,
 
@@ -339,7 +339,7 @@ async fn r6_a_held_instance_lock_fails_the_session_boot_typed() {
         standalone_config(&db),
         None,
         true,
-        |_, _| EditorIo {
+        |_, _, _| EditorIo {
             lines: rx,
             dispositions: verdicts,
 
@@ -578,7 +578,7 @@ async fn r10_a_connector_sync_failure_is_typed_and_survivable() {
         config,
         None,
         true,
-        |_, _| EditorIo {
+        |_, _, _| EditorIo {
             lines: rx,
             dispositions: verdicts,
 
@@ -743,7 +743,7 @@ async fn r13_a_kiosk_mode_session_boots_and_serves() {
         config,
         None,
         true,
-        |_, _| EditorIo {
+        |_, _, _| EditorIo {
             lines: rx,
             dispositions: verdicts,
 
@@ -1227,7 +1227,7 @@ async fn run_with(
         store,
         json_default,
         SessionSignals::inert(),
-        |_, _| EditorIo {
+        |_, _, _| EditorIo {
             lines: rx,
             dispositions: vtx,
 
@@ -1330,7 +1330,7 @@ async fn run_cancellable(
         forbidden_store(),
         json_default,
         signals,
-        |_, _| EditorIo {
+        |_, _, _| EditorIo {
             lines: rx,
             dispositions: vtx,
 
@@ -2338,4 +2338,123 @@ async fn j9_interrupted_gets_its_verdict_and_the_session_continues() {
     let receipts = json_lines(&out);
     assert_eq!(receipts.len(), 1);
     assert_eq!(receipts[0]["title"], "Personal");
+}
+
+// ---------------------------------------------------------------------------
+// The remote-board cache (#191): a successful session `boards list`
+// line stores the listing's rows, and the `boards select` positional's
+// completion reads them. Wiremock is the listing server; the loop is
+// driven by injected editor I/O (no pty), and the session's cache is
+// asserted after the loop's graceful EOF exit.
+// ---------------------------------------------------------------------------
+
+/// R-191: run `boards list` in a session over a wiremock listing, then
+/// read the session's cache — two live rows, ascending id, the titles
+/// verbatim; the completion row grammar (`id - title`, replacement the
+/// bare id) is pinned at the unit layer, this journey pins the write
+/// seam (only a *successful* line stores; the render is the one-shot
+/// dispatch's).
+#[tokio::test]
+async fn boards_list_line_fills_the_remote_board_cache() {
+    let dir = tempdir();
+    let db = dir.path().join("r191.db");
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path(
+            "/index.php/apps/deck/api/v1.0/boards",
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_string(
+                serde_json::json!([
+                    { "id": 41, "title": "alpha", "color": "00ff00",
+                      "lastModified": common::T, "deletedAt": 0,
+                      "archived": false, "labels": [] },
+                    { "id": 7, "title": "beta", "color": "00ff00",
+                      "lastModified": common::T, "deletedAt": 0,
+                      "archived": false, "labels": [] }
+                ])
+                .to_string(),
+            ),
+        )
+        .mount(&server)
+        .await;
+
+    let config = common::valid_config(&server.uri());
+    let config = taskboard_app::config::AppConfig {
+        storage: taskboard_app::config::StorageSection { db_path: Some(db) },
+        ..config
+    };
+    let store: Arc<dyn CredentialStore> = Arc::new(FakeCredentialStore::with(
+        &server.uri(),
+        "alice",
+        "secret-app-password",
+    ));
+    let app = taskboard_app::bootstrap::bootstrap_in(
+        config.clone(),
+        Arc::clone(&store),
+        Arc::new(taskboard_app::notifications::LogSink),
+        taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+    )
+    .await
+    .expect("session core boots");
+
+    let (lines_tx, lines_rx) = mpsc::channel(2);
+    let (verdicts_tx, verdicts_rx) = mpsc::channel(1);
+    tokio::spawn(async move {
+        lines_tx
+            .send(LineEvent::Line("boards list".to_owned()))
+            .await
+            .expect("line delivered");
+        lines_tx.send(LineEvent::Eof).await.expect("eof delivered");
+    });
+    drop(verdicts_rx);
+
+    let session = ReplSession::headless(config, store, true);
+    let cache = Arc::clone(&session.remote_boards);
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    {
+        let mut io = CommandIo {
+            out: &mut out,
+            err: &mut err,
+            json: true,
+        };
+        tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            repl_loop(
+                app,
+                session,
+                EditorIo {
+                    lines: lines_rx,
+                    dispositions: verdicts_tx,
+                    #[cfg(unix)]
+                    wake: None,
+                },
+                SessionSignals::inert(),
+                &mut io,
+            ),
+        )
+        .await
+        .expect("journey must not wedge");
+    }
+
+    // The listing rendered on the json stream (structural: two rows).
+    // The json render is one payload line whose parsed rows carry the
+    // listing's (id, title) pairs.
+    let rendered = String::from_utf8(out).expect("utf8 render");
+    let payload: serde_json::Value =
+        serde_json::from_str(rendered.trim()).expect("one json payload line");
+    let rows_rendered = payload.as_array().expect("the list payload is an array");
+    assert_eq!(rows_rendered.len(), 2);
+    assert_eq!(rows_rendered[0]["id"], 7);
+    assert_eq!(rows_rendered[1]["id"], 41);
+
+    // The cache holds the listing's (id, title) pairs, ascending id —
+    // the same snapshot a Tab on `boards select ` reads.
+    let rows = cache.load_full();
+    assert_eq!(rows.len(), 2, "both listed rows stored: {rows:?}");
+    assert_eq!(rows[0].remote_id, 7);
+    assert_eq!(rows[0].title, "beta");
+    assert_eq!(rows[1].remote_id, 41);
+    assert_eq!(rows[1].title, "alpha");
 }
