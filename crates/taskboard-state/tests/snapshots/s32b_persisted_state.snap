@@ -305,7 +305,35 @@ journal:
           board: 00000000-0000-0000-0000-000000000001
           archived: true
       facts:
-        NotUndoable: BoardCeremony
+        PreImages:
+          images:
+            - Board:
+                id: 00000000-0000-0000-0000-000000000001
+                before:
+                  id: 00000000-0000-0000-0000-000000000001
+                  remote: ~
+                  title: Inbox
+                  color: 3366cc
+                  archived: false
+                  deleted: false
+                  clocks:
+                    title: "1970-01-01T10:01:00Z"
+                    color: "1970-01-01T10:01:00Z"
+                    archived: "1970-01-01T10:01:00Z"
+                    deleted: "1970-01-01T10:01:00Z"
+                  authors:
+                    title: ~
+                    color: ~
+                    archived: ~
+                    deleted: ~
+                  remote_seen: ~
+          watermark:
+            - - Board: 00000000-0000-0000-0000-000000000001
+              - Board:
+                  title: "1970-01-01T10:01:00Z"
+                  color: "1970-01-01T10:01:00Z"
+                  archived: "1970-01-01T10:03:00Z"
+                  deleted: "1970-01-01T10:01:00Z"
       ops:
         - 00000000-0000-0000-0000-000000000008
       pushed: false
