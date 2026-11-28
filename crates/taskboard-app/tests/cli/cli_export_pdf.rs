@@ -322,3 +322,97 @@ fn the_session_lane_routes_the_pdf_leg_to_the_pdf_renderer() {
         "the out file is a real pdf, not a data dump"
     );
 }
+
+/// The #1560 guard: sentinel armed + no `[export] pdf_dir` + a
+/// `user-dirs.dirs` planting Documents under the *sandbox* home →
+/// the resolved default sits under `HOME` and the verb refuses typed
+/// (`pdf-sandboxed-home`), writing nothing under the home. The home
+/// here is a tempdir; the operator's real home is never read or
+/// written. The positive control arms the same config with an
+/// explicit in-sandbox `pdf_dir` and exits clean.
+#[test]
+fn sandboxed_default_destination_refuses_the_home() {
+    // The config and db live OUTSIDE the sandbox home (a separate
+    // tempdir): the #1554 boot guard must pass so this test reaches
+    // the export seam it owns.
+    let data = tempdir();
+    let config = standalone_config_file(data.path());
+    // The sandbox home plants Documents via its user-dirs file:
+    // `dirs::document_dir()` = `<home>/Documents`, so the fallback
+    // default `<home>/Documents/taskboard` is under `HOME` (the
+    // home is a tempdir; the operator's real home is never read or
+    // written).
+    let home = tempdir();
+    let user_dirs = home.path().join(".config/user-dirs.dirs");
+    std::fs::create_dir_all(user_dirs.parent().expect("parent")).expect("config dir");
+    std::fs::write(&user_dirs, "XDG_DOCUMENTS_DIR=\"$HOME/Documents\"\n")
+        .expect("user-dirs file written");
+    let documents = home.path().join("Documents");
+
+    let mut cmd = binary_command();
+    cmd.arg("--config")
+        .arg(&config)
+        .arg("--json")
+        .arg("export")
+        .arg("--what")
+        .arg("pdf")
+        .arg("--no-open")
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path().join(".config"))
+        .env("XDG_DATA_HOME", home.path().join(".local/share"));
+    let output = cmd.output().expect("the binary runs");
+
+    assert_ne!(
+        output.status.code(),
+        Some(0),
+        "the sandboxed fallback must not succeed"
+    );
+    assert!(
+        !documents.exists(),
+        "no directory tree was created under the home"
+    );
+    // Typed outcome, not message text: the `--json` error envelope's
+    // stable `error_kind` discriminant (the envelope is the stderr's
+    // final line; tracing lines precede it).
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let envelope_line = stderr
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .expect("a typed envelope line on stderr");
+    let envelope: serde_json::Value =
+        serde_json::from_str(envelope_line).expect("the typed json error envelope parses");
+    assert_eq!(
+        envelope["error"]["kind"], "pdf-sandboxed-home",
+        "the refusal is the typed #1560 variant"
+    );
+
+    // Positive control: the same sandbox, an explicit in-sandbox
+    // `pdf_dir` — the leg runs clean.
+    let pdf_dir = data.path().join("prints");
+    let toml = std::fs::read_to_string(&config).expect("readable");
+    std::fs::write(
+        &config,
+        format!("{toml}[export]\npdf_dir = '{}'\n", pdf_dir.display()),
+    )
+    .expect("config amended");
+    let mut cmd = binary_command();
+    cmd.arg("--config")
+        .arg(&config)
+        .arg("--json")
+        .arg("export")
+        .arg("--what")
+        .arg("pdf")
+        .arg("--no-open")
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path().join(".config"))
+        .env("XDG_DATA_HOME", home.path().join(".local/share"));
+    let output = cmd.output().expect("the binary runs");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "an explicit in-sandbox pdf_dir exports cleanly: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(pdf_dir.is_dir(), "the explicit pdf_dir landed");
+}

@@ -359,6 +359,8 @@ fn o3_error_kinds_cover_every_variant() {
             CommandError::UnknownPdfLayout => "unknown-pdf-layout",
             #[cfg(feature = "pdf-export")]
             CommandError::ExportPdfRender => "pdf-render",
+            #[cfg(feature = "pdf-export")]
+            CommandError::ExportSandboxedHome { .. } => "pdf-sandboxed-home",
             CommandError::HabitDayKindMismatch => "habit-day-kind-mismatch",
             CommandError::UnknownHabit { .. } => "unknown-habit",
             CommandError::AmbiguousHabit { .. } => "ambiguous-habit",
@@ -437,6 +439,10 @@ fn o3_error_kinds_cover_every_variant() {
         CommandError::UnknownPdfLayout,
         #[cfg(feature = "pdf-export")]
         CommandError::ExportPdfRender,
+        #[cfg(feature = "pdf-export")]
+        CommandError::ExportSandboxedHome {
+            path: "/home/operator/Documents/taskboard/x.pdf".into(),
+        },
         CommandError::UnknownLabel("lab".to_owned()),
         CommandError::AmbiguousLabel {
             candidates: vec!["l1".to_owned(), "l2".to_owned()],

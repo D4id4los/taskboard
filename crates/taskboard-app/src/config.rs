@@ -2282,6 +2282,41 @@ pub(crate) fn sandbox_path_refused(path: &Path) -> bool {
             .any(|form| sandbox_real_home_refusal(true, Some(&home), [form]).is_some())
 }
 
+/// The pdf-export defaults' guard (#1560): `Some(dir)` when the
+/// sentinel is armed and the resolved default directory sits under
+/// the real home — the caller refuses (or suppresses the default)
+/// instead of writing there. One shared predicate so the three export
+/// legs cannot diverge: the CLI names the path typed, the GUI legs
+/// degrade the default to "no default".
+pub(crate) fn sandboxed_default_refusal(dir: &Path) -> Option<PathBuf> {
+    let home = dirs::home_dir();
+    sandboxed_default_refusal_core(
+        std::env::var_os(SANDBOX_SENTINEL_ENV).is_some(),
+        home.as_deref(),
+        dir,
+    )
+}
+
+/// The pure core of [`sandboxed_default_refusal`], injected-triple
+/// tested like [`sandbox_real_home_refusal`]: the same check-forms
+/// match (lexical normalization, cwd spelling, canonical form) so a
+/// `..` segment or a sandbox symlink cannot launder the prefix.
+fn sandboxed_default_refusal_core(
+    sandboxed: bool,
+    home: Option<&Path>,
+    dir: &Path,
+) -> Option<PathBuf> {
+    if sandboxed
+        && sandbox_path_check_forms(dir)
+            .into_iter()
+            .any(|form| sandbox_real_home_refusal(true, home, [form]).is_some())
+    {
+        Some(dir.to_path_buf())
+    } else {
+        None
+    }
+}
+
 /// The dotted-key leaf diff of two decoded config trees (the
 /// env-override overlay's pure core): both sides serialize to JSON,
 /// and every leaf path whose values differ is reported as its dotted
@@ -4832,6 +4867,53 @@ mod tests {
             [PathBuf::from("/home/operator-evil/taskboard.db")],
         );
         assert!(err.is_none(), "a name-prefix sibling is not under home");
+    }
+
+    /// The pdf-export defaults' guard (#1560) truth table, over
+    /// injected sentinel/home/dir triples: refusal names the resolved
+    /// dir under home; a `/var/tmp` dir and an unarmed sentinel pass
+    /// through.
+    #[test]
+    fn sandboxed_default_refusal_truth_table() {
+        let home = Path::new("/home/operator");
+        // Armed + the resolved default under home → refused, the
+        // resolved path carried in the payload.
+        let refused = sandboxed_default_refusal_core(
+            true,
+            Some(home),
+            &Path::new("/home/operator").join("Documents/taskboard"),
+        );
+        assert_eq!(
+            refused.as_deref(),
+            Some(Path::new("/home/operator/Documents/taskboard")),
+            "the resolved default under home is refused, named in the payload"
+        );
+        // Armed + an in-sandbox default → pass-through.
+        assert_eq!(
+            sandboxed_default_refusal_core(true, Some(home), Path::new("/var/tmp/sandbox/export"),),
+            None,
+            "an in-sandbox default is not refused"
+        );
+        // Unarmed → inert, however the path resolves.
+        assert_eq!(
+            sandboxed_default_refusal_core(
+                false,
+                Some(home),
+                &Path::new("/home/operator").join("Documents/taskboard"),
+            ),
+            None,
+            "an unarmed sentinel refuses nothing"
+        );
+        // No home on the platform → inert even when armed.
+        assert_eq!(
+            sandboxed_default_refusal_core(
+                true,
+                None,
+                &Path::new("/home/operator").join("Documents/taskboard"),
+            ),
+            None,
+            "no platform home, no refusal"
+        );
     }
 
     /// A `..` segment cannot launder a home path past the prefix

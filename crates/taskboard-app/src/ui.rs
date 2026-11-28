@@ -295,6 +295,16 @@ pub fn resolve_export_defaults(
             .as_deref(),
         crate::platform_dirs::data_dir().as_deref(),
     );
+    // The #1560 guard: the GUI never writes at this seam, so the
+    // honest refusal form is suppression — a refused default degrades
+    // to "no default" (the empty dir string; the dialog demands an
+    // explicit destination) instead of naming the real home. The
+    // REPL-history degradation is the precedent.
+    let dir = if crate::config::sandboxed_default_refusal(&dir).is_some() {
+        std::path::PathBuf::new()
+    } else {
+        dir
+    };
     taskboard_ui_slint::requests::ExportDialogDefaults {
         pdf_available: cfg!(feature = "pdf-export"),
         pdf_dir: dir.display().to_string(),

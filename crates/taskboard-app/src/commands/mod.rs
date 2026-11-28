@@ -359,6 +359,17 @@ pub enum CommandError {
     #[cfg(feature = "pdf-export")]
     #[error("pdf destination refused")]
     ExportPdfPath(#[from] crate::pdf::deliver::PdfPathError),
+    /// The sandboxed real-home guard fired at the pdf-export default's
+    /// resolution (#1560): with the sentinel armed and no `[export]
+    /// pdf_dir`, the resolved fallback directory sat under the real
+    /// home — the verb refuses typed instead of writing there. The
+    /// payload names the resolved path.
+    #[cfg(feature = "pdf-export")]
+    #[error("pdf export default destination refused")]
+    ExportSandboxedHome {
+        /// The resolved, refused default path.
+        path: PathBuf,
+    },
     /// `[export] pdf_layout` names an unknown layout.
     #[cfg(feature = "pdf-export")]
     #[error("[export] pdf_layout is not one of fold|a4|a5|a6")]
@@ -666,6 +677,8 @@ impl CommandError {
             Self::ExportOptionsNotApplicable => "options-not-applicable",
             #[cfg(feature = "pdf-export")]
             Self::ExportPdfPath(_) => "pdf-path",
+            #[cfg(feature = "pdf-export")]
+            Self::ExportSandboxedHome { .. } => "pdf-sandboxed-home",
             #[cfg(feature = "pdf-export")]
             Self::UnknownPdfLayout => "unknown-pdf-layout",
             #[cfg(feature = "pdf-export")]
