@@ -19,6 +19,7 @@
 
 import { Theme, Semantic, Typography, RoleText } from "../theme.slint";
 import { RadioStop } from "focus-stops.slint";
+import { TooltipState } from "tooltip.slint";
 
 export component SegmentedControl inherits Rectangle {
     in property <[string]> options;
@@ -30,6 +31,13 @@ export component SegmentedControl inherits Rectangle {
     in property <[bool]> segment-enabled;
     // The a11y name of the group (the RadioGroup's label).
     in property <string> group-label;
+    // The accessible description / hover tip (#1474): the same text
+    // the accessible tree carries — the tooltip never says anything
+    // the AT tree doesn't. Empty (the default) keeps every call site
+    // tip-less (blanket rule a: a journey demands the description
+    // before a control arms one — the habit editor's quota control
+    // stays name+role+value until then).
+    in property <string> description: "";
     callback picked(int);
 
     // A segment is enabled unless the list names it disabled; an
@@ -45,6 +53,7 @@ export component SegmentedControl inherits Rectangle {
     background: Theme.surface;
     accessible-role: AccessibleRole.radio-group;
     accessible-label: root.group-label;
+    accessible-description: root.description;
 
     min-height: options-layout.preferred-height;
 
@@ -96,7 +105,29 @@ export component SegmentedControl inherits Rectangle {
             // the field (the TextField "click never moves focus"
             // precedent).
             seg-touch := TouchArea {
+                // The blanket-rule tooltip arm (#1474): armed only by a
+                // non-empty `description` — defaulting call sites stay
+                // tip-less. The group description anchors to the
+                // hovered segment's rect (the CheckBox grammar's
+                // derived-property wrap).
+                property <bool> hover-guard: self.has-hover;
+                changed hover-guard => {
+                    if (self.hover-guard && root.description != "") {
+                        TooltipState.hover(
+                            root.group-label,
+                            root.description,
+                            [],
+                            self.absolute-position.x,
+                            self.absolute-position.y,
+                            self.width,
+                            self.height,
+                        );
+                    } else {
+                        TooltipState.unhover();
+                    }
+                }
                 clicked => {
+                    TooltipState.unhover();
                     if (root.enabled-at(index)) {
                         root.picked(index);
                     }

@@ -5,20 +5,25 @@
 // assertions read the description section's realized bottom edge and
 // the page scroll's extents from Rust
 // (`probes/task_detail_fit_probe_tests.rs`); the probe only carries
-// the mount and the theme-scale export.
+// the mount and the theme-scale export. The #1483 narrow-width
+// catalogue adds the habit caption-row seams plus an offscreen
+// single-line caption reference (the wrap witness's baseline).
 
-import { Theme } from "../ui/theme.slint";
-import { TaskView, TaskDetailModel } from "../ui/views/task-view.slint";
+import { Theme, RoleText, Typography } from "../ui/theme.slint";
+import { TaskView, TaskDetailModel, HabitDetailModel, HabitCaptionFacts } from "../ui/views/task-view.slint";
 
-export { Theme }
+export { Theme, HabitCaptionFacts }
 
 export component TaskDetailFitProbe inherits Window {
     in property <TaskDetailModel> task;
+    // The habit editor's pushed half (the #1483 narrow-width arms).
+    in property <HabitDetailModel> habit;
 
     detail := TaskView {
         width: 100%;
         height: 100%;
         task: root.task;
+        habit: root.habit;
     }
 
     // The typed observation seams (the view's out properties,
@@ -26,4 +31,15 @@ export component TaskDetailFitProbe inherits Window {
     out property <length> page-height: detail.detail-page-height;
     out property <length> page-content-height: detail.detail-page-content-height;
     out property <length> description-bottom: detail.description-rect-y + detail.description-rect-height;
+    // The habit caption-row seams (#1483) ride the exported
+    // HabitCaptionFacts global (the rows publish through it).
+    // The wrap witness's baseline: the same caption role and text,
+    // unwrapped, parked offscreen — its height IS the single-line
+    // height (a fixture reference, never a styling-text oracle).
+    out property <length> anchor-caption-single-line-height: caption-reference.height;
+    caption-reference := RoleText {
+        x: -Theme.space-15 * 8;
+        role: Typography.caption;
+        text: "Weekday anchor — the weekday the period counts from";
+    }
 }

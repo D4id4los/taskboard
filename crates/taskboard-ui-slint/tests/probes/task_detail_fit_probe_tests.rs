@@ -32,6 +32,22 @@ fn run_at(
     rule_count: usize,
     job: impl FnOnce(&TaskDetailFitProbe) + Send + 'static,
 ) {
+    run_mounted(scale, width, height, rule_count, None, job);
+}
+
+/// The shared mount: one driver body for every arm — the habit arms
+/// ride the same fixture through the `habit` builder (the `SonarCloud`
+/// new-code duplication gate: one helper, many arms). The builder is
+/// a plain fn pointer: the model (a non-Send `ModelRc`) is built
+/// inside the driver closure.
+fn run_mounted(
+    scale: f32,
+    width: f32,
+    height: f32,
+    rule_count: usize,
+    habit: Option<fn() -> HabitDetailModel>,
+    job: impl FnOnce(&TaskDetailFitProbe) + Send + 'static,
+) {
     support::driver::run(
         DriverOptions {
             headless_renderer: false,
@@ -39,6 +55,10 @@ fn run_at(
         move |_driver| {
             let window = TaskDetailFitProbe::new().expect("the probe window instantiates");
             window.global::<Theme>().set_base_scale(scale);
+            let is_habit = habit.is_some();
+            if let Some(builder) = habit {
+                window.set_habit(builder());
+            }
             window.set_task(TaskDetailModel {
                 title: "Suppe fertigkochen".into(),
                 stack_title: "To Do".into(),
@@ -58,6 +78,7 @@ fn run_at(
                 ))),
                 can_done: true,
                 can_track_start: true,
+                is_habit,
                 ..Default::default()
             });
             window.show().expect("show on the testing platform");
@@ -68,6 +89,21 @@ fn run_at(
             job(&window);
         },
     );
+}
+
+/// The weekly-habit editor mount (the anchor row's variant gate:
+/// kind 1 mounts the 7-slot weekday strip, the schedule picker rides
+/// `schedule-visible`).
+fn weekly_habit() -> HabitDetailModel {
+    HabitDetailModel {
+        quota_kind: 1,
+        kind: 1,
+        schedule_visible: true,
+        schedule_days: slint::ModelRc::new(std::rc::Rc::new(slint::VecModel::from(vec![
+            false, false, false, false, false, false, false,
+        ]))),
+        ..Default::default()
+    }
 }
 
 /// The loose fit (the D2(a) rest state): the page's viewport is the
@@ -131,6 +167,32 @@ fn the_page_scroll_affordance_tracks_the_content_demand() {
             "the loose fit absorbs without scrolling (content {} vs viewport {})",
             window.get_page_content_height(),
             window.get_page_height()
+        );
+    });
+}
+
+/// #1483 (ruling 3 default) at the narrow cell: the weekday strip
+/// keeps its min width (7 × the 32 px slot + 6 × 4 px spacing — the
+/// empty-square law's geometry, never squeezed by a long caption) and
+/// the anchor caption word-wraps — its realized height exceeds the
+/// fixture's single-line reference. Structural geometry over the
+/// typed seams; no text oracles. Base scale 1.0 keeps the token
+/// arithmetic exact.
+#[test]
+fn the_narrow_cell_wraps_the_caption_and_keeps_the_strip_min_width() {
+    run_mounted(1.0, 320.0, 600.0, 0, Some(weekly_habit), |window| {
+        let facts = window.global::<HabitCaptionFacts>();
+        let strip_min = 7.0 * 32.0 + 6.0 * 4.0;
+        let strip_w = facts.get_weekday_strip_width();
+        assert!(
+            strip_w >= strip_min,
+            "the weekday strip keeps its min width (strip {strip_w} vs min {strip_min})"
+        );
+        let single_line = window.get_anchor_caption_single_line_height();
+        let caption_h = facts.get_anchor_caption_height();
+        assert!(
+            caption_h > single_line,
+            "the caption wrapped to a second line (height {caption_h} vs single line {single_line})"
         );
     });
 }

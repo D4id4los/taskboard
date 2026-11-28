@@ -1030,6 +1030,60 @@ fn g_strip_gates_the_check_glyph_by_the_checked_bit() {
     });
 }
 
+// ---- #1474: the SegmentedControl description seam ------------------
+// The group description arms the tooltip only when non-empty (the
+// blanket rule: defaulting call sites stay tip-less); hover never
+// emits a pick nor moves the caller's selection.
+
+fn seg_first_segment_center(window: &WidgetFrameworkProbeWindow) -> (f32, f32) {
+    (
+        window.get_seg_x() + window.get_seg_w() / 4.0,
+        window.get_seg_y() + window.get_seg_h() / 2.0,
+    )
+}
+
+fn hover(window: &WidgetFrameworkProbeWindow, x: f32, y: f32) {
+    window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(x, y),
+        });
+    advance_probe_clock(0);
+}
+
+#[test]
+fn g_segmented_control_arms_the_tooltip_only_with_a_description() {
+    run_probe(|window| {
+        let state = window.global::<TooltipState>();
+        let (x, y) = seg_first_segment_center(window);
+
+        // The default posture: empty description, no arm.
+        hover(window, x, y);
+        assert!(
+            !state.get_pending(),
+            "the tip-less default never arms the tooltip"
+        );
+
+        // The armed posture: a non-empty description arms on hover,
+        // anchored to the hovered segment, without emitting a pick or
+        // moving the selection (the selection is the caller's int).
+        // Leave and re-enter first: the pointer is still inside the
+        // control, and a `changed` arm needs a transition.
+        window.set_probe_seg_description("picks the keymap preset".into());
+        advance_probe_clock(0);
+        hover(window, 1.0, 1.0);
+        hover(window, x, y);
+        assert!(state.get_pending(), "the description arms the tooltip");
+        let picks = window.get_seg_picked_count();
+        assert_eq!(picks, 0, "hover emits no pick");
+        assert_eq!(window.get_seg_selected(), 0, "hover moves no selection");
+
+        hover(window, 1.0, 1.0);
+        assert!(!state.get_pending(), "leave disarms");
+        assert_eq!(window.get_seg_picked_count(), picks);
+    });
+}
+
 /// #995 currently pins: the raw focus restoration across a
 /// visibility toggle. A scope that held focus is disabled and its
 /// panel hidden and re-shown — the recorded behavior of the testing
