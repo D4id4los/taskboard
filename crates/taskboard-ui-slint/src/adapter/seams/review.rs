@@ -66,12 +66,18 @@ pub(in crate::adapter) fn install_review_ledger_seams(
     bind mut (a), args (text), {        a.reflection_text_draft = text.to_string();
 
     });
-    install_seam!(window: window.on_reflection_editor_mood_edited, adapter: adapter; [bare_mut]
-    bind mut (a), args (text), {        a.reflection_mood_draft = text.to_string();
+    install_seam!(window: window.on_reflection_editor_mood_edited, adapter: adapter;
+    bind mut (a, window), args (text), {        a.reflection_mood_draft = text.to_string();
+    // #1495: force the pass so the validity flavour renders on THIS
+    // edit (the push path owns the flavour; see on_walk_rating_edited).
+    a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_reflection_editor_energy_edited, adapter: adapter; [bare_mut]
-    bind mut (a), args (text), {        a.reflection_energy_draft = text.to_string();
+    install_seam!(window: window.on_reflection_editor_energy_edited, adapter: adapter;
+    bind mut (a, window), args (text), {        a.reflection_energy_draft = text.to_string();
+    // #1495: force the pass so the validity flavour renders on THIS
+    // edit (the push path owns the flavour; see on_walk_rating_edited).
+    a.refresh_forced(&window);
 
     });
     install_seam!(window: window.on_reflection_editor_flag_toggled, adapter: adapter;
@@ -319,6 +325,10 @@ pub(in crate::adapter) fn install_review_walk_seams(
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewCarryDateCommit);
     });
     install_seam!(window: window.on_walk_answer_edited, adapter: adapter; [bare_mut]
+    // #1495: deliberately the bare_mut form — the answer fields carry
+    // no `FieldValidity` flavour (the walk overlay pushes only
+    // mood/energy validity), so a forced refresh per keystroke here
+    // would buy nothing.
     bind mut (a), args (index, text), {        let index = usize::try_from(index).unwrap_or(usize::MAX);
     let Some(walk) = a.view_state.walk_mut() else {
         return;
@@ -328,8 +338,8 @@ pub(in crate::adapter) fn install_review_walk_seams(
     }
     walk.answers[index] = text.to_string();
     });
-    install_seam!(window: window.on_walk_rating_edited, adapter: adapter; [bare_mut]
-    bind mut (a), args (kind, text), {        let Some(walk) = a.view_state.walk_mut() else {
+    install_seam!(window: window.on_walk_rating_edited, adapter: adapter;
+    bind mut (a, window), args (kind, text), {        let Some(walk) = a.view_state.walk_mut() else {
         return;
     };
     // Kind 0 = mood, 1 = energy (the overlay's field order); the
@@ -339,6 +349,10 @@ pub(in crate::adapter) fn install_review_walk_seams(
         0 => walk.mood_text = text.to_string(),
         _ => walk.energy_text = text.to_string(),
     }
+    // #1495: the validity flavour renders in the push path — force
+    // the pass so an invalid keystroke flavours THIS edit, not the
+    // next unrelated refresh (the #1035 reminder-seam precedent).
+    a.refresh_forced(&window);
     });
     install_seam!(window: window.on_walk_record_clicked, adapter: adapter;
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewRecord);
