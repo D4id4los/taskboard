@@ -6,11 +6,17 @@
   2026-11-28; "proposal (2)" accepted: the palette grid replaces the
   current swatch row; free colour selection stays available through the
   enlarged picker).
-- **Status**: DRAFT — pending operator acceptance. The UX journey plan
-  (`.artifacts/plans/2026-11-28-labels-palette-ux-journey-plan.md`) and
-  the dispatch plan
-  (`.artifacts/plans/2026-11-28-labels-palette-dispatch-plan.md`) are
-  PARTIALLY READY until this report is accepted.
+- **Status**: **ACCEPTED by the operator, 2026-11-28.** The operator
+  ruled on all five open decisions (§8): hue bar below; one tab stop +
+  2-D roving cursor; narrow regime compresses to the 24 px floor;
+  board-bar strip deferred — with the added requirement that the
+  deferred round mirrors the **whole colour-picking assembly** onto the
+  board picker via **one shared widget** (§3.7); SV area is the wide
+  band. The UX journey plan
+  (`.artifacts/plans/2026-11-28-labels-palette-ux-journey-plan.md`) is
+  ACCEPTED and the dispatch plan
+  (`.artifacts/plans/2026-11-28-labels-palette-dispatch-plan.md`) is
+  READY.
 - **Scope**: docs only; no production code in this round.
 
 ## 1. Current-state map of the dialog
@@ -194,7 +200,8 @@ taken together ≥ two-thirds of the dialog width, ideally full width.
 
 ### 3.1 Hue bar placement: below the tone square
 
-**Decision: the hue bar goes below the SV square.** Justification:
+**Decision (operator ruling, 2026-11-28): the hue bar goes below the SV
+square.** Justification:
 - The square is the precision surface — it deserves the dominant,
   first-read position directly under the colour field whose draft it
   rewrites; the eye path runs field → preview → square → hue bar,
@@ -271,6 +278,68 @@ dispatch plan names it per prompt.
 picker, same semantics), `colour-edited(string)` (field). Keyboard
 nudge steps stay as-is (±3° / ±5 %). The journey plan's §7 records the
 empty delta explicitly; no `seam_inventory.rs` additions.
+
+### 3.7 The shared colour-picking assembly widget (operator ruling 4's added requirement)
+
+The operator's deferred-round ruling adds a structural requirement: the
+layout of **all** colour-picking elements — the free picker pair (tone
+area + hue bar) **and** the colour×tone swatch grid — is defined in
+**one place** under `ui/widgets/` and re-used wherever colour is
+picked. This round defines that place; the follow-up round (#1620)
+consumes it on the board side.
+
+**The widget**: `ColourPickerAssembly`, in
+`crates/taskboard-ui-slint/ui/widgets/colour-pickers.slint` (SPDX
+`AGPL-3.0-only` header per the crate's convention). It owns:
+
+- The **tone area + hue bar pair** (the free picker): vertical
+  arrangement, bar below the area (§3.1), the ≥ 2/3 / full-width law
+  (§3.2), the 64 px / 24 px band heights.
+- The **colour×tone swatch grid**: the 9×3 `GridLayout`, 32 px cells /
+  4 px gaps (§2.2), the selection/hover/focus ring grammar (§2.3), the
+  roving-cursor keyboard model — one tab stop, arrows move, Enter
+  activates (§2.4, ruling 2).
+- The **narrow-regime compression**: cells compress to the 24 px AA
+  floor, explicit `min-width`/`max-width` bindings, Flickable only as
+  the unreachable-regime fallback (§2.5, ruling 3).
+- The **relative arrangement** of the two elements when both are
+  mounted (§3.3's stack posture: picker pair, then grid, reading as one
+  colour section).
+
+**API surface** (properties + callbacks only — no business logic; the
+UI is a dumb presentation client, AGENTS §1):
+
+- `in property <[color]> swatches` / `in property <int> swatch-selected`
+  — the grid's model and armed index (the existing flat
+  `col·3+row` contract, unchanged).
+- `in property <float> hue` / `sat` / `val` + `in property <color>
+  hue-colour` — the picker pair's projection (the US-28 seams, read
+  only).
+- `in property <PickMode> mode` — `grid-only | free-only | both`
+  (enum declared in the widget file); mounts/unmounts the assembly's
+  elements accordingly.
+- `callback swatch-clicked(int)` / `hue-picked(float)` /
+  `sat-val-picked(float, float)` — the identical existing seams,
+  forwarded verbatim; zero adapter delta (§3.6).
+
+The widget contains no colour math, no mint/parse, no model mutation —
+everything it renders arrives via the properties, everything it does
+leaves via the callbacks.
+
+**Consumer sequencing — decision (i): the board colour picker is left
+untouched in this round; it migrates in the #1620 follow-up.** Reason:
+today's board picker is **not a thin call site** — it is a hand-rolled
+inline strip inside `app-window.slint` (the `board-color-host`
+`AnchoredOverlayHost` mount, ~lines 1672–1721: its own 16 px cells,
+selection border, `TouchArea`s, and the panel geometry law). A
+"cheap" migration is not available; migrating it now would drag the
+overlay-host plumbing, `BoardBarFacts` anchoring, and its own walk
+stop into this round's chunks, tripling the diff against the
+docs-only scope. The labels overlay dialog becomes the assembly's
+**first consumer in this round** (both dispatch chunks land it); the
+board picker becomes the **second consumer in the deferred round**
+(#1620), where its inline strip is deleted and re-mounted as
+`ColourPickerAssembly { mode: grid-only; }` inside the existing host.
 
 ## 4. Accessibility
 
@@ -356,34 +425,46 @@ from the scope's label and the field's value echo.)
 4. **Tab-order flip** (square before strip): a behaviour change inside
    US-28's accepted shape; the journey plan amendment (US-40) records
    it as a ruling so stage 3 reviews it as intended, not as drift.
-5. **Board colour strip divergence**: the board-bar picker
-   (`us29_s2`, `us12`) consumes the same `derived_swatches()` but keeps
-   its own strip this round; visual grammar divergence between the two
-   pickers is a known cosmetic risk, homed in the backlog (#1620).
+5. **Board colour strip divergence (bounded by ruling 4)**: the
+   board-bar picker (`us29_s2`, `us12`) keeps its hand-rolled inline
+   strip this round (`app-window.slint`'s `board-color-host` mount),
+   so the two pickers' visual grammar diverges until the deferred
+   round. Ruling 4 bounds the divergence's lifetime: #1620 now
+   mandates deleting the inline strip and re-mounting the shared
+   `ColourPickerAssembly` (§3.7), so the divergence is temporary by
+   construction rather than an open question.
 
 ## 7. Size estimate
 
-- Chunk 1 (grid component + mapping): ~120 lines slint + ~40 lines
-  probe/journey tests — **S/M**.
-- Chunk 2 (dialog integration + picker enlargement + walk extent +
-  goldens): ~80 lines slint across two files, walk/probe edits, two
-  golden regens — **M**.
-- Combined diff: roughly 250–350 lines including tests; no domain,
+- Chunk 1 (the shared `ColourPickerAssembly` widget, §3.7): ~180
+  lines slint (the widget file: picker pair + grid + mode enum) +
+  widget-level tests — **M**.
+- Chunk 2 (dialog integration via the widget + flat-index mapping +
+  grid keyboard model): ~80 lines slint in `labels-overlay.slint` +
+  ~40 lines probe/journey tests — **S/M**.
+- Chunk 3 (picker enlargement inside the widget + walk extent +
+  goldens): walk/probe edits, two golden regens — **M**.
+- Combined diff: roughly 300–400 lines including tests; no domain,
   adapter, or command changes.
 
-## 8. Open decisions (options + recommendation + consequence)
+## 8. Decisions — RESOLVED by operator rulings (2026-11-28)
 
-| # | Decision | Options | Recommendation | Consequence if taken |
-|---|---|---|---|---|
-| 1 | Hue bar above vs below the square | above / below | **below** (§3.1) | tab order flips to square→strip; recorded as US-40 ruling |
-| 2 | Grid keyboard model | one tab stop with roving cursor / 27 tab stops | **one tab stop + arrows** (§2.4) | mask extent +1 (grid), not +27; walk probes scale |
-| 3 | Narrow-dialog posture | compress cells to 24 px floor / Flickable wrap | **compress to the 24 px AA floor** (§2.5) | no scrolling grammar introduced; Flickable filed as the unreachable-regime fallback |
-| 4 | Board colour strip adopts the grid too | same-round / defer | **defer** — labels only (#1598's scope; the board strip does not overflow: it lives in a wider surface) | backlog issue keeps the shared-component follow-up; two consumers may diverge visually until then |
-| 5 | SV area literal square vs 344×64 band | square (344×344) / band (344×64) | **band** (§3.2) | dialog height stays content-capped; the "square area" requirement reads as the 2-D surface, not the aspect |
+All five open decisions are ruled; no open decision remains. The
+operator's rulings, and where each lands in this report:
+
+| # | Decision | Ruling | Where |
+|---|---|---|---|
+| 1 | Hue bar above vs below the square | **below** | §3.1 |
+| 2 | Grid keyboard model | **one tab stop + 2-D roving cursor** (arrows move, Enter activates) | §2.4 |
+| 3 | Narrow-dialog posture | **cells compress to the 24 px floor**; Flickable only as the unreachable-regime fallback | §2.5 |
+| 4 | Board colour strip | **deferred** — with the added requirement that the deferred issue mirrors the **whole colour-picking assembly** from the labels onto the board colour picker: the layout of all colour-picking elements (free picker + colour swatches) is defined in **one place** in `widgets/` and re-used in both | §3.7, #1620 |
+| 5 | SV area aspect | **wide band** (344×64), not a literal square | §3.2 |
 
 ## 9. Non-goals (each already homed)
 
-- Board-bar colour strip redesign — decision 5's follow-up issue, #1620.
+- Board-bar colour strip / board picker assembly migration — decision
+  4's follow-up issue, #1620 (mirror the shared `ColourPickerAssembly`,
+  §3.7, onto the board colour picker).
 - Touch-friendly (44/48 px) sizing mode — standing backlog
   (`docs/widget_interactions.org` §sizing note), untouched.
 - Any change to the colour mint/parse vocabulary, the CLI's
