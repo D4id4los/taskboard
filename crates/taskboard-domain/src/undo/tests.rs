@@ -3605,6 +3605,153 @@ fn undo_of_delete_stack_refuses_when_the_stack_row_gone() {
     ));
 }
 
+// ---- the wave-1 board-edit inverses (#357, design §2.1) -------------------
+
+#[test]
+fn undo_of_rename_board_restores_title_and_clocks() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let pre = h.disk.boards[&board].clone();
+    h.exec(&StateCommand::RenameBoard {
+        board,
+        title: "renamed".into(),
+    })
+    .expect("renamed");
+    let stamped = h.disk.boards[&board].clocks.title;
+    h.exec(&StateCommand::Undo).expect("undone");
+    let after = &h.disk.boards[&board];
+    // The pre-value is restored verbatim; the inverse is a fresh edit
+    // (D-U2), so the field clock re-stamps past the verb's own stamp.
+    assert_eq!(after.title, pre.title);
+    assert_ne!(after.clocks.title, stamped);
+    // Nothing else on the board moved.
+    assert_eq!(after.color, pre.color);
+    assert_eq!(after.clocks.color, pre.clocks.color);
+    assert_eq!(after.archived, pre.archived);
+    assert_eq!(after.clocks.archived, pre.clocks.archived);
+    assert_eq!(after.remote, pre.remote);
+}
+
+#[test]
+fn undo_of_set_board_color_restores_color() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let pre = h.disk.boards[&board].clone();
+    h.exec(&StateCommand::SetBoardColor {
+        board,
+        color: crate::entities::Color::new("ff0000"),
+    })
+    .expect("recolor");
+    h.exec(&StateCommand::Undo).expect("undone");
+    let after = &h.disk.boards[&board];
+    // The color value restores; the inverse re-stamps the color clock
+    // fresh (D-U2), so only the untouched fields stay clock-equal.
+    assert_eq!(after.color, pre.color);
+    assert_eq!(after.title, pre.title);
+    assert_eq!(after.clocks.title, pre.clocks.title);
+    assert_eq!(after.archived, pre.archived);
+    assert_eq!(after.clocks.archived, pre.clocks.archived);
+}
+
+#[test]
+fn undo_of_set_board_archived_restores_flag() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let pre = h.disk.boards[&board].clone();
+    h.exec(&StateCommand::SetBoardArchived {
+        board,
+        archived: true,
+    })
+    .expect("archived");
+    h.exec(&StateCommand::Undo).expect("undone");
+    let after = &h.disk.boards[&board];
+    // The flag restores; the archived clock re-stamps fresh (D-U2),
+    // so only the untouched fields stay clock-equal.
+    assert!(!after.archived);
+    assert_eq!(after.title, pre.title);
+    assert_eq!(after.clocks.title, pre.clocks.title);
+    assert_eq!(after.color, pre.color);
+    assert_eq!(after.clocks.color, pre.clocks.color);
+}
+
+#[test]
+fn board_edit_undo_refuses_on_newer_foreign_write() {
+    let mut h = Harness::new();
+    let board = h.board();
+    h.exec(&StateCommand::RenameBoard {
+        board,
+        title: "renamed".into(),
+    })
+    .expect("renamed");
+    // A third-party write to the same field after the verb (a fold
+    // adopt of a newer remote row) — the undo's watermark check must
+    // refuse typed and leave the row standing.
+    let foreign = h.disk.boards.get_mut(&board).expect("board present");
+    foreign.clocks.title = ts(9_999_999);
+    foreign.title = "foreign".into();
+    h.sync();
+    let err = h.exec(&StateCommand::Undo);
+    assert!(matches!(
+        err,
+        Err(CommandError::TargetNoLongerInvertible {
+            entity: JournalEntity::Board(_),
+            field: UndoField::Title,
+            ..
+        })
+    ));
+    assert_eq!(h.disk.boards[&board].title, "foreign");
+}
+
+#[test]
+fn board_edit_undo_redo_round_trip_restores_the_edit() {
+    let mut h = Harness::new();
+    let board = h.board();
+    h.exec(&StateCommand::RenameBoard {
+        board,
+        title: "renamed".into(),
+    })
+    .expect("renamed");
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert_eq!(h.disk.boards[&board].title, "board");
+    let outcome = h.exec(&StateCommand::Redo).expect("redone");
+    assert!(matches!(outcome, CommandOutcome::Redone { .. }));
+    assert_eq!(h.disk.boards[&board].title, "renamed");
+}
+
+/// The no-migration law (design §2.1): a legacy persisted entry that
+/// recorded `NotUndoable(BoardCeremony)` for one of the reclassified
+/// verbs decodes unchanged and keeps refusing — the entry's *stored*
+/// facts are the oracle, never a fresh classification.
+#[test]
+fn legacy_ceremony_entry_for_a_board_edit_still_refuses() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let entry = JournalEntry {
+        id: h.ids.new_journal_id(),
+        parent: h.journal.head,
+        command: StateCommand::RenameBoard {
+            board,
+            title: "renamed".into(),
+        },
+        facts: UndoFacts::NotUndoable(NotUndoableReason::BoardCeremony),
+        ops: Vec::new(),
+        pushed: false,
+        board: Some(board),
+        created_at: ts(1_000_060),
+    };
+    let id = entry.id;
+    h.journal.entries.push(entry);
+    h.journal.head = Some(id);
+    h.sync();
+    let err = h.exec(&StateCommand::Undo);
+    assert!(matches!(
+        err,
+        Err(CommandError::TargetNotUndoable(
+            NotUndoableReason::BoardCeremony
+        ))
+    ));
+}
+
 // ---- the proptest corpus (#356) -------------------------------------------
 
 use crate::test_support::proptest_config;
