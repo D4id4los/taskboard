@@ -64,8 +64,10 @@ pub(crate) async fn with_core<T>(
     result
 }
 
-/// Resolves a stack selector: exact uuid wins, then exact live title;
-/// `None` requires exactly one live stack.
+/// Resolves a stack selector: exact uuid wins, then a unique ≥8-char
+/// case-insensitive uuid prefix (the `resolve_task` tier, lifted
+/// #180), then exact live title; `None` requires exactly one live
+/// stack. Exact uuid stays first, so existing scripts keep working.
 pub(crate) fn resolve_stack(
     state: &AppState,
     selector: Option<&str>,
@@ -91,6 +93,20 @@ pub(crate) fn resolve_stack(
         if live.iter().any(|s| s.id == id) {
             return Ok(id);
         }
+    }
+    let prefix_hits: Vec<&Stack> =
+        crate::commands::uuid_prefix_hits(live.iter().copied(), selector, |s| s.id.as_uuid());
+    match prefix_hits.len() {
+        1 => return Ok(prefix_hits[0].id),
+        n if n > 1 => {
+            return Err(CommandError::AmbiguousStack {
+                candidates: prefix_hits
+                    .iter()
+                    .map(|s| AmbiguousCandidate::new(&s.title, s.id.as_uuid().to_string()))
+                    .collect(),
+            });
+        }
+        _ => {}
     }
     let matches: Vec<StackId> = live
         .iter()
@@ -705,22 +721,16 @@ pub(crate) fn resolve_task(state: &AppState, selector: &str) -> Result<TaskId, C
             .map(|t| AmbiguousCandidate::new(&t.title, t.id.as_uuid().to_string()))
             .collect()
     };
-    if selector.len() >= 8 {
-        let needle = selector.to_lowercase();
-        let prefix_hits: Vec<&taskboard_domain::Task> = live
-            .iter()
-            .filter(|t| t.id.as_uuid().to_string().starts_with(&needle))
-            .copied()
-            .collect();
-        match prefix_hits.len() {
-            1 => return Ok(prefix_hits[0].id),
-            n if n > 1 => {
-                return Err(CommandError::AmbiguousTask {
-                    candidates: candidates(&prefix_hits),
-                });
-            }
-            _ => {}
+    let prefix_hits: Vec<&taskboard_domain::Task> =
+        crate::commands::uuid_prefix_hits(live.iter().copied(), selector, |t| t.id.as_uuid());
+    match prefix_hits.len() {
+        1 => return Ok(prefix_hits[0].id),
+        n if n > 1 => {
+            return Err(CommandError::AmbiguousTask {
+                candidates: candidates(&prefix_hits),
+            });
         }
+        _ => {}
     }
     let title_hits: Vec<&taskboard_domain::Task> = live
         .iter()
@@ -1246,6 +1256,78 @@ mod predicate_tests {
             resolve_stack(&state, Some("ghost")),
             Err(CommandError::UnknownStack(_))
         ));
+    }
+
+    /// The lifted prefix tier (#180): a unique ≥8-char case-insensitive
+    /// uuid prefix resolves a stack after the exact-uuid leg; a shorter
+    /// selector skips the tier; a tombstone's prefix never resolves.
+    #[test]
+    fn resolve_stack_accepts_unique_uuid_prefixes() {
+        let a = stack(0x1234_5678_0000_0000_0000_0000_0000_0001, "alpha", 0, false);
+        let id = a.id;
+        let dead = {
+            let mut s = stack(0x9999_0000_0000_0000_0000_0000_0000_0003, "buried", 2, true);
+            s.deleted = true;
+            s
+        };
+        let state = state_with(&[a, stack(2, "beta", 1, false), dead], &[], &[]);
+        let full = id.as_uuid().to_string();
+        assert_eq!(
+            resolve_stack(&state, Some(&full)).expect("exact uuid stays first"),
+            id
+        );
+        assert_eq!(
+            resolve_stack(&state, Some(&full[..8])).expect("unique prefix"),
+            id,
+            "an 8-char prefix unique in the live set resolves"
+        );
+        // Case-insensitive: uuids render lowercase, the selector need not.
+        assert_eq!(
+            resolve_stack(&state, Some(&full[..8].to_uppercase())).expect("uppercase prefix"),
+            id
+        );
+        // Below the 8-char floor the tier is skipped (a short selector
+        // over a whole id universe is noise).
+        assert!(matches!(
+            resolve_stack(&state, Some(&full[..7])),
+            Err(CommandError::UnknownStack(_))
+        ));
+        // The tombstone's prefix is invisible to the live filter.
+        assert!(matches!(
+            resolve_stack(&state, Some("99990000")),
+            Err(CommandError::UnknownStack(_))
+        ));
+    }
+
+    /// Several stacks sharing an 8-char prefix window are the typed
+    /// ambiguity carrying the matched subset's title-uuid pairs (#180
+    /// composed with #225 — the error alone disambiguates).
+    #[test]
+    fn resolve_stack_prefix_collision_is_typed_ambiguous_with_uuid_pairs() {
+        let a = stack(
+            0x1234_5670_0000_0000_0000_0000_0000_0001,
+            "twin-a",
+            0,
+            false,
+        );
+        let b = stack(
+            0x1234_5670_0000_0000_0000_0000_0000_0002,
+            "twin-b",
+            1,
+            false,
+        );
+        let state = state_with(&[a, b], &[], &[]);
+        let shared = StackId::from_uuid(Uuid::from_u128(0x1234_5670_0000_0000_0000_0000_0000_0001))
+            .as_uuid()
+            .to_string();
+        let err = resolve_stack(&state, Some(&shared[..8])).expect_err("two prefix hits");
+        let CommandError::AmbiguousStack { candidates } = &err else {
+            panic!("a shared prefix is the typed ambiguity, got {err:?}");
+        };
+        assert_eq!(candidates.len(), 2);
+        let titles: Vec<&str> = candidates.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, vec!["twin-a", "twin-b"]);
+        assert_ne!(candidates[0].id, candidates[1].id, "uuids disambiguate");
     }
 
     // ---- resolve_target (the remap table, plan §3 #7) ----------------------

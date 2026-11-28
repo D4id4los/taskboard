@@ -15,8 +15,10 @@ use crate::commands::{AmbiguousCandidate, CommandError, outcome_mismatch};
 use crate::config::AppConfig;
 use crate::secrets::CredentialStore;
 
-/// Resolves a label selector: exact uuid, then exact live title (the
-/// `resolve_stack` shape; prefixes stay a task-only affordance).
+/// Resolves a label selector: exact uuid, then a unique ≥8-char
+/// case-insensitive uuid prefix (the `resolve_task` tier, lifted
+/// #180), then exact live title (the `resolve_stack` shape). Exact
+/// uuid stays first, so existing scripts keep working.
 pub(crate) fn resolve_label(state: &AppState, selector: &str) -> Result<LabelId, CommandError> {
     let mut live: Vec<&taskboard_domain::Label> =
         state.labels.values().filter(|l| !l.deleted).collect();
@@ -26,6 +28,20 @@ pub(crate) fn resolve_label(state: &AppState, selector: &str) -> Result<LabelId,
         if live.iter().any(|l| l.id == id) {
             return Ok(id);
         }
+    }
+    let prefix_hits: Vec<&taskboard_domain::Label> =
+        crate::commands::uuid_prefix_hits(live.iter().copied(), selector, |l| l.id.as_uuid());
+    match prefix_hits.len() {
+        1 => return Ok(prefix_hits[0].id),
+        n if n > 1 => {
+            return Err(CommandError::AmbiguousLabel {
+                candidates: prefix_hits
+                    .iter()
+                    .map(|l| AmbiguousCandidate::new(&l.title, l.id.as_uuid().to_string()))
+                    .collect(),
+            });
+        }
+        _ => {}
     }
     let hits: Vec<&taskboard_domain::Label> = live
         .iter()
@@ -423,6 +439,61 @@ mod tests {
         assert!(
             matches!(err, CommandError::AmbiguousLabel { ref candidates } if candidates.len() == 2)
         );
+    }
+
+    /// The lifted prefix tier (#180): a unique ≥8-char case-insensitive
+    /// uuid prefix resolves a live label after the exact-uuid leg; a
+    /// shorter selector skips the tier; a tombstone's prefix never
+    /// resolves.
+    #[test]
+    fn resolve_label_accepts_unique_uuid_prefixes() {
+        let a = label(0x1234_5678_0000_0000_0000_0000_0000_0001, "alpha");
+        let id = a.id;
+        let mut dead = label(0x9999_0000_0000_0000_0000_0000_0000_0003, "buried");
+        dead.deleted = true;
+        let state = state_with(vec![a, label(0x2, "beta"), dead]);
+        let full = id.as_uuid().to_string();
+        assert!(matches!(
+            resolve_label(&state, &full),
+            Ok(got) if got == id
+        ));
+        assert!(
+            matches!(resolve_label(&state, &full[..8]), Ok(got) if got == id),
+            "an 8-char prefix unique in the live set resolves"
+        );
+        // Case-insensitive: uuids render lowercase, the selector need not.
+        assert!(matches!(resolve_label(&state, &full[..8].to_uppercase()), Ok(got) if got == id));
+        // Below the 8-char floor the tier is skipped.
+        assert!(matches!(
+            resolve_label(&state, &full[..7]),
+            Err(CommandError::UnknownLabel(_))
+        ));
+        // The tombstone's prefix is invisible to the live filter.
+        assert!(matches!(
+            resolve_label(&state, "99990000"),
+            Err(CommandError::UnknownLabel(_))
+        ));
+    }
+
+    /// Several labels sharing an 8-char prefix window are the typed
+    /// ambiguity carrying the matched subset's title-uuid pairs (#180
+    /// composed with #225 — the error alone disambiguates).
+    #[test]
+    fn resolve_label_prefix_collision_is_typed_ambiguous_with_uuid_pairs() {
+        let a = label(0x1234_5670_0000_0000_0000_0000_0000_0001, "twin-a");
+        let b = label(0x1234_5670_0000_0000_0000_0000_0000_0002, "twin-b");
+        let state = state_with(vec![a, b]);
+        let shared = LabelId::from_uuid(Uuid::from_u128(0x1234_5670_0000_0000_0000_0000_0000_0001))
+            .as_uuid()
+            .to_string();
+        let err = resolve_label(&state, &shared[..8]).expect_err("two prefix hits");
+        let CommandError::AmbiguousLabel { candidates } = &err else {
+            panic!("a shared prefix is the typed ambiguity, got {err:?}");
+        };
+        assert_eq!(candidates.len(), 2);
+        let titles: Vec<&str> = candidates.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, vec!["twin-a", "twin-b"]);
+        assert_ne!(candidates[0].id, candidates[1].id, "uuids disambiguate");
     }
 
     #[test]
