@@ -258,10 +258,12 @@ FOUND_EV=""
 # Token match (#965): boundary-anchored — the token must not be
 # preceded or followed by an identifier character, so `save` does not
 # match `save_extra` / `on_save_extra` (the #920 substring class, gate
-# edition). Tokens are identifier-shaped by the plan grammar, so no
-# regex escaping is needed; an honest occurrence in real source is
-# always delimited by punctuation, whitespace or end of line, so the
-# anchor never turns an honest match into a miss.
+# edition). A plan cell is plan prose, not a validated identifier
+# (#1577), so the pattern construction goes through `ere_sep_widen`:
+# every ERE metacharacter is escaped before the separator pass — an
+# unescaped `.` (or `+`, `(`) would match a symbol whose name differs
+# by more than separator drift (self-test 32; #1585, the #1577 fix
+# applied to the second widening site).
 tok_match() { # tok_match <token> <file>...
   local tok=$1 f out re
   shift
@@ -275,7 +277,7 @@ tok_match() { # tok_match <token> <file>...
   # stays boundary-anchored + first-hit — a cell that is genuinely
   # absent never normalizes into a hit, and two matching callbacks
   # cannot turn one cell into two credits.
-  re=${tok//_/[-_]}
+  re=$(ere_sep_widen "$tok")
   for f in "$@"; do
     [[ -f $f ]] || continue
     if out=$(grep -nE -- "(^|[^A-Za-z0-9_])${re}([^A-Za-z0-9_]|$)" "$f" 2>/dev/null | head -n 1); then
@@ -1019,6 +1021,27 @@ self_test() {
   else
     echo "self-test 31 (#1577 ERE metacharacters in a cell never widen into a match): FAIL (exit $code, $c MISSING rows)"
     sed 's/^/    /' "$tmp/metachar.out"
+    rc=1
+  fi
+
+  # 32. #1585 tok_match metacharacter honesty: the action cell
+  #     `Fixture.Tap` must not resolve against the unrelated
+  #     `FixtureXTap` symbol — the tok_match widening escapes ERE
+  #     metacharacters first (the same #1577 discipline
+  #     adapter_match applies), so `.` never becomes the any-char
+  #     wildcard. Without the escaping the unescaped pattern matches
+  #     the witness symbol and the row reads FOUND (the adapter gate
+  #     masked exactly this over-match in case 31's fixture — there
+  #     the slint side matched, only the honest adapter check saved
+  #     the verdict).
+  bash "${BASH_SOURCE[0]}" "$fx/plan-tokmetachar.md" --gate --root "$fx/tree" \
+    >"$tmp/tokmetachar.out" 2>&1 && code=0 || code=$?
+  c=$(grep -c 'W-1 action Fixture\.Tap → MISSING$' "$tmp/tokmetachar.out" || true)
+  if [[ $code -eq 1 && $c -eq 1 ]]; then
+    echo "self-test 32 (#1585 tok_match metacharacters never widen into a match): PASS"
+  else
+    echo "self-test 32 (#1585 tok_match metacharacters never widen into a match): FAIL (exit $code, $c MISSING rows)"
+    sed 's/^/    /' "$tmp/tokmetachar.out"
     rc=1
   fi
 
