@@ -11,14 +11,16 @@
   (§1 current state, §2 scope — normative, §3 risks, §4 operator
   decisions OD-1…OD-5, §5 sizes), UX journey plan
   `.artifacts/plans/2026-11-28-board-verb-undo-wave1-ux-journey-plan.md`
-  (DRAFT — **gated on operator acceptance before chunk 1 dispatch**;
+  (ACCEPTED by the operator, 2026-11-28;
   US-1…US-3, W-1…W-7, R-1…R-3), plus the operator's chunking
   decision implied by the ruling. Restore-family precedent:
   `.artifacts/plans/2026-11-18-state-restore-family-plan.md` D-3/D-5;
   undo architecture: `.artifacts/plans/2026-10-19-undo-architecture-design-plan.md` §3.
-- **Status**: PARTIALLY READY — all three chunks are dispatchable in
-  order once (i) the operator accepts OD-1…OD-5 (or amends them) and
-  (ii) the UX journey plan is ACCEPTED. Chunk 1 and 2 touch the same
+- **Status**: READY — the operator accepted the design round and the
+  UX journey plan on 2026-11-28 (rulings: OD-1 (a), OD-2 (a),
+  OD-3 **re-ask the confirm on redo** — overruling the report's
+  original no-re-arm recommendation, OD-4 yes, OD-5 confirmed). All
+  three chunks are dispatchable in order. Chunk 1 and 2 touch the same
   domain files (`undo.rs`, `journal.rs` tests) and are serial; chunk 3
   depends on both.
 
@@ -27,7 +29,7 @@
 | Chunk | Origin slice | Branch | Covers | UX coverage | Size |
 |---|---|---|---|---|---|
 | 1 | design §2.1 | `feat/board-edit-verb-undo` | `undo.rs` classification arms (2 matches) + 3 inverse-synthesis rows + watermark passthrough for `RenameBoard`/`SetBoardColor`/`SetBoardArchived`; re-pin the two ceremony-fence tests; no UI, no captions | US-1/S1–S3 (engine legs; toast rows W-3/W-4 are generic and render unchanged) | S |
-| 2 | design §2.2, §3, OD-1/OD-2/OD-3 | `feat/board-delete-undo-recovery` | `DeleteBoard` → `PreImages`; composite inverse (board + stacks + tasks + labels + #900 rule-resurrects); pre-push op retraction + flush re-queue (OD-2); post-push unbound-restore posture + typed receipt fact (OD-1); redo-without-reconfirm (OD-3) | US-2/S2–S5 engine legs | M |
+| 2 | design §2.2, §3, OD-1/OD-2/OD-3 | `feat/board-delete-undo-recovery` | `DeleteBoard` → `PreImages`; composite inverse (board + stacks + tasks + labels + #900 rule-resurrects); pre-push op retraction + flush re-queue (OD-2); post-push unbound-restore posture + typed receipt fact (OD-1); redo re-arms the confirm ceremony — confirm re-deletes, cancel leaves the redo entry on the stack (OD-3, as ruled) | US-2/S2–S5 engine legs | M |
 | 3 | design §2 (surfaces), OD-4; UX plan W-1/W-2 + journey tests | `feat/board-verb-undo-surfaces` | caption changes (BoardDelete/BoardArchive), journey-test file `board_verb_undo_journeys.rs` (W-3…W-7 + caption tests), CLI receipt tests, CHANGELOG + `docs/architecture.org` line | US-1, US-2, US-3 end-to-end; `scripts/ux-coverage.sh <plan> --gate` must exit 0 | S |
 
 **Dependency graph**: 1 → 2 → 3, strictly serial (chunks 1 and 2 both
@@ -237,8 +239,11 @@ Report: verdict, findings, fixes, PR URL, worktree-removed confirmation.
   retracts the queued `LocalOp::DeleteBoard` op and re-queues one
   `FlushBoardAppData(board)` (OD-2 — cancelled child ops stay
   cancelled); post-push undo restores locally, board unbound, typed
-  receipt fact (OD-1); redo re-deletes without re-arming the confirm
-  (OD-3). Non-goals: no remote resurrection attempt, no new
+  receipt fact (OD-1); redo **re-arms the `BoardDelete` confirm
+  ceremony** (OD-3, as ruled): confirm → the cascade re-runs and the
+  redo pointer advances; cancel → nothing dispatched and the redo
+  entry stays on the stack. Non-goals: no remote resurrection attempt
+  (recreate-and-push-into is #1618, not this wave), no new
   StateCommand, no retention knob, no caption changes (chunk 3).
 - **Re-pin, never weaken**: the shrinking
   `board_ceremony_commands_never_journal_pre_images` list loses
@@ -248,7 +253,9 @@ Report: verdict, findings, fixes, PR URL, worktree-removed confirmation.
   (board/stacks/tasks/labels live with pre-delete values, rules
   resurrected, delete op retracted, flush re-queued),
   `undo_of_pushed_delete_board_restores_unbound` (typed unbound fact),
-  `redo_of_undone_delete_board_re_deletes_without_confirm`,
+  `redo_of_undone_delete_board_re_arms_the_confirm` (confirm exit:
+  cascade re-runs, redo pointer advances; cancel exit: nothing
+  dispatched, the entry stays on the stack),
   `delete_board_undo_refuses_on_newer_foreign_board_write` (watermark),
   proptest inverse round-trip (delete → undo → equal → redo → equal),
   legacy-entry compat test; fast gate green.
@@ -289,7 +296,7 @@ Report: per-gate results, deviations and why.
 You are the stage-3 REVIEW agent for chunk 2 of the board-verb undo wave 1 (branch feat/board-delete-undo-recovery).
 
 1. Read AGENTS.md, the design report §2.2/§3/§4, the dispatch plan §1/§3 (the code-quality mandate applies to you), and the stage-1 plan; review the full branch diff in ../taskboard-WT-feat-board-delete-undo-recovery after rebasing onto origin/main.
-2. Functional focus (chunk-specific traps): (a) the composite batch is all-or-nothing under the existing watermark — partial application is the #1 failure shape; (b) task-restore-before-rule-resurrect ordering is load-bearing (the #900 divergence guard's owner must exist); (c) a post-push undo must plan zero remote ops — grep the diff for any LocalOp enqueue reachable from the unbound-restore path; (d) the pre-push retraction must not resurrect FailOp'd child ops (OD-2); (e) redo re-deletes without re-arming the ceremony (OD-3) and the ceremony confirm itself is unchanged; (f) the proptest round-trip must assert exact state equality both ways.
+2. Functional focus (chunk-specific traps): (a) the composite batch is all-or-nothing under the existing watermark — partial application is the #1 failure shape; (b) task-restore-before-rule-resurrect ordering is load-bearing (the #900 divergence guard's owner must exist); (c) a post-push undo must plan zero remote ops — grep the diff for any LocalOp enqueue reachable from the unbound-restore path; (d) the pre-push retraction must not resurrect FailOp'd child ops (OD-2); (e) redo RE-ARMS the BoardDelete ceremony (OD-3, as ruled): the confirm exit re-deletes and advances the redo pointer, the cancel exit dispatches nothing and leaves the entry on the redo stack — the forward ceremony confirm itself is unchanged; (f) the proptest round-trip must assert exact state equality both ways.
 3. Code-quality mandate: (verbatim from §1).
 4. Re-run the fast gate yourself; any failure is a finding.
 5. Fix on the branch (amend/reword).
