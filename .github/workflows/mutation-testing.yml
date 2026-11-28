@@ -394,14 +394,20 @@ jobs:
         # leave an empty slice and a delta shard legitimately has
         # nothing to do.
         if: success() && (steps.run.outcome == 'success' || steps.run.outcome == 'skipped')
-        run: echo "sweep ran to completion" > swept.txt
+        # The FILE name is unique per shard: finalize downloads all
+        # marker artifacts into ONE directory (download-artifact
+        # merge-multiple), and identically-named files across merged
+        # artifacts overwrite each other — a single swept.txt would
+        # count as 1 marker no matter how many shards uploaded, and
+        # finalize would refuse every complete sweep forever.
+        run: echo "sweep ran to completion" > "swept-${{ matrix.spec }}-${{ matrix.k }}of${{ matrix.n }}.txt"
 
       - name: Upload the swept marker (${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }})
         if: success() && (steps.run.outcome == 'success' || steps.run.outcome == 'skipped')
         uses: actions/upload-artifact@v7
         with:
           name: mutation-swept-${{ matrix.spec }}-${{ matrix.k }}of${{ matrix.n }}-${{ github.run_id }}
-          path: swept.txt
+          path: swept-${{ matrix.spec }}-${{ matrix.k }}of${{ matrix.n }}.txt
           if-no-files-found: error
           retention-days: 1
 
