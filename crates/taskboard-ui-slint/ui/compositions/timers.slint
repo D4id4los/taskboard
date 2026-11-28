@@ -52,6 +52,42 @@ export struct BreakRuleRowModel {
     selected: bool,
 }
 
+// The creation form's timing field, shared verbatim by both breakpoint
+// arms (#1579): the duplicated commit seam lives once. `accepted`
+// clears both fields and re-seats the insistence rung on its silent
+// default (a stale Alarm pick would silently escalate the next timer —
+// the fields' own reset convention); `edited` forwards the section's
+// per-keystroke validity seam. The arm specifics arrive as properties:
+// `label-text` is two-way bridged to the sibling label field at the
+// instantiation site (the commit reads and clears it), `commit` /
+// `when-edited` / `rung-reseat` forward to the section, `when-validity`
+// mirrors it.
+component TimerWhenField inherits TextField {
+    // The sibling label field's text — two-way at the instantiation
+    // site; `accepted` reads and clears it together with its own.
+    in-out property <string> label-text;
+    in property <FieldValidity> when-validity: FieldValidity.neutral;
+    // The section's commit seam (the rung rides its third parameter at
+    // the instantiation site).
+    callback commit(string, string) -> bool;
+    callback when-edited(string);
+    callback rung-reseat();
+
+    horizontal-stretch: 1;
+    placeholder: "in 10m · at 09:30";
+    label: "Timer timing (in 10m or at 09:30)";
+    validity: when-validity;
+    autofocus: false;
+    accepted(text) => {
+        if (root.commit(label-text, text)) {
+            label-text = "";
+            self.text = "";
+            root.rung-reseat();
+        }
+    }
+    edited(text) => { root.when-edited(text); }
+}
+
 export component TimersSection inherits Rectangle {
     in property <[TimerRowModel]> timers;
     // The absence hint (UX R-1 D-2, remediated 2026-11-15, #790 — the
@@ -420,23 +456,14 @@ export component TimersSection inherits Rectangle {
                         label: "Timer label";
                         autofocus: false;
                     }
-                    stacked-when-field := TextField {
-                        horizontal-stretch: 1;
-                        placeholder: "in 10m · at 09:30";
-                        label: "Timer timing (in 10m or at 09:30)";
-                        validity: root.when-validity;
-                        autofocus: false;
-                        accepted(text) => {
-                            if (root.create-accepted(stacked-label-field.text, text, root.insistence-index == 1)) {
-                                stacked-label-field.text = "";
-                                stacked-when-field.text = "";
-                                // The rung re-seats on its silent default — a
-                                // stale Alarm pick would silently escalate the
-                                // next timer (the fields' own reset convention).
-                                root.insistence-index = 0;
-                            }
+                    stacked-when-field := TimerWhenField {
+                        label-text <=> stacked-label-field.text;
+                        when-validity: root.when-validity;
+                        commit(label, when) => {
+                            return root.create-accepted(label, when, root.insistence-index == 1);
                         }
-                        edited(text) => { root.when-edited(text); }
+                        rung-reseat() => { root.insistence-index = 0; }
+                        when-edited(text) => { root.when-edited(text); }
                     }
                 // The insistence picker (r4 D-T7, the D-P1 drop-in
                 // spot): keyboard parity with the popover's picker —
@@ -464,23 +491,14 @@ export component TimersSection inherits Rectangle {
                     label: "Timer label";
                     autofocus: false;
                 }
-                when-field := TextField {
-                    horizontal-stretch: 1;
-                    placeholder: "in 10m · at 09:30";
-                    label: "Timer timing (in 10m or at 09:30)";
-                    validity: root.when-validity;
-                    autofocus: false;
-                    accepted(text) => {
-                        if (root.create-accepted(label-field.text, text, root.insistence-index == 1)) {
-                            label-field.text = "";
-                            when-field.text = "";
-                            // The rung re-seats on its silent default — a
-                            // stale Alarm pick would silently escalate the
-                            // next timer (the fields' own reset convention).
-                            root.insistence-index = 0;
-                        }
+                when-field := TimerWhenField {
+                    label-text <=> label-field.text;
+                    when-validity: root.when-validity;
+                    commit(label, when) => {
+                        return root.create-accepted(label, when, root.insistence-index == 1);
                     }
-                    edited(text) => { root.when-edited(text); }
+                    rung-reseat() => { root.insistence-index = 0; }
+                    when-edited(text) => { root.when-edited(text); }
                 }
                 // The insistence picker (r4 D-T7, the D-P1 drop-in
                 // spot): keyboard parity with the popover's picker —
