@@ -535,8 +535,15 @@ dependency hierarchies.
 5. *taskboard-ui-slint* — The Slint presentation layer (ADR 0015).
    The =widgets= layer renders icons as vendored monochrome Lucide
    SVGs (ISC, =ui/assets/icons/=) tinted via =Image.colorize= behind
-   the closed =IconKind= enum; no icon font (D19 as amended by
-   GUI-review round 4 §2 decision 1, 2026-11-01). The
+   the enumerated =IconKind= enum; no icon font (D19 as amended by
+   GUI-review round 4 §2 decision 1, 2026-11-01). Icon policy
+   (operator ruling 2026-11-28): the =IconKind= set is *open by
+   default* — an icon is added whenever it improves the visual
+   result; "the enum is closed" describes the type shape, never a
+   design constraint, and every addition still goes through the
+   vocabulary gate below (vendored asset + =IconKind= variant +
+   asset/lint checks), with the improvement named in the commit
+   body. The
    module map: =theme= (the token module — colour/text-role/spacing
    globals with closed text roles — plus the bundled tri-licensed
    fonts with runtime registration), =actions= + =keymap= +

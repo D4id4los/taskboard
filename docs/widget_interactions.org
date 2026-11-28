@@ -280,7 +280,10 @@ TextField / TippedField / TimeField (=widgets/text-field.slint=,
 =tipped-field.slint=, =time-field.slint=), MultiLineEditor,
 SegmentedControl, IconButton (above), Badge (above), ListRow,
 TaskCard, EmptyState, StatusDot, KbdHint, PlusGlyph, Icon
-(=widgets/icon.slint= — the =IconKind= vocabulary gate), Tooltip
+(=widgets/icon.slint= — the =IconKind= vocabulary gate; the gate
+deliberates additions, it does not forbid them: the vocabulary is
+open by default and a new icon lands whenever it improves the
+visuals — operator ruling 2026-11-28), Tooltip
 (=widgets/tooltip.slint::TooltipPanel=), InfoTip, StatBars, Slider,
 ListView, ActivationStop (=widgets/activation-stop.slint::
 ActivationStop= — the sanctioned activation-reserve copy;
