@@ -201,13 +201,37 @@ async fn a_not_undoable_head_refuses_typed_through_the_engine() {
         err,
         ExecuteError::Rejected(taskboard_domain::CommandError::NothingToUndo)
     ));
-    // A board ceremony journals NotUndoable.
-    rig.run(StateCommand::RenameBoard {
-        board,
-        title: "renamed".into(),
-    })
-    .await
-    .expect("accepted");
+    // A board ceremony journals NotUndoable. (`RenameBoard` left the
+    // fence with the wave-1 board-edit reclassification, #357 — the
+    // fixture stays on a still-fenced verb; `ResetBoard` needs
+    // non-empty content to plan a real ceremony batch.)
+    let stack = match rig
+        .run(StateCommand::CreateStack {
+            board,
+            title: "stack".into(),
+            order: 1,
+        })
+        .await
+        .expect("stack created")
+    {
+        taskboard_domain::CommandOutcome::CreatedStack(id) => id,
+        other => panic!("expected CreatedStack, got {other:?}"),
+    };
+    match rig
+        .run(StateCommand::CreateTask {
+            title: "t".into(),
+            stack,
+            order: 1,
+        })
+        .await
+        .expect("task created")
+    {
+        taskboard_domain::CommandOutcome::CreatedTask(_) => {}
+        other => panic!("expected CreatedTask, got {other:?}"),
+    }
+    rig.run(StateCommand::ResetBoard { board })
+        .await
+        .expect("reset accepted");
     let err = rig.run(StateCommand::Undo).await.expect_err("typed");
     assert!(matches!(
         err,
