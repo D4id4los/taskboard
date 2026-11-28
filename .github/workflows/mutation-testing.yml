@@ -144,6 +144,11 @@ jobs:
           # (Stage-3 re-slice, 2026-11-28: 16→18 and 28→31 — the old
           # counts left 9.4 % and 8.3 % headroom against the 240-min
           # cap, under the 15 % sizing bar; see the plan record.)
+          # (The verify.rs exclusion, #1480 follow-up, shrinks
+          # domain-data by 158 mutants — the first sweep's full count
+          # for the file. Slice counts are re-measured and adjusted
+          # from the NEXT complete sweep's numbers, not re-sharded
+          # here.)
           # Slices use the tool's --shard k/n (--sharding slice, the
           # default: consecutive source-order ranges, disjoint and
           # complete by construction). The tool's k is ZERO-based
@@ -155,9 +160,15 @@ jobs:
           # of the behavioural --file list (an exclude list mirroring
           # it exactly), so a source file added under taskboard-domain
           # without touching either list lands in domain-data.
+          # verify.rs is excluded from BOTH sides — it is the Kani
+          # proof harness (cfg(kani)); the first complete sweep
+          # measured 158 survivors in it, all unkillable by mutation
+          # testing (proof code is checked by the kani lane, not by
+          # unit tests). It sits in the data complement, so the
+          # exclusion lives on the data side only (#1480 follow-up).
           declare -a SPECS=(
             "domain-behavioural|12|minimal|-p taskboard-domain --file crates/taskboard-domain/src/reminders.rs --file crates/taskboard-domain/src/recur.rs --file crates/taskboard-domain/src/habit.rs --file crates/taskboard-domain/src/habit_time.rs --file crates/taskboard-domain/src/days.rs --file crates/taskboard-domain/src/time.rs --file crates/taskboard-domain/src/tracking.rs --file crates/taskboard-domain/src/tracking_stats.rs --file crates/taskboard-domain/src/reflection.rs --file crates/taskboard-domain/src/reflection_stats.rs --file crates/taskboard-domain/src/focus.rs --file crates/taskboard-domain/src/roster.rs --file crates/taskboard-domain/src/settings.rs --file crates/taskboard-domain/src/calibration.rs --file crates/taskboard-domain/src/find.rs --file crates/taskboard-domain/src/order.rs --file crates/taskboard-domain/src/clock.rs"
-            "domain-data|18|minimal|-p taskboard-domain --exclude crates/taskboard-domain/src/reminders.rs --exclude crates/taskboard-domain/src/recur.rs --exclude crates/taskboard-domain/src/habit.rs --exclude crates/taskboard-domain/src/habit_time.rs --exclude crates/taskboard-domain/src/days.rs --exclude crates/taskboard-domain/src/time.rs --exclude crates/taskboard-domain/src/tracking.rs --exclude crates/taskboard-domain/src/tracking_stats.rs --exclude crates/taskboard-domain/src/reflection.rs --exclude crates/taskboard-domain/src/reflection_stats.rs --exclude crates/taskboard-domain/src/focus.rs --exclude crates/taskboard-domain/src/roster.rs --exclude crates/taskboard-domain/src/settings.rs --exclude crates/taskboard-domain/src/calibration.rs --exclude crates/taskboard-domain/src/find.rs --exclude crates/taskboard-domain/src/order.rs --exclude crates/taskboard-domain/src/clock.rs"
+            "domain-data|18|minimal|-p taskboard-domain --exclude crates/taskboard-domain/src/reminders.rs --exclude crates/taskboard-domain/src/recur.rs --exclude crates/taskboard-domain/src/habit.rs --exclude crates/taskboard-domain/src/habit_time.rs --exclude crates/taskboard-domain/src/days.rs --exclude crates/taskboard-domain/src/time.rs --exclude crates/taskboard-domain/src/tracking.rs --exclude crates/taskboard-domain/src/tracking_stats.rs --exclude crates/taskboard-domain/src/reflection.rs --exclude crates/taskboard-domain/src/reflection_stats.rs --exclude crates/taskboard-domain/src/focus.rs --exclude crates/taskboard-domain/src/roster.rs --exclude crates/taskboard-domain/src/settings.rs --exclude crates/taskboard-domain/src/calibration.rs --exclude crates/taskboard-domain/src/find.rs --exclude crates/taskboard-domain/src/order.rs --exclude crates/taskboard-domain/src/clock.rs --exclude crates/taskboard-domain/src/verify.rs"
             "state|1|minimal|-p taskboard-state"
             "ui-pure|31|full|-p taskboard-ui-slint --file crates/taskboard-ui-slint/src/resolver.rs --file crates/taskboard-ui-slint/src/view_state.rs --file crates/taskboard-ui-slint/src/presentation.rs"
             "app-pdf|1|full|-p taskboard-app --file crates/taskboard-app/src/commands/mod.rs --file crates/taskboard-app/src/commands/output.rs --features pdf-export"
