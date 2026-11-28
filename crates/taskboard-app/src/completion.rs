@@ -726,6 +726,29 @@ fn live_entries<'a>(
     entries: impl Iterator<Item = (uuid::Uuid, &'a str)>,
     stem: &str,
 ) -> Vec<Candidate> {
+    // The uuid-stem mode (#224): a uuid prefix has no other characters
+    // and a useful prefix is ≥8 chars (the `resolve_task` floor), so a
+    // hex/dash-only stem switches the match to the uuid strings —
+    // case-insensitive (uuids render lowercase). Zero title rows in
+    // this mode: a hex-looking title is reachable by typing any
+    // non-hex character. Full uuids are unique by construction, so
+    // several hits are simply several rows — no collision refusal; the
+    // replacement is always the complete uuid, never the prefix.
+    if stem.len() >= 8 && stem.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        let needle = stem.to_lowercase();
+        let mut hits: Vec<uuid::Uuid> = entries
+            .filter(|(id, _)| id.to_string().starts_with(&needle))
+            .map(|(id, _)| id)
+            .collect();
+        hits.sort();
+        return hits
+            .into_iter()
+            .map(|id| Candidate {
+                display: id.to_string(),
+                replacement: format!("{} ", shell_words::quote(&id.to_string())),
+            })
+            .collect();
+    }
     let matched: Vec<(uuid::Uuid, &str)> = entries
         .filter(|(_, title)| title.starts_with(stem))
         .collect();
@@ -1636,6 +1659,101 @@ mod tests {
         );
         assert_eq!(out[2].display, "Solo", "the unique title stays plain");
         assert_eq!(out[2].replacement, "Solo ");
+    }
+
+    /// The uuid-stem mode (#224): a stem of ≥8 hex/dash chars
+    /// prefix-matches the uuid strings case-insensitively and offers
+    /// one plain full-uuid row per hit — for every live kind, on top
+    /// of the same glue the title rows ride.
+    #[test]
+    fn uuid_shaped_stems_complete_to_uuid_rows_for_every_live_kind() {
+        let spec = CompletionSpec::from_cli();
+        let (mut state, board_id) = fresh_state();
+        let sid = stack(&mut state, board_id, 0, "Todo", false);
+        let tid = task(&mut state, sid, 0, "Buy milk", false, false, false);
+        let lid = label(&mut state, board_id, "urgent", false);
+        let cases = [
+            (Kind::Stacks, sid.as_uuid().to_string()),
+            (Kind::Tasks, tid.as_uuid().to_string()),
+            (Kind::Labels, lid.as_uuid().to_string()),
+            (Kind::Boards, seeded_id(0x100).to_string()),
+        ];
+        for (kind, uuid) in &cases {
+            let out = candidates(
+                &spec,
+                &state,
+                &[],
+                &kind_plan(kind.clone(), &uuid[..8].to_uppercase()),
+            );
+            assert_eq!(out.len(), 1, "{kind:?}: one row for the unique prefix");
+            assert_eq!(
+                out[0].display,
+                uuid.as_str(),
+                "{kind:?}: the plain uuid row"
+            );
+            assert_eq!(
+                out[0].replacement,
+                format!("{} ", shell_words::quote(uuid)),
+                "{kind:?}: the insertion is the full uuid"
+            );
+        }
+    }
+
+    /// The uuid-stem mode is exclusive (R-3) and gated at 8 chars: a
+    /// hex-looking *title* is never offered from a uuid-shaped stem
+    /// (a non-hex character re-enters the title mode), and a ≤7-char
+    /// hex stem stays in the title mode too.
+    #[test]
+    fn uuid_stem_mode_excludes_title_rows_below_the_eight_char_floor() {
+        let spec = CompletionSpec::from_cli();
+        let (mut state, board_id) = fresh_state();
+        let sid = stack(&mut state, board_id, 0, "deadbeef duty", false);
+        let uuid = sid.as_uuid().to_string();
+
+        // "deadbeef" is 8 hex chars: uuid mode — the hex-looking title
+        // is not offered, and no uuid carries that prefix either.
+        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Stacks, "deadbeef"));
+        assert_eq!(out, [], "uuid mode offers no title rows");
+
+        // A space is not a hex char: the title mode returns.
+        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Stacks, "deadbeef "));
+        assert_eq!(titles_of(&out), ["deadbeef duty"]);
+
+        // Seven hex chars stay in the title mode (below the resolve_task
+        // prefix floor as well).
+        let out = candidates(&spec, &state, &[], &kind_plan(Kind::Stacks, &uuid[..7]));
+        assert_eq!(out, []);
+    }
+
+    /// Several uuid prefix hits are simply several full-uuid rows in
+    /// ascending uuid order — no collision refusal (full uuids are
+    /// unique by construction, the replacement is never the prefix).
+    #[test]
+    fn multiple_uuid_prefix_hits_offer_multiple_plain_uuid_rows_in_ascending_order() {
+        let hits = super::live_entries(
+            [
+                (seeded_id(0x0000_aaaa_0000_0000_0000_0000_0000_0002), "beta"),
+                (
+                    seeded_id(0x0000_aaaa_0000_0000_0000_0000_0000_0001),
+                    "alpha",
+                ),
+            ]
+            .into_iter(),
+            "0000AAAA-0000",
+        );
+        assert_eq!(replacements(&hits).len(), 2);
+        let uuids: Vec<String> = hits
+            .iter()
+            .map(|c| shell_words::split(c.replacement.trim_end()).unwrap()[0].clone())
+            .collect();
+        assert_eq!(
+            uuids,
+            [
+                seeded_id(0x0000_aaaa_0000_0000_0000_0000_0000_0001).to_string(),
+                seeded_id(0x0000_aaaa_0000_0000_0000_0000_0000_0002).to_string(),
+            ],
+            "ascending uuid order, each replacement the complete uuid"
+        );
     }
 
     #[test]
