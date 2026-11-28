@@ -1906,6 +1906,12 @@ pub(crate) fn export_pdf_state(
             // dir is the device-local fallback (a kiosk's).
             crate::platform_dirs::data_dir().as_deref(),
         );
+        // The #1560 guard: an armed sentinel plus a resolved default
+        // under the real home refuses typed — the fallback must not
+        // write into the operator's home.
+        if let Some(path) = crate::config::sandboxed_default_refusal(&dir) {
+            return Err(CommandError::ExportSandboxedHome { path });
+        }
         PdfDestination::mint(
             dir.join(crate::pdf::deliver::pdf_file_name(day.date, sheet)),
             false,

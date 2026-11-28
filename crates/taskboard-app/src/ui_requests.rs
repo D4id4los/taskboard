@@ -2402,7 +2402,17 @@ fn run_tracking_export(
                     ExportFileFormat::Csv => "csv",
                     ExportFileFormat::Json => "json",
                 };
-                export_home(workspace).join(format!(
+                let home = export_home(workspace);
+                // The #1560 guard: a refused default under the real
+                // home ends the run typed — the leg demands an
+                // explicit destination instead of writing into the
+                // operator's home. `DestinationUnwritable` is the
+                // closed csv/json set's destination kind (no new
+                // UI-crate kind rides this chunk).
+                if crate::config::sandboxed_default_refusal(&home).is_some() {
+                    return ExportRunOutcome::Refused(ExportRefusal::DestinationUnwritable);
+                }
+                home.join(format!(
                     "tracking-{}.{}",
                     chrono::Utc::now().date_naive(),
                     extension
@@ -2525,6 +2535,10 @@ fn refusal_kind(err: &crate::commands::CommandError) -> ExportRefusal {
         }
         crate::commands::CommandError::UnknownPdfLayout => ExportRefusal::UnknownPdfLayout,
         crate::commands::CommandError::ExportPdfPath(_) => ExportRefusal::PdfPath,
+        // The #1560 sandbox guard's path refusal folds onto the pdf
+        // leg's path-refusal kind (the dialog renders the kind, not
+        // the resolved path).
+        crate::commands::CommandError::ExportSandboxedHome { .. } => ExportRefusal::PdfPath,
         crate::commands::CommandError::ExportPdfRender => ExportRefusal::PdfRender,
         err => refusal_of_data(err),
     };
