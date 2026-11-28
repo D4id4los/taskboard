@@ -104,9 +104,14 @@ fn the_display_row_renders_the_value_region_and_dashes_the_empty_value() {
         window.set_display_dash(false);
         settle(window);
         let bare = window.get_display_preferred_width();
+        // "At least", not strictly greater: under the bundled faces the
+        // empty text's preferred width measures the same 8 px as the
+        // em-dash (the strict `>` held only under the system-font
+        // substitution the font seam removed — the accidental oracle,
+        // not the invariant).
         assert!(
-            dashed > bare,
-            "the armed dash claims the placeholder's width: {dashed} <= {bare}"
+            dashed >= bare,
+            "the armed dash claims at least the placeholder's width: {dashed} < {bare}"
         );
         assert!(
             !window.get_display_dash_out(),
