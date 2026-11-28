@@ -18,11 +18,18 @@ STAYS in the copy per the template's own rule.
   This plan **amends** the labels journey's accepted shape (US-29 of
   `.artifacts/plans/2026-11-25-sound-today-colour-journeys-schedule-colour-ux-plan.md`)
   as the #1598 ruling requires.
-- **Status**: DRAFT — pending operator acceptance; dispatch may chunk
-  only after acceptance.
-- **Surfaces touched**: `ui/compositions/labels-overlay.slint`,
-  `ui/compositions/colour-picker.slint` (labels mount), the labels
-  dialog's mask walk.
+- **Status**: **ACCEPTED by the operator, 2026-11-28** (rulings: hue
+  bar below; grid = one tab stop + 2-D roving cursor; narrow regime
+  compresses to the 24 px floor; board-bar strip deferred to #1620,
+  which now mirrors the whole shared colour-picking assembly onto the
+  board picker; SV area is the wide band). Dispatch may chunk.
+- **Surfaces touched**: `ui/widgets/colour-pickers.slint` (NEW — the
+  shared `ColourPickerAssembly` widget, operator ruling 4's added
+  requirement; owns the picker pair AND the swatch grid layouts),
+  `ui/compositions/labels-overlay.slint` (the widget's first consumer),
+  `ui/compositions/colour-picker.slint` (its grammar predecessor —
+  superseded by the widget for the labels mount), the labels dialog's
+  mask walk.
 - **Platform scope**: desktop (the labels form is a desktop editing
   surface; kiosk renders no editing mounts — the adapter gates them).
 - **Decade-band sample (#1250)**: bands 1–7, 21–32 in use; band 40 is
@@ -48,8 +55,16 @@ What the user can now do that they couldn't:
 
 Non-goals (each with a home):
 
-- The board-bar colour strip adopting the grid — follow-up backlog
-  issue (design report §8 decision 5).
+- The board colour picker's migration to the shared assembly —
+  follow-up backlog issue #1620 (operator ruling 4, 2026-11-28: the
+  deferred round mirrors the whole colour-picking assembly onto the
+  board picker; design report §3.7 defines the widget).
+- **Widget reuse is not journey material**: the "colour-picking layout
+  is defined once and reused" requirement (operator ruling 4's added
+  clause) is an engineering constraint, not a user-visible verb, so it
+  carries **no journey step or test id here** — it lives in the
+  dispatch plan's chunk-1 DoD (nothing colour-picking-layout-related
+  hand-rolled in `labels-overlay.slint`).
 - Touch-friendly 44/48 px sizing — standing backlog
   (`docs/widget_interactions.org` sizing note).
 - Any mint/parse/seam delta — zero-delta by design; nothing to file.
@@ -173,12 +188,16 @@ stateDiagram-v2
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | ui/compositions/labels-overlay.slint | palette grid cells | labels-overlay-swatch-clicked | labels_overlay_swatch_clicked | — | — | flat index = col·3+row over the pushed 27-row model; no command — the adapter re-seeds the draft (existing seam) | US-40/S1 | tests/journeys/labels_palette_journeys.rs::us40_s1_grid_cell_click_reseeds_the_draft |
-| W-2 | ui/compositions/labels-overlay.slint | grid FocusScope (roving cursor) | labels-overlay-swatch-clicked | labels_overlay_swatch_clicked | — | — | the cursor's flat index; no command — keyboard activation rides the identical seam | US-40/S2 | tests/journeys/labels_palette_journeys.rs::us40_s2_grid_keyboard_reseeds_the_draft |
-| W-3 | ui/compositions/colour-picker.slint | SV tone area (enlarged) | labels-overlay-sat-val-picked | labels_overlay_sat_val_picked | — | — | no command — projection seam, the draft stays the single truth | US-41/S1 | tests/journeys/labels_palette_journeys.rs::us41_s1_sv_drag_writes_the_draft_hex |
-| W-4 | ui/compositions/colour-picker.slint | hue bar (enlarged, below) | labels-overlay-hue-picked | labels_overlay_hue_picked | — | — | no command — projection seam, the draft stays the single truth | US-41/S2 | tests/journeys/labels_palette_journeys.rs::us41_s2_hue_drag_writes_the_draft_hex |
-| W-5 | ui/compositions/labels-overlay.slint | picker pair + grid + walk extent | — | — | — | — | pure display/probe row: geometry and walk-extent pins, no dispatch exists | US-40/S3 | tests/probes/labels_palette_probe_tests.rs::us40_s3_grid_stays_inside_the_panel_at_min_width |
-| W-6 | ui/compositions/colour-picker.slint | picker keyboard nudges (unchanged grammar, enlarged geometry) | labels-overlay-hue-picked | labels_overlay_hue_picked | — | — | no command — the nudges re-emit the unchanged seams; the evidence is the existing US-28/S4 journey test, bound by the §8 test-alias line | US-41/S3 | schedule_colour_journeys.rs::us41_s3_keyboard_nudges_reach_any_colour |
+| W-1 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` palette grid cells | labels-overlay-swatch-clicked | labels_overlay_swatch_clicked | — | — | flat index = col·3+row over the pushed 27-row model; no command — the adapter re-seeds the draft (existing seam) | US-40/S1 | tests/journeys/labels_palette_journeys.rs::us40_s1_grid_cell_click_reseeds_the_draft |
+| W-2 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` grid FocusScope (roving cursor) | labels-overlay-swatch-clicked | labels_overlay_swatch_clicked | — | — | the cursor's flat index; no command — keyboard activation rides the identical seam | US-40/S2 | tests/journeys/labels_palette_journeys.rs::us40_s2_grid_keyboard_reseeds_the_draft |
+| W-3 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` SV tone area (enlarged) | labels-overlay-sat-val-picked | labels_overlay_sat_val_picked | — | — | no command — projection seam, the draft stays the single truth | US-41/S1 | tests/journeys/labels_palette_journeys.rs::us41_s1_sv_drag_writes_the_draft_hex |
+| W-4 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` hue bar (enlarged, below) | labels-overlay-hue-picked | labels_overlay_hue_picked | — | — | no command — projection seam, the draft stays the single truth | US-41/S2 | tests/journeys/labels_palette_journeys.rs::us41_s2_hue_drag_writes_the_draft_hex |
+| W-5 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` picker pair + grid + labels-overlay walk extent | — | — | — | — | pure display/probe row: geometry and walk-extent pins, no dispatch exists | US-40/S3 | tests/probes/labels_palette_probe_tests.rs::us40_s3_grid_stays_inside_the_panel_at_min_width |
+| W-6 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` picker keyboard nudges (unchanged grammar, enlarged geometry) | labels-overlay-hue-picked | labels_overlay_hue_picked | — | — | no command — the nudges re-emit the unchanged seams; the evidence is the existing US-28/S4 journey test, bound by the §8 test-alias line | US-41/S3 | schedule_colour_journeys.rs::us41_s3_keyboard_nudges_reach_any_colour |
+
+(The surface file is the shared `ColourPickerAssembly` widget —
+operator ruling 4's added requirement, design report §3.7; the labels
+overlay is its first consumer and forwards the callbacks verbatim.)
 
 test-alias: us41_s3_keyboard_nudges_reach_any_colour -> schedule_colour_journeys.rs::us28_s4_keyboard_nudges_reach_any_colour
 
