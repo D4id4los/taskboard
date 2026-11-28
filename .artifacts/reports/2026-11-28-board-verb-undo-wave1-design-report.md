@@ -16,6 +16,10 @@
   `.artifacts/plans/2026-11-18-state-restore-family-plan.md`
   (D-3: `PreImage::ReminderRule` capture; N-B action-level resurrect
   precedent).
+- **Status**: ACCEPTED by the operator, 2026-11-28 — rulings OD-1
+  (a), OD-2 (a), OD-3 (**re-ask**: overrules this report's original
+  no-re-arm recommendation), OD-4 (yes), OD-5 (confirmed); recorded
+  in §4.
 - **Code state**: all anchors verified by symbol against the worktree
   branch tip = `origin/main` @ `5f99788b` (2026-11-28). Line numbers
   below are from that tree; they move.
@@ -199,7 +203,8 @@ by fold construction.
 cancels the wire intent (nothing sent); post-push undo queues nothing
 (unbound board). Files lane — the undo is ordinary upsert traffic;
 re-running the undo (undo-of-undo/redo) re-tombstones the subtree
-with fresh clocks, exactly the forward verb's own shape.
+with fresh clocks, exactly the forward verb's own shape (the redo
+passes through the re-armed confirm — OD-3, as ruled).
 
 **Guards** (all existing machinery):
 
@@ -215,9 +220,24 @@ with fresh clocks, exactly the forward verb's own shape.
   owning tasks' watermarks (D19/D-3 law) — the tasks are restored
   first in the same batch, so the guard's owner exists.
 
-**Redo symmetry**: redo of an undone `DeleteBoard` re-runs the delete
-cascade (fresh tombstone clocks) **without re-arming the confirm
-strip** — the journal line itself is the informed consent (OD-3).
+**Redo symmetry (as ruled, OD-3)**: redo of an undone `DeleteBoard`
+**re-arms the `BoardDelete` confirm strip** before the cascade
+re-runs (fresh tombstone clocks) — the operator overruled the original
+no-re-arm recommendation: a destructive re-delete gets the same
+informed consent as the first delete, and the journal line is not
+consent enough for a second one. Both exits are specified:
+
+- **Confirm** → the delete cascade re-runs exactly as the forward
+  verb does; the redo branch is adopted (the redo pointer advances).
+- **Cancel** → nothing is dispatched or deleted; the redo entry
+  **stays on the redo stack** (the pointer does not move).
+  Justification: the undo/redo pointer advances only when a command
+  commits — a dismissed ceremony commits nothing, so consuming the
+  entry on cancel would silently destroy a retry the user explicitly
+  invoked, and would make stack state depend on a UI dismissal rather
+  than a committed fact. The lingering entry is inert (any later redo
+  attempt re-arms the ceremony again) and ages out with normal
+  retention.
 
 ### 2.3 Stays fenced (out of wave 1, with reasons)
 
@@ -262,50 +282,65 @@ unchanged in shape, only the two match arms shrink.
   board (hundreds of tasks + rules) makes a few entries
   proportionally heavier in the sqlite payload column. Accepted;
   measured risk S.
-- **Undo of undo (redo) re-deletes without a confirm** — recorded
-  law (OD-3). The consent is the original journal entry.
+- **Undo of undo (redo) re-arms the confirm** — recorded law (OD-3,
+  as ruled): the redo of an undone `DeleteBoard` shows the
+  `BoardDelete` ceremony again; confirm re-deletes, cancel leaves the
+  redo entry on the stack with no state change (§2.2).
 
 ## 4. Operator decisions (each: options, recommendation, consequences)
 
 **OD-1 — `DeleteBoard` undo scope: pre-push only vs. always-local.**
 Options: (a) undo both pre- and post-push; post-push restores the
 board locally as *unbound* (recommended); (b) undo refused once the
-entry is `pushed`. Recommendation: (a) — offline-first is the
-project posture; (b) guts the feature where it matters. Consequences
-of (a): a restored board is local-only until the user re-binds; the
-remote Deck board is never resurrected by us; receipts name the
-typed fact.
+entry is `pushed`. **Ruled: (a) — confirmed, 2026-11-28.**
+Offline-first is the project posture; (b) guts the feature where it
+matters. Consequences of (a): a restored board is local-only until
+the user re-binds; the remote Deck board is never resurrected by us;
+receipts name the typed fact.
 
 **OD-2 — pre-push undo's cancelled child ops: re-queue flush vs.
 per-op resurrection.** Options: (a) cancelled child ops stay
 cancelled; undo re-queues one `FlushBoardAppData(board)` (recommended);
-(b) resurrect each `FailOp`'d op individually. Recommendation: (a) —
-subsumption is the flush op's existing job; (b) duplicates the
-outbox-replay machinery the #356 restore-planner is building. 
-Consequence: (a) costs one batch push instead of N op pushes.
+(b) resurrect each `FailOp`'d op individually. **Ruled: (a) —
+confirmed, 2026-11-28.** Subsumption is the flush op's existing job;
+(b) duplicates the outbox-replay machinery the #356 restore-planner
+is building. Consequence: (a) costs one batch push instead of N op
+pushes.
 
-**OD-3 — redo of an undone `DeleteBoard` re-deletes without
-re-arming the confirm.** Options: (a) yes — the journal line is the
-informed consent (recommended, symmetric-rule precedent); (b) redo of
-delete-class entries re-arms the ceremony. Recommendation: (a);
-consequence: the undo toast/branch picker is the visible consent
-surface for the re-delete.
+**OD-3 — redo of an undone `DeleteBoard`: re-deletes without
+re-arming the confirm?** Original options: (a) yes — the journal line
+is the informed consent (the report's original recommendation,
+symmetric-rule precedent); (b) redo of delete-class entries re-arms
+the ceremony. **Ruled: (b) — the confirmation is RE-ASKED. This
+OVERRULES the report's recommendation:** a destructive re-delete gets
+the same informed consent as the first delete. Design consequence:
+the redo re-arms the `BoardDelete` strip; confirm → the cascade
+re-runs and the redo pointer advances; cancel → nothing is
+dispatched and the redo entry stays on the stack (pointer unmoved —
+the pointer advances only on committed commands; see §2.2 for the
+full justification). The undo toast/branch picker remains the
+surface that *offers* the redo; the strip is the consent surface for
+it.
 
 **OD-4 — consent-letter copy changes for the newly undoable verbs.**
 Options: (a) update BoardDelete/BoardArchive captions to state
 undoability-within-retention and (for delete) the remote
 non-restoration fact (recommended); (b) leave captions unchanged.
-Recommendation: (a) — the captions are typed-fact carriers (r1
-erratum law); "not undoable" becomes false copy. Consequence: small
-UI copy diff, rides the surfaces chunk.
+**Ruled: (a) — confirmed, 2026-11-28.** The captions are typed-fact
+carriers (r1 erratum law); "not undoable" becomes false copy.
+Consequence: small UI copy diff, rides the surfaces chunk. The
+captions state the remote-non-restoration fact as final for wave 1;
+a possible future recreate-and-push-into follow-up is tracked
+separately (#1618) and is not promised by the copy.
 
 **OD-5 — confirm the wave-1 boundary: slice 1 (three mechanical
 verbs) + slice 2 (DeleteBoard), `CreateBoard`/`Bind`/`Rebind`/
-`Reset`/`Unbind`/`Reconcile` stay fenced.** Recommendation: confirm
-as ruled; `CreateBoard`'s exclusion is the one judgement call (its
-inverse is a tombstone push into the Deck lane — the remote board
-*would* actually be deletable, but the #356 tombstone-vs-absence law
-and the deleted-entity family ordering defer it to the restore-planner
+`Reset`/`Unbind`/`Reconcile` stay fenced.** **Ruled: confirmed,
+2026-11-28** — each fenced verb keeps its recorded §2.3 reason;
+`CreateBoard`'s exclusion is the one judgement call (its inverse is
+a tombstone push into the Deck lane — the remote board *would*
+actually be deletable, but the #356 tombstone-vs-absence law and the
+deleted-entity family ordering defer it to the restore-planner
 wave). Consequence: `CreateBoard` undo may arrive with the #356
 multi-entity restore planner, not before.
 
@@ -346,4 +381,7 @@ multi-entity restore planner, not before.
   wave-1 board entries ride the existing machinery for free.
 - Remote Deck-side trash/undelete integration (does not exist in our
   approved API surface).
+- Recreating a new server-side Deck board and pushing the restored
+  content into it after a pushed delete — out of wave 1 by operator
+  follow-up ruling, 2026-11-28; tracked as issue #1618.
 - Any retention-config knob (`history.*`).
