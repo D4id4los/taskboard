@@ -16,7 +16,9 @@ name: Mutation Testing
 #     scripts/mutation-accepted-check.sh): a listed survivor is an
 #     accepted report outcome; a NEW survivor fails the shard loudly.
 #     Real gaps are never accepted — they get a backlog: issue and
-#     keep the lane red until fixed.
+#     keep the lane red until fixed. A red-on-survivors complete
+#     sweep STILL advances the delta baseline (see "Delta baseline"
+#     below): only a sweep that did not run to completion refuses.
 #
 # Root-cause record (#1480, run 46117678610): the old matrix lane
 # referenced ${{ matrix.shard.args }}; matrix.shard is the shard NAME
@@ -43,6 +45,16 @@ name: Mutation Testing
 # changes are ignored). First-run behaviour: no ref yet ⇒ every job
 # falls back to COMPLETE — the first run is a full sweep, never a
 # silent no-op.
+#
+# When the baseline advances (#1480 follow-up): every shard uploads a
+# "swept" marker iff its sweep ran to completion; finalize (keyed on
+# scope == complete && main && !cancelled()) advances the ref only
+# when the marker count equals the shard count. NEW survivors make
+# the shard jobs RED — the lane is visibly red until fixed — but the
+# baseline still advances, so the weekly --in-diff delta stays alive.
+# A cap kill, an infra failure, or a cancellation produces no marker
+# (or trips !cancelled()) and the baseline refuses to move: the next
+# delta never silently skips un-swept changes.
 
 on:
   schedule:
@@ -78,6 +90,7 @@ jobs:
     outputs:
       scope: ${{ steps.setup.outputs.scope }}
       matrix: ${{ steps.setup.outputs.matrix }}
+      shard_count: ${{ steps.setup.outputs.shard_count }}
     steps:
       - uses: actions/checkout@v7
 
@@ -164,6 +177,10 @@ jobs:
 
           {
             echo "scope=$scope"
+            # Total shard count across all specs — finalize's
+            # swept-marker completeness check compares it against the
+            # number of uploaded markers.
+            echo "shard_count=$(printf '%s\n' "${SPECS[@]}" | cut -d'|' -f2 | awk '{ s += $1 } END { print s }')"
             echo "matrix<<MATRIX_JSON"
             jq -cn --argjson include "$matrix" '{include: $include}'
             echo "MATRIX_JSON"
@@ -268,15 +285,19 @@ jobs:
       - name: Run Mutation Testing (${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }})
         # Exit contract (#1401, kept; refined by the accepted baseline,
         # ruling 3 of #1480): surviving mutants are an expected *report*
-        # outcome — but only those on the accepted baseline. The
-        # checker decides: exit 0 (all survivors accepted) leaves the
-        # job green; a NEW survivor exits 1 and fails the shard loudly.
-        # A nonzero cargo-mutants exit with NO survivors file is an
-        # infra failure and propagates. A shard that runs into the job
-        # cap is killed BY THE RUNNER: the step never returns, the job
-        # goes failure — loud, reported by the dead-man's switch.
+        # outcome — but only those on the accepted baseline, decided by
+        # the SEPARATE accepted-check step below. This step's only exit
+        # contract: a nonzero cargo-mutants exit with NO survivors file
+        # is an infrastructure failure and propagates; a nonzero exit
+        # WITH survivors present is the survivors outcome and this step
+        # exits 0 (the checker owns the green/red decision). A shard
+        # that runs into the job cap is killed BY THE RUNNER: the step
+        # never returns, the job goes failure — loud, reported by the
+        # dead-man's switch, and (crucially for finalize) no swept
+        # marker is ever uploaded.
         # cargo-mutants always writes mutants.out/ in the workspace
         # root — the output dir name is fixed; do not pass -d/-o here.
+        id: run
         if: fromJSON(steps.count.outputs.count) > 0
         env:
           # The toolchain action disables incremental compilation
@@ -321,8 +342,68 @@ jobs:
             echo "::error::cargo mutants exited ${code} with no survivors file — infrastructure failure"
             exit "$code"
           fi
-          # The accepted-baseline check is the green/red decision.
+          # Survivors present (exit 0 or the survivors exit code): the
+          # accepted-baseline check below is the green/red decision.
+
+      - name: Check the accepted baseline (${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }})
+        # The green/red decision, in its own step with an explicit
+        # outcome (#1480 follow-up): a NEW survivor fails THIS step
+        # (outcome: failure), but continue-on-error keeps the step
+        # failure from failing the JOB — the "Enforce the accepted
+        # baseline" step below turns the outcome back into a job
+        # failure after the swept marker has been uploaded. That split
+        # is what lets a complete sweep that ran to completion advance
+        # the delta baseline even while the lane stays red on
+        # survivors (issues #1600–#1612 keep their gaps unaccepted).
+        # Condition: only meaningful after the run step actually
+        # succeeded — an infra failure must not read as "no survivors".
+        if: steps.run.outcome == 'success'
+        id: accepted-check
+        continue-on-error: true
+        run: |
+          set -euo pipefail
           scripts/mutation-accepted-check.sh mutants.out/missed.txt
+
+      - name: Mark the shard swept (${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }})
+        # The swept marker is finalize's completion signal (#1480
+        # follow-up): finalize advances refs/mutation-baseline/main
+        # only when EVERY shard uploaded one, which distinguishes
+        #   - a sweep that ran to completion but is red on NEW
+        #     survivors  → marker present, baseline advances;
+        #   - a job killed by the 240-min runner cap, an infra
+        #     failure before/inside the run, or a cancelled run
+        #     → no marker, baseline refuses to advance.
+        # Upload is a separate step with the same condition (run steps
+        # cannot upload artifacts). `success()` plus the run outcome
+        # guard: the marker survives the accepted-check failure (its
+        # continue-on-error keeps success() true) but never fires
+        # after a real failure (count/run failing, apt install
+        # failing). A 0-mutant shard (run outcome: skipped — the
+        # pre-count guard) counts as trivially swept: re-slicing can
+        # leave an empty slice and a delta shard legitimately has
+        # nothing to do.
+        if: success() && (steps.run.outcome == 'success' || steps.run.outcome == 'skipped')
+        run: echo "sweep ran to completion" > swept.txt
+
+      - name: Upload the swept marker (${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }})
+        if: success() && (steps.run.outcome == 'success' || steps.run.outcome == 'skipped')
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-swept-${{ matrix.spec }}-${{ matrix.k }}of${{ matrix.n }}-${{ github.run_id }}
+          path: swept.txt
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Enforce the accepted baseline (${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }})
+        # Fails the job (and the lane) on NEW survivors, after the
+        # swept marker upload above has recorded that the sweep itself
+        # ran to completion. The checker's failure outcome is the only
+        # input; its continue-on-error above means this is the step
+        # that makes survivor sets red.
+        if: steps.accepted-check.outcome == 'failure'
+        run: |
+          echo "::error::NEW surviving mutants are not on the accepted baseline — see the accepted-check step above and the uploaded report"
+          exit 1
 
       - name: Collect Surviving Mutants
         if: always() && fromJSON(steps.count.outputs.count) > 0
@@ -355,13 +436,23 @@ jobs:
   finalize:
     name: record the mutation-baseline ref (complete sweeps only)
     needs: [matrix-setup, mutants]
-    # Only a fully green complete sweep moves the baseline: the delta
-    # of the NEXT week is then "changed since this sweep". A red or
-    # cancelled complete sweep must not reset the baseline (the next
-    # delta would silently skip the un-swept changes). The main-ref
-    # guard keeps a workflow_dispatch on any other branch from moving
-    # the baseline to a non-main commit.
-    if: needs.matrix-setup.outputs.scope == 'complete' && github.ref == 'refs/heads/main' && !failure() && !cancelled()
+    # What moves the baseline (#1480 follow-up): a COMPLETE sweep that
+    # RAN TO COMPLETION — every shard uploaded its swept marker — even
+    # when shards are red on NEW (unaccepted) survivors. The lane
+    # stays red (the enforce steps fail those jobs), but the delta of
+    # the NEXT week is then "changed since this sweep" instead of
+    # being dead: the old `!failure()` gate meant that while any
+    # survivor set existed the complete sweep was always red and the
+    # baseline never advanced. Refusal cases stay hard refusals:
+    #   - a job killed by the 240-min runner cap   → no swept marker
+    #   - an infra failure before/inside the run   → no swept marker
+    #   - a cancelled run (this run or a shard)    → no marker /
+    #                                                !cancelled()
+    # and the marker-count check refuses on ANY shortfall — a missing
+    # marker can never read as completion. The main-ref guard keeps a
+    # workflow_dispatch on any other branch from moving the baseline
+    # to a non-main commit.
+    if: always() && needs.matrix-setup.outputs.scope == 'complete' && github.ref == 'refs/heads/main' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -369,7 +460,27 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Collect the shards' swept markers
+        uses: actions/download-artifact@v7
+        with:
+          pattern: mutation-swept-*-${{ github.run_id }}
+          merge-multiple: true
+          path: swept-markers
+
+      - name: Verify every shard completed the sweep
+        id: swept
+        run: |
+          set -euo pipefail
+          want="${{ needs.matrix-setup.outputs.shard_count }}"
+          got="$(find swept-markers -type f | wc -l)"
+          echo "swept markers: ${got}/${want}"
+          if [ "$got" -ne "$want" ]; then
+            echo "::error::only ${got}/${want} shards completed the sweep — refusing to advance the mutation-baseline ref (cap kill, infra failure, or cancellation)"
+            exit 1
+          fi
+
       - name: Push refs/mutation-baseline/main
+        if: steps.swept.outcome == 'success'
         run: |
           set -euo pipefail
           git push --force origin \
