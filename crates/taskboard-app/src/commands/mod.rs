@@ -3035,6 +3035,29 @@ pub fn report(json: bool, err: &CommandError) -> u8 {
     report_to(&mut io, err)
 }
 
+/// The selector cascades' uuid-prefix tier, lifted from
+/// `resolve_task` (#180, shared by the stack/label/task resolvers):
+/// the live entries whose uuid renders with the case-insensitive
+/// `selector` prefix, in the caller's canonical order. Empty below the
+/// 8-char floor — a shorter prefix over a whole id universe is noise.
+/// The caller owns the outcome: a unique hit resolves, several hits
+/// are its typed ambiguity error, zero hits fall through to the title
+/// tier.
+pub(crate) fn uuid_prefix_hits<'a, T: 'a>(
+    entries: impl IntoIterator<Item = &'a T>,
+    selector: &str,
+    id_of: impl Fn(&T) -> uuid::Uuid,
+) -> Vec<&'a T> {
+    if selector.len() < 8 {
+        return Vec::new();
+    }
+    let needle = selector.to_lowercase();
+    entries
+        .into_iter()
+        .filter(|entry| id_of(entry).to_string().starts_with(&needle))
+        .collect()
+}
+
 /// The shared live-board selector (chunk 10 D10, the ADR 0009
 /// cascade's shape): exact uuid or exact title among the *live*
 /// boards — one home shared by `capture --board` and
