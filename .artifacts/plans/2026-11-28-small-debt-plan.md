@@ -1,5 +1,42 @@
 # Plan — the small gate, engine and docs debt chunk (#1594, #1585, #1558, #1567, #1579)
 
+> **Stage-2 outcome log (2026-11-28)** — all five issues implemented,
+> one commit each, hooks green on every commit:
+> plan `8072230c`; #1594 `26625baa`; #1585 `6f50e246`; #1558
+> `5971bbc8`; #1567 `7d405c05`; #1579 `15934612`.
+> Environment note: the dispatched worktree vanished mid-stage under
+> another agent's doctor sweep (it was clean, zero commits — nothing
+> lost); it was re-created per AGENTS §8 off the fetched `origin/main`
+> `2d2eaf46` (four commits ahead of the dispatched `aaee4b3c`; none
+> touch this chunk's files). Red/green evidence:
+> - #1585: self-test 32 RED pre-fix (the unescaped pattern matched the
+>   `FixtureXTap` witness in the new `plan-tokmetachar.md` fixture —
+>   proven against the witness symbol line, not fixture prose), GREEN
+>   post-fix; self-test cases 1–31 **byte-identical** between the
+>   pre-fix script (run beside a HEAD-fixture copy under /var/tmp) and
+>   the post-fix run (`diff` of the 31 lines: empty); full `--self-test`
+>   exit 0, 32/32 PASS.
+> - #1558: `k8_completed_report_from_a_restarted_actor_reaps_the_stale_offline_episode`
+>   RED pre-fix (phase read `SyncPhase::Offline`, expected
+>   `Failed { Network }`), GREEN post-fix; full taskboard-state suite
+>   225/225 PASS. No `SystemEvent` change — the stop condition never
+>   fired.
+> - #1567: property GREEN on current production code (test-only commit;
+>   the first draft's law-(d) length assert was itself wrong — the
+>   converged count equals the *in-window subset* count, fixed before
+>   commit). Not run under miri here.
+> - #1579: probe tests pass unchanged; today golden matrix compares
+>   clean (`git status` on `tests/goldens/`: empty); 23 timer-named
+>   journey/probe tests PASS. Deviation recorded: the extraction unit
+>   is `TimerWhenField` (the commit seam), not the issue's whole-block
+>   `TimerCreationFields` — Slint layouts have no runtime direction, so
+>   a single whole-block component would re-introduce the duplication
+>   it removes (details in the commit body).
+> Gate: `scripts/run-quality-gates.sh cargo nextest run --workspace`
+> (the stage-2 flock gate) — see the stage-2 report for its result; the
+> full AGENTS §10 suite is the dispatcher's between stage 2 and
+> stage 3.
+
 Stage 1+2 (planning + implementation, compressed), branch
 `chore/gate-engine-small-debt` off `origin/main` `2d2eaf46` (re-created
 mid-stage after the first worktree vanished under another agent's doctor
