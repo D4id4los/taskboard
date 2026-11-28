@@ -542,3 +542,22 @@ fn o4_login_projection_never_carries_the_secret() {
     // `stored` is only ever "keyring" | "env".
     assert!(receipt.stored == "keyring" || receipt.stored == "env");
 }
+
+/// O5: the Config error class rides the same envelope — a missing
+/// config file keeps its kind and names the path in `detail` (#198);
+/// the payload is parsed fields, not grepped prose.
+#[test]
+fn o5_config_file_errors_carry_the_path_in_detail() {
+    let err = CommandError::Config(Box::new(ConfigError::FileNotFound(
+        std::path::PathBuf::from("/var/tmp/taskboard-o5.toml"),
+    )));
+    let envelope = ErrorEnvelope {
+        error: taskboard_app::commands::output::ErrorBody {
+            kind: err.error_kind().to_owned(),
+            detail: err.error_detail(),
+        },
+    };
+    let v = serde_json::to_value(&envelope).unwrap();
+    assert_eq!(v["error"]["kind"], "file-not-found");
+    assert_eq!(v["error"]["detail"], "/var/tmp/taskboard-o5.toml");
+}
