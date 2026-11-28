@@ -619,6 +619,74 @@ async fn k7_failed_network_verdicts_hold_offline_while_the_connector_is_lost() {
     );
 }
 
+/// #1558: the episode set reaps on positive evidence. A connector's
+/// actor that dies mid-outage and is re-attached never emits
+/// `ConnectorRestored` (the new instance's `was_offline` latch starts
+/// unset, so its first success is silent) — the stale episode entry
+/// would over-hold `Offline` on every later transient `Failed {
+/// Network }` verdict. A `Completed` report from the connector proves
+/// its transport is up, so the engine reaps the entry there; a later
+/// network verdict must stamp `Failed { Network }`, not `Offline`.
+#[tokio::test]
+async fn k8_completed_report_from_a_restarted_actor_reaps_the_stale_offline_episode() {
+    let h = spawn(bound_harness()).await;
+    // Settle the row Idle on evidence, then lose the connector.
+    h.report_tx
+        .send(counter_report(
+            RemoteBoardId::deck(42),
+            std::time::Duration::ZERO,
+        ))
+        .await
+        .expect("report channel open");
+    eventually(&h.handle, |app| {
+        app.sync.aggregate().phase == SyncPhase::Idle
+    })
+    .await;
+    h.system_tx
+        .send(SystemEvent::ConnectorLost(
+            taskboard_domain::test_support::test_connector(),
+        ))
+        .expect("broadcast");
+    eventually(&h.handle, |app| {
+        app.sync.aggregate().phase == SyncPhase::Offline
+    })
+    .await;
+
+    // The actor dies mid-outage and is re-attached: the new instance's
+    // first cycle succeeds — transport evidence, and by construction no
+    // `ConnectorRestored` ever fires (the latch starts unset).
+    h.report_tx
+        .send(counter_report(
+            RemoteBoardId::deck(42),
+            std::time::Duration::ZERO,
+        ))
+        .await
+        .expect("report channel open");
+    eventually(&h.handle, |app| {
+        app.sync.aggregate().phase == SyncPhase::Idle
+    })
+    .await;
+
+    // A later transient network verdict from the restarted actor: the
+    // stale episode entry must be gone — `Failed { Network }`, never
+    // the `Offline` hold.
+    h.report_tx
+        .send(failed_report())
+        .await
+        .expect("report channel open");
+    // The verdict landed (its counters applied); the phase stamps the
+    // plain failure.
+    eventually(&h.handle, |app| app.sync.aggregate().counters.failures == 1).await;
+    assert_eq!(
+        h.handle.shared_state().load_full().sync.aggregate().phase,
+        SyncPhase::Failed {
+            last_error: SyncErrorKind::Network
+        },
+        "a Completed report from a restarted actor must reap the stale \
+         episode entry; the next network verdict stamps the plain failure"
+    );
+}
+
 /// A7's empty-target sibling: a `ConnectorLost` for a connector with no
 /// bound boards writes nothing anywhere.
 #[tokio::test]

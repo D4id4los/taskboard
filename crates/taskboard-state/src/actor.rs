@@ -593,6 +593,20 @@ async fn run_loop(
 
             maybe_report = sync_reports.recv(), if reports_open => match maybe_report {
                 Some(report) => {
+                    // (#1558) Positive-evidence reap: a `Completed`
+                    // report proves the reporting connector's transport
+                    // is up. An actor that died mid-outage and was
+                    // re-attached never emits `ConnectorRestored` (the
+                    // new instance's `was_offline` latch starts unset,
+                    // so its first success is silent) — its first
+                    // success is the only signal that the stale episode
+                    // entry is over. Reap here, idempotent with the
+                    // `ConnectorRestored` edge: during a genuine outage
+                    // no `Completed` reports arrive, so a live episode
+                    // is never dropped early.
+                    if let taskboard_domain::SyncReport::Completed { connector, .. } = &report {
+                        lost_connectors.remove(connector);
+                    }
                     let day = core.settings().day_calendar(day_roll.offset);
                     ingest_sync_report(
                         &mut core,
