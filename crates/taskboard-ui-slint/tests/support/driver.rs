@@ -560,6 +560,17 @@ where
                     },
                 )))
                 .expect("the testing platform registers exactly once per journey process");
+                // #1582 constraint: the theme's family names must
+                // resolve to the bundled instances in every probe and
+                // journey process — register on the driver thread
+                // before any component is instantiated (the testing
+                // platform must own the backend first: touching the
+                // fontique collection before `set_platform` spins up
+                // Slint's default backend and the platform slot is
+                // gone). Idempotent per process
+                // (`fonts::REGISTER_ONCE`), so journeys that go on to
+                // `mount` overlap harmlessly.
+                taskboard_ui_slint::fonts::register_bundled_fonts();
                 for job in rx {
                     job();
                 }
@@ -768,5 +779,33 @@ mod tests {
         // The worker survived: a follow-up job still completes.
         let value = run(options, |_driver: &mut SlintDriver| 7_u32);
         assert_eq!(value, 7, "the follow-up job ran on the live worker");
+    }
+
+    /// The probe tier's font seam, pinned at the lowest layer (#1582,
+    /// plan D4): after `run` has initialized the driver, the theme's
+    /// two family names are members of Slint's shared font collection
+    /// — the bundled faces are registered process-wide, on every
+    /// machine, without consulting a rendered pixel. A typed registry
+    /// fact only.
+    #[test]
+    fn the_probe_driver_registers_the_bundled_faces() {
+        run(
+            DriverOptions {
+                headless_renderer: crate::HEADLESS_RENDERER,
+            },
+            |_driver: &mut SlintDriver| {
+                let mut collection = slint::fontique_011::shared_collection();
+                let registered: std::collections::HashSet<&str> =
+                    collection.family_names().collect();
+                assert!(
+                    registered.contains("Inter"),
+                    "the bundled Inter faces must be registered in the shared collection"
+                );
+                assert!(
+                    registered.contains("JetBrains Mono"),
+                    "the bundled JetBrains Mono face must be registered in the shared collection"
+                );
+            },
+        );
     }
 }

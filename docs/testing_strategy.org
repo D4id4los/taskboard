@@ -204,7 +204,10 @@ suite proves *this application's* presentation layer.
   accessible role/label, and generated getters. The engine is faked
   at the forwarder boundary (=support/fake_engine.rs=), so journeys
   assert routing only — engine semantics live in the engine's own
-  suites. The ten design journey steps run as one continuous session
+  suites. The driver registers the bundled fonts before the first
+  window in every process (#1582), so the probe tier renders the
+  bundled faces, never the host's system-font substitutes. The ten
+  design journey steps run as one continuous session
   plus a cold-start view-graph walk; the keypress-count guard
   (=support/guard.rs=) encodes the design's per-verb ceilings as
   design contracts (any improvement passes).

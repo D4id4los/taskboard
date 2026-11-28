@@ -1,6 +1,7 @@
 # Layout Review Analyzer — Findings (round 8, chunk L2, tier 2)
 
 - **Date**: 2026-11-25
+- **Refresh note (2026-11-28, #1582 chunk)**: the corpus was re-run after the probe-driver font registration re-record (the 3 `icon-probe-*.png` goldens now render the bundled faces). The regenerated findings are **byte-identical** to the round-8 baseline — 2415 findings, 27 fix-now before and after (6 C1 + 21 Q1). The pixel churn on this host was 12 px per icon-probe golden at max channel delta 17 (the bundled static instances vs the system-installed Inter — sub-pixel anti-aliasing only), below every analyzer threshold; on a CI machine without system Inter the churn would be larger. No count change to explain.
 - **Tier 2 additions** (analyzer-invariant-tier2 plan): Q1 WCAG contrast floor (#1410), I1 icon-size conformance (#1409), and the T1 connected-component glyph-line estimator upgrade (#1417 — the row-run band method and its MAX_LINE_EM_LOGICAL exclusion cap are replaced by component-level glyph classification).
 - **Posture**: advisory-first (binding, plan D6). This report is data, not a gate — the analyzer reports; it never gates. No CI wiring, no nextest test, no pre-commit hook references this tool.
 - **Run command**:
