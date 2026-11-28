@@ -18880,6 +18880,57 @@ fn recording_with_an_invalid_rating_refuses_and_stays_on_prompts() {
     });
 }
 
+/// #1495: the validity flavour renders on the EDIT seam call itself —
+/// the seam's forced refresh pushes the flavour synchronously, never
+/// waiting for the next unrelated refresh (the "instant feedback
+/// never waits for focus" law). Typed `FieldValidity` reads; nothing
+/// dispatches (the refusal path is the test above's).
+#[test]
+fn an_invalid_rating_draft_flavours_on_the_edit_seam_call() {
+    let (_fixture, state, _stack, _inbox_ids) = walk_fixture_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::ViewToday);
+        harness.driver.advance_time(0);
+        open_walk(&mut *harness);
+        for _ in 0..3 {
+            harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
+            harness.driver.advance_time(0);
+        }
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        assert_eq!(walk_stage(&*harness), 2);
+        harness
+            .handle
+            .window()
+            .invoke_walk_rating_edited(0, "9".into());
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_walk_mood_validity(),
+            taskboard_ui_slint::FieldValidity::Invalid,
+            "the mood flavour renders on the edit seam call"
+        );
+        assert_eq!(
+            harness.handle.window().get_walk_energy_validity(),
+            taskboard_ui_slint::FieldValidity::Neutral,
+            "the untouched field keeps its flavour"
+        );
+        harness
+            .handle
+            .window()
+            .invoke_walk_rating_edited(1, "9".into());
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_walk_energy_validity(),
+            taskboard_ui_slint::FieldValidity::Invalid,
+            "the energy flavour renders on its own seam call"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "an edit never dispatches a record"
+        );
+    });
+}
+
 /// J15 re-based (J4 D-1/D-8) — an all-blank Record and `Finish without
 /// recording` both land on the completion summary gently: no command,
 /// `recorded: no`, the walk stays open for the honest summary.

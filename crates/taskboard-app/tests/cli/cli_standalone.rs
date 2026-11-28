@@ -796,6 +796,13 @@ fn board_label_stack_find_render_arity_and_distinguishment() {
         publish("f2"),
         "the files remote id must surface"
     );
+    // #912: the receipt names the bound connector — the sanctioned
+    // text-assertion exception (the render IS the thing under test;
+    // the token comes from the adapter-family constant).
+    assert!(
+        publish("f1").contains(taskboard_app::bootstrap::FILES_SYNC_CONNECTOR_NAME),
+        "the receipt names the bound connector"
+    );
 
     let unbind = |bound: Option<u64>| {
         boards::render_text_unbind(&UnbindReceipt {

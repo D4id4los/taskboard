@@ -1495,13 +1495,18 @@ pub fn render_text_select(receipt: &SelectReceipt) -> String {
 }
 
 /// The human-readable files-publish receipt (#764 journey US-1/S4):
-/// the read-back's structural fields — the files remote id names the
-/// bound channel (a Deck number never appears on this path).
+/// the read-back's structural fields — the bound connector (#912:
+/// the adapter-family constant, never a fresh literal) plus the files
+/// remote id (a Deck number never appears on this path).
 #[must_use]
 pub fn render_text_files_publish(receipt: &FilesPublishReceipt) -> String {
     format!(
-        "published board {} onto the files tier as {} — \"{}\"; sync: {}",
-        receipt.board_id, receipt.files_remote_id, receipt.title, receipt.sync.phase
+        "published board {} onto the files tier ({}) as {} — \"{}\"; sync: {}",
+        receipt.board_id,
+        crate::bootstrap::FILES_SYNC_CONNECTOR_NAME,
+        receipt.files_remote_id,
+        receipt.title,
+        receipt.sync.phase
     )
 }
 

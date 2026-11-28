@@ -68,6 +68,14 @@ export component RuleList inherits VerticalLayout {
     // whole rule set — the row arms (the strip mounts naming the
     // n-rules consequence), Confirm dispatches once, Cancel/Escape
     // disarms. Disabled at zero rules (D-2: never ceremony a no-op).
+    // R-5 AMENDMENT (2026-11-28, #1294): the row renders INERT —
+    // disabled + the honest "no rules" caption — where the undo
+    // family's other restore affordances render absent. The task
+    // editor is not a kiosk surface, so the inert row is unreachable
+    // on kiosk; platform-qualifying it out would add a kiosk-only
+    // condition for no reachable delta (fewer kiosk-only conditions
+    // is the point), so the inert row stands as recorded
+    // defense-in-depth per D-2, not an R-5 breach.
     // slint: rules-clear-asked / rules-clear-cancelled
     // (adapter: rules_clear_asked / rules_clear_cancelled)
     in property <bool> rules-clearable: false;
