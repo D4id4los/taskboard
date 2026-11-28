@@ -488,8 +488,19 @@ async fn v10_ambiguous_and_missing_stacks_are_typed() {
         .await
         .expect_err("ambiguous");
     assert_eq!(err.error_kind(), "ambiguous-stack");
-    // The candidates are structural: the two live stack titles.
-    assert_eq!(err.error_detail().as_deref(), Some("dup, dup"));
+    // The candidates are structural: two `title - uuid` rows (#225),
+    // one per live stack, with distinct disambiguating uuids.
+    let detail = err.error_detail().expect("detail is present");
+    let rows: Vec<&str> = detail.split(", ").collect();
+    assert_eq!(rows.len(), 2, "one row per live stack");
+    let mut ids = Vec::new();
+    for row in &rows {
+        let (title, id) = row.split_once(" - ").expect("row is a title - uuid pair");
+        assert_eq!(title, "dup");
+        uuid::Uuid::parse_str(id).expect("row id is a uuid");
+        ids.push(id.to_owned());
+    }
+    assert_ne!(ids[0], ids[1], "uuids disambiguate the shared title");
 
     // Zero stacks, add without --stack.
     let dir = tempdir();

@@ -422,7 +422,16 @@ fn o3_error_kinds_cover_every_variant() {
         },
         CommandError::UnknownTask("abc".to_owned()),
         CommandError::AmbiguousTask {
-            candidates: vec!["x".to_owned(), "y".to_owned()],
+            candidates: vec![
+                taskboard_app::commands::AmbiguousCandidate {
+                    title: "x".to_owned(),
+                    id: "00000000-0000-7000-8000-000000000001".to_owned(),
+                },
+                taskboard_app::commands::AmbiguousCandidate {
+                    title: "y".to_owned(),
+                    id: "00000000-0000-7000-8000-000000000002".to_owned(),
+                },
+            ],
         },
         CommandError::UnknownReflectionEntry {
             selector: "abc123".to_owned(),
@@ -445,11 +454,29 @@ fn o3_error_kinds_cover_every_variant() {
         },
         CommandError::UnknownLabel("lab".to_owned()),
         CommandError::AmbiguousLabel {
-            candidates: vec!["l1".to_owned(), "l2".to_owned()],
+            candidates: vec![
+                taskboard_app::commands::AmbiguousCandidate {
+                    title: "l1".to_owned(),
+                    id: "00000000-0000-7000-8000-000000000003".to_owned(),
+                },
+                taskboard_app::commands::AmbiguousCandidate {
+                    title: "l2".to_owned(),
+                    id: "00000000-0000-7000-8000-000000000004".to_owned(),
+                },
+            ],
         },
         CommandError::UnknownStack("col".to_owned()),
         CommandError::AmbiguousStack {
-            candidates: vec!["a".to_owned(), "b".to_owned()],
+            candidates: vec![
+                taskboard_app::commands::AmbiguousCandidate {
+                    title: "a".to_owned(),
+                    id: "00000000-0000-7000-8000-000000000005".to_owned(),
+                },
+                taskboard_app::commands::AmbiguousCandidate {
+                    title: "b".to_owned(),
+                    id: "00000000-0000-7000-8000-000000000006".to_owned(),
+                },
+            ],
         },
         CommandError::UnknownReminderRule("30m".to_owned()),
         CommandError::AmbiguousReminderRule {

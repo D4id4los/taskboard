@@ -17,11 +17,11 @@ use taskboard_domain::{
     order::append_order,
 };
 
-use crate::commands::CommandError;
 use crate::commands::output::{
     DueContext, JournalReceipt, JournalVerb, MutationReceipt, StackGroup, SyncStatusView, TaskList,
     mutation_receipt, task_row,
 };
+use crate::commands::{AmbiguousCandidate, CommandError};
 use crate::config::AppConfig;
 use crate::secrets::CredentialStore;
 
@@ -72,7 +72,11 @@ pub(crate) fn resolve_stack(
 ) -> Result<StackId, CommandError> {
     let mut live: Vec<&Stack> = state.stacks.values().filter(|s| !s.deleted).collect();
     live.sort_by_key(|s| (s.order, s.id));
-    let candidates = || live.iter().map(|s| s.title.clone()).collect();
+    let candidates = || {
+        live.iter()
+            .map(|s| AmbiguousCandidate::new(&s.title, s.id.as_uuid().to_string()))
+            .collect::<Vec<_>>()
+    };
     let Some(selector) = selector else {
         return match live.len() {
             0 => Err(CommandError::NoStacks),
@@ -412,13 +416,17 @@ pub(crate) async fn move_on(
                     1 => matches[0],
                     // Even scoped, duplicate titles within one board
                     // stay ambiguous — the typed error names the
-                    // colliding stacks' titles.
+                    // colliding stacks' title-uuid pairs.
                     _ => {
-                        let titles: Vec<String> = matches
+                        let candidates: Vec<AmbiguousCandidate> = matches
                             .iter()
-                            .filter_map(|id| state.stacks.get(id).map(|s| s.title.clone()))
+                            .filter_map(|id| {
+                                state.stacks.get(id).map(|s| {
+                                    AmbiguousCandidate::new(&s.title, s.id.as_uuid().to_string())
+                                })
+                            })
                             .collect();
-                        return Err(CommandError::AmbiguousStack { candidates: titles });
+                        return Err(CommandError::AmbiguousStack { candidates });
                     }
                 }
             }
@@ -691,8 +699,11 @@ pub(crate) fn resolve_task(state: &AppState, selector: &str) -> Result<TaskId, C
             return Ok(id);
         }
     }
-    let candidates = |matched: &[&taskboard_domain::Task]| -> Vec<String> {
-        matched.iter().map(|t| t.title.clone()).collect()
+    let candidates = |matched: &[&taskboard_domain::Task]| -> Vec<AmbiguousCandidate> {
+        matched
+            .iter()
+            .map(|t| AmbiguousCandidate::new(&t.title, t.id.as_uuid().to_string()))
+            .collect()
     };
     if selector.len() >= 8 {
         let needle = selector.to_lowercase();
@@ -1189,7 +1200,8 @@ mod predicate_tests {
         let CommandError::AmbiguousStack { candidates } = err else {
             panic!("many live stacks are the typed ambiguity, got {err:?}");
         };
-        assert_eq!(candidates, vec!["alpha".to_owned(), "beta".to_owned()]);
+        let titles: Vec<&str> = candidates.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, vec!["alpha", "beta"]);
     }
 
     /// An exact live-stack uuid wins; a uuid-shaped miss falls through

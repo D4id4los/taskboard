@@ -117,6 +117,43 @@ pub struct CommandCtx<'a> {
     pub io: CommandIo<'a>,
 }
 
+/// One ambiguous-selector candidate: the human title plus the uuid
+/// that disambiguates it (#225 — a title-only list cannot resolve a
+/// same-title collision). Rendered `title - uuid` everywhere: the
+/// completion menu paints the same grammar, so one disambiguation
+/// idiom spans surfaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AmbiguousCandidate {
+    /// The entity's human title.
+    pub title: String,
+    /// The entity uuid, the `as_uuid().to_string()` form.
+    pub id: String,
+}
+
+impl AmbiguousCandidate {
+    pub(crate) fn new(title: impl Into<String>, id: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            id: id.into(),
+        }
+    }
+
+    /// The `title - uuid` row.
+    fn row(&self) -> String {
+        format!("{} - {}", self.title, self.id)
+    }
+
+    /// The rows joined `sep` (`Display` uses `" | "`, the `--json`
+    /// detail uses `", "`).
+    pub(crate) fn join(candidates: &[Self], sep: &str) -> String {
+        candidates
+            .iter()
+            .map(Self::row)
+            .collect::<Vec<_>>()
+            .join(sep)
+    }
+}
+
 /// Typed failure of one CLI invocation. `Display` is UX text (never
 /// asserted); the `--json` discriminator comes from
 /// [`CommandError::error_kind`].
@@ -197,11 +234,14 @@ pub enum CommandError {
     #[error("no such task")]
     UnknownTask(String),
     /// The task selector matches several live tasks; carries their
-    /// titles (deterministic board order).
-    #[error("task selector matches several tasks — pass one of {}", candidates.join(" | "))]
+    /// title-uuid pairs (deterministic board order).
+    #[error(
+        "task selector matches several tasks — pass one of {}",
+        AmbiguousCandidate::join(candidates, " | ")
+    )]
     AmbiguousTask {
-        /// The matched tasks' titles.
-        candidates: Vec<String>,
+        /// The matched tasks.
+        candidates: Vec<AmbiguousCandidate>,
     },
     /// The resolved task is the sidecar anchor card: renaming or
     /// deleting it would break the per-board app-data document. The
@@ -236,18 +276,24 @@ pub enum CommandError {
     #[error("no such label")]
     UnknownLabel(String),
     /// The label selector matches several live labels; carries their
-    /// titles.
-    #[error("label selector matches several labels — pass one of {}", candidates.join(" | "))]
+    /// title-uuid pairs.
+    #[error(
+        "label selector matches several labels — pass one of {}",
+        AmbiguousCandidate::join(candidates, " | ")
+    )]
     AmbiguousLabel {
-        /// The matched labels' titles.
-        candidates: Vec<String>,
+        /// The matched labels.
+        candidates: Vec<AmbiguousCandidate>,
     },
     /// The stack selector matches several stacks; carries the live
-    /// stack titles the user can pass to `--stack`.
-    #[error("stack selector matches several stacks — pass one of --stack <{}>", candidates.join(" | "))]
+    /// title-uuid pairs the user can disambiguate `--stack` with.
+    #[error(
+        "stack selector matches several stacks — pass one of --stack <{}>",
+        AmbiguousCandidate::join(candidates, " | ")
+    )]
     AmbiguousStack {
-        /// The live stack titles (deterministic board order).
-        candidates: Vec<String>,
+        /// The live stacks (deterministic board order).
+        candidates: Vec<AmbiguousCandidate>,
     },
     /// No reminder rule of the target task matches the selector.
     #[error("no such reminder rule")]
@@ -799,7 +845,10 @@ impl CommandError {
             | Self::UnknownReflectionEntry { selector: sel } => Some(sel.clone()),
             Self::AmbiguousTask { candidates }
             | Self::AmbiguousStack { candidates }
-            | Self::AmbiguousReminderRule { candidates }
+            | Self::AmbiguousLabel { candidates } => {
+                Some(AmbiguousCandidate::join(candidates, ", "))
+            }
+            Self::AmbiguousReminderRule { candidates }
             | Self::AmbiguousAdhocAlarm { candidates }
             | Self::AmbiguousJournalEntry { candidates }
             | Self::AmbiguousTimeEntry { candidates }
@@ -3508,6 +3557,52 @@ mod error_detail_tests {
                 .error_detail()
                 .is_none()
         );
+    }
+
+    /// The task/stack/label ambiguity payloads carry title-uuid rows:
+    /// the `--json` detail joins the rendered `title - uuid` rows
+    /// (#225), so a prefix collision resolves from the error alone.
+    /// The label arm is new — its envelope carried `detail: null` before.
+    #[test]
+    fn ambiguous_selector_details_carry_title_uuid_rows() {
+        let candidates = |ids: [&str; 2]| {
+            ids.iter()
+                .map(|id| super::AmbiguousCandidate {
+                    title: "dupe".to_owned(),
+                    id: (*id).to_owned(),
+                })
+                .collect::<Vec<_>>()
+        };
+        let label_err = CommandError::AmbiguousLabel {
+            candidates: candidates([
+                "018f0000-0000-7000-8000-00000000000a",
+                "018f0000-0000-7000-8000-00000000000b",
+            ]),
+        };
+        assert_eq!(
+            label_err.error_detail().as_deref(),
+            Some(
+                "dupe - 018f0000-0000-7000-8000-00000000000a, dupe - 018f0000-0000-7000-8000-00000000000b"
+            )
+        );
+        // The kind vocabulary is untouched by the payload retype.
+        assert_eq!(label_err.error_kind(), "ambiguous-label");
+        let task_err = CommandError::AmbiguousTask {
+            candidates: candidates([
+                "018f0000-0000-7000-8000-000000000001",
+                "018f0000-0000-7000-8000-000000000002",
+            ]),
+        };
+        assert_eq!(task_err.error_kind(), "ambiguous-task");
+        assert!(task_err.error_detail().is_some());
+        let stack_err = CommandError::AmbiguousStack {
+            candidates: candidates([
+                "018f0000-0000-7000-8000-000000000003",
+                "018f0000-0000-7000-8000-000000000004",
+            ]),
+        };
+        assert_eq!(stack_err.error_kind(), "ambiguous-stack");
+        assert!(stack_err.error_detail().is_some());
     }
 
     /// The kebab discriminators are the `--json` detail's field names —
