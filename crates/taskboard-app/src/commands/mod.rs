@@ -810,6 +810,7 @@ impl CommandError {
             Self::ConfirmationRequired { verb, .. } => Some(verb.clone()),
             Self::UnbindConfirmationRequired { board, .. }
             | Self::ReconcileConfirmationRequired { board, .. } => Some(board.clone()),
+            Self::Config(err) => config_error_detail(err),
             // UX text (never asserted): the orphan-completion rule —
             // the cancel drops the line's wait, not an engine command
             // already delivered.
@@ -819,6 +820,23 @@ impl CommandError {
             ),
             _ => None,
         }
+    }
+}
+
+/// The path- and field-payload `ConfigError` classes ride the `--json`
+/// detail (#198): paths render via `Display`, dotted keys verbatim;
+/// decode and shape-mix failures name no payload class — `config
+/// print` stays the diagnostic surface.
+fn config_error_detail(err: &crate::config::ConfigError) -> Option<String> {
+    match err {
+        crate::config::ConfigError::FileNotFound(path)
+        | crate::config::ConfigError::UnreadableFile { path, .. } => {
+            Some(path.display().to_string())
+        }
+        crate::config::ConfigError::InvalidDuration { field }
+        | crate::config::ConfigError::InvalidScale { field }
+        | crate::config::ConfigError::InvalidTheme { field } => Some((*field).to_owned()),
+        _ => None,
     }
 }
 
@@ -3437,6 +3455,58 @@ mod error_detail_tests {
             },)
             .error_detail()
             .is_some()
+        );
+    }
+
+    /// The path- and field-payload `ConfigError` classes carry their
+    /// payload in the `--json` detail (#198); every other config
+    /// failure stays `None` (no speculative payloads).
+    #[test]
+    fn config_errors_carry_their_path_and_field_payloads() {
+        use crate::config::ConfigError;
+        use std::path::PathBuf;
+
+        let path = PathBuf::from("/var/tmp/taskboard-o198.toml");
+        assert_eq!(
+            CommandError::Config(Box::new(ConfigError::FileNotFound(path.clone())))
+                .error_detail()
+                .as_deref(),
+            Some(path.display().to_string().as_str())
+        );
+        assert_eq!(
+            CommandError::Config(Box::new(ConfigError::UnreadableFile {
+                path: path.clone(),
+                source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+            }))
+            .error_detail()
+            .as_deref(),
+            Some(path.display().to_string().as_str())
+        );
+        assert_eq!(
+            CommandError::Config(Box::new(ConfigError::InvalidDuration {
+                field: "sync.backoff_initial"
+            }))
+            .error_detail()
+            .as_deref(),
+            Some("sync.backoff_initial")
+        );
+        assert_eq!(
+            CommandError::Config(Box::new(ConfigError::InvalidScale { field: "ui.scale" }))
+                .error_detail()
+                .as_deref(),
+            Some("ui.scale")
+        );
+        assert_eq!(
+            CommandError::Config(Box::new(ConfigError::InvalidTheme { field: "ui.theme" }))
+                .error_detail()
+                .as_deref(),
+            Some("ui.theme")
+        );
+        // Decode and shape-mix variants carry no payload class — `None`.
+        assert!(
+            CommandError::Config(Box::new(ConfigError::ConnectorShapeMixed))
+                .error_detail()
+                .is_none()
         );
     }
 
