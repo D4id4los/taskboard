@@ -48,6 +48,20 @@ export struct LabelChipModel {
     color: color,
 }
 
+// The habit caption-row observation seams (#1483): the conditional
+// editor rows publish their realized geometry here (a conditional
+// element cannot be referenced from the component root, so the rows
+// write the global instead) — the fit probe reads it from Rust. No
+// production consumer; the probe is the only reader.
+export global HabitCaptionFacts {
+    // The weekday strip's realized width (its min is the empty-square
+    // law's 7 × 32 px + 6 × 4 px).
+    in-out property <length> weekday-strip-width;
+    // The anchor caption's realized height (the wrap witness against
+    // the probe fixture's single-line reference).
+    in-out property <length> anchor-caption-height;
+}
+
 // The task-detail model (D22).
 export struct TaskDetailModel {
     title: string,
@@ -635,11 +649,32 @@ export component TaskView inherits FocusScope {
                 // ANCHOR) from the scheduled-days MASK below (S2).
                 if (root.habit.kind == 1): HorizontalLayout {
                     spacing: Theme.space-2;
+                    // The narrow-width contract (#1483, ruling 3
+                    // default): the caption word-wraps (the row grows
+                    // vertically; the editor scrolls) and the
+                    // control's stretch wins — a day label is never
+                    // squeezed by a long caption (US-12/S6: compaction
+                    // must not remove a labelled control). No
+                    // ellipsis/tooltip variant: a truncated caption
+                    // hides the purpose text the grammar bought.
                     anchor-caption := RoleText {
                         role: Typography.caption;
                         text-color: Theme.text-secondary;
                         text: "Weekday anchor — the weekday the period counts from";
                         vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 0;
+                        // The #1483 observation seam (see the global):
+                        // the conditional row cannot be referenced from
+                        // the component root, so it publishes its
+                        // realized height at mount and on change (the
+                        // AnchorMirror discipline).
+                        init => {
+                            HabitCaptionFacts.anchor-caption-height = self.height;
+                        }
+                        changed height => {
+                            HabitCaptionFacts.anchor-caption-height = self.height;
+                        }
                     }
                     // The anchor-day strip (D5's variant gating; the
                     // W4 D-4 ruling): the recur editor's retired
@@ -648,6 +683,7 @@ export component TaskView inherits FocusScope {
                     // mask mechanism (one true slot).
                     weekday-strip := ToggleStrip {
                         labelled: true;
+                        horizontal-stretch: 1;
                         options: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
                         descriptions: [
                             "schedules the habit on Monday",
@@ -668,6 +704,15 @@ export component TaskView inherits FocusScope {
                             root.habit.weekday == 6,
                         ];
                         picked(index) => { root.habit-weekday-picked(index); }
+                        // The #1483 observation seam (see the global):
+                        // publishes the realized width at mount and on
+                        // change (the AnchorMirror discipline).
+                        init => {
+                            HabitCaptionFacts.weekday-strip-width = self.width;
+                        }
+                        changed width => {
+                            HabitCaptionFacts.weekday-strip-width = self.width;
+                        }
                     }
                 }
                 if (root.habit.kind == 2): TextField {
@@ -690,11 +735,15 @@ export component TaskView inherits FocusScope {
                 // description (US-12/S4).
                 if (root.habit.schedule-visible): HorizontalLayout {
                     spacing: Theme.space-2;
+                    // The narrow-width contract (#1483): wrap, never
+                    // squeeze — see the anchor-caption row above.
                     scheduled-caption := RoleText {
                         role: Typography.caption;
                         text-color: Theme.text-secondary;
                         text: "Scheduled days — the extra days the habit is due on";
                         vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 0;
                     }
                     for slot in [0, 1, 2, 3, 4, 5, 6]: CheckBox {
                         checked: root.habit.schedule_days[slot];
@@ -720,14 +769,19 @@ export component TaskView inherits FocusScope {
                 // visible name, tooltip and accessible description.
                 HorizontalLayout {
                     spacing: Theme.space-2;
+                    // The narrow-width contract (#1483): wrap, never
+                    // squeeze — see the anchor-caption row above.
                     override-caption := RoleText {
                         role: Typography.caption;
                         text-color: Theme.text-secondary;
                         text: "Reminder override — the nudge's schedule, per habit";
                         vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 0;
                     }
                     mode-strip := ToggleStrip {
                         labelled: true;
+                        horizontal-stretch: 1;
                         icons: [
                             IconKind.calendar-days,
                             IconKind.alarm-clock,

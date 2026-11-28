@@ -11,6 +11,7 @@
 
 import { Theme } from "../ui/theme.slint";
 import { MaskWalkFacts } from "../ui/mask-walk-facts.slint";
+import { TooltipState } from "../ui/widgets/tooltip.slint";
 
 // The re-export makes the mask global reachable from the Rust probe
 // (the test plays the adapter half).
@@ -20,7 +21,12 @@ import { AnchoredOverlayHost, OverlayPlacement } from "../ui/widgets/anchored-ov
 import { TextButton } from "../ui/widgets/text-button.slint";
 import { CheckBox } from "../ui/widgets/check-box.slint";
 import { ToggleStrip } from "../ui/widgets/toggle-strip.slint";
+import { SegmentedControl } from "../ui/widgets/segmented-control.slint";
 import { IconKind } from "../ui/widgets/icon-button.slint";
+
+// The re-export makes the tooltip global reachable from the Rust
+// probe (the #1474/#1459 catalogue reads the armed state).
+export { TooltipState }
 
 export component WidgetFrameworkProbeWindow inherits Window {
     // The window-default tokens (the token lint forbids literal px
@@ -69,6 +75,9 @@ export component WidgetFrameworkProbeWindow inherits Window {
     // default) keeps the founding state-toggle posture; a pushed row
     // per slot swaps in the mode-selector grammar.
     in-out property <[IconKind]> probe-strip-icons: [];
+    // The SegmentedControl proof mount's controls (#1474): the
+    // description defaults to empty (the tip-less posture).
+    in-out property <string> probe-seg-description: "";
 
     // ---- Intent counters (read from Rust) ---------------------------
     in-out property <int> accepted-count: 0;
@@ -82,6 +91,8 @@ export component WidgetFrameworkProbeWindow inherits Window {
     in-out property <int> check2-toggled-count: 0;
     in-out property <int> strip-picked-count: 0;
     in-out property <int> strip-picked-index: -1;
+    in-out property <int> seg-picked-count: 0;
+    in-out property <int> seg-picked-index: -1;
 
     // ---- Observation mirrors ----------------------------------------
     // The fake status bar's top edge — the viewport floor.
@@ -142,6 +153,15 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <bool> strip-slot0-shows-icon: probe-strip.slot-shows-icon(0);
     out property <bool> strip-slot1-shows-icon: probe-strip.slot-shows-icon(1);
     out property <bool> strip-slot2-shows-icon: probe-strip.slot-shows-icon(2);
+    // The SegmentedControl seams (#1474): the realized origin/extents
+    // (the pointer-channel hover), the typed description seam, and the
+    // selection witness.
+    out property <length> seg-x: probe-seg.x;
+    out property <length> seg-y: probe-seg.y;
+    out property <length> seg-w: probe-seg.width;
+    out property <length> seg-h: probe-seg.height;
+    out property <string> seg-description: probe-seg.description;
+    out property <int> seg-selected: probe-seg.selected-index;
 
     // The opener (the focus-restore target, G-12) and the fixture
     // anchor (G-2..G-5) share the top strip; the sibling witnesses
@@ -266,6 +286,23 @@ export component WidgetFrameworkProbeWindow inherits Window {
         picked(index) => {
             root.strip-picked-count += 1;
             root.strip-picked-index = index;
+        }
+    }
+
+    // ---- The SegmentedControl proof mount (#1474) --------------------
+    // Below the strip: the description rides a fixture control so the
+    // catalogue can flip between the tip-less default and the armed
+    // posture.
+    probe-seg := SegmentedControl {
+        x: Theme.space-15 + Theme.space-6;
+        y: Theme.space-8 + Theme.space-7 + Theme.space-7 + Theme.space-7 + Theme.space-8;
+        width: Theme.space-15;
+        options: ["Left", "Right"];
+        group-label: "Probe segment group";
+        description: root.probe-seg-description;
+        picked(index) => {
+            root.seg-picked-count += 1;
+            root.seg-picked-index = index;
         }
     }
 

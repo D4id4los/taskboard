@@ -39,6 +39,17 @@ export enum TrackCardState {
     running-here,
 }
 
+// The track control's rect publication (#1459's probe seam): the
+// control sits in a conditional branch (the can-done gate), so it
+// publishes its realized rect here for the hover probe — no
+// production consumer; the probe is the only reader.
+export global TrackRectFacts {
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> width;
+    in-out property <length> height;
+}
+
 export struct TaskDecoration {
     kind: DecorationKind,
     label: string,
@@ -217,6 +228,14 @@ export component TaskCard inherits Rectangle {
         : Theme.text-secondary
     }
 
+    // The state-aware track verb pair (#1459): single-sourced between
+    // the a11y label and the tooltip arm — the tooltip never says
+    // anything the accessible tree doesn't, in both directions.
+    pure function track-label() -> string {
+        return root.model.track-state == TrackCardState.running-here
+            ? "Stop tracking task" : "Track task";
+    }
+
     HorizontalLayout {
         spacing: Theme.space-1;
 
@@ -254,8 +273,43 @@ export component TaskCard inherits Rectangle {
         if (root.model.can-done): track-control := Rectangle {
             width: Theme.space-6;
             height: Theme.space-6;
+            // The #1459 observation seam (see the global): publish the
+            // realized rect at mount and whenever the layout settles
+            // (the AnchorMirror discipline — the initial assignment is
+            // not a `changed` event).
+            function publish-rect() {
+                TrackRectFacts.x = self.absolute-position.x;
+                TrackRectFacts.y = self.absolute-position.y;
+                TrackRectFacts.width = self.width;
+                TrackRectFacts.height = self.height;
+            }
+            init => { self.publish-rect(); }
+            changed width => { self.publish-rect(); }
             track-hit := TouchArea {
+                // The #1459 tooltip arm (the CheckBox grammar, blanket
+                // rule a): the state-aware verb pair the a11y layer
+                // reads, the static description a presentation
+                // literal. The card-level tooltip is superseded at
+                // this rect (later sibling, hit-tested first), so the
+                // control arms its own.
+                property <bool> hover-guard: self.has-hover;
+                changed hover-guard => {
+                    if (self.hover-guard) {
+                        TooltipState.hover(
+                            root.track-label(),
+                            "toggles time tracking on this task",
+                            root.hint-keys,
+                            self.absolute-position.x,
+                            self.absolute-position.y,
+                            self.width,
+                            self.height,
+                        );
+                    } else {
+                        TooltipState.unhover();
+                    }
+                }
                 clicked => {
+                    TooltipState.unhover();
                     if (root.track-enabled) { root.track-toggled(); }
                 }
             }
@@ -270,8 +324,7 @@ export component TaskCard inherits Rectangle {
                 // registry-label buttons — the a11y address must be
                 // unambiguous between the popup's bar and the cards'
                 // controls; the wording is walkthrough-graded).
-                accessible-label: root.model.track-state == TrackCardState.running-here
-                    ? "Stop tracking task" : "Track task";
+                accessible-label: root.track-label();
                 // slint: track-toggled
                 accessible-action-default => { root.track-toggled(); }
             }
