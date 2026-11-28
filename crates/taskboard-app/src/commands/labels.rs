@@ -11,7 +11,7 @@ use taskboard_domain::{AppState, CommandOutcome, LabelChanges, LabelId, StateCom
 
 pub(crate) use crate::cli::DEFAULT_LABEL_COLOR;
 use crate::commands::output::{LabelReceipt, LabelRow};
-use crate::commands::{CommandError, outcome_mismatch};
+use crate::commands::{AmbiguousCandidate, CommandError, outcome_mismatch};
 use crate::config::AppConfig;
 use crate::secrets::CredentialStore;
 
@@ -36,7 +36,10 @@ pub(crate) fn resolve_label(state: &AppState, selector: &str) -> Result<LabelId,
         0 => Err(CommandError::UnknownLabel(selector.to_owned())),
         1 => Ok(hits[0].id),
         _ => Err(CommandError::AmbiguousLabel {
-            candidates: hits.iter().map(|l| l.title.clone()).collect(),
+            candidates: hits
+                .iter()
+                .map(|l| AmbiguousCandidate::new(&l.title, l.id.as_uuid().to_string()))
+                .collect(),
         }),
     }
 }
@@ -305,7 +308,11 @@ pub(crate) fn resolve_restorable_label(
         }
         if !hits.is_empty() {
             return Err(CommandError::AmbiguousLabel {
-                candidates: hits.iter().map(|id| id.as_uuid().to_string()).collect(),
+                candidates: hits
+                    .iter()
+                    .filter_map(|id| state.labels.get(id))
+                    .map(|l| AmbiguousCandidate::new(&l.title, l.id.as_uuid().to_string()))
+                    .collect(),
             });
         }
     }

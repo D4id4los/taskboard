@@ -488,6 +488,50 @@ async fn e6_labels_group() {
     assert_eq!(rows.len(), 1, "only 'critical' remains");
 }
 
+/// E6b: two same-titled labels are the typed `ambiguous-label` error,
+/// and its `--json` envelope carries both candidates' uuids alongside
+/// the shared title (#225) — parsed fields, never message text.
+#[tokio::test]
+async fn e6b_ambiguous_label_json_envelope_carries_title_uuid_pairs() {
+    let dir = tempdir();
+    let config = standalone_config(dir.path(), "e6b.db");
+    board_with_stack(&config, "Personal", "Todo").await;
+
+    let first = labels::add(config.clone(), forbidden_store(), None, "dupe", None)
+        .await
+        .expect("first label");
+    let second = labels::add(config.clone(), forbidden_store(), None, "dupe", None)
+        .await
+        .expect("second label");
+
+    let err = labels::edit(config.clone(), forbidden_store(), "dupe", None, None)
+        .await
+        .expect_err("duplicate titles");
+    assert_eq!(err.error_kind(), "ambiguous-label");
+
+    let envelope = taskboard_app::commands::output::ErrorEnvelope {
+        error: taskboard_app::commands::output::ErrorBody {
+            kind: err.error_kind().to_owned(),
+            detail: err.error_detail(),
+        },
+    };
+    let v: serde_json::Value = serde_json::to_value(&envelope).unwrap();
+    assert_eq!(v["error"]["kind"], "ambiguous-label");
+    let detail = v["error"]["detail"].as_str().expect("detail is present");
+    let rows: Vec<&str> = detail.split(", ").collect();
+    assert_eq!(rows.len(), 2, "one row per candidate");
+    // Each row parses back into its (title, uuid) pair.
+    let mut seen = Vec::new();
+    for row in &rows {
+        let (title, id) = row.split_once(" - ").expect("row is a title - uuid pair");
+        assert_eq!(title, "dupe");
+        uuid::Uuid::parse_str(id).expect("row id is a uuid");
+        seen.push(id.to_owned());
+    }
+    assert!(seen.contains(&first.id), "first candidate uuid present");
+    assert!(seen.contains(&second.id), "second candidate uuid present");
+}
+
 /// E7: `tasks label/unlabel` — the receipt's `labels` set tracks the
 /// post-state, both directions are idempotent, and unknown task/label
 /// selectors are the typed errors.
