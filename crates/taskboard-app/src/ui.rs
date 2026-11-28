@@ -293,7 +293,7 @@ pub fn resolve_export_defaults(
             .as_deref()
             .map(crate::export_paths::expand_tilde)
             .as_deref(),
-        dirs::data_dir().as_deref(),
+        crate::platform_dirs::data_dir().as_deref(),
     );
     taskboard_ui_slint::requests::ExportDialogDefaults {
         pdf_available: cfg!(feature = "pdf-export"),
@@ -1644,7 +1644,7 @@ mod seam_tests {
         let defaults = resolve_export_defaults(&config);
         assert_eq!(
             defaults.pdf_dir,
-            crate::export_paths::default_pdf_dir(None, dirs::data_dir().as_deref())
+            crate::export_paths::default_pdf_dir(None, crate::platform_dirs::data_dir().as_deref())
                 .display()
                 .to_string()
         );

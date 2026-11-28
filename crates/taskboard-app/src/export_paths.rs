@@ -19,7 +19,7 @@ pub fn default_pdf_dir(config_dir: Option<&Path>, data_dir: Option<&Path>) -> Pa
     if let Some(dir) = config_dir {
         return dir.to_path_buf();
     }
-    dirs::document_dir().map_or_else(
+    crate::platform_dirs::document_dir().map_or_else(
         || {
             data_dir
                 .map_or_else(|| PathBuf::from("."), Path::to_path_buf)

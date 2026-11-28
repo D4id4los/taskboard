@@ -688,9 +688,12 @@ pub fn spawn_daemon(config: &Path, password: Option<&str>) -> Child {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         // The boot mints `device.json` at the platform data seam
-        // (`dirs::data_dir()`), so that seam lands in the config's
-        // tempdir — never the operator's home (the pty sessions'
-        // XDG_DATA_HOME rule, applied to every piped daemon).
+        // (the `platform_dirs` seam behind `dirs::data_dir()`), so
+        // that seam lands in the config's tempdir — never the
+        // operator's home (the XDG_DATA_HOME rule, applied to every
+        // piped daemon; #1561: the platform_dirs seam extends the
+        // sandbox's reach to macOS and Windows, where `dirs` ignores
+        // the XDG vars).
         .env(
             "XDG_DATA_HOME",
             config.parent().expect("config path has a parent"),

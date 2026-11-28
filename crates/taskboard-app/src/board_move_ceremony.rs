@@ -584,7 +584,7 @@ pub async fn run_on(
 /// [`MoveError::FilesSyncDisabled`] when the platform exposes no data
 /// directory.
 pub fn default_device_json() -> Result<std::path::PathBuf, CommandError> {
-    dirs::data_dir()
+    crate::platform_dirs::data_dir()
         .ok_or(MoveError::FilesSyncDisabled)
         .map(|dir| dir.join("taskboard").join("device.json"))
         .map_err(CommandError::from)

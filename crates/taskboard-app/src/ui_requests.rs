@@ -2483,7 +2483,10 @@ fn export_home(workspace: &ExportWorkspace) -> std::path::PathBuf {
         .pdf_dir
         .as_deref()
         .map(crate::export_paths::expand_tilde);
-    crate::export_paths::default_pdf_dir(config_dir.as_deref(), dirs::data_dir().as_deref())
+    crate::export_paths::default_pdf_dir(
+        config_dir.as_deref(),
+        crate::platform_dirs::data_dir().as_deref(),
+    )
 }
 
 /// The destination's resolution: `~` expanded, a relative path

@@ -453,6 +453,20 @@ Mechanics that make the binary tests safe to run in a shared suite:
   invocation resolves any config or db path under the real home
   directory — a bare or under-configured child can never open the
   operator's live board store.
+  The app's platform-homed directory reads go through the
+  =platform_dirs= seam (#1561): under the sentinel, the
+  =TASKBOARD_TEST_SANDBOX_HOME= override remaps the data/config and
+  documents dirs on *every* platform — not just Linux's XDG vars,
+  which =dirs= ignores on macOS and Windows. The same guard covers the export
+  family (#1560): a sentinel-armed export whose *default* destination
+  resolves under the real home refuses typed (CLI: the
+  =pdf-sandboxed-home= kind; the GUI legs suppress the default
+  instead of writing) — an explicit in-sandbox =pdf_dir= still runs.
+  The app's platform-homed directory reads go through the
+  =platform_dirs= seam (#1561): under the sentinel, the
+  =TASKBOARD_TEST_SANDBOX_HOME= override remaps the data/config and
+  documents dirs on *every* platform — not just Linux's XDG vars,
+  which =dirs= ignores on macOS and Windows.
 - *The docker-tier serialization covers them.* The =it_nextcloud_docker=
   filter and the =docker-tier= nextest group (=max-threads = 1=)
   include the CLI journeys automatically; the existing

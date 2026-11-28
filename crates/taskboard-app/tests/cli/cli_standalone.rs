@@ -255,10 +255,12 @@ fn files_lane_config(server: &MockServer, dir: &std::path::Path, db: &str) -> Ap
     config
 }
 
-/// The data-dir seam sandbox: `dirs::data_dir()` honors
-/// `XDG_DATA_HOME` on Linux; the files actor's `device.json` lands in
-/// the tempdir instead of the machine's live application-data
-/// directory.
+/// The data-dir seam sandbox: the data-dir reads go through the
+/// app's `platform_dirs` seam (#1561), which honors `XDG_DATA_HOME`
+/// on every platform — on Linux directly via `dirs`, on macOS and
+/// Windows via the sentinel + override arm this helper's sibling
+/// variables arm. The files actor's `device.json` lands in the
+/// tempdir instead of the machine's live application-data directory.
 struct DataDirSandbox {
     _override: EnvOverride,
     _lock: common::EnvGuard,
