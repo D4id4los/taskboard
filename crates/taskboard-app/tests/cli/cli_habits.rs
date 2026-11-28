@@ -578,8 +578,10 @@ async fn h07_pause_covers_and_resume_clears_the_pause() {
 /// habits, all windows anchored relative to one captured `now` (§6.1):
 /// Met (quota reached on a past window), Missed (past window under
 /// quota, grace closed), Skipped (`h06`'s verb), Paused (the covered
-/// current window), `PreSchedule` (a weekly habit whose only scheduled
-/// day is tomorrow — first scheduled day strictly after today), and
+/// current window), `PreSchedule`/`Pending` (a weekly habit whose only
+/// scheduled day is tomorrow — classified per the `preschedule_window`
+/// boundary law, #1622: pre-schedule exactly while tomorrow's day lies
+/// inside the current window), and
 /// Pending (the fresh current window). Chronological order pins the
 /// rendering order.
 #[tokio::test]
@@ -653,9 +655,15 @@ async fn h08_history_renders_the_grid_vocabulary_chronologically() {
     .await
     .expect("pause seed");
 
-    // PreSchedule: a weekly habit whose only scheduled day is
-    // tomorrow's weekday — its current window's first scheduled day is
-    // strictly after today, whatever day the wall clock says.
+    // PreSchedule/Pending: a weekly habit whose only scheduled day is
+    // tomorrow's weekday. Whether the current window is pre-schedule
+    // depends on the boundary law (`preschedule_window`, R-6): the
+    // window is pre-schedule exactly while today lies before its
+    // first scheduled day *inside that window*. When tomorrow opens
+    // the NEXT Monday-start window (today is the current window's
+    // last day), the current window has no scheduled day ahead of it
+    // and walks normally instead — the assertion below classifies
+    // per regime, so the test holds whatever the wall clock says.
     run_one(&config, parse(&["habits", "add", "run", "--weekly", "2"]))
         .await
         .expect("add run");
@@ -735,8 +743,21 @@ async fn h08_history_renders_the_grid_vocabulary_chronologically() {
         HabitWindowStateView::Paused,
     );
 
-    // PreSchedule: tomorrow's only scheduled day is strictly after
-    // today, so the current weekly window is pre-schedule.
+    // The boundary law, per regime: tomorrow's weekday is the only
+    // scheduled day. Inside the current Monday-start window and after
+    // today ⇒ pre-schedule; opening the next window ⇒ the current
+    // window has no scheduled day ahead and walks normally (under
+    // quota with grace open ⇒ Pending). Both arms are real-behaviour
+    // assertions — over any 7-day span each is exercised, and on any
+    // one day exactly the applicable regime is asserted (#1622).
+    let tomorrow = today(now) + chrono::Duration::days(1);
+    let opens_next_window = tomorrow.week(chrono::Weekday::Mon).first_day()
+        != today(now).week(chrono::Weekday::Mon).first_day();
+    let expected = if opens_next_window {
+        HabitWindowStateView::Pending
+    } else {
+        HabitWindowStateView::PreSchedule
+    };
     let preschedule = run_one(&config, parse(&["habits", "history", "run"]))
         .await
         .expect("history");
@@ -745,8 +766,8 @@ async fn h08_history_renders_the_grid_vocabulary_chronologically() {
     };
     assert_eq!(
         windows.last().expect("the current window").state,
-        HabitWindowStateView::PreSchedule,
-        "the weekly window whose first scheduled day is tomorrow"
+        expected,
+        "the weekly window whose only scheduled day is tomorrow's weekday"
     );
 }
 
