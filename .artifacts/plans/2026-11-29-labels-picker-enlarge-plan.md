@@ -291,3 +291,37 @@ cli_habits::h08_history_renders_the_grid_vocabulary_chronologically`
 
 Estimated diff: ~60 lines slint (host wrap + widget seams + mount +
 deletion) + ~260 lines test Rust + ~30 lines journey-plan/plan docs.
+
+## 8. Implementation addendum (recorded deviations & discoveries, 2026-11-29)
+
+- **The realizable inner is 328 px, not 344**: the design §3.2 prose
+  counted one padding layer. The realized chain: 360 dialog − 2×8
+  host body padding = 344 body; the `LabelsPanel` fills it, and its
+  own `space-2` padding leaves **328** for the form rows — the band
+  the picker pair and the grid's FocusScope actually span. The 320 px
+  lattice fits with 8 px slack; `us40_s4` pins 328 with the token
+  arithmetic and the lattice as a floor (never a ceiling — the scope
+  may stretch).
+- **The host body fill**: the first wrap draft (HorizontalLayout >
+  stretch cell > VerticalLayout) still read the inner layout at
+  preferred; the landed shape is the minimal honest fill —
+  `body := Rectangle { VerticalLayout { width: 100%; @children } }`.
+  `@children` count is unchanged (every consumer passes one child).
+- **The labels hosts' `walk-stops` now track the form flip**
+  (`root.label-overlay-form-open ? 9 : 3`, both mounts): the host's
+  D-W1-4 clamp writes `cursor = min(focus-index, walk-stops − 1)`,
+  so with the mount-time 3 the walk cursor could never advance past
+  stop 2 — hue/grid/commit/discard were keyboard-unreachable. The
+  dynamic value lands in the SAME commit as the extent 9 (dispatch
+  §4's same-commit trap, host side).
+- **Red evidence**: with the implementation stashed, all three new
+  tests fail against the pre-change tree (us41_s1/s2: the "Shade"
+  stop is unreachable — the old `ColourPicker`'s stops sat outside
+  the mask-walk inventory; us40_s4: unreachable). Green: 13/13 over
+  us40_s1–s4, us41_s1–s2, us28_s1–s4, us29_s1.
+- **Deterministic viewport pinning**: the testing backend's window
+  size leaks across tests within one process (an earlier run measured
+  344, a later run 328, no width-code change between), so us41_s1/s2
+  and us40_s4 pin an explicit 1024×800 viewport before measuring
+  (the clock-discipline law's deterministic-by-construction, applied
+  to geometry).
