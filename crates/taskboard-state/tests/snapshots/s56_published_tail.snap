@@ -41,4 +41,5 @@ undo:
     - id: 00000000-0000-0000-0000-000000000009
       label: Restore labels (bulk)
       payload: ~
+  redo_delete_board: ~
 last_updated: "1970-01-01T10:06:00Z"
