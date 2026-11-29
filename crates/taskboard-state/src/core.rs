@@ -446,4 +446,148 @@ mod tests {
         // `last_updated` — the mutation stamp — is not advanced.
         assert!(core.app().last_updated.is_none());
     }
+
+    // ---- #1611 survivor kills (2026-11-29 mutation chunk) ------------
+
+    use taskboard_domain::RemoteBoardBinding;
+
+    /// A deck binding for remote 77 over the tests' connector.
+    fn deck_binding(raw: u64) -> RemoteBoardBinding {
+        RemoteBoardBinding {
+            connector: taskboard_domain::test_support::test_connector(),
+            board: taskboard_domain::RemoteBoardId::deck(raw),
+        }
+    }
+
+    /// A files binding — the shape an adoption writes.
+    fn files_binding() -> RemoteBoardBinding {
+        RemoteBoardBinding {
+            connector: taskboard_domain::ConnectorId::from("files-sync"),
+            board: taskboard_domain::RemoteBoardId::files(uuid::Uuid::from_u128(4_100)),
+        }
+    }
+
+    /// `seeded()` carries no board row; the retirement scenarios seed
+    /// one deck-bound board (raw 77) and return its id + binding.
+    fn deck_bound_seeded() -> (PersistedState, BoardId, RemoteBoardBinding) {
+        let (state, _) = seeded();
+        let previous = deck_binding(77);
+        let board = Board {
+            id: BoardId::from(uuid::Uuid::from_u128(800)),
+            remote: Some(previous.clone()),
+            title: "board".into(),
+            color: taskboard_domain::Color::new("0000ff"),
+            archived: false,
+            deleted: false,
+            clocks: taskboard_domain::BoardClocks {
+                title: taskboard_domain::BoardClocks::epoch(),
+                color: taskboard_domain::BoardClocks::epoch(),
+                archived: taskboard_domain::BoardClocks::epoch(),
+                deleted: taskboard_domain::BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::BoardAuthors::default(),
+            remote_seen: None,
+        };
+        let board_id = board.id;
+        let mut state = state;
+        state.boards.insert(board_id, board);
+        (state, board_id, previous)
+    }
+
+    /// The board-row mutation that retires a deck binding (#1611
+    /// survivors: `track_retired_bindings`' body, its `UpsertBoard` arm,
+    /// and `is_retired_deck`): interpreting an `UpsertBoard` that drops
+    /// the binding records the *previous* deck binding as retired — the
+    /// stale Deck cycle that still comes back must be droppable without
+    /// minting a duplicate board.
+    #[test]
+    fn an_upsert_that_drops_a_deck_binding_retires_it() {
+        let (state, board_id, previous) = deck_bound_seeded();
+
+        let mut row = state.boards[&board_id].clone();
+        row.remote = None;
+        let mut core = EngineCore::from_persisted(state);
+        core.interpret(&[PersistenceAction::UpsertBoard(row)], ts(200));
+
+        assert!(
+            core.is_retired_deck(&previous),
+            "the dropped deck binding is retired in-process"
+        );
+    }
+
+    /// The `AdoptMovedBoard` arm: an adoption whose binding is
+    /// files-typed retires the old board's deck binding (the moved
+    /// board's stale Deck cycle must drop, not fold).
+    #[test]
+    fn an_adoption_over_a_deck_binding_retires_it() {
+        let (state, board_id, previous) = deck_bound_seeded();
+
+        let rekey = taskboard_domain::board_move::BoardRekey {
+            old_board: board_id,
+            new_board: BoardId::from(uuid::Uuid::from_u128(4_200)),
+            binding: files_binding(),
+            stacks: BTreeMap::default(),
+            tasks: BTreeMap::default(),
+            labels: BTreeMap::default(),
+        };
+        let mut core = EngineCore::from_persisted(state);
+        core.interpret(
+            &[PersistenceAction::AdoptMovedBoard(Box::new(rekey))],
+            ts(200),
+        );
+
+        assert!(
+            core.is_retired_deck(&previous),
+            "the moved board's deck binding is retired in-process"
+        );
+    }
+
+    /// A write over an unbound board retires nothing: `is_retired_deck`
+    /// stays false when no deck binding ever existed (its default-false
+    /// face, against the constant-false/true mutants).
+    #[test]
+    fn an_unbound_write_retires_nothing() {
+        let (mut state, board_id, _) = deck_bound_seeded();
+        // A board that never carried a binding writes again: nothing to
+        // retire.
+        let mut row = state.boards[&board_id].clone();
+        row.remote = None;
+        state.boards.insert(board_id, row.clone());
+        let written = row;
+        let mut core = EngineCore::from_persisted(state);
+        core.interpret(&[PersistenceAction::UpsertBoard(written)], ts(200));
+        assert!(
+            !core.is_retired_deck(&deck_binding(77)),
+            "no previous binding, nothing retired"
+        );
+    }
+
+    /// The `tracking()` accessor is the live sub-state, not a fresh
+    /// default (#1611 survivor: leaking a default over it hides every
+    /// settled row from the break trigger and the stale-delivery sweep).
+    #[test]
+    fn the_tracking_accessor_reads_the_interpreted_entries() {
+        let (state, _) = seeded();
+        let entry = taskboard_domain::tracking::TimeEntry {
+            id: taskboard_domain::ids::TimeEntryId::from(uuid::Uuid::from_u128(7)),
+            task: taskboard_domain::TaskId::from(uuid::Uuid::from_u128(8)),
+            task_title: "row".into(),
+            start: ts(100),
+            end: Some(ts(200)),
+            created_at: ts(100),
+            updated_at: ts(200),
+            kind: taskboard_domain::tracking::TimeEntryKind::Work,
+            by: None,
+        };
+        let mut state = state;
+        state.tracking.entries.insert(entry.id, entry.clone());
+
+        let mut core = EngineCore::from_persisted(state);
+        core.interpret(&[], ts(300));
+        assert_eq!(
+            core.tracking().entries.get(&entry.id),
+            Some(&entry),
+            "the accessor exposes the settled row"
+        );
+    }
 }
