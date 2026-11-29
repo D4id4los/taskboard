@@ -294,6 +294,27 @@ mod tests {
             Resolution::Action(ActionId::NavFocusDown)
         );
     }
+
+    /// The adapter's focus-change reset: after `reset()` an unbound
+    /// stroke is Unhandled again — the cleared accumulation must not
+    /// masquerade as an aborted chord (#1600).
+    #[test]
+    fn reset_returns_the_resolver_to_the_idle_verdict() {
+        let keymap = emacs();
+        let mut resolver = KeymapResolver::new();
+        let chain = global_chain();
+        assert_eq!(
+            resolver.feed(parse_stroke("Ctrl+x"), &chain, &keymap),
+            Resolution::Pending
+        );
+        resolver.reset();
+        assert!(!resolver.has_pending());
+        assert_eq!(
+            resolver.feed(parse_stroke("F1"), &chain, &keymap),
+            Resolution::Unhandled,
+            "no pending chord, so a miss is Unhandled — never Aborted"
+        );
+    }
     // T21 — resolver sequence properties over random stroke streams
     // and chains (D22): terminal resolutions leave the resolver idle
     // (only `Pending` keeps state), and identical streams produce

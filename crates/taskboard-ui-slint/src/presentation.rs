@@ -3794,7 +3794,7 @@ mod tests {
 
     /// Local fixture clocks (the domain's `test_support` is
     /// feature-gated; these tests need only epoch stamps).
-    fn epoch() -> DateTime<Utc> {
+    pub(super) fn epoch() -> DateTime<Utc> {
         taskboard_domain::BoardClocks::epoch()
     }
 
@@ -3836,7 +3836,7 @@ mod tests {
         }
     }
 
-    fn task(id: TaskId, stack: StackId, order: i64) -> Task {
+    pub(super) fn task(id: TaskId, stack: StackId, order: i64) -> Task {
         Task {
             id,
             remote: None,
@@ -4478,7 +4478,7 @@ mod tests {
 
     // -- The timers surface (DR-3/3, D-I6–D-I8) -------------------------
 
-    fn alarm(
+    pub(super) fn alarm(
         id: taskboard_domain::AdhocAlarmId,
         label: &str,
         fire_at: DateTime<Utc>,
@@ -11519,6 +11519,7 @@ mod files_sync_chip_fold_tests {
 // producer site), the render site is the `chips-row` RoleText.
 #[cfg(test)]
 mod chip_ink_tests {
+    use super::tests::{alarm, epoch, task};
     use super::*;
     use proptest::prelude::*;
 
@@ -11613,5 +11614,494 @@ mod chip_ink_tests {
             let best = contrast_ratio(&body, "ffffff").max(contrast_ratio(&body, "000000"));
             prop_assert!(best >= 4.5, "fill {body}: max(black, white) clears the floor");
         }
+    }
+
+    // -- Mutation-survivor kills (#1600) --------------------------------
+
+    /// A minimal live habit for the row/history projections (local —
+    /// the habit-section tests' fixture is module-private).
+    fn habit_for_rows(raw: u128, board: u128, order: i64) -> taskboard_domain::habit::Habit {
+        taskboard_domain::habit::Habit {
+            id: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(raw)),
+            board: taskboard_domain::BoardId::from(uuid::Uuid::from_u128(board)),
+            title: format!("habit {raw}"),
+            description: String::new(),
+            target: taskboard_domain::HabitTarget::PerDay(
+                taskboard_domain::NonZeroCount::new(3).expect("3"),
+            ),
+            order,
+            anchor_time: None,
+            anchor_day: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: taskboard_domain::HabitClocks::all(epoch()),
+            continued_from: None,
+            deleted: false,
+            by: None,
+            paused_until: None,
+        }
+    }
+
+    /// `Direction::of` is the sign of the delta — and the zero delta
+    /// is a `Future` (the `Now` arm downstream never lets it through,
+    /// but the sign function itself must not claim a zero delta is
+    /// past).
+    #[test]
+    fn direction_of_is_the_delta_sign_with_zero_as_future() {
+        assert_eq!(Direction::of(TimeDelta::seconds(-1)), Direction::Past);
+        assert_eq!(Direction::of(TimeDelta::zero()), Direction::Future);
+        assert_eq!(Direction::of(TimeDelta::seconds(1)), Direction::Future);
+    }
+
+    /// The WCAG luminance of the channel extremes pins the per-byte
+    /// division (a `%`-style channel mangling sends white far outside
+    /// `[0, 1]`).
+    #[test]
+    fn relative_luminance_pins_the_channel_extremes() {
+        assert_eq!(relative_luminance("000000"), 0.0);
+        assert!((relative_luminance("ffffff") - 1.0).abs() < 1e-9);
+    }
+
+    /// The snooze link's liveness boundary: a link rescheduled to
+    /// exactly `now` has already expired (the `to > now` strictness);
+    /// one second later it is live.
+    #[test]
+    fn banner_rows_snooze_link_expires_at_the_boundary_instant() {
+        use taskboard_domain::{PersistenceAction, ReminderSnooze, persistence::apply_actions};
+        let now = Utc::now();
+        let stack = StackId::from_uuid(uuid::Uuid::now_v7());
+        let id = TaskId::from_uuid(uuid::Uuid::now_v7());
+        let mut state = AppState::default();
+        let mut t = task(id, stack, 0);
+        t.duedate = Some(now - TimeDelta::hours(2));
+        state.tasks.insert(id, t);
+
+        let snoozed = |rescheduled_to: DateTime<Utc>| {
+            let mut persisted = taskboard_domain::PersistedState {
+                tasks: state.tasks.clone(),
+                ..Default::default()
+            };
+            apply_actions(
+                &mut persisted,
+                &[PersistenceAction::RecordReminderSnooze(ReminderSnooze {
+                    reminder: ReminderRef::Default(id),
+                    occurrence: now - TimeDelta::hours(2),
+                    rescheduled_to,
+                })],
+            );
+            AppState::from(persisted)
+        };
+
+        assert_eq!(
+            banner_rows(&snoozed(now), now)[0].snoozed_until,
+            None,
+            "a link ending exactly now is no longer a snooze"
+        );
+        assert_eq!(
+            banner_rows(&snoozed(now + TimeDelta::seconds(1)), now)[0].snoozed_until,
+            Some(now + TimeDelta::seconds(1)),
+            "a link ending after now is a snooze"
+        );
+    }
+
+    /// The weekday slot mapping is the Mon..Sun canonical order over
+    /// all seven slots (the Wednesday/Thursday/Saturday middle arms
+    /// are the easy drift points).
+    #[test]
+    fn weekday_of_slot_covers_the_canonical_week() {
+        use chrono::Weekday;
+        assert_eq!(weekday_of_slot(0), Weekday::Mon);
+        assert_eq!(weekday_of_slot(1), Weekday::Tue);
+        assert_eq!(weekday_of_slot(2), Weekday::Wed);
+        assert_eq!(weekday_of_slot(3), Weekday::Thu);
+        assert_eq!(weekday_of_slot(4), Weekday::Fri);
+        assert_eq!(weekday_of_slot(5), Weekday::Sat);
+        assert_eq!(weekday_of_slot(6), Weekday::Sun);
+    }
+
+    /// A fully-valid recur draft whose active arm is `(pattern,
+    /// monthly_mode, bound)` (the flavours tests' shared buffer).
+    fn recur_draft(
+        pattern: crate::level_state::RecurPatternKind,
+        monthly_mode: crate::level_state::MonthlyMode,
+        bound: crate::level_state::RecurBoundKind,
+    ) -> crate::level_state::RecurEditorState {
+        use crate::level_state::{RecurBoundKind, RecurEditorState, RecurPatternKind};
+        let _ = (RecurPatternKind::Daily, RecurBoundKind::Count);
+        RecurEditorState {
+            every_days: "3".to_owned(),
+            weekly_interval: "2".to_owned(),
+            weekdays: [false, true, false, false, false, false, false],
+            pattern,
+            monthly_mode,
+            monthly_day: "15".to_owned(),
+            monthly_nth: "2nd".to_owned(),
+            monthly_nth_weekday: chrono::Weekday::Mon,
+            bound,
+            until_text: "2026-12-31".to_owned(),
+            count: "10".to_owned(),
+            detach_armed: false,
+            anchor: crate::level_state::FocusAnchor::None,
+        }
+    }
+
+    fn flavours_day() -> taskboard_domain::days::DayCalendar {
+        taskboard_domain::days::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).expect("utc offset"),
+        }
+    }
+
+    /// Each recurrence field's flavour is live exactly under its own
+    /// pattern/bound arm: a valid value under its arm validates.
+    #[test]
+    fn recur_field_flavours_validate_under_their_own_arm() {
+        use crate::level_state::{MonthlyMode, RecurBoundKind, RecurPatternKind};
+        let now = Utc::now();
+        let day = flavours_day();
+
+        let weekly = recur_field_flavours(
+            &recur_draft(
+                RecurPatternKind::Weekly,
+                MonthlyMode::OnDay,
+                RecurBoundKind::Count,
+            ),
+            now,
+            day,
+        );
+        assert_eq!(
+            weekly[1],
+            FieldFlavour::Valid,
+            "weekly interval under Weekly"
+        );
+        assert_eq!(weekly[2], FieldFlavour::Valid, "weekday set under Weekly");
+
+        let daily = recur_field_flavours(
+            &recur_draft(
+                RecurPatternKind::Daily,
+                MonthlyMode::OnDay,
+                RecurBoundKind::Count,
+            ),
+            now,
+            day,
+        );
+        assert_eq!(daily[1], FieldFlavour::Neutral, "foreign arm stays neutral");
+        assert_eq!(daily[2], FieldFlavour::Neutral);
+
+        let on_day = recur_field_flavours(
+            &recur_draft(
+                RecurPatternKind::Monthly,
+                MonthlyMode::OnDay,
+                RecurBoundKind::Count,
+            ),
+            now,
+            day,
+        );
+        assert_eq!(on_day[3], FieldFlavour::Valid, "day of month under OnDay");
+        assert_eq!(
+            on_day[4],
+            FieldFlavour::Neutral,
+            "NthWeekday field under OnDay"
+        );
+
+        let nth = recur_field_flavours(
+            &recur_draft(
+                RecurPatternKind::Monthly,
+                MonthlyMode::NthWeekday,
+                RecurBoundKind::Count,
+            ),
+            now,
+            day,
+        );
+        assert_eq!(nth[4], FieldFlavour::Valid, "Nth position under NthWeekday");
+        assert_eq!(
+            nth[3],
+            FieldFlavour::Neutral,
+            "day-of-month field under NthWeekday"
+        );
+
+        let until = recur_field_flavours(
+            &recur_draft(
+                RecurPatternKind::Daily,
+                MonthlyMode::OnDay,
+                RecurBoundKind::Until,
+            ),
+            now,
+            day,
+        );
+        assert_eq!(until[5], FieldFlavour::Valid, "a parseable until date");
+
+        let count = recur_field_flavours(
+            &recur_draft(
+                RecurPatternKind::Daily,
+                MonthlyMode::OnDay,
+                RecurBoundKind::Count,
+            ),
+            now,
+            day,
+        );
+        assert_eq!(
+            count[6],
+            FieldFlavour::Valid,
+            "a parseable occurrence count"
+        );
+
+        // The invalid spelling under its own arm invalidates (the
+        // Valid/Invalid discrimination, not just live-vs-neutral).
+        let mut bad = recur_draft(
+            RecurPatternKind::Daily,
+            MonthlyMode::OnDay,
+            RecurBoundKind::Count,
+        );
+        bad.every_days = "0".to_owned();
+        let bad = recur_field_flavours(&bad, now, day);
+        assert_eq!(
+            bad[0],
+            FieldFlavour::Invalid,
+            "zero day interval is invalid"
+        );
+    }
+
+    /// The tick-boundary law: a delivered alarm whose effective is
+    /// exactly `now` has just fired — no countdown row (its awaiting
+    /// row belongs to the notification surface); a *future* alarm
+    /// keeps its row even once a delivery receipt exists (it has not
+    /// fired yet — a receipt never mutes an unfired occurrence).
+    #[test]
+    fn timer_rows_boundary_belongs_to_the_awaiting_surface() {
+        let now = Utc::now();
+        let now_id = taskboard_domain::AdhocAlarmId::from_uuid(uuid::Uuid::now_v7());
+        let future_id = taskboard_domain::AdhocAlarmId::from_uuid(uuid::Uuid::now_v7());
+        let mut state = AppState::default();
+        state
+            .reminders
+            .alarms
+            .insert(now_id, alarm(now_id, "now-ish", now));
+        state.reminders.alarms.insert(
+            future_id,
+            alarm(future_id, "later", now + TimeDelta::hours(1)),
+        );
+        state
+            .reminders
+            .deliveries
+            .insert(taskboard_domain::ReminderDelivery {
+                reminder: ReminderRef::Adhoc(now_id),
+                occurrence: now,
+                delivered_at: now,
+            });
+        state
+            .reminders
+            .deliveries
+            .insert(taskboard_domain::ReminderDelivery {
+                reminder: ReminderRef::Adhoc(future_id),
+                occurrence: now + TimeDelta::hours(1),
+                delivered_at: now,
+            });
+
+        let rows = timer_rows(&state, now);
+        assert_eq!(
+            rows.iter().map(|row| row.alarm).collect::<Vec<_>>(),
+            vec![future_id],
+            "the boundary instant leaves the countdown surface; the future alarm stays"
+        );
+    }
+
+    /// The chip is the nearest row by `(effective, id)` — an earlier
+    /// effective wins even when its id sorts after every rival.
+    #[test]
+    fn timer_chip_prefers_the_earliest_effective_over_the_id_order() {
+        let now = Utc::now();
+        // `first` gets the smaller (earlier-created) id, so the
+        // id-ordered iteration visits it first; its effective is later.
+        let first = taskboard_domain::AdhocAlarmId::from_uuid(uuid::Uuid::now_v7());
+        let second = taskboard_domain::AdhocAlarmId::from_uuid(uuid::Uuid::now_v7());
+        let mut state = AppState::default();
+        state
+            .reminders
+            .alarms
+            .insert(first, alarm(first, "later", now + TimeDelta::hours(2)));
+        state
+            .reminders
+            .alarms
+            .insert(second, alarm(second, "sooner", now + TimeDelta::hours(1)));
+
+        assert_eq!(
+            timer_chip(&state).map(|chip| chip.alarm),
+            Some(second),
+            "the earliest effective wins, not the first id visited"
+        );
+    }
+
+    /// A zero relative offset is not a schedule time: `in 0m` refuses
+    /// (the duration must be strictly future), while any positive
+    /// offset parses.
+    #[test]
+    fn parse_rule_when_refuses_a_zero_duration() {
+        let now = Utc::now();
+        let tz = chrono::FixedOffset::east_opt(0).expect("utc offset");
+        assert_eq!(parse_rule_when("in 0m", now, &tz), None);
+        assert!(parse_rule_when("in 5m", now, &tz).is_some());
+    }
+
+    /// The menu subject's tracking lens: the currently tracked task
+    /// reports `tracked_here` and no `tracking_elsewhere`; any other
+    /// task reports the twin exactly inverted.
+    #[test]
+    fn task_menu_subject_splits_the_tracking_lens_by_subject() {
+        let now = Utc::now();
+        let stack = StackId::from_uuid(uuid::Uuid::now_v7());
+        let tracked = TaskId::from_uuid(uuid::Uuid::now_v7());
+        let other = TaskId::from_uuid(uuid::Uuid::now_v7());
+        let mut state = AppState::default();
+        state.tasks.insert(tracked, task(tracked, stack, 0));
+        state.tasks.insert(other, task(other, stack, 1));
+        let entry_id = taskboard_domain::TimeEntryId::from_uuid(uuid::Uuid::now_v7());
+        state.tracking.entries.insert(
+            entry_id,
+            taskboard_domain::TimeEntry {
+                id: entry_id,
+                task: tracked,
+                task_title: "tracked".to_owned(),
+                start: now - TimeDelta::minutes(5),
+                end: None,
+                created_at: now - TimeDelta::minutes(5),
+                updated_at: now,
+                kind: taskboard_domain::TimeEntryKind::Work,
+                by: None,
+            },
+        );
+
+        let here = task_menu_subject(&state, Some(RowSubject::Task(tracked)));
+        assert!(here.tracked_here);
+        assert!(!here.tracking_elsewhere);
+
+        let elsewhere = task_menu_subject(&state, Some(RowSubject::Task(other)));
+        assert!(!elsewhere.tracked_here);
+        assert!(elsewhere.tracking_elsewhere);
+    }
+
+    /// The running-timer lens is per habit: another habit's open
+    /// entry never lights this habit's row; only the habit's own
+    /// open entry does (a closed own entry is not a running timer).
+    #[test]
+    fn habit_rows_running_timer_keys_on_the_own_habit() {
+        let now = Utc::now();
+        let board_raw = 0x900_u128;
+        let h1_raw = 0x1001_u128;
+        let h2_raw = 0x1002_u128;
+        let mut state = AppState::default();
+        state.habits.habits.insert(
+            taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(h1_raw)),
+            habit_for_rows(h1_raw, board_raw, 0),
+        );
+        state.habits.habits.insert(
+            taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(h2_raw)),
+            habit_for_rows(h2_raw, board_raw, 1),
+        );
+        let day = taskboard_domain::days::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).expect("utc offset"),
+        };
+        let entry = |raw: u128, habit_raw: u128, end: Option<DateTime<Utc>>| {
+            taskboard_domain::habit_time::HabitTimeEntry {
+                id: taskboard_domain::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(raw)),
+                habit: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(habit_raw)),
+                habit_title: "habit".to_owned(),
+                start: now - TimeDelta::minutes(10),
+                end,
+                created_at: now - TimeDelta::minutes(10),
+                updated_at: now,
+                by: None,
+            }
+        };
+        // h2 runs (open entry); h1's only entry is closed.
+        state.habits.time_log.insert(
+            taskboard_domain::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(0x2001)),
+            entry(0x2001, h2_raw, None),
+        );
+        state.habits.time_log.insert(
+            taskboard_domain::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(0x2002)),
+            entry(0x2002, h1_raw, Some(now - TimeDelta::minutes(1))),
+        );
+
+        let rows = habit_rows(
+            &state,
+            taskboard_domain::BoardId::from(uuid::Uuid::from_u128(board_raw)),
+            now,
+            day,
+        );
+        let by_habit: std::collections::BTreeMap<_, _> = rows
+            .iter()
+            .map(|row| (row.habit, (row.running_here, row.count)))
+            .collect();
+        let h1 = taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(h1_raw));
+        let h2 = taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(h2_raw));
+        assert_eq!(
+            by_habit[&h1],
+            (false, 0),
+            "a closed entry never runs the timer; a foreign open entry is not this habit's"
+        );
+        assert!(by_habit[&h2].0, "the own open entry runs the timer");
+    }
+
+    /// The month history's week windows are the ISO Mondays that fall
+    /// *inside* the visible month: the pre-month Monday of a
+    /// non-Monday-starting month drops, the next month's Monday (the
+    /// month ceiling) is never stepped into, and a Monday-starting
+    /// month keeps its day-1 window.
+    #[test]
+    fn habit_history_month_week_windows_stay_inside_the_month() {
+        let day = taskboard_domain::days::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).expect("utc offset"),
+        };
+        let now = Utc.with_ymd_and_hms(2026, 7, 1, 12, 0, 0).unwrap();
+        let weekly_habit = |raw: u128| {
+            let mut h = habit_for_rows(raw, 0x900, 0);
+            h.target = taskboard_domain::HabitTarget::PerWeek(
+                taskboard_domain::NonZeroCount::new(3).expect("3 is non-zero"),
+            );
+            h
+        };
+        let counts = std::collections::BTreeMap::new();
+        let posture = std::collections::BTreeMap::new();
+
+        // May 2026 starts on a Friday: the Apr 27 week (before the
+        // month) drops, and June 1 — the month ceiling — is never
+        // stepped into.
+        let may = habit_history_month(
+            &weekly_habit(0x3001),
+            &counts,
+            &posture,
+            chrono::NaiveDate::from_ymd_opt(2026, 5, 15).expect("may date"),
+            now,
+            day,
+        );
+        let may_starts: Vec<_> = may.cells.iter().map(|cell| cell.window).collect();
+        assert_eq!(
+            may_starts,
+            vec![
+                chrono::NaiveDate::from_ymd_opt(2026, 5, 4).expect("mon"),
+                chrono::NaiveDate::from_ymd_opt(2026, 5, 11).expect("mon"),
+                chrono::NaiveDate::from_ymd_opt(2026, 5, 18).expect("mon"),
+                chrono::NaiveDate::from_ymd_opt(2026, 5, 25).expect("mon"),
+            ],
+            "the pre-month Monday drops; June 1 (the ceiling) is never included"
+        );
+
+        // June 2026 starts on a Monday: day 1 is itself a window.
+        let june = habit_history_month(
+            &weekly_habit(0x3002),
+            &counts,
+            &posture,
+            chrono::NaiveDate::from_ymd_opt(2026, 6, 15).expect("june date"),
+            now,
+            day,
+        );
+        assert_eq!(
+            june.cells[0].window,
+            chrono::NaiveDate::from_ymd_opt(2026, 6, 1).expect("june 1"),
+            "a month starting on Monday opens with its own day-1 window"
+        );
     }
 }
