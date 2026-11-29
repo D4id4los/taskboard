@@ -763,6 +763,12 @@ mod tests {
             assert_eq!(threshold.text_form(), form);
             assert_eq!(WorkThreshold::parse_text_form(form), Ok(threshold));
         }
+        // The day unit parses (the wire form's own phrase).
+        assert_eq!(
+            WorkThreshold::parse_text_form("2d"),
+            Ok(threshold(172_800)),
+            "the day unit must parse"
+        );
         for garbage in ["", "0s", "10min", "-90m", "m", "10", "1h30x"] {
             assert!(
                 WorkThreshold::parse_text_form(garbage).is_err(),
@@ -891,6 +897,47 @@ mod tests {
             break_crossing([&running], threshold(3_000), ts(9_999)),
             Some(ts(4_000))
         );
+    }
+
+    #[test]
+    fn crossing_slope_counts_only_spans_active_at_the_segment_point() {
+        // Two abutting spans (the second starts exactly where the first
+        // ends): the segment from the shared edge has slope 1 (only the
+        // second span is active — the first has already ended), so the
+        // 7_000s threshold touches at 7_000, not earlier.
+        let first = entry(1, 0, Some(6_000));
+        let second = entry(2, 6_000, Some(12_000));
+        assert_eq!(
+            break_crossing([&first, &second], threshold(7_000), ts(12_000)),
+            Some(ts(7_000)),
+            "the shared edge's slope counts the second span only"
+        );
+    }
+
+    #[test]
+    fn crossing_ceiling_division_lands_on_the_exact_nanosecond() {
+        // Three overlapping spans (slope 3) with a rise the slope does
+        // not divide: the ceiling lands past the truncating answer.
+        let a = entry(1, 0, Some(10_000));
+        let b = entry(2, 0, Some(10_000));
+        let c = entry(3, 0, Some(10_000));
+        let expected = ts(0) + chrono::TimeDelta::nanoseconds(1_833_666_666_667);
+        assert_eq!(
+            break_crossing([&a, &b, &c], threshold(5_501), ts(10_000)),
+            Some(expected),
+            "the rise reaches the threshold at the ceiling, not a hair short"
+        );
+    }
+
+    #[test]
+    fn crossing_saturates_when_the_rise_overflows_nanosecond_arithmetic() {
+        // A threshold whose nanosecond magnitude overflows i64: the
+        // saturated rise cannot be reached inside the span, so there
+        // is no crossing within `now` — never a hair-short instant.
+        let work = entry(1, 0, Some(100));
+        let huge = WorkThreshold::try_new(chrono::TimeDelta::try_seconds(10_000_000_000).unwrap())
+            .unwrap();
+        assert_eq!(break_crossing([&work], huge, ts(100)), None);
     }
 
     proptest! {
