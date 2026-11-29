@@ -426,6 +426,33 @@ mod tests {
             prop_assert_eq!(back, snap);
         }
 
+        /// The typed accessors split the variants: each leg answers
+        /// `Some` with its own payload and `None` for the other.
+        #[test]
+        fn snapshot_accessors_split_the_variants(
+            deck in test_support::snapshot_strategy(),
+            board in any::<u128>(),
+        ) {
+            let RemoteBoardSnapshot::Deck(payload) = &deck else {
+                prop_assert!(false, "the generator yields the Deck leg");
+                unreachable!()
+            };
+            prop_assert_eq!(deck.as_deck(), Some(payload));
+            prop_assert_eq!(deck.as_files(), None);
+            let files = RemoteBoardSnapshot::Files(FilesBoardSnapshot {
+                board: crate::ids::RemoteBoardId::files(uuid::Uuid::from_u128(board)),
+                ..FilesBoardSnapshot::identity_only(crate::ids::RemoteBoardId::files(
+                    uuid::Uuid::from_u128(board),
+                ))
+            });
+            let RemoteBoardSnapshot::Files(files_payload) = &files else {
+                prop_assert!(false, "the fixture builds the Files leg");
+                unreachable!()
+            };
+            prop_assert_eq!(files.as_files(), Some(files_payload));
+            prop_assert_eq!(files.as_deck(), None);
+        }
+
         /// A chunk-3-era identity-only payload (no grown fields) still
         /// decodes: the empty fold is the honest default, never a
         /// decode failure (the mixed-fleet tolerance law).
