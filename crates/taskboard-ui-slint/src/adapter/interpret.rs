@@ -955,6 +955,13 @@ impl Adapter {
             (Flow::ConfirmDelete(_), effect @ (UiEffect::StackDelete | UiEffect::BoardDelete)) => {
                 self.interpret_lifecycle(&flow, effect, &state)
             }
+            // The redo re-arm's armed stroke (OD-3, wave-1): the same
+            // two-step grammar — the invoking verb's repeat stroke
+            // commits the consented redo (the view state's armed twin
+            // owns the split; the forward verb never fires).
+            (Flow::ConfirmBoardDeleteRedo { .. }, UiEffect::BoardDelete) => {
+                self.interpret_lifecycle(&flow, effect, &state)
+            }
             // Round 2 (D18/D21): the board/stack lifecycle verbs —
             // target resolution is the view state's; the engine owns
             // every delete refusal.
@@ -2216,6 +2223,9 @@ impl Adapter {
             // settle is its disarm (nothing dispatches); its kept
             // intents own the confirm/re-arm.
             | Flow::ConfirmDelete(_)
+            // The redo re-arm's strip (OD-3, wave-1): the armed-delete's
+            // row verbatim.
+            | Flow::ConfirmBoardDeleteRedo { .. }
             // The board ceremony strips (OP1): the armed-delete's row
             // — the foreign settle resolves through the view state's
             // cancel arms; the strips' own seams own the confirm.

@@ -99,7 +99,7 @@ impl Flow {
             Flow::EntryDatePicker => FlowTag::EntryDatePicker,
             Flow::WalkFilePick { .. } => FlowTag::WalkFilePick,
             Flow::WalkDatePick => FlowTag::WalkDatePick,
-            Flow::ConfirmDelete(_) => FlowTag::ConfirmDelete,
+            Flow::ConfirmDelete(_) | Flow::ConfirmBoardDeleteRedo { .. } => FlowTag::ConfirmDelete,
             // The board ceremony strips (OP1): the armed-delete's
             // tag row (the once-per-chain rule's one surface).
             Flow::ConfirmBoardArchive { .. }

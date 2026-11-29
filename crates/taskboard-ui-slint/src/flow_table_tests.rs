@@ -108,6 +108,7 @@ fn kind_of(flow: &Flow) -> FK {
         | Flow::ConfirmBoardReset { .. }
         | Flow::ConfirmBoardReconcile { .. }
         | Flow::ConfirmDelete(_)
+        | Flow::ConfirmBoardDeleteRedo { .. }
         | Flow::BoardColorPick { .. }
         | Flow::None => FK::None,
         // The child levels (chunk 3's ports): no kept intents of
