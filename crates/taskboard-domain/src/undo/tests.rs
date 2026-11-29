@@ -3784,6 +3784,264 @@ fn legacy_ceremony_entry_for_delete_board_still_refuses() {
     ));
 }
 
+// ---- the wave-1 delete recovery inverses (#357/#980, design §2.2) -------
+
+/// Seeds a bound board: the board row carries a remote binding, the
+/// stack and its tasks carry remote refs, the standing create ops are
+/// cleared (the pushed/bound seed shape — `bind_stack_and_tasks`
+/// extended to the board row).
+fn bind_board(
+    h: &mut Harness,
+    board: crate::ids::BoardId,
+    stack: crate::ids::StackId,
+    tasks: &[crate::ids::TaskId],
+) {
+    let mut bound = h.disk.boards[&board].clone();
+    bound.remote = Some(crate::ids::RemoteBoardBinding {
+        connector: crate::ids::ConnectorId::from("test"),
+        board: crate::ids::RemoteBoardId::deck(7),
+    });
+    h.disk.boards.insert(board, bound);
+    bind_stack_and_tasks(h, stack, tasks);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // one composite journey: seed, delete, undo, per-leg asserts
+fn undo_of_delete_board_restores_subtree_pre_push() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let (stack, tasks) = seeded_stack(&mut h, board, 2);
+    let label = h.label(board);
+    let task = tasks[0];
+    h.exec(&StateCommand::AssignLabel { task, label })
+        .expect("assigned");
+    let rule_id = {
+        h.exec(&StateCommand::AddReminderRule {
+            task,
+            offset: crate::reminders::ReminderOffset::before(chrono::TimeDelta::minutes(-30))
+                .expect("valid"),
+            at: None,
+            insistence: crate::reminders::Insistence::Normal,
+        })
+        .expect("rule");
+        *h.disk.reminders.rules.keys().next().expect("rule row")
+    };
+    // A bound board (the pushed-shape seed): the pre-push undo must
+    // keep the binding (R9c — the remote never heard the delete).
+    bind_board(&mut h, board, stack, &tasks);
+    // A queued op of a live child: the forward delete cancels it, and
+    // the undo must NOT resurrect it (OD-2: cancelled stays cancelled).
+    h.exec(&StateCommand::UpdateTask {
+        id: tasks[1],
+        changes: crate::messages::TaskChanges {
+            title: Some("edited".into()),
+            ..Default::default()
+        },
+    })
+    .expect("edited");
+    let child_op = h
+        .outbox
+        .iter()
+        .find(|op| matches!(op.op, crate::outbox::LocalOp::UpdateTask(t) if t == tasks[1]))
+        .map(|op| op.op_id)
+        .expect("a queued child op");
+    let pre_board = h.disk.boards[&board].clone();
+    let pre_stack = h.disk.stacks[&stack].clone();
+    let pre_tasks: Vec<_> = tasks.iter().map(|t| h.disk.tasks[t].clone()).collect();
+    let pre_label = h.disk.labels[&label].clone();
+    let pre_rule = h.disk.reminders.rules[&rule_id].clone();
+
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let delete_op = h
+        .outbox
+        .iter()
+        .find(|op| matches!(op.op, crate::outbox::LocalOp::DeleteBoard(b) if b == board))
+        .map(|op| op.op_id)
+        .expect("the delete wire intent");
+
+    let outcome = h.exec(&StateCommand::Undo).expect("undone");
+    let crate::command::CommandOutcome::UndoneBoardRestored {
+        board: restored_board,
+        bound,
+        ..
+    } = outcome
+    else {
+        panic!("expected UndoneBoardRestored, got {outcome:?}");
+    };
+    assert_eq!(restored_board, board);
+    assert!(bound, "a pre-push undo keeps the binding (R9c)");
+    // The subtree is live again, verbatim from the pre-images (the
+    // D-3 no-re-stamp law: whole-row equality with the pre rows).
+    assert_eq!(h.disk.boards[&board], pre_board);
+    let mut expected_stack = pre_stack.clone();
+    expected_stack.deleted = false;
+    expected_stack.clocks.deleted = h.disk.stacks[&stack].clocks.deleted;
+    assert_ne!(
+        expected_stack.clocks.deleted, pre_stack.clocks.deleted,
+        "the tombstone clock re-stamps fresh (the resurrection signal)"
+    );
+    assert_eq!(h.disk.stacks[&stack], expected_stack);
+    for (i, task_id) in tasks.iter().enumerate() {
+        let mut expected = pre_tasks[i].clone();
+        expected.deleted = false;
+        expected.clocks.deleted = h.disk.tasks[task_id].clocks.deleted;
+        assert_ne!(expected.clocks.deleted, pre_tasks[i].clocks.deleted);
+        assert_eq!(&h.disk.tasks[task_id], &expected);
+    }
+    let mut expected_label = pre_label.clone();
+    expected_label.deleted = false;
+    expected_label.clocks.deleted = h.disk.labels[&label].clocks.deleted;
+    assert_eq!(h.disk.labels[&label], expected_label);
+    // Rules resurrect action-level: VERBATIM (the #900 D-3 law — no
+    // re-stamp; rules carry no clock stamps at all).
+    assert_eq!(h.disk.reminders.rules[&rule_id], pre_rule);
+    // The outbox: the delete op retracted, exactly ONE flush re-queued
+    // (OD-2), no per-child ops — the cancelled child op stays cancelled.
+    assert!(
+        !h.outbox
+            .iter()
+            .any(|op| matches!(op.op, crate::outbox::LocalOp::DeleteBoard(_)))
+    );
+    assert!(
+        !h.outbox
+            .iter()
+            .any(|op| matches!(op.op, crate::outbox::LocalOp::CreateTask(_))),
+        "no re-POST create ops ride the pre-push undo"
+    );
+    let flushes: Vec<_> = h
+        .outbox
+        .iter()
+        .filter(|op| matches!(op.op, crate::outbox::LocalOp::FlushBoardAppData(b) if b == board))
+        .collect();
+    assert_eq!(flushes.len(), 1, "exactly one flush re-queued (OD-2)");
+    assert!(
+        !h.outbox.iter().any(|op| op.op_id == child_op),
+        "the cancelled child op stays cancelled"
+    );
+    assert!(
+        !h.outbox.iter().any(|op| op.op_id == delete_op),
+        "the delete wire intent is retracted"
+    );
+}
+
+#[test]
+fn undo_of_pushed_delete_board_restores_unbound() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let (stack, tasks) = seeded_stack(&mut h, board, 2);
+    let label = h.label(board);
+    let task = tasks[0];
+    let rule_id = {
+        h.exec(&StateCommand::AddReminderRule {
+            task,
+            offset: crate::reminders::ReminderOffset::before(chrono::TimeDelta::minutes(-30))
+                .expect("valid"),
+            at: None,
+            insistence: crate::reminders::Insistence::Normal,
+        })
+        .expect("rule");
+        *h.disk.reminders.rules.keys().next().expect("rule row")
+    };
+    bind_board(&mut h, board, stack, &tasks);
+    let pre_board = h.disk.boards[&board].clone();
+    let pre_stack = h.disk.stacks[&stack].clone();
+    let pre_tasks: Vec<_> = tasks.iter().map(|t| h.disk.tasks[t].clone()).collect();
+    let pre_label = h.disk.labels[&label].clone();
+    let pre_rule = h.disk.reminders.rules[&rule_id].clone();
+
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    // The push boundary lands: the delete op was delivered (the R-U9
+    // pass flips the flag; the op left the outbox).
+    {
+        let entry = h.disk.journal.entries.last_mut().expect("the delete entry");
+        entry.pushed = true;
+    }
+    h.disk
+        .outbox
+        .retain(|op| !matches!(op.op, crate::outbox::LocalOp::DeleteBoard(b) if b == board));
+    h.sync();
+
+    let outcome = h.exec(&StateCommand::Undo).expect("undone");
+    let crate::command::CommandOutcome::UndoneBoardRestored {
+        board: restored_board,
+        bound,
+        ..
+    } = outcome
+    else {
+        panic!("expected UndoneBoardRestored, got {outcome:?}");
+    };
+    assert_eq!(restored_board, board);
+    assert!(!bound, "a pushed undo restores the board UNBOUND (OD-1)");
+    assert!(h.disk.boards[&board].remote.is_none());
+    // The subtree is live again, verbatim (stale child refs ride
+    // verbatim too — they are inert under an unbound board).
+    let mut board_row = pre_board.clone();
+    board_row.remote = None;
+    assert_eq!(h.disk.boards[&board], board_row);
+    let mut expected_stack = pre_stack.clone();
+    expected_stack.deleted = false;
+    expected_stack.clocks.deleted = h.disk.stacks[&stack].clocks.deleted;
+    assert_eq!(h.disk.stacks[&stack], expected_stack);
+    for (i, task_id) in tasks.iter().enumerate() {
+        let mut expected = pre_tasks[i].clone();
+        expected.deleted = false;
+        expected.clocks.deleted = h.disk.tasks[task_id].clocks.deleted;
+        assert_eq!(&h.disk.tasks[task_id], &expected);
+    }
+    let mut expected_label = pre_label.clone();
+    expected_label.deleted = false;
+    expected_label.clocks.deleted = h.disk.labels[&label].clocks.deleted;
+    assert_eq!(h.disk.labels[&label], expected_label);
+    assert_eq!(h.disk.reminders.rules[&rule_id], pre_rule);
+    // Zero board-scoped remote ops (the unbound posture, OD-1): no
+    // re-POST creates, no flush — only the rule resurrects'
+    // UpdateAppData document triggers may ride.
+    assert!(
+        h.outbox
+            .iter()
+            .all(|op| matches!(op.op, crate::outbox::LocalOp::UpdateAppData(_))),
+        "a post-push undo plans no board-scoped remote ops"
+    );
+    assert!(
+        h.outbox
+            .iter()
+            .any(|op| matches!(op.op, crate::outbox::LocalOp::UpdateAppData(t) if t == task)),
+        "the rule's document trigger survives"
+    );
+}
+
+#[test]
+fn delete_board_undo_refuses_on_newer_foreign_board_write() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let (stack, _tasks) = seeded_stack(&mut h, board, 1);
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let journal_before = h.journal.clone();
+    // A third-party write moves the tombstone's deleted clock.
+    let mut diverged = h.disk.boards[&board].clone();
+    diverged.clocks.deleted = ts(h.now + 9_999);
+    h.disk.boards.insert(board, diverged);
+    h.sync();
+    let diverged_state = h.disk.clone();
+    let err = h.exec(&StateCommand::Undo);
+    assert!(matches!(
+        err,
+        Err(CommandError::TargetNoLongerInvertible {
+            entity: crate::journal::JournalEntity::Board(entity),
+            field: crate::journal::UndoField::Deleted,
+        }) if entity == board
+    ));
+    assert_eq!(h.disk.boards[&board], diverged_state.boards[&board]);
+    assert_eq!(
+        h.disk.stacks[&stack].deleted,
+        diverged_state.stacks[&stack].deleted
+    );
+    assert_eq!(h.journal, journal_before);
+}
+
 // ---- the proptest corpus (#356) -------------------------------------------
 
 use crate::test_support::proptest_config;

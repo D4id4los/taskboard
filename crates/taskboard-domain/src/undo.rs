@@ -1463,12 +1463,13 @@ pub fn plan_undo(
     // empty-batch early return can never eat a line move).
     actions.push(PersistenceAction::MoveJournalHead(entry.parent));
     let outcome = if let Some((board_id, restored)) = deleted_board.as_ref() {
-        // The OD-1 typed receipt: `bound` names the restored board's
-        // binding posture (kept verbatim pre-push, cleared post-push).
+        // The OD-1 typed receipt: `bound` names the APPLIED binding
+        // posture — the pre-image binding kept verbatim pre-push
+        // (R9c), always cleared post-push (the unbound restore above).
         CommandOutcome::UndoneBoardRestored {
             entry: entry.id,
             board: *board_id,
-            bound: restored.remote.is_some(),
+            bound: !entry.pushed && restored.remote.is_some(),
         }
     } else {
         CommandOutcome::Undone { entry: entry.id }
