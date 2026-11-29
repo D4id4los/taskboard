@@ -441,6 +441,35 @@ mod tests {
     // -- the multi sequences (UX-R8 D-6, US-4/S2) -------------------------
 
     #[test]
+    fn multi_move_existing_sequence_orders_by_stack_ring_before_in_stack_order() {
+        // Members from two stacks: the ring position dominates the
+        // in-stack order — an s1 task with order 0 still sorts after an
+        // s0 task with order 5 when the ring reads [s0, s1].
+        let (mut state, _, stacks) = seeded(3);
+        let (s0, s1, s2) = (stacks[0], stacks[1], stacks[2]);
+        let a = push_task(&mut state, 100, s1, 0);
+        let b = push_task(&mut state, 101, s0, 5);
+        let ring = [s0, s1, s2];
+        let commands = multi_move_commands(&state, &[a, b], s2, None, &ring);
+        assert_eq!(
+            commands,
+            vec![
+                StateCommand::MoveTask {
+                    id: b,
+                    stack: s2,
+                    order: 0
+                },
+                StateCommand::MoveTask {
+                    id: a,
+                    stack: s2,
+                    order: 1
+                },
+            ],
+            "ring order dominates: the s0 member moves first despite its higher order"
+        );
+    }
+
+    #[test]
     fn multi_move_appends_in_existing_relative_order() {
         let (mut state, _, stacks) = seeded(2);
         let s0 = stacks[0];
