@@ -1053,6 +1053,347 @@ mod tests {
         assert_eq!(actions.len(), 0);
         assert_eq!(counts, ReconcileCounts::default());
     }
+
+    // ---- mutation-survivor kills (#1605) ------------------------------
+
+    fn foreign_board() -> BoardId {
+        BoardId::from(uuid::Uuid::from_u128(801))
+    }
+
+    #[test]
+    fn a_label_only_bound_board_still_plans_merges() {
+        // Any one bound sibling class suffices to enter the merge pass:
+        // a bound label pair on a board with no bound stacks or tasks
+        // still plans.
+        let mut app = bound_board();
+        let bound = label(1, "urgent", true);
+        let local = label(2, "Urgent", false);
+        app.labels.insert(bound.id, bound.clone());
+        app.labels.insert(local.id, local.clone());
+        let (actions, counts) = plan_reconcile(&app, &[], board());
+        assert_eq!(counts.labels, 1);
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::UpsertLabel(l)
+                    if l.id == local.id && l.remote.is_some())),
+        );
+    }
+
+    #[test]
+    fn a_foreign_boards_live_label_never_joins_the_pool() {
+        // The board scope filter is conjunctive: a live label of another
+        // board is out of scope even when its title matches.
+        let mut app = bound_board();
+        let local = label(2, "urgent", false);
+        app.labels.insert(local.id, local);
+        let mut foreign = label(3, "urgent", true);
+        foreign.board = foreign_board();
+        app.labels.insert(foreign.id, foreign);
+        let (_, counts) = plan_reconcile(&app, &[], board());
+        assert_eq!(counts.labels, 0, "a foreign board's label never pairs");
+    }
+
+    #[test]
+    fn a_deleted_local_task_never_joins_the_pool() {
+        // Liveness is conjunctive with stack scope: a tombstoned local
+        // row must not be absorbed (it has nothing left to reconcile).
+        let mut app = bound_board();
+        let s = stack(1, "s", true);
+        app.stacks.insert(s.id, s.clone());
+        let bound = task(10, s.id, "card", true);
+        app.tasks.insert(bound.id, bound);
+        let mut dead = task(11, s.id, "card", false);
+        dead.deleted = true;
+        app.tasks.insert(dead.id, dead);
+        let (_, counts) = plan_reconcile(&app, &[], board());
+        assert_eq!(counts.tasks, 0, "a deleted local task never pairs");
+    }
+
+    #[test]
+    fn tasks_pair_by_normalized_title_within_one_stack() {
+        let mut app = bound_board();
+        let s = stack(1, "s", true);
+        app.stacks.insert(s.id, s.clone());
+        let bound = task(10, s.id, "To-Do", true);
+        let bound_id = bound.id;
+        let local = task(11, s.id, "  to-do ", false);
+        app.tasks.insert(bound.id, bound);
+        app.tasks.insert(local.id, local.clone());
+        let (actions, counts) = plan_reconcile(&app, &[], board());
+        assert_eq!(counts.tasks, 1);
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::UpsertTask(t)
+                    if t.id == local.id && t.remote.is_some())),
+            "the local row survives with the ref"
+        );
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::UpsertTask(t)
+                    if t.id == bound_id && t.deleted && t.remote.is_none())),
+            "the bound row is neutralized"
+        );
+    }
+
+    #[test]
+    fn a_second_same_title_bound_task_never_re_absorbs_the_survivor() {
+        // One-to-one: a matched local row leaves the candidate pool, so
+        // the second same-title bound row plans nothing.
+        let mut app = bound_board();
+        let s = stack(1, "s", true);
+        app.stacks.insert(s.id, s.clone());
+        let bound_a = task(10, s.id, "card", true);
+        let bound_b = task(12, s.id, "card", true);
+        let local = task(11, s.id, "card", false);
+        app.tasks.insert(bound_a.id, bound_a);
+        app.tasks.insert(bound_b.id, bound_b);
+        app.tasks.insert(local.id, local);
+        let (_, counts) = plan_reconcile(&app, &[], board());
+        assert_eq!(counts.tasks, 1, "one-to-one: only one pair forms");
+    }
+
+    #[test]
+    fn merged_label_and_task_survivor_create_ops_cancel() {
+        let mut app = bound_board();
+        let s = stack(1, "s", true);
+        app.stacks.insert(s.id, s.clone());
+        let bound_label_row = label(1, "urgent", true);
+        let local_label_row = label(2, "Urgent", false);
+        let local_label_id = local_label_row.id;
+        app.labels.insert(bound_label_row.id, bound_label_row);
+        app.labels.insert(local_label_row.id, local_label_row);
+        let bound_task_row = task(10, s.id, "card", true);
+        let local_task_row = task(11, s.id, "card", false);
+        let local_task_id = local_task_row.id;
+        let local_task_row = task(11, s.id, "card", false);
+        app.tasks.insert(bound_task_row.id, bound_task_row);
+        app.tasks.insert(local_task_row.id, local_task_row);
+        let outbox = vec![
+            op(100, LocalOp::CreateLabel(local_label_id)),
+            op(101, LocalOp::CreateTask(local_task_id)),
+            op(102, LocalOp::CreateStack(s.id)),
+        ];
+        let (actions, counts) = plan_reconcile(&app, &outbox, board());
+        assert_eq!(counts.cancelled_ops, 2);
+        assert!(actions.contains(&PersistenceAction::FailOp(OpId(uuid::Uuid::from_u128(100)))));
+        assert!(actions.contains(&PersistenceAction::FailOp(OpId(uuid::Uuid::from_u128(101)))));
+        assert!(
+            !actions.contains(&PersistenceAction::FailOp(OpId(uuid::Uuid::from_u128(102)))),
+            "an unmerged entity's create-op keeps its own semantics"
+        );
+    }
+
+    #[test]
+    fn stack_pair_fields_resolve_by_the_newer_order_clock() {
+        // Local strictly newer: the local order and archived flag stand.
+        let mut local = stack(2, "col", false);
+        let mut bound = stack(1, "col", true);
+        local.clocks.order = ts(200);
+        local.order = 5;
+        local.archived = true;
+        bound.clocks.order = ts(100);
+        bound.order = 9;
+        let merged = merge_stack_pair(&local, &bound);
+        assert_eq!(merged.order, 5);
+        assert!(merged.archived);
+
+        // Tie: the bound row's values win (remote continuity).
+        let mut local = stack(2, "col", false);
+        let mut bound = stack(1, "col", true);
+        local.clocks.order = ts(150);
+        local.order = 5;
+        local.archived = true;
+        bound.clocks.order = ts(150);
+        bound.order = 9;
+        bound.archived = false;
+        let merged = merge_stack_pair(&local, &bound);
+        assert_eq!(merged.order, 9, "ties go to the bound row");
+        assert!(!merged.archived);
+    }
+
+    #[test]
+    fn stack_pair_merge_is_deleted_when_either_side_is() {
+        let local = stack(2, "col", false);
+        let mut bound = stack(1, "col", true);
+        bound.deleted = true;
+        let merged = merge_stack_pair(&local, &bound);
+        assert!(merged.deleted);
+
+        let mut local = stack(2, "col", false);
+        local.deleted = true;
+        let bound = stack(1, "col", true);
+        let merged = merge_stack_pair(&local, &bound);
+        assert!(merged.deleted);
+    }
+
+    #[test]
+    fn label_pair_merge_is_deleted_when_either_side_is() {
+        let local = label(2, "urgent", false);
+        let mut bound = label(1, "urgent", true);
+        bound.deleted = true;
+        let merged = merge_label_pair(&local, &bound);
+        assert!(merged.deleted);
+
+        let mut local = label(2, "urgent", false);
+        local.deleted = true;
+        let bound = label(1, "urgent", true);
+        let merged = merge_label_pair(&local, &bound);
+        assert!(merged.deleted);
+    }
+
+    fn recur_rule(series: u128) -> crate::recur::RecurRule {
+        crate::recur::RecurRule {
+            series: crate::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(series)),
+            anchor: chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            pattern: crate::recur::RecurPattern::Daily {
+                every: crate::recur::EveryDays::new(1).expect("nonzero"),
+            },
+            bound: crate::recur::RecurBound::None,
+            continued_from: None,
+            paused_until: None,
+        }
+    }
+
+    #[test]
+    fn task_pair_local_newer_clocks_win_every_field() {
+        let s = stack(1, "s", false);
+        let mut local = task(11, s.id, "t", false);
+        let mut bound = task(10, s.id, "t", true);
+        local.clocks = TaskClocks {
+            title: ts(300),
+            description: ts(300),
+            duedate: ts(300),
+            scheduled: ts(300),
+            done: ts(300),
+            position: ts(300),
+            effort: ts(300),
+            importance: ts(300),
+            urgency: ts(300),
+            recur: ts(300),
+            kind: ts(300),
+            archived: ts(300),
+            deleted: ts(300),
+        };
+        local.duedate = Some(ts(200));
+        local.scheduled = Some(ts(200));
+        local.done = Some(ts(100));
+        local.stack = StackId::from(uuid::Uuid::from_u128(0xd00));
+        local.order = 7;
+        local.effort = Some(crate::entities::Effort::new(1));
+        local.importance = Some(crate::entities::Importance::High);
+        local.urgency = Some(crate::entities::Urgency::High);
+        local.recur = Some(recur_rule(0x555));
+        local.kind = crate::entities::TaskKind::Tracker;
+        local.archived = true;
+        bound.clocks = TaskClocks {
+            title: ts(100),
+            description: ts(100),
+            duedate: ts(100),
+            scheduled: ts(100),
+            done: ts(100),
+            position: ts(100),
+            effort: ts(100),
+            importance: ts(100),
+            urgency: ts(100),
+            recur: ts(100),
+            kind: ts(100),
+            archived: ts(100),
+            deleted: ts(100),
+        };
+        bound.duedate = Some(ts(50));
+        bound.scheduled = Some(ts(50));
+        bound.done = Some(ts(50));
+        bound.stack = StackId::from(uuid::Uuid::from_u128(0xd01));
+        bound.order = 3;
+        bound.effort = Some(crate::entities::Effort::new(2));
+        bound.importance = Some(crate::entities::Importance::Low);
+        bound.urgency = Some(crate::entities::Urgency::Low);
+        bound.recur = None;
+        bound.kind = crate::entities::TaskKind::Standard;
+        bound.archived = false;
+
+        let merged = merge_task_pair(&local, &bound);
+        assert_eq!(merged.duedate, Some(ts(200)));
+        assert_eq!(merged.scheduled, Some(ts(200)));
+        assert_eq!(merged.done, Some(ts(100)));
+        assert_eq!(merged.stack, local.stack, "position rides the newer clock");
+        assert_eq!(merged.order, 7);
+        assert_eq!(merged.effort, Some(crate::entities::Effort::new(1)));
+        assert_eq!(merged.importance, Some(crate::entities::Importance::High));
+        assert_eq!(merged.urgency, Some(crate::entities::Urgency::High));
+        assert_eq!(
+            merged.recur.as_ref().map(|r| r.series.as_uuid()),
+            Some(uuid::Uuid::from_u128(0x555))
+        );
+        assert_eq!(merged.kind, crate::entities::TaskKind::Tracker);
+        assert!(merged.archived);
+        assert_eq!(merged.id, local.id);
+    }
+
+    #[test]
+    fn task_pair_field_ties_go_to_the_bound_row_including_position() {
+        let s = stack(1, "s", false);
+        let mut local = task(11, s.id, "t", false);
+        let mut bound = task(10, s.id, "t", true);
+        local.duedate = Some(ts(200));
+        local.scheduled = Some(ts(200));
+        local.done = Some(ts(100));
+        local.stack = StackId::from(uuid::Uuid::from_u128(0xd00));
+        local.order = 7;
+        local.effort = Some(crate::entities::Effort::new(1));
+        local.importance = Some(crate::entities::Importance::High);
+        local.urgency = Some(crate::entities::Urgency::High);
+        local.recur = Some(recur_rule(0x555));
+        local.kind = crate::entities::TaskKind::Tracker;
+        local.archived = true;
+        bound.duedate = Some(ts(50));
+        bound.scheduled = Some(ts(50));
+        bound.done = Some(ts(50));
+        bound.stack = StackId::from(uuid::Uuid::from_u128(0xd01));
+        bound.order = 3;
+        bound.effort = Some(crate::entities::Effort::new(2));
+        bound.importance = Some(crate::entities::Importance::Low);
+        bound.urgency = Some(crate::entities::Urgency::Low);
+        bound.recur = None;
+        bound.kind = crate::entities::TaskKind::Standard;
+        bound.archived = false;
+        // All field clocks equal on both rows.
+
+        let merged = merge_task_pair(&local, &bound);
+        assert_eq!(merged.duedate, Some(ts(50)), "ties go to the bound row");
+        assert_eq!(merged.scheduled, Some(ts(50)));
+        assert_eq!(merged.done, Some(ts(50)));
+        assert_eq!(
+            merged.stack, bound.stack,
+            "position ties go to the bound row"
+        );
+        assert_eq!(merged.order, 3);
+        assert_eq!(merged.effort, Some(crate::entities::Effort::new(2)));
+        assert_eq!(merged.importance, Some(crate::entities::Importance::Low));
+        assert_eq!(merged.urgency, Some(crate::entities::Urgency::Low));
+        assert_eq!(merged.recur, None);
+        assert_eq!(merged.kind, crate::entities::TaskKind::Standard);
+        assert!(!merged.archived);
+    }
+
+    #[test]
+    fn task_pair_merge_is_deleted_when_either_side_is() {
+        let s = stack(1, "s", false);
+        let local = task(11, s.id, "t", false);
+        let mut bound = task(10, s.id, "t", true);
+        bound.deleted = true;
+        let merged = merge_task_pair(&local, &bound);
+        assert!(merged.deleted);
+
+        let mut local = task(11, s.id, "t", false);
+        local.deleted = true;
+        let bound = task(10, s.id, "t", true);
+        let merged = merge_task_pair(&local, &bound);
+        assert!(merged.deleted);
+    }
 }
 
 #[cfg(test)]

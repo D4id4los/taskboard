@@ -3365,6 +3365,14 @@ mod tests {
         local.urgency = Some(crate::entities::Urgency::High);
         local.clocks.urgency = ts(BASE + 400);
         let mut merged = local.clone();
+        // The fold arrives after the other fields' adoption has already
+        // run on `merged`: simulate it by pre-applying the document's
+        // values, so the guard's copy-over is the only thing that can
+        // restore the local ones.
+        merged.importance = Some(crate::entities::Importance::Low);
+        merged.clocks.importance = ts(BASE + 500);
+        merged.urgency = Some(crate::entities::Urgency::Low);
+        merged.clocks.urgency = ts(BASE + 500);
         let entry = TaskEntry {
             fields: [
                 (
