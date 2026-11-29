@@ -5279,7 +5279,7 @@ mod tests {
     /// and c in s1 (canonical order a, b, c).
     /// A fixed day bundle for the focus tests: the window is far from
     /// every fixture timestamp, so the board domains are unaffected.
-    fn day() -> DayCtx {
+    pub(super) fn day() -> DayCtx {
         use chrono::TimeZone as _;
         DayCtx {
             now: Utc.timestamp_opt(1_781_481_600, 0).unwrap(),
@@ -5332,7 +5332,7 @@ mod tests {
     /// A second live board with two stacks appended to `state` — the
     /// cross-board ring fixture. Returns the board and its stacks in
     /// ring order.
-    fn second_board(state: &mut AppState) -> (BoardId, [StackId; 2]) {
+    pub(super) fn second_board(state: &mut AppState) -> (BoardId, [StackId; 2]) {
         let board = BoardId::from_uuid(uuid::Uuid::now_v7());
         let t0 = StackId::from_uuid(uuid::Uuid::now_v7());
         let t1 = StackId::from_uuid(uuid::Uuid::now_v7());
@@ -9143,7 +9143,7 @@ mod settings_surface_tests {
 
 #[cfg(test)]
 mod edit_recur_tests {
-    use super::tests::{epoch, fixture};
+    use super::tests::{epoch, fixture, second_board, task};
     use super::*;
     use crate::level_state::RecurPatternKind;
 
@@ -9766,5 +9766,754 @@ mod edit_recur_tests {
                     .all(|outcome| outcome == FlowOutcome::RefreshNow)
             );
         }
+    }
+
+    // -- Mutation-survivor kills (#1602) --------------------------------
+
+    /// A local habit fixture (the edit-recur module's fixture is
+    /// module-private).
+    fn survivor_habit(raw: u128, board: u128, order: i64) -> taskboard_domain::habit::Habit {
+        taskboard_domain::habit::Habit {
+            id: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(raw)),
+            board: taskboard_domain::BoardId::from(uuid::Uuid::from_u128(board)),
+            title: format!("habit-{raw}"),
+            description: String::new(),
+            target: taskboard_domain::HabitTarget::PerDay(
+                taskboard_domain::NonZeroCount::new(1).expect("1"),
+            ),
+            order,
+            anchor_time: None,
+            anchor_day: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: taskboard_domain::HabitClocks::all(epoch()),
+            continued_from: None,
+            deleted: false,
+            by: None,
+            paused_until: None,
+        }
+    }
+
+    /// The `TaskDetail` root over a subject, the shell's mount shape.
+    fn detail_root(subject: TaskId) -> ViewState {
+        let mut vs = ViewState::new_starting(ViewId::TaskDetail);
+        vs.subject_task = Some(subject);
+        vs
+    }
+
+    /// The write seam reaches the mounted picker child; without a
+    /// picker level it is `None`.
+    #[test]
+    fn picker_mut_reaches_the_mounted_child() {
+        let mut vs = ViewState::new();
+        assert!(vs.picker_mut().is_none(), "no picker level: no write seam");
+        let _ = vs.mount_child(Flow::EntryDatePicker);
+        let picker = vs.picker_mut().expect("the mounted picker is writable");
+        picker.anchor = crate::level_state::FocusAnchor::View;
+        assert!(vs.picker().is_some(), "the read seam sees the same child");
+    }
+
+    /// The focused stack is always derived from the focus — `None`
+    /// without one, the focused task's stack with one.
+    #[test]
+    fn focused_stack_derives_from_the_focus() {
+        let (state, _, [s0, _], [a, ..]) = fixture();
+        let mut vs = ViewState::new();
+        assert_eq!(vs.focused_stack(&state), None, "no focus: no stack");
+        vs.activate_card(a, s0);
+        assert_eq!(vs.focused_stack(&state), Some(s0));
+    }
+
+    /// The K4 clear: `clear_break_rule_cursor` drops the cursor only.
+    #[test]
+    fn clear_break_rule_cursor_drops_the_cursor() {
+        let (mut state, _, _, [a, ..]) = fixture();
+        let rule = taskboard_domain::BreakRuleId::from_uuid(uuid::Uuid::now_v7());
+        seed_rules(&mut state, a, 1);
+        let mut vs = detail_root(a);
+        vs.select_break_rule_cursor(rule);
+        assert_eq!(vs.break_rule_cursor, Some(rule));
+        vs.clear_break_rule_cursor();
+        assert_eq!(vs.break_rule_cursor, None);
+    }
+
+    /// The disarm latch and the empty-roster gate both mute the
+    /// verticals' owner verdict; armed over a non-empty roster owns.
+    #[test]
+    fn rule_walk_owns_stroke_needs_arm_subject_and_roster() {
+        let (mut state, _, _, [a, ..]) = fixture();
+        seed_rules(&mut state, a, 2);
+        let mut vs = detail_root(a);
+        assert!(
+            vs.rule_walk_owns_stroke(&state),
+            "armed, subject, non-empty roster: the walk owns the stroke"
+        );
+        vs.disarm_rule_cursor();
+        assert!(
+            !vs.rule_walk_owns_stroke(&state),
+            "the disarm latch hands the stroke to the control ladder"
+        );
+    }
+
+    /// US-5's typed subject-liveness guard: a restored root whose
+    /// habit subject is live stays; a tombstoned habit subject swaps
+    /// the root to the board.
+    #[test]
+    fn repair_restored_root_follows_the_habit_subject_liveness() {
+        let (mut state, _, _, [a, ..]) = fixture();
+        let live_raw = 0x7100_u128;
+        let dead_raw = 0x7101_u128;
+        let live = survivor_habit(live_raw, 0x8000, 0);
+        let mut dead = survivor_habit(dead_raw, 0x8000, 1);
+        dead.deleted = true;
+        let live_id = live.id;
+        let dead_id = dead.id;
+        state.habits.habits.insert(live_id, live);
+        state.habits.habits.insert(dead_id, dead);
+
+        let mut vs = ViewState::new_starting(ViewId::TaskDetail);
+        vs.subject_habit = Some(live_id);
+        vs.subject_task = Some(a);
+        assert_eq!(
+            vs.repair_restored_root(&state),
+            Vec::<FlowOutcome>::new(),
+            "a live habit subject never swaps"
+        );
+        assert_eq!(vs.view(), ViewId::TaskDetail);
+
+        vs.subject_habit = Some(dead_id);
+        assert_eq!(
+            vs.repair_restored_root(&state),
+            vec![FlowOutcome::RefreshNow],
+            "the dead habit subject swaps the root to the board"
+        );
+        assert_eq!(vs.view(), ViewId::Board);
+    }
+
+    /// The view ring's zero direction is a backward step (the sign
+    /// function's strictness): from the board it lands on Today, not
+    /// on the detail.
+    #[test]
+    fn step_view_zero_direction_steps_backward() {
+        let (state, _, _, _) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        assert_eq!(vs.view(), ViewId::Board);
+        let _ = vs.step_view(&state, 0);
+        assert_eq!(vs.view(), ViewId::Today, "direction 0 rides the back arm");
+    }
+
+    /// A tombstoned board is not live (the ceremony strips' prune
+    /// reads the typed liveness, not mere presence).
+    #[test]
+    fn board_live_rejects_a_tombstoned_board() {
+        let (mut state, board, _, _) = fixture();
+        assert!(ViewState::board_live(&state, board));
+        state.boards.get_mut(&board).expect("board").deleted = true;
+        assert!(!ViewState::board_live(&state, board));
+    }
+
+    /// The compact switcher's zero direction lands on the LAST stack
+    /// (the back arm's strictness: `> 0`, never `>= 0`).
+    #[test]
+    fn step_focus_zero_direction_lands_on_the_last_stack() {
+        let (state, _, [_s0, s1], _) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        let _ = vs.step_focus(&state, 0, true, false, &day());
+        assert_eq!(
+            vs.selected_stack,
+            Some(s1),
+            "direction 0 from no selection enters at the ring's back"
+        );
+    }
+
+    /// The stack walk's zero direction lands on the LAST stack, the
+    /// same strictness at the stack level.
+    #[test]
+    fn step_stack_zero_direction_lands_on_the_last_stack() {
+        let (state, _, [_s0, s1], _) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        let _ = vs.step_stack(&state, 0);
+        assert_eq!(vs.selected_stack, Some(s1));
+    }
+
+    /// The kiosk domain keeps only the focused board's tasks; the
+    /// desktop domain is board-blind. Anchor tasks never ride either.
+    #[test]
+    fn today_domain_kiosk_filter_keeps_the_focused_board() {
+        let (mut state, board1, [_s0, _], [a, ..]) = fixture();
+        let (_board2, [t0, _]) = second_board(&mut state);
+        let d = TaskId::from_uuid(uuid::Uuid::now_v7());
+        let in_window = day().window.0;
+        let mut a_task = state.tasks.get(&a).expect("task").clone();
+        a_task.duedate = Some(in_window);
+        state.tasks.insert(a, a_task);
+        state.tasks.insert(d, {
+            let mut t = task(d, t0, 0);
+            t.duedate = Some(in_window);
+            t
+        });
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        assert_eq!(vs.board(), Some(board1));
+
+        let kiosk = vs.today_domain(&state, true, &day());
+        assert!(kiosk.contains(&a), "the focused board's task stays");
+        assert!(
+            !kiosk.contains(&d),
+            "the other board's task leaves the kiosk domain"
+        );
+
+        let desktop = vs.today_domain(&state, false, &day());
+        assert!(desktop.contains(&a) && desktop.contains(&d));
+    }
+
+    /// Following a task on a foreign board retargets the board and
+    /// the stack selection to the task's home.
+    #[test]
+    fn follow_board_retargets_to_the_task_board() {
+        let (mut state, _, _, _) = fixture();
+        let (board2, [t0, _]) = second_board(&mut state);
+        let d = TaskId::from_uuid(uuid::Uuid::now_v7());
+        state.tasks.insert(d, task(d, t0, 0));
+        let mut vs = ViewState::new_starting(ViewId::Today);
+        vs.reconcile(&state);
+        vs.focused_task = Some(d);
+        vs.follow_board(&state);
+        assert_eq!(vs.board(), Some(board2));
+        assert_eq!(vs.selected_stack, Some(t0));
+    }
+
+    /// Toggling off the anchor promotes the first remaining member;
+    /// the anchor never dangles.
+    #[test]
+    fn selection_toggle_promotes_the_anchor_successor() {
+        let (_, _, _, [a, b, _c]) = fixture();
+        let mut vs = ViewState::new();
+        vs.selection.reset(b);
+        let _ = vs.selection_toggle(a);
+        assert_eq!(vs.selection.anchor, Some(b));
+        assert!(vs.selection.members.contains(&a));
+
+        // Toggling off the anchor promotes `a` (the first member).
+        let _ = vs.selection_toggle(b);
+        assert_eq!(
+            vs.selection.anchor,
+            Some(a),
+            "the promoted successor carries the range"
+        );
+        assert!(!vs.selection.members.contains(&b));
+    }
+
+    /// The shift-walk extension steps the reading order forward and
+    /// folds the newly focused card into the selection.
+    #[test]
+    fn extend_selection_walk_steps_and_folds_forward() {
+        let (state, _, _, [a, b, _c]) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.focused_task = Some(a);
+        let _ = vs.extend_selection_walk(&state, 1);
+        assert_eq!(vs.focused_task, Some(b), "the walk moves the focus");
+        assert!(vs.selection.members.contains(&b), "the fold joins the card");
+    }
+
+    /// The plain click's selection half resets the selection to the
+    /// default.
+    #[test]
+    fn reset_selection_clears_the_board_selection() {
+        let (_, _, _, [a, b, _c]) = fixture();
+        let mut vs = ViewState::new();
+        vs.selection.reset(b);
+        let _ = vs.selection_toggle(a);
+        assert!(!vs.selection.is_empty());
+        vs.reset_selection();
+        assert!(
+            vs.selection.is_empty(),
+            "the click seam starts a fresh selection"
+        );
+    }
+
+    /// The keyboard resize writes back through the base scale: the
+    /// rendered step lands as `rendered / scale` logical px.
+    #[test]
+    fn resize_focused_stack_divides_by_the_scale() {
+        let (state, board, [s0, s1], _) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.selected_stack = Some(s0);
+        let row = crate::view_state::RowStep {
+            stacks: &[s0, s1],
+            widths: &[100, 100],
+            mins: &[40, 40],
+            step: 20,
+            scale: 2.0,
+        };
+        let outcomes = vs.resize_focused_stack(&state, 1, &row);
+        assert_eq!(
+            outcomes,
+            vec![FlowOutcome::StackWidthsChanged, FlowOutcome::RefreshNow]
+        );
+        assert_eq!(
+            vs.stack_width(board, s0),
+            Some(60),
+            "120 rendered px at scale 2.0 store as 60 logical px"
+        );
+    }
+
+    /// The sparse-commit rule is subject-blind and flow-kind blind:
+    /// an empty buffer commits nothing (discard, never a command)
+    /// across the whole TEXT family.
+    #[test]
+    fn commit_edit_with_an_empty_buffer_commits_nothing() {
+        let (state, _, [s0, _], [a, ..]) = fixture();
+        // EditTitle.
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        let _ = vs.begin_edit_title(&state, a);
+        vs.set_buffer(String::new());
+        assert_eq!(
+            vs.commit_edit(&state),
+            vec![FlowOutcome::SetMode(Mode::Normal), FlowOutcome::RefreshNow],
+            "an empty title edit discards"
+        );
+        assert_eq!(*vs.flow(), Flow::None);
+        // CreateStack.
+        let _ = vs.begin_create_stack(&state);
+        vs.set_buffer("  ".to_owned());
+        assert_eq!(
+            vs.commit_edit(&state),
+            vec![FlowOutcome::SetMode(Mode::Normal), FlowOutcome::RefreshNow],
+            "a blank stack title discards"
+        );
+        assert_eq!(*vs.flow(), Flow::None);
+        // CreateBoard.
+        let _ = vs.begin_create_board();
+        vs.set_buffer(String::new());
+        assert_eq!(
+            vs.commit_edit(&state),
+            vec![FlowOutcome::SetMode(Mode::Normal), FlowOutcome::RefreshNow],
+            "an empty board title discards"
+        );
+        assert_eq!(*vs.flow(), Flow::None);
+        // RenameStack.
+        vs.write_flow(Flow::RenameStack { stack: s0 });
+        vs.set_buffer(String::new());
+        assert_eq!(
+            vs.commit_edit(&state),
+            vec![FlowOutcome::SetMode(Mode::Normal), FlowOutcome::RefreshNow],
+            "an empty stack rename discards"
+        );
+        // RenameBoard.
+        vs.write_flow(Flow::RenameBoard {
+            board: vs.board.expect("seeded"),
+        });
+        vs.set_buffer(String::new());
+        assert_eq!(
+            vs.commit_edit(&state),
+            vec![FlowOutcome::SetMode(Mode::Normal), FlowOutcome::RefreshNow],
+            "an empty board rename discards"
+        );
+        assert_eq!(*vs.flow(), Flow::None);
+    }
+
+    /// The concentration overlay's cursor is inert at zero rows (no
+    /// wrap arithmetic over an empty ring) and steps within the ring
+    /// otherwise.
+    #[test]
+    fn focus_mode_cursor_is_inert_at_zero_rows() {
+        let mut vs = ViewState::new();
+        vs.write_flow(Flow::FocusMode { selected: 0 });
+        let outcomes = vs.focus_mode_cursor(1, 0);
+        assert_eq!(outcomes, vec![FlowOutcome::RefreshNow]);
+        match vs.surfaces.top_flow() {
+            Some(Flow::FocusMode { selected }) => assert_eq!(*selected, 0, "zero rows: inert"),
+            other => panic!("not a focus flow: {other:?}"),
+        }
+        let outcomes = vs.focus_mode_cursor(1, 3);
+        assert_eq!(outcomes, vec![FlowOutcome::RefreshNow]);
+        match vs.surfaces.top_flow() {
+            Some(Flow::FocusMode { selected }) => assert_eq!(*selected, 1),
+            other => panic!("not a focus flow: {other:?}"),
+        }
+    }
+
+    /// The labels overlay's mount gate keys on the mounted subject:
+    /// the same task, the current board — never a foreign subject.
+    #[test]
+    fn labels_mount_open_keys_on_the_subject() {
+        let (state, board, _, [a, ..]) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.subject_task = Some(a);
+        let _ = vs.open_labels(LabelOverlaySubject::Task(a));
+        assert!(vs.labels_mount_open(), "the mounted task subject opens");
+        let _ = vs.open_labels(LabelOverlaySubject::Task(TaskId::from_uuid(
+            uuid::Uuid::now_v7(),
+        )));
+        assert!(
+            !vs.labels_mount_open(),
+            "a foreign task subject stays closed"
+        );
+        let _ = vs.open_labels(LabelOverlaySubject::Board(board));
+        assert!(vs.labels_mount_open(), "the current board opens");
+        let _ = vs.open_labels(LabelOverlaySubject::Board(BoardId::from_uuid(
+            uuid::Uuid::now_v7(),
+        )));
+        assert!(!vs.labels_mount_open(), "a foreign board stays closed");
+    }
+
+    fn walk_reference() -> chrono::NaiveDate {
+        chrono::NaiveDate::from_ymd_opt(2026, 7, 15).expect("test reference date")
+    }
+
+    fn walk_stage(vs: &ViewState) -> WalkStage {
+        match vs.walk_flow() {
+            Some(Flow::ReviewWalk { stage, .. }) => stage,
+            other => panic!("not a walk: {other:?}"),
+        }
+    }
+
+    /// The walk's back step from Prompts lands on the first non-empty
+    /// row stage from behind: Carry, then Inbox, then Entry.
+    #[test]
+    fn back_review_walk_lands_on_the_first_non_empty_row_stage() {
+        let mut vs = ViewState::new();
+        vs.open_review_walk(taskboard_domain::ReviewCadence::Day, walk_reference());
+        // Land on Prompts (both row stages empty).
+        let _ = vs.advance_review_walk(WalkRows { inbox: 0, carry: 0 });
+
+        let _ = vs.back_review_walk(WalkRows { inbox: 0, carry: 0 });
+        assert!(
+            matches!(walk_stage(&vs), WalkStage::Entry),
+            "nothing behind: Entry"
+        );
+
+        let _ = vs.open_review_walk(taskboard_domain::ReviewCadence::Day, walk_reference());
+        let _ = vs.advance_review_walk(WalkRows { inbox: 0, carry: 0 });
+        let _ = vs.back_review_walk(WalkRows { inbox: 1, carry: 0 });
+        assert!(
+            matches!(walk_stage(&vs), WalkStage::Inbox),
+            "inbox-only rows: the back step lands on Inbox"
+        );
+
+        let _ = vs.open_review_walk(taskboard_domain::ReviewCadence::Day, walk_reference());
+        let _ = vs.advance_review_walk(WalkRows { inbox: 0, carry: 0 });
+        let _ = vs.back_review_walk(WalkRows { inbox: 1, carry: 2 });
+        assert!(
+            matches!(walk_stage(&vs), WalkStage::CarryForward),
+            "carry rows outrank inbox rows from behind"
+        );
+    }
+
+    /// The walk's tally notes accumulate exactly per verb.
+    #[test]
+    fn walk_tally_notes_accumulate_per_verb() {
+        let mut vs = ViewState::new();
+        vs.open_review_walk(taskboard_domain::ReviewCadence::Day, walk_reference());
+        vs.walk_tally_note(crate::view_state::WalkTallyNote::Filed);
+        vs.walk_tally_note(crate::view_state::WalkTallyNote::Filed);
+        vs.walk_tally_note(crate::view_state::WalkTallyNote::Moved);
+        vs.walk_tally_note(crate::view_state::WalkTallyNote::Left);
+        vs.walk_tally_note(crate::view_state::WalkTallyNote::Left);
+        vs.walk_tally_note(crate::view_state::WalkTallyNote::Left);
+        vs.walk_tally_note(crate::view_state::WalkTallyNote::Recorded);
+        match vs.walk_flow() {
+            Some(Flow::ReviewWalk { tally, .. }) => {
+                assert_eq!(
+                    (tally.filed, tally.moved, tally.left, tally.recorded),
+                    (2, 1, 3, true),
+                    "each verb counts its own note"
+                );
+            }
+            other => panic!("not a walk: {other:?}"),
+        }
+    }
+
+    /// The drag-gap arm is idempotent: re-arming the same target and
+    /// gap reports nothing; any change reports the refresh.
+    #[test]
+    fn drag_gap_is_idempotent_for_the_same_arm() {
+        let (state, _, [s0, s1], [a, ..]) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.activate_card(a, s0);
+        let _ = vs.begin_drag_move(&state, a);
+        assert_eq!(
+            vs.drag_gap(&state, s1, 0),
+            vec![FlowOutcome::RefreshNow],
+            "a change arms"
+        );
+        assert_eq!(
+            vs.drag_gap(&state, s1, 0),
+            Vec::<FlowOutcome>::new(),
+            "the same arm is silent"
+        );
+        assert_eq!(
+            vs.drag_gap(&state, s0, 2),
+            vec![FlowOutcome::RefreshNow],
+            "a different target or gap arms again"
+        );
+    }
+
+    /// A cross-stack drop confirms with a move command (the in-place
+    /// short-circuit only swallows the dragged card's own gaps).
+    #[test]
+    fn confirm_drag_move_across_stacks_dispatches_the_move() {
+        let (state, _, [s0, s1], [a, ..]) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.activate_card(a, s0);
+        let _ = vs.begin_drag_move(&state, a);
+        let _ = vs.drag_gap(&state, s1, 0);
+        let outcomes = vs.confirm_drag_move(&state);
+        assert!(
+            outcomes
+                .iter()
+                .any(|outcome| matches!(outcome, FlowOutcome::Command(_))),
+            "a cross-stack drop dispatches the move"
+        );
+    }
+
+    /// The foreign-settle fold settles every stacked level by its own
+    /// rule: a buffered edit beneath a child modal still commits when
+    /// the fold runs — a silently dropped level would lose the commit.
+    #[test]
+    fn settle_foreign_settles_every_stacked_level() {
+        let (state, _, _, [a, ..]) = fixture();
+        let mut vs = ViewState::new();
+        let _ = vs.begin_edit_title(&state, a);
+        vs.set_buffer("renamed".to_owned());
+        let _ = vs.mount_child(Flow::EntryDatePicker);
+        let outcomes = vs.settle_foreign(&state);
+        assert_eq!(*vs.flow(), Flow::None, "every level ends");
+        assert!(
+            outcomes
+                .iter()
+                .any(|outcome| matches!(outcome, FlowOutcome::Command(_))),
+            "the buffered title still commits through the fold"
+        );
+    }
+
+    /// `begin_capture`'s pre-pass folds every stacked level (the walk
+    /// child beneath a capture included) before opening at depth 1.
+    #[test]
+    fn begin_capture_folds_the_stacked_levels() {
+        let (state, _, _, [a, ..]) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        let _ = vs.begin_edit_title(&state, a);
+        vs.set_buffer(String::new());
+        let _ = vs.mount_child(Flow::WalkDatePick);
+        let outcomes = vs.begin_capture(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::Capture,
+            "capture opens at depth 1 after the fold"
+        );
+        assert_eq!(
+            outcomes.last(),
+            Some(&FlowOutcome::RefreshNow),
+            "capture ends with the refresh"
+        );
+        assert!(
+            outcomes.len() >= 4,
+            "the folded levels' settle outcomes ride before the capture's own"
+        );
+    }
+
+    /// The board-reconcile preview settles once: a re-delivered
+    /// preview over an already-Ready strip is inert, and a foreign
+    /// board never arms.
+    #[test]
+    fn settle_board_reconcile_preview_is_idempotent_and_board_scoped() {
+        let (state, board, _, _) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        let _ = vs.begin_board_reconcile(&state);
+        let counts = taskboard_domain::ReconcileCounts::default();
+        assert_eq!(
+            vs.settle_board_reconcile_preview(board, Ok(counts)),
+            vec![FlowOutcome::RefreshNow],
+            "the first preview readies the strip"
+        );
+        assert_eq!(
+            vs.settle_board_reconcile_preview(board, Ok(counts)),
+            Vec::<FlowOutcome>::new(),
+            "the re-delivered preview is inert"
+        );
+    }
+
+    /// The reconcile pass prunes dead members and clears a selection
+    /// whose anchor died (nothing dispatches through a dead carrier).
+    #[test]
+    fn reconcile_prunes_dead_members_and_clears_a_dead_anchor() {
+        let (mut state, _, _, [a, b, _c]) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.selection.reset(a);
+        let _ = vs.selection_toggle(b);
+
+        // A dead member prunes; the live anchor carries on.
+        state.tasks.get_mut(&b).expect("task").deleted = true;
+        vs.reconcile(&state);
+        assert!(vs.selection.members.contains(&a));
+        assert!(!vs.selection.members.contains(&b), "the dead member pruned");
+        assert_eq!(vs.selection.anchor, Some(a));
+
+        // The anchor dying clears the whole selection.
+        state.tasks.get_mut(&a).expect("task").deleted = true;
+        vs.reconcile(&state);
+        assert!(
+            vs.selection.is_empty(),
+            "a dead anchor clears the selection"
+        );
+    }
+
+    /// A vanished selected stack falls back to the first live stack.
+    #[test]
+    fn reconcile_falls_back_when_the_selected_stack_dies() {
+        let (mut state, _, [s0, s1], _) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.selected_stack = Some(s1);
+        state.stacks.get_mut(&s1).expect("stack").deleted = true;
+        vs.reconcile(&state);
+        assert_eq!(
+            vs.selected_stack,
+            Some(s0),
+            "the fallback lands on the first"
+        );
+    }
+
+    /// The create-stack flow dies when the last board dies (there is
+    /// no board to name) and survives while a board lives.
+    #[test]
+    fn reconcile_ends_create_stack_when_every_board_is_dead() {
+        let (mut state, board, _, _) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        let _ = vs.begin_create_stack(&state);
+        assert_eq!(*vs.flow(), Flow::CreateStack);
+        state.boards.get_mut(&board).expect("board").deleted = true;
+        vs.reconcile(&state);
+        assert_eq!(*vs.flow(), Flow::None, "no boards: the flow ends silently");
+    }
+
+    /// The board-title and armed-board-delete flows die when the
+    /// named board is not the current one.
+    #[test]
+    fn reconcile_ends_the_board_scoped_flows_on_a_foreign_board() {
+        let (mut state, board1, _, _) = fixture();
+        let (board2, _) = second_board(&mut state);
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.write_flow(Flow::RenameBoard { board: board2 });
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "a rename flow for a non-current board ends silently"
+        );
+        vs.write_flow(Flow::ConfirmDelete(DeleteTarget::Board(board2)));
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "an armed delete for a non-current board disarms silently"
+        );
+        // The current board's flows survive the pass.
+        vs.write_flow(Flow::RenameBoard { board: board1 });
+        vs.reconcile(&state);
+        assert!(matches!(*vs.flow(), Flow::RenameBoard { .. }));
+    }
+
+    /// The board ceremony strips die silently when the armed board is
+    /// foreign to the view or tombstoned (archive, reset, reconcile).
+    #[test]
+    fn reconcile_ends_the_ceremony_strips_on_a_foreign_or_dead_board() {
+        let (mut state, board1, _, _) = fixture();
+        let (board2, _) = second_board(&mut state);
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+
+        // Foreign board: all three strips disarm.
+        vs.write_flow(Flow::ConfirmBoardArchive { board: board2 });
+        vs.reconcile(&state);
+        assert_eq!(*vs.flow(), Flow::None);
+        vs.write_flow(Flow::ConfirmBoardReset { board: board2 });
+        vs.reconcile(&state);
+        assert_eq!(*vs.flow(), Flow::None);
+        vs.write_flow(Flow::ConfirmBoardReconcile {
+            board: board2,
+            preview: ReconcilePreviewState::Pending,
+        });
+        vs.reconcile(&state);
+        assert_eq!(*vs.flow(), Flow::None);
+
+        // Dead armed board: the current-board strips disarm too.
+        vs.write_flow(Flow::ConfirmBoardArchive { board: board1 });
+        state.boards.get_mut(&board1).expect("board").deleted = true;
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "the armed board's death ends the strip"
+        );
+    }
+
+    /// The entries overlay dies with a dead subject — even with a
+    /// child mounted above it, the outermost overlay level ends and
+    /// the subtree goes with it.
+    #[test]
+    fn reconcile_drops_a_dead_subjects_entries_overlay_subtree() {
+        let (mut state, _, _, [a, ..]) = fixture();
+        let mut vs = detail_root(a);
+        let _ = vs.mount_child(Flow::TrackEntries { task: a });
+        let _ = vs.mount_child(Flow::EntryDatePicker);
+        state.tasks.get_mut(&a).expect("task").deleted = true;
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "the overlay and its subtree end silently"
+        );
+    }
+
+    /// The labels overlay dies with a dead task subject (the
+    /// task-detail mount) and with a tombstoned board subject (the
+    /// board mount).
+    #[test]
+    fn reconcile_drops_labels_overlays_with_their_dead_subjects() {
+        let (mut state, board1, _, [a, ..]) = fixture();
+        // Task subject: the detail view keeps the mount alive while
+        // the subject lives; the subject's death ends it.
+        let mut vs = detail_root(a);
+        let _ = vs.mount_child(Flow::Labels {
+            subject: LabelOverlaySubject::Task(a),
+        });
+        state.tasks.get_mut(&a).expect("task").deleted = true;
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "the dead task subject ends the mount"
+        );
+
+        // Board subject: the tombstoned board ends the mount.
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        let _ = vs.mount_child(Flow::Labels {
+            subject: LabelOverlaySubject::Board(board1),
+        });
+        state.boards.get_mut(&board1).expect("board").deleted = true;
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "the tombstoned board ends the mount"
+        );
     }
 }
