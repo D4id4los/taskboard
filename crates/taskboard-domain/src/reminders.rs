@@ -6472,4 +6472,306 @@ mod tests {
         );
         assert_eq!(got, Some(base + chrono::TimeDelta::try_days(1).unwrap()));
     }
+
+    // ---- #1608 survivor pins ------------------------------------------
+
+    #[test]
+    fn reminder_kind_is_due_offset_splits_the_arms() {
+        let due = ReminderKind::DueOffset(ReminderOffset::at_due());
+        let at = ReminderKind::At(AtInstant::whole_second(ts(100)).unwrap());
+        assert!(due.is_due_offset());
+        assert!(!at.is_due_offset());
+    }
+
+    #[test]
+    fn remove_break_rule_prunes_only_its_own_rows() {
+        use crate::ids::BreakRuleId;
+        let (keep, drop) = (
+            break_rule(1, 5_400, "keep", Insistence::Normal),
+            break_rule(2, 5_400, "drop", Insistence::Normal),
+        );
+        let ref_of = |id: u128| ReminderRef::Break(BreakRuleId::from(uuid::Uuid::from_u128(id)));
+        let (keep_id, drop_id) = (keep.id, drop.id);
+        let mut state = ReminderState {
+            break_rules: BTreeMap::from([(keep_id, keep), (drop_id, drop)]),
+            ..ReminderState::default()
+        };
+        for id in [1_u128, 2] {
+            let reminder = ref_of(id);
+            state.deliveries.insert(ReminderDelivery {
+                reminder,
+                occurrence: ts(1_000),
+                delivered_at: ts(1_001),
+            });
+            state.dismissals.insert(ReminderDismissal {
+                reminder,
+                occurrence: ts(1_000),
+                dismissed_at: ts(1_002),
+            });
+            state.snoozes.insert(
+                ReminderSnoozeKey {
+                    reminder,
+                    occurrence: ts(1_000),
+                },
+                ts(2_000),
+            );
+        }
+        remove_break_rule(&mut state, drop_id);
+        assert!(!state.break_rules.contains_key(&drop_id));
+        assert!(state.break_rules.contains_key(&keep_id));
+        let keep_ref = ref_of(1); // the keep rule's raw
+
+        assert!(state.deliveries.iter().all(|d| d.reminder == keep_ref));
+        assert!(state.dismissals.iter().all(|d| d.reminder == keep_ref));
+        assert!(state.snoozes.keys().all(|key| key.reminder == keep_ref));
+    }
+
+    #[test]
+    fn delivery_prune_age_bounds_the_sweep_horizon() {
+        // A 89-day-old row is not yet prunable; a 91-day-old row is —
+        // the horizon is the documented ~90-day window, asserted
+        // structurally through the sweep, never as a constant.
+        let task = live_task(1, Some(ts(BASE + 600)), 0);
+        let tasks = tasks_with(&task);
+        let reminder = ReminderRef::Default(task.id);
+        let within = ReminderDelivery {
+            reminder,
+            occurrence: ts(BASE - 89 * 86_400),
+            delivered_at: ts(BASE - 89 * 86_400),
+        };
+        let beyond = ReminderDelivery {
+            reminder,
+            occurrence: ts(BASE - 91 * 86_400),
+            delivered_at: ts(BASE - 91 * 86_400),
+        };
+        let reminders = ReminderState {
+            deliveries: BTreeSet::from([within, beyond]),
+            ..ReminderState::default()
+        };
+        let swept = stale_deliveries(
+            &tasks,
+            &TrackingState::default(),
+            &HabitState::default(),
+            day(),
+            &reminders,
+            &ReminderDefaults::default(),
+            ts(BASE),
+            delivery_prune_age(),
+        );
+        assert!(!swept.contains(&within), "89 days is inside the horizon");
+        assert!(swept.contains(&beyond), "91 days is beyond the horizon");
+    }
+
+    #[test]
+    fn stale_sweep_keeps_an_old_aligned_at_rule_receipt() {
+        // An eligible At rule whose (old) occurrence still is the
+        // rule's current one: the receipt is consulted and survives.
+        let task = live_task(1, None, 0);
+        let tasks = tasks_with(&task);
+        let instant = ts(BASE - 100 * 86_400); // old enough to pass the age filter
+        let rule = at_rule(10, task.id, instant);
+        let id = rule.id;
+        let aligned = ReminderDelivery {
+            reminder: ReminderRef::Rule(id),
+            occurrence: instant,
+            delivered_at: instant,
+        };
+        let reminders = ReminderState {
+            rules: BTreeMap::from([(id, rule)]),
+            deliveries: BTreeSet::from([aligned]),
+            ..ReminderState::default()
+        };
+        let swept = stale_deliveries(
+            &tasks,
+            &TrackingState::default(),
+            &HabitState::default(),
+            day(),
+            &reminders,
+            &ReminderDefaults::default(),
+            ts(BASE),
+            delivery_prune_age(),
+        );
+        assert!(
+            !swept.contains(&aligned),
+            "the aligned receipt is consulted"
+        );
+    }
+
+    #[test]
+    fn stale_sweep_ages_an_ineligible_at_rules_aligned_receipt() {
+        // A muted task's At rule is not consulted at all: even its
+        // aligned receipt ages out (the gate clause decides, not just
+        // the moved occurrence).
+        let task = live_task(1, None, 0);
+        let tasks = tasks_with(&task);
+        let instant = ts(BASE - 100 * 86_400);
+        let rule = at_rule(10, task.id, instant);
+        let id = rule.id;
+        let aligned = ReminderDelivery {
+            reminder: ReminderRef::Rule(id),
+            occurrence: instant,
+            delivered_at: instant,
+        };
+        let reminders = ReminderState {
+            rules: BTreeMap::from([(id, rule)]),
+            deliveries: BTreeSet::from([aligned]),
+            muted: BTreeSet::from([task.id]),
+            ..ReminderState::default()
+        };
+        let swept = stale_deliveries(
+            &tasks,
+            &TrackingState::default(),
+            &HabitState::default(),
+            day(),
+            &reminders,
+            &ReminderDefaults::default(),
+            ts(BASE),
+            delivery_prune_age(),
+        );
+        assert!(swept.contains(&aligned), "the ineligible receipt ages out");
+    }
+
+    #[test]
+    fn stale_sweep_keeps_an_adhoc_alarms_aligned_receipt_and_sweeps_drift() {
+        use crate::ids::AdhocAlarmId;
+        let fire_at = ts(BASE - 100 * 86_400);
+        let alarm = AdhocAlarm {
+            id: AdhocAlarmId::from(uuid::Uuid::from_u128(20)),
+            label: "alarm".into(),
+            fire_at,
+            insistence: Insistence::Normal,
+            created_at: ts(100),
+        };
+        let reminder = ReminderRef::Adhoc(alarm.id);
+        let aligned = ReminderDelivery {
+            reminder,
+            occurrence: fire_at,
+            delivered_at: fire_at,
+        };
+        let drifted = ReminderDelivery {
+            reminder,
+            occurrence: fire_at - chrono::TimeDelta::try_hours(1).unwrap(),
+            delivered_at: fire_at - chrono::TimeDelta::try_hours(1).unwrap(),
+        };
+        let reminders = ReminderState {
+            alarms: BTreeMap::from([(alarm.id, alarm)]),
+            deliveries: BTreeSet::from([aligned, drifted]),
+            ..ReminderState::default()
+        };
+        let swept = stale_deliveries(
+            &BTreeMap::new(),
+            &TrackingState::default(),
+            &HabitState::default(),
+            day(),
+            &reminders,
+            &ReminderDefaults::default(),
+            ts(BASE),
+            delivery_prune_age(),
+        );
+        assert!(
+            !swept.contains(&aligned),
+            "the alarm's current receipt is consulted"
+        );
+        assert!(swept.contains(&drifted), "a drifted receipt is unconsulted");
+    }
+
+    #[test]
+    fn tracker_eligible_gates_on_live_anchor_and_pause() {
+        let day = day5();
+        let now = stamp(2026, 11, 5, 10, 0);
+        let anchored = tracker_habit(
+            1,
+            HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
+            Some(at(9, 0)),
+        );
+        let habits = habits_of(std::slice::from_ref(&anchored));
+        assert!(
+            tracker_eligible(&anchored, &habits, day, now),
+            "live, anchored, quota unmet: eligible"
+        );
+        // Dead with an anchor still set: ineligible.
+        let mut dead = anchored.clone();
+        dead.deleted = true;
+        let dead_habits = habits_of(std::slice::from_ref(&dead));
+        assert!(!tracker_eligible(&dead, &dead_habits, day, now));
+        // Live without an anchor: ineligible.
+        let mut unanchored = anchored.clone();
+        unanchored.anchor_time = None;
+        let unanchored_habits = habits_of(std::slice::from_ref(&unanchored));
+        assert!(!tracker_eligible(&unanchored, &unanchored_habits, day, now));
+        // Paused through today: ineligible; lapsed pause re-arms.
+        let mut paused = anchored.clone();
+        paused.paused_until = Some(ymd(2026, 11, 5));
+        let paused_habits = habits_of(std::slice::from_ref(&paused));
+        assert!(!tracker_eligible(&paused, &paused_habits, day, now));
+        let mut lapsed = anchored.clone();
+        lapsed.paused_until = Some(ymd(2026, 11, 4));
+        let lapsed_habits = habits_of(std::slice::from_ref(&lapsed));
+        assert!(tracker_eligible(&lapsed, &lapsed_habits, day, now));
+    }
+
+    #[test]
+    fn next_due_instant_ignores_a_delivered_at_pass_occurrence() {
+        let task = live_task(1, None, 0);
+        let tasks = tasks_with(&task);
+        let instant = ts(BASE + 600);
+        let rule = at_rule(10, task.id, instant);
+        let id = rule.id;
+        let mut reminders = ReminderState {
+            rules: BTreeMap::from([(id, rule)]),
+            ..ReminderState::default()
+        };
+        reminders.deliveries.insert(ReminderDelivery {
+            reminder: ReminderRef::Rule(id),
+            occurrence: instant,
+            delivered_at: ts(BASE),
+        });
+        assert_eq!(
+            next_of(
+                &tasks,
+                &TrackingState::default(),
+                &HabitState::default(),
+                day(),
+                &reminders,
+                ts(BASE)
+            ),
+            None,
+            "a delivered, undismissed At occurrence is settled for the deadline"
+        );
+    }
+
+    #[test]
+    fn next_due_instant_ignores_a_delivered_alarm_occurrence() {
+        use crate::ids::AdhocAlarmId;
+        let instant = ts(BASE + 600);
+        let alarm = AdhocAlarm {
+            id: AdhocAlarmId::from(uuid::Uuid::from_u128(20)),
+            label: "alarm".into(),
+            fire_at: instant,
+            insistence: Insistence::Normal,
+            created_at: ts(100),
+        };
+        let reminder = ReminderRef::Adhoc(alarm.id);
+        let mut reminders = ReminderState {
+            alarms: BTreeMap::from([(alarm.id, alarm)]),
+            ..ReminderState::default()
+        };
+        reminders.deliveries.insert(ReminderDelivery {
+            reminder,
+            occurrence: instant,
+            delivered_at: ts(BASE),
+        });
+        assert_eq!(
+            next_of(
+                &BTreeMap::new(),
+                &TrackingState::default(),
+                &HabitState::default(),
+                day(),
+                &reminders,
+                ts(BASE)
+            ),
+            None,
+            "a delivered, undismissed alarm occurrence is settled for the deadline"
+        );
+    }
 }
