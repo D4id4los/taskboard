@@ -2644,6 +2644,7 @@ mod tests {
     use proptest::prelude::*;
     use std::collections::BTreeSet;
     use uuid;
+    use uuid::Uuid;
 
     /// Lockstep assertion 1 (#244, D-F3): the domain structures agree
     /// with the `TASK_FIELDS` manifest exactly. Lives here, not in
@@ -8701,6 +8702,611 @@ mod tests {
             })
         );
     }
+
+    // ---- mutation-survivor kills (#1603) ------------------------------
+
+    /// The plain pipeline harness with push outcomes.
+    fn run_report(
+        state: &AppState,
+        outbox: &[PendingOp],
+        snapshot: &DeckBoardSnapshot,
+        pushes: &[PushOutcome],
+    ) -> (
+        AppState,
+        Vec<PersistenceAction>,
+        Vec<crate::messages::SystemEvent>,
+    ) {
+        apply_sync_report(
+            state,
+            outbox,
+            snapshot,
+            pushes,
+            ts(BASE),
+            &CountingIds::default(),
+            ts(BASE + 3_600),
+            &crate::test_support::test_connector(),
+            &crate::messages::AppDataEvidence::Absent,
+            crate::capabilities::DeckFeatures::CONSERVATIVE,
+            test_day(),
+        )
+    }
+
+    fn deleted_bound_stack(raw: u64, title: &str) -> Stack {
+        let mut s = local_stack();
+        s.id = StackId::from(Uuid::from_u128(u128::from(raw)));
+        s.remote = Some(stack_ref(raw));
+        s.title = title.to_owned();
+        s.deleted = true;
+        s
+    }
+
+    #[test]
+    fn a_post_read_stack_delete_targets_only_its_own_stack() {
+        // The delete intent is per-stack: one tombstoned stack's queued
+        // delete protects only that stack from a newer live pull — its
+        // sibling's stale tombstone still yields (resurrects).
+        let stack1 = deleted_bound_stack(1, "stack 1");
+        let mut stack2 = deleted_bound_stack(2, "stack 2");
+        stack2.clocks.deleted = ts(BASE - 60);
+        let mut state = base_state(bound_task(1));
+        state.stacks.insert(stack1.id, stack1.clone());
+        state.stacks.insert(stack2.id, stack2.clone());
+        let op = PendingOp {
+            op_id: OpId(Uuid::from_u128(98)),
+            op: LocalOp::DeleteStack(stack1.id),
+            queued_at: ts(BASE + 120),
+        };
+        let mut live1 = remote_stack(1, BASE + 300);
+        live1.title = "remote one".into();
+        let mut live2 = remote_stack(2, BASE + 300);
+        live2.title = "remote two".into();
+        let snap = snapshot(vec![live1, live2], vec![]);
+
+        let (app, _, _) = run_report(&state, std::slice::from_ref(&op), &snap, &[]);
+        assert!(
+            app.stacks[&stack1.id].deleted,
+            "the op's own tombstone is protected from the live pull"
+        );
+        assert!(
+            !app.stacks[&stack2.id].deleted,
+            "the sibling's stale tombstone resurrects against the live pull"
+        );
+    }
+
+    #[test]
+    fn a_post_read_label_delete_targets_only_its_own_label() {
+        // Per-label scoping of the delete intent, labels' twin of the
+        // stack fixture above.
+        let mut label1 = bound_label(1);
+        label1.deleted = true;
+        let mut label2 = bound_label(2);
+        label2.deleted = true;
+        label2.clocks.deleted = ts(BASE - 60);
+        let mut state = base_state(bound_task(1));
+        state.labels.insert(label1.id, label1.clone());
+        state.labels.insert(label2.id, label2.clone());
+        let op = PendingOp {
+            op_id: OpId(Uuid::from_u128(99)),
+            op: LocalOp::DeleteLabel(label1.id),
+            queued_at: ts(BASE + 120),
+        };
+        let mut snap = single_stack_snapshot(vec![], BASE + 300);
+        let mut live1 = remote_label(1, BASE + 300);
+        live1.title = "label 1 remote".into();
+        let mut live2 = remote_label(2, BASE + 300);
+        live2.title = "label 2 remote".into();
+        snap.labels = vec![live1, live2];
+
+        let (app, _, _) = run_report(&state, std::slice::from_ref(&op), &snap, &[]);
+        assert!(
+            app.labels[&label1.id].deleted,
+            "the op's own tombstone is protected"
+        );
+        assert!(
+            !app.labels[&label2.id].deleted,
+            "the sibling's stale tombstone resurrects"
+        );
+    }
+
+    #[test]
+    fn a_completed_sibling_push_stays_completed_when_a_sibling_goes_remote_missing() {
+        // R9e cancels only still-queued siblings: an op an earlier
+        // outcome in the same slice already completed keeps its verdict.
+        let state = base_state(bound_task(1));
+        let task_id = task_by_card(&state, 1).id;
+        let update_op = PendingOp {
+            op_id: OpId(Uuid::from_u128(30)),
+            op: LocalOp::UpdateTask(task_id),
+            queued_at: ts(BASE),
+        };
+        let move_op = PendingOp {
+            op_id: OpId(Uuid::from_u128(31)),
+            op: LocalOp::MoveTask(task_id),
+            queued_at: ts(BASE),
+        };
+        let (app, actions, _) = run_report(
+            &state,
+            &[update_op, move_op],
+            &single_stack_snapshot(vec![], BASE),
+            &[
+                PushOutcome {
+                    op: OpId(Uuid::from_u128(31)),
+                    result: PushResult::Applied { echo: None },
+                },
+                PushOutcome {
+                    op: OpId(Uuid::from_u128(30)),
+                    result: PushResult::RemoteMissing,
+                },
+            ],
+        );
+        assert!(app.tasks[&task_id].deleted);
+        assert!(
+            actions.contains(&PersistenceAction::CompleteOp(OpId(Uuid::from_u128(31)))),
+            "the earlier completed push keeps its verdict"
+        );
+        assert!(!actions.iter().any(
+            |a| matches!(a, PersistenceAction::FailOp(id) if *id == OpId(Uuid::from_u128(31)))
+        ),);
+        assert!(
+            actions.contains(&PersistenceAction::CompleteOp(OpId(Uuid::from_u128(30)))),
+            "the remote-missing op itself completes (its tombstone is the effect)"
+        );
+    }
+
+    #[test]
+    fn the_task_ref_index_is_scoped_to_the_cycles_board() {
+        // The ref prune keeps only the cycle's board's refs: another
+        // board's bound task ref must not make the snapshot adopt a
+        // duplicate of this board's own card.
+        let state = base_state(bound_task(1));
+        let other_board = Board {
+            id: BoardId::from(Uuid::from_u128(802)),
+            remote: crate::test_support::test_binding(board(REMOTE_BOARD_NUM + 1)),
+            title: "other board".into(),
+            color: crate::entities::Color::new("00ff00"),
+            archived: false,
+            deleted: false,
+            clocks: crate::entities::BoardClocks {
+                title: ts(BASE),
+                color: ts(BASE),
+                archived: ts(BASE),
+                deleted: ts(BASE),
+            },
+            authors: crate::entities::BoardAuthors::default(),
+            remote_seen: Some(ts(BASE)),
+        };
+        let mut state = state;
+        let other_board_id = other_board.id;
+        state.boards.insert(other_board.id, other_board);
+        let mut foreign_task = bound_task(1);
+        foreign_task.id = crate::ids::TaskId::from(Uuid::from_u128(7777));
+        foreign_task.stack = StackId::from(Uuid::from_u128(903));
+        foreign_task.remote = Some(card_ref(55, 555)); // a foreign stack's card
+        let foreign_stack = Stack {
+            id: foreign_task.stack,
+            remote: Some(stack_ref(55)),
+            board: other_board_id,
+            title: "foreign stack".into(),
+            order: 1,
+            archived: false,
+            deleted: false,
+            clocks: crate::entities::StackClocks {
+                title: ts(BASE),
+                order: ts(BASE),
+                deleted: ts(BASE),
+            },
+            authors: crate::entities::StackAuthors::default(),
+            remote_seen: Some(ts(BASE)),
+        };
+        state.stacks.insert(foreign_stack.id, foreign_stack);
+        state.tasks.insert(foreign_task.id, foreign_task);
+
+        // The cycle's snapshot carries card ref (stack 1, card 1) — the
+        // local task's own ref. A mis-scoped index would prune the own
+        // ref (or keep the foreign one) and adopt a duplicate row.
+        let mut own_card = remote_task(1, 1, BASE + 60);
+        own_card.title = "local 1".into();
+        let (app, _, _) = run_report(
+            &state,
+            &[],
+            &snapshot(vec![remote_stack(1, BASE)], vec![own_card]),
+            &[],
+        );
+        let own_id = crate::ids::TaskId::from(Uuid::from_u128(1));
+        assert_eq!(
+            app.tasks.len(),
+            2,
+            "no duplicate card row is adopted for the cycle's own ref"
+        );
+        let own = &app.tasks[&own_id];
+        assert!(!own.deleted, "the own card merged, it did not vanish");
+    }
+
+    #[test]
+    fn label_absence_spares_a_tombstoned_tasks_memberships() {
+        // The vanishing label's force-removal dominance touches only
+        // live tasks: a tombstoned task's recorded membership is history
+        // and keeps its stamp.
+        let mut state = base_state(bound_task(1));
+        let vanishing = bound_label(4);
+        let vanishing_id = vanishing.id;
+        state.labels.insert(vanishing_id, vanishing);
+        let mut dead = bound_task(2);
+        dead.deleted = true;
+        dead.label_memberships.insert(
+            vanishing_id,
+            crate::entities::MembershipState::Added { at: ts(BASE) },
+        );
+        let dead_id = dead.id;
+        state.tasks.insert(dead_id, dead);
+        let snap = single_stack_snapshot(vec![], BASE + 60); // no labels
+
+        let (app, _, _) = run_report(&state, &[], &snap, &[]);
+        assert!(
+            app.labels[&vanishing_id].deleted,
+            "the absent label tombstones"
+        );
+        let dead_row = &app.tasks[&dead_id];
+        assert_eq!(
+            dead_row.label_memberships.get(&vanishing_id),
+            Some(&crate::entities::MembershipState::Added { at: ts(BASE) }),
+            "a tombstoned task's membership is not force-removed"
+        );
+    }
+
+    #[test]
+    fn the_series_settle_spares_unrelated_pending_ops() {
+        // §5's op-settling loop targets only the doomed twins' ops: an
+        // unrelated queued op rides to the next cycle untouched.
+        let older = series_twin(100, 7, 10, Some(day1()));
+        let newer = series_twin(200, 7, 20, Some(day1()));
+        let state = twin_state(older, newer);
+        let unrelated = PendingOp {
+            op_id: OpId(Uuid::from_u128(900)),
+            op: crate::outbox::LocalOp::UpdateAppData(crate::ids::TaskId::from(Uuid::from_u128(
+                100,
+            ))),
+            queued_at: ts(BASE),
+        };
+        let snap = single_stack_snapshot(
+            vec![remote_task(1, 10, BASE), remote_task(1, 20, BASE)],
+            BASE,
+        );
+        let (app, actions, _) = run_sync(&state, std::slice::from_ref(&unrelated), &snap);
+        assert!(
+            !actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::CompleteOp(id) if *id == unrelated.op_id)),
+            "an unrelated op is not settled by the twin collapse"
+        );
+        assert!(
+            !actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::FailOp(id) if *id == unrelated.op_id)),
+        );
+        let _ = app;
+    }
+
+    // ---- the files lane (#1603) ---------------------------------------
+
+    fn files_bound_board(uuid: uuid::Uuid) -> Board {
+        let mut board_row = local_board_row();
+        board_row.remote = Some(crate::ids::RemoteBoardBinding {
+            connector: crate::test_support::test_connector(),
+            board: crate::ids::RemoteBoardId::files(uuid),
+        });
+        board_row
+    }
+
+    fn local_board_row() -> Board {
+        let mut row = base_board();
+        row.remote = None;
+        row
+    }
+
+    fn files_snapshot(
+        uuid: uuid::Uuid,
+        board_row: Option<Board>,
+        stacks: Vec<Stack>,
+        tasks: Vec<Task>,
+        labels: Vec<Label>,
+        sections: Option<crate::appdata::AppDataDocument>,
+    ) -> crate::remote::FilesBoardSnapshot {
+        crate::remote::FilesBoardSnapshot {
+            board: crate::ids::RemoteBoardId::files(uuid),
+            up_to_seq: 0,
+            board_row,
+            stacks,
+            tasks,
+            labels,
+            sections: sections.map(Box::new),
+        }
+    }
+
+    fn run_files(
+        state: &AppState,
+        outbox: &[PendingOp],
+        snap: &crate::remote::FilesBoardSnapshot,
+    ) -> (AppState, Vec<PersistenceAction>) {
+        apply_files_board_snapshot(
+            state,
+            outbox,
+            snap,
+            &[],
+            ts(BASE),
+            &CountingIds::default(),
+            ts(BASE + 3_600),
+            &crate::test_support::test_connector(),
+        )
+    }
+
+    #[test]
+    fn a_deck_tagged_identity_in_the_files_lane_folds_nothing() {
+        let state = base_state(bound_task(1));
+        let mut snap = files_snapshot(Uuid::from_u128(0xF1), None, vec![], vec![], vec![], None);
+        snap.board = board(REMOTE_BOARD_NUM); // a Deck identity: the typed bug
+        let (app, actions) = run_files(&state, &[], &snap);
+        assert_eq!(app, state, "nothing folds from a mis-tagged identity");
+        assert_eq!(actions, Vec::new());
+    }
+
+    #[test]
+    fn a_files_snapshot_without_a_board_row_leaves_the_bound_board_alone() {
+        let uuid = Uuid::from_u128(0xF2);
+        let board_row = files_bound_board(uuid);
+        let mut state = base_state(bound_task(1));
+        state.boards.insert(board_row.id, board_row.clone());
+        let snap = files_snapshot(uuid, None, vec![], vec![], vec![], None);
+        let (app, actions) = run_files(&state, &[], &snap);
+        assert_eq!(
+            app.boards[&board_row.id].title, board_row.title,
+            "a row-less snapshot never rewrites the bound board"
+        );
+        assert!(
+            !actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::UpsertBoard(_))),
+        );
+    }
+
+    #[test]
+    fn board_intents_scope_to_their_own_board_in_the_files_lane() {
+        // The report's board is board B; the queued post-read ops target
+        // board A. Neither intent may protect board B's row from the
+        // pair merge.
+        let uuid_b = Uuid::from_u128(0xF3);
+        let mut board_a = files_bound_board(Uuid::from_u128(0xF4));
+        board_a.id = BoardId::from(Uuid::from_u128(803));
+        board_a.title = "board a".into();
+        let board_b = files_bound_board(uuid_b);
+        let mut state = base_state(bound_task(1));
+        state.boards.insert(board_a.id, board_a.clone());
+        state.boards.insert(board_b.id, board_b.clone());
+        let mut merged_row = board_b.clone();
+        merged_row.title = "board b remote".into();
+        merged_row.clocks.title = ts(BASE + 600);
+        let snap = files_snapshot(uuid_b, Some(merged_row), vec![], vec![], vec![], None);
+        let ops = [
+            PendingOp {
+                op_id: OpId(Uuid::from_u128(41)),
+                op: LocalOp::UpdateBoard(board_a.id),
+                queued_at: ts(BASE + 120),
+            },
+            PendingOp {
+                op_id: OpId(Uuid::from_u128(42)),
+                op: LocalOp::DeleteBoard(board_a.id),
+                queued_at: ts(BASE + 120),
+            },
+        ];
+        let (app, _) = run_files(&state, &ops, &snap);
+        assert_eq!(
+            app.boards[&board_b.id].title, "board b remote",
+            "another board's intents never protect this board's row"
+        );
+        assert!(!app.boards[&board_b.id].deleted);
+        assert_eq!(
+            app.boards[&board_b.id].clocks.title,
+            ts(BASE + 600),
+            "the merge's newer stamp stands"
+        );
+    }
+
+    #[test]
+    fn the_boards_own_delete_intent_keeps_its_tombstone_through_the_files_lane() {
+        // The report board's own queued delete protects the row: a
+        // newer live board row must not resurrect it.
+        let uuid = Uuid::from_u128(0xF5);
+        let mut board_row = files_bound_board(uuid);
+        board_row.deleted = true;
+        let mut state = base_state(bound_task(1));
+        state.boards.insert(board_row.id, board_row.clone());
+        let mut live_row = board_row.clone();
+        live_row.deleted = false;
+        live_row.title = "board b remote".into();
+        live_row.clocks.title = ts(BASE + 600);
+        let snap = files_snapshot(uuid, Some(live_row), vec![], vec![], vec![], None);
+        let op = PendingOp {
+            op_id: OpId(Uuid::from_u128(43)),
+            op: LocalOp::DeleteBoard(board_row.id),
+            queued_at: ts(BASE + 120),
+        };
+        let (app, _) = run_files(&state, std::slice::from_ref(&op), &snap);
+        assert!(
+            app.boards[&board_row.id].deleted,
+            "the pending board delete keeps its tombstone"
+        );
+    }
+
+    #[test]
+    fn the_files_lane_folds_the_habit_event_and_habit_time_sections() {
+        let uuid = Uuid::from_u128(0xF6);
+        let board_row = files_bound_board(uuid);
+        let mut state = base_state(bound_task(1));
+        state.boards.insert(board_row.id, board_row.clone());
+        let habit_id = crate::ids::HabitId::from_uuid(Uuid::from_u128(0x9));
+        let event_id = crate::habit_event::HabitEventId::from(Uuid::from_u128(0xE1));
+        let sections = crate::appdata::AppDataDocument {
+            format: crate::appdata::APPDATA_FORMAT,
+            board: crate::ids::RemoteBoardId::files(uuid),
+            sections: crate::appdata::AppDataSections {
+                habit_events: Some(BTreeMap::from([(
+                    event_id.as_uuid().to_string(),
+                    crate::appdata::HabitEventRecord::Event {
+                        habit: habit_id,
+                        kind: crate::habit_event::HabitEventKind::Completion,
+                        at: ts(BASE),
+                        by: None,
+                        deleted: None,
+                    },
+                )])),
+                habit_time_entries: Some(BTreeMap::from([(
+                    "018f0000-0000-7000-8000-0000000000a1".to_owned(),
+                    crate::appdata::HabitTimeRecord::Entry {
+                        habit: habit_id.as_uuid().to_string(),
+                        title: "meditate".into(),
+                        start: ts(BASE),
+                        end: None,
+                        created: ts(BASE),
+                        clock: ts(BASE + 60),
+                        by: None,
+                    },
+                )])),
+                ..Default::default()
+            },
+            unknown: BTreeMap::new(),
+        };
+        let snap = files_snapshot(uuid, None, vec![], vec![], vec![], Some(sections));
+        let (app, actions) = run_files(&state, &[], &snap);
+        assert!(
+            app.habits.events.contains_key(&event_id),
+            "the habit-events section folds into the habit state"
+        );
+        assert_eq!(app.habits.time_log.len(), 1, "the habit-time section folds");
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::UpsertHabitEvent(_))),
+        );
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::UpsertHabitTimeEntry(_))),
+        );
+    }
+
+    #[test]
+    fn the_files_lane_time_entries_fold_resolves_this_boards_cards_only() {
+        let uuid = Uuid::from_u128(0xF7);
+        let board_row = files_bound_board(uuid);
+        let task = bound_task(1);
+        let task_id = task.id;
+        let stack = local_stack();
+        let mut state = base_state(task.clone());
+        state.boards.insert(board_row.id, board_row.clone());
+        state.stacks.insert(stack.id, stack.clone());
+        let entry_uuid = Uuid::from_u128(0xE2);
+        let sections = crate::appdata::AppDataDocument {
+            format: crate::appdata::APPDATA_FORMAT,
+            board: crate::ids::RemoteBoardId::files(uuid),
+            sections: crate::appdata::AppDataSections {
+                time_entries: Some(BTreeMap::from([(
+                    entry_uuid.to_string(),
+                    crate::appdata::TimeEntryRecord::Entry {
+                        task: Some(task_id.as_uuid().to_string()),
+                        title: "tracked work".into(),
+                        start: ts(BASE),
+                        end: Some(ts(BASE + 60)),
+                        created: ts(BASE),
+                        clock: ts(BASE + 120),
+                        kind: crate::tracking::TimeEntryKind::Work,
+                        by: None,
+                    },
+                )])),
+                ..Default::default()
+            },
+            unknown: BTreeMap::new(),
+        };
+        let snap = files_snapshot(uuid, None, vec![stack], vec![task], vec![], Some(sections));
+        let (app, actions) = run_files(&state, &[], &snap);
+        assert!(
+            app.tracking
+                .entries
+                .contains_key(&crate::ids::TimeEntryId::from_uuid(entry_uuid)),
+            "the board's own card resolves the time-entry row into tracking"
+        );
+        assert!(
+            actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::UpsertTimeEntry(_))),
+        );
+    }
+
+    #[test]
+    fn localdata_rejected_stack_rename_on_a_refless_stack_of_a_bound_board_dead_letters() {
+        let stack = local_stack();
+        let mut stack_row = stack.clone();
+        stack_row.remote = None; // the bind-wipe signature
+        let mut base = base_state(bound_task(1));
+        base.stacks.insert(stack_row.id, stack_row.clone());
+        let op_id = OpId(Uuid::from_u128(65));
+        let op = PendingOp {
+            op_id,
+            op: LocalOp::RenameStack(stack_row.id),
+            queued_at: ts(BASE),
+        };
+        let (_, actions) = apply_push_report(
+            &base,
+            std::slice::from_ref(&op),
+            &[PushOutcome {
+                op: op_id,
+                result: PushResult::Rejected {
+                    kind: SyncErrorKind::LocalData,
+                },
+            }],
+            chrono::DateTime::<chrono::Utc>::MAX_UTC,
+            &CountingIds::default(),
+            ts(BASE + 60),
+            None,
+            crate::capabilities::DeckFeatures::CONSERVATIVE,
+        );
+        assert!(
+            actions.contains(&PersistenceAction::FailOp(op_id)),
+            "the stranded stack rename dead-letters"
+        );
+    }
+
+    #[test]
+    fn localdata_rejected_label_update_on_a_refless_label_of_a_bound_board_dead_letters() {
+        let mut label = bound_label(3);
+        label.remote = None; // the bind-wipe signature
+        let mut base = base_state(bound_task(1));
+        base.labels.insert(label.id, label.clone());
+        let op_id = OpId(Uuid::from_u128(66));
+        let op = PendingOp {
+            op_id,
+            op: LocalOp::UpdateLabel(label.id),
+            queued_at: ts(BASE),
+        };
+        let (_, actions) = apply_push_report(
+            &base,
+            std::slice::from_ref(&op),
+            &[PushOutcome {
+                op: op_id,
+                result: PushResult::Rejected {
+                    kind: SyncErrorKind::LocalData,
+                },
+            }],
+            chrono::DateTime::<chrono::Utc>::MAX_UTC,
+            &CountingIds::default(),
+            ts(BASE + 60),
+            None,
+            crate::capabilities::DeckFeatures::CONSERVATIVE,
+        );
+        assert!(
+            actions.contains(&PersistenceAction::FailOp(op_id)),
+            "the stranded label update dead-letters"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -9021,6 +9627,160 @@ mod duplicate_reconcile_tests {
                 .all(|op| !matches!(op, LocalOp::DeleteRemoteStack { .. })),
             "no stack delete fires for a contested orphan"
         );
+    }
+
+    #[test]
+    fn an_orphan_of_another_board_never_collapses_even_same_titled() {
+        // Clause 2 (the board match) is decisive on its own: a same-titled
+        // orphan under a different remote board is not this board's crash
+        // window and is adopted, not ref-deleted.
+        let mut orphan = remote_stack(2, BASE + 10);
+        orphan.title = "stack 1".into();
+        orphan.order = 1;
+        orphan.id.board = board(88);
+        let state = base_state(bound_task(800));
+        let stack_id = local_stack().id;
+        let create_op = PendingOp {
+            op_id: OpId(Uuid::from_u128(710)),
+            op: LocalOp::CreateStack(stack_id),
+            queued_at: ts(BASE),
+        };
+        let (app, actions, _) = run(
+            &state,
+            &[create_op],
+            &snapshot(vec![remote_stack(1, BASE), orphan], vec![]),
+            &[],
+        );
+        assert_eq!(
+            app.stacks.len(),
+            2,
+            "a foreign board's same-titled orphan is adopted"
+        );
+        assert!(
+            enqueued_ref_deletes(&actions)
+                .iter()
+                .all(|op| !matches!(op, LocalOp::DeleteRemoteStack { .. })),
+        );
+    }
+
+    #[test]
+    fn a_bound_card_on_another_stack_of_the_same_board_does_not_contest_the_orphan() {
+        // The contested guard is scoped to the orphan's own (board,
+        // stack): a live bound card under a sibling stack of the same
+        // board is not the orphan's card and the collapse fires.
+        let mut orphan = remote_stack(2, BASE + 10);
+        orphan.title = "stack 1".into();
+        orphan.order = 1;
+        let mut nested = twin(9, 950, BASE + 10); // sibling stack 9, board 77
+        nested.title = "nested".into();
+        let mut task = bound_task(800);
+        task.remote = Some(nested.id);
+        task.title = "nested".into();
+        let mut state = base_state(task);
+        let stack_id = local_stack().id;
+        state.stacks.insert(stack_id, local_stack());
+        let sibling_stack_row = Stack {
+            id: StackId::from(Uuid::from_u128(902)),
+            remote: Some(stack_ref(9)),
+            board: BoardId::from(Uuid::from_u128(800)),
+            title: "sibling".into(),
+            order: 1,
+            archived: false,
+            deleted: false,
+            clocks: crate::entities::StackClocks {
+                title: ts(BASE),
+                order: ts(BASE),
+                deleted: ts(BASE),
+            },
+            authors: crate::entities::StackAuthors::default(),
+            remote_seen: Some(ts(BASE)),
+        };
+        state.stacks.insert(sibling_stack_row.id, sibling_stack_row);
+        let create_op = PendingOp {
+            op_id: OpId(Uuid::from_u128(710)),
+            op: LocalOp::CreateStack(stack_id),
+            queued_at: ts(BASE),
+        };
+        let (app, actions, _) = run(
+            &state,
+            &[create_op],
+            &snapshot(
+                vec![remote_stack(1, BASE), orphan.clone()],
+                vec![twin(9, 950, BASE + 10)],
+            ),
+            &[],
+        );
+        let deletes = enqueued_ref_deletes(&actions);
+        assert!(
+            deletes.iter().any(|op| matches!(
+                op,
+                LocalOp::DeleteRemoteStack { stack, .. } if *stack == orphan.id
+            )),
+            "a card under another stack never contests the orphan's collapse"
+        );
+        assert_eq!(
+            app.stacks.len(),
+            2,
+            "the orphan's adoption is suppressed; bound and sibling stacks remain"
+        );
+    }
+
+    #[test]
+    fn a_bound_card_of_another_board_under_the_same_stack_number_does_not_contest() {
+        // Board scope first: a live bound card whose ref names another
+        // board's stack of the same number is not the orphan's card.
+        let mut orphan = remote_stack(2, BASE + 10);
+        orphan.title = "stack 1".into();
+        orphan.order = 1;
+        let mut nested = twin(2, 950, BASE + 10);
+        nested.title = "nested".into();
+        nested.id.board = board(88); // another board's stack 2
+        let mut task = bound_task(800);
+        task.remote = Some(nested.id);
+        task.title = "nested".into();
+        let mut state = base_state(task);
+        let stack_id = local_stack().id;
+        state.stacks.insert(stack_id, local_stack());
+        let foreign_stack_row = Stack {
+            id: StackId::from(Uuid::from_u128(903)),
+            remote: Some(crate::ids::RemoteStackRef {
+                board: board(88),
+                stack: crate::ids::RemoteStackId::deck(2),
+            }),
+            board: BoardId::from(Uuid::from_u128(800)),
+            title: "foreign".into(),
+            order: 1,
+            archived: false,
+            deleted: false,
+            clocks: crate::entities::StackClocks {
+                title: ts(BASE),
+                order: ts(BASE),
+                deleted: ts(BASE),
+            },
+            authors: crate::entities::StackAuthors::default(),
+            remote_seen: Some(ts(BASE)),
+        };
+        state.stacks.insert(foreign_stack_row.id, foreign_stack_row);
+        let create_op = PendingOp {
+            op_id: OpId(Uuid::from_u128(710)),
+            op: LocalOp::CreateStack(stack_id),
+            queued_at: ts(BASE),
+        };
+        let (app, actions, _) = run(
+            &state,
+            &[create_op],
+            &snapshot(vec![remote_stack(1, BASE), orphan.clone()], vec![nested]),
+            &[],
+        );
+        let deletes = enqueued_ref_deletes(&actions);
+        assert!(
+            deletes.iter().any(|op| matches!(
+                op,
+                LocalOp::DeleteRemoteStack { stack, .. } if *stack == orphan.id
+            )),
+            "a foreign board's card never contests the orphan's collapse"
+        );
+        assert_eq!(app.stacks.len(), 2);
     }
 }
 
