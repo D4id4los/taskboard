@@ -1592,6 +1592,133 @@ mod arithmetic_tests {
         assert!(!occurs_on(&fifth_friday, anchor, date(2026, 5, 22)));
     }
 
+    // ---- prev_on_or_before + schedule bounds (#1609) -------------------
+
+    #[test]
+    fn prev_on_or_before_daily_boundaries() {
+        let pattern = RecurPattern::Daily {
+            every: every_days(1),
+        };
+        let anchor = date(2026, 1, 5);
+        // today == anchor is a member (the strict `today < anchor` guard).
+        assert_eq!(
+            prev_on_or_before(&pattern, anchor, anchor),
+            Some(anchor),
+            "the anchor day itself is the latest member"
+        );
+        // Later todays step forward, never backward.
+        assert_eq!(
+            prev_on_or_before(&pattern, anchor, date(2026, 1, 8)),
+            Some(date(2026, 1, 8))
+        );
+        // Before the anchor there is no member.
+        assert_eq!(prev_on_or_before(&pattern, anchor, date(2026, 1, 4)), None);
+        // every: 3 lands on the anchor-aligned grid.
+        let every3 = RecurPattern::Daily {
+            every: every_days(3),
+        };
+        assert_eq!(
+            prev_on_or_before(&every3, anchor, date(2026, 1, 10)),
+            Some(date(2026, 1, 8)),
+            "members stay anchor-aligned"
+        );
+    }
+
+    #[test]
+    fn prev_on_or_before_weekly_boundaries() {
+        let pattern = RecurPattern::Weekly {
+            interval: EveryWeeks::new(1).unwrap(),
+            on: set(&[Weekday::Mon]),
+        };
+        let anchor = date(2026, 1, 5); // a Monday
+        // Same week, Wednesday: the member is the Monday anchor.
+        assert_eq!(
+            prev_on_or_before(&pattern, anchor, date(2026, 1, 7)),
+            Some(anchor),
+            "the anchor week contributes its member"
+        );
+        // The same week's Sunday is still the anchor.
+        assert_eq!(
+            prev_on_or_before(&pattern, anchor, date(2026, 1, 11)),
+            Some(anchor)
+        );
+        // Two weeks on: the latest Monday.
+        assert_eq!(
+            prev_on_or_before(&pattern, anchor, date(2026, 1, 19)),
+            Some(date(2026, 1, 19)),
+            "later weeks walk forward"
+        );
+        assert_eq!(prev_on_or_before(&pattern, anchor, date(2026, 1, 4)), None);
+    }
+
+    #[test]
+    fn prev_on_or_before_monthly_on_day_boundaries() {
+        let pattern = RecurPattern::Monthly {
+            on: MonthlyAnchor::OnDay(DayOfMonth::new(31).unwrap()),
+        };
+        let anchor = date(2026, 1, 31);
+        // Same month: today is the member.
+        assert_eq!(prev_on_or_before(&pattern, anchor, anchor), Some(anchor));
+        // Two months on: March has a 31st — the clamp is exact.
+        assert_eq!(
+            prev_on_or_before(&pattern, anchor, date(2026, 3, 31)),
+            Some(date(2026, 3, 31)),
+            "a 31-day month contributes its real day 31"
+        );
+        // Mid-month: February clamps to 28.
+        assert_eq!(
+            prev_on_or_before(&pattern, anchor, date(2026, 3, 15)),
+            Some(date(2026, 2, 28)),
+            "the short month clamps into itself"
+        );
+        assert_eq!(
+            prev_on_or_before(&pattern, anchor, date(2025, 12, 31)),
+            None
+        );
+    }
+
+    #[test]
+    fn prev_on_or_before_monthly_nth_weekday_boundaries() {
+        let pattern = RecurPattern::Monthly {
+            on: MonthlyAnchor::NthWeekday(NthWeek::new(1).unwrap(), Weekday::Mon),
+        };
+        let anchor = date(2026, 1, 5); // January's first Monday
+        assert_eq!(prev_on_or_before(&pattern, anchor, anchor), Some(anchor));
+        assert_eq!(
+            prev_on_or_before(&pattern, anchor, date(2026, 3, 15)),
+            Some(date(2026, 3, 2)),
+            "March's first Monday is the latest member"
+        );
+    }
+
+    #[test]
+    fn schedule_bounds_are_inclusive_and_a_reversed_range_is_empty() {
+        let r = RecurRule {
+            series: SeriesId::from_uuid(uuid::Uuid::from_u128(1)),
+            anchor: date(2026, 1, 1),
+            pattern: RecurPattern::Daily {
+                every: every_days(1),
+            },
+            bound: RecurBound::None,
+            continued_from: None,
+            paused_until: None,
+        };
+        // from == to: the single day.
+        assert_eq!(
+            schedule(&r, date(2026, 1, 2), date(2026, 1, 2)),
+            vec![date(2026, 1, 2)]
+        );
+        // from > to: empty, never a stray member.
+        assert_eq!(
+            schedule(&r, date(2026, 1, 3), date(2026, 1, 2)),
+            Vec::<NaiveDate>::new()
+        );
+        assert_eq!(
+            schedule(&r, date(2026, 1, 2), date(2026, 1, 4)),
+            vec![date(2026, 1, 2), date(2026, 1, 3), date(2026, 1, 4)]
+        );
+    }
+
     #[test]
     fn weekly_alignment_is_week_indexed_not_day_modded() {
         // on = {Mon, Wed}, anchor Monday: the Wednesday members are the
