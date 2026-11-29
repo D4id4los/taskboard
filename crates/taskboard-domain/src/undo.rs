@@ -646,11 +646,21 @@ fn record_entry(
         StateCommand::RenameBoard { .. }
         | StateCommand::SetBoardColor { .. }
         | StateCommand::SetBoardArchived { .. } => journaled_pre_images(app, actions),
+        // The wave-1 delete recovery reclassification (#357/#980,
+        // design §2.2): the delete's cascade tombstones are ordinary
+        // `Upsert*` rows, so the arm-agnostic capture records the full
+        // subtree pre-state (board, stacks, tasks, labels — plus the
+        // `PreImage::ReminderRule` rows the cascade captured since
+        // #900). The inverse is the composite restore (`DeletedBoard`):
+        // the existing restore verbs for the children, the board row
+        // action-level (no `RestoreBoard` verb exists — the #900
+        // action-level precedent), guarded all-or-nothing on the
+        // recorded `deleted` stamps.
+        StateCommand::DeleteBoard { .. } => journaled_pre_images(app, actions),
         // ---- the typed families (§3 rows; the lockstep's other half)
         StateCommand::CreateBoard { .. }
         | StateCommand::BindBoard { .. }
         | StateCommand::RebindBoard { .. }
-        | StateCommand::DeleteBoard { .. }
         | StateCommand::ResetBoard { .. }
         | StateCommand::UnbindBoard { .. }
         | StateCommand::ReconcileByTitle { .. } => {
@@ -1169,6 +1179,12 @@ pub fn journal_push_marks(
 /// a scoped head out of scope), `TargetNotUndoable` (R-U6),
 /// `TargetNoLongerInvertible` (the R-U7 watermark), or anything the
 /// inverse's own planning rejects.
+///
+/// # Panics
+///
+/// Panics if a `DeleteBoard` head's images lack the `PreImage::Board`
+/// pre-image — unreachable: the `DeletedBoard` watermark guard has
+/// already proved the board image present before the batch is built.
 #[allow(clippy::too_many_arguments)] // plan_command's own shape, threaded
 #[allow(clippy::too_many_lines)] // one undo walk; the arms ARE the plan
 pub fn plan_undo(
@@ -1243,6 +1259,40 @@ pub fn plan_undo(
         })
         .collect();
     let mut actions = Vec::new();
+    // The `DeletedBoard` composite's board-row restore (#357/#980,
+    // D-2/D-3): action-level, FIRST in the batch — no `RestoreBoard`
+    // verb exists (restore is not a user intent; the #900 rule-resurrect
+    // precedent), and the applied batch must never observably hold live
+    // children of a tombstoned board. The payload is the entry's own
+    // `PreImage::Board` row VERBATIM (pre-delete values, pre clocks —
+    // the D-3 no-re-stamp law; an un-tombstone, never a re-creation, so
+    // there is nothing to occupy). The binding posture is OD-1: a
+    // pre-push undo keeps the pre-image binding verbatim (the remote
+    // never heard the delete; R9c kept the binding), while a pushed
+    // undo restores the board UNBOUND (`remote: None` — the remote
+    // board is gone server-side and no remote resurrection is ever
+    // attempted; stale child refs stay inert under an unbound board
+    // until the user's re-bind ceremony wipes them).
+    let deleted_board: Option<(crate::ids::BoardId, crate::entities::Board)> =
+        matches!(entry.command, StateCommand::DeleteBoard { .. }).then(|| {
+            images
+                .iter()
+                .find_map(|image| match image {
+                    PreImage::Board {
+                        id,
+                        before: Some(board),
+                    } => Some((*id, board.as_ref().clone())),
+                    _ => None,
+                })
+                .expect("the DeletedBoard watermark guard proved the board image present")
+        });
+    if let Some((_, restored_row)) = deleted_board.as_ref() {
+        let mut restored = restored_row.clone();
+        if entry.pushed {
+            restored.remote = None;
+        }
+        actions.push(PersistenceAction::UpsertBoard(restored));
+    }
     // The habit-event inverses' forward planning view: each inverse in
     // the batch plans against the state its predecessors already wrote
     // (the event rows are set-union facts; a chain of inverses — the
@@ -1336,14 +1386,94 @@ pub fn plan_undo(
                 actions.push(PersistenceAction::FailOp(*op_id));
             }
         }
+        // The `DeletedBoard` OD-2 re-queue: the cancelled child ops stay
+        // cancelled (they are subsumed by one board-scoped batch), so the
+        // undo re-queues exactly ONE `FlushBoardAppData` to repush the
+        // restored subtree. Appended AFTER the retraction so the blanket
+        // enqueue-drop cannot eat it (the drop serves the restore verbs'
+        // re-POST enqueues — board-scoped per-child ops into a remote
+        // board that never heard the delete would chase ghosts).
+        if let Some((board_id, _)) = deleted_board {
+            actions.push(crate::command::enqueue(
+                crate::outbox::LocalOp::FlushBoardAppData(board_id),
+                ids,
+                now,
+            ));
+        }
+    } else if let Some((board_id, _)) = deleted_board {
+        // The pushed `DeletedBoard` undo (OD-1): the board comes back
+        // UNBOUND, so the restore verbs' re-POST enqueues point at a
+        // deleted remote board — the unbound posture plans ZERO
+        // board-scoped remote ops. The batch keeps only the rule
+        // resurrects' `UpdateAppData` triggers: the document lane is the
+        // rules' only remote leg, and the resurrect's own pushed-entry
+        // law (a pushed entry's flush restores the document) must keep
+        // holding. No flush is re-queued: an unbound board has no
+        // board-scoped push group until a re-bind.
+        //
+        // The board's child sets derive exactly as the forward delete's
+        // doomed-op sweep derives them (stack → board chain on the
+        // stored rows — tombstones keep the chain intact).
+        let board_stacks: BTreeSet<crate::ids::StackId> = app
+            .stacks
+            .values()
+            .filter(|stack| stack.board == board_id)
+            .map(|stack| stack.id)
+            .collect();
+        let board_tasks: BTreeSet<crate::ids::TaskId> = app
+            .tasks
+            .values()
+            .filter(|task| board_stacks.contains(&task.stack))
+            .map(|task| task.id)
+            .collect();
+        let board_labels: BTreeSet<crate::ids::LabelId> = app
+            .labels
+            .values()
+            .filter(|label| label.board == board_id)
+            .map(|label| label.id)
+            .collect();
+        actions.retain(|action| match action {
+            PersistenceAction::EnqueueOp(pending) => match &pending.op {
+                crate::outbox::LocalOp::UpdateBoard(id)
+                | crate::outbox::LocalOp::DeleteBoard(id)
+                | crate::outbox::LocalOp::FlushBoardAppData(id) => *id != board_id,
+                crate::outbox::LocalOp::CreateStack(id)
+                | crate::outbox::LocalOp::RenameStack(id)
+                | crate::outbox::LocalOp::MoveStack(id)
+                | crate::outbox::LocalOp::DeleteStack(id) => !board_stacks.contains(id),
+                crate::outbox::LocalOp::CreateLabel(id)
+                | crate::outbox::LocalOp::UpdateLabel(id)
+                | crate::outbox::LocalOp::DeleteLabel(id) => !board_labels.contains(id),
+                crate::outbox::LocalOp::CreateTask(id)
+                | crate::outbox::LocalOp::UpdateTask(id)
+                | crate::outbox::LocalOp::MoveTask(id)
+                | crate::outbox::LocalOp::DeleteTask(id)
+                | crate::outbox::LocalOp::AssignLabel(id, _)
+                | crate::outbox::LocalOp::UnassignLabel(id, _) => !board_tasks.contains(id),
+                // The document lane stays (see above).
+                crate::outbox::LocalOp::UpdateAppData(_) => true,
+                // Ref-deletes carry their board exactly.
+                crate::outbox::LocalOp::DeleteRemoteCard { board: b, .. }
+                | crate::outbox::LocalOp::DeleteRemoteStack { board: b, .. } => *b != board_id,
+            },
+            _ => true,
+        });
     }
     // 7. The head move is always in the batch (D4: the engine's
     // empty-batch early return can never eat a line move).
     actions.push(PersistenceAction::MoveJournalHead(entry.parent));
-    Ok(CommandPlan {
-        actions,
-        outcome: CommandOutcome::Undone { entry: entry.id },
-    })
+    let outcome = if let Some((board_id, restored)) = deleted_board.as_ref() {
+        // The OD-1 typed receipt: `bound` names the restored board's
+        // binding posture (kept verbatim pre-push, cleared post-push).
+        CommandOutcome::UndoneBoardRestored {
+            entry: entry.id,
+            board: *board_id,
+            bound: restored.remote.is_some(),
+        }
+    } else {
+        CommandOutcome::Undone { entry: entry.id }
+    };
+    Ok(CommandPlan { actions, outcome })
 }
 
 /// Redoes the head's most recent child (D5: greatest `(created_at, id)`
@@ -1469,6 +1599,15 @@ enum InverseClass {
     /// member likewise (all-or-nothing, D-3.1); the inverse is
     /// `RestoreStack` + N × `RestoreTask`.
     DeletedStack,
+    /// `DeleteBoard` (#357/#980, wave-1 chunk 2): the board-scale
+    /// composite restore — the board row and every cascaded stack /
+    /// task / label must still stand tombstoned on the recorded
+    /// `deleted` stamps (all-or-nothing); the inverse is the restore
+    /// verbs for the children, while the board row itself rides
+    /// `plan_undo` action-level (no `RestoreBoard` verb exists — the
+    /// #900 action-level precedent; binding kept pre-push, unbound
+    /// post-push per OD-1).
+    DeletedBoard,
     /// `RestoreStack` (#356): the restored stack must still stand live
     /// on the recorded title/order stamps; the inverse is the ordinary
     /// `DeleteStack` cascade with the same occupancy guard (D-2/D-5).
@@ -1685,6 +1824,12 @@ impl JournalEntry {
             StateCommand::RenameBoard { .. } => Ok(InverseClass::RenameBoard),
             StateCommand::SetBoardColor { .. } => Ok(InverseClass::SetBoardColor),
             StateCommand::SetBoardArchived { .. } => Ok(InverseClass::SetBoardArchived),
+            // The wave-1 delete recovery row (#357/#980, design §2.2):
+            // the composite restore — all-or-nothing `deleted`-stamp
+            // watermark over board + stacks + tasks + labels, then the
+            // existing restore verbs for the children (the board row
+            // rides `plan_undo` action-level, D-3).
+            StateCommand::DeleteBoard { .. } => Ok(InverseClass::DeletedBoard),
             // NotUndoable heads refuse before the class is consulted;
             // every other arm is unreachable here (the wrapper only
             // journals the arms above). The engine-routed/no-op arms
@@ -1692,7 +1837,6 @@ impl JournalEntry {
             StateCommand::CreateBoard { .. }
             | StateCommand::BindBoard { .. }
             | StateCommand::RebindBoard { .. }
-            | StateCommand::DeleteBoard { .. }
             | StateCommand::ResetBoard { .. }
             | StateCommand::UnbindBoard { .. }
             | StateCommand::ReconcileByTitle { .. }
@@ -1984,6 +2128,110 @@ fn synthesize_undo(
                     id: *id,
                     resurrect: Box::new(pre.as_ref().clone()),
                 });
+            }
+            Ok(inverses)
+        }
+        InverseClass::DeletedBoard => {
+            // The board-scale composite restore (#357/#980, design
+            // §2.2): the same all-or-nothing `deleted`-stamp walk as
+            // `DeletedStack`, at board grain — the board row and every
+            // cascaded stack / task / label must still stand tombstoned
+            // on the recorded stamps before ANY inverse is returned, so
+            // a divergence refuses the whole line with zero actions.
+            // The board's own row is restored action-level in
+            // `plan_undo` (no `RestoreBoard` verb exists — the #900
+            // action-level precedent; binding kept pre-push, unbound
+            // post-push per OD-1). The children restore through the
+            // existing verbs, in pre-image order within each kind
+            // (stacks, then tasks, then labels). Rule rows carry no
+            // stamps (D19): the `plan_undo` resurrect's divergence
+            // guard is the owning task's watermark, and the tasks are
+            // restored first in this same batch — that ordering is
+            // load-bearing.
+            let Some(board_id) = images.iter().find_map(|image| match image {
+                PreImage::Board {
+                    id,
+                    before: Some(_),
+                } => Some(*id),
+                _ => None,
+            }) else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let board_entity = JournalEntity::Board(board_id);
+            let Some(EntityStamps::Board(clocks)) = watermark.0.get(&board_entity) else {
+                return Err(refuse(board_entity, UndoField::Deleted));
+            };
+            let Some(current_board) = app.boards.get(&board_id) else {
+                return Err(refuse(board_entity, UndoField::Deleted));
+            };
+            if !current_board.deleted || current_board.clocks.deleted != clocks.deleted {
+                return Err(refuse(board_entity, UndoField::Deleted));
+            }
+            let mut inverses = Vec::new();
+            for image in images {
+                let PreImage::Stack {
+                    id,
+                    before: Some(_),
+                    ..
+                } = image
+                else {
+                    continue;
+                };
+                let entity = JournalEntity::Stack(*id);
+                let Some(EntityStamps::Stack(stack_clocks)) = watermark.0.get(&entity) else {
+                    return Err(refuse(entity, UndoField::Deleted));
+                };
+                let Some(current) = app.stacks.get(id) else {
+                    return Err(refuse(entity, UndoField::Deleted));
+                };
+                if !current.deleted || current.clocks.deleted != stack_clocks.deleted {
+                    return Err(refuse(entity, UndoField::Deleted));
+                }
+                inverses.push(StateCommand::RestoreStack { id: *id });
+            }
+            for image in images {
+                let PreImage::Task {
+                    id,
+                    before: Some(pre),
+                    ..
+                } = image
+                else {
+                    continue;
+                };
+                let entity = JournalEntity::Task(*id);
+                let Some(EntityStamps::Task { clocks, .. }) = watermark.0.get(&entity) else {
+                    return Err(refuse(entity, UndoField::Deleted));
+                };
+                let Some(current) = app.tasks.get(id) else {
+                    return Err(refuse(entity, UndoField::Deleted));
+                };
+                if !current.deleted || current.clocks.deleted != clocks.deleted {
+                    return Err(refuse(entity, UndoField::Deleted));
+                }
+                inverses.push(StateCommand::RestoreTask {
+                    id: *id,
+                    resurrect: Box::new(pre.as_ref().clone()),
+                });
+            }
+            for image in images {
+                let PreImage::Label {
+                    id,
+                    before: Some(_),
+                } = image
+                else {
+                    continue;
+                };
+                let entity = JournalEntity::Label(*id);
+                let Some(EntityStamps::Label(label_clocks)) = watermark.0.get(&entity) else {
+                    return Err(refuse(entity, UndoField::Deleted));
+                };
+                let Some(current) = app.labels.get(id) else {
+                    return Err(refuse(entity, UndoField::Deleted));
+                };
+                if !current.deleted || current.clocks.deleted != label_clocks.deleted {
+                    return Err(refuse(entity, UndoField::Deleted));
+                }
+                inverses.push(StateCommand::RestoreLabel { id: *id });
             }
             Ok(inverses)
         }
@@ -3392,7 +3640,9 @@ pub fn plan_undo_to(
             now,
             author,
         )?;
-        if let CommandOutcome::Undone { entry } = plan.outcome {
+        if let CommandOutcome::Undone { entry }
+        | CommandOutcome::UndoneBoardRestored { entry, .. } = plan.outcome
+        {
             final_entry = entry;
         }
         mirror.advance(&plan.actions);
@@ -3482,7 +3732,9 @@ pub fn plan_redo_to(
             now,
             author,
         )?;
-        if let CommandOutcome::Undone { entry } = plan.outcome {
+        if let CommandOutcome::Undone { entry }
+        | CommandOutcome::UndoneBoardRestored { entry, .. } = plan.outcome
+        {
             final_entry = entry;
         }
         mirror.advance(&plan.actions);
