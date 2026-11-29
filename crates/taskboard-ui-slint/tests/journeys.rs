@@ -778,7 +778,7 @@ fn invoking_the_undo_rows_sends_the_engine_verbs() {
         harness.driver.advance_time(0);
         harness.driver.click_by_label("Redo");
         harness.driver.advance_time(0);
-        harness.assert_commands(&[StateCommand::Redo]);
+        harness.assert_commands(&[StateCommand::Redo { consent: false }]);
     });
 }
 

@@ -73,6 +73,66 @@ fn nothing_to_undo(scope: UndoScope) -> CommandError {
 }
 
 /// The scoped redo's typed refusal (D-5), symmetric.
+/// The OD-3 consent strip's scope facts (typed): the same filters the
+/// forward delete's own pre-count sweep uses — live stacks of the
+/// board, their live tasks, the board's live labels, the queued ops
+/// the re-delete would cancel, and the binding posture.
+/// Returns `(stacks, tasks, labels, pending_ops, bound)`.
+fn delete_redo_scope_facts(
+    app: &AppState,
+    outbox: &[PendingOp],
+    board: crate::ids::BoardId,
+) -> (usize, usize, usize, usize, bool) {
+    let stacks: std::collections::BTreeSet<crate::ids::StackId> = app
+        .stacks
+        .values()
+        .filter(|stack| stack.board == board && !stack.deleted)
+        .map(|stack| stack.id)
+        .collect();
+    let tasks: std::collections::BTreeSet<crate::ids::TaskId> = app
+        .tasks
+        .values()
+        .filter(|task| task.is_live() && stacks.contains(&task.stack))
+        .map(|task| task.id)
+        .collect();
+    let labels = app
+        .labels
+        .values()
+        .filter(|label| label.board == board && !label.deleted)
+        .count();
+    let pending_ops = outbox
+        .iter()
+        .filter(|pending| match &pending.op {
+            crate::outbox::LocalOp::UpdateBoard(id)
+            | crate::outbox::LocalOp::DeleteBoard(id)
+            | crate::outbox::LocalOp::FlushBoardAppData(id) => *id == board,
+            crate::outbox::LocalOp::CreateTask(id)
+            | crate::outbox::LocalOp::UpdateTask(id)
+            | crate::outbox::LocalOp::MoveTask(id)
+            | crate::outbox::LocalOp::DeleteTask(id)
+            | crate::outbox::LocalOp::AssignLabel(id, _)
+            | crate::outbox::LocalOp::UnassignLabel(id, _)
+            | crate::outbox::LocalOp::UpdateAppData(id) => tasks.contains(id),
+            crate::outbox::LocalOp::CreateStack(id)
+            | crate::outbox::LocalOp::RenameStack(id)
+            | crate::outbox::LocalOp::MoveStack(id)
+            | crate::outbox::LocalOp::DeleteStack(id) => stacks.contains(id),
+            crate::outbox::LocalOp::CreateLabel(id)
+            | crate::outbox::LocalOp::UpdateLabel(id)
+            | crate::outbox::LocalOp::DeleteLabel(id) => {
+                app.labels.get(id).is_some_and(|label| label.board == board)
+            }
+            crate::outbox::LocalOp::DeleteRemoteCard { board: b, .. }
+            | crate::outbox::LocalOp::DeleteRemoteStack { board: b, .. } => *b == board,
+        })
+        .count();
+    let bound = app
+        .boards
+        .get(&board)
+        .is_some_and(|row| row.remote.is_some());
+    (stacks.len(), tasks.len(), labels, pending_ops, bound)
+}
+
 fn nothing_to_redo(scope: UndoScope) -> CommandError {
     match scope {
         UndoScope::Global => CommandError::NothingToRedo,
@@ -119,11 +179,12 @@ pub fn plan_journaled_command(
             now,
             author,
         ),
-        StateCommand::Redo => plan_redo(
+        StateCommand::Redo { consent } => plan_redo(
             app,
             outbox,
             journal,
             UndoScope::Global,
+            *consent,
             ids,
             defaults,
             day,
@@ -141,11 +202,12 @@ pub fn plan_journaled_command(
             now,
             author,
         ),
-        StateCommand::RedoOnBoard { board } => plan_redo(
+        StateCommand::RedoOnBoard { board, consent } => plan_redo(
             app,
             outbox,
             journal,
             UndoScope::Board(*board),
+            *consent,
             ids,
             defaults,
             day,
@@ -155,8 +217,8 @@ pub fn plan_journaled_command(
         StateCommand::UndoTo { target } => plan_undo_to(
             app, outbox, journal, *target, ids, defaults, day, now, author,
         ),
-        StateCommand::RedoTo { target } => plan_redo_to(
-            app, outbox, journal, *target, ids, defaults, day, now, author,
+        StateCommand::RedoTo { target, consent } => plan_redo_to(
+            app, outbox, journal, *target, *consent, ids, defaults, day, now, author,
         ),
         // The zero-input journal-addressed time-entry restore (the
         // undo-family amendment D-5 of 2026-11-23): the wrapper's whole
@@ -818,7 +880,7 @@ fn record_entry(
         // RequestSync plans an empty batch and never reaches this point
         // — all arms stay for totality).
         StateCommand::Undo
-        | StateCommand::Redo
+        | StateCommand::Redo { .. }
         | StateCommand::UndoOnBoard { .. }
         | StateCommand::RedoOnBoard { .. }
         | StateCommand::UndoTo { .. }
@@ -959,7 +1021,7 @@ fn touched_board(
         StateCommand::TombstoneHabitEvent { .. } | StateCommand::RestoreHabitEvent { .. } => None,
         StateCommand::RestoreTask { id, .. } => task_board(*id),
         StateCommand::Undo
-        | StateCommand::Redo
+        | StateCommand::Redo { .. }
         | StateCommand::UndoOnBoard { .. }
         | StateCommand::RedoOnBoard { .. }
         | StateCommand::UndoTo { .. }
@@ -1498,6 +1560,7 @@ pub fn plan_redo(
     outbox: &[PendingOp],
     journal: &JournalState,
     scope: UndoScope,
+    consent: bool,
     ids: &dyn IdGenerator,
     defaults: &ReminderDefaults,
     day: DayCalendar,
@@ -1512,7 +1575,7 @@ pub fn plan_redo(
         .max_by_key(|entry| (entry.created_at, entry.id))
         .ok_or_else(|| nothing_to_redo(scope))?;
     plan_redo_of_entry(
-        app, outbox, journal, target, ids, defaults, day, now, author,
+        app, outbox, journal, target, consent, ids, defaults, day, now, author,
     )
 }
 
@@ -1527,6 +1590,7 @@ fn plan_redo_of_entry(
     outbox: &[PendingOp],
     journal: &JournalState,
     target: &JournalEntry,
+    consent: bool,
     ids: &dyn IdGenerator,
     defaults: &ReminderDefaults,
     day: DayCalendar,
@@ -1535,6 +1599,30 @@ fn plan_redo_of_entry(
 ) -> Result<CommandPlan, CommandError> {
     if let UndoFacts::NotUndoable(reason) = target.facts {
         return Err(CommandError::TargetNotUndoable(reason));
+    }
+    // The OD-3 re-arm (wave-1 #357/#980, as ruled): a redo of a
+    // `DeleteBoard` entry re-arms the forward ceremony's consent — a
+    // destructive re-delete gets the same informed consent as the
+    // first delete, the journal line is not consent enough for a
+    // second one. `consent: false` refuses typed with the strip's
+    // scope facts; nothing is dispatched and the redo entry stays on
+    // the stack (the pointer advances only on committed commands, so
+    // the cancel exit consumes nothing — a later redo attempt re-arms
+    // again). `consent: true` falls through and re-plans the stored
+    // delete through the ordinary catalogue (fresh tombstone clocks),
+    // adopting the redo branch.
+    if let StateCommand::DeleteBoard { board } = target.command
+        && !consent
+    {
+        let scope = delete_redo_scope_facts(app, outbox, board);
+        return Err(CommandError::RedoConfirmationRequired {
+            entry: target.id,
+            stacks: scope.0,
+            tasks: scope.1,
+            labels: scope.2,
+            pending_ops: scope.3,
+            bound: scope.4,
+        });
     }
     // The wrapper is journal-addressed: redo re-plans the same journal
     // read (the pre-image resolution is pure and deterministic), then
@@ -1859,7 +1947,7 @@ impl JournalEntry {
             | StateCommand::ConvertSeriesToHabit { .. }
             | StateCommand::ConvertHabitToSeries { .. }
             | StateCommand::Undo
-            | StateCommand::Redo
+            | StateCommand::Redo { .. }
             | StateCommand::UndoOnBoard { .. }
             | StateCommand::RedoOnBoard { .. }
             | StateCommand::UndoTo { .. }
@@ -3680,6 +3768,7 @@ pub fn plan_redo_to(
     outbox: &[PendingOp],
     journal: &JournalState,
     target: crate::ids::JournalId,
+    consent: bool,
     ids: &dyn IdGenerator,
     defaults: &ReminderDefaults,
     day: DayCalendar,
@@ -3773,6 +3862,7 @@ pub fn plan_redo_to(
             &mirror.outbox(),
             mirror.journal(),
             entry,
+            consent,
             ids,
             defaults,
             day,
@@ -3799,6 +3889,7 @@ pub fn plan_redo_to(
             &mirror.outbox(),
             mirror.journal(),
             UndoScope::Global,
+            consent,
             ids,
             defaults,
             day,

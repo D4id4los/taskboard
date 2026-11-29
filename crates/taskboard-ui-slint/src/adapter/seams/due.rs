@@ -701,7 +701,10 @@ impl Adapter {
                 a.send(taskboard_domain::StateCommand::UndoTo { target });
             }),
             Some((target, true)) => self.undo_picker_commit(window, move |a, _window| {
-                a.send(taskboard_domain::StateCommand::RedoTo { target });
+                a.send(taskboard_domain::StateCommand::RedoTo {
+                    target,
+                    consent: false,
+                });
             }),
             // A cursor past the projection's rows (a refresh shrank
             // the windows between the stroke and the invoke): the

@@ -2586,7 +2586,7 @@ async fn s51_redo_reapplies_forward() {
     })
     .await;
     s.run(StateCommand::Undo).await;
-    s.run(StateCommand::Redo).await;
+    s.run(StateCommand::Redo { consent: false }).await;
     s.snap("s51");
 }
 
@@ -2715,7 +2715,7 @@ async fn s54_reminder_rule_verbs_undo_through_pre_images() {
     })
     .await;
     s.run(StateCommand::Undo).await;
-    s.run(StateCommand::Redo).await;
+    s.run(StateCommand::Redo { consent: false }).await;
     s.run(StateCommand::RemoveReminderRule {
         rule: *s
             .handle

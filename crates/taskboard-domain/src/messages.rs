@@ -741,7 +741,20 @@ pub enum StateCommand {
     Undo,
     /// Redo the head's most recent child (greatest `(created_at, id)` —
     /// the D5 editor rule). Engine-routed symmetric to [`StateCommand::Undo`].
-    Redo,
+    ///
+    /// `consent` gates the OD-3 re-arm (wave-1 #357/#980): a redo
+    /// target that is a `DeleteBoard` entry re-arms the forward
+    /// ceremony's consent — `consent: false` refuses typed
+    /// (`RedoConfirmationRequired`, nothing dispatched, the redo entry
+    /// stays on the stack), `consent: true` re-plans the stored delete
+    /// (the cascade re-runs, the redo branch is adopted). Every other
+    /// target replans regardless of the flag. The strip's confirm exit
+    /// dispatches `consent: true`; never persisted.
+    Redo {
+        /// Informed consent for a destructive re-delete (OD-3).
+        #[serde(default)]
+        consent: bool,
+    },
     /// Undo the line head's journaled command, but only if it touched
     /// `board` (issue #355): the strict frontier rule — the head is
     /// checked, never skipped past, so an out-of-scope (or untagged)
@@ -762,6 +775,10 @@ pub enum StateCommand {
     RedoOnBoard {
         /// The board whose scope the redo answers to.
         board: BoardId,
+        /// Informed consent for a destructive re-delete (OD-3, see
+        /// [`StateCommand::Redo`]).
+        #[serde(default)]
+        consent: bool,
     },
     /// Jump the undo line back to a named journal entry (UF2, #353):
     /// the branch-picker's ancestor verb. Engine-routed like
@@ -793,6 +810,12 @@ pub enum StateCommand {
     RedoTo {
         /// The journal entry naming the chosen branch.
         target: JournalId,
+        /// Informed consent for a destructive re-delete (OD-3, see
+        /// [`StateCommand::Redo`]) — a delete entry mid-walk re-arms
+        /// the same way (the picker is an offer surface, not a consent
+        /// surface).
+        #[serde(default)]
+        consent: bool,
     },
     /// Resurrect one tombstoned task from a journal pre-image — the
     /// inverse *instrument* of `DeleteTask`'s undo (ADR 0019 §11), not a

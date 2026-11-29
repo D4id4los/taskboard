@@ -1547,7 +1547,7 @@ impl ActionRouter {
             // typed when the line cannot serve the verb. The dumb-client
             // pin: the router emits a `StateCommand`, nothing else.
             ActionId::AppUndo => DispatchOutcome::Command(StateCommand::Undo),
-            ActionId::AppRedo => DispatchOutcome::Command(StateCommand::Redo),
+            ActionId::AppRedo => DispatchOutcome::Command(StateCommand::Redo { consent: false }),
             // The v2 extension (UF2, #353): the picker entry mounts the
             // sibling-branch selection menu — the v1 reflexes above keep
             // their exact semantics (trap b; US-3's fence).
@@ -3343,7 +3343,7 @@ mod tests {
             );
             assert_eq!(
                 ActionRouter::dispatch(ActionId::AppRedo, &ctx),
-                DispatchOutcome::Command(StateCommand::Redo)
+                DispatchOutcome::Command(StateCommand::Redo { consent: false })
             );
         }
     }

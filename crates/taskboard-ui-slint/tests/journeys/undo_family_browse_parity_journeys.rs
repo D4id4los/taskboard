@@ -227,7 +227,12 @@ fn us1_s3_invoke_matches_click_dispatch() {
             "invoke and click dispatch identically"
         );
         match keyboard_dispatch.as_slice() {
-            [StateCommand::RedoTo { target }] => assert_eq!(*target, branch),
+            [
+                StateCommand::RedoTo {
+                    target,
+                    consent: false,
+                },
+            ] => assert_eq!(*target, branch),
             other => panic!("the branch row routes the exact verb once, got {other:?}"),
         }
         assert!(!keyboard_harness.open(), "the commit closes the picker");

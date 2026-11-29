@@ -599,7 +599,10 @@ fn undo_on_board_and_redo_on_board_commands_round_trip() {
     use crate::messages::StateCommand;
     let board = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(77));
     let undo = StateCommand::UndoOnBoard { board };
-    let redo = StateCommand::RedoOnBoard { board };
+    let redo = StateCommand::RedoOnBoard {
+        board,
+        consent: false,
+    };
     for command in [undo, redo] {
         let json = serde_json::to_string(&command).expect("serializes");
         let back: StateCommand = serde_json::from_str(&json).expect("decodes");
