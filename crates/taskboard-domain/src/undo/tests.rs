@@ -4209,6 +4209,118 @@ proptest! {
         }
     }
 
+    /// P-board (wave-1 #357/#980): delete → undo → equal → redo →
+    /// equal, at board scale. The undo restores exactly the entry's own
+    /// pre-image set (values verbatim, the cleared tombstone clocks
+    /// re-stamped); the confirmed redo re-tombstones the same id set
+    /// with fresh clocks and values equal to the post-delete rows. Both
+    /// directions assert the whole subtree, the rules included.
+    #[test]
+    fn delete_board_undo_redo_round_trip_restores_the_subtree(
+        n_stacks in 1usize..=3,
+        n_labels in 0usize..=2,
+        bound in proptest::bool::ANY,
+    ) {
+        let mut h = Harness::new();
+        let board = h.board();
+        let mut stacks = Vec::new();
+        let mut tasks = Vec::new();
+        for i in 0..n_stacks {
+            let stack = h.stack(board);
+            let t: Vec<_> = (0..2).map(|j| h.task(stack, &format!("s{i}t{j}"))).collect();
+            stacks.push(stack);
+            tasks.extend(t);
+        }
+        let labels: Vec<_> = (0..n_labels).map(|_| h.label(board)).collect();
+        // A rule under the first task: the resurrect leg rides every
+        // round-trip direction.
+        let rule_id = {
+            h.exec(&StateCommand::AddReminderRule {
+                task: tasks[0],
+                offset: crate::reminders::ReminderOffset::before(chrono::TimeDelta::minutes(-30))
+                    .expect("valid"),
+                at: None,
+                insistence: crate::reminders::Insistence::Normal,
+            })
+            .expect("rule");
+            *h.disk.reminders.rules.keys().next().expect("rule row")
+        };
+        if bound {
+            bind_board(&mut h, board, stacks[0], &tasks);
+        }
+        let pre_rows: std::collections::BTreeMap<_, _> = tasks
+            .iter()
+            .map(|t| (*t, h.disk.tasks[t].clone()))
+            .collect();
+        let pre_stack_rows: std::collections::BTreeMap<_, _> = stacks
+            .iter()
+            .map(|s| (*s, h.disk.stacks[s].clone()))
+            .collect();
+        let pre_label_rows: std::collections::BTreeMap<_, _> = labels
+            .iter()
+            .map(|l| (*l, h.disk.labels[l].clone()))
+            .collect();
+        let pre_rule = h.disk.reminders.rules[&rule_id].clone();
+        let pre_board = h.disk.boards[&board].clone();
+
+        h.exec(&StateCommand::DeleteBoard { board })
+            .expect("deleted");
+        let post_delete_rows: std::collections::BTreeMap<_, _> = tasks
+            .iter()
+            .map(|t| (*t, h.disk.tasks[t].clone()))
+            .collect();
+
+        h.exec(&StateCommand::Undo).expect("undone");
+        // Equal: every restored row carries the pre values verbatim;
+        // only the cleared tombstone clock re-stamps (the verbs' own
+        // semantics). The board row is action-level verbatim.
+        prop_assert_eq!(&h.disk.boards[&board], &pre_board);
+        for stack in &stacks {
+            let row = &h.disk.stacks[stack];
+            prop_assert!(!row.deleted);
+            prop_assert_eq!(&row.title, &pre_stack_rows[stack].title);
+            prop_assert_eq!(row.clocks.title, pre_stack_rows[stack].clocks.title);
+            prop_assert_eq!(row.order, pre_stack_rows[stack].order);
+        }
+        for task in &tasks {
+            let row = &h.disk.tasks[task];
+            prop_assert!(!row.deleted);
+            prop_assert_eq!(&row.title, &pre_rows[task].title);
+            prop_assert_eq!(row.clocks.title, pre_rows[task].clocks.title);
+            prop_assert_eq!(row.stack, pre_rows[task].stack);
+        }
+        for label in &labels {
+            let row = &h.disk.labels[label];
+            prop_assert!(!row.deleted);
+            prop_assert_eq!(&row.title, &pre_label_rows[label].title);
+            prop_assert_eq!(row.clocks.title, pre_label_rows[label].clocks.title);
+        }
+        prop_assert_eq!(&h.disk.reminders.rules[&rule_id], &pre_rule);
+
+        h.exec(&StateCommand::Redo { consent: true })
+            .expect("the confirmed redo commits");
+        // Equal: the same id set tombstoned again, values equal to the
+        // post-delete state's values (the refreshed tombstone clocks
+        // excluded — the redo is a fresh edit).
+        prop_assert!(h.disk.boards[&board].deleted);
+        for stack in &stacks {
+            let row = &h.disk.stacks[stack];
+            prop_assert!(row.deleted);
+            prop_assert_eq!(&row.title, &pre_stack_rows[stack].title);
+        }
+        for task in &tasks {
+            let row = &h.disk.tasks[task];
+            prop_assert!(row.deleted);
+            prop_assert_eq!(&row.title, &post_delete_rows[task].title);
+            prop_assert_eq!(row.stack, post_delete_rows[task].stack);
+        }
+        for label in &labels {
+            prop_assert!(h.disk.labels[label].deleted);
+        }
+        // The rule re-cascaded (the redo re-runs the forward delete).
+        prop_assert!(!h.disk.reminders.rules.contains_key(&rule_id));
+    }
+
     /// P2: delete → undo round-trips every member's content fields to
     /// their pre-delete values (the refreshed tombstone clock excluded).
     #[test]
