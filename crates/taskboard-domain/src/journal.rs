@@ -654,7 +654,7 @@ pub fn command_label(command: &StateCommand) -> String {
         StateCommand::ConvertSeriesToHabit { .. } => "Convert series to habit".into(),
         StateCommand::ConvertHabitToSeries { .. } => "Convert habit to series".into(),
         StateCommand::Undo
-        | StateCommand::Redo
+        | StateCommand::Redo { .. }
         | StateCommand::UndoOnBoard { .. }
         | StateCommand::RedoOnBoard { .. }
         | StateCommand::UndoTo { .. }

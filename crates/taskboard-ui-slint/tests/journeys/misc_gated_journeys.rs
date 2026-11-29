@@ -132,7 +132,7 @@ fn us21_s3_capture_commit_undo_recovers() {
         harness.press(ActionId::AppRedo);
         harness.driver.advance_time(0);
         match harness.engine.drain().as_slice() {
-            [StateCommand::Redo] => {}
+            [StateCommand::Redo { .. }] => {}
             other => panic!("one redo after the undo, got {other:?}"),
         }
     });

@@ -556,7 +556,8 @@ fn log_time_round_trips() {
         "the undo deleted the created entry"
     );
     // Redo re-mints: a fresh id, the same intent.
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     let fresh = h
         .disk
         .tracking
@@ -599,7 +600,8 @@ fn adjust_time_entry_round_trips_on_a_closed_entry() {
     assert_eq!((after.start, after.end), (pre.start, pre.end));
     assert_eq!(after.updated_at, ts(h.now), "fresh write clock");
     // Redo re-applies the exact forward mask.
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     let after = &h.disk.tracking.entries[&entry_id];
     assert_eq!((after.start, after.end), (ts(420), Some(ts(560))));
 }
@@ -660,7 +662,8 @@ fn create_habit_round_trips() {
         "the undo tombstoned the created habit"
     );
     // Redo re-mints at the appended order (the old id stays retired).
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     let fresh = h
         .disk
         .habits
@@ -721,7 +724,8 @@ fn update_habit_round_trips_over_all_three_clocked_fields() {
     assert_eq!(after.anchor_time, pre.anchor_time);
     assert_eq!(after.clocks.title, ts(h.now), "fresh clocks on restore");
     // Redo re-applies the exact forward changeset.
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     let after = &h.disk.habits.habits[&habit];
     assert_eq!(after.title, "meditate 2");
     assert_eq!(after.target, week);
@@ -766,7 +770,8 @@ fn move_habit_round_trips_restoring_the_pre_image_order() {
     let after = &h.disk.habits.habits[&habit];
     assert_eq!(after.order, pre_order, "the pre-image's order restored");
     assert_eq!(after.clocks.order, ts(h.now), "fresh order clock");
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert_eq!(h.disk.habits.habits[&habit].order, 42);
 }
 
@@ -812,7 +817,8 @@ fn habit_reorder_undo_restores_the_section() {
     assert_eq!(seq(&h), vec![ids[2], ids[0], ids[1]]);
     h.exec(&StateCommand::Undo).expect("undone");
     assert_eq!(seq(&h), pre, "the section's pre-move sequence restored");
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert_eq!(seq(&h), vec![ids[2], ids[0], ids[1]]);
 }
 
@@ -865,7 +871,8 @@ fn adjust_habit_log_round_trips() {
         1,
         "the pre count restored"
     );
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert_eq!(derived_count(&h.disk, habit, key.window), 5);
 }
 
@@ -1857,7 +1864,8 @@ fn undo_of_unassign_reassigns_and_of_assign_unassigns() {
         Some(crate::entities::MembershipState::Removed { .. })
     ));
     // Redo the forward intent: assigned again (fresh stamp).
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert!(matches!(
         h.disk.tasks[&task].label_memberships.get(&label),
         Some(crate::entities::MembershipState::Added { .. })
@@ -2145,7 +2153,8 @@ fn undo_moves_the_head_via_the_batch_and_redo_reapplies() {
         "the head move rides the undo batch (D4)"
     );
     assert_eq!(h.disk.tasks[&task].title, "t");
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert_eq!(h.disk.tasks[&task].title, "renamed");
     assert_eq!(
         h.disk.tasks[&task].clocks.title,
@@ -2162,7 +2171,7 @@ fn nothing_to_undo_and_nothing_to_redo_on_the_empty_line_and_tip() {
         Err(CommandError::NothingToUndo)
     ));
     assert!(matches!(
-        h.exec(&StateCommand::Redo),
+        h.exec(&StateCommand::Redo { consent: false }),
         Err(CommandError::NothingToRedo)
     ));
     let board = h.board();
@@ -2170,7 +2179,7 @@ fn nothing_to_undo_and_nothing_to_redo_on_the_empty_line_and_tip() {
     let _task = h.task(stack, "t");
     // At the tip: nothing to redo.
     assert!(matches!(
-        h.exec(&StateCommand::Redo),
+        h.exec(&StateCommand::Redo { consent: false }),
         Err(CommandError::NothingToRedo)
     ));
 }
@@ -2205,7 +2214,7 @@ fn a_new_edit_after_undos_forks_and_the_old_redo_path_dies() {
     // D5: the fork retires the old branch's redo path — the head (the
     // fork) has no children, so redo is empty and "two" is dead.
     assert!(matches!(
-        h.exec(&StateCommand::Redo),
+        h.exec(&StateCommand::Redo { consent: false }),
         Err(CommandError::NothingToRedo)
     ));
     assert_eq!(h.disk.tasks[&task].title, "three");
@@ -2222,7 +2231,9 @@ fn a_redo_that_reenqueues_crosses_the_push_boundary() {
     // are heading to the server, so its batch must flip the entry's
     // flag past the push boundary (a redo is a new edit, always).
     h.exec(&StateCommand::Undo).expect("undone");
-    let redo_plan = h.exec_plan(&StateCommand::Redo).expect("redone");
+    let redo_plan = h
+        .exec_plan(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert!(
         redo_plan
             .actions
@@ -2290,9 +2301,12 @@ fn engine_routed_commands_are_typed_rejections_in_the_catalogue() {
     // ride the same rejection arm — engine-routed like Undo/Redo.
     for command in [
         StateCommand::Undo,
-        StateCommand::Redo,
+        StateCommand::Redo { consent: false },
         StateCommand::UndoOnBoard { board },
-        StateCommand::RedoOnBoard { board },
+        StateCommand::RedoOnBoard {
+            board,
+            consent: false,
+        },
     ] {
         let err = crate::command::plan_command(
             &h.app(),
@@ -2591,7 +2605,10 @@ fn every_arm_journals_entry_or_nothing() {
         // two "nothing" rows; the line mechanics live in the scoped
         // tests above. Skipped here for the same reason as Undo/Redo.
         StateCommand::UndoOnBoard { board },
-        StateCommand::RedoOnBoard { board },
+        StateCommand::RedoOnBoard {
+            board,
+            consent: false,
+        },
         StateCommand::RequestSync,
     ];
     for command in &commands {
@@ -2601,7 +2618,7 @@ fn every_arm_journals_entry_or_nothing() {
         if matches!(
             command,
             StateCommand::Undo
-                | StateCommand::Redo
+                | StateCommand::Redo { .. }
                 | StateCommand::UndoOnBoard { .. }
                 | StateCommand::RedoOnBoard { .. }
         ) {
@@ -2933,7 +2950,7 @@ proptest::proptest! {
         assert_eq!(restored.remote_baseline, original.remote_baseline);
         // Redo re-applies every edit forward, fresh.
         for _ in 0..guard {
-            h.exec(&StateCommand::Redo).expect("redo planned");
+            h.exec(&StateCommand::Redo { consent: false }).expect("redo planned");
         }
         assert_eq!(h.journal.head, h.journal.entries.last().map(|e| e.id));
     }
@@ -3037,7 +3054,8 @@ fn a_pause_journals_pre_images_and_undoes_to_the_pre_pause_rule() {
     let restored = h.disk.tasks[&task].recur.clone().unwrap();
     assert_eq!(restored, rule);
     // Redo re-applies the pause.
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     let redone = h.disk.tasks[&task].recur.clone().unwrap();
     assert_eq!(redone.paused_until, Some(until));
     assert_eq!(redone.pattern, rule.pattern, "only the pause field moves");
@@ -3544,7 +3562,8 @@ fn restore_stack_then_undo_re_deletes_through_the_cascade() {
         "the unbound re-delete retracts its own op"
     );
     // Redo re-plans the forward intent: the stack is restored again.
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert!(!h.disk.stacks[&stack].deleted);
 }
 
@@ -3562,7 +3581,7 @@ fn a_new_edit_after_stack_restores_forks_and_the_old_redo_path_dies() {
         new_title: "renamed".into(),
     })
     .expect("renamed");
-    let err = h.exec(&StateCommand::Redo);
+    let err = h.exec(&StateCommand::Redo { consent: false });
     assert!(matches!(err, Err(CommandError::NothingToRedo)));
 }
 
@@ -3713,7 +3732,9 @@ fn board_edit_undo_redo_round_trip_restores_the_edit() {
     .expect("renamed");
     h.exec(&StateCommand::Undo).expect("undone");
     assert_eq!(h.disk.boards[&board].title, "board");
-    let outcome = h.exec(&StateCommand::Redo).expect("redone");
+    let outcome = h
+        .exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert!(matches!(outcome, CommandOutcome::Redone { .. }));
     assert_eq!(h.disk.boards[&board].title, "renamed");
 }
@@ -4042,6 +4063,104 @@ fn delete_board_undo_refuses_on_newer_foreign_board_write() {
     assert_eq!(h.journal, journal_before);
 }
 
+#[test]
+#[allow(clippy::too_many_lines)] // both OD-3 exits asserted in one journey
+fn redo_of_undone_delete_board_re_arms_the_confirm() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let (stack, tasks) = seeded_stack(&mut h, board, 2);
+    let label = h.label(board);
+    bind_board(&mut h, board, stack, &tasks);
+    let live_title = h.disk.stacks[&stack].title.clone();
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let delete_entry = h.journal.head.expect("the delete entry");
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert!(!h.disk.boards[&board].deleted);
+    let head_before = h.journal.head;
+    let outbox_before = h.outbox.len();
+
+    // The cancel exit: the redo reflex re-arms the ceremony, refuses
+    // typed, dispatches nothing, and leaves the redo entry on the
+    // stack (the pointer advances only on committed commands).
+    let err = h.exec(&StateCommand::Redo { consent: false });
+    assert!(matches!(
+        err,
+        Err(CommandError::RedoConfirmationRequired { entry, stacks: 1, tasks: 2, labels: 1, bound: true, .. })
+            if entry == delete_entry && head_before.is_some()
+    ));
+    assert!(!h.disk.boards[&board].deleted, "cancel dispatches nothing");
+    assert_eq!(h.disk.stacks[&stack].title, live_title);
+    assert!(!h.disk.labels[&label].deleted);
+    assert_eq!(h.journal.head, head_before, "the pointer never moved");
+    assert_eq!(h.outbox.len(), outbox_before, "the outbox never moved");
+    // The refusal is repeatable (a later redo attempt re-arms again).
+    assert!(matches!(
+        h.exec(&StateCommand::Redo { consent: false }),
+        Err(CommandError::RedoConfirmationRequired { .. })
+    ));
+
+    // The confirm exit: the cascade re-runs with FRESH tombstone
+    // clocks and the redo branch is adopted (the pointer advances
+    // onto the original entry).
+    let pre_redo_clocks = h.disk.boards[&board].clocks.deleted;
+    let outcome = h
+        .exec(&StateCommand::Redo { consent: true })
+        .expect("the confirmed redo commits");
+    let CommandOutcome::Redone { entry } = outcome else {
+        panic!("expected Redone, got {outcome:?}");
+    };
+    assert_eq!(entry, delete_entry, "the redo branch is adopted");
+    assert!(h.disk.boards[&board].deleted, "the cascade re-ran");
+    assert_ne!(
+        h.disk.boards[&board].clocks.deleted, pre_redo_clocks,
+        "the re-delete stamps a fresh tombstone clock"
+    );
+    assert!(h.disk.stacks[&stack].deleted);
+    assert!(h.disk.labels[&label].deleted);
+    // The re-delete's wire intent rides the outbox (the D-U2 flip).
+    assert!(
+        h.outbox
+            .iter()
+            .any(|op| matches!(op.op, crate::outbox::LocalOp::DeleteBoard(b) if b == board))
+    );
+}
+
+#[test]
+fn redo_refusal_scope_facts_match_the_forward_precount() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let (stack, tasks) = seeded_stack(&mut h, board, 2);
+    let _label = h.label(board);
+    bind_board(&mut h, board, stack, &tasks);
+    // One queued doomed op: the forward delete cancels it; the redo
+    // pre-count names it.
+    h.exec(&StateCommand::UpdateTask {
+        id: tasks[0],
+        changes: crate::messages::TaskChanges {
+            title: Some("edited".into()),
+            ..Default::default()
+        },
+    })
+    .expect("edited");
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    h.exec(&StateCommand::Undo).expect("undone");
+    // The undo's own flush re-queue is the one pending op.
+    let err = h.exec(&StateCommand::Redo { consent: false });
+    assert!(matches!(
+        err,
+        Err(CommandError::RedoConfirmationRequired {
+            stacks: 1,
+            tasks: 2,
+            labels: 1,
+            pending_ops: 1,
+            bound: true,
+            ..
+        })
+    ));
+}
+
 // ---- the proptest corpus (#356) -------------------------------------------
 
 use crate::test_support::proptest_config;
@@ -4308,7 +4427,10 @@ fn scoped_redo_picks_the_greatest_in_scope_child() {
     // Scoped: the sibling rule narrowed — the in-scope child wins even
     // though the out-of-scope sibling is newer.
     let outcome = h
-        .exec(&StateCommand::RedoOnBoard { board: board_a })
+        .exec(&StateCommand::RedoOnBoard {
+            board: board_a,
+            consent: false,
+        })
         .expect("in-scope child");
     assert_eq!(
         outcome,
@@ -4318,7 +4440,9 @@ fn scoped_redo_picks_the_greatest_in_scope_child() {
     // Global: the D5 rule unchanged — the greatest overall.
     h.exec(&StateCommand::Undo)
         .expect("retreat to the fork point");
-    let outcome = h.exec(&StateCommand::Redo).expect("global redo");
+    let outcome = h
+        .exec(&StateCommand::Redo { consent: false })
+        .expect("global redo");
     assert_eq!(outcome, CommandOutcome::Redone { entry: entry_b });
 }
 
@@ -4341,14 +4465,18 @@ fn scoped_redo_refuses_when_no_child_is_in_scope() {
     h.exec(&StateCommand::Undo)
         .expect("retreat to the fork point");
     let err = h
-        .exec(&StateCommand::RedoOnBoard { board: board_a })
+        .exec(&StateCommand::RedoOnBoard {
+            board: board_a,
+            consent: false,
+        })
         .expect_err("the only child is out of scope");
     assert!(matches!(
         err,
         CommandError::NothingToRedoForBoard { board: b } if b == board_a
     ));
     // The global redo still picks the out-of-scope child.
-    h.exec(&StateCommand::Redo).expect("global redo");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("global redo");
 }
 
 #[test]
@@ -4529,6 +4657,7 @@ proptest! {
                     &h.outbox,
                     &h.journal,
                     UndoScope::Board(board),
+                    false,
                     &h.ids,
                     &crate::reminders::ReminderDefaults::default(),
                     Harness::day(),
@@ -5156,7 +5285,8 @@ fn restore_label_then_undo_re_deletes_and_redo_re_restores() {
     h.exec(&StateCommand::Undo).expect("undone");
     assert!(h.disk.labels[&label].deleted);
     // Redo re-plans the forward intent: live again.
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert!(!h.disk.labels[&label].deleted);
 }
 
@@ -5257,7 +5387,8 @@ fn restore_time_entry_undo_re_deletes_the_restored_row() {
     );
     // Redo re-restores (the line's child is the restore, replayed
     // through the ordinary catalogue).
-    h.exec(&StateCommand::Redo).expect("the re-delete redoes");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("the re-delete redoes");
     assert!(
         h.disk.tracking.entries.contains_key(&entry_id),
         "the redo re-materialized the row"
@@ -5379,7 +5510,8 @@ fn restore_habit_then_undo_re_deletes_through_delete_habit() {
     h.exec(&StateCommand::Undo).expect("undone");
     assert!(h.disk.habits.habits[&habit_id].deleted);
     // Redo re-plans the forward intent: live again.
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert!(!h.disk.habits.habits[&habit_id].deleted);
 }
 
@@ -5797,7 +5929,8 @@ fn a_skip_journal_entry_inverts_through_the_mirror_verb() {
         "the count survived"
     );
     // Redo re-applies the skip intent.
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert!(
         derived_skip(&h.disk, habit, key.window),
         "redo re-applied the mark"
@@ -5955,6 +6088,7 @@ fn us2_ac2_stale_target_refuses_typed() {
         &h.outbox,
         &h.journal,
         stranger,
+        false,
         &h.ids,
         &crate::reminders::ReminderDefaults::default(),
         Harness::day(),
@@ -6052,7 +6186,9 @@ fn us3_ac1_redo_greatest_child_unchanged_with_siblings() {
     // the fork (beta undone), two siblings beneath it.
     h.exec(&StateCommand::Undo)
         .expect("undo beta back to the fork");
-    let outcome = h.exec(&StateCommand::Redo).expect("redo plans");
+    let outcome = h
+        .exec(&StateCommand::Redo { consent: false })
+        .expect("redo plans");
     match outcome {
         CommandOutcome::Redone { entry } => {
             assert_eq!(entry, beta_entry, "greatest child (newest) wins");
@@ -6077,6 +6213,7 @@ fn us1_s2_redo_to_takes_the_chosen_sibling_branch() {
         &h.outbox,
         &h.journal,
         alpha_entry,
+        false,
         &h.ids,
         &crate::reminders::ReminderDefaults::default(),
         Harness::day(),
@@ -6098,6 +6235,7 @@ fn us1_s2_redo_to_takes_the_chosen_sibling_branch() {
     let outcome = h
         .exec(&StateCommand::RedoTo {
             target: alpha_entry,
+            consent: false,
         })
         .expect("the sibling walk commits");
     match outcome {
@@ -6232,7 +6370,8 @@ fn us5_s3_from_journal_restores_verbatim_and_journals() {
     // Undo re-deletes (the #1187 law, the wrapper's own undo).
     h.exec(&StateCommand::Undo).expect("undone");
     assert!(!h.disk.tracking.entries.contains_key(&entry_id));
-    h.exec(&StateCommand::Redo).expect("redone");
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
     assert_eq!(h.disk.tracking.entries.get(&entry_id), Some(&row_before));
 }
 
@@ -6400,7 +6539,8 @@ fn us4_s1_plain_reflex_semantics_unchanged_with_enriched_rows() {
     // steps; the head's direct child is `alpha`.
     assert_eq!(view.branch_children[0].payload.as_deref(), Some("alpha"));
     assert!(matches!(
-        h.exec(&StateCommand::Redo).expect("redo one"),
+        h.exec(&StateCommand::Redo { consent: false })
+            .expect("redo one"),
         CommandOutcome::Redone { .. }
     ));
     assert!(
@@ -6412,7 +6552,8 @@ fn us4_s1_plain_reflex_semantics_unchanged_with_enriched_rows() {
         "the newest child (alpha) re-applies first"
     );
     assert!(matches!(
-        h.exec(&StateCommand::Redo).expect("redo two"),
+        h.exec(&StateCommand::Redo { consent: false })
+            .expect("redo two"),
         CommandOutcome::Redone { .. }
     ));
     assert!(

@@ -901,6 +901,9 @@ fn domain_error_kind(err: &taskboard_domain::CommandError) -> &'static str {
     use taskboard_domain::CommandError as D;
     match err {
         D::UnknownBoard(_) | D::BoardDeleted(_) => "unknown-board",
+        // The OD-3 re-arm (wave-1 #357/#980): a delete redo without
+        // consent — the strip's typed gate.
+        D::RedoConfirmationRequired { .. } => "redo-confirmation-required",
         // The rebind verb's refusal (US-10, D-11): no Deck binding to
         // move (or a raced same-connector pick).
         D::NotDeckBound => "not-deck-bound",

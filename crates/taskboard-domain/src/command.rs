@@ -230,6 +230,31 @@ pub enum CommandError {
     /// (ADR 0019, the D5 editor rule).
     #[error("nothing to redo")]
     NothingToRedo,
+    /// A redo targets a `DeleteBoard` entry without consent (OD-3, the
+    /// wave-1 #357/#980 ruling): a destructive re-delete gets the same
+    /// informed consent as the first delete, so the redo re-arms the
+    /// forward ceremony instead of replanning. Nothing is dispatched
+    /// and the redo entry stays on the stack (the pointer advances only
+    /// on committed commands); the confirm exit re-dispatches with
+    /// consent. The payload carries the consent strip's scope facts,
+    /// typed — the same set the forward ceremony's pre-count names,
+    /// minus the verb string (the entry names the command).
+    #[error("redo of a delete needs confirmation")]
+    RedoConfirmationRequired {
+        /// The redo target awaiting consent.
+        entry: crate::ids::JournalId,
+        /// Live stacks the re-delete would tombstone.
+        stacks: usize,
+        /// Live tasks the re-delete would tombstone.
+        tasks: usize,
+        /// Live labels the re-delete would tombstone.
+        labels: usize,
+        /// Queued ops the re-delete would cancel.
+        pending_ops: usize,
+        /// Whether the board is bound (the re-delete's wire intent
+        /// would reach the server).
+        bound: bool,
+    },
     /// A board-scoped undo (`UndoOnBoard`, #355) found no in-scope
     /// head: the line is empty, or the head's journal entry is tagged
     /// with another board — or with no board at all (the
@@ -4007,7 +4032,7 @@ pub fn plan_command(
         // is the typed rejection.
         StateCommand::RestoreTimeEntryFromJournal { .. }
         | StateCommand::Undo
-        | StateCommand::Redo
+        | StateCommand::Redo { .. }
         | StateCommand::UndoOnBoard { .. }
         | StateCommand::RedoOnBoard { .. }
         | StateCommand::UndoTo { .. }

@@ -147,7 +147,12 @@ fn us1_s2_sibling_commit_redo_to() {
             .invoke_undo_branch_picked(branch.as_uuid().to_string().into());
         harness.advance();
         match harness.engine.drain().as_slice() {
-            [StateCommand::RedoTo { target }] => assert_eq!(*target, branch),
+            [
+                StateCommand::RedoTo {
+                    target,
+                    consent: false,
+                },
+            ] => assert_eq!(*target, branch),
             other => panic!("the sibling row routes the exact verb once, got {other:?}"),
         }
         assert!(!harness.open(), "the commit closes the picker");
@@ -175,7 +180,12 @@ fn us1_s2b_stale_target_toasts_typed_refusal() {
             .invoke_undo_branch_picked(stale.as_uuid().to_string().into());
         harness.advance();
         match harness.engine.drain().as_slice() {
-            [StateCommand::RedoTo { target }] => assert_eq!(*target, stale),
+            [
+                StateCommand::RedoTo {
+                    target,
+                    consent: false,
+                },
+            ] => assert_eq!(*target, stale),
             other => panic!("the stale row still routes the typed payload once, got {other:?}"),
         }
         assert!(!harness.open());
@@ -288,7 +298,7 @@ fn us3_s1_plain_rows_route_the_unchanged_v1_verbs() {
         harness.advance();
         assert!(matches!(
             harness.engine.drain().as_slice(),
-            [StateCommand::Redo]
+            [StateCommand::Redo { .. }]
         ));
         // The fence's structural half: plain `Undo`/`Redo` outside the
         // picker keep their exact dispatch (the v1 semantics the
@@ -297,7 +307,7 @@ fn us3_s1_plain_rows_route_the_unchanged_v1_verbs() {
         harness.dispatch(taskboard_ui_slint::actions::ActionId::AppRedo);
         assert!(matches!(
             harness.engine.drain().as_slice(),
-            [StateCommand::Undo, StateCommand::Redo]
+            [StateCommand::Undo, StateCommand::Redo { .. }]
         ));
     });
 }

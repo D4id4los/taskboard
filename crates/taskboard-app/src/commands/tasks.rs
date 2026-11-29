@@ -962,7 +962,11 @@ pub(crate) async fn undo_on(app: &crate::App) -> Result<JournalReceipt, CommandE
 ///
 /// [`CommandError`] — typed, see the variant docs.
 pub(crate) async fn redo_on(app: &crate::App) -> Result<JournalReceipt, CommandError> {
-    match app.engine.execute(StateCommand::Redo).await? {
+    match app
+        .engine
+        .execute(StateCommand::Redo { consent: false })
+        .await?
+    {
         taskboard_domain::CommandOutcome::Redone { entry } => {
             let state = app.engine.shared_state().load_full();
             Ok(journal_receipt(&state, JournalVerb::Redo, entry))
@@ -1121,7 +1125,14 @@ pub(crate) async fn redo_to_on(
 ) -> Result<JournalReceipt, CommandError> {
     let state = app.engine.shared_state().load_full();
     let target = resolve_journal_target(&state, selector)?;
-    match app.engine.execute(StateCommand::RedoTo { target }).await? {
+    match app
+        .engine
+        .execute(StateCommand::RedoTo {
+            target,
+            consent: false,
+        })
+        .await?
+    {
         taskboard_domain::CommandOutcome::Redone { entry } => {
             let state = app.engine.shared_state().load_full();
             Ok(journal_receipt(&state, JournalVerb::Redo, entry))
