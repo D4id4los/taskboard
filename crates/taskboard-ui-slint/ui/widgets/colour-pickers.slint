@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The colour-picking assembly (labels-palette design report
+// .artifacts/reports/2026-11-28-labels-palette-design-report.md §3.7,
+// operator ruling 4): the ONE place that owns the layout of every
+// colour-picking element — the free picker pair (SV tone area above
+// the hue bar, §3.1/§3.2) and the colour×tone swatch grid (§2) —
+// re-used wherever colour is picked. The labels overlay dialog is the
+// first consumer (dispatch chunks 2–3); the board picker migrates in
+// the deferred round (#1620).
+//
+// Pure presentation (AGENTS §1): the widget holds NO truth and does
+// NO colour math. The flat 27-colour model (`col·3+row`, ladder-major,
+// `presentation::derived_swatches()`) and the hue/sat/val projection
+// arrive via properties; every gesture leaves via the callbacks
+// verbatim — `swatch-clicked(int)` / `hue-picked(float)` /
+// `sat-val-picked(float, float)` are the identical seams the overlay
+// forwards today (zero adapter delta, report §3.6). `mode` unmounts
+// (never hides) the non-selected half — a hidden picker drag surface
+// would still be a focus trap.
+//
+// Geometry law (§2.2/§2.5): every cell binds explicit
+// `min-width`/`max-width` (and min-height/max-height) tokens — never
+// a bare `width:` on a layout child, whose min==max fix is exactly
+// the #1598 overflow class. Cells compress to the space-5 (24 px) AA
+// floor and never below. The picker pair spans the container's full
+// width by the layout's stretch (no width binding — see plan D-1).
+
+import { Theme, Semantic } from "../theme.slint";
+
+// The assembly's posture: which halves are mounted. `both` is the
+// labels form's posture (§3.3: the picker pair, then the grid, one
+// colour section); the board strip consumes `grid-only` (#1620).
+export enum PickMode {
+    grid-only,
+    free-only,
+    both,
+}
+
+// The hue ramp's fixed stops (pure hues every 60°, wrapping red) —
+// the predecessor's const fill data (Theme's picker block); the drag
+// surface maps pointer x onto the same ramp.
+component HueRamp inherits Rectangle {
+    background: @linear-gradient(
+        90deg,
+        Theme.picker-hue-red 0%,
+        Theme.picker-hue-yellow 16.667%,
+        Theme.picker-hue-green 33.333%,
+        Theme.picker-hue-cyan 50%,
+        Theme.picker-hue-blue 66.667%,
+        Theme.picker-hue-magenta 83.333%,
+        Theme.picker-hue-red 100%
+    );
+}
+
+export component ColourPickerAssembly inherits Rectangle {
+    // The grid's model and armed index — the existing flat `col·3+row`
+    // contract (ladder-major), pushed adapter-side, never mutated here.
+    in property <[color]> swatches;
+    in property <int> swatch-selected;
+    // The picker pair's projection of the last-valid draft (D-3 of the
+    // schedule-colour plan): hue in degrees [0, 360), sat/val unit
+    // clamped; `hue-colour` computed adapter-side. Read only.
+    in property <float> hue: 0;
+    in property <float> sat: 0;
+    in property <float> val: 0;
+    in property <color> hue-colour: transparent;
+    // Which halves are mounted (unmount, not hide — see the header).
+    in property <PickMode> mode: PickMode.both;
+
+    // The gestures, forwarded verbatim (§3.6): the grid's cell click /
+    // keyboard activation and the pair's drags, clicks and nudges all
+    // re-emit the projected value; the consumer's seam owns the write.
+    callback swatch-clicked(int);
+    callback hue-picked(float);
+    callback sat-val-picked(float, float);
+
+    // The keyboard nudge steps: the bar wraps modulo 360; the SV area
+    // clamps to the unit band (the predecessor's grammar, unchanged).
+    property <float> hue-step: 3.0;
+    property <float> sv-step: 0.05;
+
+    // The roving cursor (§2.4): the grid is ONE tab stop; these are
+    // its internal cursor and its read-only observation seam (the
+    // slider's `rendered-value` precedent — probes read, consumers
+    // never write).
+    out property <int> cursor;
+    // Whether the grid's tab stop holds keyboard focus — the cursor
+    // ring's gate (the conditional mount can't carry an id for the
+    // cells to read, so the scope mirrors it here).
+    property <bool> grid-focused;
+
+    // Grid keyboard grammar helpers (flat = col·3 + row).
+    function cursor-col() -> int {
+        return Math.floor(self.cursor / 3);
+    }
+    function cursor-row() -> int {
+        return Math.mod(self.cursor, 3);
+    }
+    function move-cursor(col-delta: int, row-delta: int) {
+        self.cursor = clamp(self.cursor-col() + col-delta, 0, 8) * 3
+            + clamp(self.cursor-row() + row-delta, 0, 2);
+    }
+    function activate-cursor() {
+        root.swatch-clicked(self.cursor);
+    }
+
+    VerticalLayout {
+        spacing: Theme.space-2;
+
+        // ── The free picker pair (§3.1/§3.2): SV area above, hue bar
+        // below, both spanning the container's full width (the layout
+        // stretch — no width binding, plan D-1).
+        if (root.mode != PickMode.grid-only): VerticalLayout {
+            spacing: Theme.space-2;
+            // The SV tone area: the pair's first tab stop; drag /
+            // click / arrows (Left-Right saturation, Up-Down value).
+            sv-scope := FocusScope {
+                min-height: Theme.space-8;
+                max-height: Theme.space-8;
+                focus-on-tab-navigation: true;
+                accessible-role: AccessibleRole.slider;
+                accessible-label: "Shade";
+                accessible-value: root.sat;
+                accessible-action-increment => { root.nudge-sat-val(root.sv-step, 0.0); }
+                accessible-action-decrement => { root.nudge-sat-val(-root.sv-step, 0.0); }
+                key-pressed(event) => {
+                    if (event.text == Key.LeftArrow) {
+                        root.nudge-sat-val(-root.sv-step, 0.0);
+                        accept
+                    } else if (event.text == Key.RightArrow) {
+                        root.nudge-sat-val(root.sv-step, 0.0);
+                        accept
+                    } else if (event.text == Key.UpArrow) {
+                        root.nudge-sat-val(0.0, root.sv-step);
+                        accept
+                    } else if (event.text == Key.DownArrow) {
+                        root.nudge-sat-val(0.0, -root.sv-step);
+                        accept
+                    } else {
+                        reject
+                    }
+                }
+                sv-touch := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    mouse-cursor: MouseCursor.pointer;
+                    changed pressed => {
+                        if (self.pressed) {
+                            sv-scope.focus();
+                            root.sat-val-picked(self.sat-at(self.mouse-x), self.val-at(self.mouse-y));
+                        }
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            root.sat-val-picked(self.sat-at(self.mouse-x), self.val-at(self.mouse-y));
+                        }
+                    }
+                    public function sat-at(pos: length) -> float {
+                        return clamp(pos / max(0.0001px, self.width), 0.0, 1.0);
+                    }
+                    public function val-at(pos: length) -> float {
+                        return 1.0 - clamp(pos / max(0.0001px, self.height), 0.0, 1.0);
+                    }
+                }
+                Rectangle {
+                    x: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: Theme.radius-small;
+                    border-width: sv-scope.has-focus ? Theme.focus-ring-width : 0;
+                    border-color: Semantic.focus-ring;
+                    // The SV band's two overlays: white → none across
+                    // (saturation), none → black down (value).
+                    background: root.hue-colour;
+                    Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        background: @linear-gradient(90deg, Theme.picker-sv-white, transparent);
+                    }
+                    Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        background: @linear-gradient(180deg, transparent, Theme.picker-sv-black);
+                    }
+                    // The thumb: the projection's ring.
+                    Rectangle {
+                        x: parent.width * root.sat - self.width / 2;
+                        y: parent.height * (1.0 - root.val) - self.height / 2;
+                        width: Theme.space-2;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        border-width: Theme.focus-ring-width;
+                        border-color: Theme.picker-sv-white;
+                    }
+                }
+            }
+            // The hue bar: the pair's second tab stop (below the SV
+            // area — ruling 1); drag / click / Left-Right.
+            bar-scope := FocusScope {
+                min-height: Theme.space-5;
+                max-height: Theme.space-5;
+                focus-on-tab-navigation: true;
+                accessible-role: AccessibleRole.slider;
+                accessible-label: "Hue";
+                accessible-value: root.hue;
+                accessible-action-increment => { root.nudge-hue(root.hue-step); }
+                accessible-action-decrement => { root.nudge-hue(-root.hue-step); }
+                key-pressed(event) => {
+                    if (event.text == Key.LeftArrow) {
+                        root.nudge-hue(-root.hue-step);
+                        accept
+                    } else if (event.text == Key.RightArrow) {
+                        root.nudge-hue(root.hue-step);
+                        accept
+                    } else {
+                        reject
+                    }
+                }
+                bar-touch := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    mouse-cursor: MouseCursor.pointer;
+                    changed pressed => {
+                        if (self.pressed) {
+                            bar-scope.focus();
+                            root.hue-picked(self.hue-at(self.mouse-x));
+                        }
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            root.hue-picked(self.hue-at(self.mouse-x));
+                        }
+                    }
+                    public function hue-at(pos: length) -> float {
+                        return clamp(pos / max(0.0001px, self.width), 0.0, 0.9999)
+                            * 360.0;
+                    }
+                }
+                HueRamp {
+                    x: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: Theme.radius-small;
+                    border-width: bar-scope.has-focus ? Theme.focus-ring-width : 0;
+                    border-color: Semantic.focus-ring;
+                    // The thumb: the projection's ring.
+                    Rectangle {
+                        x: parent.width * (root.hue / 360.0) - self.width / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: Theme.space-2;
+                        height: parent.height;
+                        border-radius: Theme.radius-small;
+                        border-width: Theme.focus-ring-width;
+                        border-color: Theme.picker-sv-white;
+                    }
+                }
+            }
+        }
+
+        // ── The colour×tone grid (§2): ONE tab stop wrapping the
+        // 9-column × 3-row lattice; the cells compress to the 24 px
+        // floor, never below (§2.5).
+        if (root.mode != PickMode.free-only): FocusScope {
+            focus-on-tab-navigation: true;
+            accessible-role: AccessibleRole.table;
+            accessible-label: "Label colour palette";
+            // Recognition over recall (§2.4): focus lands on the
+            // armed tone.
+            changed has-focus => {
+                root.grid-focused = self.has-focus;
+                if (self.has-focus) {
+                    root.cursor = clamp(root.swatch-selected, 0, Math.max(0, root.swatches.length - 1));
+                }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.LeftArrow) {
+                    root.move-cursor(-1, 0);
+                    accept
+                } else if (event.text == Key.RightArrow) {
+                    root.move-cursor(1, 0);
+                    accept
+                } else if (event.text == Key.UpArrow) {
+                    root.move-cursor(0, -1);
+                    accept
+                } else if (event.text == Key.DownArrow) {
+                    root.move-cursor(0, 1);
+                    accept
+                } else if (event.text == Key.Home) {
+                    root.cursor = root.cursor-row();
+                    accept
+                } else if (event.text == Key.End) {
+                    root.cursor = 8 * 3 + root.cursor-row();
+                    accept
+                } else if (event.text == Key.Return || event.text == " ") {
+                    root.activate-cursor();
+                    accept
+                } else {
+                    reject
+                }
+            }
+            palette := GridLayout {
+                width: 100%;
+                spacing: Theme.space-1;
+                for swatch[index] in root.swatches: Rectangle {
+                    col: Math.floor(index / 3);
+                    row: Math.mod(index, 3);
+                    // The compression law (§2.5): max space-6, min
+                    // space-5 — explicit min/max tokens, never a bare
+                    // `width:` (the #1598 class).
+                    min-width: Theme.space-5;
+                    max-width: Theme.space-6;
+                    min-height: Theme.space-5;
+                    max-height: Theme.space-6;
+                    border-radius: Theme.radius-small;
+                    background: swatch;
+                    // SC 1.4.11 (§4): light tone ladders on the panel
+                    // surface alone don't guarantee 3:1 — every cell
+                    // always carries the hairline.
+                    border-width: index == root.swatch-selected
+                        || (root.grid-focused && index == root.cursor)
+                        ? Theme.focus-ring-width : Theme.hairline-width;
+                    border-color: cell-touch.has-hover || index == root.swatch-selected
+                        || (root.grid-focused && index == root.cursor)
+                        ? Semantic.focus-ring : Theme.border;
+                    cell-touch := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => root.swatch-clicked(index);
+                    }
+                }
+            }
+        }
+    }
+
+    public function nudge-hue(delta: float) -> bool {
+        root.hue-picked(Math.mod(root.hue + delta + 360.0, 360.0));
+        return true;
+    }
+    public function nudge-sat-val(sat-delta: float, val-delta: float) -> bool {
+        root.sat-val-picked(clamp(root.sat + sat-delta, 0.0, 1.0), clamp(root.val + val-delta, 0.0, 1.0));
+        return true;
+    }
+}

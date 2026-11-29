@@ -232,3 +232,35 @@ Known foreign failure tolerated per the dispatcher: only
 
 Estimated diff: ~210 lines slint (widget) + ~90 (probe) + ~380
 (probe tests).
+
+## 9. Implementation addendum (recorded deviations, 2026-11-29)
+
+Landed during stage 2; each is a deviation from an origin with its
+reason:
+
+- **SV band height token**: design report §3.2's prose says "height
+  64 px (`space-7 + space-2`)" but that token sum computes 56 px
+  (space-7 = 48, space-2 = 8) — the report is internally
+  inconsistent. Ruling 5's normative number (the wide band 344×64,
+  8.6× the current 16×48 pointer area) wins: the widget binds
+  `Theme.space-8` (64 px) for the SV band's min/max-height.
+- **D-5 revision — `grid-width` seam dropped**: layout-managed
+  `width` on a `GridLayout` evaluates at init and never emits a
+  `changed` callback, so the planned `out property <length>
+  grid-width` could only ever read 0. The compression/full-width
+  probes pin the geometry behaviourally instead (click matrices at
+  the full, compressed and floor lattices) — strictly stronger
+  evidence than a width read. The `out property <int> cursor` seam
+  stays as planned.
+- **`accessible-action-activate` not available**: Slint 1.18's
+  `FocusScope` exposes only the increment/decrement accessible
+  actions; the report §2.4's "the FocusScope's
+  `accessible-action-activate`" spelling doesn't compile. Keyboard
+  activation rides the key-pressed grammar (Enter/Space), which the
+  probe pins.
+- **TDD red-state shape**: as pre-decided in D-6, the brand-new
+  widget + its probe compile-couple; the tests were authored first
+  and driven red→green through the five fix iterations inside the
+  single feat commit (function-call spelling, `Key.Return`, the
+  FocusScope activate callback, the geometry constants, the free-only
+  scan corrections).
