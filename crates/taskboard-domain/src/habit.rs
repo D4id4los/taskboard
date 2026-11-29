@@ -3491,6 +3491,107 @@ mod hf4_schedule_tests {
         assert_eq!(back, set);
     }
 
+    /// The walk reads the wire mask bit-by-bit, Monday-first, and the
+    /// raw mask round-trips (the masked wire value, never the raw byte).
+    #[test]
+    fn weekday_set_days_walks_the_wire_mask_monday_first() {
+        let assert_days = |bits: u8, expected: &[Weekday]| {
+            let set = WeekdaySet::from_bits(bits).expect("in-mask bits mint");
+            let got: Vec<Weekday> = set.days().collect();
+            assert_eq!(got, expected, "mask {bits:#04x}");
+            assert_eq!(u8::from(set), bits, "the wire mask round-trips");
+        };
+        assert_eq!(
+            WeekdaySet::from_bits(0).map(|s| s.days().count()),
+            None,
+            "the empty mask is unmintable"
+        );
+        assert_days(0x01, &[Weekday::Mon]);
+        assert_days(0x02, &[Weekday::Tue]);
+        assert_days(0x40, &[Weekday::Sun]);
+        assert_days(0x15, &[Weekday::Mon, Weekday::Wed, Weekday::Fri]);
+        assert_days(
+            0x7F,
+            &[
+                Weekday::Mon,
+                Weekday::Tue,
+                Weekday::Wed,
+                Weekday::Thu,
+                Weekday::Fri,
+                Weekday::Sat,
+                Weekday::Sun,
+            ],
+        );
+        // The leniency seam masks the byte: 0xFF decodes to the seven
+        // scheduled days and its wire form is the masked mask.
+        let lenient = WeekdaySet::from(0xFF_u8);
+        assert_eq!(u8::from(lenient), 0x7F);
+        assert_eq!(lenient.days().count(), 7);
+        // contains agrees with the walk for one spot check.
+        let set = WeekdaySet::from_bits(0x15).expect("mint");
+        assert!(set.contains(Weekday::Wed));
+        assert!(!set.contains(Weekday::Tue));
+    }
+
+    /// The A1 mint: `Some` iff met ≤ scheduled; the typed empty state
+    /// is the only empty ratio.
+    #[test]
+    fn adherence_ratio_mint_rejects_above_full_and_pins_the_empty_state() {
+        assert!(
+            AdherenceRatio::mint(2, 1).is_none(),
+            "above full is corruption"
+        );
+        let full = AdherenceRatio::mint(2, 2).expect("at full mints");
+        assert_eq!(full.met(), 2);
+        assert_eq!(full.scheduled(), 2);
+        assert!(!full.is_empty());
+        assert!(AdherenceRatio::empty().is_empty());
+        assert!(
+            !AdherenceRatio::mint(0, 1)
+                .expect("zero met mints")
+                .is_empty(),
+            "zero met over a scheduled window is not the empty state"
+        );
+    }
+
+    /// The 24 h grace ends exactly 24 h after the previous period's
+    /// end: at the boundary instant (midnight opening the grace
+    /// window's second day, inside a Week window where that midnight
+    /// is not a period boundary) the previous window no longer captures
+    /// a surplus completion; one second earlier it still does.
+    #[test]
+    fn attribute_window_grace_ends_at_exactly_24h_after_the_prev_period() {
+        let day = crate::days::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).unwrap(),
+        };
+        let kind = PeriodKind::Week;
+        let quota = 1_u32;
+        // The week of Mon 2026-01-05; its previous window's grace ends
+        // exactly at Tue 2026-01-06 00:00 UTC (prev end Mon 00:00 + 24 h).
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 1, 6)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_utc();
+        let natural = WindowStart::of_period(kind, day.today(at));
+        let prev = WindowStart::of_period(kind, period_before(kind, natural.as_date()));
+        let count = |w: WindowStart| if w == prev { 0_u32 } else { quota };
+        assert_eq!(
+            attribute_window(kind, quota, count, at, day),
+            natural,
+            "at the grace boundary the natural window owns the completion"
+        );
+        // One second earlier the under-quota previous window still
+        // captures the completion.
+        let inside = at - chrono::TimeDelta::try_seconds(1).unwrap();
+        assert_eq!(
+            attribute_window(kind, quota, count, inside, day),
+            prev,
+            "inside the grace the under-quota previous window captures it"
+        );
+    }
+
     /// US-5 AC-1 (Σ extension): a weekly/monthly window whose scheduled
     /// days have not begun is transparent — an unmet pre-schedule
     /// window neither counts nor breaks, in both arms (week + month);
