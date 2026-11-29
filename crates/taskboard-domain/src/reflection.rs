@@ -801,6 +801,52 @@ mod tests {
         }
     }
 
+    /// A live, open task for the `window_misses` fixtures.
+    fn miss_task(
+        raw: u128,
+        scheduled: Option<DateTime<Utc>>,
+        duedate: Option<DateTime<Utc>>,
+        order: i64,
+    ) -> crate::entities::Task {
+        crate::entities::Task {
+            id: TaskId::from(uuid::Uuid::from_u128(raw)),
+            remote: None,
+            title: format!("miss {raw}"),
+            description: String::new(),
+            duedate,
+            scheduled,
+            done: None,
+            stack: crate::ids::StackId::from(uuid::Uuid::from_u128(1)),
+            order,
+            label_memberships: BTreeMap::default(),
+            effort: None,
+            importance: None,
+            urgency: None,
+            recur: None,
+            kind: crate::entities::TaskKind::Standard,
+            archived: false,
+            deleted: false,
+            clocks: crate::entities::TaskClocks {
+                title: ts(100),
+                description: ts(100),
+                duedate: ts(100),
+                scheduled: ts(100),
+                done: ts(100),
+                position: ts(100),
+                effort: ts(100),
+                importance: ts(100),
+                urgency: ts(100),
+                recur: ts(100),
+                kind: ts(100),
+                archived: ts(100),
+                deleted: ts(100),
+            },
+            authors: crate::entities::TaskAuthors::default(),
+            remote_seen: None,
+            remote_baseline: None,
+        }
+    }
+
     #[test]
     fn rating_mint_accepts_one_through_five_and_rejects_the_rest() {
         for n in 1..=5 {
@@ -1271,6 +1317,58 @@ mod tests {
         assert_eq!(report.applied, 0);
         assert_eq!(report.skipped_stale, 1);
         assert!(state.entries[&local.id].is_live());
+    }
+
+    /// The `>=` guard ties apply to tombstones too (D-ES4): an
+    /// equal-clock tombstone over a *live* row settles it — "already"
+    /// is the settled conjunction, never the bare clock tie.
+    #[test]
+    fn import_tombstone_wins_the_equal_clock_tie_over_a_live_row() {
+        let local = entry(1);
+        let mut state = home(std::slice::from_ref(&local));
+        let report = import_reflections(
+            &mut state,
+            &[ImportedReflection::Tombstone {
+                id: local.id,
+                clock: local.updated_at,
+            }],
+        );
+        assert_eq!(report.applied, 1);
+        let stored = &state.entries[&local.id];
+        assert!(stored.deleted);
+        assert_eq!(stored.updated_at, local.updated_at);
+        assert_eq!(stored.text, local.text, "the body stays in place");
+    }
+
+    /// The miss anchors strictly before `now`: an anchor exactly at
+    /// `now` is not a miss; one inside the window before `now` is.
+    #[test]
+    fn window_misses_excludes_an_anchor_exactly_at_now() {
+        let now = ts(1_000_000);
+        let start = now - chrono::TimeDelta::try_hours(1).unwrap();
+        let end = now + chrono::TimeDelta::try_hours(1).unwrap();
+        let at_now = miss_task(1, Some(now), None, 0);
+        let before_now = miss_task(
+            2,
+            Some(now - chrono::TimeDelta::try_minutes(1).unwrap()),
+            None,
+            1,
+        );
+        let tasks = BTreeMap::from([(at_now.id, at_now), (before_now.id, before_now.clone())]);
+        let misses = window_misses(&tasks, now, (start, end));
+        assert_eq!(misses, vec![before_now.id]);
+        // The due anchor qualifies through the same strictness.
+        let due_before = miss_task(
+            3,
+            None,
+            Some(now - chrono::TimeDelta::try_minutes(2).unwrap()),
+            2,
+        );
+        let tasks = BTreeMap::from([(due_before.id, due_before.clone())]);
+        assert_eq!(
+            window_misses(&tasks, now, (start, end)),
+            vec![due_before.id]
+        );
     }
 
     /// The tombstone the home already holds (same clock) is a no-op —
