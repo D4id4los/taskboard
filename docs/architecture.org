@@ -190,6 +190,25 @@ can still be lost within one poll interval, time-entry history stays
 on the origin board's document (board-level by design), and
 convergence trails adoption by one cycle.
 
+** The undo command journal and the board verbs (ADR 0019)
+
+The command journal backs the global undo/redo reflex (the engine
+synthesizes same-verb inverses from the entries' pre-images; the
+derived =UndoView= projection feeds the toast/picker surfaces and the
+CLI =undo=/=redo= receipts, and the =redo_delete_board= fact names a
+redo target that re-arms its ceremony). Wave 1 (#357/#980) makes the
+four board verbs invertible — =RenameBoard=, =SetBoardColor=,
+=SetBoardArchived= as mechanical same-verb inverses and =DeleteBoard=
+as a composite local subtree restore (pre-push: the queued delete op
+retracts and one =FlushBoardAppData= re-queues; post-push: the board
+restores *unbound* — the remote Deck board is never resurrected) —
+while the confirmations stay the first line of defense: a redo of an
+undone delete re-arms the =BoardDelete= consent ceremony (confirm
+re-deletes and advances the redo pointer; cancel dispatches nothing
+and the entry stays). The six remaining board ceremonies
+(=CreateBoard=, =BindBoard=, =RebindBoard=, =ResetBoard=,
+=UnbindBoard=, =ReconcileByTitle=) stay =NotUndoable(BoardCeremony)=.
+
 ** The kiosk appliance and its surfaces
 
 The kiosk wave's one architectural story: one process = the daemon

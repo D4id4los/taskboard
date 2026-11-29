@@ -8,6 +8,23 @@ The workspace carries a single global version (see `docs/architecture.org`);
 `scripts/bump_version.sh <major|minor|patch>` cuts release entries.
 
 ## [Unreleased]
+### Added
+
+- Board-verb undo, wave 1 (#357, #980): renaming, recoloring and
+  archiving a board undo with the usual global undo reflex, and
+  deleting a board undoes as a full local subtree restore (board,
+  stacks, tasks, labels, reminder rules) — a delete whose push already
+  ran restores the board locally and unbound (the remote Deck board is
+  never resurrected; re-binding is the user's bind ceremony). The
+  delete and archive consent captions state the recovery facts
+  (undoable within the retention window; the remote board is not
+  restored), and a redo of an undone board delete re-arms the delete
+  consent ceremony: confirming re-runs the cascade and advances the
+  redo pointer, cancelling dispatches nothing and leaves the redo
+  entry on the stack. CLI: `tasks redo` / `tasks redo to <id>` gain a
+  `--confirm` consent flag; the `tasks undo` receipt carries the
+  typed restore facts (`restored_board` / `restored_bound`).
+
 ### Changed
 
 - The `boards move` grammar collapses to one direction flag (#874):
