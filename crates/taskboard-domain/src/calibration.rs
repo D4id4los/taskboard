@@ -278,6 +278,37 @@ mod tests {
 
     // -- the generated scenario (laws L1/L3/L4/L6/L7/L8/L9) ----------------
 
+    // -- CalibrationRow::gap (the settled comparison) -----------------------
+
+    fn gap_row(estimate: Option<u64>, actual_secs: i64, tracked: bool) -> CalibrationRow {
+        CalibrationRow {
+            task: TaskId::from(uuid::Uuid::from_u128(1)),
+            title: "row".into(),
+            done: ts(1_000),
+            estimate: estimate.map(Effort::new),
+            actual: chrono::TimeDelta::try_seconds(actual_secs).unwrap(),
+            tracked,
+        }
+    }
+
+    #[test]
+    fn calibration_row_gap_requires_both_sides_and_subtracts() {
+        // Unestimated: no comparison, even when tracked.
+        assert_eq!(gap_row(None, 3_600, true).gap(), None);
+        // Untracked estimate: the actual side is not observed.
+        assert_eq!(gap_row(Some(1_800), 3_600, false).gap(), None);
+        // Both observed: signed difference, actual − estimate.
+        assert_eq!(
+            gap_row(Some(1_800), 3_600, true).gap(),
+            Some(chrono::TimeDelta::try_seconds(1_800).unwrap())
+        );
+        // Negative side: finished under estimate.
+        assert_eq!(
+            gap_row(Some(3_600), 900, true).gap(),
+            Some(chrono::TimeDelta::try_seconds(-2_700).unwrap())
+        );
+    }
+
     /// `(raw, done_offset, effort)` — a candidate task: `done_offset`
     /// is seconds from the window's start (`None` = open), `effort` in
     /// seconds (`None` = unestimated).
