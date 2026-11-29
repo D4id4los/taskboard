@@ -36,6 +36,7 @@ fn picker_state() -> taskboard_domain::AppState {
     let (_fixture, mut state) = fixture::golden_state();
     let (ancestor, head, branch) = fixture_ids();
     state.undo = UndoView {
+        redo_delete_board: None,
         can_undo: true,
         can_redo: true,
         head_label: Some("Mark done".into()),
@@ -206,6 +207,7 @@ fn us1_s3_post_switch_state_reflects_branch() {
         // children with the older line points as undo steps.
         let (_fixture, mut branch_state) = fixture::golden_state();
         branch_state.undo = UndoView {
+            redo_delete_board: None,
             can_undo: true,
             can_redo: false,
             head_label: Some("Create task".into()),

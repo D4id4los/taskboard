@@ -781,3 +781,77 @@ fn us2_s1_both_windows_carry_the_enrichment() {
         "oldest in the newest-first window is the scoped label row"
     );
 }
+
+// -- the OD-3 re-arm fact (wave-1 chunk 3, #357/#980) ----------------------
+
+/// `redo_delete_board` names the board iff the head's greatest child —
+/// the same `(created_at, id)` selection a bare `Redo` replans — is a
+/// stored `DeleteBoard`; a non-delete greatest child (or a delete that
+/// is not the greatest) names nothing.
+#[test]
+fn the_undo_view_names_the_delete_redo_target() {
+    let ids = CountingIds::new();
+    let board = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(31));
+    let other = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(32));
+    let mut journal = JournalState::default();
+    let mut root = entry_at(&ids, None, 100);
+    root.board = Some(board);
+    let mut delete_child = entry_at(&ids, Some(root.id), 300);
+    delete_child.command = crate::messages::StateCommand::DeleteBoard { board };
+    delete_child.board = Some(board);
+    let mut rename_child = entry_at(&ids, Some(root.id), 200);
+    rename_child.command = crate::messages::StateCommand::RenameBoard {
+        board: other,
+        title: "older sibling".into(),
+    };
+    rename_child.board = Some(other);
+    journal.entries = vec![root.clone(), delete_child, rename_child];
+    journal.head = Some(root.id);
+    // The delete is the greatest child: the fact names its board.
+    assert_eq!(UndoView::derive(&journal).redo_delete_board, Some(board));
+    // A NEWER non-delete child takes the greatest slot: the fact dies
+    // even though an older delete child stays on the branch.
+    let mut rename_tip = entry_at(&ids, Some(root.id), 400);
+    rename_tip.command = crate::messages::StateCommand::RenameBoard {
+        board,
+        title: "newest sibling".into(),
+    };
+    rename_tip.board = Some(board);
+    journal.entries.push(rename_tip);
+    assert_eq!(
+        UndoView::derive(&journal).redo_delete_board,
+        None,
+        "a non-delete greatest child names nothing"
+    );
+    // No children: no fact.
+    let mut childless = JournalState::default();
+    let leaf = entry_at(&ids, None, 100);
+    childless.entries = vec![leaf.clone()];
+    childless.head = Some(leaf.id);
+    assert_eq!(UndoView::derive(&childless).redo_delete_board, None);
+}
+
+/// The scoped variant (#355): the fact follows the scope — only an
+/// in-scope delete child arms the scoped strip.
+#[test]
+fn the_undo_view_scoped_redo_delete_fact_follows_the_scope() {
+    let ids = CountingIds::new();
+    let board_a = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(41));
+    let board_b = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(42));
+    let mut journal = JournalState::default();
+    let root = entry_at(&ids, None, 100);
+    let mut delete_in_b = entry_at(&ids, Some(root.id), 200);
+    delete_in_b.command = crate::messages::StateCommand::DeleteBoard { board: board_b };
+    delete_in_b.board = Some(board_b);
+    journal.entries = vec![root.clone(), delete_in_b];
+    journal.head = Some(root.id);
+    assert_eq!(
+        UndoView::derive_for_board(&journal, board_a).redo_delete_board,
+        None,
+        "the delete child is out of A's scope"
+    );
+    assert_eq!(
+        UndoView::derive_for_board(&journal, board_b).redo_delete_board,
+        Some(board_b)
+    );
+}

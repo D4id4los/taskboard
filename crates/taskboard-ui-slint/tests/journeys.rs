@@ -740,6 +740,7 @@ fn the_undo_rows_grey_from_the_published_undo_view() {
             head_label: None,
             recent: vec![],
             branch_children: Vec::new(),
+            redo_delete_board: None,
         };
         harness.engine.replace_state(live, &harness.handle);
         harness.driver.advance_time(0);
@@ -763,6 +764,7 @@ fn invoking_the_undo_rows_sends_the_engine_verbs() {
         head_label: None,
         recent: vec![],
         branch_children: Vec::new(),
+        redo_delete_board: None,
     };
     support::harness::run_journey(state, move |harness| {
         harness.press(ActionId::AppMenu);
@@ -23413,6 +23415,7 @@ fn us3_s2_main_menu_dwell_regrey_stands() {
             head_label: None,
             recent: vec![],
             branch_children: Vec::new(),
+            redo_delete_board: None,
         };
         harness.engine.replace_state(live, &harness.handle);
         harness.driver.advance_time(REPAINT_CADENCE_MS);
