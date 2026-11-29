@@ -687,6 +687,74 @@ async fn k8_completed_report_from_a_restarted_actor_reaps_the_stale_offline_epis
     );
 }
 
+/// #1613: the reap is stamp-gated. Reports travel the in-process mpsc
+/// while `ConnectorLost` arrives on the broadcast channel, so a cycle
+/// whose `read_at` predates the outage can land its `Completed` after
+/// the engine processed `ConnectorLost`. That success is a pre-outage
+/// in-flight request, not evidence the outage ended — the episode
+/// entry must survive it, and a later network verdict keeps the
+/// `Offline` hold instead of stamping the plain failure. Ordering is
+/// deterministic through the harness: the `Offline` phase is observed
+/// (the stamp exists) before the stale report is sent, and the stale
+/// report's landing is observed via its counters before the verdict.
+#[tokio::test]
+async fn k8b_a_completed_report_older_than_the_outage_does_not_reap_the_episode() {
+    let h = spawn(bound_harness()).await;
+    // Settle the row Idle on evidence, then lose the connector.
+    h.report_tx
+        .send(counter_report(
+            RemoteBoardId::deck(42),
+            std::time::Duration::ZERO,
+        ))
+        .await
+        .expect("report channel open");
+    eventually(&h.handle, |app| {
+        app.sync.aggregate().phase == SyncPhase::Idle
+    })
+    .await;
+    h.system_tx
+        .send(SystemEvent::ConnectorLost(
+            taskboard_domain::test_support::test_connector(),
+        ))
+        .expect("broadcast");
+    eventually(&h.handle, |app| {
+        app.sync.aggregate().phase == SyncPhase::Offline
+    })
+    .await;
+
+    // The pre-outage in-flight cycle: its `read_at` strictly predates
+    // the episode stamp (the harness clock is fixed at `T0`, so the
+    // engine stamps the episode at `T0`).
+    h.report_tx
+        .send(counter_report_with_read_at(
+            RemoteBoardId::deck(42),
+            std::time::Duration::ZERO,
+            common::ts(T0 - 1),
+        ))
+        .await
+        .expect("report channel open");
+    // The stale report landed (its snapshot evidence applied — the
+    // phase re-stamps Idle) but must not have reaped the entry.
+    eventually(&h.handle, |app| {
+        app.sync.aggregate().phase == SyncPhase::Idle
+    })
+    .await;
+
+    // The outage continues: a network verdict must still find the
+    // episode entry — `Offline`, never the plain failure stamp.
+    h.report_tx
+        .send(failed_report())
+        .await
+        .expect("report channel open");
+    eventually(&h.handle, |app| app.sync.aggregate().counters.failures == 1).await;
+    assert_eq!(
+        h.handle.shared_state().load_full().sync.aggregate().phase,
+        SyncPhase::Offline,
+        "a Completed report whose read_at predates the outage must not \
+         reap the episode entry; the hold survives for the episode"
+    );
+}
+
 /// A7's empty-target sibling: a `ConnectorLost` for a connector with no
 /// bound boards writes nothing anywhere.
 #[tokio::test]
@@ -2384,6 +2452,16 @@ async fn j5_attach_during_drain_is_declined_typed() {
 /// A `Completed` report with a non-empty snapshot (two stacks, three
 /// tasks, one label) and one landed push outcome.
 fn counter_report(board: RemoteBoardId, duration: std::time::Duration) -> SyncReport {
+    counter_report_with_read_at(board, duration, chrono::DateTime::<chrono::Utc>::MAX_UTC)
+}
+
+/// The k8 neighbourhood's stale-report twin: a `Completed` whose
+/// `read_at` the test pins explicitly (#1613).
+fn counter_report_with_read_at(
+    board: RemoteBoardId,
+    duration: std::time::Duration,
+    read_at: chrono::DateTime<chrono::Utc>,
+) -> SyncReport {
     SyncReport::Completed {
         app_data: taskboard_domain::AppDataEvidence::Absent,
         duration,
@@ -2430,7 +2508,7 @@ fn counter_report(board: RemoteBoardId, duration: std::time::Duration) -> SyncRe
             op: taskboard_domain::OpId(uuid::Uuid::from_u128(500)),
             result: taskboard_domain::PushResult::Applied { echo: None },
         }],
-        read_at: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+        read_at,
         features: taskboard_domain::DeckFeatures::CONSERVATIVE,
     }
 }
