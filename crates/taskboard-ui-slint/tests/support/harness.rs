@@ -463,3 +463,39 @@ where
         job,
     )
 }
+
+/// Walks Tab (bounded loop — the stop layout is the dialog's, not the
+/// caller's contract) until the addressed tab stop holds focus, and
+/// returns its settled window-space rect (`focused_rect`, the
+/// #1023-safe geometry seam). "Settled": the dialog's height
+/// transition re-centers the panel, so the rect is polled on the mock
+/// clock to quiescence (unchanged across three consecutive passes) —
+/// a mid-transition read would dispatch the click against a stale
+/// origin. Shared by the labels-palette journeys and probes (the
+/// Sonar new-code dedup; both tiers drive the same `Harness`).
+pub fn focus_stop(harness: &mut Harness, address: &str) -> (f32, f32, f32, f32) {
+    for _ in 0..24 {
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        if harness.driver.focused_label().as_deref() == Some(address) {
+            let mut previous: Option<(f32, f32, f32, f32)> = None;
+            let mut stable = 0;
+            for _ in 0..64 {
+                harness.driver.advance_time(0);
+                let current = harness.driver.focused_rect();
+                #[allow(clippy::float_cmp)] // exact quiescence contract
+                if current.is_some() && current == previous {
+                    stable += 1;
+                } else {
+                    stable = 0;
+                }
+                previous = current;
+                if stable >= 3 {
+                    return previous.expect("a settled rect");
+                }
+            }
+            panic!("the {address:?} rect settles within the deadline");
+        }
+    }
+    panic!("the {address:?} stop is reachable as a tab stop");
+}
