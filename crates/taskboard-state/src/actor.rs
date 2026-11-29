@@ -481,8 +481,17 @@ async fn run_loop(
     // every backoff cycle's `Failed { Network }` verdict must not
     // overwrite the `ConnectorLost` stamp (k7; the journey's D5-18
     // per-board health read depends on the steady state).
-    let mut lost_connectors: std::collections::HashSet<taskboard_domain::ConnectorId> =
-        std::collections::HashSet::new();
+    // The set's value is the episode-start stamp (#1613): the engine
+    // clock's instant when `ConnectorLost` inserted the connector. A
+    // `Completed` report reaps the entry only when the report's
+    // `read_at` postdates the stamp — a cycle that read the engine
+    // state *before* the outage is in-flight, and its success (an
+    // mpsc-delivered report can land after the broadcast-borne
+    // `ConnectorLost` was processed) is not evidence the outage ended.
+    let mut lost_connectors: std::collections::HashMap<
+        taskboard_domain::ConnectorId,
+        chrono::DateTime<chrono::Utc>,
+    > = std::collections::HashMap::new();
     // The reminder tick arm (design §5.2), deadline-driven (D2): the
     // wake is `min(next due instant, now + tick)` at the *live*
     // `settings.tick_secs` — the tick is the fallback sweep, never the
@@ -603,8 +612,19 @@ async fn run_loop(
                     // entry is over. Reap here, idempotent with the
                     // `ConnectorRestored` edge: during a genuine outage
                     // no `Completed` reports arrive, so a live episode
-                    // is never dropped early.
-                    if let taskboard_domain::SyncReport::Completed { connector, .. } = &report {
+                    // is never dropped early. (#1613) Stamp-gated: only
+                    // a report whose `read_at` postdates the episode
+                    // stamp counts — a cycle that read the engine state
+                    // before the outage was in-flight when
+                    // `ConnectorLost` arrived, and its (later-landing)
+                    // success is not evidence the outage ended.
+                    if let taskboard_domain::SyncReport::Completed {
+                        connector, read_at, ..
+                    } = &report
+                        && lost_connectors
+                            .get(connector)
+                            .is_some_and(|stamp| read_at > stamp)
+                    {
                         lost_connectors.remove(connector);
                     }
                     let day = core.settings().day_calendar(day_roll.offset);
@@ -697,8 +717,9 @@ async fn run_loop(
                 Ok(SystemEvent::ConnectorLost(c)) if !draining => {
                     // One connector's episode: only its boards flip.
                     // Idempotent per board, so the authority's global
-                    // follow-up (N=1) is a no-op second pass.
-                    lost_connectors.insert(c.clone());
+                    // follow-up (N=1) is a no-op second pass. The
+                    // episode's start stamp arms the #1613 reap gate.
+                    lost_connectors.insert(c.clone(), clock.as_ref().now());
                     go_offline(
                         &mut core,
                         &shared,
@@ -1050,7 +1071,10 @@ async fn ingest_sync_report(
     seams: IngestSeams<'_>,
     metrics: &EngineMetrics,
     system_out: &broadcast::WeakSender<SystemEvent>,
-    lost_connectors: &std::collections::HashSet<taskboard_domain::ConnectorId>,
+    lost_connectors: &std::collections::HashMap<
+        taskboard_domain::ConnectorId,
+        chrono::DateTime<chrono::Utc>,
+    >,
     report: taskboard_domain::SyncReport,
     day: taskboard_domain::days::DayCalendar,
 ) {
@@ -1248,7 +1272,7 @@ async fn ingest_sync_report(
             // cycle. Non-network kinds (and any verdict from a
             // connected connector) keep the plain failure phase.
             let phase = if matches!(kind, taskboard_domain::SyncErrorKind::Network)
-                && lost_connectors.contains(&connector)
+                && lost_connectors.contains_key(&connector)
             {
                 SyncPhase::Offline
             } else {
