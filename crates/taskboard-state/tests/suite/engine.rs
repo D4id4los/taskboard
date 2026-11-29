@@ -4607,3 +4607,355 @@ async fn cross_connector_report_folds_nothing() {
     assert_eq!(after.tasks.len(), before.tasks.len());
     drop(h);
 }
+
+// ---------------------------------------------------------------------
+// #1611 survivor kills (2026-11-29 mutation chunk). One behavior per
+// test, lowest reachable layer; the A-series harness reused verbatim.
+// ---------------------------------------------------------------------
+
+/// A recording repo seeded with one bound board (deck 42) — the shape
+/// the report-attribution scenarios below need.
+fn bound_recording_repo() -> Arc<RecordingRepository> {
+    Arc::new(RecordingRepository {
+        inner: InMemoryRepository::with_state(common::seed_bound_board_state("board")),
+        log: std::sync::Mutex::new(Vec::new()),
+    })
+}
+
+/// The `mark_bound_syncing` true-leg: a `RequestSync` over a bound
+/// board flips the row's memory-only phase to `Syncing` and publishes
+/// it (mutant: the marker constant-false-s and the flip never lands).
+#[tokio::test]
+async fn survivor_request_sync_marks_the_bound_board_syncing() {
+    let h = spawn(bound_harness()).await;
+    let reply = h.handle.execute(StateCommand::RequestSync).await;
+    assert!(
+        matches!(reply, Ok(CommandOutcome::SyncRequested)),
+        "the nudge forwards, got {reply:?}"
+    );
+    eventually(&h.handle, |app| {
+        app.sync
+            .iter()
+            .any(|(_, row)| row.phase == SyncPhase::Syncing)
+    })
+    .await;
+}
+
+/// The `mark_bound_syncing` false-leg: over a board-less connector the
+/// marker reports "nothing changed" — no repaint signal may fire
+/// (mutant: constant-true publishes on every nudge).
+#[tokio::test]
+async fn survivor_request_sync_over_no_bound_board_publishes_nothing() {
+    let h = harness().await;
+    let mut signals = h.handle.subscribe();
+    let reply = h.handle.execute(StateCommand::RequestSync).await;
+    assert!(matches!(reply, Ok(CommandOutcome::SyncRequested)));
+    h.handle.flush().await;
+    assert_eq!(
+        drain_signals(&mut signals),
+        0,
+        "nothing marked, nothing published"
+    );
+}
+
+/// The `sync_status_action` carry-over: a failed verdict row keeps the
+/// prior cycle's sidecar health and probed features (mutants: the
+/// `sidecar`/`features` fields drop to their defaults).
+#[tokio::test]
+async fn survivor_failed_verdict_row_keeps_sidecar_and_features() {
+    let repo = bound_recording_repo();
+    let h = spawn(Spawner {
+        repo: repo.clone(),
+        ..Spawner::default()
+    })
+    .await;
+
+    // Cycle one: a Completed report derives non-default sidecar health
+    // and features onto the row (the F3 shape).
+    let mut report = completed_report();
+    {
+        let taskboard_domain::SyncReport::Completed {
+            ref mut app_data, ..
+        } = report
+        else {
+            unreachable!("fixture");
+        };
+        *app_data = taskboard_domain::AppDataEvidence::Unreadable(
+            taskboard_domain::AppDataUnreadable::FormatTooNew { format: 99 },
+        );
+    }
+    h.report_tx.send(report).await.expect("report channel open");
+    eventually(&h.handle, |app| {
+        app.sync.iter().any(|(_, row)| {
+            row.sidecar
+                == taskboard_domain::SidecarHealth::Unreadable(
+                    taskboard_domain::AppDataUnreadable::FormatTooNew { format: 99 },
+                )
+        })
+    })
+    .await;
+
+    // Cycle two: a push-less failed verdict rewrites the row — the
+    // carry-over is the observable contract.
+    repo.clear_batches();
+    h.report_tx
+        .send(SyncReport::Failed {
+            connector: taskboard_domain::test_support::test_connector(),
+            kind: SyncErrorKind::Server,
+            pushes: Vec::new(),
+            read_at: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+            board: None,
+            duration: std::time::Duration::ZERO,
+            features: taskboard_domain::DeckFeatures::CONSERVATIVE,
+        })
+        .await
+        .expect("report channel open");
+    h.handle.flush().await;
+
+    let verdict_rows: Vec<taskboard_domain::SyncStatus> = repo
+        .batches()
+        .iter()
+        .flatten()
+        .filter_map(|action| match action {
+            PersistenceAction::UpsertSyncStatus(_, row) => Some(row.clone()),
+            _ => None,
+        })
+        .collect();
+    let verdict = verdict_rows
+        .iter()
+        .find(|row| matches!(row.phase, SyncPhase::Failed { .. }))
+        .expect("the failed verdict row is persisted");
+    assert!(
+        matches!(verdict.phase, SyncPhase::Failed { .. }),
+        "the phase flips"
+    );
+    assert_eq!(
+        verdict.sidecar,
+        taskboard_domain::SidecarHealth::Unreadable(
+            taskboard_domain::AppDataUnreadable::FormatTooNew { format: 99 }
+        ),
+        "the sidecar health carries over"
+    );
+    assert_eq!(
+        verdict.features,
+        taskboard_domain::DeckFeatures::CONSERVATIVE,
+        "the probed features carry over"
+    );
+}
+
+/// The retired-binding drop guard (#1611's actor survivor): after an
+/// unbind retired this binding, a stale Completed Deck cycle for it
+/// must fold as nothing — no duplicate board materializes (mutant: the
+/// guard is `false` and the fold mints a second board).
+#[tokio::test]
+async fn survivor_a_stale_deck_cycle_for_a_retired_binding_drops() {
+    let h = spawn(bound_harness()).await;
+
+    // The unbind retires the deck binding (the R9c in-process set).
+    let unbound = h
+        .handle
+        .execute(StateCommand::UnbindBoard {
+            board: h.board_id(),
+        })
+        .await;
+    assert!(
+        matches!(unbound, Ok(CommandOutcome::Unbound { .. })),
+        "the unbind lands, got {unbound:?}"
+    );
+    h.handle.flush().await;
+
+    // The cycle that overlapped the unbind finally lands.
+    h.report_tx
+        .send(counter_report(
+            RemoteBoardId::deck(42),
+            std::time::Duration::from_millis(5),
+        ))
+        .await
+        .expect("report channel open");
+
+    // Quiescence barrier: a later command publishes; after it, the
+    // stale cycle's fate is settled.
+    let marker = h
+        .handle
+        .execute(StateCommand::CreateStack {
+            board: h.board_id(),
+            title: "marker".into(),
+            order: 1,
+        })
+        .await;
+    assert!(marker.is_ok(), "the engine still commands");
+    h.handle.flush().await;
+
+    let after = h.handle.shared_state().load_full();
+    assert_eq!(
+        after.boards.len(),
+        1,
+        "the stale cycle minted no duplicate board"
+    );
+    assert!(
+        after.boards.values().all(|board| board.remote.is_none()),
+        "the stale cycle did not re-bind the unbound board"
+    );
+}
+
+/// The drain quiescence predicate (ADR 0008): during a drain the engine
+/// keeps ingesting sync reports until the *reports* lane closes — the
+/// sync actor's exit is exactly when the last cycle's evidence has
+/// landed (mutant: the `!` deletion exits while reports are open).
+#[tokio::test]
+async fn survivor_drain_keeps_ingesting_reports_until_the_lane_closes() {
+    let h = spawn(bound_harness()).await;
+    h.system_tx.send(SystemEvent::Shutdown).expect("broadcast");
+    wait_draining(&h.handle).await;
+
+    h.report_tx
+        .send(counter_report(
+            RemoteBoardId::deck(42),
+            std::time::Duration::from_millis(5),
+        ))
+        .await
+        .expect("the reports lane is still open during the drain");
+    eventually(&h.handle, |app| app.sync.aggregate().counters.cycles == 1).await;
+
+    drop(h.report_tx);
+    drop(h.user_data_tx);
+    tokio::time::timeout(Duration::from_secs(60), h.join)
+        .await
+        .expect("engine exits after the drain completes")
+        .expect("clean exit");
+}
+
+/// The all-lanes-closed break predicate: closing *only* the commands
+/// lane must not break the loop — reports keep ingesting (mutant: the
+/// `&&`→`||` split breaks early on the commands closure alone).
+#[tokio::test]
+async fn survivor_closing_only_the_commands_lane_keeps_the_loop_alive() {
+    let repo = bound_recording_repo();
+    let Harness {
+        handle,
+        report_tx,
+        user_data_tx,
+        system_tx,
+        sync_in,
+        notifications,
+        join,
+    } = spawn(Spawner {
+        repo: repo.clone(),
+        ..Spawner::default()
+    })
+    .await;
+    // The handle owns the commands lane's last sender; drop it (and
+    // keep the system bus open — the break predicate must not fire on
+    // the commands closure alone).
+    drop(handle);
+    drop(sync_in);
+    drop(notifications);
+
+    report_tx
+        .send(counter_report(
+            RemoteBoardId::deck(42),
+            std::time::Duration::from_millis(5),
+        ))
+        .await
+        .expect("the reports lane is still open");
+    // The repo batch is the landing witness (the handle is gone, so the
+    // published snapshot is unreachable); a deadline poll, never a sleep.
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if !repo.batches().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the report is ingested after the commands lane closes");
+
+    drop(report_tx);
+    drop(user_data_tx);
+    drop(system_tx);
+    tokio::time::timeout(Duration::from_secs(60), join)
+        .await
+        .expect("engine exits once every lane closes")
+        .expect("clean exit");
+}
+
+/// The files-lane counter delta (#1611's `SyncCounters` survivors in the
+/// files ingestion block): a Files-tagged snapshot counts the same
+/// `1 + stacks + tasks + labels` pulls and the landed pushes onto its
+/// board's row.
+#[tokio::test]
+async fn survivor_a_files_cycle_counts_pulls_and_pushes_on_its_board() {
+    // The board must be files-bound for the report to resolve; the
+    // fixture binds deck 42, so bind a second board files-side instead.
+    let mut state = PersistedState::default();
+    let mut board = common::board("files board");
+    board.remote = Some(taskboard_domain::RemoteBoardBinding {
+        connector: taskboard_domain::ConnectorId::from("files-sync"),
+        board: RemoteBoardId::files(uuid::Uuid::from_u128(3_300)),
+    });
+    state.boards.insert(board.id, board);
+    let repo = Arc::new(RecordingRepository {
+        inner: InMemoryRepository::with_state(state),
+        log: std::sync::Mutex::new(Vec::new()),
+    });
+    let h = spawn(Spawner {
+        repo: repo.clone(),
+        ..Spawner::default()
+    })
+    .await;
+
+    let files_uuid = uuid::Uuid::from_u128(3_300);
+    let files_board = RemoteBoardId::files(files_uuid);
+    let label = taskboard_domain::Label {
+        id: taskboard_domain::LabelId::from(uuid::Uuid::from_u128(9)),
+        remote: None,
+        board: taskboard_domain::BoardId::from_uuid(files_uuid),
+        title: "tag".into(),
+        color: taskboard_domain::Color::new("ff0000"),
+        deleted: false,
+        clocks: taskboard_domain::LabelClocks {
+            title: common::ts(T0),
+            color: common::ts(T0),
+            deleted: common::ts(T0),
+        },
+        authors: taskboard_domain::entities::LabelAuthors::default(),
+        remote_seen: None,
+    };
+    let snapshot = taskboard_domain::remote::FilesBoardSnapshot {
+        board: files_board,
+        up_to_seq: 1,
+        board_row: None,
+        stacks: Vec::new(),
+        tasks: Vec::new(),
+        labels: vec![label],
+        sections: None,
+    };
+    h.report_tx
+        .send(SyncReport::Completed {
+            app_data: taskboard_domain::AppDataEvidence::Absent,
+            duration: std::time::Duration::from_millis(7),
+            connector: taskboard_domain::ConnectorId::from("files-sync"),
+            snapshot: Box::new(taskboard_domain::RemoteBoardSnapshot::Files(snapshot)),
+            validators: test_validators(),
+            pushes: vec![taskboard_domain::PushOutcome {
+                op: taskboard_domain::OpId(uuid::Uuid::from_u128(501)),
+                result: taskboard_domain::PushResult::Applied { echo: None },
+            }],
+            read_at: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+            features: taskboard_domain::DeckFeatures::CONSERVATIVE,
+        })
+        .await
+        .expect("report channel open");
+
+    eventually(&h.handle, |app| app.sync.aggregate().counters.cycles == 1).await;
+    let counters = h
+        .handle
+        .shared_state()
+        .load_full()
+        .sync
+        .aggregate()
+        .counters;
+    assert_eq!(counters.pulls, 2, "1 board + 1 label");
+    assert_eq!(counters.pushes, 1, "the landed push outcome");
+}
