@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! The board-verb undo journeys (wave-1, #357/#980 — the accepted UX
+//! journey plan's §6 wiring rows W-1…W-6): the four board verbs
+//! compose with the pre-existing global undo reflex
+//! (`ActionId::AppUndo` → `StateCommand::Undo`) and its toast rows —
+//! the rows are generic (`UndoView`-driven); the wave's delta is that
+//! the board verbs' heads now classify as undoable, so the
+//! composition works. Assertion discipline is the journeys suite's:
+//! terminal state in the presented model + the typed commands at the
+//! fake-engine boundary + the typed window facts (the strips'
+//! `RecoveryFacts` flags — the caption text is never an oracle).
+
+use crate::support;
+
+use support::driver::JourneyDriver as _;
+use support::fixture;
+use support::harness::Harness;
+
+use taskboard_domain::StateCommand;
+use taskboard_domain::ids::BoardId;
+use taskboard_ui_slint::actions::ActionId;
+
+/// Mounts the two-board fixture on the board view (the ceremonies
+/// harness's opener: the delete/archive verbs act on the selected
+/// board — routed, never preset-bound).
+fn board_journey(
+    state: taskboard_domain::AppState,
+    body: impl FnOnce(&mut Harness) + Send + 'static,
+) {
+    support::harness::run_journey(state, move |harness| {
+        harness.handle.dispatch_action(ActionId::NavFocusBoard);
+        harness.driver.advance_time(0);
+        body(harness);
+    });
+}
+
+/// The fixture's selected board (board one — the seed, the canonical
+/// order's head).
+fn selected_board(harness: &Harness) -> BoardId {
+    *harness
+        .engine
+        .snapshot()
+        .boards
+        .keys()
+        .next()
+        .expect("fixture board")
+}
+
+/// Commits a rename over the selected board through the real dispatch
+/// path (the registry verb opens the seeded editor; the field's
+/// committed seam is the Enter twin — click ≡ key at every step).
+fn commit_rename(harness: &mut Harness, title: &str) {
+    harness.handle.dispatch_action(ActionId::BoardRename);
+    harness.driver.advance_time(0);
+    harness
+        .handle
+        .window()
+        .invoke_board_rename_field_committed(title.into());
+    harness.driver.advance_time(0);
+}
+
+/// US-1/S1 (W-3, AC-1): a board-verb commit routes the exact verb and
+/// the undo line's head is the board verb — the toast row is the
+/// generic `UndoView` affordance (`can_undo` reads true after the
+/// settle; the row labels are presentation, never asserted).
+#[test]
+fn us1_s1_board_verb_commit_offers_undo() {
+    let (_fixture, state) = fixture::two_board_state();
+    board_journey(state, |harness| {
+        let board = selected_board(harness);
+        commit_rename(harness, "renamed");
+        harness.assert_commands(&[StateCommand::RenameBoard {
+            board,
+            title: "renamed".into(),
+        }]);
+        harness.engine.settle(&harness.handle);
+        assert!(
+            harness.engine.snapshot().undo.can_undo,
+            "the board verb's commit arms the undo reflex"
+        );
+    });
+}
+
+/// US-1/S2 (W-3, AC-1): the global undo reflex restores the board
+/// row's affected field to its pre-verb value — a mis-click on a board
+/// verb costs the same as a task edit.
+#[test]
+fn us1_s2_board_rename_undo_restores_field() {
+    let (_fixture, state) = fixture::two_board_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    let before = state.boards[&board].title.clone();
+    board_journey(state, move |harness| {
+        let board = selected_board(harness);
+        commit_rename(harness, "renamed");
+        harness.engine.settle(&harness.handle);
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[StateCommand::Undo]);
+        harness.engine.settle(&harness.handle);
+        assert_eq!(
+            harness.engine.snapshot().boards[&board].title,
+            before,
+            "the undo restored the board row's title"
+        );
+    });
+}
+
+/// US-1/S3 (W-4): the global redo reflex replays the verb (the same
+/// forward command, fresh continuity in the engine; the fake replays
+/// the face's `after` half) — undo/redo is symmetric on a board verb.
+#[test]
+fn us1_s3_board_verb_redo_replays() {
+    let (_fixture, state) = fixture::two_board_state();
+    board_journey(state, move |harness| {
+        let board = selected_board(harness);
+        commit_rename(harness, "renamed");
+        harness.engine.settle(&harness.handle);
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        harness.press(ActionId::AppRedo);
+        harness.driver.advance_time(0);
+        let drained = harness.engine.drain();
+        assert!(
+            matches!(&drained[..], [StateCommand::Redo { consent: false }]),
+            "the redo reflex routes the bare engine verb: {drained:?}"
+        );
+        harness.engine.settle(&harness.handle);
+        assert_eq!(
+            harness.engine.snapshot().boards[&board].title,
+            "renamed",
+            "the redo replayed the rename"
+        );
+    });
+}
+
+/// US-2/S1 (W-1, US-3/S1): arming the delete mounts the consent strip
+/// with the OD-4 recovery facts as typed flags — the caption carries
+/// the undoability fact and the remote non-restoration fact; the arm
+/// dispatches nothing.
+#[test]
+fn us2_s1_delete_arm_renders_consent_with_facts() {
+    let (_fixture, state) = fixture::two_board_state();
+    board_journey(state, |harness| {
+        harness.handle.dispatch_action(ActionId::BoardDelete);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        assert!(window.get_board_delete_armed(), "the strip is armed");
+        assert!(
+            window.get_board_delete_undoable(),
+            "the caption carries the undoability fact"
+        );
+        assert!(
+            !window.get_board_delete_remote_restored(),
+            "the caption carries the remote non-restoration fact"
+        );
+        harness
+            .engine
+            .drain()
+            .is_empty()
+            .then_some(())
+            .expect("arming dispatches nothing");
+    });
+}
+
+/// US-2/S2 (W-5): the strip's Confirm commits the delete — the exact
+/// `DeleteBoard` over the armed board (the cascade and the queued
+/// wire intent are the engine's; the presented roster loses the
+/// board).
+#[test]
+fn us2_s2_board_delete_commit_queues_intent() {
+    let (_fixture, state) = fixture::two_board_state();
+    board_journey(state, |harness| {
+        let board = selected_board(harness);
+        harness.handle.dispatch_action(ActionId::BoardDelete);
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_board_delete_strip_confirmed();
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[StateCommand::DeleteBoard { board }]);
+        harness.engine.settle(&harness.handle);
+        assert!(
+            harness.engine.snapshot().boards[&board].deleted,
+            "the settle tombstoned the board"
+        );
+    });
+}
+
+/// US-2/S3 (W-5, AC-1): the undo of a committed delete restores the
+/// subtree — board, its stacks and its tasks live again with their
+/// pre-delete values (the reminder rules and the op retraction are
+/// the engine fold's, owned by the domain suite).
+#[test]
+fn us2_s3_board_delete_undo_restores_subtree() {
+    let (_fixture, state) = fixture::two_board_state();
+    board_journey(state, |harness| {
+        let board = selected_board(harness);
+        let (stacks_before, tasks_before) = {
+            let snapshot = harness.engine.snapshot();
+            let stack_ids: Vec<_> = snapshot
+                .stacks
+                .values()
+                .filter(|s| s.board == board)
+                .map(|s| s.id)
+                .collect();
+            let tasks = snapshot
+                .tasks
+                .values()
+                .filter(|t| stack_ids.contains(&t.stack))
+                .count();
+            (stack_ids.len(), tasks)
+        };
+        harness.handle.dispatch_action(ActionId::BoardDelete);
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_board_delete_strip_confirmed();
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        let snapshot = harness.engine.snapshot();
+        assert!(!snapshot.boards[&board].deleted, "the board is live again");
+        let stacks: Vec<_> = snapshot
+            .stacks
+            .values()
+            .filter(|s| s.board == board && !s.deleted)
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(stacks.len(), stacks_before, "the stacks are live again");
+        let tasks = snapshot
+            .tasks
+            .values()
+            .filter(|t| stacks.contains(&t.stack) && !t.deleted)
+            .count();
+        assert_eq!(tasks, tasks_before, "the tasks are live again");
+    });
+}
+
+/// US-2/S4 (W-6, AC-2): the undo of a *pushed* delete restores the
+/// subtree locally with the board unbound (OD-1 — the remote Deck
+/// board is never resurrected; the binding clears with the R9c law).
+#[test]
+fn us2_s4_pushed_delete_undo_restores_unbound() {
+    let (_fixture, mut state) = fixture::two_board_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state.boards.get_mut(&board).expect("fixture board").remote =
+        Some(taskboard_domain::ids::RemoteBoardBinding {
+            connector: taskboard_domain::ids::ConnectorId::from_kebab("journey-connector")
+                .expect("a kebab connector name"),
+            board: taskboard_domain::ids::RemoteBoardId::deck(0x9002),
+        });
+    board_journey(state, |harness| {
+        let board = selected_board(harness);
+        harness.handle.dispatch_action(ActionId::BoardDelete);
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_board_delete_strip_confirmed();
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        // The push boundary ran: the delete's ops went out (the fake's
+        // continuity seam mirrors the R9c binding clear).
+        harness.engine.mark_last_delete_pushed();
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        let snapshot = harness.engine.snapshot();
+        assert!(!snapshot.boards[&board].deleted, "the board is live again");
+        assert!(
+            snapshot.boards[&board].remote.is_none(),
+            "the restored board is unbound — the remote board is not restored"
+        );
+    });
+}

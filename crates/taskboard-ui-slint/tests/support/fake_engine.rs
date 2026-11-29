@@ -26,6 +26,10 @@ pub struct FakeEngine {
     /// snapshot (assertions drain the channel first; `settle`
     /// applies from the log, not the channel).
     applied: usize,
+    /// The redoable stack: the faces Undo popped (the wave-1 board
+    /// verbs' redo leg; the older families' journeys never redo).
+    /// Replaying applies the face's `after` half forward.
+    redoable: Vec<UndoFace>,
     /// The chronological undo ledger (oldest first): every
     /// continuity-bearing mutating command pushes exactly one face;
     /// `Undo` pops the newest and applies its inverse — one level
@@ -51,6 +55,10 @@ enum UndoFace {
     /// A habit reorder's pre-move section order (#1198 chunk A1 D1;
     /// the domain's inverse suite owns undo semantics).
     ReorderedSections(Vec<(taskboard_domain::HabitId, i64)>),
+    /// A board edit's field face (the wave-1 edit verbs).
+    BoardEdited(BoardEditFace),
+    /// A deleted board's subtree face (the wave-1 delete verb).
+    BoardDeleted(Box<BoardSubtreeFace>),
 }
 
 /// One restored entity's continuity fact (the fake's undo face).
@@ -59,11 +67,161 @@ enum RestoredEntity {
     Habit(taskboard_domain::HabitId),
 }
 
+/// The wave-1 board verbs' continuity faces (#357/#980): each stores
+/// the before/after of the single field the verb stamps (undo applies
+/// `before`, redo re-applies `after` — the same-verb inverse shape).
+enum BoardEditFace {
+    Renamed {
+        id: taskboard_domain::BoardId,
+        before: String,
+        after: String,
+    },
+    Recolored {
+        id: taskboard_domain::BoardId,
+        before: String,
+        after: String,
+    },
+    Archived {
+        id: taskboard_domain::BoardId,
+        before: bool,
+        after: bool,
+    },
+}
+
+/// A deleted board's subtree, cloned verbatim at tombstone time (the
+/// D-3 no-fresh-id law's fake twin): board + live stacks + live tasks
+/// + live labels, restored as they were.
+struct BoardSubtreeFace {
+    board: taskboard_domain::Board,
+    stacks: Vec<taskboard_domain::Stack>,
+    tasks: Vec<taskboard_domain::Task>,
+    labels: Vec<taskboard_domain::Label>,
+    /// The push-boundary fact (OD-1): a pushed delete's undo restores
+    /// the board with its binding cleared (the R9c law) — unbound.
+    pushed: bool,
+}
+
 impl FakeEngine {
     /// The current state snapshot (the journeys' read seam — the
     /// settle's application is observable through it).
     pub fn snapshot(&self) -> arc_swap::Guard<Arc<AppState>> {
         self.state.load()
+    }
+
+    /// The push-boundary test seam (the OD-1 journeys): the newest
+    /// delete face's ops have gone out — the undo then restores the
+    /// board with its binding cleared (the R9c law's fake twin).
+    pub fn mark_last_delete_pushed(&mut self) {
+        if let Some(UndoFace::BoardDeleted(face)) = self.ledger.last_mut() {
+            face.pushed = true;
+        }
+    }
+
+    /// The post-mutation undo-view posture (fixture continuity — the
+    /// engine derives the view at every publish; the fake notes the
+    /// fields the journeys read).
+    fn note_board_mutation(state: &mut AppState) {
+        state.undo.can_undo = true;
+        state.undo.can_redo = false;
+        state.undo.redo_delete_board = None;
+    }
+
+    /// One board face's undo half: applies the inverse and answers the
+    /// redo-target fact (`Some(board)` iff the face is a delete — the
+    /// derived `redo_delete_board` field's fake twin).
+    fn apply_board_undo(
+        state: &mut AppState,
+        face: &UndoFace,
+    ) -> Option<taskboard_domain::BoardId> {
+        match face {
+            UndoFace::BoardEdited(BoardEditFace::Renamed { id, before, .. }) => {
+                if let Some(row) = state.boards.get_mut(id) {
+                    row.title.clone_from(before);
+                }
+                None
+            }
+            UndoFace::BoardEdited(BoardEditFace::Recolored { id, before, .. }) => {
+                if let Some(row) = state.boards.get_mut(id) {
+                    row.color = taskboard_domain::Color::new(before);
+                }
+                None
+            }
+            UndoFace::BoardEdited(BoardEditFace::Archived { id, before, .. }) => {
+                if let Some(row) = state.boards.get_mut(id) {
+                    row.archived = *before;
+                }
+                None
+            }
+            UndoFace::BoardDeleted(face) => {
+                let mut board = face.board.clone();
+                if face.pushed {
+                    board.remote = None;
+                }
+                board.deleted = false;
+                state.boards.insert(board.id, board);
+                for stack in &face.stacks {
+                    let mut row = stack.clone();
+                    row.deleted = false;
+                    state.stacks.insert(row.id, row);
+                }
+                for task in &face.tasks {
+                    let mut row = task.clone();
+                    row.deleted = false;
+                    state.tasks.insert(row.id, row);
+                }
+                for label in &face.labels {
+                    let mut row = label.clone();
+                    row.deleted = false;
+                    state.labels.insert(row.id, row);
+                }
+                Some(face.board.id)
+            }
+            _ => None,
+        }
+    }
+
+    /// One board face's redo half: re-lands the forward verb (the
+    /// `after` half for the edit verbs, a verbatim re-tombstone for
+    /// the delete — fresh continuity, the D-U2 shape).
+    fn apply_board_redo(state: &mut AppState, face: &UndoFace) {
+        match face {
+            UndoFace::BoardEdited(BoardEditFace::Renamed { id, after, .. }) => {
+                if let Some(row) = state.boards.get_mut(id) {
+                    row.title.clone_from(after);
+                }
+            }
+            UndoFace::BoardEdited(BoardEditFace::Recolored { id, after, .. }) => {
+                if let Some(row) = state.boards.get_mut(id) {
+                    row.color = taskboard_domain::Color::new(after);
+                }
+            }
+            UndoFace::BoardEdited(BoardEditFace::Archived { id, after, .. }) => {
+                if let Some(row) = state.boards.get_mut(id) {
+                    row.archived = *after;
+                }
+            }
+            UndoFace::BoardDeleted(face) => {
+                if let Some(row) = state.boards.get_mut(&face.board.id) {
+                    row.deleted = true;
+                }
+                for stack in &face.stacks {
+                    if let Some(row) = state.stacks.get_mut(&stack.id) {
+                        row.deleted = true;
+                    }
+                }
+                for task in &face.tasks {
+                    if let Some(row) = state.tasks.get_mut(&task.id) {
+                        row.deleted = true;
+                    }
+                }
+                for label in &face.labels {
+                    if let Some(row) = state.labels.get_mut(&label.id) {
+                        row.deleted = true;
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -200,6 +358,7 @@ impl FakeEngine {
                 received: Vec::new(),
                 applied: 0,
                 ledger: Vec::new(),
+                redoable: Vec::new(),
             },
         )
     }
@@ -478,12 +637,109 @@ impl FakeEngine {
                         task.deleted = true;
                     }
                 }
+                // The wave-1 board edit verbs (#357): the settle
+                // stamps the field and pushes the face (before/after —
+                // the undo applies `before`, the redo re-applies
+                // `after`).
+                StateCommand::RenameBoard { board, title } => {
+                    if let Some(row) = state.boards.get_mut(&board) {
+                        let before = std::mem::take(&mut row.title);
+                        row.title.clone_from(&title);
+                        self.ledger
+                            .push(UndoFace::BoardEdited(BoardEditFace::Renamed {
+                                id: board,
+                                before,
+                                after: title,
+                            }));
+                        Self::note_board_mutation(&mut state);
+                    }
+                }
+                StateCommand::SetBoardColor { board, color } => {
+                    if let Some(row) = state.boards.get_mut(&board) {
+                        let before = row.color.as_str().to_owned();
+                        row.color = color.clone();
+                        self.ledger
+                            .push(UndoFace::BoardEdited(BoardEditFace::Recolored {
+                                id: board,
+                                before,
+                                after: color.as_str().to_owned(),
+                            }));
+                        Self::note_board_mutation(&mut state);
+                    }
+                }
                 // The archived-boards roster's verb (UX R-1 D-1): the
                 // continuity half of the unarchive journey — the board
-                // rejoins the live set on the settle's refresh.
+                // rejoins the live set on the settle's refresh; the
+                // wave-1 face rides along (the verb is undoable now).
                 StateCommand::SetBoardArchived { board, archived } => {
-                    if let Some(board) = state.boards.get_mut(&board) {
-                        board.archived = archived;
+                    if let Some(row) = state.boards.get_mut(&board) {
+                        let before = row.archived;
+                        row.archived = archived;
+                        self.ledger
+                            .push(UndoFace::BoardEdited(BoardEditFace::Archived {
+                                id: board,
+                                before,
+                                after: archived,
+                            }));
+                        Self::note_board_mutation(&mut state);
+                    }
+                }
+                // The wave-1 delete (#357/#980): the fake tombstones
+                // the subtree verbatim (no wire intents — the sync
+                // lanes are out of the fake's scope) and clones the
+                // pre-state into the face.
+                StateCommand::DeleteBoard { board } => {
+                    let live_stack_ids: Vec<_> = state
+                        .stacks
+                        .values()
+                        .filter(|s| s.board == board && !s.deleted)
+                        .map(|s| s.id)
+                        .collect();
+                    if let Some(row) = state.boards.get(&board)
+                        && !row.deleted
+                    {
+                        let subtree = BoardSubtreeFace {
+                            board: row.clone(),
+                            stacks: state
+                                .stacks
+                                .values()
+                                .filter(|s| s.board == board && !s.deleted)
+                                .cloned()
+                                .collect(),
+                            tasks: state
+                                .tasks
+                                .values()
+                                .filter(|t| live_stack_ids.contains(&t.stack) && t.is_live())
+                                .cloned()
+                                .collect(),
+                            labels: state
+                                .labels
+                                .values()
+                                .filter(|l| l.board == board && !l.deleted)
+                                .cloned()
+                                .collect(),
+                            pushed: false,
+                        };
+                        if let Some(row) = state.boards.get_mut(&board) {
+                            row.deleted = true;
+                        }
+                        for id in &live_stack_ids {
+                            if let Some(stack) = state.stacks.get_mut(id) {
+                                stack.deleted = true;
+                            }
+                        }
+                        for task in state.tasks.values_mut() {
+                            if live_stack_ids.contains(&task.stack) && task.is_live() {
+                                task.deleted = true;
+                            }
+                        }
+                        for label in state.labels.values_mut() {
+                            if label.board == board && !label.deleted {
+                                label.deleted = true;
+                            }
+                        }
+                        self.ledger.push(UndoFace::BoardDeleted(Box::new(subtree)));
+                        Self::note_board_mutation(&mut state);
                     }
                 }
                 // The rule cursor journeys' continuity half (J3 US-6,
@@ -578,7 +834,33 @@ impl FakeEngine {
                                 }
                             }
                         }
+                        // The wave-1 board faces (#357/#980): the
+                        // inverse applies the `before` half; the popped
+                        // face joins the redoable stack (the replay
+                        // leg's continuity). A pushed delete restores
+                        // the board unbound (OD-1 — the R9c law).
+                        Some(face @ (UndoFace::BoardEdited(_) | UndoFace::BoardDeleted(_))) => {
+                            let redo_delete = Self::apply_board_undo(&mut state, &face);
+                            self.redoable.push(face);
+                            state.undo.can_undo = true;
+                            state.undo.can_redo = true;
+                            state.undo.redo_delete_board = redo_delete;
+                        }
                         None => {}
+                    }
+                }
+                // The redo leg's continuity (the wave-1 board verbs):
+                // replaying the popped face's `after` half re-lands the
+                // forward verb; the face returns to the ledger. The
+                // consent gate itself is the engine's (the fake just
+                // applies).
+                StateCommand::Redo { .. } => {
+                    if let Some(face) = self.redoable.pop() {
+                        Self::apply_board_redo(&mut state, &face);
+                        self.ledger.push(face);
+                        state.undo.can_undo = true;
+                        state.undo.can_redo = !self.redoable.is_empty();
+                        state.undo.redo_delete_board = None;
                     }
                 }
                 // The tracking verbs' continuity (round 9 chunk 11,
