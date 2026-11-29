@@ -279,3 +279,96 @@ fn us2_s4_pushed_delete_undo_restores_unbound() {
         );
     });
 }
+
+/// US-2/S5 (W-7, AC-4, OD-3): the redo of an undone delete RE-ARMS the
+/// delete consent ceremony — the reflex routes no command and the SAME
+/// strip arms over the redo target; the strip's Confirm dispatches the
+/// consented redo, the cascade re-runs and the redo pointer advances
+/// (the line has no further redo candidate after).
+#[test]
+fn us2_s5_redo_of_delete_re_arms_confirm() {
+    let (_fixture, state) = fixture::two_board_state();
+    board_journey(state, |harness| {
+        let board = selected_board(harness);
+        harness.handle.dispatch_action(ActionId::BoardDelete);
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_board_delete_strip_confirmed();
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        // The redo reflex re-arms: nothing dispatches, the strip mounts.
+        harness.press(ActionId::AppRedo);
+        harness.driver.advance_time(0);
+        harness
+            .engine
+            .drain()
+            .is_empty()
+            .then_some(())
+            .expect("the re-arm dispatches nothing");
+        assert!(
+            harness.handle.window().get_board_delete_armed(),
+            "the SAME consent strip re-arms"
+        );
+        // Confirm: the consented redo dispatches and the cascade re-runs.
+        harness
+            .handle
+            .window()
+            .invoke_board_delete_strip_confirmed();
+        harness.driver.advance_time(0);
+        let drained = harness.engine.drain();
+        assert!(
+            matches!(&drained[..], [StateCommand::Redo { consent: true }]),
+            "the confirm exit routes the consented redo: {drained:?}"
+        );
+        harness.engine.settle(&harness.handle);
+        let snapshot = harness.engine.snapshot();
+        assert!(snapshot.boards[&board].deleted, "the cascade re-ran");
+        assert!(
+            !snapshot.undo.can_redo,
+            "the redo pointer advanced (the branch is adopted)"
+        );
+    });
+}
+
+/// US-2/S5 (W-7, AC-4, OD-3): the re-armed ceremony's cancel exit —
+/// nothing dispatches, the redo entry STAYS on the stack (the pointer
+/// advances only on committed commands; a later redo re-arms again).
+#[test]
+fn us2_s5_redo_cancelled_delete_stays_on_stack() {
+    let (_fixture, state) = fixture::two_board_state();
+    board_journey(state, |harness| {
+        let board = selected_board(harness);
+        harness.handle.dispatch_action(ActionId::BoardDelete);
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_board_delete_strip_confirmed();
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        harness.press(ActionId::AppRedo);
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_board_delete_strip_cancelled();
+        harness.driver.advance_time(0);
+        harness
+            .engine
+            .drain()
+            .is_empty()
+            .then_some(())
+            .expect("the cancel exit dispatches nothing");
+        let snapshot = harness.engine.snapshot();
+        assert!(!snapshot.boards[&board].deleted, "the board stays live");
+        assert!(snapshot.undo.can_redo, "the redo entry stays on the stack");
+    });
+}

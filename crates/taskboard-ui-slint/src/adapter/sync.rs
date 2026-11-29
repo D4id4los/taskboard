@@ -868,6 +868,29 @@ impl Adapter {
             self.route_selection_verb(window, id);
             return;
         }
+        // The OD-3 re-arm intercept (wave-1, #357/#980): a redo whose
+        // target is an undone delete arms the consent strip instead of
+        // dispatching — the UI command lane is fire-and-forget (the
+        // engine's `RedoConfirmationRequired` refusal can never come
+        // back), so the published `UndoView::redo_delete_board` fact
+        // is the only route the arming has. The Confirm/Cancel pair
+        // rides the SAME board-delete strip (the same ceremony); the
+        // cancel exit dispatches nothing and leaves the redo entry on
+        // the stack. A dead armed board yields no outcomes and falls
+        // through to the plain dispatch (the engine refuses typed —
+        // the inert posture).
+        if id == ActionId::AppRedo
+            && let Some(board) = self.state.load().undo.redo_delete_board
+        {
+            let outcomes = self
+                .view_state
+                .begin_board_delete_redo(&self.state.load(), board);
+            if !outcomes.is_empty() {
+                self.apply_outcomes(window, &outcomes);
+                self.finish_mutation(window);
+                return;
+            }
+        }
         // The per-action consumption set (cross-surface friction plan
         // D-6, #763): only the dispatched action's declared one-shots
         // move into the ctx — an undeclared field stays in the adapter,

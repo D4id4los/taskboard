@@ -356,20 +356,27 @@ pub enum Flow {
     #[default]
     None,
     /// The inline create row, appending to `stack`.
-    Create { stack: StackId },
+    Create {
+        stack: StackId,
+    },
     /// The inline create row for a new stack on the live board
     /// (#304): needs no target stack, so it works on an empty board.
     CreateStack,
     /// The detail title editor (W-14, #1048: the O-2 widened
     /// subject — the shared editor mounts over a task OR a habit;
     /// task behavior is the regression oracle).
-    EditTitle { subject: EditSubject },
+    EditTitle {
+        subject: EditSubject,
+    },
     /// The task-detail date editor (r2 D25, round-3 D8): typed entry
     /// plus the calendar picker over one of the task's two date
     /// fields — due or scheduled start — through the *one* commit
     /// funnel (the adapter's `commit_date`), never `commit_edit`.
     /// Which field rides the flow; every flow rule is field-blind.
-    EditDate { task: TaskId, field: DateField },
+    EditDate {
+        task: TaskId,
+        field: DateField,
+    },
     /// The task-detail recurrence-rule editor (round-7 D-7.1): the
     /// window-level overlay's flow — the draft buffer lives in the
     /// level's `RecurEditorState` (the `EditDate` rule: identity
@@ -377,7 +384,9 @@ pub enum Flow {
     /// seam, committed through the adapter's funnel over
     /// `assemble_rule`. Ends clean on cancel/Escape (nothing
     /// dispatches); dropped by `reconcile` when the subject dies.
-    EditRecur { task: TaskId },
+    EditRecur {
+        task: TaskId,
+    },
     /// The task-detail description editor (round-3 D15/#228): the
     /// shared `buffer` (the title's), committed verbatim — an empty
     /// buffer commits `Some("")`, which is the clear (the
@@ -385,7 +394,9 @@ pub enum Flow {
     /// commit funnel is [`Self::commit_description`]; the settle rule
     /// is the text flows' (commit non-empty / discard empty — no
     /// accidental clears on focus loss).
-    EditDescription { subject: EditSubject },
+    EditDescription {
+        subject: EditSubject,
+    },
     /// The move flow: moving `task` toward `target` at insertion slot
     /// `slot` (UX-R8 D-1, #823): the gap index into
     /// `tasks_in_stack(target)` — `0..=len` (gap `i` = before task
@@ -401,7 +412,9 @@ pub enum Flow {
     /// The jump-to search palette (#348, chunk 9): the palette cursor
     /// lives in the flow (subject-free — `reconcile` leaves it alone;
     /// background refreshes re-rank through the row push instead).
-    Palette { selected: usize },
+    Palette {
+        selected: usize,
+    },
     /// Quick capture (chunk 10 D8, #347): subject-free like the
     /// palette — the buffer is the thought; committing keeps the flow
     /// open (the rapid-fire braindump; `commit_edit`'s "the flow
@@ -414,23 +427,34 @@ pub enum Flow {
     /// point of concentration mode), and any other flow open replaces
     /// it back. Closing the overlay never stops a running session
     /// (the session is the open entry; the overlay is presentation).
-    FocusMode { selected: usize },
+    FocusMode {
+        selected: usize,
+    },
     // -- round 2 (D18/D21): the board/stack lifecycle flows --
     /// The new-board field (window-level slot).
     CreateBoard,
     /// The stack title editor for `stack`.
-    RenameStack { stack: StackId },
+    RenameStack {
+        stack: StackId,
+    },
     /// The board title editor for `board`.
-    RenameBoard { board: BoardId },
+    RenameBoard {
+        board: BoardId,
+    },
     /// The stack-move flow: repositioning `stack` to insertion slot
     /// `slot` (`0..=len`, wrap-cycled).
-    MoveStack { stack: StackId, slot: usize },
+    MoveStack {
+        stack: StackId,
+        slot: usize,
+    },
     /// The time-entries overlay's list surface (r4 chunk 10, D-TS2):
     /// subject-affine — the mount is gated on the subject matching,
     /// and `reconcile` drops the flow when the view leaves the task
     /// detail or the subject dies (the overlay cannot outlive its
     /// view).
-    TrackEntries { task: TaskId },
+    TrackEntries {
+        task: TaskId,
+    },
     /// The overlay's add (`seed: None`) / edit (`Some`) form surface,
     /// the list's child level (chunk 3's N1 port; the sibling
     /// replace retired).
@@ -459,7 +483,9 @@ pub enum Flow {
     /// does *not* drop it (the mount gate keys on the subject, not
     /// the view). The time/effort text lives adapter-side (the due
     /// buffers' lifecycle); the flow only carries the addressed box.
-    PlanPlace { task: TaskId },
+    PlanPlace {
+        task: TaskId,
+    },
     /// The review walk (DR-7 D-J8/D-J9, #638): a subjectless XOR flow
     /// like the palette/capture/focus overlay — `reconcile` leaves it
     /// alone, any other flow replaces it without committing, opening
@@ -507,7 +533,9 @@ pub enum Flow {
     /// clamp's same-pass window); the completed payload is the armed
     /// target stack. The candidate ring's cursor is the variant data
     /// (D-H2: pure interaction state rides the variant).
-    WalkFilePick { armed: Option<StackId> },
+    WalkFilePick {
+        armed: Option<StackId>,
+    },
     /// The walk's Pick-a-date field as a child level (W5b N3b, chunk
     /// 3): the typed text lives in the level's `WalkDate` family; the
     /// completed payload is the parsed instant (minted adapter-side —
@@ -534,7 +562,9 @@ pub enum Flow {
     /// Escape / outside click / a foreign settle disarm with nothing
     /// dispatched (the settle law verbatim). Arming a different
     /// board re-arms; the board's death ends the flow (reconcile).
-    BoardColorPick { board: BoardId },
+    BoardColorPick {
+        board: BoardId,
+    },
     // -- the board ceremony flows (O-5 parity chunk OP1, US-1/US-2/
     // US-3, #945/#946/#947) ------------------------------------------
     //
@@ -556,13 +586,17 @@ pub enum Flow {
     /// self-reversing (the archived roster's restore row is the typed
     /// escape), so the letter is the caption fact alone, no counts
     /// strip. Confirm routes the exact `SetBoardArchived { true }`.
-    ConfirmBoardArchive { board: BoardId },
+    ConfirmBoardArchive {
+        board: BoardId,
+    },
     /// The armed reset strip (OP1 US-2, D-3): the consequence letter
     /// derives its counts from the live model at arm/refresh time
     /// (the board's stack/task/label rows) — no engine query. Confirm
     /// routes the exact `ResetBoard { board }`; the board row and
     /// connect session survive (the letter's re-materialization fact).
-    ConfirmBoardReset { board: BoardId },
+    ConfirmBoardReset {
+        board: BoardId,
+    },
     /// The armed reconcile strip (OP1 US-3, D-4): the preview letter's
     /// counts are planner-derived facts (the same-title merge pairs
     /// the presentation model does not carry), so they arrive through
@@ -586,7 +620,25 @@ pub enum Flow {
     /// the detail chips. Tag-color plan D-3 widens the payload to a
     /// subject enum — one flow, two mounts (the roster-only board
     /// mount carries no assignment toggles).
-    Labels { subject: LabelOverlaySubject },
+    /// The OD-3 redo re-arm's consent strip (wave-1, #357/#980): the
+    /// `ConfirmDelete(Board)` shape armed over an *undone delete's
+    /// redo target* — the same ceremony, same strip, same caption
+    /// facts; the Confirm routes the consented `Redo` (the stored
+    /// delete re-plans, the redo pointer advances), the Cancel
+    /// dispatches nothing and leaves the redo entry on the stack. The
+    /// arming reads the published `UndoView::redo_delete_board` fact
+    /// (the UI command lane is fire-and-forget; the engine's typed
+    /// refusal can never arm the strip). Board death disarms at
+    /// reconcile; the flow lives only while the redo target still is
+    /// the head's greatest child (a foreign publish that moved the
+    /// target re-arms on the next attempt — the engine's own gate
+    /// re-refuses typed).
+    ConfirmBoardDeleteRedo {
+        board: BoardId,
+    },
+    Labels {
+        subject: LabelOverlaySubject,
+    },
 }
 
 /// The labels overlay's subject (tag-color plan D-3, US-2): the
@@ -4468,6 +4520,7 @@ impl ViewState {
             // close shape (only a confirm or the subject's own repeat
             // stroke dispatches).
             Flow::ConfirmDelete(_) => self.cancel_confirm_delete(),
+            Flow::ConfirmBoardDeleteRedo { .. } => self.cancel_board_delete_redo(),
             // The color picker (UX R-4 D-1): a foreign settle disarms
             // without dispatching — the armed-strip's close shape (the
             // picker's own re-openability is the recovery, so no
@@ -4548,6 +4601,13 @@ impl ViewState {
     /// (or the strip's Confirm) dispatches the exact `DeleteBoard`
     /// (cascades) + `RefreshNow` and clears the flow.
     pub fn delete_board(&mut self, state: &AppState) -> Vec<FlowOutcome> {
+        // The redo re-arm's commit twin (OD-3): the SAME strip routes
+        // the consented redo — click ≡ key holds, the invoking verb's
+        // repeat stroke and the strip's Confirm land here alike; the
+        // forward verb never fires from a redo-armed strip.
+        if matches!(self.flow(), Flow::ConfirmBoardDeleteRedo { .. }) {
+            return self.commit_board_delete_redo();
+        }
         self.normalize_board(state);
         let Some(board) = self.board else {
             return Vec::new();
@@ -4601,7 +4661,59 @@ impl ViewState {
     /// settle, Escape): ends the flow without dispatching — the
     /// placement form's close shape.
     pub fn cancel_confirm_delete(&mut self) -> Vec<FlowOutcome> {
-        if matches!(self.flow(), Flow::ConfirmDelete(_)) {
+        if matches!(
+            self.flow(),
+            Flow::ConfirmDelete(_) | Flow::ConfirmBoardDeleteRedo { .. }
+        ) {
+            self.write_flow(Flow::None);
+            vec![FlowOutcome::RefreshNow]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The redo re-arm's arm half (OD-3, wave-1): arms
+    /// `ConfirmBoardDeleteRedo` over the named board — the second
+    /// stroke (or the strip's Confirm) commits the consented redo;
+    /// a board no longer live answers with no outcomes (the caller
+    /// falls through to the plain dispatch; the engine refuses
+    /// typed — the inert posture).
+    pub fn begin_board_delete_redo(
+        &mut self,
+        state: &AppState,
+        board: BoardId,
+    ) -> Vec<FlowOutcome> {
+        if state.boards.get(&board).is_none_or(|row| row.deleted) {
+            return Vec::new();
+        }
+        if *self.flow() == (Flow::ConfirmBoardDeleteRedo { board }) {
+            return self.commit_board_delete_redo();
+        }
+        self.write_flow(Flow::ConfirmBoardDeleteRedo { board });
+        vec![FlowOutcome::RefreshNow]
+    }
+
+    /// The redo re-arm's confirm half: dispatches the consented redo
+    /// of the stored delete (the cascade re-runs, the redo pointer
+    /// advances) and clears the flow — the cancel exit dispatches
+    /// nothing and the entry stays on the stack (the pointer advances
+    /// only on committed commands).
+    fn commit_board_delete_redo(&mut self) -> Vec<FlowOutcome> {
+        let Flow::ConfirmBoardDeleteRedo { .. } = self.flow().clone() else {
+            return Vec::new();
+        };
+        self.write_flow(Flow::None);
+        vec![
+            FlowOutcome::Command(StateCommand::Redo { consent: true }),
+            FlowOutcome::RefreshNow,
+        ]
+    }
+
+    /// The redo re-arm's disarm (Cancel, Escape, a foreign settle):
+    /// ends the flow without dispatching — the armed-delete close
+    /// shape; the redo entry stays on the stack.
+    pub fn cancel_board_delete_redo(&mut self) -> Vec<FlowOutcome> {
+        if matches!(self.flow(), Flow::ConfirmBoardDeleteRedo { .. }) {
             self.write_flow(Flow::None);
             vec![FlowOutcome::RefreshNow]
         } else {
@@ -5123,6 +5235,15 @@ impl ViewState {
             // The board ceremony strips (OP1): the armed board's
             // death ends the flow silently (the reconcile-vanish
             // pattern; the preview dies with the flow).
+            // The redo re-arm's strip (OD-3, wave-1): the armed
+            // subject is the redo target (the published fact's board),
+            // not the selection — a selection change must not disarm a
+            // consent ceremony the user explicitly invoked; only the
+            // board's own death does (then the redo attempt falls
+            // through and the engine refuses typed).
+            Flow::ConfirmBoardDeleteRedo { board } if !Self::board_live(state, board) => {
+                self.write_flow(Flow::None);
+            }
             Flow::ConfirmBoardArchive { board }
                 if self.board != Some(board) || !Self::board_live(state, board) =>
             {

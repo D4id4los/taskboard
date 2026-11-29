@@ -2321,7 +2321,12 @@ fn push_board(
     // The armed board-delete strip's window-level fact (UX R-2 D-2):
     // the board-bar region's strip mounts while the board is the
     // armed subject.
-    window.set_board_delete_armed(matches!(flow, Flow::ConfirmDelete(DeleteTarget::Board(_))));
+    // The armed strips' one mount bit (the OD-3 re-arm rides the
+    // forward-delete strip — the same ceremony, same caption facts).
+    window.set_board_delete_armed(matches!(
+        flow,
+        Flow::ConfirmDelete(DeleteTarget::Board(_)) | Flow::ConfirmBoardDeleteRedo { .. }
+    ));
     // The armed board-ceremony letter's window-level fact (OP1,
     // W-2/W-4/W-7): the letter's mode gates the strip's mount; the
     // letter binds the armed subject's board (the selected board —

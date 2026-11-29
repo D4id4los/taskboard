@@ -469,7 +469,7 @@ expression: rows
   category: navigation
   enabled: true
   menu_rank: 110
-  description: "Deletes the current board and all its content: the first press arms the confirm strip, the repeat or the strip's Confirm commits; typed refusals are the engine's."
+  description: "Deletes the current board and all its content: the first press arms the confirm strip, the repeat or the strip's Confirm commits; the strip's caption carries the recovery facts — the delete is undoable within the retention window and the remote board is not restored (an already-pushed delete restores unbound). Typed refusals are the engine's."
   menu_group: board
 - id: board.archive
   label: Archive board
@@ -478,7 +478,7 @@ expression: rows
   category: navigation
   enabled: true
   menu_rank: 112
-  description: "Archives the current board: the strip's caption carries the archive fact and the typed escape — the archived-boards roster's restore row brings the board back; the verb is not undoable and no undo affordance is offered. (The `ActionId::BoardArchive` id routes the exact `StateCommand::SetBoardArchived` (archived: true).)"
+  description: "Archives the current board: the strip's caption carries the archive fact and the typed escape — the archived-boards roster's restore row brings the board back, and undo reverts it within the retention window (no undo affordance inside the strip). (The `ActionId::BoardArchive` id routes the exact `StateCommand::SetBoardArchived` (archived: true).)"
   menu_group: board
 - id: board.reconcile
   label: Reconcile board…
