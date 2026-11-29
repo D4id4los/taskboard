@@ -425,6 +425,17 @@ pub struct UndoView {
     /// `command_label`, never synthesizes (trap c); never persisted;
     /// derived at every publish like the rest of the view.
     pub branch_children: Vec<UndoLabel>,
+    /// The OD-3 re-arm fact (wave-1 #357/#980): the redo target — the
+    /// head's greatest child, the same selection a bare `Redo`
+    /// replans — is a `DeleteBoard` entry over this board, so the
+    /// consent ceremony must re-arm before the redo dispatches.
+    /// `None` = the redo target is not a delete (the redo dispatches
+    /// plainly). Memory-only, derived at every publish like the rest
+    /// of the view; never persisted. The UI command lane is
+    /// fire-and-forget (the engine's `RedoConfirmationRequired`
+    /// refusal never reaches it), so this published fact is the only
+    /// route the strip's arming has.
+    pub redo_delete_board: Option<crate::ids::BoardId>,
 }
 
 /// One recent-command row of the [`UndoView`].
@@ -480,6 +491,7 @@ impl UndoView {
             can_undo: head.is_some(),
             can_redo,
             head_label: head.map(|entry| command_label(&entry.command)),
+            redo_delete_board: redo_delete_target(journal, journal.head),
             recent: journal
                 .entries
                 .iter()
@@ -526,6 +538,7 @@ impl UndoView {
             head_label: head
                 .filter(|entry| entry.board == Some(board))
                 .map(|entry| command_label(&entry.command)),
+            redo_delete_board: redo_delete_target_scoped(journal, journal.head, board),
             recent: journal
                 .entries
                 .iter()
@@ -539,6 +552,54 @@ impl UndoView {
                 })
                 .collect(),
         }
+    }
+}
+
+/// The undo-line redo selection shared by the bare `Redo` planner and
+/// the derived fact: the head's children, newest-first by the
+/// tie-break's `(created_at, id)` order. `None` head or no children
+/// → empty.
+fn redo_children_newest_first(
+    journal: &JournalState,
+    head: Option<JournalId>,
+) -> Vec<&JournalEntry> {
+    let Some(head) = head else {
+        return Vec::new();
+    };
+    let mut rows: Vec<&JournalEntry> = journal.children_of(head);
+    rows.sort_by_key(|entry| std::cmp::Reverse((entry.created_at, entry.id)));
+    rows
+}
+
+/// The OD-3 re-arm fact's derivation (`UndoView::redo_delete_board`):
+/// the greatest child — the entry a bare `Redo` replans — names its
+/// board iff it is a stored `DeleteBoard`.
+fn redo_delete_target(
+    journal: &JournalState,
+    head: Option<JournalId>,
+) -> Option<crate::ids::BoardId> {
+    redo_children_newest_first(journal, head)
+        .first()
+        .and_then(|entry| redo_delete_of_entry(entry))
+}
+
+/// The board-scoped variant (#355): the fact follows the scope — the
+/// greatest *in-scope* child is the entry a scoped redo replans.
+fn redo_delete_target_scoped(
+    journal: &JournalState,
+    head: Option<JournalId>,
+    board: BoardId,
+) -> Option<BoardId> {
+    redo_children_newest_first(journal, head)
+        .into_iter()
+        .find(|entry| entry.board == Some(board))
+        .and_then(redo_delete_of_entry)
+}
+
+fn redo_delete_of_entry(entry: &JournalEntry) -> Option<BoardId> {
+    match entry.command {
+        StateCommand::DeleteBoard { board } => Some(board),
+        _ => None,
     }
 }
 

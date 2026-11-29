@@ -1543,6 +1543,7 @@ mod predicate_tests {
         let in_window = JournalId::from_uuid(Uuid::from_u128(1));
         let other = JournalId::from_uuid(Uuid::from_u128(2));
         state.undo = UndoView {
+            redo_delete_board: None,
             recent: vec![
                 UndoLabel {
                     id: in_window,
