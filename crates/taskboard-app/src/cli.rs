@@ -2374,12 +2374,18 @@ pub enum TasksCmd {
     },
     /// Redo the last undone change (the head's newest child, ADR 0019),
     /// or with `to <id/prefix>` redo down a chosen abandoned branch.
-    /// Zero flags: the line has no selectors.
+    /// Zero selectors: the line has no selectors — the one flag is the
+    /// OD-3 consent carrier, never a selector.
     Redo {
         /// Bare (absent) = the plain reflex; `to <id/prefix>` = the
         /// bounded branch form (the picker's sibling verb).
         #[command(subcommand)]
         mode: Option<JournalJump>,
+        /// Informed consent for a destructive re-delete (OD-3): a redo
+        /// of an undone board delete refuses typed without it (the
+        /// strip's scope facts ride the refusal; nothing dispatches).
+        #[arg(long)]
+        confirm: bool,
     },
 }
 
@@ -2398,6 +2404,9 @@ pub enum JournalJump {
         /// The target row: full uuid | unique ≥8-char prefix over the
         /// `tasks history` windows.
         id: String,
+        /// The OD-3 consent carrier (see `TasksCmd::Redo`).
+        #[arg(long)]
+        confirm: bool,
     },
 }
 

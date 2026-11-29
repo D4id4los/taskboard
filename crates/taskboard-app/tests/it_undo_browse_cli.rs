@@ -270,7 +270,7 @@ async fn us3_s2_redo_to_lands_the_branch_tip() {
     );
 
     let prefix = unique_prefix(&config, beta).await;
-    let receipt = tasks::redo_to(config.clone(), forbidden_store(), &prefix)
+    let receipt = tasks::redo_to(config.clone(), forbidden_store(), &prefix, false)
         .await
         .expect("the branch jump lands");
     assert_eq!(receipt.verb, JournalVerb::Redo);

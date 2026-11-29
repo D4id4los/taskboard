@@ -869,8 +869,9 @@ pub async fn undo(
 pub async fn redo(
     config: AppConfig,
     store: Arc<dyn CredentialStore>,
+    confirm: bool,
 ) -> Result<JournalReceipt, CommandError> {
-    with_core(config, store, async |app| redo_on(app).await).await
+    with_core(config, store, async move |app| redo_on(app, confirm).await).await
 }
 
 /// Jumps the undo line back to a `tasks history` row (D1ii W-6): the
@@ -899,9 +900,13 @@ pub async fn redo_to(
     config: AppConfig,
     store: Arc<dyn CredentialStore>,
     selector: &str,
+    confirm: bool,
 ) -> Result<JournalReceipt, CommandError> {
     let selector = selector.to_owned();
-    with_core(config, store, async |app| redo_to_on(app, &selector).await).await
+    with_core(config, store, async move |app| {
+        redo_to_on(app, &selector, confirm).await
+    })
+    .await
 }
 
 /// Browses the journal history at the recorded bounded resolution
@@ -928,6 +933,19 @@ fn journal_receipt(
     verb: JournalVerb,
     entry: taskboard_domain::JournalId,
 ) -> JournalReceipt {
+    journal_receipt_with_restore(state, verb, entry, None)
+}
+
+/// The receipt builder with the OD-1 restore facts (wave-1 chunk 3):
+/// a `DeleteBoard` undo's outcome carries the restored board and its
+/// bound posture; every other outcome carries none (the `--json` shape
+/// is unchanged when the fields are absent).
+fn journal_receipt_with_restore(
+    state: &AppState,
+    verb: JournalVerb,
+    entry: taskboard_domain::JournalId,
+    restored: Option<(taskboard_domain::BoardId, bool)>,
+) -> JournalReceipt {
     let label = state
         .undo
         .recent
@@ -938,6 +956,8 @@ fn journal_receipt(
         verb,
         entry: entry.as_uuid().to_string(),
         label,
+        restored_board: restored.map(|(board, _)| board.as_uuid().to_string()),
+        restored_bound: restored.map(|(_, bound)| bound),
     }
 }
 
@@ -952,10 +972,25 @@ pub(crate) async fn undo_on(app: &crate::App) -> Result<JournalReceipt, CommandE
         // undoes into `UndoneBoardRestored` — the CLI receipt is
         // entry-addressed, so the board/bound facts ride chunk 3's
         // caption work; both outcomes share the passthrough.
-        taskboard_domain::CommandOutcome::Undone { entry }
-        | taskboard_domain::CommandOutcome::UndoneBoardRestored { entry, .. } => {
+        taskboard_domain::CommandOutcome::Undone { entry } => {
             let state = app.engine.shared_state().load_full();
             Ok(journal_receipt(&state, JournalVerb::Undo, entry))
+        }
+        // The OD-1 typed receipt (#357/#980): the restore facts ride
+        // the receipt (the board and its bound posture — a pushed
+        // delete's undo restores unbound).
+        taskboard_domain::CommandOutcome::UndoneBoardRestored {
+            entry,
+            board,
+            bound,
+        } => {
+            let state = app.engine.shared_state().load_full();
+            Ok(journal_receipt_with_restore(
+                &state,
+                JournalVerb::Undo,
+                entry,
+                Some((board, bound)),
+            ))
         }
         _ => unreachable!("Undo plans into Undone/UndoneBoardRestored and typed refusals only"),
     }
@@ -966,12 +1001,11 @@ pub(crate) async fn undo_on(app: &crate::App) -> Result<JournalReceipt, CommandE
 /// # Errors
 ///
 /// [`CommandError`] — typed, see the variant docs.
-pub(crate) async fn redo_on(app: &crate::App) -> Result<JournalReceipt, CommandError> {
-    match app
-        .engine
-        .execute(StateCommand::Redo { consent: false })
-        .await?
-    {
+pub(crate) async fn redo_on(
+    app: &crate::App,
+    consent: bool,
+) -> Result<JournalReceipt, CommandError> {
+    match app.engine.execute(StateCommand::Redo { consent }).await? {
         taskboard_domain::CommandOutcome::Redone { entry } => {
             let state = app.engine.shared_state().load_full();
             Ok(journal_receipt(&state, JournalVerb::Redo, entry))
@@ -1109,11 +1143,23 @@ pub(crate) async fn undo_to_on(
     let state = app.engine.shared_state().load_full();
     let target = resolve_journal_target(&state, selector)?;
     match app.engine.execute(StateCommand::UndoTo { target }).await? {
-        // The OD-1 typed receipt mid-walk (#357/#980, see `undo_on`).
-        taskboard_domain::CommandOutcome::Undone { entry }
-        | taskboard_domain::CommandOutcome::UndoneBoardRestored { entry, .. } => {
+        taskboard_domain::CommandOutcome::Undone { entry } => {
             let state = app.engine.shared_state().load_full();
             Ok(journal_receipt(&state, JournalVerb::Undo, entry))
+        }
+        // The OD-1 typed receipt mid-walk (#357/#980, see `undo_on`).
+        taskboard_domain::CommandOutcome::UndoneBoardRestored {
+            entry,
+            board,
+            bound,
+        } => {
+            let state = app.engine.shared_state().load_full();
+            Ok(journal_receipt_with_restore(
+                &state,
+                JournalVerb::Undo,
+                entry,
+                Some((board, bound)),
+            ))
         }
         _ => unreachable!("UndoTo plans into Undone/UndoneBoardRestored and typed refusals only"),
     }
@@ -1129,15 +1175,13 @@ pub(crate) async fn undo_to_on(
 pub(crate) async fn redo_to_on(
     app: &crate::App,
     selector: &str,
+    consent: bool,
 ) -> Result<JournalReceipt, CommandError> {
     let state = app.engine.shared_state().load_full();
     let target = resolve_journal_target(&state, selector)?;
     match app
         .engine
-        .execute(StateCommand::RedoTo {
-            target,
-            consent: false,
-        })
+        .execute(StateCommand::RedoTo { target, consent })
         .await?
     {
         taskboard_domain::CommandOutcome::Redone { entry } => {

@@ -111,7 +111,10 @@ pub fn collapse(cmd: TasksCmd) -> Option<RepeatInvocation> {
         | TasksCmd::Label { .. }
         | TasksCmd::Unlabel { .. }
         | TasksCmd::Undo { mode: _ }
-        | TasksCmd::Redo { mode: _ }
+        | TasksCmd::Redo {
+            mode: _,
+            confirm: _,
+        }
         | TasksCmd::History { .. }
         | TasksCmd::Remind { .. }
         | TasksCmd::Rules { .. } => return None,

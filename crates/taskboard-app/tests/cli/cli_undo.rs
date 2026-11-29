@@ -77,7 +77,10 @@ fn u01_the_undo_verbs_parse_as_bare_unit_variants() {
     ));
     assert!(matches!(
         parse_tasks(&["tasks", "redo"]),
-        TasksCmd::Redo { mode: None }
+        TasksCmd::Redo {
+            mode: None,
+            confirm: false,
+        }
     ));
 }
 
@@ -112,7 +115,9 @@ async fn u03_undo_retracts_the_last_change_and_names_the_entry() {
     let receipt = tasks::undo(config.clone(), forbidden_store())
         .await
         .expect("the add is undoable");
-    let JournalReceipt { verb, entry, label } = receipt;
+    let JournalReceipt {
+        verb, entry, label, ..
+    } = receipt;
     assert_eq!(verb, JournalVerb::Undo);
     assert!(uuid::Uuid::parse_str(&entry).is_ok(), "durable uuid");
     assert!(label.is_some(), "the just-touched entry is in-window");
@@ -134,7 +139,7 @@ async fn u04_redo_reapplies_the_undone_change() {
     tasks::undo(config.clone(), forbidden_store())
         .await
         .expect("undo lands");
-    let receipt = tasks::redo(config.clone(), forbidden_store())
+    let receipt = tasks::redo(config.clone(), forbidden_store(), false)
         .await
         .expect("a redo target exists");
     assert_eq!(receipt.verb, JournalVerb::Redo);
@@ -149,7 +154,7 @@ async fn u04_redo_reapplies_the_undone_change() {
 async fn u05_redo_without_an_undone_head_refuses_nothing_to_redo() {
     let dir = tempdir();
     let config = standalone_config(dir.path(), "u05.db");
-    let err = tasks::redo(config, forbidden_store())
+    let err = tasks::redo(config, forbidden_store(), false)
         .await
         .expect_err("empty line refuses");
     assert_eq!(err.error_kind(), "nothing-to-redo");
@@ -229,7 +234,10 @@ fn u07_the_undo_verbs_route_over_the_daemon_lane() {
     );
     assert_eq!(
         route_for_ipc(&Command::Tasks {
-            cmd: TasksCmd::Redo { mode: None },
+            cmd: TasksCmd::Redo {
+                mode: None,
+                confirm: false,
+            },
         }),
         IpcRoute::IpcOrLocal
     );
@@ -261,7 +269,10 @@ async fn u08_the_session_lane_serves_the_undo_verbs() {
         cmd: TasksCmd::Undo { mode: None },
     };
     let redo_cmd = || Command::Tasks {
-        cmd: TasksCmd::Redo { mode: None },
+        cmd: TasksCmd::Redo {
+            mode: None,
+            confirm: false,
+        },
     };
 
     let mut out = Vec::new();
@@ -327,5 +338,170 @@ async fn u09_undo_of_a_deleted_board_head_serves_the_restore_receipt() {
     assert!(
         receipt.label.is_some(),
         "the just-undone entry is in-window"
+    );
+}
+
+/// The live board titles, read off a fresh boot (terminal state, not
+/// receipt text).
+async fn live_board_titles(config: &AppConfig, dir: &std::path::Path) -> Vec<String> {
+    let app = taskboard_app::bootstrap::bootstrap_in(
+        config.clone(),
+        forbidden_store(),
+        Arc::new(taskboard_app::notifications::LogSink),
+        taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
+    )
+    .await
+    .expect("boot");
+    let state = app.engine.shared_state().load_full();
+    let mut titles: Vec<String> = state
+        .boards
+        .values()
+        .filter(|b| !b.deleted)
+        .map(|b| b.title.clone())
+        .collect();
+    titles.sort();
+    app.shutdown().await;
+    titles
+}
+
+/// U-10: the wave-1 board edit verbs' receipts — a rename head undoes
+/// through the CLI lane into the entry-addressed receipt, and the
+/// terminal state shows the pre-verb title (the typed outcome, never
+/// label text).
+#[tokio::test]
+async fn u10_rename_undo_receipt_names_the_entry() {
+    let dir = tempdir();
+    let config = seeded_config(dir.path(), "u10.db").await;
+
+    boards::rename(config.clone(), forbidden_store(), None, "renamed board")
+        .await
+        .expect("the rename lands");
+
+    let receipt = tasks::undo(config.clone(), forbidden_store())
+        .await
+        .expect("a rename head undoes through the CLI lane");
+    assert_eq!(receipt.verb, JournalVerb::Undo);
+    assert!(
+        uuid::Uuid::parse_str(&receipt.entry).is_ok(),
+        "durable uuid"
+    );
+    assert!(
+        receipt.restored_board.is_none() && receipt.restored_bound.is_none(),
+        "an edit verb's receipt carries no restore facts"
+    );
+    assert_eq!(
+        live_board_titles(&config, dir.path()).await,
+        vec!["seed board".to_owned()],
+        "the undo restored the pre-verb title"
+    );
+}
+
+/// U-11: a `DeleteBoard` undo's receipt carries the OD-1 typed restore
+/// facts — the restored board's uuid and its bound posture. Terminal
+/// state: the board is live again.
+#[tokio::test]
+async fn u11_delete_undo_receipt_carries_the_restore_facts() {
+    let dir = tempdir();
+    let config = seeded_config(dir.path(), "u11.db").await;
+
+    let created = boards::create(config.clone(), forbidden_store(), "doomed board", None)
+        .await
+        .expect("the second board boots");
+    let doomed = taskboard_domain::BoardId::from_uuid(
+        uuid::Uuid::parse_str(&created.id).expect("the receipt's uuid"),
+    );
+
+    boards::delete(config.clone(), forbidden_store(), Some(doomed), true)
+        .await
+        .expect("the confirmed delete lands");
+
+    // Undo twice: the newest head is the delete; the second would hit
+    // the create — the first receipt is the one under test.
+    let receipt = tasks::undo(config.clone(), forbidden_store())
+        .await
+        .expect("a delete head undoes through the CLI lane");
+    assert_eq!(receipt.verb, JournalVerb::Undo);
+    assert_eq!(
+        receipt.restored_board.as_deref(),
+        Some(doomed.as_uuid().to_string()).as_deref(),
+        "the receipt names the restored board"
+    );
+    // The typed fact is served verbatim: `bound` names the APPLIED
+    // binding posture (the pre-image's binding kept pre-push). A
+    // standalone core's board is never bound, so the posture reads
+    // `false` — the pushed-delete unbound restore is pinned engine-side
+    // (the fold suite's undo_of_pushed_delete_board_restores_unbound).
+    assert_eq!(receipt.restored_bound, Some(false));
+    let titles = live_board_titles(&config, dir.path()).await;
+    assert!(
+        titles.contains(&"doomed board".to_owned()),
+        "the restored board is live again: {titles:?}"
+    );
+}
+
+/// U-12: a redo of an undone board delete refuses typed at the OD-3
+/// consent gate — nothing dispatches (the board stays live) and the
+/// redo entry stays on the stack; the refusal is the typed engine
+/// rejection, the kebab kind is the ADR 0019 discriminator.
+#[tokio::test]
+async fn u12_redo_of_an_undone_delete_refuses_the_consent_gate() {
+    let dir = tempdir();
+    let config = seeded_config(dir.path(), "u12.db").await;
+
+    boards::delete(config.clone(), forbidden_store(), None, true)
+        .await
+        .expect("the confirmed delete lands");
+    tasks::undo(config.clone(), forbidden_store())
+        .await
+        .expect("the delete head undoes");
+
+    let err = tasks::redo(config.clone(), forbidden_store(), false)
+        .await
+        .expect_err("the consent gate refuses the bare redo");
+    assert_eq!(err.error_kind(), "redo-confirmation-required");
+    let CommandError::Engine(rejected) = &err else {
+        panic!("the refusal is the engine rejection: {err:?}");
+    };
+    assert!(
+        matches!(
+            &**rejected,
+            taskboard_state::ExecuteError::Rejected(
+                taskboard_domain::CommandError::RedoConfirmationRequired { .. }
+            )
+        ),
+        "typed RedoConfirmationRequired: {rejected:?}"
+    );
+    // The cancel exit: nothing dispatched, the board is live.
+    let titles = live_board_titles(&config, dir.path()).await;
+    assert_eq!(
+        titles,
+        vec!["seed board".to_owned()],
+        "the board stays live, nothing dispatched"
+    );
+}
+
+/// U-13: `redo --confirm` is the strip's confirm exit — the stored
+/// delete re-plans (the cascade re-runs) and the redo pointer advances
+/// (the Redone receipt).
+#[tokio::test]
+async fn u13_redo_confirm_redeletes_and_advances() {
+    let dir = tempdir();
+    let config = seeded_config(dir.path(), "u13.db").await;
+
+    boards::delete(config.clone(), forbidden_store(), None, true)
+        .await
+        .expect("the confirmed delete lands");
+    tasks::undo(config.clone(), forbidden_store())
+        .await
+        .expect("the delete head undoes");
+
+    let receipt = tasks::redo(config.clone(), forbidden_store(), true)
+        .await
+        .expect("the consented redo lands");
+    assert_eq!(receipt.verb, JournalVerb::Redo);
+    let titles = live_board_titles(&config, dir.path()).await;
+    assert!(
+        titles.is_empty(),
+        "the cascade re-ran: no live boards remain: {titles:?}"
     );
 }

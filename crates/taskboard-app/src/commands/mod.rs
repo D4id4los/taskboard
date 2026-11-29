@@ -1709,7 +1709,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
         Command::Tasks {
             cmd:
                 TasksCmd::Undo {
-                    mode: Some(crate::cli::JournalJump::To { id }),
+                    mode: Some(crate::cli::JournalJump::To { id, .. }),
                 },
         } => run_core(
             &mut ctx.io,
@@ -1719,24 +1719,27 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
         )
         .await,
         Command::Tasks {
-            cmd: TasksCmd::Redo { mode: None },
+            cmd: TasksCmd::Redo { mode: None, confirm },
         } => run_core(
             &mut ctx.io,
             ctx.config_path.clone(),
             tasks::render_text_undo,
-            move |config, store| async move { tasks::redo(config, store).await },
+            move |config, store| async move { tasks::redo(config, store, confirm).await },
         )
         .await,
         Command::Tasks {
             cmd:
                 TasksCmd::Redo {
-                    mode: Some(crate::cli::JournalJump::To { id }),
+                    mode: Some(crate::cli::JournalJump::To { id, confirm }),
+                    ..
                 },
         } => run_core(
             &mut ctx.io,
             ctx.config_path.clone(),
             tasks::render_text_undo,
-            move |config, store| async move { tasks::redo_to(config, store, &id).await },
+            move |config, store| async move {
+                tasks::redo_to(config, store, &id, confirm).await
+            },
         )
         .await,
         Command::Tasks {
@@ -2708,20 +2711,26 @@ async fn tasks_line(
             emit_result(io, tasks::undo_on(app).await, tasks::render_text_undo)
         }
         TasksCmd::Undo {
-            mode: Some(crate::cli::JournalJump::To { id }),
+            mode: Some(crate::cli::JournalJump::To { id, .. }),
         } => emit_result(
             io,
             tasks::undo_to_on(app, &id).await,
             tasks::render_text_undo,
         ),
-        TasksCmd::Redo { mode: None } => {
-            emit_result(io, tasks::redo_on(app).await, tasks::render_text_undo)
-        }
         TasksCmd::Redo {
-            mode: Some(crate::cli::JournalJump::To { id }),
+            mode: None,
+            confirm,
         } => emit_result(
             io,
-            tasks::redo_to_on(app, &id).await,
+            tasks::redo_on(app, confirm).await,
+            tasks::render_text_undo,
+        ),
+        TasksCmd::Redo {
+            mode: Some(crate::cli::JournalJump::To { id, confirm }),
+            ..
+        } => emit_result(
+            io,
+            tasks::redo_to_on(app, &id, confirm).await,
             tasks::render_text_undo,
         ),
         TasksCmd::History { json } => {
@@ -3233,7 +3242,10 @@ mod ipc_routing_tests {
                 cmd: TasksCmd::Undo { mode: None },
             },
             Command::Tasks {
-                cmd: TasksCmd::Redo { mode: None },
+                cmd: TasksCmd::Redo {
+                    mode: None,
+                    confirm: false,
+                },
             },
             Command::Tasks {
                 cmd: TasksCmd::Repeat(crate::cli::RepeatArgs {

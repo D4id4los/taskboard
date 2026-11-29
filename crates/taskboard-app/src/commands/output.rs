@@ -704,6 +704,16 @@ pub struct JournalReceipt {
     /// `None` = outside the window (the bare uuid is the honest
     /// fallback, not an error).
     pub label: Option<String>,
+    /// The OD-1 restore fact (wave-1 chunk 3, #357/#980): set only
+    /// when the undone entry was a `DeleteBoard` — the restored
+    /// board's uuid. Absent for every other outcome.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored_board: Option<String>,
+    /// The restored board's bound posture: `false` = the board came
+    /// back unbound (the push had already run — the remote Deck board
+    /// is not restored, OD-1). Absent for every other outcome.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored_bound: Option<bool>,
 }
 
 /// One row of `tasks remind --list`. `before` is the canonical text
