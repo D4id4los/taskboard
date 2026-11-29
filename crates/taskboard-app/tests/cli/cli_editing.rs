@@ -1133,6 +1133,8 @@ fn tasks_render_arity_and_distinguishment() {
             verb,
             entry: "e".to_owned(),
             label,
+            restored_board: None,
+            restored_bound: None,
         })
     };
     assert_eq!(undo(JournalVerb::Undo, None).split('\n').count(), 1);
