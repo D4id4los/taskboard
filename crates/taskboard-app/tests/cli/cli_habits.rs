@@ -750,6 +750,13 @@ async fn h08_history_renders_the_grid_vocabulary_chronologically() {
     // quota with grace open ⇒ Pending). Both arms are real-behaviour
     // assertions — over any 7-day span each is exercised, and on any
     // one day exactly the applicable regime is asserted (#1622).
+    // The regime this CLI surface cannot construct end-to-end — on the
+    // window's last day no weekly habit is pre-schedule in its current
+    // window, and the history horizon starts AT the current window
+    // (`statistics_horizon`), so a future window never renders — is
+    // pinned every day with synthetic dates by the domain oracle
+    // `preschedule_window_for_tomorrows_only_day_pins_both_regimes`
+    // (taskboard-domain `habit.rs`, `hf4_schedule_tests`).
     let tomorrow = today(now) + chrono::Duration::days(1);
     let opens_next_window = tomorrow.week(chrono::Weekday::Mon).first_day()
         != today(now).week(chrono::Weekday::Mon).first_day();
