@@ -15693,6 +15693,314 @@ mod tests {
             "each wiped entity's update-class op strands"
         );
     }
+
+    /// #1601 measurement round 2 (2026-11-29 per-file run): the bind
+    /// count/forecast closures, the `HabitReorder` row source, the
+    /// habit-tracking switch guard, and the all-field author stamp.
+    ///
+    /// The bind wipe closures are full conjunctions: only a live
+    /// on-board descendant whose ref names a *different* remote is
+    /// wiped. The counting fixtures below seed, for each entity family,
+    /// the counted face (live foreign) plus every decoy the conjunctions
+    /// exclude — an on-target ref, a tombstone, and a foreign-board row
+    /// — so each single-conjunct flop adds exactly one phantom to the
+    /// count.
+    fn bind_wipe_fixture_app() -> AppState {
+        let target = crate::ids::RemoteBoardId::deck(9);
+        let foreign = crate::ids::RemoteBoardId::deck(5);
+        let mut app = unbound_board_state();
+        let card_ref = |board: crate::ids::RemoteBoardId, raw: u64| crate::ids::RemoteCardRef {
+            board,
+            stack: crate::ids::RemoteStackId::deck(raw),
+            card: crate::ids::RemoteCardId::deck(raw),
+        };
+        let stack_ref = |board: crate::ids::RemoteBoardId, raw: u64| crate::ids::RemoteStackRef {
+            board,
+            stack: crate::ids::RemoteStackId::deck(raw),
+        };
+        let label_ref = |board: crate::ids::RemoteBoardId, raw: u64| crate::ids::RemoteLabelRef {
+            board,
+            label: crate::ids::RemoteLabelId::deck(raw),
+        };
+        let with_remote_stack = |mut s: Stack, board: crate::ids::RemoteBoardId, raw: u64| {
+            s.remote = Some(stack_ref(board, raw));
+            s
+        };
+        let with_remote_label = |mut l: Label, board: crate::ids::RemoteBoardId, raw: u64| {
+            l.remote = Some(label_ref(board, raw));
+            l
+        };
+        let with_remote_task = |mut t: Task, board: crate::ids::RemoteBoardId, raw: u64| {
+            t.remote = Some(card_ref(board, raw));
+            t
+        };
+
+        // Stacks: counted face, on-target keep, dead keep, foreign-board keep.
+        let s_live_foreign = with_remote_stack(stack(911, true), foreign, 1);
+        let s_on_target = with_remote_stack(stack(912, true), target, 2);
+        let mut s_dead = with_remote_stack(stack(913, true), foreign, 3);
+        s_dead.deleted = true;
+        let mut s_other_board = with_remote_stack(stack(914, true), foreign, 4);
+        s_other_board.board = BoardId::from(uuid::Uuid::from_u128(999));
+        app.stacks.insert(s_live_foreign.id, s_live_foreign.clone());
+        app.stacks.insert(s_on_target.id, s_on_target.clone());
+        app.stacks.insert(s_dead.id, s_dead.clone());
+        app.stacks.insert(s_other_board.id, s_other_board);
+
+        // Tasks: counted face lives in the live foreign stack; the
+        // on-target and dead twins sit beside it; the dead-stack twin
+        // pins the stack-scoping conjunct.
+        let t_live_foreign = with_remote_task(task(9, s_live_foreign.id, true), foreign, 9);
+        let t_on_target = with_remote_task(task(10, s_live_foreign.id, true), target, 10);
+        let mut t_dead = with_remote_task(task(11, s_live_foreign.id, true), foreign, 11);
+        t_dead.deleted = true;
+        let t_in_dead = with_remote_task(task(12, s_dead.id, true), foreign, 12);
+        app.tasks.insert(t_live_foreign.id, t_live_foreign.clone());
+        app.tasks.insert(t_on_target.id, t_on_target);
+        app.tasks.insert(t_dead.id, t_dead);
+        app.tasks.insert(t_in_dead.id, t_in_dead.clone());
+
+        // Labels.
+        let l_live_foreign = with_remote_label(label(520, true), foreign, 1);
+        let l_on_target = with_remote_label(label(521, true), target, 2);
+        let mut l_dead = with_remote_label(label(522, true), foreign, 3);
+        l_dead.deleted = true;
+        let mut l_other_board = with_remote_label(label(523, true), foreign, 4);
+        l_other_board.board = BoardId::from(uuid::Uuid::from_u128(999));
+        app.labels.insert(l_live_foreign.id, l_live_foreign.clone());
+        app.labels.insert(l_on_target.id, l_on_target);
+        app.labels.insert(l_dead.id, l_dead);
+        app.labels.insert(l_other_board.id, l_other_board);
+
+        let _ = s_dead;
+        let _ = s_on_target;
+        let _ = t_live_foreign;
+        let _ = l_live_foreign;
+        app
+    }
+
+    /// The wipe count is the exact number of live on-board descendants
+    /// with a foreign ref — exactly one per family here.
+    #[test]
+    fn survivor_the_bind_wipe_count_is_the_full_conjunction_per_family() {
+        let app = bind_wipe_fixture_app();
+        assert_eq!(
+            bind_wipe_count(&app, board_id(), crate::ids::RemoteBoardId::deck(9)),
+            3,
+            "one live foreign stack, one task, one label — the decoys never count"
+        );
+    }
+
+    /// The forecast closures re-derive the same conjunctions per op —
+    /// ops on the decoys strand nothing (mutants: each `&&` flop or
+    /// scoping loss counts one).
+    #[test]
+    fn survivor_the_bind_forecast_closures_are_the_full_conjunction_per_family() {
+        let app = bind_wipe_fixture_app();
+        // Ops on: a task in the dead stack (stack scoping), the dead
+        // task (liveness), the dead stack (tombstone), the on-target
+        // live stack (the ref comparison).
+        let t_in_dead = app
+            .tasks
+            .values()
+            .find(|t| {
+                t.stack == stack(913, false).id && t.id.as_uuid() == uuid::Uuid::from_u128(12)
+            })
+            .expect("the dead-stack task")
+            .id;
+        let t_dead = app
+            .tasks
+            .values()
+            .find(|t| !t.is_live())
+            .expect("the dead task")
+            .id;
+        let s_dead = app
+            .stacks
+            .values()
+            .find(|s| s.deleted)
+            .expect("the dead stack")
+            .id;
+        let s_on_target = app
+            .stacks
+            .values()
+            .find(|s| {
+                !s.deleted
+                    && s.remote
+                        .is_some_and(|r| r.board == crate::ids::RemoteBoardId::deck(9))
+            })
+            .expect("the on-target stack")
+            .id;
+        let outbox = vec![
+            op_for(51, LocalOp::UpdateTask(t_in_dead)),
+            op_for(52, LocalOp::UpdateTask(t_dead)),
+            op_for(53, LocalOp::RenameStack(s_dead)),
+            op_for(54, LocalOp::RenameStack(s_on_target)),
+        ];
+        assert_eq!(
+            bind_wipe_forecast(
+                &app,
+                &outbox,
+                board_id(),
+                crate::ids::RemoteBoardId::deck(9)
+            ),
+            0,
+            "no decoy op strands"
+        );
+    }
+
+    /// #1601 measurement line 3260: the `HabitReorder` row source is
+    /// the board's *live* habits — a tombstone and a foreign-board row
+    /// never enter the gap-index arithmetic (mutant: the `&&` flops and
+    /// the dense renumber lands on the wrong positions).
+    #[test]
+    fn survivor_habit_reorder_rows_are_the_boards_live_habits_only() {
+        let quota = crate::habit::NonZeroCount::new(1).unwrap();
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(quota));
+        let mut earlier = habit_row(crate::habit::HabitTarget::PerDay(quota));
+        earlier.id = crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(610));
+        earlier.order = 0;
+        app.habits.habits.insert(earlier.id, earlier.clone());
+        // The mover starts second: the drag targets the front slot.
+        app.habits
+            .habits
+            .get_mut(&habit_id())
+            .expect("the mover")
+            .order = 1;
+        let mut dead = habit_row(crate::habit::HabitTarget::PerDay(quota));
+        dead.id = crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(611));
+        dead.order = 0;
+        dead.deleted = true;
+        app.habits.habits.insert(dead.id, dead);
+        let mut foreign = habit_row(crate::habit::HabitTarget::PerDay(quota));
+        foreign.id = crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(612));
+        foreign.board = BoardId::from(uuid::Uuid::from_u128(999));
+        foreign.order = 0;
+        app.habits.habits.insert(foreign.id, foreign);
+        // The mover (habit_id, order 0 in the fixture) drags to the
+        // front: the dense renumber gives it 0 and the live sibling 1.
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::HabitReorder {
+                habit: habit_id(),
+                target: 0,
+            },
+        )
+        .expect("the reorder plans");
+        let mut renumbered: Vec<(crate::ids::HabitId, i64)> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertHabit(row) => Some((row.id, row.order)),
+                _ => None,
+            })
+            .collect();
+        renumbered.sort();
+        assert_eq!(
+            renumbered,
+            vec![
+                (habit_id(), 0),
+                (
+                    crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(610)),
+                    1
+                ),
+            ],
+            "exactly the two live board habits renumber, dead and foreign rows untouched"
+        );
+    }
+
+    /// #1601 measurement line 2917 (refined): one open habit entry for
+    /// *this* habit plus a running task tracker is the switch shape —
+    /// the start proceeds (mutant: the guard's `&&` flops to `||` and
+    /// the switch no-ops).
+    #[test]
+    fn survivor_a_habit_start_over_an_open_habit_and_task_tracker_still_switches() {
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let open_habit = crate::habit_time::HabitTimeEntry {
+            id: crate::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(62)),
+            habit: habit_id(),
+            habit_title: "meditate".into(),
+            start: ts(T0 - 600),
+            end: None,
+            created_at: ts(T0 - 600),
+            updated_at: ts(T0 - 600),
+            by: None,
+        };
+        app.habits.time_log.insert(open_habit.id, open_habit);
+        let open_task = crate::tracking::TimeEntry {
+            id: crate::ids::TimeEntryId::from(uuid::Uuid::from_u128(63)),
+            task: task_id(),
+            task_title: "task".into(),
+            start: ts(T0 - 300),
+            end: None,
+            created_at: ts(T0 - 300),
+            updated_at: ts(T0 - 300),
+            kind: crate::tracking::TimeEntryKind::Work,
+            by: None,
+        };
+        app.tracking.entries.insert(open_task.id, open_task);
+
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::StartHabitTracking { habit: habit_id() },
+        )
+        .expect("the switch plans");
+        assert!(
+            !plan.actions.is_empty(),
+            "the repeat-with-a-running-task-tracker is a switch, not a no-op"
+        );
+    }
+
+    /// #1601 measurement line 4424: the minted conversion head carries
+    /// the author stamp on every authors field (mutant: the all-field
+    /// stamp collapses to the default).
+    #[test]
+    fn survivor_the_conversion_head_stamps_its_author_on_every_field() {
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let mut head = task(TASK, stack_id(), false);
+        head.recur = Some(daily_rule(ymd(1970, 1, 1), RecurBound::None));
+        app.tasks.insert(head.id, head.clone());
+
+        let plan = plan_command(
+            &app,
+            &outbox,
+            &StateCommand::ConvertHabitToSeries {
+                habit: habit_id(),
+                pattern: RecurPattern::Daily {
+                    every: crate::recur::EveryDays::new(1).expect("1 is valid"),
+                },
+            },
+            &CountingIds::default(),
+            &crate::reminders::ReminderDefaults::default(),
+            test_day(),
+            now(),
+            Some(author()),
+        )
+        .expect("the conversion plans");
+        let PersistenceAction::UpsertTask(minted) = plan
+            .actions
+            .iter()
+            .find(|action| matches!(action, PersistenceAction::UpsertTask(_)))
+            .expect("the head mints")
+        else {
+            panic!("wrong action");
+        };
+        assert_eq!(
+            minted.authors.title,
+            Some(author()),
+            "every authors field is stamped"
+        );
+        assert_eq!(
+            minted.authors.scheduled,
+            Some(author()),
+            "every authors field is stamped"
+        );
+    }
 }
 
 #[cfg(test)]
