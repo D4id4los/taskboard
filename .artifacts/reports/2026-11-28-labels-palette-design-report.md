@@ -223,7 +223,8 @@ square.** Justification:
   width** — comfortably past both the two-thirds floor (240 px) and
   the "ideally full width" bar.
 - **SV area**: width 100 % of inner width; **height 64 px**
-  (`space-7 + space-2`). The operator said "the square area for
+  (`space-8`; erratum 2026-11-29: originally mis-spelled as
+  `space-7 + space-2`, which computes 56 px). The operator said "the square area for
   choosing the precise tone" — a two-dimensional surface, which the
   existing SV square of #1503/#US-28 already is (white→saturation
   across, value→black down over the pure hue); this design **reuses it
