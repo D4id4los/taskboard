@@ -853,7 +853,12 @@ impl CommandError {
             | Self::AmbiguousJournalEntry { candidates }
             | Self::AmbiguousTimeEntry { candidates }
             | Self::AmbiguousReflectionEntry { candidates }
-            | Self::AmbiguousBoard { candidates } => Some(candidates.join(", ")),
+            | Self::AmbiguousBoard { candidates }
+            // (#1597) The habit/journal-target payloads are uuid lists
+            // — the same detail shape as the sibling arms; the
+            // candidates' uuid IS the identifying field (no titles).
+            | Self::AmbiguousHabit { candidates }
+            | Self::AmbiguousJournalTarget { candidates } => Some(candidates.join(", ")),
             Self::SyncFailed(kind) => Some(output::sync_error_kind(*kind).to_owned()),
             Self::IpcVersion { server_v } => Some(server_v.to_string()),
             Self::ConfirmationRequired { verb, .. } => Some(verb.clone()),
@@ -3626,6 +3631,39 @@ mod error_detail_tests {
         };
         assert_eq!(stack_err.error_kind(), "ambiguous-stack");
         assert!(stack_err.error_detail().is_some());
+    }
+
+    /// The habit/journal-target ambiguity payloads join their uuid
+    /// candidates into the `--json` detail (#1597): the payloads are
+    /// exactly the detail-shaped strings the sibling uuid-list
+    /// variants emit, so their envelopes must not carry `detail:
+    /// null`. No titles exist on these payloads (the selectors match
+    /// full uuids), so the identifying field each candidate has IS
+    /// the uuid — joined the same way as the sibling uuid arms.
+    #[test]
+    fn ambiguous_habit_and_journal_target_details_carry_their_uuid_candidates() {
+        let habit_err = CommandError::AmbiguousHabit {
+            candidates: vec![
+                "018f0000-0000-7000-8000-00000000000c".to_owned(),
+                "018f0000-0000-7000-8000-00000000000d".to_owned(),
+            ],
+        };
+        assert_eq!(
+            habit_err.error_detail().as_deref(),
+            Some("018f0000-0000-7000-8000-00000000000c, 018f0000-0000-7000-8000-00000000000d")
+        );
+        assert_eq!(habit_err.error_kind(), "ambiguous-habit");
+        let journal_err = CommandError::AmbiguousJournalTarget {
+            candidates: vec![
+                "018f0000-0000-7000-8000-00000000000e".to_owned(),
+                "018f0000-0000-7000-8000-00000000000f".to_owned(),
+            ],
+        };
+        assert_eq!(
+            journal_err.error_detail().as_deref(),
+            Some("018f0000-0000-7000-8000-00000000000e, 018f0000-0000-7000-8000-00000000000f")
+        );
+        assert_eq!(journal_err.error_kind(), "ambiguous-journal-target");
     }
 
     /// The kebab discriminators are the `--json` detail's field names —

@@ -507,6 +507,20 @@ fn o3_error_kinds_cover_every_variant() {
         CommandError::AmbiguousTimeEntry {
             candidates: vec!["a".to_owned(), "b".to_owned()],
         },
+        // (#1597) the habit/journal-target uuid lists join into the
+        // detail like their sibling arms.
+        CommandError::AmbiguousHabit {
+            candidates: vec![
+                "00000000-0000-7000-8000-000000000007".to_owned(),
+                "00000000-0000-7000-8000-000000000008".to_owned(),
+            ],
+        },
+        CommandError::AmbiguousJournalTarget {
+            candidates: vec![
+                "00000000-0000-7000-8000-000000000009".to_owned(),
+                "00000000-0000-7000-8000-00000000000a".to_owned(),
+            ],
+        },
     ];
     for err in &samples {
         assert_eq!(err.error_kind(), expected(err), "{err}");
