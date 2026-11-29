@@ -135,6 +135,19 @@ fn us1_s3_board_verb_redo_replays() {
     });
 }
 
+/// Commits a board delete through the real consent path (the shared
+/// seam of the delete journeys): the registry verb arms the strip, the
+/// strip's Confirm commits — click ≡ key at every step.
+fn commit_board_delete(harness: &mut Harness) {
+    harness.handle.dispatch_action(ActionId::BoardDelete);
+    harness.driver.advance_time(0);
+    harness
+        .handle
+        .window()
+        .invoke_board_delete_strip_confirmed();
+    harness.driver.advance_time(0);
+}
+
 /// US-2/S1 (W-1, US-3/S1): arming the delete mounts the consent strip
 /// with the OD-4 recovery facts as typed flags — the caption carries
 /// the undoability fact and the remote non-restoration fact; the arm
@@ -173,13 +186,7 @@ fn us2_s2_board_delete_commit_queues_intent() {
     let (_fixture, state) = fixture::two_board_state();
     board_journey(state, |harness| {
         let board = selected_board(harness);
-        harness.handle.dispatch_action(ActionId::BoardDelete);
-        harness.driver.advance_time(0);
-        harness
-            .handle
-            .window()
-            .invoke_board_delete_strip_confirmed();
-        harness.driver.advance_time(0);
+        commit_board_delete(harness);
         harness.assert_commands(&[StateCommand::DeleteBoard { board }]);
         harness.engine.settle(&harness.handle);
         assert!(
@@ -257,13 +264,7 @@ fn us2_s4_pushed_delete_undo_restores_unbound() {
         });
     board_journey(state, |harness| {
         let board = selected_board(harness);
-        harness.handle.dispatch_action(ActionId::BoardDelete);
-        harness.driver.advance_time(0);
-        harness
-            .handle
-            .window()
-            .invoke_board_delete_strip_confirmed();
-        harness.driver.advance_time(0);
+        commit_board_delete(harness);
         harness.engine.settle(&harness.handle);
         // The push boundary ran: the delete's ops went out (the fake's
         // continuity seam mirrors the R9c binding clear).
@@ -290,13 +291,7 @@ fn us2_s5_redo_of_delete_re_arms_confirm() {
     let (_fixture, state) = fixture::two_board_state();
     board_journey(state, |harness| {
         let board = selected_board(harness);
-        harness.handle.dispatch_action(ActionId::BoardDelete);
-        harness.driver.advance_time(0);
-        harness
-            .handle
-            .window()
-            .invoke_board_delete_strip_confirmed();
-        harness.driver.advance_time(0);
+        commit_board_delete(harness);
         harness.engine.settle(&harness.handle);
         harness.press(ActionId::AppUndo);
         harness.driver.advance_time(0);
@@ -343,13 +338,7 @@ fn us2_s5_redo_cancelled_delete_stays_on_stack() {
     let (_fixture, state) = fixture::two_board_state();
     board_journey(state, |harness| {
         let board = selected_board(harness);
-        harness.handle.dispatch_action(ActionId::BoardDelete);
-        harness.driver.advance_time(0);
-        harness
-            .handle
-            .window()
-            .invoke_board_delete_strip_confirmed();
-        harness.driver.advance_time(0);
+        commit_board_delete(harness);
         harness.engine.settle(&harness.handle);
         harness.press(ActionId::AppUndo);
         harness.driver.advance_time(0);
