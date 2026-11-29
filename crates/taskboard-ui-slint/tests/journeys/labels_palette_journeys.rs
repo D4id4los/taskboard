@@ -33,6 +33,10 @@ use taskboard_ui_slint::presentation;
 /// The grid tab stop's accessible address (the widget's
 /// `accessible-label`; an element address, not assertion text).
 const GRID_LABEL: &str = "Label colour palette";
+/// The picker pair's accessible addresses (the widget's slider roles;
+/// element addresses, not assertion text).
+const SV_LABEL: &str = "Shade";
+const HUE_LABEL: &str = "Hue";
 
 /// The labels-overlay create-form preamble (the schedule-colour
 /// journeys' shape): the board roster overlay + one open create form
@@ -46,18 +50,18 @@ fn open_label_form(harness: &mut Harness) {
 }
 
 /// Walks Tab (bounded loop — the stop layout is the dialog's, not this
-/// test's contract) until the grid's single tab stop holds focus, and
+/// test's contract) until the addressed tab stop holds focus, and
 /// returns its settled window-space rect (`focused_rect`, the
 /// #1023-safe geometry seam). "Settled": the dialog's height
 /// transition re-centers the panel, so the rect is polled on the mock
 /// clock to quiescence (unchanged across three consecutive passes) —
 /// a mid-transition read would dispatch the click against a stale
 /// origin.
-fn focus_grid(harness: &mut Harness) -> (f32, f32, f32, f32) {
+fn focus_stop(harness: &mut Harness, address: &str) -> (f32, f32, f32, f32) {
     for _ in 0..24 {
         harness.stroke(stroke::parse("Tab").expect("Tab parses"));
         harness.driver.advance_time(0);
-        if harness.driver.focused_label().as_deref() == Some(GRID_LABEL) {
+        if harness.driver.focused_label().as_deref() == Some(address) {
             let mut previous: Option<(f32, f32, f32, f32)> = None;
             let mut stable = 0;
             for _ in 0..64 {
@@ -74,10 +78,14 @@ fn focus_grid(harness: &mut Harness) -> (f32, f32, f32, f32) {
                     return previous.expect("a settled rect");
                 }
             }
-            panic!("the grid rect settles within the deadline");
+            panic!("the {address:?} rect settles within the deadline");
         }
     }
-    panic!("the palette grid is reachable as a tab stop");
+    panic!("the {address:?} stop is reachable as a tab stop");
+}
+
+fn focus_grid(harness: &mut Harness) -> (f32, f32, f32, f32) {
+    focus_stop(harness, GRID_LABEL)
 }
 
 /// Cell (col, row)'s click centre in window coordinates, derived from
@@ -186,6 +194,127 @@ fn us40_s2_grid_keyboard_reseeds_the_draft() {
                 .to_string(),
             derived[armed + 3],
             "the keyboard activation re-seeds the draft to the cursor's exact hex"
+        );
+    });
+}
+
+/// The picker gesture's expected projection from the final pointer
+/// position and the stop's settled rect: the widget's own `sat-at` /
+/// `val-at` / `hue-at` pointer mapping (the geometry IS the oracle's
+/// input — no re-derived constants).
+fn sv_at(rect: (f32, f32, f32, f32), x: f32, y: f32) -> (f32, f32) {
+    (
+        ((x - rect.0) / rect.2).clamp(0.0, 1.0),
+        1.0 - ((y - rect.1) / rect.3).clamp(0.0, 1.0),
+    )
+}
+
+fn hue_at(rect: (f32, f32, f32, f32), x: f32) -> f32 {
+    ((x - rect.0) / rect.2).clamp(0.0, 0.9999) * 360.0
+}
+
+/// US-41/S1 (AC-2, W-3) — an SV drag on the enlarged tone area
+/// rewrites the draft hex exactly as US-28/S1's adapter seam does, on
+/// the ENLARGED geometry: the stop's settled rect is the full dialog
+/// body width (the 328 px band — red against the 16 px predecessor),
+/// and a press-drag-release across the band lands the draft on the
+/// final pointer position's saturation/value over the untouched hue.
+#[test]
+#[allow(clippy::float_cmp)] // exact token facts are the point
+fn us41_s1_sv_drag_writes_the_draft_hex() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness: &mut Harness| {
+        open_label_form(harness);
+        let seed = harness
+            .handle
+            .window()
+            .get_label_overlay_form_colour()
+            .to_string();
+        let (hue, _sat, _val) = presentation::hex_to_hsv(&seed).expect("a minted seed");
+
+        // A reachable desktop posture, pinned: the testing backend's
+        // window size leaks across a process's tests, so the enlarged
+        // band's width fact needs an explicit viewport (the width law
+        // realizes the 360 px dialog from a 376 px viewport up).
+        harness.driver.set_window_size(1024, 800);
+        harness.driver.advance_time(0);
+        let rect = focus_stop(harness, SV_LABEL);
+        assert_eq!(
+            rect.2, 328.0,
+            "the SV band spans the dialog body's inner width"
+        );
+
+        let (sx, sy) = (rect.0 + rect.2 * 0.25, rect.1 + rect.3 / 3.0);
+        let (fx, fy) = (rect.0 + rect.2 * 0.75, rect.1 + rect.3 * 2.0 / 3.0);
+        harness.driver.press_at(sx, sy);
+        harness.driver.advance_time(0);
+        harness.driver.drag_move_to(fx, fy);
+        harness.driver.advance_time(0);
+        harness.driver.release_at(fx, fy);
+        harness.driver.advance_time(0);
+
+        let (sat, val) = sv_at(rect, fx, fy);
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .get_label_overlay_form_colour()
+                .to_string(),
+            presentation::hsv_to_hex(hue, f64::from(sat), f64::from(val)),
+            "the SV drag lands the draft on the final pointer position's tone"
+        );
+    });
+}
+
+/// US-41/S2 (AC-2, W-4) — a hue drag on the enlarged bar (BELOW the SV
+/// area) rewrites the draft's hue axis through the identical seam: the
+/// bar's settled rect is the full dialog body width, and a drag across
+/// it lands the draft on the final position's hue over the untouched
+/// sat/val.
+#[test]
+#[allow(clippy::float_cmp)] // exact token facts are the point
+fn us41_s2_hue_drag_writes_the_draft_hex() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness: &mut Harness| {
+        open_label_form(harness);
+        let seed = harness
+            .handle
+            .window()
+            .get_label_overlay_form_colour()
+            .to_string();
+        let (_hue, sat, val) = presentation::hex_to_hsv(&seed).expect("a minted seed");
+
+        harness.driver.set_window_size(1024, 800);
+        harness.driver.advance_time(0);
+        let sv_rect = focus_stop(harness, SV_LABEL);
+        let rect = focus_stop(harness, HUE_LABEL);
+        assert_eq!(
+            rect.2, 328.0,
+            "the hue bar spans the dialog body's inner width"
+        );
+        assert!(
+            rect.1 > sv_rect.1,
+            "the hue bar sits BELOW the SV area (the accepted ruling)"
+        );
+
+        let sx = rect.0 + rect.2 * 0.2;
+        let fx = rect.0 + rect.2 * 0.8;
+        harness.driver.press_at(sx, rect.1 + rect.3 / 2.0);
+        harness.driver.advance_time(0);
+        harness.driver.drag_move_to(fx, rect.1 + rect.3 / 2.0);
+        harness.driver.advance_time(0);
+        harness.driver.release_at(fx, rect.1 + rect.3 / 2.0);
+        harness.driver.advance_time(0);
+
+        let hue = hue_at(rect, fx);
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .get_label_overlay_form_colour()
+                .to_string(),
+            presentation::hsv_to_hex(f64::from(hue), sat, val),
+            "the hue drag lands the draft on the final position's hue"
         );
     });
 }

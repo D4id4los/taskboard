@@ -2763,6 +2763,65 @@ fn the_labels_overlay_golden_holds() {
     );
 }
 
+/// D7b — the labels form-open golden (labels-palette chunk 3, the
+/// operator's 2026-11-29 widen ruling): the create form's full colour
+/// section over the task detail — the enlarged picker pair (the SV
+/// band above the full-width hue bar), the 32 px colour×tone grid, the
+/// 32 px preview echo, and the commit/discard pair on its own row
+/// (design report §5's "After" mockup, the pixel contract).
+#[test]
+fn the_labels_form_open_golden_holds() {
+    pin_utc_zone();
+    let regen = regen_requested();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        move |driver| {
+            let state = Arc::new(ArcSwap::from_pointee(enriched_state()));
+            capture_golden(
+                driver,
+                state,
+                scale_settings(1.0),
+                |driver, handle| {
+                    handle.dispatch_action(ActionId::NavFocusBoard);
+                    handle.dispatch_action(ActionId::NavFirstItem);
+                    handle.dispatch_action(ActionId::TaskEdit);
+                    assert_eq!(
+                        handle.window().get_current_view(),
+                        View::TaskDetail,
+                        "typed precondition: the task detail is mounted"
+                    );
+                    handle.dispatch_action(ActionId::LabelManage);
+                    driver.advance_time(0);
+                    assert!(
+                        handle.window().get_task_model().labels_open,
+                        "typed precondition: the labels overlay is open over the task"
+                    );
+                    handle.window().invoke_labels_overlay_add_requested();
+                    driver.advance_time(0);
+                    assert!(
+                        handle.window().get_label_overlay_form_open(),
+                        "typed precondition: the create form is staged"
+                    );
+                },
+                &GoldenMeta {
+                    fixture: "golden_state_enriched_at(PINNED_NOW)",
+                    state: "labels create form open over the task detail: the enlarged picker pair, the colour×tone grid, the commit pair (2026-11-29 #1598 picker enlargement)",
+                    scale: 1.0,
+                },
+                1000,
+                &wave2_golden_path("labels-form-open", 1.0, 1000),
+                regen,
+            );
+        },
+    );
+    assert!(
+        !regen,
+        "goldens regenerated — review the PNG diff before landing"
+    );
+}
+
 // -- golden wave 2 (round 7 G2, #1312): the review-critical states -----
 //
 // R1–R6 (the golden-coverage review report §6). Recorded substitutions
