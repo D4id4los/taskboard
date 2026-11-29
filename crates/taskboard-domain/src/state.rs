@@ -1408,6 +1408,47 @@ mod tests {
         );
     }
 
+    /// The ownership predicate is the live ∧ bound ∧ owned
+    /// conjunction: a deleted board's owned binding does not count, a
+    /// live board bound to a non-owner does not count, and an empty
+    /// state is false.
+    #[test]
+    fn live_ownable_bindings_exist_requires_live_bound_and_owned() {
+        let owner = crate::ids::ConnectorId::from_kebab("nextcloud").unwrap();
+        let other = crate::ids::ConnectorId::from_kebab("files").unwrap();
+        let owners = std::collections::BTreeSet::from([owner.clone()]);
+        let mut state = AppState::default();
+        assert!(
+            !state.live_ownable_bindings_exist(&owners),
+            "an empty state has no ownable bindings"
+        );
+        let bind = |raw: u128, connector: crate::ids::ConnectorId, deleted: bool| {
+            let mut b = board(raw, "bound");
+            b.deleted = deleted;
+            b.remote = Some(crate::ids::RemoteBoardBinding {
+                connector,
+                board: crate::ids::RemoteBoardId::deck(
+                    u64::try_from(raw).expect("small raw") + 1_000,
+                ),
+            });
+            b
+        };
+        // Live, bound to an owner: the true case.
+        let bound_board = bind(1, owner.clone(), false);
+        state.boards.insert(bound_board.id, bound_board);
+        assert!(state.live_ownable_bindings_exist(&owners));
+        // Live, bound to a non-owner: false.
+        let mut lone = AppState::default();
+        lone.boards
+            .insert(board(2, "bound").id, bind(2, other, false));
+        assert!(!lone.live_ownable_bindings_exist(&owners));
+        // Deleted, bound to an owner: false.
+        let mut gone = AppState::default();
+        gone.boards
+            .insert(board(3, "bound").id, bind(3, owner.clone(), true));
+        assert!(!gone.live_ownable_bindings_exist(&owners));
+    }
+
     #[test]
     fn an_archived_or_deleted_inbox_titled_board_is_not_adopted() {
         let mut state = AppState::default();
