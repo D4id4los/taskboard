@@ -3135,6 +3135,272 @@ mod tests {
         assert!(has_unsynced_work(&task, &no_rules()));
     }
 
+    // ---- mutation-survivor kills (#1607) ------------------------------
+
+    #[test]
+    fn membership_add_wins_the_tie_against_a_removal() {
+        use crate::entities::MembershipState;
+        // Row 3: a removal beats an add only when strictly newer — an
+        // equal-stamped removal never lands (the add stands, its clock).
+        let merged = merge_membership(
+            MembershipState::Added { at: ts(BASE) },
+            MembershipState::Removed { at: ts(BASE) },
+        );
+        assert_eq!(
+            merged,
+            MembershipState::Added { at: ts(BASE) },
+            "a removal at an equal stamp never lands"
+        );
+        // Row 4: an add at an equal stamp resurrects a removal
+        // (add-wins-on-tie).
+        let merged = merge_membership(
+            MembershipState::Removed { at: ts(BASE) },
+            MembershipState::Added { at: ts(BASE) },
+        );
+        assert_eq!(
+            merged,
+            MembershipState::Added { at: ts(BASE) },
+            "an add at an equal stamp resurrects"
+        );
+        // The stale re-add stays dead (row 4's else leg, for contrast).
+        let merged = merge_membership(
+            MembershipState::Removed { at: ts(BASE + 100) },
+            MembershipState::Added { at: ts(BASE) },
+        );
+        assert_eq!(merged, MembershipState::Removed { at: ts(BASE + 100) });
+    }
+
+    #[test]
+    fn a_rule_stamped_exactly_at_remote_seen_is_not_unsynced_work() {
+        // `rule_work` counts only rules strictly newer than the observed
+        // snapshot: a rule the cycle already saw is settled work.
+        let task = synced_task();
+        let rule = crate::reminders::ReminderRule {
+            insistence: Insistence::Normal,
+            id: crate::ids::ReminderRuleId::from(uuid::Uuid::from_u128(10)),
+            task: task.id,
+            kind: crate::reminders::ReminderKind::DueOffset(
+                crate::reminders::ReminderOffset::at_due(),
+            ),
+            created_at: ts(BASE),
+            updated_at: ts(BASE),
+            by: None,
+        };
+        assert!(!has_unsynced_work(&task, &rules_map(&[rule])));
+    }
+
+    #[test]
+    fn an_equal_tuple_habit_tombstone_is_not_reapplied() {
+        // The tombstone duel is a strict `(clock, by)` outrank: a
+        // tombstone equal to the live local's deleted tuple changes
+        // nothing — a live local is never demoted by a stamp it holds.
+        let board = crate::ids::BoardId::from(uuid::Uuid::from_u128(800));
+        let local = crate::habit::Habit {
+            id: crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(601)),
+            board,
+            title: "habit".into(),
+            description: String::new(),
+            target: crate::habit::HabitTarget::PerDay(crate::habit::NonZeroCount::new(3).unwrap()),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            paused_until: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: crate::habit::HabitClocks::all(ts(500)),
+            continued_from: None,
+            deleted: false,
+            by: None,
+        };
+        let mut state = crate::habit::HabitState {
+            habits: [(local.id, local.clone())].into_iter().collect(),
+            time_log: std::collections::BTreeMap::default(),
+            events: std::collections::BTreeMap::default(),
+        };
+        let rows = [(
+            local.id.as_uuid().to_string(),
+            crate::appdata::HabitRecord::Tombstone {
+                clock: ts(500),
+                by: None,
+            },
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &rows, board);
+        assert!(changes.upserts.is_empty(), "an equal tuple never lands");
+        assert!(!state.habits[&local.id].deleted, "the local stays live");
+    }
+
+    #[test]
+    fn merge_board_delete_stamp_clears_the_author_slot_only_when_strictly_newer() {
+        let author = crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(9));
+        let mut local = local_board();
+        local.deleted = true;
+        local.clocks.deleted = ts(BASE + 300);
+        local.authors.deleted = Some(author);
+
+        // Strictly newer remote delete stamp: the slot clears.
+        let mut newer = remote_board(REMOTE_BOARD_NUM, BASE + 360);
+        newer.deleted_at = Some(ts(BASE + 360));
+        let merged = merge_board(&local, &newer);
+        assert!(merged.deleted);
+        assert_eq!(merged.clocks.deleted, ts(BASE + 360));
+        assert_eq!(merged.authors.deleted, None, "a newer stamp is authorless");
+
+        // Equal stamp: the observation adds nothing; the slot stays.
+        let mut equal = remote_board(REMOTE_BOARD_NUM, BASE + 360);
+        equal.deleted_at = Some(ts(BASE + 300));
+        let merged = merge_board(&local, &equal);
+        assert!(merged.deleted);
+        assert_eq!(merged.clocks.deleted, ts(BASE + 300));
+        assert_eq!(
+            merged.authors.deleted,
+            Some(author),
+            "an equal stamp keeps the slot"
+        );
+
+        // Older remote activity: the local tombstone stands untouched.
+        let mut older = remote_board(REMOTE_BOARD_NUM, BASE + 120);
+        older.deleted_at = Some(ts(BASE + 120));
+        let merged = merge_board(&local, &older);
+        assert!(merged.deleted);
+        assert_eq!(merged.clocks.deleted, ts(BASE + 300));
+        assert_eq!(merged.authors.deleted, Some(author));
+    }
+
+    #[test]
+    fn tombstone_stack_clears_the_author_slot_only_on_a_strictly_newer_observation() {
+        let author = crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(9));
+        let mut local = local_stack();
+        local.clocks.deleted = ts(BASE + 60);
+        local.authors.deleted = Some(author);
+
+        // Newer observation: stamp advances, slot clears.
+        let tombstoned = tombstone_stack(&local, ts(BASE + 120));
+        assert!(tombstoned.deleted);
+        assert_eq!(tombstoned.clocks.deleted, ts(BASE + 120));
+        assert_eq!(tombstoned.authors.deleted, None);
+
+        // Equal observation: the clock may not move backwards, the
+        // slot keeps its author.
+        let tombstoned = tombstone_stack(&local, ts(BASE + 60));
+        assert!(tombstoned.deleted);
+        assert_eq!(tombstoned.clocks.deleted, ts(BASE + 60));
+        assert_eq!(tombstoned.authors.deleted, Some(author));
+
+        // Older observation: nothing moves.
+        let tombstoned = tombstone_stack(&local, ts(BASE));
+        assert!(tombstoned.deleted);
+        assert_eq!(tombstoned.clocks.deleted, ts(BASE + 60));
+        assert_eq!(tombstoned.authors.deleted, Some(author));
+        assert_eq!(tombstoned.remote, None, "the binding clears either way");
+    }
+
+    #[test]
+    fn tombstone_label_clears_the_author_slot_only_on_a_strictly_newer_observation() {
+        let author = crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(9));
+        let mut local = bound_label(3);
+        local.clocks.deleted = ts(BASE + 60);
+        local.authors.deleted = Some(author);
+
+        let tombstoned = tombstone_label(&local, ts(BASE + 120));
+        assert!(tombstoned.deleted);
+        assert_eq!(tombstoned.clocks.deleted, ts(BASE + 120));
+        assert_eq!(tombstoned.authors.deleted, None);
+
+        let tombstoned = tombstone_label(&local, ts(BASE + 60));
+        assert!(tombstoned.deleted);
+        assert_eq!(tombstoned.clocks.deleted, ts(BASE + 60));
+        assert_eq!(tombstoned.authors.deleted, Some(author));
+
+        let tombstoned = tombstone_label(&local, ts(BASE));
+        assert!(tombstoned.deleted);
+        assert_eq!(tombstoned.clocks.deleted, ts(BASE + 60));
+        assert_eq!(tombstoned.authors.deleted, Some(author));
+        assert_eq!(tombstoned.remote, None);
+    }
+
+    #[test]
+    fn the_remote_baseline_gates_unchanged_description_adoption() {
+        // The changed-field gate: a description identical to the last
+        // observed snapshot does not re-apply, one that differs does.
+        let ctx = RemoteIndex::default();
+        let remote_old = remote_task(1, 1, BASE + 300);
+        let local = with_baseline(bound_task(1), &remote_old);
+
+        let mut changed = remote_old.clone();
+        changed.description = "changed description".into();
+        let merged = merge_task(&local, &changed, &ctx, true);
+        assert_eq!(merged.description, "changed description");
+
+        // Same remote content again: nothing re-applies.
+        let merged = merge_task(&merged, &remote_old, &ctx, true);
+        assert_eq!(merged.description, "changed description");
+    }
+
+    #[test]
+    fn the_remote_baseline_gates_unchanged_scheduled_adoption() {
+        let ctx = RemoteIndex::default();
+        let remote_old = remote_task(1, 1, BASE + 300);
+        let mut local = with_baseline(bound_task(1), &remote_old);
+        local.clocks.scheduled = ts(BASE - 120);
+
+        let mut changed = remote_old.clone();
+        changed.scheduled = Some(ts(BASE + 240));
+        let merged = merge_task(&local, &changed, &ctx, true);
+        assert_eq!(merged.scheduled, Some(ts(BASE + 240)));
+
+        // The identical value again: the gate blocks the re-application
+        // (the value and its clock hold unchanged).
+        let settled = merge_task(&merged, &changed, &ctx, true);
+        assert_eq!(settled.scheduled, Some(ts(BASE + 240)));
+        assert_eq!(settled.clocks.scheduled, ts(BASE + 300));
+    }
+
+    #[test]
+    fn the_guard_copies_the_local_importance_and_urgency_verbatim() {
+        let mut local = bound_task(1);
+        local.importance = Some(crate::entities::Importance::High);
+        local.clocks.importance = ts(BASE + 400);
+        local.urgency = Some(crate::entities::Urgency::High);
+        local.clocks.urgency = ts(BASE + 400);
+        let mut merged = local.clone();
+        let entry = TaskEntry {
+            fields: [
+                (
+                    "importance".to_owned(),
+                    fw(
+                        ModeledValue::Importance(Some(crate::entities::Importance::Low)),
+                        BASE + 500,
+                    ),
+                ),
+                (
+                    "urgency".to_owned(),
+                    fw(
+                        ModeledValue::Urgency(Some(crate::entities::Urgency::Low)),
+                        BASE + 500,
+                    ),
+                ),
+            ]
+            .into(),
+            unmodeled: std::collections::BTreeMap::new(),
+        };
+        let intent = PendingTaskIntent {
+            importance: true,
+            urgency: true,
+            ..PendingTaskIntent::default()
+        };
+        fold_task_app_data(&mut merged, &local, &entry, intent, false);
+        assert_eq!(merged.importance, Some(crate::entities::Importance::High));
+        assert_eq!(
+            merged.clocks.importance,
+            ts(BASE + 400),
+            "the local clock copies too"
+        );
+        assert_eq!(merged.urgency, Some(crate::entities::Urgency::High));
+        assert_eq!(merged.clocks.urgency, ts(BASE + 400));
+    }
+
     proptest! {
         #![proptest_config(proptest::test_runner::Config::with_cases(256))]
 
