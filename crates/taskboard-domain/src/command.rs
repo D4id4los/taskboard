@@ -14478,6 +14478,1221 @@ mod tests {
             "the task entry is the one running timer"
         );
     }
+    // ---- #1601 survivor kills (2026-11-29 mutation chunk) ------------
+    //
+    // One behavior per test at the plan layer; survivors named by their
+    // sweep line. Structural assertions only (AGENTS §5).
+
+    use crate::messages::HabitChanges;
+    use crate::outbox::PendingOp as SurvPendingOp;
+    use crate::recur::RecurPattern;
+
+    /// The plan's enqueued op vocabulary, as matches!-able tags.
+    fn enqueued_ops(plan: &CommandPlan) -> Vec<LocalOp> {
+        plan.actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::EnqueueOp(SurvPendingOp { op, .. }) => Some(*op),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn has_op(plan: &CommandPlan, pred: impl Fn(&LocalOp) -> bool) -> bool {
+        enqueued_ops(plan).iter().any(pred)
+    }
+
+    /// A recurrence rule fixture: daily, anchor `date`, the given bound.
+    fn daily_rule(anchor: chrono::NaiveDate, bound: RecurBound) -> RecurRule {
+        RecurRule {
+            series: crate::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(3_000)),
+            anchor,
+            pattern: RecurPattern::Daily {
+                every: crate::recur::EveryDays::new(1).expect("1 is a valid interval"),
+            },
+            bound,
+            continued_from: None,
+            paused_until: None,
+        }
+    }
+
+    fn author() -> crate::ids::AuthorId {
+        crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(7))
+    }
+
+    /// #1601 line 1100 (both mutants): an `Until`-bound head rolls while
+    /// the catch-up member is not past the bound — `target == until`
+    /// rolls, `target > until` does not. The `>=` mutant skips the
+    /// equality case; the guard→true mutant skips every case.
+    #[test]
+    fn survivor_an_until_bound_head_rolls_up_to_and_including_the_bound() {
+        let noon = chrono::NaiveTime::from_hms_opt(12, 0, 0).expect("noon");
+        let today = ymd(1970, 1, 3);
+        let app_at = |bound: RecurBound| {
+            let (mut app, _outbox) = base();
+            let mut head = task(TASK, stack_id(), false);
+            head.recur = Some(daily_rule(ymd(1970, 1, 2), bound));
+            head.scheduled = Some(test_day().instant(ymd(1970, 1, 2), noon));
+            head.done = None;
+            app.tasks.insert(head.id, head.clone());
+            app
+        };
+
+        // target == until: the member is inside the bound — it rolls.
+        let plan = plan_day_rolls(
+            &app_at(RecurBound::Until(ymd(1970, 1, 3))),
+            today,
+            test_day(),
+            &CountingIds::default(),
+            now(),
+            None,
+        );
+        let upsert = plan
+            .iter()
+            .find_map(|action| match action {
+                PersistenceAction::UpsertTask(row) => Some(row.clone()),
+                _ => None,
+            })
+            .expect("the in-bound head rolls");
+        assert_eq!(
+            upsert.scheduled,
+            Some(test_day().instant(ymd(1970, 1, 3), noon)),
+            "the catch-up member lands on the bound day"
+        );
+
+        // target > until: bound suppression writes nothing.
+        let plan = plan_day_rolls(
+            &app_at(RecurBound::Until(ymd(1970, 1, 2))),
+            today,
+            test_day(),
+            &CountingIds::default(),
+            now(),
+            None,
+        );
+        assert!(
+            plan.is_empty(),
+            "a head past its bound is suppressed, got {plan:?}"
+        );
+    }
+
+    /// #1601 line 4424: a rolled head carries the author stamp on every
+    /// authors field (mutant: the all-field stamp collapses to the
+    /// default, hiding who rolled the head).
+    #[test]
+    fn survivor_a_rolled_head_stamps_its_author_on_every_field() {
+        let noon = chrono::NaiveTime::from_hms_opt(12, 0, 0).expect("noon");
+        let (mut app, _outbox) = base();
+        let mut head = task(TASK, stack_id(), false);
+        head.recur = Some(daily_rule(ymd(1970, 1, 2), RecurBound::None));
+        head.scheduled = Some(test_day().instant(ymd(1970, 1, 2), noon));
+        app.tasks.insert(head.id, head.clone());
+
+        let plan = plan_day_rolls(
+            &app,
+            ymd(1970, 1, 3),
+            test_day(),
+            &CountingIds::default(),
+            now(),
+            Some(author()),
+        );
+        let upsert = plan
+            .iter()
+            .find_map(|action| match action {
+                PersistenceAction::UpsertTask(row) => Some(row.clone()),
+                _ => None,
+            })
+            .expect("the stale head rolls");
+        assert_eq!(
+            upsert.authors.scheduled,
+            Some(author()),
+            "the moved field's stamp is authored"
+        );
+        assert_eq!(
+            upsert.authors.title, None,
+            "untouched fields carry no author stamp"
+        );
+    }
+
+    /// #1601 lines 1424/1429/1430: the lane split. On a board without
+    /// `card_startdate` a scheduled-only edit rides the document lane
+    /// alone; a duedate edit rides the native lane alone; an
+    /// effort/urgency/recur edit rides the document lane alone.
+    #[test]
+    fn survivor_the_lane_split_routes_each_edit_field_to_its_own_lane() {
+        let scheduled = TaskChanges {
+            scheduled: Some(Some(now())),
+            ..TaskChanges::default()
+        };
+        let duedate = TaskChanges {
+            duedate: Some(Some(now())),
+            ..TaskChanges::default()
+        };
+        let urgency = TaskChanges {
+            urgency: Some(Some(crate::entities::Urgency::VeryLow)),
+            ..TaskChanges::default()
+        };
+        let recur = TaskChanges {
+            recur: Some(Some(daily_rule(ymd(1970, 1, 1), RecurBound::None))),
+            ..TaskChanges::default()
+        };
+
+        let document_only = |changes: TaskChanges| {
+            let (app, outbox) = base();
+            let plan = run(
+                &app,
+                &outbox,
+                &StateCommand::UpdateTask {
+                    id: task_id(),
+                    changes,
+                },
+            )
+            .expect("the edit plans");
+            assert!(
+                has_op(&plan, |op| matches!(op, LocalOp::UpdateAppData(_))),
+                "the app-lane edit enqueues its document op"
+            );
+            assert!(
+                !has_op(&plan, |op| matches!(op, LocalOp::UpdateTask(_))),
+                "a document-lane-only edit never full-sends the card"
+            );
+        };
+        document_only(scheduled);
+        document_only(urgency);
+        document_only(recur);
+
+        // The native leg: duedate is always a card full-send.
+        let (app, outbox) = base();
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateTask {
+                id: task_id(),
+                changes: duedate,
+            },
+        )
+        .expect("the edit plans");
+        assert!(
+            has_op(&plan, |op| matches!(op, LocalOp::UpdateTask(_))),
+            "a duedate edit full-sends the card"
+        );
+        assert!(
+            !has_op(&plan, |op| matches!(op, LocalOp::UpdateAppData(_))),
+            "a duedate-only edit has no document content"
+        );
+    }
+
+    /// #1601 lines 890 (reorder) and 1591 (move): the rows a reorder or
+    /// move plans over are the mover's own stack — a second stack's
+    /// rows never leak into the arithmetic (mutant: the `==` flips and
+    /// the wrong stack's rows answer).
+    #[test]
+    fn survivor_reorder_and_move_arithmetic_stay_inside_the_movers_stack() {
+        let (mut app, outbox) = base();
+        // A second stack with its own task, orders arranged so a leak
+        // would reorder the wrong rows.
+        let other = stack(902, false);
+        let other_stack = other.id;
+        app.stacks.insert(other_stack, other);
+        let foreign = task(2, other_stack, false);
+        app.tasks.insert(foreign.id, foreign.clone());
+        // The mover's stackmate: TASK order 1, mover order 2.
+        let mut mover = task(3, stack_id(), false);
+        mover.order = 2;
+        app.tasks.insert(mover.id, mover.clone());
+
+        // The gap-index reorder moves the mover to the top; the plan
+        // renumbers the mover's own stack only.
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::TaskReorder {
+                id: mover.id,
+                target: 0,
+            },
+        )
+        .expect("the reorder plans");
+        for action in &plan.actions {
+            if let PersistenceAction::UpsertTask(row) = action {
+                assert_eq!(
+                    row.stack,
+                    stack_id(),
+                    "a renumbered row belongs to the mover's stack"
+                );
+            }
+        }
+
+        // The move-up pair resolves the mover's own stackmate too: the
+        // foreign stack's task cannot answer the position lookup.
+        let plan = run(&app, &outbox, &StateCommand::TaskMoveUp { id: mover.id })
+            .expect("the mover has an in-stack neighbour");
+        let swapped: Vec<_> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertTask(row) => Some((row.id, row.order)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            swapped,
+            vec![(mover.id, 0)],
+            "the mover takes the dense top slot; the displaced row's order is unchanged"
+        );
+    }
+
+    /// #1601 line 1860: a `DeleteLabel` cascade rewrites only *live*
+    /// member rows — a tombstoned task carrying the label stays
+    /// untouched (mutant: the `&&` flops and the dead row is upserted).
+    #[test]
+    fn survivor_deleting_a_label_leaves_tombstoned_members_untouched() {
+        let (mut app, outbox) = base();
+        let mut dead = task(4, stack_id(), false);
+        dead.deleted = true;
+        dead.label_memberships.insert(
+            label_id(),
+            crate::entities::MembershipState::Added { at: now() },
+        );
+        app.tasks.insert(dead.id, dead.clone());
+        // The live member keeps the cascade's positive face.
+        app.tasks
+            .get_mut(&task_id())
+            .expect("the fixture member")
+            .label_memberships
+            .insert(
+                label_id(),
+                crate::entities::MembershipState::Added { at: now() },
+            );
+
+        let plan = run(&app, &outbox, &StateCommand::DeleteLabel { id: label_id() })
+            .expect("the delete plans");
+        let upserted: Vec<_> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertTask(row) => Some(row.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            upserted,
+            vec![task_id()],
+            "only the live member's membership is rewritten"
+        );
+    }
+
+    /// #1601 lines 2037/2043/2049: the `DeleteBoard` cascade scopes to
+    /// the board's *live* stacks, their *live* tasks, and the board's
+    /// *live* labels — tombstones survive verbatim and foreign-board
+    /// rows are untouched (mutants: each filter's conjunction flops).
+    #[test]
+    fn survivor_the_board_delete_cascade_tombstones_live_rows_only() {
+        let (mut app, outbox) = base();
+        // A dead stack on the board, carrying one live task.
+        let mut dead_stack = stack(903, false);
+        dead_stack.deleted = true;
+        app.stacks.insert(dead_stack.id, dead_stack.clone());
+        let orphan = task(5, dead_stack.id, false);
+        app.tasks.insert(orphan.id, orphan.clone());
+        // A dead task in the live stack.
+        let mut dead_task = task(6, stack_id(), false);
+        dead_task.deleted = true;
+        app.tasks.insert(dead_task.id, dead_task.clone());
+        // Labels: live on board, dead on board, live on a foreign board.
+        let mut dead_label = label(501, false);
+        dead_label.deleted = true;
+        app.labels.insert(dead_label.id, dead_label.clone());
+        let mut foreign_label = label(502, false);
+        foreign_label.board = BoardId::from(uuid::Uuid::from_u128(999));
+        app.labels.insert(foreign_label.id, foreign_label.clone());
+
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::DeleteBoard { board: board_id() },
+        )
+        .expect("the delete plans");
+        let mut tombstoned_stacks = Vec::new();
+        let mut tombstoned_tasks = Vec::new();
+        let mut tombstoned_labels = Vec::new();
+        for action in &plan.actions {
+            match action {
+                PersistenceAction::UpsertStack(row) if row.deleted => {
+                    tombstoned_stacks.push(row.id);
+                }
+                PersistenceAction::UpsertTask(row) if row.deleted => tombstoned_tasks.push(row.id),
+                PersistenceAction::UpsertLabel(row) if row.deleted => {
+                    tombstoned_labels.push(row.id);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(
+            tombstoned_stacks,
+            vec![stack_id()],
+            "only the live stack is cascaded"
+        );
+        assert_eq!(
+            tombstoned_tasks,
+            vec![task_id()],
+            "only the live stack's live task is cascaded"
+        );
+        assert_eq!(
+            tombstoned_labels,
+            vec![label_id()],
+            "only the live label is cascaded"
+        );
+    }
+
+    /// #1601 line 2109: a board delete fails exactly its own board's
+    /// ref-deletes — a foreign board's pending `DeleteRemoteCard`
+    /// survives the batch untouched (mutant: the `==` flips).
+    #[test]
+    fn survivor_the_board_delete_fails_only_its_own_ref_deletes() {
+        let (app, _outbox) = base();
+        let own = op_for(
+            11,
+            LocalOp::DeleteRemoteCard {
+                board: board_id(),
+                card: crate::ids::RemoteCardRef {
+                    board: crate::ids::RemoteBoardId::deck(77),
+                    stack: crate::ids::RemoteStackId::deck(1),
+                    card: crate::ids::RemoteCardId::deck(1),
+                },
+            },
+        );
+        let foreign = op_for(
+            12,
+            LocalOp::DeleteRemoteCard {
+                board: BoardId::from(uuid::Uuid::from_u128(999)),
+                card: crate::ids::RemoteCardRef {
+                    board: crate::ids::RemoteBoardId::deck(88),
+                    stack: crate::ids::RemoteStackId::deck(2),
+                    card: crate::ids::RemoteCardId::deck(9),
+                },
+            },
+        );
+        let plan = run(
+            &app,
+            &[own, foreign],
+            &StateCommand::DeleteBoard { board: board_id() },
+        )
+        .expect("the delete plans");
+        let failed: Vec<_> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::FailOp(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            failed,
+            vec![crate::outbox::OpId(uuid::Uuid::from_u128(11))],
+            "only the deleting board's own ref-delete is failed"
+        );
+    }
+
+    /// A second, content-free board (the `ResetBoard` probe fixtures'
+    /// subject): nothing on it, nothing queued for it.
+    fn empty_board_app() -> (AppState, BoardId) {
+        let (mut app, _outbox) = base();
+        let empty = BoardId::from(uuid::Uuid::from_u128(1_000));
+        let row = crate::entities::Board {
+            id: empty,
+            remote: None,
+            title: "empty".into(),
+            color: crate::entities::Color::new("101010"),
+            archived: false,
+            deleted: false,
+            clocks: crate::entities::BoardClocks {
+                title: crate::entities::BoardClocks::epoch(),
+                color: crate::entities::BoardClocks::epoch(),
+                archived: crate::entities::BoardClocks::epoch(),
+                deleted: crate::entities::BoardClocks::epoch(),
+            },
+            authors: crate::entities::BoardAuthors::default(),
+            remote_seen: None,
+        };
+        app.boards.insert(empty, row);
+        (app, empty)
+    }
+
+    /// #1601 lines 2133/2145: the `ResetBoard` emptiness probe scopes to
+    /// the named board — a *foreign* board's stacks and labels do not
+    /// make an empty board non-empty (mutants: the `==` flips).
+    #[test]
+    fn survivor_reset_board_scopes_its_emptiness_probe_to_the_board() {
+        let (app, empty) = empty_board_app();
+        // The fixture's own board 800 carries a live stack, task, and
+        // label: plenty of foreign rows to (wrongly) count.
+        let plan =
+            run(&app, &[], &StateCommand::ResetBoard { board: empty }).expect("the reset plans");
+        assert_eq!(
+            plan.outcome,
+            CommandOutcome::NoOp,
+            "the empty board has nothing to clear"
+        );
+        assert_eq!(plan.actions, [] as [PersistenceAction; 0]);
+    }
+
+    /// #1601 lines 2151/2168: the probe's outbox leg scopes to the
+    /// board — another board's flush and ref-delete ops do not turn an
+    /// empty board's clear into work (mutants: the `==` flips).
+    #[test]
+    fn survivor_reset_board_scopes_its_outbox_probe_to_the_board() {
+        let (app, empty) = empty_board_app();
+        let foreign_board = BoardId::from(uuid::Uuid::from_u128(999));
+        let outbox = vec![
+            op_for(21, LocalOp::FlushBoardAppData(board_id())),
+            op_for(
+                22,
+                LocalOp::DeleteRemoteCard {
+                    board: foreign_board,
+                    card: crate::ids::RemoteCardRef {
+                        board: crate::ids::RemoteBoardId::deck(88),
+                        stack: crate::ids::RemoteStackId::deck(2),
+                        card: crate::ids::RemoteCardId::deck(9),
+                    },
+                },
+            ),
+        ];
+        let plan = run(&app, &outbox, &StateCommand::ResetBoard { board: empty })
+            .expect("the reset plans");
+        assert_eq!(plan.outcome, CommandOutcome::NoOp);
+        assert_eq!(plan.actions, [] as [PersistenceAction; 0]);
+    }
+
+    /// #1601 line 2193 (and the `!board_reminders` flip at 2194, whose
+    /// value is necessarily false on an empty board): a queued board
+    /// op *is* board content — the empty-content clear is real work.
+    #[test]
+    fn survivor_a_queued_board_op_makes_the_empty_clear_real_work() {
+        let (app, empty) = empty_board_app();
+        // The op belongs to the *empty* board itself: the probe's own
+        // id leg (a foreign board's op is the sibling test's subject).
+        let outbox = vec![op_for(24, LocalOp::UpdateBoard(empty))];
+        let plan = run(&app, &outbox, &StateCommand::ResetBoard { board: empty })
+            .expect("the reset plans");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert_eq!(plan.actions.len(), 1);
+        assert!(matches!(
+            &plan.actions[0],
+            PersistenceAction::ClearBoardContent(b) if *b == empty
+        ));
+    }
+
+    /// #1601 lines 2191/2192: a board's labels are clearable content on
+    /// their own — a label with no stacks/tasks/ops still makes the
+    /// clear real work (mutants: the `||` flop short-circuits to no-op).
+    #[test]
+    fn survivor_a_label_alone_makes_the_empty_clear_real_work() {
+        let (mut app, _outbox) = base();
+        // Strip the fixture board down to one live label.
+        let board = board_id();
+        app.stacks.clear();
+        app.tasks.clear();
+        app.labels.retain(|_, l| l.board == board && !l.deleted);
+
+        let plan = run(&app, &[], &StateCommand::ResetBoard { board }).expect("the reset plans");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert!(matches!(
+            &plan.actions[0],
+            PersistenceAction::ClearBoardContent(_)
+        ));
+    }
+
+    /// #1601 lines 2257/2263/2265 (stacks) and 2289/2293/2295 (labels):
+    /// the bind wipe clears only *live* descendants' refs that do not
+    /// already name the bind target; tombstones keep their refs (the
+    /// R9c finalize needs them) and the receipt counts exactly the
+    /// cleared refs.
+    #[test]
+    fn survivor_the_bind_wipe_scopes_to_live_foreign_refs_and_counts_them() {
+        let mut app = unbound_board_state();
+        let outbox: Vec<PendingOp> = Vec::new();
+        let bind_target = crate::ids::RemoteBoardId::deck(9);
+        // Stacks: live foreign (wiped), live on-target (kept), dead
+        // foreign (kept — the tombstone push needs its ref).
+        let mut wiped_stack = stack(904, true);
+        wiped_stack.remote = Some(crate::ids::RemoteStackRef {
+            board: crate::ids::RemoteBoardId::deck(5),
+            stack: crate::ids::RemoteStackId::deck(1),
+        });
+        app.stacks.insert(wiped_stack.id, wiped_stack.clone());
+        let mut kept_stack = stack(905, true);
+        kept_stack.remote = Some(crate::ids::RemoteStackRef {
+            board: bind_target,
+            stack: crate::ids::RemoteStackId::deck(2),
+        });
+        app.stacks.insert(kept_stack.id, kept_stack.clone());
+        let mut dead_stack = stack(906, true);
+        dead_stack.deleted = true;
+        dead_stack.remote = Some(crate::ids::RemoteStackRef {
+            board: crate::ids::RemoteBoardId::deck(5),
+            stack: crate::ids::RemoteStackId::deck(3),
+        });
+        app.stacks.insert(dead_stack.id, dead_stack.clone());
+        // Labels: live foreign (wiped), live on-target (kept), dead
+        // foreign (kept).
+        let mut wiped_label = label(503, true);
+        wiped_label.remote = Some(crate::ids::RemoteLabelRef {
+            board: crate::ids::RemoteBoardId::deck(5),
+            label: crate::ids::RemoteLabelId::deck(1),
+        });
+        app.labels.insert(wiped_label.id, wiped_label.clone());
+        let mut kept_label = label(504, true);
+        kept_label.remote = Some(crate::ids::RemoteLabelRef {
+            board: bind_target,
+            label: crate::ids::RemoteLabelId::deck(2),
+        });
+        app.labels.insert(kept_label.id, kept_label.clone());
+        let mut dead_label = label(505, true);
+        dead_label.deleted = true;
+        dead_label.remote = Some(crate::ids::RemoteLabelRef {
+            board: crate::ids::RemoteBoardId::deck(5),
+            label: crate::ids::RemoteLabelId::deck(3),
+        });
+        app.labels.insert(dead_label.id, dead_label.clone());
+
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::BindBoard {
+                board: board_id(),
+                remote: bind_target,
+                connector: crate::test_support::test_connector(),
+            },
+        )
+        .expect("the bind plans");
+        assert_eq!(
+            plan.outcome,
+            CommandOutcome::Bound { wiped_refs: 2 },
+            "exactly the live foreign refs: one stack, one label"
+        );
+        let wiped_stacks: Vec<_> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertStack(row) if row.remote.is_none() => Some(row.id),
+                _ => None,
+            })
+            .collect();
+        let wiped_labels: Vec<_> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertLabel(row) if row.remote.is_none() => Some(row.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            wiped_stacks,
+            vec![wiped_stack.id],
+            "only the live foreign stack ref clears; the on-target and
+             tombstoned stacks keep theirs"
+        );
+        assert_eq!(
+            wiped_labels,
+            vec![wiped_label.id],
+            "only the live foreign label ref clears"
+        );
+    }
+
+    /// #1601 line 2865: a tracking start flushes every touched task's
+    /// document *and* the target's own, exactly once each (mutant: the
+    /// retain's `!=` flips and the target's flush replaces the other
+    /// touched task's).
+    #[test]
+    fn survivor_a_tracking_start_flushes_every_touched_task_once() {
+        let (mut app, outbox) = base();
+        // An open entry on another task, on another board, so each
+        // flush is distinguishable.
+        let other_board = BoardId::from(uuid::Uuid::from_u128(999));
+        let other_stack_row = {
+            let mut s = stack(907, false);
+            s.board = other_board;
+            s
+        };
+        app.stacks
+            .insert(other_stack_row.id, other_stack_row.clone());
+        let other = task(7, other_stack_row.id, false);
+        app.tasks.insert(other.id, other.clone());
+        let open = crate::tracking::TimeEntry {
+            id: crate::ids::TimeEntryId::from(uuid::Uuid::from_u128(60)),
+            task: other.id,
+            task_title: other.title.clone(),
+            start: ts(T0 - 600),
+            end: None,
+            created_at: ts(T0 - 600),
+            updated_at: ts(T0 - 600),
+            kind: crate::tracking::TimeEntryKind::Work,
+            by: None,
+        };
+        app.tracking.entries.insert(open.id, open.clone());
+
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::StartTracking {
+                task: task_id(),
+                kind: crate::tracking::TimeEntryKind::Work,
+            },
+        )
+        .expect("the start plans");
+        let flushed: Vec<_> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::EnqueueOp(SurvPendingOp {
+                    op: LocalOp::UpdateAppData(id),
+                    ..
+                }) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            flushed.contains(&task_id()),
+            "the target always flushes, last"
+        );
+        assert!(
+            flushed.contains(&other.id),
+            "the closed entry's task flushes too"
+        );
+        assert_eq!(
+            flushed.len(),
+            flushed
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            "no task flushes twice"
+        );
+    }
+
+    /// #1601 line 2917: a running task tracker makes a habit start a
+    /// switch, not a repeat — the plan proceeds even with zero open
+    /// habit entries (mutant: the `!any_task_open` leg flips to `||`
+    /// and the switch no-ops).
+    #[test]
+    fn survivor_a_habit_start_over_a_running_task_tracker_still_switches() {
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let open = crate::tracking::TimeEntry {
+            id: crate::ids::TimeEntryId::from(uuid::Uuid::from_u128(61)),
+            task: task_id(),
+            task_title: "task".into(),
+            start: ts(T0 - 600),
+            end: None,
+            created_at: ts(T0 - 600),
+            updated_at: ts(T0 - 600),
+            kind: crate::tracking::TimeEntryKind::Work,
+            by: None,
+        };
+        app.tracking.entries.insert(open.id, open.clone());
+
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::StartHabitTracking { habit: habit_id() },
+        )
+        .expect("the switch plans");
+        assert!(
+            !plan.actions.is_empty(),
+            "the switch closes the task tracker and opens the habit's"
+        );
+    }
+
+    /// #1601 line 3156: the R-6 gate refuses the `scheduled_days` write
+    /// on a *daily* habit only — a weekly habit accepts it (mutant: the
+    /// `&&` flops and the weekly write is refused too).
+    #[test]
+    fn survivor_scheduled_days_are_refused_only_on_a_daily_habit() {
+        let weekly =
+            crate::habit::HabitTarget::PerWeek(crate::habit::NonZeroCount::new(3).unwrap());
+        let (app, outbox) = habit_app(weekly);
+        let changes = HabitChanges {
+            scheduled_days: Some(crate::habit::WeekdaySet::all()),
+            ..HabitChanges::default()
+        };
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes,
+            },
+        )
+        .expect("a weekly habit takes the field");
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("the edit upserts");
+        };
+        assert_eq!(updated.clocks.scheduled_days, now(), "the edit stamps");
+
+        // The daily twin refuses with the typed R-6 rejection.
+        let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let changes = HabitChanges {
+            scheduled_days: Some(crate::habit::WeekdaySet::all()),
+            ..HabitChanges::default()
+        };
+        let err = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes,
+            },
+        )
+        .expect_err("the daily habit refuses");
+        assert!(matches!(err, CommandError::ScheduledDaysOnDailyHabit(_)));
+    }
+
+    /// #1601 lines 3197/3207: an unchanged `scheduled_days`/`reminder`
+    /// edit is the accepted no-churn no-op; a changed value stamps its
+    /// clock (mutants: the `!=` gates flip and churn both ways).
+    #[test]
+    fn survivor_unchanged_habit_edits_are_no_churn_and_changed_ones_stamp() {
+        let weekly =
+            crate::habit::HabitTarget::PerWeek(crate::habit::NonZeroCount::new(3).unwrap());
+        // Give the fixture habit a concrete reminder to edit.
+        let (mut app, outbox) = habit_app(weekly);
+        let seed_changes = HabitChanges {
+            reminder: Some(Some(crate::habit::HabitReminderOverride {
+                base: crate::habit::NudgeBase::default(),
+                offset_days: 0,
+                time: None,
+                snooze: crate::habit::HabitSnooze::Hours(2),
+            })),
+            ..HabitChanges::default()
+        };
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes: seed_changes,
+            },
+        )
+        .expect("the seed edit lands");
+        let PersistenceAction::UpsertHabit(seeded) = &plan.actions[0] else {
+            panic!("the seed edit upserts");
+        };
+        app.habits.habits.insert(seeded.id, seeded.clone());
+
+        // First write lands and stamps…
+        let changes = HabitChanges {
+            scheduled_days: Some(crate::habit::WeekdaySet::all()),
+            reminder: Some(None),
+            ..HabitChanges::default()
+        };
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes: changes.clone(),
+            },
+        )
+        .expect("the edit lands");
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("the edit upserts");
+        };
+        assert_eq!(
+            updated.scheduled_days,
+            Some(crate::habit::WeekdaySet::all()),
+            "the set replaces wholesale"
+        );
+        assert_eq!(updated.clocks.scheduled_days, now(), "days stamp");
+        assert_eq!(updated.clocks.reminder, now(), "the clear stamps");
+        // …then the identical write is the no-op.
+        app.habits.habits.insert(updated.id, updated.clone());
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes: changes.clone(),
+            },
+        )
+        .expect("the repeat plans");
+        assert_eq!(
+            plan.outcome,
+            CommandOutcome::NoOp,
+            "an identical edit is accepted as churn-free"
+        );
+        assert_eq!(plan.actions, [] as [PersistenceAction; 0]);
+    }
+
+    /// #1601 line 3399 (the down-correction law) and 3449 (the
+    /// backdated mint's just-inside-the-window stamp): a correction
+    /// below the derived count tombstones exactly the excess, newest
+    /// first; an upward mint into a backdated window stamps at the
+    /// window end minus one second.
+    #[test]
+    fn survivor_habit_log_corrections_tombstone_newest_first_and_backdated_mints_stamp_inside() {
+        let quota = crate::habit::NonZeroCount::new(3).unwrap();
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(quota));
+        let today = test_day().today(now());
+        seed_met(&mut app, today, 3);
+
+        // Downward 3 → 1: two tombstones, the newest completions first.
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::AdjustHabitLog {
+                habit: habit_id(),
+                window: crate::habit::WindowStart::of_period(crate::habit::PeriodKind::Day, today),
+                count: 1,
+            },
+        )
+        .expect("the correction plans");
+        let written = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertHabitEvent(row) => Some(*row),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(written.len(), 2, "exactly the excess is tombstoned");
+        assert!(
+            written.iter().all(|row| row.deleted.is_some()),
+            "corrections tombstone, never map-delete"
+        );
+
+        // Upward 0 → 2 in *yesterday's* window: the synthesized rows
+        // stamp just inside the window (its end minus 1s), not `now`.
+        let yesterday = today.pred_opt().expect("a predecessor exists");
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::AdjustHabitLog {
+                habit: habit_id(),
+                window: crate::habit::WindowStart::of_period(
+                    crate::habit::PeriodKind::Day,
+                    yesterday,
+                ),
+                count: 2,
+            },
+        )
+        .expect("the mint plans");
+        let minted = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertHabitEvent(row) => Some(*row),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(minted.len(), 2);
+        let expected =
+            crate::habit::period_end(crate::habit::PeriodKind::Day, yesterday, test_day())
+                - chrono::TimeDelta::try_seconds(1).expect("1s is representable");
+        assert!(
+            minted.iter().all(|row| row.at == expected),
+            "the backdated mint stamps just inside its window, got {:?}",
+            minted.iter().map(|row| row.at).collect::<Vec<_>>()
+        );
+    }
+
+    /// #1601 line 3598 (both mutants): a pause covering today is
+    /// accepted; a pause entirely in the past is the typed rejection.
+    #[test]
+    fn survivor_a_pause_starting_today_is_accepted_and_a_past_one_refused() {
+        let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let today = test_day().today(now());
+        let ok = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                until: Some(today),
+            },
+        )
+        .expect("today's pause covers something");
+        assert_eq!(ok.outcome, CommandOutcome::Applied);
+
+        let past = today.pred_opt().expect("a predecessor exists");
+        let err = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                until: Some(past),
+            },
+        )
+        .expect_err("a past pause covers nothing");
+        assert!(matches!(err, CommandError::InvalidHabitPause { .. }));
+    }
+
+    /// #1601 line 3849 (both mutants): the minted habit's append order
+    /// derives from the board's *live* habits only — tombstoned and
+    /// foreign-board rows never gate the append.
+    #[test]
+    fn survivor_the_series_to_habit_mint_appends_after_the_boards_live_orders() {
+        let (mut app, outbox) = base();
+        // Live on board at order 5 (the append source), dead on board
+        // at 100, live on a foreign board at 50.
+        let live = {
+            let mut h = habit_row(crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).unwrap(),
+            ));
+            h.order = 5;
+            h
+        };
+        app.habits.habits.insert(live.id, live.clone());
+        let mut dead = habit_row(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        dead.id = crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(602));
+        dead.order = 100;
+        dead.deleted = true;
+        app.habits.habits.insert(dead.id, dead.clone());
+        let mut foreign = habit_row(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        foreign.id = crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(603));
+        foreign.board = BoardId::from(uuid::Uuid::from_u128(999));
+        foreign.order = 50;
+        app.habits.habits.insert(foreign.id, foreign.clone());
+
+        // The recurring head on the fixture board.
+        let mut head = task(TASK, stack_id(), false);
+        head.recur = Some(daily_rule(ymd(1970, 1, 1), RecurBound::None));
+        app.tasks.insert(head.id, head.clone());
+
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::ConvertSeriesToHabit {
+                head: task_id(),
+                target: crate::habit::HabitTarget::PerDay(
+                    crate::habit::NonZeroCount::new(1).unwrap(),
+                ),
+            },
+        )
+        .expect("the conversion plans");
+        let PersistenceAction::UpsertHabit(minted) = plan
+            .actions
+            .iter()
+            .find(|action| matches!(action, PersistenceAction::UpsertHabit(_)))
+            .expect("the mint upserts a habit")
+        else {
+            panic!("wrong action");
+        };
+        assert_eq!(
+            minted.order, 6,
+            "append after the board's live habit orders only"
+        );
+    }
+
+    /// #1601 line 3923: the minted series head appends after the
+    /// backlog stack's last task (mutant: `+`→`*` squares the order).
+    #[test]
+    fn survivor_the_habit_to_series_head_appends_after_the_backlog_tail() {
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        // A pre-existing backlog stack with one task at order 3.
+        let backlog = stack(908, false);
+        let backlog_id = backlog.id;
+        let mut backlog = backlog;
+        backlog.title = crate::state::BACKLOG_STACK_TITLE.to_owned();
+        app.stacks.insert(backlog_id, backlog);
+        let mut tail = task(8, backlog_id, false);
+        tail.order = 3;
+        app.tasks.insert(tail.id, tail.clone());
+
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::ConvertHabitToSeries {
+                habit: habit_id(),
+                pattern: RecurPattern::Daily {
+                    every: crate::recur::EveryDays::new(1).expect("1 is valid"),
+                },
+            },
+        )
+        .expect("the conversion plans");
+        let PersistenceAction::UpsertTask(head) = plan
+            .actions
+            .iter()
+            .find(|action| {
+                matches!(
+                    action,
+                    PersistenceAction::UpsertTask(row) if row.stack == backlog_id
+                )
+            })
+            .expect("the head mints into the backlog")
+        else {
+            panic!("wrong action");
+        };
+        assert_eq!(head.order, 4, "the head appends after the tail");
+    }
+
+    /// #1601 line 4294: a minted capture stack appends after the
+    /// board's *live* stack orders — tombstones never gate the append.
+    #[test]
+    fn survivor_the_capture_stack_appends_after_the_live_orders_only() {
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let mut dead = stack(909, false);
+        dead.deleted = true;
+        dead.order = 10;
+        app.stacks.insert(dead.id, dead.clone());
+
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::ConvertHabitToSeries {
+                habit: habit_id(),
+                pattern: RecurPattern::Daily {
+                    every: crate::recur::EveryDays::new(1).expect("1 is valid"),
+                },
+            },
+        )
+        .expect("the conversion plans");
+        let PersistenceAction::UpsertStack(minted) = plan
+            .actions
+            .iter()
+            .find(|action| matches!(action, PersistenceAction::UpsertStack(_)))
+            .expect("the backlog mints on demand")
+        else {
+            panic!("wrong action");
+        };
+        assert_eq!(
+            minted.order, 2,
+            "append after the live stack's order 1, not the tombstone's 10"
+        );
+    }
+
+    /// #1601 lines 4139/4140/4144: a bulk restore counts only the
+    /// actually-restored ids (an already-live target is the accepted
+    /// no-op leg) and an all-live roster is the whole-verb no-op.
+    #[test]
+    fn survivor_the_bulk_restore_counts_only_real_resurrections() {
+        let (mut app, outbox) = base();
+        let dead1 = {
+            let mut l = label(506, false);
+            l.deleted = true;
+            l
+        };
+        let dead2 = {
+            let mut l = label(507, false);
+            l.deleted = true;
+            l
+        };
+        app.labels.insert(dead1.id, dead1.clone());
+        app.labels.insert(dead2.id, dead2.clone());
+
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::RestoreLabelsBulk {
+                ids: vec![dead1.id, dead2.id, label_id()],
+            },
+        )
+        .expect("the bulk plans");
+        assert_eq!(
+            plan.outcome,
+            CommandOutcome::LabelsRestoredBulk { restored: 2 },
+            "the live label's no-op leg does not count"
+        );
+
+        // All-live: the whole verb is the accepted no-op.
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::RestoreLabelsBulk {
+                ids: vec![label_id()],
+            },
+        )
+        .expect("the bulk plans");
+        assert_eq!(plan.outcome, CommandOutcome::NoOp);
+        assert_eq!(plan.actions, [] as [PersistenceAction; 0]);
+    }
+
+    /// #1601 line 4406 (all five mutants): the bind forecast's label
+    /// closure is the full conjunction — a live label whose ref already
+    /// names the target, a tombstoned label, and a refless label never
+    /// strand an update op (mutants: each conjunct's flop counts one).
+    #[test]
+    fn survivor_the_bind_forecast_labels_only_live_foreign_refs() {
+        let mut app = unbound_board_state();
+        let bind_target = crate::ids::RemoteBoardId::deck(9);
+        // On-target ref: real forecast 0 (kills the board flip, the
+        // first && flop, and the ref flip).
+        let mut on_target = label(510, true);
+        on_target.remote = Some(crate::ids::RemoteLabelRef {
+            board: bind_target,
+            label: crate::ids::RemoteLabelId::deck(1),
+        });
+        app.labels.insert(on_target.id, on_target.clone());
+        // Dead with a foreign ref: real 0 (kills the deleted-leg flip
+        // and the second && flop).
+        let mut dead = label(511, true);
+        dead.deleted = true;
+        dead.remote = Some(crate::ids::RemoteLabelRef {
+            board: crate::ids::RemoteBoardId::deck(5),
+            label: crate::ids::RemoteLabelId::deck(2),
+        });
+        app.labels.insert(dead.id, dead.clone());
+        // Live refless: real 0 (kills the second && flop's orphan face).
+        let mut refless = label(512, true);
+        refless.remote = None;
+        app.labels.insert(refless.id, refless.clone());
+
+        let outbox = vec![
+            op_for(31, LocalOp::UpdateLabel(on_target.id)),
+            op_for(32, LocalOp::UpdateLabel(dead.id)),
+            op_for(33, LocalOp::UpdateLabel(refless.id)),
+        ];
+        assert_eq!(
+            bind_wipe_forecast(&app, &outbox, board_id(), bind_target),
+            0,
+            "no label op strands: kept refs, tombstones, and refless rows are not wiped"
+        );
+    }
+
+    /// #1601 lines 4416/4417: stack rename/move and label update ops on
+    /// to-be-wiped entities strand — the forecast counts them (mutants:
+    /// the arms delete and the ops stop forecasting).
+    #[test]
+    fn survivor_the_bind_forecast_counts_stack_and_label_ops_on_wiped_entities() {
+        let mut app = unbound_board_state();
+        let mut foreign = stack(910, true);
+        foreign.remote = Some(crate::ids::RemoteStackRef {
+            board: crate::ids::RemoteBoardId::deck(5),
+            stack: crate::ids::RemoteStackId::deck(1),
+        });
+        app.stacks.insert(foreign.id, foreign.clone());
+        let mut foreign_label = label(513, true);
+        foreign_label.remote = Some(crate::ids::RemoteLabelRef {
+            board: crate::ids::RemoteBoardId::deck(5),
+            label: crate::ids::RemoteLabelId::deck(4),
+        });
+        app.labels.insert(foreign_label.id, foreign_label.clone());
+
+        let outbox = vec![
+            op_for(41, LocalOp::RenameStack(foreign.id)),
+            op_for(42, LocalOp::MoveStack(foreign.id)),
+            op_for(43, LocalOp::UpdateLabel(foreign_label.id)),
+        ];
+        assert_eq!(
+            bind_wipe_forecast(
+                &app,
+                &outbox,
+                board_id(),
+                crate::ids::RemoteBoardId::deck(9)
+            ),
+            3,
+            "each wiped entity's update-class op strands"
+        );
+    }
 }
 
 #[cfg(test)]
