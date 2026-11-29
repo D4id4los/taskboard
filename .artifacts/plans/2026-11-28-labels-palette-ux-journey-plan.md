@@ -23,6 +23,14 @@ STAYS in the copy per the template's own rule.
   compresses to the 24 px floor; board-bar strip deferred to #1620,
   which now mirrors the whole shared colour-picking assembly onto the
   board picker; SV area is the wide band). Dispatch may chunk.
+  **Amended 2026-11-29** by the operator's widen ruling: US-40/AC-5 +
+  US-40/S4 + wiring row W-7 added ("the dialog is wide enough for
+  32 px cells and the full-width picker"); the correction recorded
+  there: the labels dialog host was never the 280 px floor — chunk
+  2's grid-plan §6 addendum mis-read the body child's preferred-width
+  shadow off the stale a11y seam (#1023); the realized defect is the
+  dialog body wrapper sizing its child at preferred width inside the
+  360 px dialog (chunk-3 plan §1).
 - **Surfaces touched**: `ui/widgets/colour-pickers.slint` (NEW — the
   shared `ColourPickerAssembly` widget, operator ruling 4's added
   requirement; owns the picker pair AND the swatch grid layouts),
@@ -110,6 +118,11 @@ Non-goals (each with a home):
   - AC-4: Given the smallest reachable dialog width When the form is
     open Then the grid's right edge stays inside the panel (no
     off-panel cells or buttons) — verified by probe test.
+  - AC-5: Given the form open at any reachable window width When the
+    form renders Then the grid shows its full 32 px lattice and the
+    picker pair spans the dialog body's inner width (the operator's
+    2026-11-29 widen ruling: the dialog is wide enough for the full
+    palette) — verified by probe test.
 
 ### US-41 — free-select a colour with the enlarged picker
 
@@ -144,6 +157,7 @@ Non-goals (each with a home):
 | US-40/S1 | labels form; palette grid cell | click cell (col,row) | `swatch-clicked(col*3+row)` (adapter seam `labels_overlay_swatch_clicked`) | draft hex re-seeds to the cell's exact 6-hex body; the cell draws the selection ring; the field text refreshes (AC-4's re-seed rule) | invalid-commit absorbed: an empty title keeps the form open (the commit funnel's inert convention); Escape discards the form via `form-cancelled` |
 | US-40/S2 | labels form; grid FocusScope (one tab stop) | Tab to the grid, arrows move the roving cursor, Enter/Space activates | `swatch-clicked(cursor)` — the identical seam | same re-seed; the cursor initialises to `swatch-selected` on focus | arrows clamp at the grid edges (no wrap); Tab/Shift-Tab leave the grid; Escape discards the form |
 | US-40/S3 | labels form; grid at the narrowest dialog width | open the form at minimum window size | — display only (probe-pinned) | cells compress to the 24 px floor; nothing clips or renders off-panel | if the regime ever allows sub-24 px cells the fallback is a Flickable (design report §2.5); today unreachable at the app's minimum window size |
+| US-40/S4 | labels form; the dialog body at the default window size | open the form (no gesture — display only) | — display only (probe-pinned) | the grid renders its full 32 px lattice and the picker pair spans the dialog body's inner width (AC-5) | the sub-376 px viewport regime compresses to the 24 px floor and is unreachable at the app's minimum window size (480 px) |
 
 ### US-41 — the enlarged picker
 
@@ -194,6 +208,7 @@ stateDiagram-v2
 | W-4 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` hue bar (enlarged, below) | labels-overlay-hue-picked | labels_overlay_hue_picked | — | — | no command — projection seam, the draft stays the single truth | US-41/S2 | crates/taskboard-ui-slint/tests/journeys/labels_palette_journeys.rs::us41_s2_hue_drag_writes_the_draft_hex |
 | W-5 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` picker pair + grid + labels-overlay walk extent | — | — | — | — | pure display/probe row: geometry and walk-extent pins, no dispatch exists | US-40/S3 | crates/taskboard-ui-slint/tests/probes/labels_palette_probe_tests.rs::us40_s3_grid_stays_inside_the_panel_at_min_width |
 | W-6 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` picker keyboard nudges (unchanged grammar, enlarged geometry) | labels-overlay-hue-picked | labels_overlay_hue_picked | — | — | no command — the nudges re-emit the unchanged seams; the evidence is the existing US-28/S4 journey test, bound by the §8 test-alias line | US-41/S3 | schedule_colour_journeys.rs::us41_s3_keyboard_nudges_reach_any_colour |
+| W-7 | ui/widgets/modal-dialog-host.slint | the dialog body's fill law (the operator's 2026-11-29 widen ruling: the body child fills the R-6-sized panel, so the grid's full 32 px lattice and the full-width picker pair are reachable) | — | — | — | — | pure display/probe row: geometry pins, no dispatch exists | US-40/S4 | crates/taskboard-ui-slint/tests/probes/labels_palette_probe_tests.rs::us40_s4_grid_and_picker_fill_the_dialog_body |
 
 (The surface file is the shared `ColourPickerAssembly` widget —
 operator ruling 4's added requirement, design report §3.7; the labels
