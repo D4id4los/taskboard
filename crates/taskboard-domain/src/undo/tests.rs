@@ -3752,6 +3752,38 @@ fn legacy_ceremony_entry_for_a_board_edit_still_refuses() {
     ));
 }
 
+/// The no-migration law (D8) for the delete recovery reclassification
+/// (#357/#980): a persisted entry that recorded
+/// `NotUndoable(BoardCeremony)` for `DeleteBoard` decodes unchanged and
+/// keeps refusing — undo target resolution reads the entry's stored
+/// facts, never a fresh classification.
+#[test]
+fn legacy_ceremony_entry_for_delete_board_still_refuses() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let entry = JournalEntry {
+        id: h.ids.new_journal_id(),
+        parent: h.journal.head,
+        command: StateCommand::DeleteBoard { board },
+        facts: UndoFacts::NotUndoable(NotUndoableReason::BoardCeremony),
+        ops: Vec::new(),
+        pushed: false,
+        board: Some(board),
+        created_at: ts(1_000_060),
+    };
+    let id = entry.id;
+    h.journal.entries.push(entry);
+    h.journal.head = Some(id);
+    h.sync();
+    let err = h.exec(&StateCommand::Undo);
+    assert!(matches!(
+        err,
+        Err(CommandError::TargetNotUndoable(
+            NotUndoableReason::BoardCeremony
+        ))
+    ));
+}
+
 // ---- the proptest corpus (#356) -------------------------------------------
 
 use crate::test_support::proptest_config;

@@ -524,6 +524,22 @@ pub enum CommandOutcome {
         /// The undone entry.
         entry: crate::ids::JournalId,
     },
+    /// The command undid a `DeleteBoard` entry: the subtree came back
+    /// from the entry's pre-images (the OD-1 typed receipt). `bound`
+    /// names the restored board's binding posture — `true` pre-push
+    /// (the remote never heard the delete; the binding was kept) and
+    /// `false` post-push (the board comes back UNBOUND: the remote
+    /// board is gone server-side, no remote resurrection is attempted,
+    /// and re-binding is the user's existing bind ceremony). Additive +
+    /// serde-additive (#993 pin discipline).
+    UndoneBoardRestored {
+        /// The undone entry.
+        entry: crate::ids::JournalId,
+        /// The restored board.
+        board: crate::ids::BoardId,
+        /// Whether the restored board kept its remote binding.
+        bound: bool,
+    },
     /// The command redid the journal entry with this id.
     Redone {
         /// The redone entry.
@@ -10991,6 +11007,7 @@ mod tests {
             | CommandOutcome::Reconciled { .. }
             | CommandOutcome::NoOp
             | CommandOutcome::Undone { .. }
+            | CommandOutcome::UndoneBoardRestored { .. }
             | CommandOutcome::Redone { .. }
             | CommandOutcome::TaskRestored { .. }
             | CommandOutcome::StackRestored { .. }
@@ -11138,6 +11155,11 @@ mod tests {
             CommandOutcome::Undone {
                 entry: raw_id(7_014),
             },
+            CommandOutcome::UndoneBoardRestored {
+                entry: raw_id(7_016),
+                board: raw_id(7_017),
+                bound: false,
+            },
             CommandOutcome::Redone {
                 entry: raw_id(7_015),
             },
@@ -11161,8 +11183,9 @@ mod tests {
         // the remaining drift — a silently *dropped* sample line (the
         // tag-uniqueness check below only catches duplicates) fails here.
         // 41: HabitUnskipped joined (2026-11-27, the #1519 event-grammar
-        // receipt family).
-        assert_eq!(samples.len(), 41);
+        // receipt family). 42: `UndoneBoardRestored` joined (2026-11-29,
+        // the OD-1 typed receipt of the #357/#980 delete recovery).
+        assert_eq!(samples.len(), 42);
         for outcome in &samples {
             assert_every_variant_is_round_tripped(outcome);
             let json = serde_json::to_string(outcome).expect("serializes");
@@ -11189,6 +11212,12 @@ mod tests {
 
     #[test]
     fn the_three_restore_receipts_decode_byte_stably() {
+        fn journal_id(raw: u128) -> crate::ids::JournalId {
+            crate::ids::JournalId::from(uuid::Uuid::from_u128(raw))
+        }
+        fn board_id(raw: u128) -> crate::ids::BoardId {
+            crate::ids::BoardId::from(uuid::Uuid::from_u128(raw))
+        }
         // Hand-written literals pin the variant names and field keys
         // against silent rename (the round-trip covers the forward
         // direction).
@@ -11210,6 +11239,20 @@ mod tests {
             restored,
             CommandOutcome::EntryRestored {
                 id: entry_id(3_901),
+            }
+        );
+        // The OD-1 typed receipt (#357/#980): variant name and the three
+        // field keys pinned against silent rename.
+        let unbound: CommandOutcome = serde_json::from_str(
+            r#"{"UndoneBoardRestored":{"entry":"00000000-0000-0000-0000-0000000001f5","board":"00000000-0000-0000-0000-0000000001f6","bound":false}}"#,
+        )
+        .expect("decodes");
+        assert_eq!(
+            unbound,
+            CommandOutcome::UndoneBoardRestored {
+                entry: journal_id(0x1f5),
+                board: board_id(0x1f6),
+                bound: false,
             }
         );
     }
