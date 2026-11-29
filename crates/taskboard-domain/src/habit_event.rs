@@ -1140,4 +1140,88 @@ mod derivation_tests {
         mark.deleted = Some(HabitEventTombstone { at, by: None });
         assert!(derive_skip_posture(&habit, [&mark].into_iter(), day).is_empty());
     }
+
+    /// The mark leg's members: newest `(at, id)` first, marks from
+    /// other windows excluded, skip and unskip alike.
+    #[test]
+    fn window_mark_members_are_newest_first_and_window_scoped() {
+        let habit = day_habit(42, 3);
+        let day = utc_cal();
+        let window = WindowStart::of_period(habit.target.kind(), FIXTURE_DAY);
+        let at = |h: u32| {
+            FIXTURE_DAY
+                .and_hms_opt(h, 0, 0)
+                .expect("valid time")
+                .and_utc()
+        };
+        let mut events = Vec::new();
+        with_mark(&mut events, &habit, 1, at(9), HabitEventKind::Completion);
+        with_mark(&mut events, &habit, 2, at(10), skip_at(&habit, at(10)));
+        with_mark(&mut events, &habit, 3, at(11), HabitEventKind::Completion);
+        // Another window's completion and an unskip mark inside the window.
+        let other_day_at = FIXTURE_DAY
+            .checked_add_days(chrono::Days::new(1))
+            .and_then(|d| d.and_hms_opt(9, 0, 0))
+            .expect("valid instant")
+            .and_utc();
+        with_mark(
+            &mut events,
+            &habit,
+            4,
+            other_day_at,
+            HabitEventKind::Completion,
+        );
+        with_mark(&mut events, &habit, 5, at(12), unskip_at(&habit, at(12)));
+        let members = window_mark_members(&habit, events.iter(), day, window);
+        assert_eq!(
+            members,
+            vec![
+                HabitEventId::from(Uuid::from_u128(5)),
+                HabitEventId::from(Uuid::from_u128(2)),
+            ],
+            "newest first, skip/unskip alike, other windows excluded"
+        );
+    }
+
+    /// The re-keyed pair projection: one walk feeds both the counts
+    /// view and the skip-posture view.
+    #[test]
+    fn derived_window_views_split_counts_and_posture() {
+        let habit = day_habit(42, 5);
+        let day = utc_cal();
+        let window = WindowStart::of_period(habit.target.kind(), FIXTURE_DAY);
+        let next_window = WindowStart::of_period(
+            habit.target.kind(),
+            FIXTURE_DAY
+                .checked_add_days(chrono::Days::new(1))
+                .expect("valid date"),
+        );
+        let at = |h: u32| {
+            FIXTURE_DAY
+                .and_hms_opt(h, 0, 0)
+                .expect("valid time")
+                .and_utc()
+        };
+        let mut events = Vec::new();
+        with_mark(&mut events, &habit, 1, at(9), HabitEventKind::Completion);
+        with_mark(&mut events, &habit, 2, at(10), skip_at(&habit, at(10)));
+        with_mark(&mut events, &habit, 3, at(11), HabitEventKind::Completion);
+        let next_day_at = next_window
+            .as_date()
+            .and_hms_opt(9, 0, 0)
+            .expect("valid time")
+            .and_utc();
+        with_mark(
+            &mut events,
+            &habit,
+            4,
+            next_day_at,
+            HabitEventKind::Completion,
+        );
+        let (counts, posture) = derived_window_views(&habit, events.iter(), day);
+        assert_eq!(counts.get(&window), Some(&2));
+        assert_eq!(counts.get(&next_window), Some(&1));
+        assert_eq!(posture.get(&window), Some(&true));
+        assert!(!posture.contains_key(&next_window));
+    }
 }
