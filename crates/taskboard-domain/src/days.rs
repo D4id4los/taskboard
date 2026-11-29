@@ -1022,6 +1022,44 @@ mod today_tests {
         assert_eq!(sections.overdue, [] as [TaskId; 0]);
     }
 
+    /// The section windows are half-open on exact stamps: a scheduled
+    /// or done stamp at the window start lands in its section, one at
+    /// the window end (or before the start) does not. Kills the
+    /// boundary comparators and the conjunction shape of both
+    /// section arms.
+    #[test]
+    fn today_sections_window_bounds_are_half_open() {
+        let start = stamp(1_781_485_200); // 2026-06-15 01:20 UTC
+        let end = start + day();
+        let now = start + TimeDelta::try_hours(1).unwrap();
+        let (in_start, at_end, before) = (
+            TaskId::from(uuid::Uuid::from_u128(1)),
+            TaskId::from(uuid::Uuid::from_u128(2)),
+            TaskId::from(uuid::Uuid::from_u128(3)),
+        );
+        let tasks = map(vec![
+            task(1, 0, None, Some(start), None),
+            task(2, 1, None, Some(end), None),
+            task(3, 2, None, Some(start - day()), None),
+        ]);
+        let sections = today_sections(&tasks, now, (start, end));
+        assert_eq!(sections.scheduled, vec![in_start]);
+        assert!(!sections.scheduled.contains(&at_end));
+        assert!(!sections.scheduled.contains(&before));
+        // The done arm: same half-open shape on its own stamps.
+        let (done_in, done_at_end) = (
+            TaskId::from(uuid::Uuid::from_u128(4)),
+            TaskId::from(uuid::Uuid::from_u128(5)),
+        );
+        let tasks = map(vec![
+            task(4, 0, None, None, Some(start)),
+            task(5, 1, None, None, Some(end)),
+        ]);
+        let sections = today_sections(&tasks, now, (start, end));
+        assert_eq!(sections.done_today, vec![done_in]);
+        assert!(!sections.done_today.contains(&done_at_end));
+    }
+
     /// `(start, now, end)`: a 24h window with `now` inside it.
     fn span_strategy() -> impl Strategy<Value = (Timestamp, Timestamp, Timestamp)> {
         (31_536_000_i64..=4_096_000_000_i64, 0_i64..=86_399).prop_map(|(start, now_off)| {
