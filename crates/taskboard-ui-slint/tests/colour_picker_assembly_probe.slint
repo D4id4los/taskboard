@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The colour-picker-assembly probe (labels-palette dispatch chunk 1):
+// the real `ColourPickerAssembly` in the minimal host that exercises
+// the widget's whole public surface — both halves mounted by default,
+// the mount width driven by a global so the compression probes can
+// shrink the container. The counters mirror the three callbacks (the
+// r4 D38 p4 window-root observation-seam precedent); `cursor` reads
+// the widget's out property.
+//
+// Geometry rides Theme tokens (the token lint's rule); the probe
+// leaves `base-scale` at 1.0, so the token values are the raw pixel
+// figures the tests dispatch against:
+//
+//   mount width 344 = space-8·5 + space-5 (the 360 px dialog's inner
+//   width); both halves mounted: SV band y 0–64, hue bar y 72–96,
+//   grid y 104–208 with 32 px cells / 4 px gaps (cell (col,row) at
+//   x = col·36 … +32, y = 104 + row·36 … +32).
+
+import { Theme } from "../ui/theme.slint";
+import { ColourPickerAssembly, PickMode } from "../ui/widgets/colour-pickers.slint";
+
+export global AssemblyProbe {
+    in-out property <int> clicks: 0;
+    in-out property <int> last-clicked: -1;
+    in-out property <int> hue-picks: 0;
+    in-out property <float> last-hue: -1.0;
+    in-out property <int> sv-picks: 0;
+    in-out property <float> last-sat: -1.0;
+    in-out property <float> last-val: -1.0;
+    in-out property <PickMode> mode: PickMode.both;
+    in-out property <[color]> swatches;
+    in-out property <int> swatch-selected: -1;
+    // The mount width: 344 px at scale 1.0 (space-8·5 + space-5);
+    // the compression probes push narrower mounts through it.
+    in-out property <length> mount-width: Theme.space-8 * 5 + Theme.space-5;
+}
+
+export component ColourPickerAssemblyProbe inherits Window {
+    width: Theme.space-8 * 6;
+    height: Theme.space-15 * 3;
+    background: Theme.background;
+
+    host := Rectangle {
+        x: 0;
+        y: 0;
+        width: AssemblyProbe.mount-width;
+        height: 100%;
+        assembly := ColourPickerAssembly {
+            width: 100%;
+            height: 100%;
+            mode: AssemblyProbe.mode;
+            swatches: AssemblyProbe.swatches;
+            swatch-selected: AssemblyProbe.swatch-selected;
+            swatch-clicked(index) => {
+                AssemblyProbe.clicks += 1;
+                AssemblyProbe.last-clicked = index;
+            }
+            hue-picked(h) => {
+                AssemblyProbe.hue-picks += 1;
+                AssemblyProbe.last-hue = h;
+            }
+            sat-val-picked(s, v) => {
+                AssemblyProbe.sv-picks += 1;
+                AssemblyProbe.last-sat = s;
+                AssemblyProbe.last-val = v;
+            }
+        }
+    }
+
+    // The observation seam: the widget's roving-cursor out property,
+    // readable from Rust as a plain root property.
+    out property <int> cursor: assembly.cursor;
+}
