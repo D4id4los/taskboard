@@ -95,10 +95,23 @@ export component ColourPickerAssembly inherits Rectangle {
     // this property is the only way in. The scope consumes it below.
     in-out property <int> grid-focus-nonce;
 
-    // The consumer-facing half of the nonce seam: focus the grid's
-    // single tab stop (the mask walk's landing call).
+    // The picker pair's focus hand-off seams (chunk 3): the pair's
+    // FocusScopes live inside the same conditional mount — same
+    // constraint, same nonce shape, one seam per stop.
+    in-out property <int> sv-focus-nonce;
+    in-out property <int> hue-focus-nonce;
+
+    // The consumer-facing half of the nonce seams: focus the grid's
+    // single tab stop or one of the picker pair's stops (the mask
+    // walk's landing calls).
     public function focus-grid() {
         root.grid-focus-nonce += 1;
+    }
+    public function focus-sv() {
+        root.sv-focus-nonce += 1;
+    }
+    public function focus-hue() {
+        root.hue-focus-nonce += 1;
     }
 
     // Grid keyboard grammar helpers (flat = col·3 + row).
@@ -133,6 +146,12 @@ export component ColourPickerAssembly inherits Rectangle {
                 accessible-role: AccessibleRole.slider;
                 accessible-label: "Shade";
                 accessible-value: root.sat;
+                // The nonce seam's consuming half (see the property):
+                // a bump lands keyboard focus on this scope.
+                property <int> watch-sv-focus-nonce: root.sv-focus-nonce;
+                changed watch-sv-focus-nonce => {
+                    self.focus();
+                }
                 accessible-action-increment => { root.nudge-sat-val(root.sv-step, 0.0); }
                 accessible-action-decrement => { root.nudge-sat-val(-root.sv-step, 0.0); }
                 key-pressed(event) => {
@@ -215,6 +234,10 @@ export component ColourPickerAssembly inherits Rectangle {
                 accessible-role: AccessibleRole.slider;
                 accessible-label: "Hue";
                 accessible-value: root.hue;
+                property <int> watch-hue-focus-nonce: root.hue-focus-nonce;
+                changed watch-hue-focus-nonce => {
+                    self.focus();
+                }
                 accessible-action-increment => { root.nudge-hue(root.hue-step); }
                 accessible-action-decrement => { root.nudge-hue(-root.hue-step); }
                 key-pressed(event) => {

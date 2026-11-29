@@ -257,9 +257,18 @@ export component ModalDialogHost inherits Rectangle {
             spacing: Theme.space-2;
 
             // The dialog body (the mount site's default children);
-            // height by content — never stretched.
+            // height by content — never stretched. The body child
+            // FILLS the panel's inner width: the R-6 law sizes the
+            // panel, and a child parked at its preferred width leaves
+            // the dialog's right side dead, with inner lattices
+            // floored to their min content (the labels palette grid's
+            // 24 px shadow, #1598's second face). One place, every
+            // consumer: the explicit fill, not per-mount width laws.
             body := Rectangle {
-                HorizontalLayout { @children }
+                VerticalLayout {
+                    width: 100%;
+                    @children
+                }
             }
 
             // The button row (D-W1-2): the stretch spacer pushes the

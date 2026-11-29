@@ -1433,10 +1433,11 @@ export component AppWindow inherits Window {
                     ? DialogKind.edit : DialogKind.confirm;
                 body-preferred-width: Theme.menu-max-width;
                 // The panel's own walk extent (3 roster stops; the add
-                // form's open flip re-arms 6 through the panel's
-                // changed watch) — the mount-time value matches the
-                // panel's own arm so the ordering never shows 1.
-                walk-stops: 3;
+                // form's open flip re-arms 9 through the panel's
+                // changed watch) — the mount value tracks the same
+                // flip, so the host's clamp never amputates the walk
+                // behind the form's later stops.
+                walk-stops: root.label-overlay-form-open ? 9 : 3;
                 viewport-floor: status.y;
                 accepted => root.labels-overlay-form-commit-requested();
                 dismissed => root.labels-overlay-dismiss-requested();
@@ -1493,10 +1494,11 @@ export component AppWindow inherits Window {
                     ? DialogKind.edit : DialogKind.confirm;
                 body-preferred-width: Theme.menu-max-width;
                 // The panel's own walk extent (3 roster stops; the add
-                // form's open flip re-arms 6 through the panel's
-                // changed watch) — the mount-time value matches the
-                // panel's own arm so the ordering never shows 1.
-                walk-stops: 3;
+                // form's open flip re-arms 9 through the panel's
+                // changed watch) — the mount value tracks the same
+                // flip, so the host's clamp never amputates the walk
+                // behind the form's later stops.
+                walk-stops: root.label-overlay-form-open ? 9 : 3;
                 viewport-floor: status.y;
                 accepted => root.labels-overlay-form-commit-requested();
                 dismissed => root.labels-overlay-dismiss-requested();

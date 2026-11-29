@@ -14,7 +14,6 @@ import { ColourPickerAssembly, PickMode } from "../widgets/colour-pickers.slint"
 import { IconButton, IconKind } from "../widgets/icon-button.slint";
 import { TooltipState } from "../widgets/tooltip.slint";
 import { TextField, FieldValidity } from "../widgets/text-field.slint";
-import { ColourPicker } from "./colour-picker.slint";
 import { TextButton } from "../widgets/text-button.slint";
 import { MaskWalkFacts } from "../mask-walk-facts.slint";
 
@@ -138,7 +137,7 @@ export component LabelsPanel inherits Rectangle {
     // conditional mounts consume their own indices from inside their
     // scopes; the root consumes the ever-mounted set and publishes
     // the extent/cursor the walk arithmetic reads.
-    property <int> watch-extent: root.form-open ? 7 : 3;
+    property <int> watch-extent: root.form-open ? 9 : 3;
     init => {
         MaskWalkFacts.extent = self.watch-extent;
         MaskWalkFacts.cursor = 0;
@@ -233,21 +232,24 @@ export component LabelsPanel inherits Rectangle {
             if (root.form-open): VerticalLayout {
                 spacing: Theme.space-2;
                 // The form's mask indices (US-2/W-2): the title field,
-                // the colour field, the palette grid (the widget's
-                // `focus-grid` nonce seam — its tab stop is unnamed
-                // from outside the conditional), then the commit/
-                // discard pair — consumed inside the mount (the
-                // conditional's ids are scope-local). The extent is 7
-                // with the grid stop (chunk 2 of the labels palette;
-                // chunk 3's picker pair adds the two further stops).
+                // the colour field, the picker pair (SV area, then hue
+                // bar — the widget's nonce seams), the palette grid,
+                // then the commit/discard pair — consumed inside the
+                // mount (the conditional's ids are scope-local). The
+                // extent is 9 (labels-palette design §3.5: the two
+                // picker stops joined in the same commit as their tab
+                // stops — a missed stop strands the walk before the
+                // commit pair).
                 property <int> watch-mask-nonce: MaskWalkFacts.nonce;
                 changed watch-mask-nonce => {
                     if (MaskWalkFacts.armed) {
                         if (MaskWalkFacts.focus-index == 1) { title-field.grab-focus(); }
                         else if (MaskWalkFacts.focus-index == 2) { colour-field.grab-focus(); }
-                        else if (MaskWalkFacts.focus-index == 3) { palette.focus-grid(); }
-                        else if (MaskWalkFacts.focus-index == 4) { commit-btn.grab(); }
-                        else if (MaskWalkFacts.focus-index == 5) { discard-btn.grab(); }
+                        else if (MaskWalkFacts.focus-index == 3) { palette.focus-sv(); }
+                        else if (MaskWalkFacts.focus-index == 4) { palette.focus-hue(); }
+                        else if (MaskWalkFacts.focus-index == 5) { palette.focus-grid(); }
+                        else if (MaskWalkFacts.focus-index == 6) { commit-btn.grab(); }
+                        else if (MaskWalkFacts.focus-index == 7) { discard-btn.grab(); }
                     }
                 }
                 title-field := TextField {
@@ -296,9 +298,12 @@ export component LabelsPanel inherits Rectangle {
                     }
                     // The draft's preview echo (D-5): transparent when
                     // the draft is invalid (the `swatch_hex` hygiene).
+                    // Grown to the 32 px target (labels-palette §3.3:
+                    // the picked tone legible at the field); the
+                    // mount-only-read rule is untouched.
                     Rectangle {
-                        width: Theme.space-4;
-                        height: Theme.space-4;
+                        width: Theme.space-6;
+                        height: Theme.space-6;
                         y: (parent.height - self.height) / 2;
                         border-radius: Theme.radius-small;
                         background: root.colour-preview;
@@ -306,34 +311,29 @@ export component LabelsPanel inherits Rectangle {
                         border-color: Theme.border;
                     }
                 }
-                // The picker's mount (US-28): beside the colour
-                // field's section, live only while the form is open.
-                ColourPicker {
-                    visible: root.form-open;
+                // The colour section (labels-palette design §3.3, the
+                // shared `ColourPickerAssembly`'s `both` posture —
+                // operator ruling 4): the enlarged picker pair (SV
+                // area above the full-width hue bar, §3.1/§3.2), then
+                // the palette grid, reading as one section. Replaces
+                // the hand-rolled `ColourPicker` miniatures mount and
+                // chunk 2's grid-only interim. The widget owns the
+                // geometry — no length is bound here. The projection
+                // properties and the three gesture callbacks travel
+                // verbatim (§3.6: zero seam delta); the colour field's
+                // `swatch-selected` re-seed edge fires unchanged (the
+                // adapter still pushes the pair).
+                palette := ColourPickerAssembly {
+                    mode: PickMode.both;
+                    swatches: root.swatches;
+                    swatch-selected: root.swatch-selected;
                     hue: root.picker-hue;
                     sat: root.picker-sat;
                     val: root.picker-val;
                     hue-colour: root.picker-hue-colour;
+                    swatch-clicked(index) => root.swatch-clicked(index);
                     hue-picked(h) => root.hue-picked(h);
                     sat-val-picked(s, v) => root.sat-val-picked(s, v);
-                }
-                // The palette grid (labels-palette design report §2, the
-                // shared `ColourPickerAssembly`'s grid-only posture —
-                // operator ruling 4): replaces the hand-rolled 27-cell
-                // row whose min content overflowed the dialog (#1598).
-                // The widget owns the geometry (32 px cells / 4 px gaps,
-                // the 24 px compression floor) — no length is bound here.
-                // The flat `col·3+row` model and index travel verbatim
-                // (§2.1); the picker pair stays unmounted by the mode —
-                // the projection properties are chunk 3's picker mount,
-                // so they are left at the widget's defaults. The colour
-                // field's `swatch-selected` re-seed edge fires unchanged
-                // (the adapter still pushes the pair).
-                palette := ColourPickerAssembly {
-                    mode: PickMode.grid-only;
-                    swatches: root.swatches;
-                    swatch-selected: root.swatch-selected;
-                    swatch-clicked(index) => root.swatch-clicked(index);
                 }
                 // The commit/discard pair on its own row (design §3.4):
                 // they were pinned into the overflowing swatch row —
