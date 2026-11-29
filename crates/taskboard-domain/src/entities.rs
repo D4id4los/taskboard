@@ -957,6 +957,46 @@ mod tests {
     }
 
     #[test]
+    fn task_kind_text_form_roundtrips_both_kinds_and_rejects_unknown() {
+        // The wire round-trip (parse ⟷ text_form), not the display
+        // string: each variant renders the text its parse accepts, an
+        // unknown text is a boundary rejection.
+        for kind in [TaskKind::Standard, TaskKind::Tracker] {
+            assert_eq!(
+                TaskKind::parse_text_form(kind.text_form()),
+                Some(kind),
+                "{kind:?} must round-trip"
+            );
+        }
+        assert_eq!(TaskKind::parse_text_form("Standard"), None);
+        assert_eq!(TaskKind::parse_text_form(""), None);
+        // The two variants render distinct texts (the discriminant is
+        // lossless).
+        assert_ne!(
+            TaskKind::Standard.text_form(),
+            TaskKind::Tracker.text_form()
+        );
+    }
+
+    #[test]
+    fn stamp_moves_clock_and_author_together() {
+        let editor = crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(42));
+        let now = DateTime::parse_from_rfc3339("2026-11-29T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let mut clock = now - chrono::TimeDelta::try_hours(1).unwrap();
+        let mut author: Option<crate::ids::AuthorId> = None;
+        stamp(&mut clock, &mut author, now, Some(editor));
+        assert_eq!(clock, now);
+        assert_eq!(author, Some(editor));
+        // Clearing path: the pair moves together to `None`.
+        let later = now + chrono::TimeDelta::try_hours(1).unwrap();
+        stamp(&mut clock, &mut author, later, None);
+        assert_eq!(clock, later);
+        assert_eq!(author, None);
+    }
+
+    #[test]
     fn epoch_clock_roundtrips_through_rfc3339() {
         let text = BoardClocks::epoch().to_rfc3339();
         let back: DateTime<Utc> = text.parse().expect("parse");
