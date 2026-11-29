@@ -8277,3 +8277,657 @@ mod habit_events_codec_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod mutation_kill_tests {
+    use super::*;
+    use crate::ids::AuthorId;
+    use chrono::TimeZone;
+
+    fn ts(secs: i64) -> DateTime<Utc> {
+        Utc.timestamp_opt(secs, 0).unwrap()
+    }
+
+    fn author() -> AuthorId {
+        AuthorId::from_uuid(uuid::Uuid::from_u128(0xBEE_F00))
+    }
+
+    fn doc(board: u64, sections: AppDataSections) -> AppDataDocument {
+        AppDataDocument {
+            format: APPDATA_FORMAT,
+            board: RemoteBoardId::deck(board),
+            sections,
+            unknown: BTreeMap::new(),
+        }
+    }
+
+    fn habit_record(title: &str, clock: i64, by: Option<AuthorId>) -> HabitRecord {
+        HabitRecord::Live {
+            title: title.to_owned(),
+            description: String::new(),
+            target: crate::habit::HabitTarget::PerDay(crate::habit::NonZeroCount::new(3).unwrap()),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            paused_until: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: crate::habit::HabitClocks::all(ts(clock)),
+            continued_from: None,
+            by,
+        }
+    }
+
+    fn break_rule(clock: i64, label: &str) -> BreakRuleEntry {
+        BreakRuleEntry::Rule {
+            label: label.to_owned(),
+            threshold: crate::tracking::WorkThreshold::try_new(
+                chrono::TimeDelta::try_seconds(1_500).unwrap(),
+            )
+            .unwrap(),
+            created: ts(100),
+            clock: ts(clock),
+            insistence: crate::reminders::Insistence::Alarm,
+            by: None,
+        }
+    }
+
+    fn habit_event(habit_raw: u128, at: i64, by: Option<AuthorId>) -> HabitEventRecord {
+        HabitEventRecord::Event {
+            habit: crate::ids::HabitId::from(uuid::Uuid::from_u128(habit_raw)),
+            kind: crate::habit_event::HabitEventKind::Completion,
+            at: ts(at),
+            by,
+            deleted: None,
+        }
+    }
+
+    fn habit_time_row(clock: i64, title: &str) -> HabitTimeRecord {
+        HabitTimeRecord::Entry {
+            habit: "00000000-0000-0000-0000-000000000009".into(),
+            title: title.to_owned(),
+            start: ts(clock - 10),
+            end: None,
+            created: ts(clock - 20),
+            clock: ts(clock),
+            by: None,
+        }
+    }
+
+    #[test]
+    fn modeled_key_names_each_variant() {
+        assert_eq!(modeled_key(&ModeledValue::Effort(None)), "effort");
+        assert_eq!(modeled_key(&ModeledValue::Importance(None)), "importance");
+        assert_eq!(modeled_key(&ModeledValue::Urgency(None)), "urgency");
+        assert_eq!(modeled_key(&ModeledValue::Recur(None)), "recur");
+        assert_eq!(modeled_key(&ModeledValue::Kind(None)), "kind");
+        assert_eq!(modeled_key(&ModeledValue::Scheduled(None)), "scheduled");
+    }
+
+    #[test]
+    fn habit_record_author_leg_reads_both_clocked_shapes() {
+        assert_eq!(habit_record("h", 100, Some(author())).by(), Some(author()));
+        let tombstone = HabitRecord::Tombstone {
+            clock: ts(100),
+            by: Some(author()),
+        };
+        assert_eq!(tombstone.by(), Some(author()));
+        assert_eq!(habit_record("h", 100, None).by(), None);
+        assert_eq!(HabitRecord::Verbatim(serde_json::json!({})).by(), None);
+    }
+
+    #[test]
+    fn break_rule_entry_author_leg_reads_both_clocked_shapes() {
+        let ruled = BreakRuleEntry::Rule {
+            label: "break".into(),
+            threshold: crate::tracking::WorkThreshold::try_new(
+                chrono::TimeDelta::try_seconds(60).unwrap(),
+            )
+            .unwrap(),
+            created: ts(100),
+            clock: ts(100),
+            insistence: crate::reminders::Insistence::Normal,
+            by: Some(author()),
+        };
+        assert_eq!(ruled.by(), Some(author()));
+        assert_eq!(BreakRuleEntry::Verbatim(serde_json::json!({})).by(), None);
+    }
+
+    #[test]
+    fn habit_time_record_clock_reads_both_clocked_shapes() {
+        let row = habit_time_row(100, "x");
+        assert_eq!(row.clock(), Some(ts(100)));
+        let tombstone = HabitTimeRecord::Tombstone {
+            clock: ts(100),
+            by: None,
+        };
+        assert_eq!(tombstone.clock(), Some(ts(100)));
+        assert_eq!(
+            HabitTimeRecord::Verbatim(serde_json::json!({})).clock(),
+            None
+        );
+    }
+
+    #[test]
+    fn rules_union_keeps_the_base_on_an_equal_clock() {
+        let rule = |insistence| RuleEntry::Rule {
+            insistence,
+            kind: crate::reminders::ReminderKind::DueOffset(
+                crate::reminders::ReminderOffset::before(chrono::TimeDelta::seconds(-900)).unwrap(),
+            ),
+            created: ts(100),
+            clock: ts(100),
+            by: None,
+        };
+        let key = "018f0000-0000-7000-8000-000000000001".to_owned();
+        let base = doc(
+            1,
+            AppDataSections {
+                reminder_rules: Some(BTreeMap::from([(
+                    key.clone(),
+                    RulesEntry {
+                        rules: BTreeMap::from([(
+                            key.clone(),
+                            rule(crate::reminders::Insistence::Normal),
+                        )]),
+                        unknown: BTreeMap::new(),
+                    },
+                )])),
+                ..Default::default()
+            },
+        );
+        let overlay = doc(
+            1,
+            AppDataSections {
+                reminder_rules: Some(BTreeMap::from([(
+                    key.clone(),
+                    RulesEntry {
+                        rules: BTreeMap::from([(
+                            key.clone(),
+                            rule(crate::reminders::Insistence::Alarm),
+                        )]),
+                        unknown: BTreeMap::new(),
+                    },
+                )])),
+                ..Default::default()
+            },
+        );
+        let merged = union(&base, &overlay);
+        let RuleEntry::Rule { insistence, .. } =
+            &merged.sections.reminder_rules.unwrap()[&key].rules[&key]
+        else {
+            panic!("the modeled rule stays modeled");
+        };
+        assert_eq!(
+            *insistence,
+            crate::reminders::Insistence::Normal,
+            "an equal clock keeps the base row"
+        );
+    }
+
+    #[test]
+    fn habits_union_keeps_a_strictly_newer_base_row() {
+        let key = "habit-1".to_owned();
+        let base = doc(
+            1,
+            AppDataSections {
+                habits: Some(BTreeMap::from([(
+                    key.clone(),
+                    habit_record("base title", 200, None),
+                )])),
+                ..Default::default()
+            },
+        );
+        let overlay = doc(
+            1,
+            AppDataSections {
+                habits: Some(BTreeMap::from([(
+                    key.clone(),
+                    habit_record("overlay title", 100, None),
+                )])),
+                ..Default::default()
+            },
+        );
+        let merged = union(&base, &overlay);
+        let row = &merged.sections.habits.unwrap()[&key];
+        let HabitRecord::Live { title, .. } = row else {
+            panic!("the modeled row stays modeled");
+        };
+        assert_eq!(title, "base title", "a strictly newer base stands");
+    }
+
+    #[test]
+    fn habit_log_union_overlay_wins_the_tie() {
+        let key = "log-1".to_owned();
+        let row = |count: u32| HabitLogRecord::Entry {
+            count,
+            clock: ts(100),
+            by: None,
+            skip: false,
+        };
+        let base = doc(
+            1,
+            AppDataSections {
+                habit_log: Some(BTreeMap::from([(key.clone(), row(1))])),
+                ..Default::default()
+            },
+        );
+        let overlay = doc(
+            1,
+            AppDataSections {
+                habit_log: Some(BTreeMap::from([(key.clone(), row(2))])),
+                ..Default::default()
+            },
+        );
+        let merged = union(&base, &overlay);
+        let HabitLogRecord::Entry { count, .. } = &merged.sections.habit_log.unwrap()[&key] else {
+            panic!("the modeled row stays modeled");
+        };
+        assert_eq!(*count, 2, "an equal clock resolves to the overlay");
+    }
+
+    #[test]
+    fn habit_events_union_arbitrates_only_the_tombstone_slot_on_equal_facts() {
+        let key = "event-1".to_owned();
+        let tombstone = crate::habit_event::HabitEventTombstone {
+            at: ts(300),
+            by: None,
+        };
+        let base = habit_event(9, 100, None);
+        let overlay = HabitEventRecord::Event {
+            habit: crate::ids::HabitId::from(uuid::Uuid::from_u128(9)),
+            kind: crate::habit_event::HabitEventKind::Completion,
+            at: ts(100),
+            by: None,
+            deleted: Some(tombstone),
+        };
+        let base_doc = doc(
+            1,
+            AppDataSections {
+                habit_events: Some(BTreeMap::from([(key.clone(), base)])),
+                ..Default::default()
+            },
+        );
+        let overlay_doc = doc(
+            1,
+            AppDataSections {
+                habit_events: Some(BTreeMap::from([(key.clone(), overlay)])),
+                ..Default::default()
+            },
+        );
+        let merged = union(&base_doc, &overlay_doc);
+        let HabitEventRecord::Event { deleted, .. } = &merged.sections.habit_events.unwrap()[&key]
+        else {
+            panic!("the modeled row stays modeled");
+        };
+        assert_eq!(*deleted, Some(tombstone), "the tombstone slot wins");
+    }
+
+    #[test]
+    fn habit_events_union_base_stands_when_facts_differ() {
+        let key = "event-1".to_owned();
+        let tombstone = crate::habit_event::HabitEventTombstone {
+            at: ts(300),
+            by: None,
+        };
+        let overlay = |habit_raw: u128, kind, at: i64, by| HabitEventRecord::Event {
+            habit: crate::ids::HabitId::from(uuid::Uuid::from_u128(habit_raw)),
+            kind,
+            at: ts(at),
+            by,
+            deleted: Some(tombstone),
+        };
+        let cases = [
+            // A different habit's fact under the same id.
+            (
+                11_u128,
+                crate::habit_event::HabitEventKind::Completion,
+                100_i64,
+                None,
+            ),
+            // A different kind.
+            (
+                9,
+                crate::habit_event::HabitEventKind::Skip {
+                    window: crate::habit::WindowStart::of_period(
+                        crate::habit::PeriodKind::Day,
+                        chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+                    ),
+                },
+                100,
+                None,
+            ),
+            // A different fact instant.
+            (9, crate::habit_event::HabitEventKind::Completion, 200, None),
+            // A different author.
+            (
+                9,
+                crate::habit_event::HabitEventKind::Completion,
+                100,
+                Some(author()),
+            ),
+        ];
+        for (habit_raw, kind, at, by) in cases {
+            let base_doc = doc(
+                1,
+                AppDataSections {
+                    habit_events: Some(BTreeMap::from([(key.clone(), habit_event(9, 100, None))])),
+                    ..Default::default()
+                },
+            );
+            let overlay_doc = doc(
+                1,
+                AppDataSections {
+                    habit_events: Some(BTreeMap::from([(
+                        key.clone(),
+                        overlay(habit_raw, kind, at, by),
+                    )])),
+                    ..Default::default()
+                },
+            );
+            let merged = union(&base_doc, &overlay_doc);
+            let row = &merged.sections.habit_events.unwrap()[&key];
+            assert_eq!(
+                row,
+                &habit_event(9, 100, None),
+                "differing facts never displace the base row"
+            );
+        }
+    }
+
+    #[test]
+    fn habit_time_entries_union_clock_laws() {
+        let key = "ht-1".to_owned();
+        let section = |rows: &[HabitTimeRecord]| {
+            Some(BTreeMap::from([(
+                key.clone(),
+                rows.first().cloned().unwrap(),
+            )]))
+        };
+        // A strictly newer base stands.
+        let base = doc(
+            1,
+            AppDataSections {
+                habit_time_entries: section(&[habit_time_row(200, "base")]),
+                ..Default::default()
+            },
+        );
+        let overlay = doc(
+            1,
+            AppDataSections {
+                habit_time_entries: section(&[habit_time_row(100, "overlay")]),
+                ..Default::default()
+            },
+        );
+        let merged = union(&base, &overlay);
+        let HabitTimeRecord::Entry { title, .. } =
+            &merged.sections.habit_time_entries.clone().unwrap()[&key]
+        else {
+            panic!("the modeled row stays modeled");
+        };
+        assert_eq!(title, "base", "a strictly newer base stands");
+
+        // A strictly newer overlay wins, and an overlay-only row lands.
+        let overlay = doc(
+            1,
+            AppDataSections {
+                habit_time_entries: Some(BTreeMap::from([
+                    (key.clone(), habit_time_row(300, "overlay")),
+                    ("ht-only".to_owned(), habit_time_row(50, "new row")),
+                ])),
+                ..Default::default()
+            },
+        );
+        let merged = union(&base, &overlay);
+        let merged_sections = merged.sections.habit_time_entries.unwrap();
+        let HabitTimeRecord::Entry { title, .. } = &merged_sections[&key] else {
+            panic!("the modeled row stays modeled");
+        };
+        assert_eq!(title, "overlay", "a strictly newer overlay wins");
+        assert!(
+            merged_sections.contains_key("ht-only"),
+            "an overlay-only row is not dropped"
+        );
+
+        // An equal clock resolves to the overlay (the flush-tie flavor).
+        let base = doc(
+            1,
+            AppDataSections {
+                habit_time_entries: section(&[habit_time_row(100, "base")]),
+                ..Default::default()
+            },
+        );
+        let overlay = doc(
+            1,
+            AppDataSections {
+                habit_time_entries: section(&[habit_time_row(100, "overlay")]),
+                ..Default::default()
+            },
+        );
+        let merged = union(&base, &overlay);
+        let HabitTimeRecord::Entry { title, .. } =
+            &merged.sections.habit_time_entries.unwrap()[&key]
+        else {
+            panic!("the modeled row stays modeled");
+        };
+        assert_eq!(title, "overlay", "an equal clock resolves to the overlay");
+    }
+
+    #[test]
+    fn break_rules_union_overlay_wins_the_tie() {
+        let key = "br-1".to_owned();
+        let base = doc(
+            1,
+            AppDataSections {
+                break_rules: Some(BTreeMap::from([(key.clone(), break_rule(100, "first"))])),
+                ..Default::default()
+            },
+        );
+        let overlay = doc(
+            1,
+            AppDataSections {
+                break_rules: Some(BTreeMap::from([(key.clone(), break_rule(100, "second"))])),
+                ..Default::default()
+            },
+        );
+        let merged = union(&base, &overlay);
+        let BreakRuleEntry::Rule { label, .. } = &merged.sections.break_rules.unwrap()[&key] else {
+            panic!("the modeled row stays modeled");
+        };
+        assert_eq!(label, "second", "an equal clock resolves to the overlay");
+    }
+
+    fn task(raw: u128, stack: crate::ids::StackId) -> crate::entities::Task {
+        crate::entities::Task {
+            id: crate::ids::TaskId::from_uuid(uuid::Uuid::from_u128(raw)),
+            remote: None,
+            title: "task".into(),
+            description: String::new(),
+            duedate: None,
+            done: None,
+            scheduled: None,
+            stack,
+            order: 1,
+            label_memberships: BTreeMap::default(),
+            effort: None,
+            importance: None,
+            urgency: None,
+            recur: None,
+            kind: crate::entities::TaskKind::Standard,
+            archived: false,
+            deleted: false,
+            clocks: crate::entities::TaskClocks {
+                title: ts(100),
+                description: ts(100),
+                duedate: ts(100),
+                scheduled: ts(100),
+                done: ts(100),
+                position: ts(100),
+                effort: ts(100),
+                importance: ts(100),
+                urgency: ts(100),
+                recur: ts(100),
+                kind: ts(100),
+                archived: ts(100),
+                deleted: ts(100),
+            },
+            authors: crate::entities::TaskAuthors::default(),
+            remote_seen: None,
+            remote_baseline: None,
+        }
+    }
+
+    fn stack(raw: u128, board: crate::ids::BoardId) -> crate::entities::Stack {
+        crate::entities::Stack {
+            id: crate::ids::StackId::from_uuid(uuid::Uuid::from_u128(raw)),
+            remote: None,
+            board,
+            title: "stack".into(),
+            order: 1,
+            archived: false,
+            deleted: false,
+            clocks: crate::entities::StackClocks {
+                title: ts(100),
+                order: ts(100),
+                deleted: ts(100),
+            },
+            authors: crate::entities::StackAuthors::default(),
+            remote_seen: None,
+        }
+    }
+
+    fn tracked_entry(raw: u128, task: crate::ids::TaskId) -> crate::tracking::TimeEntry {
+        crate::tracking::TimeEntry {
+            id: crate::ids::TimeEntryId::from_uuid(uuid::Uuid::from_u128(raw)),
+            task,
+            task_title: "task".into(),
+            start: ts(1_000),
+            end: Some(ts(2_000)),
+            created_at: ts(900),
+            updated_at: ts(1_100),
+            kind: crate::tracking::TimeEntryKind::Work,
+            by: None,
+        }
+    }
+
+    #[test]
+    fn files_time_entries_lane_scopes_to_the_board() {
+        let board = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(0xB0));
+        let foreign_board = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(0xB1));
+        let own_stack = stack(0x51, board);
+        let foreign_stack = stack(0x52, foreign_board);
+        let own_task = task(0x61, own_stack.id);
+        let foreign_task = task(0x62, foreign_stack.id);
+        let tasks = BTreeMap::from([
+            (own_task.id, own_task.clone()),
+            (foreign_task.id, foreign_task.clone()),
+        ]);
+        let stacks = BTreeMap::from([(own_stack.id, own_stack), (foreign_stack.id, foreign_stack)]);
+        let entries = BTreeMap::from([
+            (
+                crate::ids::TimeEntryId::from_uuid(uuid::Uuid::from_u128(0xE1)),
+                tracked_entry(0xE1, own_task.id),
+            ),
+            (
+                crate::ids::TimeEntryId::from_uuid(uuid::Uuid::from_u128(0xE2)),
+                tracked_entry(0xE2, foreign_task.id),
+            ),
+        ]);
+        let rows = files_time_entries_for(&entries, &tasks, &stacks, board, ts(10_000_000), None);
+        let own_entry = crate::ids::TimeEntryId::from_uuid(uuid::Uuid::from_u128(0xE1));
+        let foreign_entry = crate::ids::TimeEntryId::from_uuid(uuid::Uuid::from_u128(0xE2));
+        assert_eq!(rows.len(), 1, "only the board's own entries emit");
+        assert!(rows.contains_key(&own_entry.as_uuid().to_string()));
+        assert!(!rows.contains_key(&foreign_entry.as_uuid().to_string()));
+    }
+
+    fn habit(raw: u128, board: crate::ids::BoardId) -> crate::habit::Habit {
+        crate::habit::Habit {
+            id: crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(raw)),
+            board,
+            title: "habit".into(),
+            description: String::new(),
+            target: crate::habit::HabitTarget::PerDay(crate::habit::NonZeroCount::new(3).unwrap()),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            paused_until: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: crate::habit::HabitClocks::all(ts(100)),
+            continued_from: None,
+            deleted: false,
+            by: None,
+        }
+    }
+
+    fn habit_time_entry(
+        raw: u128,
+        habit_raw: u128,
+        start: i64,
+    ) -> crate::habit_time::HabitTimeEntry {
+        crate::habit_time::HabitTimeEntry {
+            id: crate::ids::HabitTimeEntryId::from_uuid(uuid::Uuid::from_u128(raw)),
+            habit: crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(habit_raw)),
+            habit_title: "meditate".into(),
+            start: ts(start),
+            end: None,
+            created_at: ts(100),
+            updated_at: ts(start + 60),
+            by: None,
+        }
+    }
+
+    #[test]
+    fn habit_time_entries_lane_window_boundary_is_inclusive() {
+        let board = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(0xB0));
+        let habits = BTreeMap::from([(
+            crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(9)),
+            habit(9, board),
+        )]);
+        let now = ts(20_000_000);
+        let window_start = time_entry_window_start(now);
+        // Exactly at the window boundary: inside (never aged).
+        let boundary = habit_time_entry(
+            1,
+            9,
+            (now - chrono::TimeDelta::try_days(TRACKING_SYNC_RETENTION_DAYS).unwrap()).timestamp(),
+        );
+        let entries = BTreeMap::from([(boundary.id, boundary.clone())]);
+        let rows = habit_time_entries_for(&entries, &habits, board, now, None);
+        assert!(
+            rows.contains_key(&boundary.id.as_uuid().to_string()),
+            "the window boundary itself is inside"
+        );
+        let _ = window_start;
+    }
+
+    #[test]
+    fn derive_time_entry_tombstones_window_boundary_is_inclusive() {
+        let now = ts(20_000_000);
+        let window_start = time_entry_window_start(now);
+        let key = uuid::Uuid::from_u128(0xE1).to_string();
+        let mut base = BTreeMap::new();
+        base.insert(
+            key.clone(),
+            TimeEntryRecord::Entry {
+                task: Some("5".to_owned()),
+                title: "remote title".into(),
+                start: window_start,
+                end: None,
+                created: ts(100),
+                clock: ts(200),
+                kind: crate::tracking::TimeEntryKind::Work,
+                by: None,
+            },
+        );
+        let local = BTreeMap::new();
+        let resolvable = std::collections::BTreeSet::from(["5".to_owned()]);
+        let tombstones =
+            derive_time_entry_tombstones(&base, &local, &resolvable, now, ts(300), None);
+        assert!(
+            tombstones.contains_key(&key),
+            "a row at the window boundary tombstones instead of stripping"
+        );
+    }
+}
