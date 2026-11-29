@@ -11655,11 +11655,18 @@ mod chip_ink_tests {
 
     /// The WCAG luminance of the channel extremes pins the per-byte
     /// division (a `%`-style channel mangling sends white far outside
-    /// `[0, 1]`).
+    /// `[0, 1]`), and a dark grey pins the linear branch's division
+    /// (`c / 12.92` — the `1/255` channel must land at ~3.0e-4, not
+    /// anywhere near its unscaled value).
     #[test]
-    fn relative_luminance_pins_the_channel_extremes() {
+    fn relative_luminance_pins_the_channel_extremes_and_the_linear_branch() {
         assert_eq!(relative_luminance("000000"), 0.0);
         assert!((relative_luminance("ffffff") - 1.0).abs() < 1e-9);
+        let dark = relative_luminance("010101");
+        assert!(
+            (dark - 1.0 / 255.0 / 12.92).abs() < 1e-6,
+            "the linear branch divides by 12.92: got {dark}"
+        );
     }
 
     /// The snooze link's liveness boundary: a link rescheduled to
@@ -11971,13 +11978,37 @@ mod chip_ink_tests {
             },
         );
 
+        // The rules lens keys on the rule's own task: `tracked` has
+        // none (a rule exists, but for the other task); `other` has
+        // one.
+        let rule_id = taskboard_domain::ReminderRuleId::from_uuid(uuid::Uuid::now_v7());
+        state.reminders.rules.insert(
+            rule_id,
+            taskboard_domain::ReminderRule {
+                id: rule_id,
+                task: other,
+                kind: taskboard_domain::ReminderKind::DueOffset(
+                    taskboard_domain::ReminderOffset::at_due(),
+                ),
+                insistence: taskboard_domain::Insistence::Normal,
+                created_at: now,
+                updated_at: now,
+                by: None,
+            },
+        );
+
         let here = task_menu_subject(&state, Some(RowSubject::Task(tracked)));
         assert!(here.tracked_here);
         assert!(!here.tracking_elsewhere);
+        assert!(
+            !here.has_reminder_rules,
+            "a rule for another task is not this task's rule"
+        );
 
         let elsewhere = task_menu_subject(&state, Some(RowSubject::Task(other)));
         assert!(!elsewhere.tracked_here);
         assert!(elsewhere.tracking_elsewhere);
+        assert!(elsewhere.has_reminder_rules, "the rule's own task sees it");
     }
 
     /// The running-timer lens is per habit: another habit's open
