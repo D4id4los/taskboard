@@ -4684,6 +4684,17 @@ async fn survivor_failed_verdict_row_keeps_sidecar_and_features() {
             taskboard_domain::AppDataUnreadable::FormatTooNew { format: 99 },
         );
     }
+    {
+        let taskboard_domain::SyncReport::Completed {
+            ref mut features, ..
+        } = report
+        else {
+            unreachable!("fixture");
+        };
+        // NATIVE, not the default: the carry-over must be observable
+        // against `DeckFeatures::default()` (== CONSERVATIVE).
+        *features = taskboard_domain::DeckFeatures::NATIVE;
+    }
     h.report_tx.send(report).await.expect("report channel open");
     eventually(&h.handle, |app| {
         app.sync.iter().any(|(_, row)| {
@@ -4738,7 +4749,7 @@ async fn survivor_failed_verdict_row_keeps_sidecar_and_features() {
     );
     assert_eq!(
         verdict.features,
-        taskboard_domain::DeckFeatures::CONSERVATIVE,
+        taskboard_domain::DeckFeatures::NATIVE,
         "the probed features carry over"
     );
 }
@@ -4958,4 +4969,78 @@ async fn survivor_a_files_cycle_counts_pulls_and_pushes_on_its_board() {
         .counters;
     assert_eq!(counters.pulls, 2, "1 board + 1 label");
     assert_eq!(counters.pushes, 1, "the landed push outcome");
+}
+
+/// The evidence-then-verdict leg (#1611 survivor: the `pushes` field of
+/// the failed-with-pushes delta): a `Failed` report's landed pushes
+/// count onto its board's row alongside the failure.
+#[tokio::test]
+async fn survivor_a_failed_cycle_still_counts_its_landed_pushes() {
+    let h = spawn(bound_harness()).await;
+    h.report_tx
+        .send(SyncReport::Failed {
+            connector: taskboard_domain::test_support::test_connector(),
+            kind: SyncErrorKind::Server,
+            pushes: vec![taskboard_domain::PushOutcome {
+                op: taskboard_domain::OpId(uuid::Uuid::from_u128(600)),
+                result: taskboard_domain::PushResult::Applied { echo: None },
+            }],
+            read_at: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+            board: Some(RemoteBoardId::deck(42)),
+            duration: std::time::Duration::from_millis(9),
+            features: taskboard_domain::DeckFeatures::CONSERVATIVE,
+        })
+        .await
+        .expect("report channel open");
+
+    eventually(&h.handle, |app| app.sync.aggregate().counters.failures == 1).await;
+    let counters = h
+        .handle
+        .shared_state()
+        .load_full()
+        .sync
+        .aggregate()
+        .counters;
+    assert_eq!(counters.pushes, 1, "the landed push evidence counts");
+    assert_eq!(counters.failures, 1);
+}
+
+/// The user-data applied-counter sum (#1611 survivor: a `+`→`*` flop
+/// zeroes the sum whenever any lane is empty): a settings-only report
+/// lands its row even though the journal and proof lanes are empty.
+#[tokio::test]
+async fn survivor_a_settings_only_user_data_report_lands() {
+    let repo = bound_recording_repo();
+    let h = spawn(Spawner {
+        repo: repo.clone(),
+        ..Spawner::default()
+    })
+    .await;
+    h.user_data_tx
+        .send(UserDataReport {
+            journal: Vec::new(),
+            settings: vec![taskboard_domain::ImportedSetting {
+                value: taskboard_domain::RoamingSettingValue::FocusEnabled(true),
+                clock: common::ts(5_000),
+            }],
+            proofs: Vec::new(),
+        })
+        .await
+        .expect("lane open");
+    // The landing witness: the settings batch reaches the repo.
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if repo
+                .batches()
+                .iter()
+                .flatten()
+                .any(|action| matches!(action, PersistenceAction::UpsertRoamingSetting(_, _)))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the settings row lands");
 }
