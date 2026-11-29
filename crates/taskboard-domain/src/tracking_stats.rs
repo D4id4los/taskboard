@@ -229,6 +229,57 @@ mod tests {
         std::num::NonZeroU32::new(n).unwrap()
     }
 
+    // -- WindowSplit::total/is_empty + work_blocks bounds (#1612) ----------
+
+    #[test]
+    fn window_split_total_and_is_empty_pin_the_tile() {
+        // Both arms nonzero: the total is the sum, the split is not empty.
+        let split = WindowSplit {
+            work: secs(300),
+            respite: secs(120),
+        };
+        assert_eq!(split.total(), secs(420));
+        assert!(!split.is_empty());
+        // Work-only and respite-only splits are not empty either.
+        assert!(
+            !WindowSplit {
+                work: secs(1),
+                respite: secs(0)
+            }
+            .is_empty()
+        );
+        assert!(
+            !WindowSplit {
+                work: secs(0),
+                respite: secs(1)
+            }
+            .is_empty()
+        );
+        // The empty tile is the empty state.
+        assert!(WindowSplit::default().is_empty());
+    }
+
+    #[test]
+    fn work_blocks_window_is_half_open_and_never_clips() {
+        let start = ts(1_000);
+        let end = ts(2_000);
+        let now = ts(3_000);
+        // An open entry started at the window start: counted, full
+        // duration accrues to `now` (never clipped to the window).
+        let open = work(1, 1_000, None);
+        let reading = work_blocks([&open], (start, end), now);
+        assert_eq!(reading.blocks, 1);
+        assert_eq!(reading.total, secs(2_000));
+        // A block started exactly at the window end is outside.
+        let at_end = work(2, 2_000, Some(2_500));
+        let reading = work_blocks([&at_end], (start, end), now);
+        assert_eq!(reading, WorkBlockReading::default());
+        // Respite-kind entries never count.
+        let respite_entry = respite(3, 1_500, Some(1_800));
+        let reading = work_blocks([&respite_entry], (start, end), now);
+        assert_eq!(reading, WorkBlockReading::default());
+    }
+
     proptest! {
         #![proptest_config(proptest_config(256))]
 
