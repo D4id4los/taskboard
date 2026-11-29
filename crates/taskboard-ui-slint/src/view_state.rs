@@ -10350,7 +10350,7 @@ mod edit_recur_tests {
     /// whose anchor died (nothing dispatches through a dead carrier).
     #[test]
     fn reconcile_prunes_dead_members_and_clears_a_dead_anchor() {
-        let (mut state, _, _, [a, b, _c]) = fixture();
+        let (mut state, _, [s0, _s1], [a, b, _c]) = fixture();
         let mut vs = ViewState::new();
         vs.reconcile(&state);
         vs.selection.reset(a);
@@ -10363,7 +10363,12 @@ mod edit_recur_tests {
         assert!(!vs.selection.members.contains(&b), "the dead member pruned");
         assert_eq!(vs.selection.anchor, Some(a));
 
-        // The anchor dying clears the whole selection.
+        // The anchor dying clears the whole selection — even while a
+        // live non-anchor member survives (the carrier clears; the
+        // member does not rescue it).
+        let d = TaskId::from_uuid(uuid::Uuid::now_v7());
+        state.tasks.insert(d, task(d, s0, 2));
+        vs.selection.members.insert(d);
         state.tasks.get_mut(&a).expect("task").deleted = true;
         vs.reconcile(&state);
         assert!(
@@ -10385,6 +10390,28 @@ mod edit_recur_tests {
             vs.selected_stack,
             Some(s0),
             "the fallback lands on the first"
+        );
+    }
+
+    /// The habit variant's subject absorbs when its habit dies; the
+    /// root only swaps when the detail is on top — elsewhere the view
+    /// stays put.
+    #[test]
+    fn reconcile_absorbs_a_dead_habit_subject_without_the_detail() {
+        let (mut state, _, _, _) = fixture();
+        let raw = 0x7102_u128;
+        let mut dead = survivor_habit(raw, 0x8000, 0);
+        dead.deleted = true;
+        let dead_id = dead.id;
+        state.habits.habits.insert(dead_id, dead);
+        let mut vs = ViewState::new_starting(ViewId::Today);
+        vs.subject_habit = Some(dead_id);
+        vs.reconcile(&state);
+        assert_eq!(vs.subject_habit, None, "the dead habit subject absorbs");
+        assert_eq!(
+            vs.view(),
+            ViewId::Today,
+            "no detail on top: the root never swaps"
         );
     }
 
