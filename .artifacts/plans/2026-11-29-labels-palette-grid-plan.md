@@ -184,3 +184,59 @@ cli_habits::h08_history_renders_the_grid_vocabulary_chronologically`
 
 Estimated diff: ~30 lines slint (the mount swap) + ~230 lines test
 Rust + 2 registration lines.
+
+## 6. Implementation addendum (recorded deviations, 2026-11-29)
+
+- **D-5 verdict — the D7 golden does NOT drift**: the compare run is
+  green against the committed PNG (the golden's subject is the
+  form-closed roster render; the changed mount sits inside the
+  form-open conditional). No regen is owed in this chunk; the
+  form-open golden belongs to chunk 3.
+- **The widget's grid needed two geometry seams to stretch** (both in
+  the widget — no length is bound at the mount site): the grid
+  FocusScope binds `width: 100%` (content-sizing left it at its min
+  248 px), and the cells gained `preferred-width/height:
+  Theme.space-6` — the dialog host sizes the body by the panel's
+  PREFERRED width, and min/max-only cells read preferred = min (the
+  24 px floor), so the full 32 px posture was unreachable. Recorded
+  as a chunk-1 API amendment (D-5-of-chunk-1's observation-seam
+  precedent).
+- **The board-mount dialog is materially narrower than the design's
+  360 px prose**: its ModalDialogHost container resolves to the 280 px
+  floor (inner 264 px), so the grid renders at its compression
+  posture there (the §2.5 law working as designed — nothing
+  overflows, the #1598 defect is repaired by construction; the old
+  row's 656 px overflowed exactly this host). The task-detail mount's
+  dialog is the wide posture. Filed as a backlog finding (the 32 px
+  #1460 targets materialize only where the host allows ≥ 336 px
+  inner).
+- **Journey click lattice**: cell width and height are derived
+  SEPARATELY from the realized rect (the narrow host mixes a 24 px
+  column floor with 32 px rows); a single-pitch assumption clicks
+  into row gaps.
+
+- **D-1 revised — the walk extent grows 6→7 in THIS chunk.** The red
+  run disproved the original decision: raw Tab inside the labels
+  overlay routes through the adapter-driven mask walk, whose stop
+  inventory is the host's declared extent — with the grid absent from
+  that inventory, US-40/S2's keyboard reachability does not exist
+  (the walk steps over it entirely). Chunk 2 therefore mounts the
+  grid as walk stop 3 (panel 0, title 1, colour 2, **grid 3**, commit
+  4, discard 5, close 6; extent 7), and chunk 3 still owns the
+  remaining 7→9 growth (the picker pair's two stops, in the same
+  commit as their tab stops). Because the grid's FocusScope lives
+  inside the widget's conditional mount, it is unnamed from the
+  overlay — the widget gained one consumer-facing focus seam:
+  `in-out property <int> grid-focus-nonce` + `public function
+  focus-grid()` (the overlay's `changed watch-mask-nonce`
+  stop-consumption shape; the nonce bump lands focus on the scope).
+  No existing test pinned the labels form-open extent, so no probe
+  edit was owed; the detail-focus walk probes are entries-overlay
+  scope.
+- **Journey geometry seam**: the form is a conditional mount, so its
+  element-query geometry reads stale (#1023's law — the red run's
+  first symptom: clicks at queried origins landed nowhere). The
+  journeys read the grid's rect through `driver::focused_rect()`
+  after walking Tab to the stop (the focus-ring probes' proven seam)
+  instead of any conditional-mount element query.
+

@@ -58,6 +58,8 @@ mod focus_seam_probe_tests;
 mod gating_mount_probe_tests;
 #[path = "probes/habit_history_window_max_probe_tests.rs"]
 mod habit_history_window_max_probe_tests;
+#[path = "probes/labels_palette_probe_tests.rs"]
+mod labels_palette_probe_tests;
 #[path = "probes/menu_shell_probe_tests.rs"]
 mod menu_shell_probe_tests;
 #[path = "probes/overlay_migration_probe_tests.rs"]

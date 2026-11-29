@@ -89,6 +89,18 @@ export component ColourPickerAssembly inherits Rectangle {
     // cells to read, so the scope mirrors it here).
     property <bool> grid-focused;
 
+    // The grid's focus hand-off seam (chunk 2): the grid's FocusScope
+    // lives inside a conditional mount, so a consumer (the labels
+    // overlay's mask-walk stop) cannot name it — a nonce bump through
+    // this property is the only way in. The scope consumes it below.
+    in-out property <int> grid-focus-nonce;
+
+    // The consumer-facing half of the nonce seam: focus the grid's
+    // single tab stop (the mask walk's landing call).
+    public function focus-grid() {
+        root.grid-focus-nonce += 1;
+    }
+
     // Grid keyboard grammar helpers (flat = col·3 + row).
     function cursor-col() -> int {
         return Math.floor(self.cursor / 3);
@@ -261,9 +273,21 @@ export component ColourPickerAssembly inherits Rectangle {
         // 9-column × 3-row lattice; the cells compress to the 24 px
         // floor, never below (§2.5).
         if (root.mode != PickMode.free-only): FocusScope {
+            // Stretch to the assembly's full width (the §2.2 posture:
+            // the grid fills its container; the cells' min/max tokens
+            // below own the compression law).
+            width: 100%;
             focus-on-tab-navigation: true;
             accessible-role: AccessibleRole.table;
             accessible-label: "Label colour palette";
+            // The focus hand-off's consuming half (see the property):
+            // a nonce bump lands keyboard focus on this scope — the
+            // mask walk's stop-seam shape (the overlay's
+            // `changed watch-mask-nonce` precedent).
+            property <int> watch-focus-nonce: root.grid-focus-nonce;
+            changed watch-focus-nonce => {
+                self.focus();
+            }
             // Recognition over recall (§2.4): focus lands on the
             // armed tone.
             changed has-focus => {
@@ -306,10 +330,15 @@ export component ColourPickerAssembly inherits Rectangle {
                     row: Math.mod(index, 3);
                     // The compression law (§2.5): max space-6, min
                     // space-5 — explicit min/max tokens, never a bare
-                    // `width:` (the #1598 class).
+                    // `width:` (the #1598 class). The preferred is the
+                    // max token: content-sized hosts (the dialog body
+                    // reads the panel's preferred) must read the full
+                    // 32 px posture, not the 24 px floor.
                     min-width: Theme.space-5;
+                    preferred-width: Theme.space-6;
                     max-width: Theme.space-6;
                     min-height: Theme.space-5;
+                    preferred-height: Theme.space-6;
                     max-height: Theme.space-6;
                     border-radius: Theme.radius-small;
                     background: swatch;
