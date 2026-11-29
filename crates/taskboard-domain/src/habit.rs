@@ -3703,6 +3703,47 @@ mod hf4_schedule_tests {
         );
     }
 
+    /// #1622's always-both-regimes oracle (the lowest-layer twin of the
+    /// CLI grid test `h08`, whose `PreSchedule` leg is only
+    /// constructible end-to-end while the current window still has a
+    /// scheduled day ahead — the horizon never renders future windows).
+    /// Fixture shape: the only scheduled day is *tomorrow's weekday*,
+    /// over every possible local calendar day of a week (synthetic
+    /// dates, no wall clock). Pins, unconditionally on all seven days:
+    /// the NEXT window is pre-schedule (its first scheduled day is
+    /// strictly ahead of today whatever weekday today is), and the
+    /// current window is pre-schedule exactly while tomorrow lies
+    /// inside it — the boundary regime the CLI test classifies per
+    /// regime.
+    #[test]
+    fn preschedule_window_for_tomorrows_only_day_pins_both_regimes() {
+        let monday = date(2026, 11, 23); // a Monday: walk one whole week
+        for offset in 0..7_u64 {
+            let today = monday + chrono::Days::new(offset);
+            let tomorrow = today + chrono::Days::new(1);
+            let mut weekly = habit(
+                22,
+                HabitTarget::PerWeek(crate::habit::NonZeroCount::new(2).unwrap()),
+            );
+            weekly.scheduled_days = Some(WeekdaySet::new([tomorrow.weekday()]).expect("one day"));
+            let current = WindowStart(today.week(Weekday::Mon).first_day());
+            let next = WindowStart(current.as_date() + chrono::Days::new(7));
+            // Both regimes, every day: the next window's first
+            // scheduled day is always strictly ahead of today.
+            assert!(
+                preschedule_window(&weekly, next, today),
+                "the next window is pre-schedule, today = {today:?}"
+            );
+            // The current window only while tomorrow is inside it.
+            let tomorrow_in_current = tomorrow.week(Weekday::Mon).first_day() == current.as_date();
+            assert_eq!(
+                preschedule_window(&weekly, current, today),
+                tomorrow_in_current,
+                "pre-schedule exactly while tomorrow's only scheduled day is ahead inside the current window, today = {today:?}"
+            );
+        }
+    }
+
     /// R-6's daily half (the US-9 pin): a `PerDay` habit's windows join
     /// at period start — the day set is inert even when present (the
     /// documented leniency covers only legacy/synced rows), and the
