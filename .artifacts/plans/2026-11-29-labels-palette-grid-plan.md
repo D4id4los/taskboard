@@ -240,3 +240,11 @@ Rust + 2 registration lines.
   after walking Tab to the stop (the focus-ring probes' proven seam)
   instead of any conditional-mount element query.
 
+- **Journey-plan nomination paths corrected (factual, not semantic)**:
+  the ACCEPTED journey plan's §6 Test column spelled the evidence
+  paths repo-root-relative (`tests/journeys/…`), which never resolves
+  (the files live under `crates/taskboard-ui-slint/tests/…`) — the
+  ux-coverage gate's nominating reader read the landed US-40 rows
+  MISSING on the spelling alone. The §6 paths (and the §6 test-alias
+  target) are corrected to the crate-qualified spellings; no story,
+  step, wiring, or test identity changed.

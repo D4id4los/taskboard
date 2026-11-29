@@ -188,18 +188,18 @@ stateDiagram-v2
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` palette grid cells | labels-overlay-swatch-clicked | labels_overlay_swatch_clicked | — | — | flat index = col·3+row over the pushed 27-row model; no command — the adapter re-seeds the draft (existing seam) | US-40/S1 | tests/journeys/labels_palette_journeys.rs::us40_s1_grid_cell_click_reseeds_the_draft |
-| W-2 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` grid FocusScope (roving cursor) | labels-overlay-swatch-clicked | labels_overlay_swatch_clicked | — | — | the cursor's flat index; no command — keyboard activation rides the identical seam | US-40/S2 | tests/journeys/labels_palette_journeys.rs::us40_s2_grid_keyboard_reseeds_the_draft |
-| W-3 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` SV tone area (enlarged) | labels-overlay-sat-val-picked | labels_overlay_sat_val_picked | — | — | no command — projection seam, the draft stays the single truth | US-41/S1 | tests/journeys/labels_palette_journeys.rs::us41_s1_sv_drag_writes_the_draft_hex |
-| W-4 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` hue bar (enlarged, below) | labels-overlay-hue-picked | labels_overlay_hue_picked | — | — | no command — projection seam, the draft stays the single truth | US-41/S2 | tests/journeys/labels_palette_journeys.rs::us41_s2_hue_drag_writes_the_draft_hex |
-| W-5 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` picker pair + grid + labels-overlay walk extent | — | — | — | — | pure display/probe row: geometry and walk-extent pins, no dispatch exists | US-40/S3 | tests/probes/labels_palette_probe_tests.rs::us40_s3_grid_stays_inside_the_panel_at_min_width |
+| W-1 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` palette grid cells | labels-overlay-swatch-clicked | labels_overlay_swatch_clicked | — | — | flat index = col·3+row over the pushed 27-row model; no command — the adapter re-seeds the draft (existing seam) | US-40/S1 | crates/taskboard-ui-slint/tests/journeys/labels_palette_journeys.rs::us40_s1_grid_cell_click_reseeds_the_draft |
+| W-2 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` grid FocusScope (roving cursor) | labels-overlay-swatch-clicked | labels_overlay_swatch_clicked | — | — | the cursor's flat index; no command — keyboard activation rides the identical seam | US-40/S2 | crates/taskboard-ui-slint/tests/journeys/labels_palette_journeys.rs::us40_s2_grid_keyboard_reseeds_the_draft |
+| W-3 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` SV tone area (enlarged) | labels-overlay-sat-val-picked | labels_overlay_sat_val_picked | — | — | no command — projection seam, the draft stays the single truth | US-41/S1 | crates/taskboard-ui-slint/tests/journeys/labels_palette_journeys.rs::us41_s1_sv_drag_writes_the_draft_hex |
+| W-4 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` hue bar (enlarged, below) | labels-overlay-hue-picked | labels_overlay_hue_picked | — | — | no command — projection seam, the draft stays the single truth | US-41/S2 | crates/taskboard-ui-slint/tests/journeys/labels_palette_journeys.rs::us41_s2_hue_drag_writes_the_draft_hex |
+| W-5 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` picker pair + grid + labels-overlay walk extent | — | — | — | — | pure display/probe row: geometry and walk-extent pins, no dispatch exists | US-40/S3 | crates/taskboard-ui-slint/tests/probes/labels_palette_probe_tests.rs::us40_s3_grid_stays_inside_the_panel_at_min_width |
 | W-6 | ui/widgets/colour-pickers.slint | `ColourPickerAssembly` picker keyboard nudges (unchanged grammar, enlarged geometry) | labels-overlay-hue-picked | labels_overlay_hue_picked | — | — | no command — the nudges re-emit the unchanged seams; the evidence is the existing US-28/S4 journey test, bound by the §8 test-alias line | US-41/S3 | schedule_colour_journeys.rs::us41_s3_keyboard_nudges_reach_any_colour |
 
 (The surface file is the shared `ColourPickerAssembly` widget —
 operator ruling 4's added requirement, design report §3.7; the labels
 overlay is its first consumer and forwards the callbacks verbatim.)
 
-test-alias: us41_s3_keyboard_nudges_reach_any_colour -> schedule_colour_journeys.rs::us28_s4_keyboard_nudges_reach_any_colour
+test-alias: us41_s3_keyboard_nudges_reach_any_colour -> crates/taskboard-ui-slint/tests/journeys/schedule_colour_journeys.rs::us28_s4_keyboard_nudges_reach_any_colour
 
 ## 7. Command-contract delta
 
