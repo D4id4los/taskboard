@@ -9242,6 +9242,47 @@ mod tests {
     }
 
     #[test]
+    fn remote_missing_cancels_siblings_in_the_push_only_report() {
+        // R9e's sibling cancellation in isolation: without a snapshot
+        // the pull-side absence pass cannot mask it — the still-queued
+        // sibling of a remote-missing op is cancelled here and only here.
+        let mut state = base_state(bound_task(1));
+        let label = bound_label(4);
+        let label_id = label.id;
+        state.labels.insert(label_id, label);
+        let task_id = task_by_card(&state, 1).id;
+        let update_op = PendingOp {
+            op_id: OpId(Uuid::from_u128(30)),
+            op: LocalOp::UpdateTask(task_id),
+            queued_at: ts(BASE),
+        };
+        let assign_op = PendingOp {
+            op_id: OpId(Uuid::from_u128(31)),
+            op: LocalOp::AssignLabel(task_id, label_id),
+            queued_at: ts(BASE),
+        };
+        let (app, actions) = apply_push_report(
+            &state,
+            &[update_op, assign_op],
+            &[PushOutcome {
+                op: OpId(Uuid::from_u128(30)),
+                result: PushResult::RemoteMissing,
+            }],
+            chrono::DateTime::<chrono::Utc>::MAX_UTC,
+            &CountingIds::default(),
+            ts(BASE + 60),
+            None,
+            crate::capabilities::DeckFeatures::CONSERVATIVE,
+        );
+        assert!(app.tasks[&task_id].deleted);
+        assert!(
+            actions.contains(&PersistenceAction::FailOp(OpId(Uuid::from_u128(31)))),
+            "the sibling assign is cancelled with the remote-missing update"
+        );
+        assert!(actions.contains(&PersistenceAction::CompleteOp(OpId(Uuid::from_u128(30)))),);
+    }
+
+    #[test]
     fn localdata_rejected_stack_rename_on_a_refless_stack_of_a_bound_board_dead_letters() {
         let stack = local_stack();
         let mut stack_row = stack.clone();
