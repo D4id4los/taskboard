@@ -2048,4 +2048,75 @@ mod tests {
             );
         }
     }
+
+    // -- the doomed-ref group planners (#1612) ---------------------------
+
+    #[test]
+    fn plan_ref_card_groups_makes_one_group_per_ref() {
+        let card_ref = |card: u64| crate::ids::RemoteCardRef {
+            board: RemoteBoardId::deck(7),
+            stack: crate::ids::RemoteStackId::deck(1),
+            card: crate::ids::RemoteCardId::deck(card),
+        };
+        let (a, b) = (card_ref(10), card_ref(11));
+        let ops = [
+            (
+                a,
+                3_usize,
+                &op(1, LocalOp::UpdateBoard(crate::ids::BoardId::from(uuid(1)))),
+            ),
+            (
+                b,
+                9_usize,
+                &op(2, LocalOp::UpdateBoard(crate::ids::BoardId::from(uuid(1)))),
+            ),
+        ];
+        let groups = plan_ref_card_groups(&ops);
+        assert_eq!(groups.len(), 2, "one single-op group per ref");
+        assert_eq!(groups[0].0, 3);
+        assert_eq!(groups[1].0, 9);
+        for ((card, idx, entry), group) in std::iter::zip(&ops, &groups) {
+            assert_eq!(group.0, *idx);
+            assert_eq!(group.1.target, PushTarget::RemoteCard(*card));
+            assert_eq!(
+                group.1.materialized,
+                MaterializedOp::DeleteRemoteCard { card: *card }
+            );
+            assert_eq!(group.1.primary, entry.op_id);
+            assert!(group.1.subsumed.is_empty(), "never coalesced");
+        }
+    }
+
+    #[test]
+    fn plan_ref_stack_groups_makes_one_group_per_ref() {
+        let stack_ref = |stack: u64| crate::ids::RemoteStackRef {
+            board: RemoteBoardId::deck(7),
+            stack: crate::ids::RemoteStackId::deck(stack),
+        };
+        let (a, b) = (stack_ref(20), stack_ref(21));
+        let ops = [
+            (
+                a,
+                1_usize,
+                &op(3, LocalOp::UpdateBoard(crate::ids::BoardId::from(uuid(1)))),
+            ),
+            (
+                b,
+                7_usize,
+                &op(4, LocalOp::UpdateBoard(crate::ids::BoardId::from(uuid(1)))),
+            ),
+        ];
+        let groups = plan_ref_stack_groups(&ops);
+        assert_eq!(groups.len(), 2, "one single-op group per ref");
+        for ((stack, idx, entry), group) in std::iter::zip(&ops, &groups) {
+            assert_eq!(group.0, *idx);
+            assert_eq!(group.1.target, PushTarget::RemoteStack(*stack));
+            assert_eq!(
+                group.1.materialized,
+                MaterializedOp::DeleteRemoteStack { stack: *stack }
+            );
+            assert_eq!(group.1.primary, entry.op_id);
+            assert!(group.1.subsumed.is_empty(), "never coalesced");
+        }
+    }
 }
