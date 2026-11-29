@@ -948,11 +948,16 @@ fn journal_receipt(
 /// [`CommandError`] — typed, see the variant docs.
 pub(crate) async fn undo_on(app: &crate::App) -> Result<JournalReceipt, CommandError> {
     match app.engine.execute(StateCommand::Undo).await? {
-        taskboard_domain::CommandOutcome::Undone { entry } => {
+        // The OD-1 typed receipt (#357/#980): a `DeleteBoard` head
+        // undoes into `UndoneBoardRestored` — the CLI receipt is
+        // entry-addressed, so the board/bound facts ride chunk 3's
+        // caption work; both outcomes share the passthrough.
+        taskboard_domain::CommandOutcome::Undone { entry }
+        | taskboard_domain::CommandOutcome::UndoneBoardRestored { entry, .. } => {
             let state = app.engine.shared_state().load_full();
             Ok(journal_receipt(&state, JournalVerb::Undo, entry))
         }
-        _ => unreachable!("Undo plans into Undone and typed refusals only"),
+        _ => unreachable!("Undo plans into Undone/UndoneBoardRestored and typed refusals only"),
     }
 }
 
@@ -1104,11 +1109,13 @@ pub(crate) async fn undo_to_on(
     let state = app.engine.shared_state().load_full();
     let target = resolve_journal_target(&state, selector)?;
     match app.engine.execute(StateCommand::UndoTo { target }).await? {
-        taskboard_domain::CommandOutcome::Undone { entry } => {
+        // The OD-1 typed receipt mid-walk (#357/#980, see `undo_on`).
+        taskboard_domain::CommandOutcome::Undone { entry }
+        | taskboard_domain::CommandOutcome::UndoneBoardRestored { entry, .. } => {
             let state = app.engine.shared_state().load_full();
             Ok(journal_receipt(&state, JournalVerb::Undo, entry))
         }
-        _ => unreachable!("UndoTo plans into Undone and typed refusals only"),
+        _ => unreachable!("UndoTo plans into Undone/UndoneBoardRestored and typed refusals only"),
     }
 }
 

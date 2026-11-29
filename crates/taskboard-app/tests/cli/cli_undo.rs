@@ -302,3 +302,30 @@ async fn u08_the_session_lane_serves_the_undo_verbs() {
     // Terminal state: undo removed the task, redo brought it back.
     assert_eq!(live_titles(&config).await, vec!["seed task".to_owned()]);
 }
+
+/// U-9: a `DeleteBoard` head undoes through the CLI lane into the OD-1
+/// typed receipt (#357/#980). Routing only: the domain owns the
+/// composite restore and the board/bound facts; the receipt is
+/// entry-addressed like every undo receipt.
+#[tokio::test]
+async fn u09_undo_of_a_deleted_board_head_serves_the_restore_receipt() {
+    let dir = tempdir();
+    let config = seeded_config(dir.path(), "u09.db").await;
+
+    boards::delete(config.clone(), forbidden_store(), None, true)
+        .await
+        .expect("the confirmed delete lands");
+
+    let receipt = tasks::undo(config.clone(), forbidden_store())
+        .await
+        .expect("a delete-board head undoes through the CLI lane");
+    assert_eq!(receipt.verb, JournalVerb::Undo);
+    assert!(
+        uuid::Uuid::parse_str(&receipt.entry).is_ok(),
+        "durable uuid"
+    );
+    assert!(
+        receipt.label.is_some(),
+        "the just-undone entry is in-window"
+    );
+}
