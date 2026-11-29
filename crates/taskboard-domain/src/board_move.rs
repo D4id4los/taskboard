@@ -572,6 +572,155 @@ mod tests {
     }
 
     #[test]
+    fn a_board_bound_to_a_different_deck_refuses() {
+        let mut state = state();
+        for board in state.boards.values_mut() {
+            board.remote = Some(RemoteBoardBinding {
+                connector: nextcloud(),
+                board: RemoteBoardId::deck(DECK + 1),
+            });
+        }
+        assert_eq!(plan(&state), Err(AdoptionRefusal::NotBoundToMovedDeck));
+    }
+
+    #[test]
+    fn adopting_into_the_local_board_itself_plans() {
+        // The self re-adopt (new_board == local) skips the collision
+        // gate on the board id — the id is not a squatter.
+        let state = state();
+        let mut adopt = adoption();
+        adopt.files_board = uuid(1);
+        let actions = plan_board_adoption(
+            &tables(&state),
+            &state.outbox,
+            BoardId::from_uuid(uuid(1)),
+            &adopt,
+            &files(),
+        );
+        assert!(actions.is_ok(), "a self re-adopt plans");
+    }
+
+    fn plain_board(raw: u128, title: &str) -> Board {
+        Board {
+            id: BoardId::from_uuid(uuid(raw)),
+            remote: None,
+            title: title.into(),
+            color: Color::new("3366cc"),
+            archived: false,
+            deleted: false,
+            clocks: BoardClocks {
+                title: epoch(),
+                color: epoch(),
+                archived: epoch(),
+                deleted: epoch(),
+            },
+            authors: BoardAuthors::default(),
+            remote_seen: None,
+        }
+    }
+
+    fn plain_stack(raw: u128, on: BoardId) -> Stack {
+        Stack {
+            id: StackId::from_uuid(uuid(raw)),
+            remote: None,
+            board: on,
+            title: "sq".into(),
+            order: 0,
+            archived: false,
+            deleted: false,
+            clocks: crate::StackClocks {
+                title: epoch(),
+                order: epoch(),
+                deleted: epoch(),
+            },
+            authors: StackAuthors::default(),
+            remote_seen: None,
+        }
+    }
+
+    fn plan_adopt(
+        state: &PersistedState,
+        adopt: &BoardAdoption,
+    ) -> Result<Vec<PersistenceAction>, AdoptionRefusal> {
+        plan_board_adoption(
+            &tables(state),
+            &state.outbox,
+            BoardId::from_uuid(uuid(1)),
+            adopt,
+            &files(),
+        )
+    }
+
+    #[test]
+    fn a_squatter_on_the_new_board_id_refuses() {
+        let mut state = state();
+        let squatter = BoardId::from_uuid(uuid(6));
+        state.boards.insert(squatter, plain_board(6, "sq"));
+        let mut adopt = adoption();
+        adopt.files_board = uuid(6);
+        assert_eq!(plan_adopt(&state, &adopt), Err(AdoptionRefusal::Collision));
+    }
+
+    #[test]
+    fn rows_outside_the_moved_board_are_not_remapped() {
+        let mut state = state();
+        let other_board = BoardId::from_uuid(uuid(6));
+        let other_stack = StackId::from_uuid(uuid(8));
+        let outsider = TaskId::from_uuid(uuid(9));
+        state.boards.insert(other_board, plain_board(6, "other"));
+        state
+            .stacks
+            .insert(other_stack, plain_stack(8, other_board));
+        state.tasks.insert(
+            outsider,
+            task_row(
+                outsider,
+                other_stack,
+                Some(71), // the adoption's cards map covers this card too
+            ),
+        );
+        let mut adopt = adoption();
+        adopt.cards.insert(RemoteCardId::deck(71), uuid(104));
+        let actions = plan_adopt(&state, &adopt).expect("plans");
+        apply_actions(&mut state, &actions);
+        // The outsider keeps its id and its (unmoved) stack.
+        assert!(state.tasks.contains_key(&outsider));
+        assert_eq!(state.tasks[&outsider].stack, other_stack);
+        assert!(!state.tasks.contains_key(&TaskId::from_uuid(uuid(104))));
+        // The local task still rekeys onto the mover's id.
+        assert!(state.tasks.contains_key(&TaskId::from_uuid(uuid(103))));
+    }
+
+    #[test]
+    fn a_stack_rename_onto_an_existing_stack_refuses() {
+        let mut state = state();
+        let squatter_stack = StackId::from_uuid(uuid(8));
+        let other_board = BoardId::from_uuid(uuid(6));
+        state.boards.insert(other_board, plain_board(6, "other"));
+        state
+            .stacks
+            .insert(squatter_stack, plain_stack(8, other_board));
+        let mut adopt = adoption();
+        adopt.stacks.insert(RemoteStackId::deck(7), uuid(8));
+        assert_eq!(plan_adopt(&state, &adopt), Err(AdoptionRefusal::Collision));
+    }
+
+    #[test]
+    fn rewrite_uuid_text_replaces_known_uuids_and_keeps_the_rest() {
+        let old = uuid(300);
+        let new = uuid(301);
+        let pairs = HashMap::from([(old, new)]);
+        let text = format!("see {old} and also {old}?");
+        let rewritten = rewrite_uuid_text(&text, &pairs);
+        let expected = format!("see {new} and also {new}?");
+        assert_eq!(rewritten, expected);
+        // Unknown uuids and short fragments pass through untouched.
+        let untouched = format!("no match {}", uuid(302));
+        assert_eq!(rewrite_uuid_text(&untouched, &pairs), untouched);
+        assert_eq!(rewrite_uuid_text("tiny", &pairs), "tiny");
+    }
+
+    #[test]
     fn the_sidecar_marker_reads_back_and_a_malformed_one_is_absent() {
         let mut doc = crate::appdata::AppDataDocument {
             format: crate::appdata::APPDATA_FORMAT,
