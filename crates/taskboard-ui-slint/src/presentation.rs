@@ -557,6 +557,69 @@ pub fn sync_badge_for_board(
     }
 }
 
+/// The board consent captions' typed recovery facts (wave-1 US-3,
+/// OD-4, #357/#980). The armed delete/archive strips used to claim the
+/// verbs were not undoable; the wave-1 reclassification made that
+/// false copy, so the captions state what is true: the verb is
+/// undoable within the undo history's retention window, and (for the
+/// delete) the remote Deck board is never restored — an already-pushed
+/// delete comes back as a local, unbound board (OD-1). The tests
+/// assert this fold's typed fields, never the caption text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecoveryFacts {
+    /// The verb is undoable (within the journal's retention window).
+    pub undoable: bool,
+    /// The verb's remote side comes back with the undo. Only the
+    /// delete has a remote-destruction leg today; the fact stays
+    /// structurally present so one shape serves both strips.
+    pub remote_restored: bool,
+}
+
+/// The armed board-delete strip's facts (OD-1/OD-4).
+#[must_use]
+pub fn board_delete_recovery_facts() -> RecoveryFacts {
+    RecoveryFacts {
+        undoable: true,
+        remote_restored: false,
+    }
+}
+
+/// The armed board-archive strip's facts (OD-4).
+#[must_use]
+pub fn board_archive_recovery_facts() -> RecoveryFacts {
+    RecoveryFacts {
+        undoable: true,
+        remote_restored: false,
+    }
+}
+
+/// The armed board-delete strip's caption (the OD-4 phrase table):
+/// the cascade, the undoability fact, and the remote non-restoration
+/// fact. Render output — the typed [`RecoveryFacts`] are the contract.
+#[must_use]
+pub fn board_delete_caption(facts: &RecoveryFacts) -> String {
+    let undo_line = if facts.undoable {
+        "A confirmed delete is undoable within the undo history's retention window; a delete the server already received restores the board locally and unbound."
+    } else {
+        "This cannot be undone."
+    };
+    format!("Deletes this board and all its stacks, tasks, and labels. {undo_line}")
+}
+
+/// The armed board-archive strip's caption (the OD-4 phrase table):
+/// the roster-restore escape plus the undoability fact. Render output.
+#[must_use]
+pub fn board_archive_caption(facts: &RecoveryFacts) -> String {
+    let undo_line = if facts.undoable {
+        "Undo reverts it within the undo history's retention window."
+    } else {
+        "This verb has no undo."
+    };
+    format!(
+        "Archives this board. The archived-boards roster's restore row brings it back. {undo_line}"
+    )
+}
+
 /// The sidecar warning caption (D-S2's loud fence): empty for healthy
 /// (absent evidence is the ruled silence); an unreadable reason renders
 /// the "update this app" warning class with the typed reason tag. The

@@ -58,6 +58,8 @@ use tokio::sync::{broadcast, mpsc};
 use taskboard_domain::{AppState, EngineSignal, StateCommand, SystemEvent};
 
 #[cfg(test)]
+mod actions_tests;
+#[cfg(test)]
 mod flow_table_tests;
 #[cfg(test)]
 mod test_platform;

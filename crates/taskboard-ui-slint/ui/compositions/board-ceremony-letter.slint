@@ -58,6 +58,12 @@ export struct CeremonyLetterModel {
     merge-labels: int,
     cancelled-ops: int,
     undo-offered: bool,
+    // The OD-4 recovery facts (wave-1, #357/#980): the armed verb's
+    // undoability and its remote-restore posture, as typed flags — the
+    // caption derives its undo line from them (the fold tests assert
+    // the flags, never the letter text).
+    undoable: bool,
+    remote-restored: bool,
 }
 
 // slint: ceremony-letter-caption (W-2, US-1/S2): the archive consent
@@ -89,7 +95,9 @@ export component BoardCeremonyLetter inherits Rectangle {
             horizontal-stretch: 1;
             overflow: elide;
             text: root.letter.mode == CeremonyLetterMode.archive-caption
-                ? "Archives this board. The archived-boards roster's restore row brings it back — this verb has no undo."
+                ? (root.letter.undoable
+                    ? "Archives this board. The archived-boards roster's restore row brings it back; undo reverts it within the undo history's retention window."
+                    : "Archives this board. The archived-boards roster's restore row brings it back — this verb has no undo.")
                 : root.letter.mode == CeremonyLetterMode.reset-counts
                 ? "Clears this board's local content: \{root.letter.stacks} stacks, \{root.letter.tasks} tasks, \{root.letter.labels} labels. The board and its connection survive; a bound board re-materializes on the next pull. This cannot be undone."
                 : root.letter.mode == CeremonyLetterMode.reconcile-preview
