@@ -14,7 +14,7 @@ use crate::support;
 
 use support::driver::{DriverOptions, JourneyDriver as _, SlintDriver};
 use support::fixture;
-use support::harness::Harness;
+use support::harness::{Harness, focus_stop};
 
 use taskboard_ui_slint::UiSettings;
 
@@ -185,35 +185,4 @@ fn us40_s4_grid_and_picker_fill_the_dialog_body() {
             );
         },
     );
-}
-
-/// Walks Tab (bounded loop) until the addressed stop holds focus and
-/// returns its settled window-space rect (the journeys' `focus_stop`
-/// shape, probe-tier copy — the harness types differ).
-fn focus_stop(harness: &mut Harness, address: &str) -> (f32, f32, f32, f32) {
-    use taskboard_ui_slint::keymap::stroke;
-    for _ in 0..24 {
-        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
-        harness.driver.advance_time(0);
-        if harness.driver.focused_label().as_deref() == Some(address) {
-            let mut previous: Option<(f32, f32, f32, f32)> = None;
-            let mut stable = 0;
-            for _ in 0..64 {
-                harness.driver.advance_time(0);
-                let current = harness.driver.focused_rect();
-                #[allow(clippy::float_cmp)] // exact quiescence contract
-                if current.is_some() && current == previous {
-                    stable += 1;
-                } else {
-                    stable = 0;
-                }
-                previous = current;
-                if stable >= 3 {
-                    return previous.expect("a settled rect");
-                }
-            }
-            panic!("the {address:?} rect settles within the deadline");
-        }
-    }
-    panic!("the {address:?} stop is reachable as a tab stop");
 }
