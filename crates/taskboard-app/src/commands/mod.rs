@@ -3729,3 +3729,29 @@ mod live_board_resolution_tests {
         ));
     }
 }
+
+/// #1587's survivor kill (2026-11-29 mutation-survivors chunk): the
+/// undo-family arm mapping `TargetNotInLine` to `None` in
+/// `error_detail`. Deleting the arm falls through to the inner match's
+/// `unreachable!` — the mutant turns a graceful "the stale-row refusal
+/// names no entity" into a panic, so one call through the path pins it.
+#[cfg(test)]
+mod target_not_in_line_detail_tests {
+    use super::CommandError;
+    use taskboard_state::ExecuteError;
+
+    #[test]
+    fn a_target_not_in_line_rejection_details_as_none_without_panicking() {
+        let err = CommandError::Engine(Box::new(ExecuteError::Rejected(
+            taskboard_domain::CommandError::TargetNotInLine,
+        )));
+        // Structural outcome only (AGENTS §5): the detail is absent —
+        // never asserted as message text, never a panic.
+        assert_eq!(err.error_detail(), None);
+        assert_eq!(
+            err.error_kind(),
+            "target-not-in-line",
+            "the refusal keeps its own JSON kind"
+        );
+    }
+}

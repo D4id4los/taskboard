@@ -25,6 +25,8 @@ mod cli_journal;
 mod cli_reminders;
 #[path = "cli/cli_repeat.rs"]
 mod cli_repeat;
+#[path = "cli/cli_tasks_json.rs"]
+mod cli_tasks_json;
 #[path = "cli/cli_timers.rs"]
 mod cli_timers;
 #[path = "cli/cli_track.rs"]
