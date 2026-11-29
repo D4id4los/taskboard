@@ -1546,6 +1546,157 @@ mod tests {
         assert_eq!(state.sync.aggregate().pending_ops, 1);
     }
 
+    // ---- corruption_detail + the cascade arms (#1612) -----------------
+
+    #[test]
+    fn corruption_detail_splits_the_variants() {
+        let detail = CorruptionDetail {
+            table: Some(PersistedTable::Tasks),
+            row: Some(uuid::Uuid::from_u128(9)),
+            stage: None,
+            reason: None,
+        };
+        let corrupted = RepositoryError::corrupted(detail);
+        assert_eq!(corrupted.corruption_detail(), Some(detail));
+        assert_eq!(RepositoryError::Unavailable.corruption_detail(), None);
+    }
+
+    #[test]
+    fn delete_reminder_rule_cascades_only_its_rows() {
+        let rule = |raw: u128| crate::reminders::ReminderRule {
+            insistence: Insistence::Normal,
+            id: crate::ids::ReminderRuleId::from(uuid::Uuid::from_u128(raw)),
+            task: crate::ids::TaskId::from(uuid::Uuid::from_u128(1)),
+            kind: crate::reminders::ReminderKind::DueOffset(
+                crate::reminders::ReminderOffset::at_due(),
+            ),
+            created_at: ts(100),
+            updated_at: ts(100),
+            by: None,
+        };
+        let (keep, drop) = (rule(10), rule(11));
+        let delivery = |raw: i64, reminder: crate::reminders::ReminderRef| {
+            crate::reminders::ReminderDelivery {
+                reminder,
+                occurrence: ts(raw),
+                delivered_at: ts(raw + 1),
+            }
+        };
+        let dismissal = |raw: i64,
+                         reminder: crate::reminders::ReminderRef|
+         -> crate::reminders::ReminderDismissal {
+            crate::reminders::ReminderDismissal {
+                reminder,
+                occurrence: ts(raw),
+                dismissed_at: ts(raw + 2),
+            }
+        };
+        let snooze_key =
+            |reminder: crate::reminders::ReminderRef| crate::reminders::ReminderSnoozeKey {
+                reminder,
+                occurrence: ts(5_000),
+            };
+        let mut state = PersistedState::default();
+        state.reminders.rules.insert(keep.id, keep.clone());
+        state.reminders.rules.insert(drop.id, drop.clone());
+        for rule_ref in [
+            crate::reminders::ReminderRef::Rule(keep.id),
+            crate::reminders::ReminderRef::Rule(drop.id),
+        ] {
+            state.reminders.deliveries.insert(delivery(1_000, rule_ref));
+            state
+                .reminders
+                .dismissals
+                .insert(dismissal(1_000, rule_ref));
+            state
+                .reminders
+                .snoozes
+                .insert(snooze_key(rule_ref), ts(6_000));
+        }
+        apply_actions(
+            &mut state,
+            &[PersistenceAction::DeleteReminderRule(drop.id)],
+        );
+        assert!(!state.reminders.rules.contains_key(&drop.id));
+        assert!(state.reminders.rules.contains_key(&keep.id));
+        let keep_ref = crate::reminders::ReminderRef::Rule(keep.id);
+        let drop_ref = crate::reminders::ReminderRef::Rule(drop.id);
+        assert!(
+            state
+                .reminders
+                .deliveries
+                .iter()
+                .all(|d| d.reminder == keep_ref),
+            "the dropped rule's deliveries die with it"
+        );
+        assert!(
+            state
+                .reminders
+                .dismissals
+                .iter()
+                .all(|d| d.reminder == keep_ref),
+            "the dropped rule's dismissals die with it"
+        );
+        assert!(
+            state
+                .reminders
+                .snoozes
+                .keys()
+                .all(|key| key.reminder == keep_ref),
+            "the dropped rule's snooze links die with it"
+        );
+        let _ = (keep_ref, drop_ref);
+    }
+
+    #[test]
+    fn a_wipe_dooms_only_the_boards_queued_ref_deletes() {
+        let board_row = |id| crate::entities::Board {
+            id,
+            remote: None,
+            title: format!("board {id:?}"),
+            color: crate::entities::Color::new("00ff00"),
+            archived: false,
+            deleted: false,
+            clocks: crate::entities::BoardClocks {
+                title: ts(100),
+                color: ts(100),
+                archived: ts(100),
+                deleted: ts(100),
+            },
+            authors: crate::entities::BoardAuthors::default(),
+            remote_seen: None,
+        };
+        let (board, other) = (
+            crate::ids::BoardId::from(uuid::Uuid::from_u128(1)),
+            crate::ids::BoardId::from(uuid::Uuid::from_u128(2)),
+        );
+        let mut state = PersistedState::default();
+        state.boards.insert(board, board_row(board));
+        state.boards.insert(other, board_row(other));
+        let ref_delete = |op: u128, board: crate::ids::BoardId| -> crate::outbox::PendingOp {
+            crate::outbox::PendingOp {
+                op_id: OpId(uuid::Uuid::from_u128(op)),
+                op: crate::outbox::LocalOp::DeleteRemoteCard {
+                    board,
+                    card: crate::ids::RemoteCardRef {
+                        board: crate::ids::RemoteBoardId::deck(7),
+                        stack: crate::ids::RemoteStackId::deck(1),
+                        card: crate::ids::RemoteCardId::deck(1),
+                    },
+                },
+                queued_at: ts(200),
+            }
+        };
+        state.outbox = vec![ref_delete(61, board), ref_delete(62, other)];
+        apply_actions(&mut state, &[PersistenceAction::ClearBoardContent(board)]);
+        let remaining: Vec<_> = state.outbox.iter().map(|o| o.op_id.0).collect();
+        assert_eq!(
+            remaining,
+            vec![uuid::Uuid::from_u128(62)],
+            "only the other board's ref-delete survives"
+        );
+    }
+
     proptest! {
         #![proptest_config(test_support::proptest_config(256))]
 
