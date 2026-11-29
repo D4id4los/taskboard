@@ -1565,7 +1565,7 @@ pub const REGISTRY: &[ActionEntry] = &[
         category: Category::Navigation,
         enabled: true,
         menu_rank: 110,
-        description: "Deletes the current board and all its content: the first press arms the confirm strip, the repeat or the strip's Confirm commits; typed refusals are the engine's.",
+        description: "Deletes the current board and all its content: the first press arms the confirm strip, the repeat or the strip's Confirm commits; the strip's caption carries the recovery facts — the delete is undoable within the retention window and the remote board is not restored (an already-pushed delete restores unbound). Typed refusals are the engine's.",
         menu_group: Some(MenuGroup::Board),
     },
     // The board ceremony verbs (O-5 parity chunk OP1, US-1/US-2/US-3,
@@ -1583,7 +1583,7 @@ pub const REGISTRY: &[ActionEntry] = &[
         category: Category::Navigation,
         enabled: true,
         menu_rank: 112,
-        description: "Archives the current board: the strip's caption carries the archive fact and the typed escape — the archived-boards roster's restore row brings the board back; the verb is not undoable and no undo affordance is offered. (The `ActionId::BoardArchive` id routes the exact `StateCommand::SetBoardArchived` (archived: true).)",
+        description: "Archives the current board: the strip's caption carries the archive fact and the typed escape — the archived-boards roster's restore row brings the board back, and undo reverts it within the retention window (no undo affordance inside the strip). (The `ActionId::BoardArchive` id routes the exact `StateCommand::SetBoardArchived` (archived: true).)",
         menu_group: Some(MenuGroup::Board),
     },
     ActionEntry {

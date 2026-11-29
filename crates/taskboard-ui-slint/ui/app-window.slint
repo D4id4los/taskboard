@@ -597,6 +597,12 @@ export component AppWindow inherits Window {
     // view state's `Flow::ConfirmDelete` arms the board — the strip
     // mounts in the board-bar region; pushed by the models pass.
     in-out property <bool> board-delete-armed: false;
+    // The armed board-delete strip's OD-4 recovery facts (wave-1,
+    // #357/#980): the typed flags are the journeys' oracle; the caption
+    // string is the presentation phrase table's render output.
+    in-out property <string> board-delete-caption: "";
+    in-out property <bool> board-delete-undoable: false;
+    in-out property <bool> board-delete-remote-restored: false;
     // The armed board-ceremony letter's fact (OP1, W-2/W-4/W-7): the
     // letter's mode gates the ceremony strip's mount (archive caption
     // / reset counts / reconcile preview / pending — the typed fold).
@@ -728,6 +734,9 @@ export component AppWindow inherits Window {
                 stack-create-committed(t) => root.board-stack-create-committed(t);
                 stack-create-edited(t) => root.board-stack-create-edited(t);
                 board-delete-armed: root.board-delete-armed;
+                board-delete-caption: root.board-delete-caption;
+                board-delete-undoable: root.board-delete-undoable;
+                board-delete-remote-restored: root.board-delete-remote-restored;
                 board-delete-confirmed() => root.board-delete-strip-confirmed();
                 board-delete-cancelled() => root.board-delete-strip-cancelled();
                 ceremony-letter: root.ceremony-letter;

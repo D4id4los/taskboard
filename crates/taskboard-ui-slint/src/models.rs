@@ -2332,6 +2332,16 @@ fn push_board(
     // rides every ceremony letter as `false` (R-3 — the letter never
     // offers an undo affordance; the fold test asserts the flag).
     let selected = vs.board();
+    // The armed strips' OD-4 recovery facts (wave-1, #357/#980): the
+    // typed fold lives in the presentation phrase table; the delete
+    // strip's caption string is derived there too (render output — the
+    // typed facts on the window are the journeys' oracle).
+    let archive_facts = crate::presentation::board_archive_recovery_facts();
+    let delete_facts = crate::presentation::board_delete_recovery_facts();
+    window
+        .set_board_delete_caption(crate::presentation::board_delete_caption(&delete_facts).into());
+    window.set_board_delete_undoable(delete_facts.undoable);
+    window.set_board_delete_remote_restored(delete_facts.remote_restored);
     // usize → the model's `int` via the shared cast (the
     // count-caption's truncation law).
     let counts_to_int = |v: usize| -> i32 { i32::try_from(v).unwrap_or(i32::MAX) };
@@ -2345,11 +2355,15 @@ fn push_board(
         merge_labels: 0,
         cancelled_ops: 0,
         undo_offered: false,
+        undoable: false,
+        remote_restored: false,
     };
     let ceremony_letter = match &flow {
         Flow::ConfirmBoardArchive { board } if Some(*board) == selected => CeremonyLetterModel {
             mode: SlintCeremonyLetterMode::ArchiveCaption,
             undo_offered: false,
+            undoable: archive_facts.undoable,
+            remote_restored: archive_facts.remote_restored,
             ..disarmed
         },
         Flow::ConfirmBoardReset { board } if Some(*board) == selected => {

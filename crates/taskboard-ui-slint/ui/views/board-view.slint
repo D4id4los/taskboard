@@ -106,6 +106,12 @@ export component BoardView inherits FocusScope {
     // the exact verb, Cancel disarms. The stack strip threads
     // per-column through the layout (the recur stop-strip grammar).
     in property <bool> board-delete-armed;
+    // The armed strip's OD-4 recovery facts and caption (wave-1,
+    // #357/#980): the flags are the typed oracle, the string is the
+    // presentation phrase table's render output.
+    in property <string> board-delete-caption;
+    in property <bool> board-delete-undoable;
+    in property <bool> board-delete-remote-restored;
     callback board-delete-confirmed();
     callback board-delete-cancelled();
     callback stack-delete-confirmed(int);
@@ -170,7 +176,7 @@ export component BoardView inherits FocusScope {
                 RoleText {
                     role: Typography.caption;
                     text-color: Semantic.danger;
-                    text: "Deletes this board and all its stacks and tasks.";
+                    text: root.board-delete-caption;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                     overflow: elide;

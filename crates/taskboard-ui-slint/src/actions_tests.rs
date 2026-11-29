@@ -21,14 +21,11 @@ use crate::presentation::{
 fn us3_s1_board_delete_caption_facts() {
     let facts = board_delete_recovery_facts();
     assert!(facts.undoable, "the delete names its undo window");
-    assert!(
-        !facts.remote_restored,
-        "the remote board is not restored"
-    );
+    assert!(!facts.remote_restored, "the remote board is not restored");
     // The phrase table renders the armed facts' selection; the string
     // is render output (never an oracle) — the structural fact is
     // that the armed facts produce a caption at all.
-    assert!(!board_delete_caption(&facts).is_empty());
+    assert_ne!(board_delete_caption(&facts), "");
 }
 
 /// US-3/S2 (W-2, AC-1): the armed archive strip's caption fact — the
@@ -42,5 +39,5 @@ fn us3_s2_board_archive_caption_fact() {
         !facts.remote_restored,
         "the archive has no remote-destruction leg"
     );
-    assert!(!board_archive_caption(&facts).is_empty());
+    assert_ne!(board_archive_caption(&facts), "");
 }
