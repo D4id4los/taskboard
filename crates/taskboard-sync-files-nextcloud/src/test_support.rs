@@ -61,9 +61,13 @@ struct FakeState {
     dirs: BTreeMap<String, u64>,
     requests: Vec<RecordedRequest>,
     effects: VecDeque<Effect>,
-    /// Paths whose next `put_if_match` answers 412 with no model
-    /// change (the unexpected-precondition arm; the file's fate after
-    /// it — kept or removed — is what the fork/vanish scenarios set).
+    /// Paths whose next `put_if_match` **or `put_create`** answers 412
+    /// with no model change (the unexpected-precondition arm; the
+    /// file's fate after it — kept or removed — is what the
+    /// fork/vanish scenarios set). Both PUT paths consult the set so a
+    /// create-once chunk PUT can be failed in a directed, path-targeted
+    /// way (#1386) without seeding a foreign chunk (which would also
+    /// perturb the pull/fold side of the tick).
     four12_once: BTreeSet<String>,
 }
 
@@ -166,7 +170,9 @@ impl FakeFilesTransport {
             .push_back(effect);
     }
 
-    /// The next `put_if_match` on `path` answers 412, model unchanged.
+    /// The next `put_if_match` **or `put_create`** on `path` answers
+    /// 412, model unchanged (#1386: the create-once drain leg's
+    /// directed failure arm — no foreign-chunk seed needed).
     ///
     /// # Panics
     ///
@@ -437,6 +443,11 @@ impl FilesTransport for FakeFilesTransport {
         if let Some(Effect::Status(status)) = Self::take_effect(&mut state) {
             return Err(status_error(status));
         }
+        if state.four12_once.remove(path) {
+            // The directed create-once precondition failure (#1386):
+            // no model change, exactly once.
+            return Err(TransportError::PreconditionFailed);
+        }
         if state.files.contains_key(path) {
             // `If-None-Match: *` against an existing file: 412 (F3).
             return Err(TransportError::PreconditionFailed);
@@ -542,5 +553,42 @@ fn status_error(status: u16) -> TransportError {
         429 => TransportError::RateLimited { retry_after: None },
         503 => TransportError::Unavailable,
         other => TransportError::Server(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #1386 — the directed create-once 412: `answer_412_once` arms
+    /// `put_create` too. The armed PUT answers
+    /// [`TransportError::PreconditionFailed`] exactly once with no
+    /// model change (the file stays absent — no foreign-chunk seed's
+    /// pull/fold side effects), and the next `put_create` succeeds.
+    #[tokio::test]
+    async fn answer_412_once_fails_one_put_create_then_clears() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard/ops"]);
+        fake.answer_412_once("taskboard/ops/chunk-1");
+        assert!(
+            matches!(
+                fake.put_create("taskboard/ops/chunk-1", b"a".as_slice())
+                    .await,
+                Err(TransportError::PreconditionFailed)
+            ),
+            "the armed create-once PUT answers 412"
+        );
+        assert!(
+            fake.file("taskboard/ops/chunk-1").is_none(),
+            "the rejected PUT leaves the model unchanged"
+        );
+        assert!(
+            matches!(
+                fake.put_create("taskboard/ops/chunk-1", b"b".as_slice())
+                    .await,
+                Ok(PutOutcome::Created { .. })
+            ),
+            "the directive is one-shot: the next create succeeds"
+        );
     }
 }
