@@ -31,7 +31,7 @@ jobs:
 
       - uses: ./.github/actions/install-build-deps
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
         with:
           components: rustfmt, clippy
 
@@ -165,7 +165,7 @@ jobs:
 
       - uses: ./.github/actions/install-build-deps
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
 
       - uses: Swatinem/rust-cache@v2
 
@@ -245,7 +245,7 @@ jobs:
       SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
       - uses: Swatinem/rust-cache@v2
       # The headless backend needs no display, but the build links
       # slint's default Linux stack (fontconfig via pkg-config), so
@@ -276,7 +276,7 @@ jobs:
 
       - uses: ./.github/actions/install-build-deps
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
 
       - uses: Swatinem/rust-cache@v2
 

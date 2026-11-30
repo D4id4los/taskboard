@@ -235,9 +235,7 @@ jobs:
       - uses: ./.github/actions/install-build-deps
         if: matrix.apt == 'full'
 
-      - uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
+      - uses: ./.github/actions/setup-rust
 
       - uses: Swatinem/rust-cache@v2
 

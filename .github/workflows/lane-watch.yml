@@ -42,6 +42,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The #1451 freshness probe: rust-toolchain.toml pins an exact
+  # version; compare it with the latest stable release weekly and open
+  # or update ONE tracking issue on drift — local-vs-CI divergence is
+  # surfaced instead of being discovered via a Codecov coverage delta.
+  # In sync (or the channel not a bare version) → exit 0 quietly.
+  toolchain-freshness:
+    name: rust toolchain freshness probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare the pinned toolchain with the latest stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pinned="$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml | head -n 1)"
+          if [ -z "$pinned" ]; then
+            echo "no exact channel pin in rust-toolchain.toml — nothing to probe" >&2
+            exit 0
+          fi
+          curl -fsSL --retry 3 https://static.rust-lang.org/dist/channel-rust-stable.toml -o channel-rust-stable.toml
+          latest="$(awk '/^\[pkg\.rust\]/{seen=1; next} seen && $0 ~ /^version *= /{sub(/^version *= *"/,""); sub(/".*/,""); print; exit}' channel-rust-stable.toml)"
+          echo "pinned=$pinned latest-stable=$latest"
+          if [ "$pinned" = "$latest" ]; then
+            echo "toolchain is fresh"
+            exit 0
+          fi
+          title="backlog: pinned rust toolchain behind latest stable"
+          body="The \`rust-toolchain.toml\` pin (\`$pinned\`) differs from the latest stable release (\`$latest\`).
+
+          Probed by the weekly \`toolchain-freshness\` job (lane-watch, #1451). Bumping the pin is a deliberate act: update \`channel\`, let the next CI run prove the tree builds, and keep the delta visible here instead of silent.
+
+          This issue is the ONE standing tracker: updated in place each week while the pin lags, closed when the pin catches up."
+          number="$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body" --label "ci"
+          fi
+
   lane-watch:
     name: lane-watch (dead-man's switch)
     runs-on: ubuntu-latest

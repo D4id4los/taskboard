@@ -1,0 +1,35 @@
+name: 'Setup Rust (reads rust-toolchain.toml)'
+description: >-
+  Reads `channel` from rust-toolchain.toml and installs exactly that
+  toolchain via dtolnay/rust-toolchain (#1451). The action itself does
+  NOT read the file (its `toolchain` input is required; the @rev only
+  names a default), so this wrapper makes the checked-in file the
+  single source of truth for local and CI builds — no per-workflow
+  hard-coded version to drift.
+inputs:
+  components:
+    description: 'Components to install (e.g. "rustfmt, clippy")'
+    required: false
+    default: ''
+  targets:
+    description: 'Additional targets to add (e.g. "aarch64-apple-darwin")'
+    required: false
+    default: ''
+runs:
+  using: 'composite'
+  steps:
+    - name: Read the pinned channel from rust-toolchain.toml
+      id: pinned
+      shell: bash
+      run: |
+        channel="$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml | head -n 1)"
+        if [ -z "$channel" ]; then
+          echo "no channel entry found in rust-toolchain.toml — refusing to guess" >&2
+          exit 1
+        fi
+        echo "channel=$channel" >> "$GITHUB_OUTPUT"
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ steps.pinned.outputs.channel }}
+        components: ${{ inputs.components }}
+        targets: ${{ inputs.targets }}
