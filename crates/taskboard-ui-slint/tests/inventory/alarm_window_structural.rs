@@ -33,7 +33,7 @@ fn the_alarm_drag_strip_carries_the_grip_cue_binding() {
     );
 }
 const TIMERS_SOURCE: &str = include_str!("../../src/timers.rs");
-const LIB_SOURCE: &str = include_str!("../../src/lib.rs");
+const ALARMS_SOURCE: &str = include_str!("../../src/alarms.rs");
 
 /// US-3/S1 (W-3): the alarm window mounts its own `TooltipPanel` —
 /// the shared `TooltipState` global is the seam (the verb
@@ -61,7 +61,7 @@ fn us3_s1_alarm_window_mounts_its_own_tooltip_panel() {
         "the alarm tooltip delay driver exists"
     );
     assert!(
-        LIB_SOURCE.contains("install_alarm_tooltip(window);"),
+        ALARMS_SOURCE.contains("install_alarm_tooltip(window);"),
         "the callback installer arms the alarm tooltip driver"
     );
 }
