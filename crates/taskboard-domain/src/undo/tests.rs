@@ -3984,7 +3984,15 @@ fn undo_of_pushed_delete_board_restores_unbound() {
         .retain(|op| !matches!(op.op, crate::outbox::LocalOp::DeleteBoard(b) if b == board));
     h.sync();
 
-    let outcome = h.exec(&StateCommand::Undo).expect("undone");
+    let plan = h.exec_plan(&StateCommand::Undo).expect("undone");
+    eprintln!(
+        "PROBE-BATCH: {:#?}",
+        plan.actions
+            .iter()
+            .filter(|a| matches!(a, PersistenceAction::EnqueueOp(_)))
+            .collect::<Vec<_>>()
+    );
+    let outcome = plan.outcome;
     let crate::command::CommandOutcome::UndoneBoardRestored {
         board: restored_board,
         bound,
@@ -7779,4 +7787,68 @@ fn a_legacy_skip_undo_flips_the_posture_through_the_mirror_verb() {
         "the legacy skip undo cleared the mark"
     );
     assert_eq!(derived_count(&h.disk, habit, window), 1, "the count stood");
+}
+
+/// The pushed `DeletedBoard` undo's retraction (OD-1) covers every
+/// board-scoped re-POST enqueue the composite's restore inverses
+/// produce: a BOUND label restores through `plan_label_restore`'s
+/// pushed shape (a fresh `CreateLabel` re-POST), and that op is
+/// retracted with the rest — the restored board comes back unbound,
+/// so a re-POST would chase the deleted remote list. The foreign
+/// board's pending op rides untouched.
+#[test]
+fn a_pushed_board_undo_retracts_the_bound_children_repost_creates() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    let label = h.label(board);
+    // The pushed/bound seed shape: stack, task, AND label bound.
+    bind_board(&mut h, board, stack, &[task]);
+    let mut bound_label = h.disk.labels[&label].clone();
+    bound_label.remote = Some(crate::ids::RemoteLabelRef {
+        board: crate::ids::RemoteBoardId::deck(7),
+        label: crate::ids::RemoteLabelId::deck(11),
+    });
+    h.disk.labels.insert(label, bound_label);
+    // A foreign board's pending op: the undo must never touch it.
+    let other = h.board();
+    let other_stack = h.stack(other);
+    h.sync();
+
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    {
+        let entry = h.disk.journal.entries.last_mut().expect("the delete entry");
+        entry.pushed = true;
+    }
+    h.disk
+        .outbox
+        .retain(|op| !matches!(op.op, crate::outbox::LocalOp::DeleteBoard(b) if b == board));
+    h.sync();
+
+    let outcome = h.exec(&StateCommand::Undo).expect("undone");
+    assert!(matches!(
+        outcome,
+        crate::command::CommandOutcome::UndoneBoardRestored { bound: false, .. }
+    ));
+    for op in &h.outbox {
+        let addressed_to_board = match &op.op {
+            crate::outbox::LocalOp::CreateLabel(l) => *l == label,
+            crate::outbox::LocalOp::CreateStack(s) => *s == stack,
+            crate::outbox::LocalOp::CreateTask(t) => *t == task,
+            _ => false,
+        };
+        assert!(
+            !addressed_to_board,
+            "the restored board's re-POST creates are retracted, found {:?}",
+            op.op
+        );
+    }
+    assert!(
+        h.outbox
+            .iter()
+            .any(|op| matches!(op.op, crate::outbox::LocalOp::CreateStack(s) if s == other_stack)),
+        "the foreign board's pending create rides untouched"
+    );
 }
