@@ -21,13 +21,16 @@ tracing.workspace = true
 # Optional: powers the `test-support` feature (strategies + fakes shared
 # with later-phase crates, which cannot use our dev-dependencies).
 proptest = { workspace = true, optional = true }
+# The #1533 span-test recorder rides the same dev-facing feature (the
+# shared recording `tracing` layer — one copy, not per-crate duplicates).
+tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true
 serde_json.workspace = true
 
 [features]
-test-support = ["dep:proptest"]
+test-support = ["dep:proptest", "dep:tracing-subscriber"]
 
 [lints]
 workspace = true

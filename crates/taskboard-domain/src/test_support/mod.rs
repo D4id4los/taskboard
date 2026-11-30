@@ -27,6 +27,8 @@ pub mod recur;
 pub mod reminders;
 pub mod remote;
 pub mod state;
+#[cfg(feature = "test-support")]
+pub mod tracing_recorder;
 
 pub use entities::{
     effort_strategy, importance_strategy, label_clocks_strategy, membership_map_strategy,
