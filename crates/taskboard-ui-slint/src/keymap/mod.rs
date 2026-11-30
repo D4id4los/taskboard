@@ -1241,6 +1241,10 @@ mod tests {
                 ActionId::TaskDescriptionEdit,
                 ActionId::ReminderRuleAdd,
                 ActionId::TaskTrackToggle,
+                // The wave-1 D-7 row (keymap wave 1 chunk 2, #1631):
+                // delete reaches the detail in every preset's own
+                // spelling.
+                ActionId::TaskDelete,
             ] {
                 assert!(
                     keymap.first_binding_display(verb, &detail_chain).is_some(),
