@@ -8031,6 +8031,9 @@ fn a_walk_step_plans_against_the_carried_tracking_rows() {
 fn a_walk_step_plans_against_the_carried_habit_rows() {
     let mut h = Harness::new();
     let board = h.board();
+    // The walk target is the create-stack entry; the walk's one step
+    // undoes the habit create above it.
+    let _stack = h.stack(board);
     let habit = match h
         .exec(&StateCommand::CreateHabit {
             board,
