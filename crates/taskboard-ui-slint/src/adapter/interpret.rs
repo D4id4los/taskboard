@@ -1090,22 +1090,20 @@ impl Adapter {
                 let cadence = taskboard_domain::ReviewCadence::Day;
                 self.view_state.open_review_walk(cadence, reference)
             }
-            // The carrier's intents under any child level: the child
-            // has no kept arms — the verb table runs against the walk
-            // level beneath (inert without one; the fixture's depth-1
-            // shape).
-            (
-                Flow::EntryDatePicker
-                | Flow::WalkFilePick { .. }
-                | Flow::WalkDatePick
-                | Flow::ReviewPlanner,
-                UiEffect::ReviewWalk(intent),
-            ) => match self.view_state.walk_flow() {
-                Some(Flow::ReviewWalk {
-                    cadence, reference, ..
-                }) => self.interpret_walk(window, cadence, reference, intent, &state),
-                _ => Vec::new(),
-            },
+            // The carrier's intents under any child level (D-H5,
+            // #715): the child keeps no walk intents of its own — the
+            // verb table runs against the walk level beneath (inert
+            // without one; the fixture's depth-1 shape). A new silent
+            // surface child joins `FlowTag::is_child_level`'s
+            // declaration and needs no new arm here.
+            (flow, UiEffect::ReviewWalk(intent)) if flow.tag().is_child_level() => {
+                match self.view_state.walk_flow() {
+                    Some(Flow::ReviewWalk {
+                        cadence, reference, ..
+                    }) => self.interpret_walk(window, cadence, reference, intent, &state),
+                    _ => Vec::new(),
+                }
+            }
             // The carrier's intents: the verb table.
             (
                 Flow::ReviewWalk {

@@ -69,6 +69,27 @@ pub enum FlowTag {
     BoardCeremony,
 }
 
+impl FlowTag {
+    /// The child-level declaration (D-H5, #715): a level mounted over
+    /// its host surface that keeps no walk intents of its own — the
+    /// walk-intent carrier consults the nearest ancestor level that
+    /// does (the interpretation table's bubble arm is the one
+    /// consumer; its other effects hit their keyed arms or the named
+    /// resolver as before). A new silent surface child joins this
+    /// declaration's tag row and needs no new dispatch arm; the
+    /// adapter's `FlowKind`/test-side mirrors keep their own rows.
+    #[must_use]
+    pub fn is_child_level(self) -> bool {
+        matches!(
+            self,
+            FlowTag::EntryDatePicker
+                | FlowTag::WalkFilePick
+                | FlowTag::WalkDatePick
+                | FlowTag::ReviewPlanner
+        )
+    }
+}
+
 impl Flow {
     /// The flow's chain-identity tag (D2): the one arm per variant
     /// that the once-per-chain rule reads.
