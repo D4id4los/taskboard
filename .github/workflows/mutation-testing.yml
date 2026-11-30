@@ -224,11 +224,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install system deps (minimal — the package-scoped baseline
-          builds only the mutated pure crate's test closure, no GL chain)
+      # Minimal set with the #1671 retry discipline via the shared
+      # composite (#1677) — the package-scoped baseline builds only the
+      # mutated pure crate's test closure, no GL chain, so the full
+      # install-build-deps set would be wasted minutes.
+      - uses: ./.github/actions/install-apt-packages
         if: matrix.apt == 'minimal'
-        run: |
-          sudo apt-get update && sudo apt-get install -y lld pkg-config
+        with:
+          packages: lld pkg-config
 
       # Full = the shared install-build-deps set; the baseline reaches
       # taskboard-app's cpal/alsa + slint GL chain.

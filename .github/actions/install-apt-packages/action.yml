@@ -1,0 +1,49 @@
+name: 'Install apt packages (retry discipline)'
+description: >-
+  Minimal apt install for lanes whose package set is smaller than the
+  shared install-build-deps base (#1677): miri.yml, kani.yml, and
+  mutation-testing.yml's minimal leg install only libdbus-1-dev +
+  pkg-config (or lld + pkg-config) — pulling the whole Slint GL chain
+  there would be wasted minutes, so instead of reusing
+  install-build-deps they get the SAME retry discipline (#1671):
+  Acquire::Retries=5, 30s HTTP/HTTPS timeouts, --fix-missing followed
+  by a strict install pass, and one bounded retry of the whole command.
+  Real failures stay loud (the strict trailing install and the retry's
+  failure both fail the step).
+
+inputs:
+  packages:
+    description: >-
+      Space-separated apt packages to install in one invocation.
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install apt packages (with #1671 retry discipline)
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        set -euo pipefail
+        read -r -a pkgs <<< "${PACKAGES:?packages input is required}"
+        apt_opts=(
+          -o Acquire::Retries=5
+          -o Acquire::http::Timeout=30
+          -o Acquire::https::Timeout=30
+        )
+        # Chain with && so set -e suspension inside `if ! install_once` never
+        # skips a failing update or --fix-missing pass. The trailing strict
+        # `install -y` (without --fix-missing) is a near-instant no-op when
+        # everything installed and fails loudly if --fix-missing silently
+        # held back an unfetchable or nonexistent package (#1671).
+        install_once() {
+          sudo apt-get "${apt_opts[@]}" update \
+            && sudo apt-get "${apt_opts[@]}" install -y --fix-missing "${pkgs[@]}" \
+            && sudo apt-get "${apt_opts[@]}" install -y "${pkgs[@]}"
+        }
+        if ! install_once; then
+          echo "::warning::apt-get install failed on attempt 1/2 — retrying once after 15s" >&2
+          sleep 15
+          install_once
+        fi
