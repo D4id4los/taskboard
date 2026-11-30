@@ -28,32 +28,40 @@
 //! drift but a large chroma-cell diff — the audit's "always invisible"
 //! class is visible at every scale.
 //!
-//! # Budgets (recorded recalibration, wave plan §3.1)
+//! # Budgets (tightened #1592 — the recorded measurement)
 //!
-//! Both budgets stay `8/255` levels: the software renderer is
-//! byte-deterministic and the render clock frozen, so the measured
-//! re-capture noise is exactly 0; the ±1-LSB proptest below pins the
-//! noise floor (≤1 luma level, ≤1 chroma level per cell), and the
-//! pinned sensitivity tests pin the audit's signal floors. The budgets
-//! are evidence-commented constants — never tuned per golden, never
-//! widened to admit a failing golden (a failure is a finding to fix).
+//! Both budgets are `1/255` level. The measurement that justifies the
+//! number (2026-11-30, this corpus): with the committed corpus, the
+//! golden compare ran three times against fresh renders — 225
+//! comparisons — and every single one measured **luma 0 / chroma 0**,
+//! the byte-determinism floor (bundled-font renders per #1596, the
+//! frozen render clock, the pinned rasterizer). The budget is the
+//! measured maximum (0) plus exactly one level of safety margin: it
+//! admits a single ±1-LSB rounding flip per cell — the proptest noise
+//! floor pinned below — and can never mask a structural change (the
+//! pinned sensitivity tests read hundreds of levels for a 16 px badge,
+//! a same-luma hue swap, and a 2 px band shift). Never tuned per
+//! golden, never widened to admit a failing golden (a failure is a
+//! finding to fix).
 
 /// The target physical pixels per cell side of the scale-aware grid.
 pub const CELL_TARGET_PX: u32 = 24;
 /// The grid floor: even the smallest probe images keep an 8×8 grid.
 pub const MIN_GRID: u32 = 8;
 
-/// The per-cell luma budget (of 255 levels): machine anti-aliasing
-/// shifts a cell mean by well under one level; a moved or deleted card
-/// shifts its cells by tens. Re-recording happens in the chunk plan's
-/// amendment — never silently here.
-pub const MAX_CELL_DIFF: u16 = 8;
-/// The per-cell chroma budget (of 255 levels per channel), calibrated
-/// the same way as the luma budget: the renderer's noise floor is 0
-/// (byte-deterministic rasterizer, frozen clock), the ±1-LSB proptest
-/// holds ≤1 chroma level, and the pinned hue-swap test reads hundreds
-/// of levels for the audit's tone-flip class.
-pub const MAX_CHROMA_CELL_DIFF: u16 = 8;
+/// The per-cell luma budget (of 255 levels): the #1592 measurement
+/// (225 corpus comparisons across three fresh-render runs, every diff
+/// exactly 0) plus one level of rounding-flip margin; a moved or
+/// deleted card shifts its cells by tens. Re-recording happens in the
+/// chunk plan's amendment — never silently here.
+pub const MAX_CELL_DIFF: u16 = 1;
+/// The per-cell chroma budget (of 255 levels per channel), the same
+/// #1592 measurement and margin as the luma budget: the renderer's
+/// noise floor is 0 (byte-deterministic rasterizer, bundled fonts,
+/// frozen clock), the ±1-LSB proptest holds ≤1 chroma level, and the
+/// pinned hue-swap test reads hundreds of levels for the audit's
+/// tone-flip class.
+pub const MAX_CHROMA_CELL_DIFF: u16 = 1;
 
 /// An RGBA8 image buffer (row-major, 4 bytes per pixel): the common
 /// currency of the driver's snapshots and the decoded golden PNGs.
