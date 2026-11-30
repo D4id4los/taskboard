@@ -1,0 +1,97 @@
+// Minimal standalone reproducer for Slint VerticalLayout cross-axis max-width collapse.
+//
+// Mounting a bounded-max row (directly or conditionally via `if`) inside a
+// stretched root VerticalLayout collapses the entire Window's horizontal
+// `LayoutInfo.max` below the Window's own `min-width`. Slint's winit backend
+// then applies that collapsed max as the OS window's maximum width, shrinking
+// and locking the window so it can no longer be widened.
+
+component UnseveredView inherits Rectangle {
+    in property <bool> show-bounded-row: false;
+    in property <length> bounded-row-width: 32px;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        // An unbounded content row that expects to expand freely with the window.
+        Rectangle {
+            min-width: 240px;
+            height: 40px;
+            background: #dce8ff;
+            Text {
+                text: "Unbounded content row — window should widen freely";
+                vertical-alignment: center;
+            }
+        }
+
+        // A single conditionally-mounted row with a bounded max-width (e.g. an icon button).
+        if root.show-bounded-row: Rectangle {
+            min-width: root.bounded-row-width;
+            max-width: root.bounded-row-width;
+            height: 32px;
+            background: #ffccd5;
+        }
+    }
+}
+
+component SeveredView inherits Rectangle {
+    // Workaround (house R6-4 severing idiom): explicitly bound the view root's
+    // max-width to an effectively unbounded constant so the cross-axis merge
+    // from child rows cannot propagate to the Window.
+    max-width: 99999px;
+    in property <bool> show-bounded-row: false;
+    in property <length> bounded-row-width: 32px;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        Rectangle {
+            min-width: 240px;
+            height: 40px;
+            background: #dce8ff;
+            Text {
+                text: "Unbounded content row — root max-width severs the merge";
+                vertical-alignment: center;
+            }
+        }
+
+        if root.show-bounded-row: Rectangle {
+            min-width: root.bounded-row-width;
+            max-width: root.bounded-row-width;
+            height: 32px;
+            background: #c8f7dc;
+        }
+    }
+}
+
+export component ReproWindow inherits Window {
+    title: "Slint VerticalLayout cross-axis max-width collapse";
+    min-width: 480px;
+    min-height: 200px;
+    in property <bool> show-bounded-row: false;
+    in property <length> bounded-row-width: 32px;
+
+    UnseveredView {
+        width: 100%;
+        height: 100%;
+        show-bounded-row: root.show-bounded-row;
+        bounded-row-width: root.bounded-row-width;
+    }
+}
+
+export component WorkaroundWindow inherits Window {
+    title: "Slint VerticalLayout with root max-width severing";
+    min-width: 480px;
+    min-height: 200px;
+    in property <bool> show-bounded-row: false;
+    in property <length> bounded-row-width: 32px;
+
+    SeveredView {
+        width: 100%;
+        height: 100%;
+        show-bounded-row: root.show-bounded-row;
+        bounded-row-width: root.bounded-row-width;
+    }
+}
