@@ -549,11 +549,17 @@ expression: rows
             - Delete
           action: plan.remove-box
         - sequence:
+            - Up
+          action: nav.focus-up
+        - sequence:
             - Shift+Up
           action: plan.box-earlier
         - sequence:
             - Alt+Up
           action: nav.focus-up
+        - sequence:
+            - Down
+          action: nav.focus-down
         - sequence:
             - Shift+Down
           action: plan.box-later
@@ -1425,10 +1431,16 @@ expression: rows
             - Alt+n
           action: nav.focus-down
         - sequence:
+            - Ctrl+n
+          action: nav.focus-down
+        - sequence:
             - Ctrl+Shift+n
           action: plan.box-later
         - sequence:
             - Alt+p
+          action: nav.focus-up
+        - sequence:
+            - Ctrl+p
           action: nav.focus-up
         - sequence:
             - Ctrl+Shift+p

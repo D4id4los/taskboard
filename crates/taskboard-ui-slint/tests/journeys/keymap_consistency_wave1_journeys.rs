@@ -293,3 +293,91 @@ fn us36_s4_habit_log_chord_moves_to_ctrl_alt_l() {
         }
     });
 }
+
+// -- US-42: the planner's vertical half (#1635, W-11) ------------------
+
+use crate::walk_planner_support as planner_support;
+
+use slint::Model as _;
+
+/// The planner journeys' fixture: a placed box plus the unplaced pool
+/// (the US-15 planner fixture's shape).
+fn planner_fixture() -> taskboard_domain::AppState {
+    let (fx, mut state) = fixture::golden_state();
+    let _box_task = planner_support::place_stack_b_box(&mut state, fx.stack_b);
+    state
+}
+
+/// The plan model's cursor bits: `(boxes, pool)` armed flags.
+fn plan_cursor_bits(window: &taskboard_ui_slint::AppWindow) -> (Vec<bool>, Vec<bool>) {
+    let model = window.get_plan_model();
+    let boxes: Vec<bool> = (0..model.boxes.row_count())
+        .map(|i| model.boxes.row_data(i).expect("row").cursor)
+        .collect();
+    let pool: Vec<bool> = (0..model.pool.row_count())
+        .map(|i| model.pool.row_data(i).expect("row").cursor)
+        .collect();
+    (boxes, pool)
+}
+
+/// US-42/S1 (#1635 — the plan's nominated
+/// `us42_s1_planner_verticals_step_the_cursor`): at `PlanNextDay` the
+/// standard preset's bare `Up`/`Down` arm and step the K4 cursor over
+/// the focused pane's rows — the interpretation table's existing
+/// reading, now keymap-reachable (the parity gap closed).
+#[test]
+fn us42_s1_planner_verticals_step_the_cursor() {
+    let state = planner_fixture();
+    support::harness::run_journey(state, move |harness| {
+        harness.driver.set_window_size(1200, 900);
+        harness.handle.dispatch_action(ActionId::ViewPlanNextDay);
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Down"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            plan_cursor_bits(harness.handle.window()),
+            (vec![true], vec![false, false]),
+            "Down arms the boxes pane's first row"
+        );
+        harness.stroke(parse("Up"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            plan_cursor_bits(harness.handle.window()),
+            (vec![true], vec![false, false]),
+            "Up clamps at the first row (no wrap)"
+        );
+    });
+}
+
+/// US-42/S2 (#1635): the emacs preset's `C-n`/`C-p` walk the planner
+/// cursor identically — the same home-row vertical grammar the
+/// preset binds in the other view contexts.
+#[test]
+fn us42_s2_emacs_home_row_verticals_walk_the_planner() {
+    let state = planner_fixture();
+    let preset = Preset::Emacs;
+    support::driver::run(
+        support::driver::DriverOptions {
+            headless_renderer: true,
+        },
+        move |_driver| {
+            let mut harness = JourneyHarness::mount(state, preset);
+            harness.handle.dispatch_action(ActionId::ViewPlanNextDay);
+            harness.advance();
+            press_seq(&mut harness, &["Ctrl+n"]);
+            harness.advance();
+            assert_eq!(
+                plan_cursor_bits(harness.handle.window()),
+                (vec![true], vec![false, false]),
+                "C-n arms the boxes pane's first row"
+            );
+            press_seq(&mut harness, &["Ctrl+p"]);
+            harness.advance();
+            assert_eq!(
+                plan_cursor_bits(harness.handle.window()),
+                (vec![true], vec![false, false]),
+                "C-p clamps at the first row (no wrap)"
+            );
+        },
+    );
+}

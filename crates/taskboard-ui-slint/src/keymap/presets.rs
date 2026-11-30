@@ -469,6 +469,16 @@ static STANDARD_S0: &[(ActionId, ContextId, &[&str])] = &[
     // not reach the planner).
     (ActionId::NavFocusLeft, ContextId::PlanNextDay, &["Left"]),
     (ActionId::NavFocusRight, ContextId::PlanNextDay, &["Right"]),
+    // The planner's vertical half (#1635, the wave-1 evidence-decided
+    // rows): the bare arrows join their left/right siblings — the
+    // five-view directional grammar's planner completion. The
+    // interpretation table already reads the verticals (the K4
+    // cursor's arm-and-walk over the focused pane's rows), so this is
+    // a pure keymap parity gap. The Alt-axis spellings (#1257) remain
+    // as the alternates; chain-verified free in this preset's planner
+    // chain.
+    (ActionId::NavFocusUp, ContextId::PlanNextDay, &["Up"]),
+    (ActionId::NavFocusDown, ContextId::PlanNextDay, &["Down"]),
     // The plan-window box family (#1394, D1): the reorder twins join
     // the cross-preset "Shift along the walk axis acts on the focused
     // thing" grammar (the habit pair's spellings); Delete joins the
@@ -1567,6 +1577,15 @@ static EMACS_S1: &[(ActionId, ContextId, &[&str])] = &[
     // the palette's isearch shadow does not reach the planner).
     (ActionId::NavFocusRight, ContextId::PlanNextDay, &["Ctrl+f"]),
     (ActionId::NavFocusLeft, ContextId::PlanNextDay, &["Ctrl+b"]),
+    // The planner's vertical half (#1635, the wave-1 evidence-decided
+    // rows): C-n/C-p join their C-f/C-b siblings — the same
+    // home-row directional grammar this preset binds in the other
+    // view contexts. The interpretation table already reads the
+    // verticals (the K4 cursor's arm-and-walk), a pure keymap parity
+    // gap. The Alt-axis spellings (#1257) remain as the alternates;
+    // chain-verified free in this preset's planner chain.
+    (ActionId::NavFocusDown, ContextId::PlanNextDay, &["Ctrl+n"]),
+    (ActionId::NavFocusUp, ContextId::PlanNextDay, &["Ctrl+p"]),
     // The plan-window box family (#1394, D1): the Board extend twins'
     // spellings in their own context (`Ctrl+Shift+n`/`Ctrl+Shift+p`
     // are Board-scoped chords over there — free here); Delete joins
