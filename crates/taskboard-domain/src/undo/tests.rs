@@ -7355,3 +7355,428 @@ fn a_tombstone_undo_resolves_the_addressed_event_row_not_a_sibling_image() {
         "the stranger fact was never touched"
     );
 }
+
+// ---- the 2026-11-30 mutant-kill batch 2 (#1604) ------------------------
+
+/// The `DeletedStack` composite's tombstone-stand guard: a stack
+/// resurrected since the journaled delete (its `deleted` clock
+/// untouched — the peer-merge resurrect shape) refuses typed.
+#[test]
+fn undo_of_a_deleted_stack_refuses_when_the_tombstone_does_not_stand() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    h.exec(&StateCommand::DeleteStack { id: stack })
+        .expect("deleted");
+
+    let mut resurrected = h.disk.stacks[&stack].clone();
+    resurrected.deleted = false;
+    h.disk.stacks.insert(stack, resurrected);
+    h.sync();
+
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the resurrected stack refuses the undo");
+    assert!(
+        matches!(
+            err,
+            CommandError::TargetNoLongerInvertible {
+                entity: JournalEntity::Stack(moved),
+                field: UndoField::Deleted,
+            } if moved == stack
+        ),
+        "the guard names the stack's deleted field, got {err:?}"
+    );
+}
+
+/// The `DeletedBoard` composite is all-or-nothing over the children's
+/// `deleted` stamps: one resurrected child (clock untouched) refuses
+/// the whole restore — per child kind, three guards, three pins.
+#[test]
+fn undo_of_a_deleted_board_refuses_when_a_child_stacks_tombstone_does_not_stand() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let mut resurrected = h.disk.stacks[&stack].clone();
+    resurrected.deleted = false;
+    h.disk.stacks.insert(stack, resurrected);
+    h.sync();
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the resurrected child stack refuses the undo");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            entity: JournalEntity::Stack(_),
+            field: UndoField::Deleted,
+        }
+    ));
+}
+
+#[test]
+fn undo_of_a_deleted_board_refuses_when_a_child_tasks_tombstone_does_not_stand() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let mut resurrected = h.disk.tasks[&task].clone();
+    resurrected.deleted = false;
+    h.disk.tasks.insert(task, resurrected);
+    h.sync();
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the resurrected child task refuses the undo");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            entity: JournalEntity::Task(_),
+            field: UndoField::Deleted,
+        }
+    ));
+}
+
+#[test]
+fn undo_of_a_deleted_board_refuses_when_a_child_labels_tombstone_does_not_stand() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let label = h.label(board);
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let mut resurrected = h.disk.labels[&label].clone();
+    resurrected.deleted = false;
+    h.disk.labels.insert(label, resurrected);
+    h.sync();
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the resurrected child label refuses the undo");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            entity: JournalEntity::Label(_),
+            field: UndoField::Deleted,
+        }
+    ));
+}
+
+/// The `DeletedLabel` tombstone-stand guard: a label resurrected since
+/// the journaled delete refuses typed.
+#[test]
+fn undo_of_a_deleted_label_refuses_when_the_tombstone_does_not_stand() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let label = h.label(board);
+    h.exec(&StateCommand::DeleteLabel { id: label })
+        .expect("deleted");
+    let mut resurrected = h.disk.labels[&label].clone();
+    resurrected.deleted = false;
+    h.disk.labels.insert(label, resurrected);
+    h.sync();
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the resurrected label refuses the undo");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            entity: JournalEntity::Label(moved),
+            field: UndoField::Deleted,
+        } if moved == label
+    ));
+}
+
+/// The `DeletedHabit` tombstone-stand guard: a habit resurrected since
+/// the journaled delete refuses typed.
+#[test]
+fn undo_of_a_deleted_habit_refuses_when_the_tombstone_does_not_stand() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "run".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    h.exec(&StateCommand::DeleteHabit { habit })
+        .expect("deleted");
+    let mut resurrected = h.disk.habits.habits[&habit].clone();
+    resurrected.deleted = false;
+    h.disk.habits.habits.insert(habit, resurrected);
+    h.sync();
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the resurrected habit refuses the undo");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            entity: JournalEntity::Habit(_),
+            field: UndoField::Deleted,
+        }
+    ));
+}
+
+/// The bulk habit restore's undo (#1345): one fact, N re-deletes —
+/// every restored habit of the bundle is tombstoned again, and a
+/// habit whose content moved since (a third-party title edit) refuses
+/// the whole undo typed.
+#[test]
+fn a_bulk_habit_restore_undo_redeletes_every_restored_habit() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let mut habit_of = |title: &str| match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: title.into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    let first = habit_of("first");
+    let second = habit_of("second");
+    h.exec(&StateCommand::DeleteHabit { habit: first })
+        .expect("deleted");
+    h.exec(&StateCommand::DeleteHabit { habit: second })
+        .expect("deleted");
+    h.exec(&StateCommand::RestoreHabitsBulk {
+        ids: vec![first, second],
+    })
+    .expect("restored");
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert!(
+        h.disk.habits.habits[&first].deleted && h.disk.habits.habits[&second].deleted,
+        "both restored habits re-tombstoned"
+    );
+}
+
+#[test]
+fn a_bulk_habit_restore_undo_refuses_when_a_habits_content_moved_since() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "run".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    h.exec(&StateCommand::DeleteHabit { habit })
+        .expect("deleted");
+    h.exec(&StateCommand::RestoreHabitsBulk { ids: vec![habit] })
+        .expect("restored");
+
+    // A third-party write moves the title and its clock.
+    let mut diverged = h.disk.habits.habits[&habit].clone();
+    diverged.title = "renamed".into();
+    diverged.clocks.title = ts(h.now + 9_999);
+    h.disk.habits.habits.insert(habit, diverged);
+    h.sync();
+
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the moved habit content refuses the undo");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            entity: JournalEntity::Habit(_),
+            field: UndoField::Title,
+        }
+    ));
+}
+
+/// The bulk label restore's undo (#1345): the labels twin — every
+/// restored label re-deleted, and a label whose title or color moved
+/// since refuses the whole undo typed, field-named.
+#[test]
+fn a_bulk_label_restore_undo_redeletes_every_restored_label() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let first = h.label(board);
+    let second = h.label(board);
+    h.exec(&StateCommand::DeleteLabel { id: first })
+        .expect("deleted");
+    h.exec(&StateCommand::DeleteLabel { id: second })
+        .expect("deleted");
+    h.exec(&StateCommand::RestoreLabelsBulk {
+        ids: vec![first, second],
+    })
+    .expect("restored");
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert!(
+        h.disk.labels[&first].deleted && h.disk.labels[&second].deleted,
+        "both restored labels re-deleted"
+    );
+}
+
+#[test]
+fn a_bulk_label_restore_undo_refuses_when_a_labels_title_moved_since() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let label = h.label(board);
+    h.exec(&StateCommand::DeleteLabel { id: label })
+        .expect("deleted");
+    h.exec(&StateCommand::RestoreLabelsBulk { ids: vec![label] })
+        .expect("restored");
+    let mut diverged = h.disk.labels[&label].clone();
+    diverged.title = "renamed".into();
+    diverged.clocks.title = ts(h.now + 9_999);
+    h.disk.labels.insert(label, diverged);
+    h.sync();
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the moved label title refuses the undo");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            entity: JournalEntity::Label(_),
+            field: UndoField::Title,
+        }
+    ));
+}
+
+#[test]
+fn a_bulk_label_restore_undo_refuses_when_a_labels_color_moved_since() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let label = h.label(board);
+    h.exec(&StateCommand::DeleteLabel { id: label })
+        .expect("deleted");
+    h.exec(&StateCommand::RestoreLabelsBulk { ids: vec![label] })
+        .expect("restored");
+    let mut diverged = h.disk.labels[&label].clone();
+    diverged.color = crate::entities::Color::new("123456");
+    diverged.clocks.color = ts(h.now + 9_999);
+    h.disk.labels.insert(label, diverged);
+    h.sync();
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the moved label color refuses the undo");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            entity: JournalEntity::Label(_),
+            field: UndoField::Color,
+        }
+    ));
+}
+
+/// The legacy skip inverse selects the mirror verb by the stored
+/// command: undoing a pre-#1520 `SkipHabit` entry UNSKIPS (the mark
+/// clears); the decode-ghost entry never re-skips through the
+/// fallback arm.
+#[test]
+fn a_legacy_skip_undo_flips_the_posture_through_the_mirror_verb() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "water".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(5).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    let window = crate::habit::WindowStart::of_period(
+        crate::habit::PeriodKind::Day,
+        Harness::day().today(ts(1_000_000)),
+    );
+    let key = crate::habit::HabitLogKey { habit, window };
+    // The CURRENT state shows the recorded post truth: the window is
+    // skipped (one mark event) and carries one completion.
+    for ordinal in 0..1_u32 {
+        let at = ts(1_000_000);
+        let id =
+            crate::habit_event::legacy_habit_event_id(habit, window.as_date(), at, Some(ordinal));
+        h.disk.habits.events.insert(
+            id,
+            crate::habit_event::HabitEvent {
+                id,
+                habit,
+                kind: crate::habit_event::HabitEventKind::Completion,
+                at,
+                by: None,
+                deleted: None,
+            },
+        );
+    }
+    let mark_at = ts(1_000_060);
+    let mark_id = crate::habit_event::legacy_habit_event_id(habit, window.as_date(), mark_at, None);
+    h.disk.habits.events.insert(
+        mark_id,
+        crate::habit_event::HabitEvent {
+            id: mark_id,
+            habit,
+            kind: crate::habit_event::HabitEventKind::Skip { window },
+            at: mark_at,
+            by: None,
+            deleted: None,
+        },
+    );
+    let entry = JournalEntry {
+        id: crate::ids::JournalId::from(uuid::Uuid::from_u128(0xF01)),
+        board: Some(board),
+        created_at: ts(1_000_000),
+        parent: None,
+        command: StateCommand::SkipHabit { habit },
+        facts: UndoFacts::PreImages {
+            images: vec![PreImage::HabitLogRow {
+                key,
+                before: Some(crate::habit::HabitLogEntry {
+                    count: 1,
+                    clock: ts(999_000),
+                    by: None,
+                    skip: false,
+                }),
+            }],
+            watermark: UndoWatermark(
+                [(
+                    JournalEntity::HabitLog(key),
+                    EntityStamps::HabitLog(crate::habit::HabitLogEntry {
+                        count: 1,
+                        clock: ts(1_000_000),
+                        by: None,
+                        skip: true,
+                    }),
+                )]
+                .into_iter()
+                .collect(),
+            ),
+        },
+        ops: Vec::new(),
+        pushed: false,
+    };
+    h.disk.journal.entries.push(entry);
+    h.disk.journal.head = Some(crate::ids::JournalId::from(uuid::Uuid::from_u128(0xF01)));
+    h.sync();
+
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert!(
+        !derived_skip(&h.disk, habit, window),
+        "the legacy skip undo cleared the mark"
+    );
+    assert_eq!(derived_count(&h.disk, habit, window), 1, "the count stood");
+}
