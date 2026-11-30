@@ -3620,8 +3620,9 @@ impl WalkMirror {
             reminders: app.reminders.clone(),
             tracking: app.tracking.clone(),
             habits: app.habits.clone(),
-            reflection: app.reflection.clone(),
-            roaming: app.roaming.clone(),
+            // `reflection` and `roaming` are not carried: nothing in
+            // the walk path (undo.rs, command.rs, any walk-reachable
+            // planner) reads them (#1604 items 11–12).
             ..crate::persistence::PersistedState::default()
         };
         disk.outbox = outbox.to_vec();
