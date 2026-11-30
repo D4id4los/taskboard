@@ -83,21 +83,20 @@ fn journal_violation(line: &str) -> bool {
 }
 
 fn rs_sources(root: &Path) -> Vec<PathBuf> {
-    walk(root, root)
+    walk(root)
 }
 
-fn walk(root: &Path, dir: &Path) -> Vec<PathBuf> {
+fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir).expect("readable source tree") {
         let entry = entry.expect("readable entry");
         let path = entry.path();
         if path.is_dir() {
-            found.extend(walk(root, &path));
+            found.extend(walk(&path));
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             found.push(path);
         }
     }
-    let _ = root;
     found
 }
 
