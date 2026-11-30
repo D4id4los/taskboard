@@ -136,8 +136,11 @@ export component LabelsPanel inherits Rectangle {
     // open) or the add button (form closed), then close. The
     // conditional mounts consume their own indices from inside their
     // scopes; the root consumes the ever-mounted set and publishes
-    // the extent/cursor the walk arithmetic reads.
-    property <int> watch-extent: root.form-open ? 9 : 3;
+    // the extent/cursor the walk arithmetic reads. `out` (#854): the
+    // host mounts bind their `walk-stops` to this — the extent law
+    // (`form-open ? 9 : 3`) lives here and nowhere else, so a new
+    // panel stop cannot drift from the host's clamp.
+    out property <int> watch-extent: root.form-open ? 9 : 3;
     init => {
         MaskWalkFacts.extent = self.watch-extent;
         MaskWalkFacts.cursor = 0;

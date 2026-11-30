@@ -23,6 +23,8 @@
 
 use crate::support;
 
+use slint::ComponentHandle as _;
+
 use support::driver::JourneyDriver as _;
 use support::fixture;
 use support::harness::{Harness, focus_stop};
@@ -281,5 +283,54 @@ fn us41_s2_hue_drag_writes_the_draft_hex() {
             presentation::hsv_to_hex(f64::from(hue), sat, val),
             "the hue drag lands the draft on the final position's hue"
         );
+    });
+}
+
+// -- the mask-walk extent's single source (#854) ----------------------
+
+/// The host facts triple (armed, extent, cursor) — the clamp oracle
+/// (the walk journeys' `mask_facts` shape, local to this member).
+fn mask_facts(harness: &Harness) -> (bool, i32, i32) {
+    let mask = harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::MaskWalkFacts>();
+    (mask.get_armed(), mask.get_extent(), mask.get_cursor())
+}
+
+/// The extent law's single-source pin (#854): the host mounts bind
+/// their `walk-stops` to the panel's `watch-extent`, so the form-open
+/// flip re-arms the walk past the roster stops and the host's D-W1-4
+/// clamp cannot amputate it — Tab walks the form's full stop ladder
+/// (the last stop is 8) and wraps to the panel scope. A host literal
+/// drifting from the panel's law clamps the cursor at its stale
+/// extent minus one and fails here (the labels-picker-enlarge plan §8
+/// bug's exact shape, pinned at the derived values).
+#[test]
+fn us40_s5_the_host_walk_tracks_the_panel_extent_through_the_form_flip() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness: &mut Harness| {
+        // The roster posture first: 3 stops (panel, add, close).
+        harness.handle.window().invoke_labels_manage_asked();
+        harness.driver.advance_time(0);
+        assert_eq!(mask_facts(&*harness), (true, 3, 0), "the roster extent");
+        // The form flip: the panel re-arms 9; the host's `walk-stops`
+        // binds the same source, so the clamp allows the full ladder.
+        harness
+            .handle
+            .window()
+            .invoke_labels_overlay_add_requested();
+        harness.driver.advance_time(0);
+        assert_eq!(mask_facts(&*harness).1, 9, "the form extent");
+        // Tab to the last stop and past it: cursor 8, then wrap —
+        // a stale host extent (3) would clamp the cursor at 2.
+        for expected in 1..=8_i32 {
+            harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+            harness.driver.advance_time(0);
+            assert_eq!(mask_facts(&*harness).2, expected, "stop {expected}");
+        }
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_facts(&*harness).2, 0, "the walk wrapped");
     });
 }
