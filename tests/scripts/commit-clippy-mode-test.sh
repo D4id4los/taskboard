@@ -39,6 +39,14 @@ new_fixture_repo() { # new_fixture_repo <name> -> prints repo path
   cp "$root/.githooks/pre-commit" "$repo/.githooks/"
   cp "$root/scripts/check_slint_tokens.py" "$repo/scripts/"
   printf '# docs\nhello\n' >"$repo/docs/readme.md"
+  # Warm build cache (#1424 premise): the helper's warmth check must see
+  # a target dir that has actually built before. Both layout markers are
+  # created — classic `debug/.fingerprint` (Cargo <1.100) and the new
+  # `debug/build` (Cargo 1.100+, #1675) — so the verdicts below exercise
+  # the staged-diff logic, not an accidental cold cache.
+  mkdir -p "$repo/target/debug/.fingerprint/fp" "$repo/target/debug/build/crate/hash"
+  printf 'x\n' >"$repo/target/debug/.fingerprint/fp/marker"
+  printf 'x\n' >"$repo/target/debug/build/crate/hash/fingerprint"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m init
   echo "$repo"
@@ -84,6 +92,34 @@ repo4="$(new_fixture_repo repo4)"
 verdict="$(cd "$repo4" && bash "$repo4/scripts/commit-clippy-mode.sh")"
 [[ $verdict == gated ]] || fail "4: empty stage gave '$verdict', want gated"
 echo "ok 4 - empty stage -> gated (conservative default)"
+
+# ---------------------------------------------------------------------------
+# 4a. Cargo 1.100 build-dir layout (#1675): with ONLY the new
+#     `debug/build` marker (no classic `debug/.fingerprint` — the layout
+#     Cargo 1.100 actually produces), a docs-only staged set still
+#     admits preflight.
+# ---------------------------------------------------------------------------
+repo4a="$(new_fixture_repo repo4a)"
+rm -rf "$repo4a/target/debug/.fingerprint"
+git -C "$repo4a" add -A
+printf 'more\n' >>"$repo4a/docs/readme.md"
+git -C "$repo4a" add docs/
+verdict="$(cd "$repo4a" && bash "$repo4a/scripts/commit-clippy-mode.sh")"
+[[ $verdict == preflight ]] || fail "4a: new-layout-only warmth gave '$verdict', want preflight"
+echo "ok 4a - Cargo 1.100 debug/build-only warmth -> preflight"
+
+# ---------------------------------------------------------------------------
+# 4b. Cold cache (#1424 premise, layout-independent): when NEITHER
+#     warmth marker is non-empty, a docs-only staged set falls back to
+#     gated (conservative default).
+# ---------------------------------------------------------------------------
+repo4b="$(new_fixture_repo repo4b)"
+rm -rf "$repo4b/target/debug/.fingerprint" "$repo4b/target/debug/build"
+printf 'more\n' >>"$repo4b/docs/readme.md"
+git -C "$repo4b" add docs/
+verdict="$(cd "$repo4b" && bash "$repo4b/scripts/commit-clippy-mode.sh")"
+[[ $verdict == gated ]] || fail "4b: cold cache gave '$verdict', want gated"
+echo "ok 4b - cold cache (both markers absent) -> gated"
 
 # ---------------------------------------------------------------------------
 # 5. The proof-of-law test (#1274, AC-1): with the memory-gate lock HELD
@@ -139,4 +175,4 @@ wait "$hook_pid" && hook_ok=1 || true
 grep -q '^cargo-stub invoked: clippy --workspace' "$log" || fail "5: the stubbed clippy step never ran (log: $(cat "$log" 2>/dev/null))"
 echo "ok 5 - docs-only clippy step completed through --preflight while the memory-gate lock was HELD"
 
-echo "commit-clippy-mode fixture: 5/5 ok"
+echo "commit-clippy-mode fixture: 7/7 ok"

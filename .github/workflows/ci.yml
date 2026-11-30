@@ -94,6 +94,14 @@ jobs:
         # guards, gate-wrapper auto-export, and commit-clippy-mode warmth.
         run: bash tests/scripts/target-dir-for-branch-test.sh
 
+      - name: Commit-Clippy-Mode Fixture Test
+        # Pins scripts/commit-clippy-mode.sh (#1274/#1424/#1675): the
+        # docs-only preflight admission, the gated conservative defaults,
+        # and the Cargo 1.100 debug/build warmth layout. Every
+        # tests/scripts/*-test.sh must run here (#1675) — a red script
+        # test that only fails on dev boxes sat unnoticed on main.
+        run: bash tests/scripts/commit-clippy-mode-test.sh
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest

@@ -10,7 +10,9 @@
 # Verdict:
 #   preflight — NO staged path is Rust-relevant (docs-only commits) AND
 #               this worktree's build cache is warm (a non-empty
-#               worktree-local target/debug/.fingerprint). BOTH
+#               worktree-local target/debug/.fingerprint (classic
+#               layout) or target/debug/build (Cargo 1.100+ layout,
+#               #1675)). BOTH
 #               premises must hold (#1424): the warm-cache premise was
 #               implicit until a fresh worktree's docs-only commit ran
 #               a cold `cargo clippy --workspace --all-targets`
@@ -78,9 +80,25 @@ fi
 if [[ -z $target_dir ]]; then
   target_dir="$(git rev-parse --show-toplevel)/target"
 fi
-fingerprint_dir="${target_dir%/}/debug/.fingerprint"
-if [[ ! -d $fingerprint_dir ]] || [[ -z $(ls -A "$fingerprint_dir" 2>/dev/null) ]]; then
-  echo "gated"
-else
+# Warmth markers, layout-dependent (#1675): classic Cargo (<1.100) keeps
+# fingerprints in `debug/.fingerprint`; Cargo 1.100's new build-dir layout
+# dropped that directory entirely — fingerprints now live under
+# `debug/build/<crate>/<hash>/fingerprint`. Either a non-empty
+# `debug/.fingerprint` or a non-empty `debug/build` proves the target dir
+# has actually built before; an unreadable or missing marker ⇒ gated
+# (conservative default, unchanged).
+debug_dir="${target_dir%/}/debug"
+classic_fingerprints="${debug_dir}/.fingerprint"
+new_layout_builds="${debug_dir}/build"
+warm=false
+for marker in "$classic_fingerprints" "$new_layout_builds"; do
+  if [[ -d $marker ]] && [[ -n $(ls -A "$marker" 2>/dev/null) ]]; then
+    warm=true
+    break
+  fi
+done
+if $warm; then
   echo "preflight"
+else
+  echo "gated"
 fi
