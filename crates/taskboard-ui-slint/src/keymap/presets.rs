@@ -1091,8 +1091,9 @@ static EMACS_S0: &[(ActionId, ContextId, &[&str])] = &[
         &["Ctrl+g", "Ctrl+g"],
     ),
     // Round 3 (D29, #231): the banner verbs join the C-c domain
-    // family (C-c C-m avoided — Ctrl+M is CR-ambiguous; distinct from
-    // C-c Ctrl+b board-create — no prefix relation).
+    // family (C-c C-m avoided — Ctrl+M is CR-ambiguous; wave 1 D-4,
+    // #1628 moved BoardCreate off C-c Ctrl+b onto C-c N, so this
+    // Global row is unambiguous in every chain including Board).
     (
         ActionId::ReminderSnooze,
         ContextId::Global,
@@ -1208,13 +1209,14 @@ static EMACS_S0B: &[(ActionId, ContextId, &[&str])] = &[
     // second stroke in this preset's every chain (chain-verified);
     // BoardDelete keeps C-c Ctrl+d, now unambiguous at the detail
     // too; the row spells the shifted identity canonically
-    // (Ctrl+Shift+d — the chorded-letter spelling law, test-pinned). C-c ' the description editor (chorded printable, shift
-    // kept by the chord rule).
+    // (Ctrl+Shift+d — the chorded-letter spelling law, test-pinned).
     (
         ActionId::TaskDueEdit,
         ContextId::TaskDetail,
         &["Ctrl+c", "Ctrl+Shift+d"],
     ),
+    // C-c ' opens the description editor (bare printable second
+    // stroke; unambiguous in every chain).
     (
         ActionId::TaskDescriptionEdit,
         ContextId::TaskDetail,
@@ -1467,8 +1469,9 @@ static EMACS_S1: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::BoardNext, ContextId::Board, &["b"]),
     (ActionId::BoardPrevious, ContextId::Board, &["B"]),
     // The switcher flyout's opener (UX R-4 D-4, #794): the C-c
-    // family's free bare g second stroke (C-c Ctrl+b is board-create
-    // — the chord stays unambiguous; the lone C-g is move-cancel).
+    // family's free bare g second stroke (C-c N is board-create and
+    // C-c Ctrl+b is reminder-mute — the chord stays unambiguous; the
+    // lone C-g is move-cancel).
     (ActionId::BoardSelect, ContextId::Board, &["Ctrl+c", "g"]),
     // Round 2 (D18): the org-mode C-c family extends — bare second
     // strokes for stack verbs, chorded for board verbs.
@@ -1482,14 +1485,16 @@ static EMACS_S1: &[(ActionId, ContextId, &[&str])] = &[
     ),
     // Board-create (re-spelled by the wave-1 D-4 bundle, #1628): the
     // bare-shift second stroke C-c N — the landed C-c X bare-shift
-    // twin precedent. The old C-c Ctrl+b was SequenceDrawn-identical
+    // twin precedent. The old C-c Ctrl+b was sequence-identical
     // to ReminderMute's Global row: the Board row won the board chain
     // (presses opened new boards over armed banners) and the
     // documented mute chord was dead on the app's main surface. The
-    // bell mnemonic keeps C-c Ctrl+b; C-c N identity-folds onto
-    // Ctrl+Shift+n as a second stroke — unbound in this preset's
-    // every chain (chain-verified; the C-c Ctrl+N candidate was
-    // trapped by TaskScheduleTomorrow's C-c Ctrl+n and rejected).
+    // bell mnemonic keeps C-c Ctrl+b; `N` is a bare-shift printable
+    // (`ctrl=false, key='N'`), distinct from `Ctrl+Shift+n` and
+    // `Ctrl+n`, and unbound as a `C-c` second stroke in every chain
+    // (chain-verified; the C-c Ctrl+N candidate was trapped by
+    // TaskScheduleTomorrow's C-c Ctrl+n via chorded-letter folding
+    // and rejected).
     (ActionId::BoardCreate, ContextId::Board, &["Ctrl+c", "N"]),
     (ActionId::BoardRename, ContextId::Board, &["Ctrl+c", "b"]),
     // The color picker's opener (UX R-4 D-1, #791): the C-c family's

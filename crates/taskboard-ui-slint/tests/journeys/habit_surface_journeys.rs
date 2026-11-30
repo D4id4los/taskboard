@@ -52,7 +52,7 @@ fn state_habit_at(
     id
 }
 
-fn state_habit(state: &mut AppState, board: taskboard_domain::BoardId) -> HabitId {
+pub(crate) fn state_habit(state: &mut AppState, board: taskboard_domain::BoardId) -> HabitId {
     state_habit_at(state, board, 0, "water", 2)
 }
 
