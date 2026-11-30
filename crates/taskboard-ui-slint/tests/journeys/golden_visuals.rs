@@ -1796,6 +1796,39 @@ use taskboard_ui_slint::keymap::Stroke;
 
 /// The gap goldens' shared path shape: `<surface>-1.0-<width>.png`
 /// (the width rides the actual capture axis; the #1390 law).
+/// The gap-golden tail shared by the wave-1 surfaces' captures (the
+/// snapshot/contract/regen-or-compare block that used to repeat per
+/// surface): asserts the renderer-presence contract, then regenerates
+/// (with the manifest upsert) or compares against the committed PNG.
+fn finish_gap_golden(
+    snapshot: &Rgba8Image,
+    surface: &str,
+    width: u32,
+    meta: &GoldenMeta,
+    regen: bool,
+    label: &str,
+) {
+    assert_eq!(
+        (snapshot.width, snapshot.height),
+        (width, HEIGHT),
+        "renderer-presence contract at the {label} golden"
+    );
+    let path = gap_golden_path(surface, width);
+    if regen {
+        let bytes = golden_compare::encode_png(snapshot).expect("encodes");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, bytes).expect("writes");
+        manifest_record(&path, meta, width, HEIGHT);
+        return;
+    }
+    let bytes = std::fs::read(&path)
+        .unwrap_or_else(|error| panic!("golden {} readable: {error}", path.display()));
+    let golden: Rgba8Image =
+        golden_compare::decode_png(&bytes).expect("the committed golden decodes as RGBA8");
+    golden_compare::matches(&golden, snapshot)
+        .unwrap_or_else(|error| panic!("golden {} drifted: {error}", path.display()));
+}
+
 fn gap_golden_path(surface: &str, width: u32) -> PathBuf {
     PathBuf::from(format!(
         "{}/tests/goldens/{surface}-1.0-{width}.png",
@@ -2221,29 +2254,18 @@ fn capture_search_palette(driver: &mut SlintDriver, width: u32, regen: bool) {
         (width, HEIGHT),
         "renderer-presence contract at the palette golden"
     );
-    let path = gap_golden_path("search-palette", width);
-    if regen {
-        let bytes = golden_compare::encode_png(&snapshot).expect("encodes");
-        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
-        std::fs::write(&path, bytes).expect("writes");
-        manifest_record(
-            &path,
-            &GoldenMeta {
-                fixture: "golden_state_enriched_at(PINNED_NOW)",
-                state: "search palette open; typed query with roster hits",
-                scale: 1.0,
-            },
-            width,
-            HEIGHT,
-        );
-        return;
-    }
-    let bytes = std::fs::read(&path)
-        .unwrap_or_else(|error| panic!("golden {} readable: {error}", path.display()));
-    let golden: Rgba8Image =
-        golden_compare::decode_png(&bytes).expect("the committed golden decodes as RGBA8");
-    golden_compare::matches(&golden, &snapshot)
-        .unwrap_or_else(|error| panic!("golden {} drifted: {error}", path.display()));
+    finish_gap_golden(
+        &snapshot,
+        "search-palette",
+        width,
+        &GoldenMeta {
+            fixture: "golden_state_enriched_at(PINNED_NOW)",
+            state: "search palette open; typed query with roster hits",
+            scale: 1.0,
+        },
+        regen,
+        "palette",
+    );
 }
 
 /// The capture runner for the `search_palette` family: one driver environment
@@ -2378,29 +2400,18 @@ fn capture_settings(driver: &mut SlintDriver, width: u32, regen: bool) {
         (width, HEIGHT),
         "renderer-presence contract at the settings golden"
     );
-    let path = gap_golden_path("settings", width);
-    if regen {
-        let bytes = golden_compare::encode_png(&snapshot).expect("encodes");
-        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
-        std::fs::write(&path, bytes).expect("writes");
-        manifest_record(
-            &path,
-            &GoldenMeta {
-                fixture: "golden_state_enriched_at + bound Deck connection",
-                state: "settings view; connection cards + board roster rows",
-                scale: 1.0,
-            },
-            width,
-            HEIGHT,
-        );
-        return;
-    }
-    let bytes = std::fs::read(&path)
-        .unwrap_or_else(|error| panic!("golden {} readable: {error}", path.display()));
-    let golden: Rgba8Image =
-        golden_compare::decode_png(&bytes).expect("the committed golden decodes as RGBA8");
-    golden_compare::matches(&golden, &snapshot)
-        .unwrap_or_else(|error| panic!("golden {} drifted: {error}", path.display()));
+    finish_gap_golden(
+        &snapshot,
+        "settings",
+        width,
+        &GoldenMeta {
+            fixture: "golden_state_enriched_at + bound Deck connection",
+            state: "settings view; connection cards + board roster rows",
+            scale: 1.0,
+        },
+        regen,
+        "settings",
+    );
 }
 
 /// The capture runner for the `settings` family: one driver environment

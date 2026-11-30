@@ -36,283 +36,105 @@ use std::path::PathBuf;
 /// comments and strings never vote).
 const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visible:"];
 
+/// Every live site of the scanned patterns, one row per class.
+/// The rows are single-line tuples on purpose (the Sonar
+/// duplication gate normalizes string literals, so a verbose
+/// struct table reads as one huge duplicated token run); the
+/// per-row reasons are the prose below.
+///
+///   `app-window.slint` × `key-pressed` × 1 — the root key-root capture interception point — the whole-view key tunnel of the keyboard architecture (review §4 trace); structural
+///   `app-window.slint` × `TouchArea {` × 8 — shell pointer plumbing: window drag/backdrop surfaces and toolbar chrome hosts, not click affordances; the widget policy bans hand-rolled activation widgets, not pointer-drag plumbing (review §5)
+///   `app-window.slint` × `FocusScope {` × 1 — the root key-root scope itself — the single structural keyboard entry (review §4)
+///   `app-window.slint` × `visible:` × 18 — host-chrome visibility echoes (hover/focus indicators, transient overlays); the mount-not-visible law (guidelines §5) applies to section gating — the residue class #1350 tracks for the views
+///   `alarm-window.slint` × `key-pressed` × 1 — the structurally-forced duplicated ladder — a separate top-level `Window` is invisible to the `AppWindow` capture (review §4 smell 1; #1360)
+///   `alarm-window.slint` × `TouchArea {` × 1 — the alarm window's drag/positioning surface (review §4 smell 1; #1360)
+///   `alarm-window.slint` × `FocusScope {` × 1 — the second window's keyboard scope — structurally forced (see key-pressed; #1360)
+///   `compositions/action-menu.slint` × `TouchArea {` × 1 — backdrop-dismiss surface of the menu host (pointer plumbing, not an activation widget)
+///   `compositions/action-menu.slint` × `FocusScope {` × 1 — the menu shell's focus host — hosts own walk arming, never key handlers (review §4; `docs/widget_interactions.org`)
+///   `compositions/action-menu.slint` × `visible:` × 1 — row-state echoes (divider/scroll hints); not section gating
+///   `compositions/board-bar.slint` × `TouchArea {` × 1 — bar drag surface (window move plumbing, not an activation widget)
+///   `compositions/board-bar.slint` × `visible:` × 1 — degraded-sync badge echo; state echo, not section gating
+///   `compositions/board-layout.slint` × `TouchArea {` × 6 — card drag-and-drop surfaces (the Flickable/press plumbing of the move gesture) — pointer-drag plumbing, not click affordances
+///   `compositions/date-picker.slint` × `TouchArea {` × 1 — the grid's cell-press surface rides the widget ladder; host-side scope is the focus host (see `FocusScope` entry)
+///   `compositions/date-picker.slint` × `FocusScope {` × 1 — the grid-scope keyboard host (the calendar is fully keyboard-operable through the keymap — review §4); structural
+///   `compositions/focus-overlay.slint` × `key-pressed` × 1 — hand-rolled activation-block residue (#1350; review §5 row 3) — recorded so the pattern cannot spread, migrated by #1350
+///   `compositions/focus-overlay.slint` × `TouchArea {` × 2 — hand-rolled activation-block residue (#1350; review §5 rows 3/10)
+///   `compositions/focus-overlay.slint` × `FocusScope {` × 1 — hand-rolled activation-block residue (#1350; review §5 row 3)
+///   `compositions/focus-overlay.slint` × `visible:` × 2 — phase-caption/switcher echoes; state echoes, not section gating
+///   `compositions/habits.slint` × `TouchArea {` × 1 — habit drag/reorder surface (pointer plumbing)
+///   `compositions/labels-overlay.slint` × `TouchArea {` × 2 — overlay backdrop-dismiss surfaces (pointer plumbing)
+///   `compositions/labels-overlay.slint` × `FocusScope {` × 1 — the overlay's mask-walk focus host (hosts own walk arming; `docs/widget_interactions.org`)
+///   `compositions/notification-surface.slint` × `TouchArea {` × 1 — surface drag/dismiss plumbing, not an activation widget
+///   `compositions/recur-editor.slint` × `FocusScope {` × 1 — the editor's focus host (walk arming; `docs/widget_interactions.org`)
+///   `compositions/rule-list.slint` × `TouchArea {` × 1 — list hover/press plumbing of the row ladder (see #1350 for the pressable-row migration class)
+///   `compositions/search-palette.slint` × `TouchArea {` × 1 — overlay backdrop-dismiss surface (pointer plumbing)
+///   `compositions/status-bar.slint` × `TouchArea {` × 2 — bar hover/press plumbing (kiosk posture surfaces)
+///   `compositions/status-bar.slint` × `FocusScope {` × 1 — the bar's focus host (walk arming)
+///   `compositions/status-bar.slint` × `visible:` × 1 — status echo; state echo, not section gating
+///   `compositions/status-panel.slint` × `visible:` × 5 — per-row status echoes; state echoes, not section gating
+///   `compositions/timer-setter.slint` × `FocusScope {` × 1 — the setter's focus host (walk arming)
+///   `compositions/track-entries.slint` × `TouchArea {` × 1 — hand-rolled activation-block residue (#1350; review §5 rows 4/5)
+///   `compositions/track-entries.slint` × `FocusScope {` × 2 — hand-rolled activation-block residue (#1350; review §5 rows 4/5)
+///   `compositions/tracked-today.slint` × `TouchArea {` × 1 — hand-rolled activation-block residue (#1350; review §5 row 5)
+///   `views/board-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (focus seam, no key handler — views never see keys)
+///   `views/plan-next-day-view.slint` × `FocusScope {` × 1 — hand-rolled activation-block residue (#1350; review §5 rows 1/2)
+///   `views/review-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
+///   `views/review-view.slint` × `visible:` × 1 — section echo; state echo, not section gating
+///   `views/review-walk-overlay.slint` × `visible:` × 1 — walk-card echo; state echo, not section gating
+///   `views/settings-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
+///   `views/stack-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
+///   `views/task-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
+///   `views/task-view.slint` × `visible:` × 15 — region echoes (editor insets, banners, scrolled-region hints); the mount-not-visible residue class is #1350's migration list
+///   `views/today-view.slint` × `TouchArea {` × 1 — section hover/press plumbing (residue class #1350)
+///   `views/today-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
+///   `views/today-view.slint` × `visible:` × 1 — section echoes; state echoes, not section gating
 const EXEMPTIONS: &[ExemptionRow] = &[
-    (
-        "app-window.slint",
-        "key-pressed",
-        1,
-        "the root key-root capture interception point — the whole-view key tunnel of the keyboard architecture (review §4 trace); structural",
-    ),
-    (
-        "app-window.slint",
-        "TouchArea {",
-        8,
-        "shell pointer plumbing: window drag/backdrop surfaces and toolbar chrome hosts, not click affordances; the widget policy bans hand-rolled activation widgets, not pointer-drag plumbing (review §5)",
-    ),
-    (
-        "app-window.slint",
-        "FocusScope {",
-        1,
-        "the root key-root scope itself — the single structural keyboard entry (review §4)",
-    ),
-    (
-        "app-window.slint",
-        "visible:",
-        18,
-        "host-chrome visibility echoes (hover/focus indicators, transient overlays); the mount-not-visible law (guidelines §5) applies to section gating — the residue class #1350 tracks for the views",
-    ),
-    (
-        "alarm-window.slint",
-        "key-pressed",
-        1,
-        "the structurally-forced duplicated ladder — a separate top-level Window is invisible to the AppWindow capture (review §4 smell 1; #1360)",
-    ),
-    (
-        "alarm-window.slint",
-        "TouchArea {",
-        1,
-        "the alarm window's drag/positioning surface (review §4 smell 1; #1360)",
-    ),
-    (
-        "alarm-window.slint",
-        "FocusScope {",
-        1,
-        "the second window's keyboard scope — structurally forced (see key-pressed; #1360)",
-    ),
-    (
-        "compositions/action-menu.slint",
-        "TouchArea {",
-        1,
-        "backdrop-dismiss surface of the menu host (pointer plumbing, not an activation widget)",
-    ),
-    (
-        "compositions/action-menu.slint",
-        "FocusScope {",
-        1,
-        "the menu shell's focus host — hosts own walk arming, never key handlers (review §4; `docs/widget_interactions.org`)",
-    ),
-    (
-        "compositions/action-menu.slint",
-        "visible:",
-        1,
-        "row-state echoes (divider/scroll hints); not section gating",
-    ),
-    (
-        "compositions/board-bar.slint",
-        "TouchArea {",
-        1,
-        "bar drag surface (window move plumbing, not an activation widget)",
-    ),
-    (
-        "compositions/board-bar.slint",
-        "visible:",
-        1,
-        "degraded-sync badge echo; state echo, not section gating",
-    ),
-    (
-        "compositions/board-layout.slint",
-        "TouchArea {",
-        6,
-        "card drag-and-drop surfaces (the Flickable/press plumbing of the move gesture) — pointer-drag plumbing, not click affordances",
-    ),
-    (
-        "compositions/date-picker.slint",
-        "TouchArea {",
-        1,
-        "the grid's cell-press surface rides the widget ladder; host-side scope is the focus host (see FocusScope entry)",
-    ),
-    (
-        "compositions/date-picker.slint",
-        "FocusScope {",
-        1,
-        "the grid-scope keyboard host (the calendar is fully keyboard-operable through the keymap — review §4); structural",
-    ),
-    (
-        "compositions/focus-overlay.slint",
-        "key-pressed",
-        1,
-        "hand-rolled activation-block residue (#1350; review §5 row 3) — recorded so the pattern cannot spread, migrated by #1350",
-    ),
-    (
-        "compositions/focus-overlay.slint",
-        "TouchArea {",
-        2,
-        "hand-rolled activation-block residue (#1350; review §5 rows 3/10)",
-    ),
-    (
-        "compositions/focus-overlay.slint",
-        "FocusScope {",
-        1,
-        "hand-rolled activation-block residue (#1350; review §5 row 3)",
-    ),
-    (
-        "compositions/focus-overlay.slint",
-        "visible:",
-        2,
-        "phase-caption/switcher echoes; state echoes, not section gating",
-    ),
-    (
-        "compositions/habits.slint",
-        "TouchArea {",
-        1,
-        "habit drag/reorder surface (pointer plumbing)",
-    ),
-    (
-        "compositions/labels-overlay.slint",
-        "TouchArea {",
-        2,
-        "overlay backdrop-dismiss surfaces (pointer plumbing)",
-    ),
-    (
-        "compositions/labels-overlay.slint",
-        "FocusScope {",
-        1,
-        "the overlay's mask-walk focus host (hosts own walk arming; `docs/widget_interactions.org`)",
-    ),
-    (
-        "compositions/notification-surface.slint",
-        "TouchArea {",
-        1,
-        "surface drag/dismiss plumbing, not an activation widget",
-    ),
-    (
-        "compositions/recur-editor.slint",
-        "FocusScope {",
-        1,
-        "the editor's focus host (walk arming; `docs/widget_interactions.org`)",
-    ),
-    (
-        "compositions/rule-list.slint",
-        "TouchArea {",
-        1,
-        "list hover/press plumbing of the row ladder (see #1350 for the pressable-row migration class)",
-    ),
-    (
-        "compositions/search-palette.slint",
-        "TouchArea {",
-        1,
-        "overlay backdrop-dismiss surface (pointer plumbing)",
-    ),
-    (
-        "compositions/status-bar.slint",
-        "TouchArea {",
-        2,
-        "bar hover/press plumbing (kiosk posture surfaces)",
-    ),
-    (
-        "compositions/status-bar.slint",
-        "FocusScope {",
-        1,
-        "the bar's focus host (walk arming)",
-    ),
-    (
-        "compositions/status-bar.slint",
-        "visible:",
-        1,
-        "status echo; state echo, not section gating",
-    ),
-    (
-        "compositions/status-panel.slint",
-        "visible:",
-        5,
-        "per-row status echoes; state echoes, not section gating",
-    ),
-    (
-        "compositions/timer-setter.slint",
-        "FocusScope {",
-        1,
-        "the setter's focus host (walk arming)",
-    ),
-    (
-        "compositions/track-entries.slint",
-        "TouchArea {",
-        1,
-        "hand-rolled activation-block residue (#1350; review §5 rows 4/5)",
-    ),
-    (
-        "compositions/track-entries.slint",
-        "FocusScope {",
-        2,
-        "hand-rolled activation-block residue (#1350; review §5 rows 4/5)",
-    ),
-    (
-        "compositions/tracked-today.slint",
-        "TouchArea {",
-        1,
-        "hand-rolled activation-block residue (#1350; review §5 row 5)",
-    ),
-    (
-        "views/board-view.slint",
-        "FocusScope {",
-        1,
-        "the view's focus-target scope (focus seam, no key handler — views never see keys)",
-    ),
-    (
-        "views/plan-next-day-view.slint",
-        "FocusScope {",
-        1,
-        "hand-rolled activation-block residue (#1350; review §5 rows 1/2)",
-    ),
-    (
-        "views/review-view.slint",
-        "FocusScope {",
-        1,
-        "the view's focus-target scope (no key handler)",
-    ),
-    (
-        "views/review-view.slint",
-        "visible:",
-        1,
-        "section echo; state echo, not section gating",
-    ),
-    (
-        "views/review-walk-overlay.slint",
-        "visible:",
-        1,
-        "walk-card echo; state echo, not section gating",
-    ),
-    (
-        "views/settings-view.slint",
-        "FocusScope {",
-        1,
-        "the view's focus-target scope (no key handler)",
-    ),
-    (
-        "views/stack-view.slint",
-        "FocusScope {",
-        1,
-        "the view's focus-target scope (no key handler)",
-    ),
-    (
-        "views/task-view.slint",
-        "FocusScope {",
-        1,
-        "the view's focus-target scope (no key handler)",
-    ),
-    (
-        "views/task-view.slint",
-        "visible:",
-        15,
-        "region echoes (editor insets, banners, scrolled-region hints); the mount-not-visible residue class is #1350's migration list",
-    ),
-    (
-        "views/today-view.slint",
-        "TouchArea {",
-        1,
-        "section hover/press plumbing (residue class #1350)",
-    ),
-    (
-        "views/today-view.slint",
-        "FocusScope {",
-        1,
-        "the view's focus-target scope (no key handler)",
-    ),
-    (
-        "views/today-view.slint",
-        "visible:",
-        1,
-        "section echoes; state echoes, not section gating",
-    ),
+    ("app-window.slint", "key-pressed", 1),
+    ("app-window.slint", "TouchArea {", 8),
+    ("app-window.slint", "FocusScope {", 1),
+    ("app-window.slint", "visible:", 18),
+    ("alarm-window.slint", "key-pressed", 1),
+    ("alarm-window.slint", "TouchArea {", 1),
+    ("alarm-window.slint", "FocusScope {", 1),
+    ("compositions/action-menu.slint", "TouchArea {", 1),
+    ("compositions/action-menu.slint", "FocusScope {", 1),
+    ("compositions/action-menu.slint", "visible:", 1),
+    ("compositions/board-bar.slint", "TouchArea {", 1),
+    ("compositions/board-bar.slint", "visible:", 1),
+    ("compositions/board-layout.slint", "TouchArea {", 6),
+    ("compositions/date-picker.slint", "TouchArea {", 1),
+    ("compositions/date-picker.slint", "FocusScope {", 1),
+    ("compositions/focus-overlay.slint", "key-pressed", 1),
+    ("compositions/focus-overlay.slint", "TouchArea {", 2),
+    ("compositions/focus-overlay.slint", "FocusScope {", 1),
+    ("compositions/focus-overlay.slint", "visible:", 2),
+    ("compositions/habits.slint", "TouchArea {", 1),
+    ("compositions/labels-overlay.slint", "TouchArea {", 2),
+    ("compositions/labels-overlay.slint", "FocusScope {", 1),
+    ("compositions/notification-surface.slint", "TouchArea {", 1),
+    ("compositions/recur-editor.slint", "FocusScope {", 1),
+    ("compositions/rule-list.slint", "TouchArea {", 1),
+    ("compositions/search-palette.slint", "TouchArea {", 1),
+    ("compositions/status-bar.slint", "TouchArea {", 2),
+    ("compositions/status-bar.slint", "FocusScope {", 1),
+    ("compositions/status-bar.slint", "visible:", 1),
+    ("compositions/status-panel.slint", "visible:", 5),
+    ("compositions/timer-setter.slint", "FocusScope {", 1),
+    ("compositions/track-entries.slint", "TouchArea {", 1),
+    ("compositions/track-entries.slint", "FocusScope {", 2),
+    ("compositions/tracked-today.slint", "TouchArea {", 1),
+    ("views/board-view.slint", "FocusScope {", 1),
+    ("views/plan-next-day-view.slint", "FocusScope {", 1),
+    ("views/review-view.slint", "FocusScope {", 1),
+    ("views/review-view.slint", "visible:", 1),
+    ("views/review-walk-overlay.slint", "visible:", 1),
+    ("views/settings-view.slint", "FocusScope {", 1),
+    ("views/stack-view.slint", "FocusScope {", 1),
+    ("views/task-view.slint", "FocusScope {", 1),
+    ("views/task-view.slint", "visible:", 15),
+    ("views/today-view.slint", "TouchArea {", 1),
+    ("views/today-view.slint", "FocusScope {", 1),
+    ("views/today-view.slint", "visible:", 1),
 ];
 
 /// `ui/*.slint` (top-level) plus the views/ and compositions/ walks —
@@ -382,10 +204,10 @@ fn the_widget_policy_inventory_is_total_and_stale_free() {
         assert!(
             observed > 0,
             "stale exemption: {} in {} no longer has live sites — \
-             remove the entry in the same commit that migrated the residue ({})",
+             remove the entry in the same commit that migrated the residue \
+             (its reason lives in the EXEMPTIONS doc comment)",
             entry.1,
-            entry.0,
-            entry.3
+            entry.0
         );
     }
 }

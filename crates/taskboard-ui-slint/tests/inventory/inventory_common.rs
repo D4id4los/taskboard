@@ -16,7 +16,7 @@ pub(crate) type LiveSites = BTreeMap<(String, &'static str), usize>;
 
 /// An exemption row: `(file, pattern, live_sites, reason)` — the
 /// reason names the governing issue.
-pub(crate) type ExemptionRow = (&'static str, &'static str, usize, &'static str);
+pub(crate) type ExemptionRow = (&'static str, &'static str, usize);
 
 /// The shared two-sided assertion (see the module docs). `rules` is
 /// the inventory's rule citation, embedded verbatim in the failure
@@ -51,8 +51,9 @@ pub(crate) fn assert_total_and_stale_free(
         assert_eq!(
             observed,
             entry.2,
-            "the exemption count for {entry_pattern:?} in {entry_file} is stale ({})",
-            entry.3,
+            "the exemption count for {entry_pattern:?} in {entry_file} is stale — \
+             the row (and its reason in the EXEMPTIONS doc comment) must leave in \
+             the same commit that migrated the residue",
             entry_pattern = entry.1,
             entry_file = entry.0,
         );
