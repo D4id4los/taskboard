@@ -8,145 +8,133 @@
 //! the keymap contract suite's layer; this file is the window-level
 //! ride-along the wiring rows name.
 
+use crate::habit_surface_journeys::state_habit;
+use crate::small_gated_journeys::{mount_task_detail, past_due, seed_daily_recur};
 use crate::support;
+use crate::walk_planner_support as planner_support;
 
+use slint::Model as _;
 use support::driver::JourneyDriver as _;
 use support::fixture;
+use support::focus_journey::JourneyHarness;
 use support::harness::Harness;
 
-use taskboard_domain::habit::HabitClocks;
-use taskboard_domain::{AppState, HabitId, NonZeroCount, StateCommand};
+use taskboard_domain::{AppState, StateCommand};
 use taskboard_ui_slint::UiSettings;
 use taskboard_ui_slint::actions::ActionId;
+use taskboard_ui_slint::keymap::Preset;
 use taskboard_ui_slint::keymap::stroke::{self, Stroke};
 
 fn parse(spelling: &str) -> Stroke {
     stroke::parse(spelling).unwrap_or_else(|e| panic!("{spelling} parses: {e}"))
 }
 
-/// The journeys' habit fixture row (the habit-surface journeys'
-/// recipe): one live daily habit on the fixture board.
-fn state_habit(state: &mut AppState, board: taskboard_domain::BoardId) -> HabitId {
-    let habit = taskboard_domain::habit::Habit {
-        id: HabitId::from_uuid(uuid::Uuid::now_v7()),
-        board,
-        title: "water".to_owned(),
-        description: String::new(),
-        target: taskboard_domain::HabitTarget::PerDay(NonZeroCount::new(2).unwrap()),
-        order: 0,
-        anchor_time: None,
-        anchor_day: None,
-        scheduled_days: None,
-        reminder: None,
-        clocks: HabitClocks::all(fixture::PINNED_NOW),
-        continued_from: None,
-        deleted: false,
-        paused_until: None,
-        by: None,
+/// Presses a stroke sequence one press at a time (the resolver
+/// composes multi-stroke sequences across successive deliveries).
+fn press_seq(harness: &mut JourneyHarness, spellings: &[&str]) {
+    for spelling in spellings {
+        harness.stroke(parse(spelling));
+    }
+}
+
+/// Mounts a frozen-clock Today journey with one live habit focused via
+/// `NavLastItem`, then runs `verify`.
+fn today_habit_journey(verify: impl FnOnce(&mut Harness) + Send + 'static) {
+    let (_fixture, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    let settings = UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        ..UiSettings::default()
     };
-    let id = habit.id;
-    state.habits.habits.insert(habit.id, habit);
-    id
-}
-
-/// The habit-surface preamble: the Today posture with the render
-/// clock frozen at the fixture's pinned instant (the clock law — the
-/// habit fixture anchors its windows there).
-fn run_today<R>(
-    state: taskboard_domain::AppState,
-    job: impl FnOnce(&mut Harness) -> R + Send + 'static,
-) -> R
-where
-    R: Send + 'static,
-{
-    support::harness::run_journey_no_escape_with_settings(
-        state,
-        UiSettings {
-            clock: Some(fixture::PINNED_NOW),
-            ..UiSettings::default()
-        },
-        job,
-    )
-}
-
-/// The detail journeys' fixture: a `Daily { every: 2 }` head rule on
-/// the fixture task (the recur editor arms against a recurring task).
-fn seed_daily_recur(state: &mut AppState, task: taskboard_domain::TaskId) {
-    let recur = taskboard_domain::RecurRule {
-        series: taskboard_domain::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(42)),
-        anchor: chrono::NaiveDate::from_ymd_opt(2026, 10, 5).expect("fixture date"),
-        pattern: taskboard_domain::RecurPattern::Daily {
-            every: taskboard_domain::EveryDays::new(2).expect("valid interval"),
-        },
-        bound: taskboard_domain::RecurBound::None,
-        continued_from: None,
-        paused_until: None,
-    };
-    state.tasks.get_mut(&task).expect("fixture task").recur = Some(recur);
-}
-
-fn mount_task_detail(harness: &mut Harness) {
-    harness.press(ActionId::NavFocusDown);
-    harness.press(ActionId::TaskEdit);
-    harness.driver.advance_time(0);
-}
-
-/// US-35/S1 (W-5, #1629 — the plan's nominated
-/// `us35_s1_series_pause_resume_new_spellings`): a recurring task's
-/// detail resolves the pair in two legs (the US-11 harness shape):
-/// `Ctrl+Shift+y` arms the pause editor over an active series, and
-/// `Ctrl+Shift+w` routes the resume (`PauseSeries { until: None }`)
-/// over a paused one — pause/resume uniform with the habit trio, the
-/// opposite-verb cross-map gone.
-#[test]
-fn us35_s1_series_pause_resume_new_spellings() {
-    // The pause leg: the new y spelling arms the pause editor.
-    let (fx, mut state) = fixture::golden_state();
-    seed_daily_recur(&mut state, fx.task0);
-    support::harness::run_journey(state, move |harness| {
-        mount_task_detail(harness);
-        harness.stroke(parse("Ctrl+Shift+y"));
+    support::harness::run_journey_no_escape_with_settings(state, settings, move |harness| {
         harness.driver.advance_time(0);
-        assert!(
-            harness.handle.window().get_task_model().recur_pause_open,
-            "the pause chord opens the pause editor"
-        );
+        harness.handle.dispatch_action(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        verify(harness);
     });
-    // The resume leg: the vacated w spelling carries the resume.
+}
+
+/// Runs one `TaskDetail` leg over a recurring task (optionally
+/// pre-paused), delivers `chord`, and invokes `verify`.
+fn series_detail_leg(
+    paused: bool,
+    chord: &'static str,
+    verify: impl FnOnce(&mut Harness) + Send + 'static,
+) {
     let (fx, mut state) = fixture::golden_state();
     seed_daily_recur(&mut state, fx.task0);
-    if let Some(task) = state.tasks.get_mut(&fx.task0) {
-        let rule = task.recur.as_mut().expect("seeded head rule");
+    if paused {
+        let rule = state
+            .tasks
+            .get_mut(&fx.task0)
+            .and_then(|t| t.recur.as_mut())
+            .expect("seeded head rule");
         rule.paused_until =
             Some(chrono::NaiveDate::from_ymd_opt(2026, 10, 25).expect("fixture date"));
     }
     support::harness::run_journey(state, move |harness| {
         mount_task_detail(harness);
-        harness.stroke(parse("Ctrl+Shift+w"));
+        harness.stroke(parse(chord));
         harness.driver.advance_time(0);
-        let drained = harness.engine.drain();
+        verify(harness);
+    });
+}
+
+/// Mounts an emacs-preset board journey over `golden_state` (after an
+/// optional caller-supplied mutation), then runs `body`.
+fn emacs_board_journey<T: Send + 'static>(
+    prepare: impl FnOnce(&fixture::Fixture, &mut AppState) -> T,
+    body: impl FnOnce(&mut JourneyHarness, T) + Send + 'static,
+) {
+    let (fx, mut state) = fixture::golden_state();
+    let extra = prepare(&fx, &mut state);
+    support::driver::run(
+        support::driver::DriverOptions {
+            headless_renderer: true,
+        },
+        move |_driver| {
+            let mut harness = JourneyHarness::mount(state, Preset::Emacs);
+            body(&mut harness, extra);
+        },
+    );
+}
+
+/// US-35/S1 (W-5, #1629 — the plan's nominated
+/// `us35_s1_series_pause_resume_new_spellings`): a recurring task's
+/// detail resolves the pair in two legs: `Ctrl+Shift+y` arms the pause
+/// editor over an active series, and `Ctrl+Shift+w` routes the resume
+/// (`PauseSeries { until: None }`) over a paused one — pause/resume
+/// uniform with the habit trio, the opposite-verb cross-map gone.
+#[test]
+fn us35_s1_series_pause_resume_new_spellings() {
+    series_detail_leg(false, "Ctrl+Shift+y", |harness| {
         assert!(
-            matches!(
-                drained.as_slice(),
-                [StateCommand::PauseSeries { until: None, .. }]
-            ),
-            "the resume chord clears the pause at the boundary, got {drained:?}"
+            harness.handle.window().get_task_model().recur_pause_open,
+            "the pause chord opens the pause editor"
+        );
+    });
+    series_detail_leg(true, "Ctrl+Shift+w", |harness| {
+        let commands = harness.engine.drain();
+        assert_eq!(
+            commands.len(),
+            1,
+            "the resume chord emits one command, got {commands:?}"
+        );
+        assert!(
+            matches!(commands[0], StateCommand::PauseSeries { until: None, .. }),
+            "expected PauseSeries {{ until: None }}, got {:?}",
+            commands[0]
         );
     });
 }
 
-/// US-35/S2 (W-5's failure-leg step): the habit side of the trio does
+/// US-35/S2 (W-5's companion step): the habit side of the trio does
 /// not move — `Ctrl+Shift+y` over a focused habit row at Today still
 /// arms the habit pause editor (pause = y in both row kinds).
 #[test]
 fn us35_s2_habit_pause_chord_unchanged_at_today() {
-    let (_fixture, mut state) = fixture::journey_state();
-    let board = *state.boards.keys().next().expect("fixture board");
-    state_habit(&mut state, board);
-    run_today(state, move |harness| {
-        harness.driver.advance_time(0);
-        harness.handle.dispatch_action(ActionId::NavLastItem);
-        harness.driver.advance_time(0);
+    today_habit_journey(|harness| {
         harness.stroke(parse("Ctrl+Shift+y"));
         harness.driver.advance_time(0);
         assert!(
@@ -158,41 +146,37 @@ fn us35_s2_habit_pause_chord_unchanged_at_today() {
 
 // -- US-43: the emacs mechanical repairs (#1628/#1633/#1634, W-12) ----
 
-use support::focus_journey::{JourneyHarness, golden_state_journey};
-
-use taskboard_ui_slint::keymap::Preset;
-
-/// US-43/S1 (#1628): the emacs board chain no longer opens the
-/// board-create flow on `C-c Ctrl+b` — the sequence was
-/// SequenceDrawn-identical to the mute's Global row, and the Board
-/// row won, so presses opened new boards over armed banners. With
-/// board-create moved to `C-c N`, the freed chord routes the mute
-/// verb (typed `NoTarget` while no banner row holds the one-shot
-/// target — the mute's keyboard reach is the contract suite's
-/// `the_emacs_bundle_rows_resolve_after_the_wave1_re_keys` pin; the
-/// banner surface's row-focus prerequisite is unchanged surface
-/// behavior).
+/// US-43/S1 (#1628): with an overdue reminder banner armed on the
+/// emacs Board view, `C-c Ctrl+b` now routes `ReminderMute` (muting
+/// the armed task's reminders) instead of opening board-create — the
+/// old Board row was sequence-identical to `ReminderMute`'s Global
+/// row and shadowed it on the main surface.
 #[test]
 fn us43_s1_mute_chord_reachable_from_board() {
-    golden_state_journey(|state| {
-        let preset = Preset::Emacs;
-        let mut harness = JourneyHarness::mount(state, preset);
-        press_seq(&mut harness, &["Ctrl+c", "Ctrl+b"]);
-        harness.advance();
-        assert!(
-            !harness.handle.window().get_board_create_open(),
-            "the shadowed chord no longer opens the board-create flow"
-        );
-        harness.assert_commands(&[]);
-    });
-}
-
-/// Presses a two-stroke sequence stroke by stroke (the driver's
-/// delivery is per-press; the resolver composes the sequence).
-fn press_seq(harness: &mut JourneyHarness, spellings: &[&str]) {
-    for spelling in spellings {
-        harness.stroke(parse(spelling));
-    }
+    emacs_board_journey(
+        |fx, state| {
+            state
+                .tasks
+                .get_mut(&fx.task1)
+                .expect("fixture task")
+                .duedate = Some(past_due());
+            fx.task1
+        },
+        |harness, task1| {
+            harness.handle.window().invoke_banner_row_activated(0);
+            harness.advance();
+            press_seq(harness, &["Ctrl+c", "Ctrl+b"]);
+            harness.advance();
+            assert!(
+                !harness.handle.window().get_board_create_open(),
+                "the freed chord no longer opens the board-create flow"
+            );
+            harness.assert_commands(&[StateCommand::SetTaskRemindersMuted {
+                task: task1,
+                muted: true,
+            }]);
+        },
+    );
 }
 
 /// US-43/S2 (#1628 — the plan's nominated
@@ -205,16 +189,17 @@ fn press_seq(harness: &mut JourneyHarness, spellings: &[&str]) {
 // the bare-shift `N`; the non-snake-case allowance is the token's.
 #[allow(non_snake_case)]
 fn us43_s2_board_create_moves_to_c_c_N() {
-    golden_state_journey(|state| {
-        let preset = Preset::Emacs;
-        let mut harness = JourneyHarness::mount(state, preset);
-        press_seq(&mut harness, &["Ctrl+c", "N"]);
-        harness.advance();
-        assert!(
-            harness.handle.window().get_board_create_open(),
-            "C-c N arms the board-create flow"
-        );
-    });
+    emacs_board_journey(
+        |_, _| (),
+        |harness, ()| {
+            press_seq(harness, &["Ctrl+c", "N"]);
+            harness.advance();
+            assert!(
+                harness.handle.window().get_board_create_open(),
+                "C-c N arms the board-create flow"
+            );
+        },
+    );
 }
 
 /// US-43/S3 (#1633): the emacs board chain reopens a completed
@@ -223,52 +208,54 @@ fn us43_s2_board_create_moves_to_c_c_N() {
 /// `C-c Ctrl+Space` spelling is gone).
 #[test]
 fn us43_s3_reopen_chord_unified_at_board() {
-    golden_state_journey(|state| {
-        let preset = Preset::Emacs;
-        let mut harness = JourneyHarness::mount(state, preset);
-        harness.press_preset(preset, ActionId::NavFocusDown);
-        harness.advance();
-        harness.press_preset(preset, ActionId::TaskComplete);
-        harness.advance();
-        harness.engine.settle(&harness.handle);
-        harness.stroke(parse("Ctrl+Space"));
-        harness.advance();
-        let drained = harness.engine.drain();
-        assert!(
-            matches!(
-                drained.as_slice(),
-                [taskboard_domain::StateCommand::SetTaskDone { done: false, .. }]
-            ),
-            "Ctrl+Space reopens the done subject, got {drained:?}"
-        );
-    });
+    emacs_board_journey(
+        |_, _| (),
+        |harness, ()| {
+            harness.press_preset(Preset::Emacs, ActionId::NavFocusDown);
+            harness.advance();
+            harness.press_preset(Preset::Emacs, ActionId::TaskComplete);
+            harness.advance();
+            harness.engine.settle(&harness.handle);
+            harness.stroke(parse("Ctrl+Space"));
+            harness.advance();
+            let drained = harness.engine.drain();
+            assert!(
+                matches!(
+                    drained.as_slice(),
+                    [StateCommand::SetTaskDone { done: false, .. }]
+                ),
+                "Ctrl+Space reopens the done subject, got {drained:?}"
+            );
+        },
+    );
 }
 
 /// US-43/S4 (#1634): the emacs due editor takes the shifted-twin
 /// `C-c Ctrl+D` at the detail — the old `C-c Ctrl+d` was
-/// SequenceDrawn-identical to `BoardDelete`'s Board row (a
-/// second-stroke contradiction across sibling chains).
+/// sequence-identical to `BoardDelete`'s Board row (a second-stroke
+/// contradiction across sibling chains).
 #[test]
 fn us43_s4_due_edit_shifted_twin_spelling() {
-    golden_state_journey(|state| {
-        let preset = Preset::Emacs;
-        let mut harness = JourneyHarness::mount(state, preset);
-        harness.press_preset(preset, ActionId::NavFocusDown);
-        harness.advance();
-        harness.press_preset(preset, ActionId::TaskEdit);
-        harness.advance();
-        assert_eq!(
-            harness.handle.window().get_current_view(),
-            taskboard_ui_slint::View::TaskDetail,
-            "the detail is open"
-        );
-        press_seq(&mut harness, &["Ctrl+c", "Ctrl+D"]);
-        harness.advance();
-        assert!(
-            harness.handle.window().get_task_model().date_picker_open,
-            "C-c Ctrl+D arms the due editor's picker"
-        );
-    });
+    emacs_board_journey(
+        |_, _| (),
+        |harness, ()| {
+            harness.press_preset(Preset::Emacs, ActionId::NavFocusDown);
+            harness.advance();
+            harness.press_preset(Preset::Emacs, ActionId::TaskEdit);
+            harness.advance();
+            assert_eq!(
+                harness.handle.window().get_current_view(),
+                taskboard_ui_slint::View::TaskDetail,
+                "the detail is open"
+            );
+            press_seq(harness, &["Ctrl+c", "Ctrl+D"]);
+            harness.advance();
+            assert!(
+                harness.handle.window().get_task_model().date_picker_open,
+                "C-c Ctrl+D arms the due editor's picker"
+            );
+        },
+    );
 }
 
 /// US-36/S4 (#1630, W-6's `HabitLog` slice): the moved log chord
@@ -278,46 +265,75 @@ fn us43_s4_due_edit_shifted_twin_spelling() {
 /// `Ctrl+Shift+l` (`LabelManage`'s sibling-view chord) frees at Today.
 #[test]
 fn us36_s4_habit_log_chord_moves_to_ctrl_alt_l() {
-    let (_fixture, mut state) = fixture::journey_state();
-    let board = *state.boards.keys().next().expect("fixture board");
-    state_habit(&mut state, board);
-    run_today(state, move |harness| {
+    today_habit_journey(|harness| {
+        harness.stroke(parse("Ctrl+Alt+l"));
         harness.driver.advance_time(0);
-        harness.handle.dispatch_action(ActionId::NavLastItem);
-        harness.driver.advance_time(0);
-        harness.driver.press_stroke(parse("Ctrl+Alt+l"));
-        harness.driver.advance_time(0);
-        match harness.engine.drain().as_slice() {
-            [StateCommand::LogHabit { .. }] => {}
-            other => panic!("the moved log chord routes over the focused row, got {other:?}"),
-        }
+        let drained = harness.engine.drain();
+        assert!(
+            matches!(drained.as_slice(), [StateCommand::LogHabit { .. }]),
+            "the moved log chord routes over the focused row, got {drained:?}"
+        );
     });
 }
 
 // -- US-42: the planner's vertical half (#1635, W-11) ------------------
 
-use crate::walk_planner_support as planner_support;
-
-use slint::Model as _;
-
-/// The planner journeys' fixture: a placed box plus the unplaced pool
-/// (the US-15 planner fixture's shape).
-fn planner_fixture() -> taskboard_domain::AppState {
-    let (fx, mut state) = fixture::golden_state();
-    let _box_task = planner_support::place_stack_b_box(&mut state, fx.stack_b);
-    state
+/// Collects the `(boxes, pool)` armed-cursor flags from the plan model.
+fn plan_cursor_flags(window: &taskboard_ui_slint::AppWindow) -> (Vec<bool>, Vec<bool>) {
+    let model = window.get_plan_model();
+    let collect = |rows: &slint::ModelRc<taskboard_ui_slint::PlanRowModel>| {
+        rows.iter().map(|row| row.cursor).collect::<Vec<bool>>()
+    };
+    (collect(&model.boxes), collect(&model.pool))
 }
 
-/// The plan model's cursor bits: `(boxes, pool)` armed flags.
-fn plan_cursor_bits(window: &taskboard_ui_slint::AppWindow) -> (Vec<bool>, Vec<bool>) {
-    let model = window.get_plan_model();
-    let boxes: Vec<bool> = (0..model.boxes.row_count())
-        .map(|i| model.boxes.row_data(i).expect("row").cursor)
-        .collect();
-    let pool: Vec<bool> = (0..model.pool.row_count())
-        .map(|i| model.pool.row_data(i).expect("row").cursor)
-        .collect();
-    (boxes, pool)
+/// Opens `PlanNextDay` under `preset`, switches into the 2-row pool
+/// pane with `pane_right`, and verifies that `down` steps row 0 → row 1
+/// and `up` genuinely steps back row 1 → row 0.
+fn assert_planner_vertical_walk(
+    preset: Preset,
+    pane_right: &'static str,
+    down: &'static str,
+    up: &'static str,
+) {
+    let (fx, mut state) = fixture::golden_state();
+    let _box_task = planner_support::place_stack_b_box(&mut state, fx.stack_b);
+    support::driver::run(
+        support::driver::DriverOptions {
+            headless_renderer: true,
+        },
+        move |_driver| {
+            let mut harness = JourneyHarness::mount(state, preset);
+            harness.driver.set_window_size(1200, 900);
+            harness.handle.dispatch_action(ActionId::ViewPlanNextDay);
+            harness.advance();
+            // Switch to the 2-row pool pane so both Down and Up produce
+            // distinct cursor positions (proving neither direction is a no-op).
+            harness.stroke(parse(pane_right));
+            harness.advance();
+            harness.stroke(parse(down));
+            harness.advance();
+            assert_eq!(
+                plan_cursor_flags(harness.handle.window()),
+                (vec![false], vec![true, false]),
+                "{down} arms the pool pane's first row"
+            );
+            harness.stroke(parse(down));
+            harness.advance();
+            assert_eq!(
+                plan_cursor_flags(harness.handle.window()),
+                (vec![false], vec![false, true]),
+                "{down} steps to the pool pane's second row"
+            );
+            harness.stroke(parse(up));
+            harness.advance();
+            assert_eq!(
+                plan_cursor_flags(harness.handle.window()),
+                (vec![false], vec![true, false]),
+                "{up} steps back to the pool pane's first row"
+            );
+        },
+    );
 }
 
 /// US-42/S1 (#1635 — the plan's nominated
@@ -327,26 +343,7 @@ fn plan_cursor_bits(window: &taskboard_ui_slint::AppWindow) -> (Vec<bool>, Vec<b
 /// reading, now keymap-reachable (the parity gap closed).
 #[test]
 fn us42_s1_planner_verticals_step_the_cursor() {
-    let state = planner_fixture();
-    support::harness::run_journey(state, move |harness| {
-        harness.driver.set_window_size(1200, 900);
-        harness.handle.dispatch_action(ActionId::ViewPlanNextDay);
-        harness.driver.advance_time(0);
-        harness.stroke(parse("Down"));
-        harness.driver.advance_time(0);
-        assert_eq!(
-            plan_cursor_bits(harness.handle.window()),
-            (vec![true], vec![false, false]),
-            "Down arms the boxes pane's first row"
-        );
-        harness.stroke(parse("Up"));
-        harness.driver.advance_time(0);
-        assert_eq!(
-            plan_cursor_bits(harness.handle.window()),
-            (vec![true], vec![false, false]),
-            "Up clamps at the first row (no wrap)"
-        );
-    });
+    assert_planner_vertical_walk(Preset::Standard, "Right", "Down", "Up");
 }
 
 /// US-42/S2 (#1635): the emacs preset's `C-n`/`C-p` walk the planner
@@ -354,30 +351,5 @@ fn us42_s1_planner_verticals_step_the_cursor() {
 /// preset binds in the other view contexts.
 #[test]
 fn us42_s2_emacs_home_row_verticals_walk_the_planner() {
-    let state = planner_fixture();
-    let preset = Preset::Emacs;
-    support::driver::run(
-        support::driver::DriverOptions {
-            headless_renderer: true,
-        },
-        move |_driver| {
-            let mut harness = JourneyHarness::mount(state, preset);
-            harness.handle.dispatch_action(ActionId::ViewPlanNextDay);
-            harness.advance();
-            press_seq(&mut harness, &["Ctrl+n"]);
-            harness.advance();
-            assert_eq!(
-                plan_cursor_bits(harness.handle.window()),
-                (vec![true], vec![false, false]),
-                "C-n arms the boxes pane's first row"
-            );
-            press_seq(&mut harness, &["Ctrl+p"]);
-            harness.advance();
-            assert_eq!(
-                plan_cursor_bits(harness.handle.window()),
-                (vec![true], vec![false, false]),
-                "C-p clamps at the first row (no wrap)"
-            );
-        },
-    );
+    assert_planner_vertical_walk(Preset::Emacs, "Ctrl+f", "Ctrl+n", "Ctrl+p");
 }

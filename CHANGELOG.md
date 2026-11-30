@@ -29,7 +29,7 @@ additive). Per preset, old → new:
   manager, and the `l` mnemonic survives.
 - **emacs preset only**:
   - New board: `C-c Ctrl+b` → `C-c N` (#1628). The old chord was
-    SequenceDrawn-identical to the reminder mute's global row and
+    identical to the reminder mute's global row and
     shadowed it on the board — `C-c Ctrl+b` now actually mutes an
     armed banner from the board, and `C-c N` creates a board.
   - Reopen a task at the board: `C-c Ctrl+Space` → `Ctrl+Space`

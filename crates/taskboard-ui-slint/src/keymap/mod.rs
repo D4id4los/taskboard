@@ -2106,7 +2106,7 @@ mod validation_tests {
     /// The wave-1 D-4 emacs bundle (#1628/#1633/#1634): the repaired
     /// spellings resolve at exactly their chains — board-create takes
     /// the bare-shift twin `C-c N` and the mute regains the freed
-    /// `C-c Ctrl+b` in the board chain (the `SequenceDrawn` shadow is
+    /// `C-c Ctrl+b` in the board chain (the exact-sequence shadow is
     /// dead); reopen is the plain `Ctrl+Space` in every context; the
     /// due editor and the series editor take the shifted twins
     /// `C-c Ctrl+D`/`C-c Ctrl+R` at the detail (the second-stroke
@@ -2144,9 +2144,24 @@ mod validation_tests {
             "the due editor takes the shifted twin at the detail"
         );
         assert_eq!(
+            resolve(&detail_chain, &["Ctrl+c", "Ctrl+D"]),
+            Some(ActionId::TaskDueEdit),
+            "the uppercase alias Ctrl+D folds onto the canonical Ctrl+Shift+d binding"
+        );
+        assert_eq!(
+            resolve(&detail_chain, &["Ctrl+c", "Ctrl+d"]),
+            None,
+            "unshifted C-c Ctrl+d stays distinct from TaskDueEdit at the detail"
+        );
+        assert_eq!(
             resolve(&detail_chain, &["Ctrl+c", "Ctrl+Shift+r"]),
             Some(ActionId::SeriesEdit),
             "the series editor takes the shifted twin at the detail"
+        );
+        assert_eq!(
+            resolve(&detail_chain, &["Ctrl+c", "Ctrl+R"]),
+            Some(ActionId::SeriesEdit),
+            "the uppercase alias Ctrl+R folds onto the canonical Ctrl+Shift+r binding"
         );
         assert_eq!(
             resolve(&detail_chain, &["Ctrl+c", "r"]),

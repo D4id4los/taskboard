@@ -30,7 +30,7 @@ use taskboard_ui_slint::{ConfigReloadLaneState, FieldValidity, SettingsModel, Se
 /// domain's stamps): the overdue-banner predicate `duedate < now`
 /// holds for every pass `now` — the fixture is anchored, never
 /// wall-clock read (the clock discipline's relative-oracle rule).
-fn past_due() -> chrono::DateTime<chrono::Utc> {
+pub(crate) fn past_due() -> chrono::DateTime<chrono::Utc> {
     chrono::Local
         .with_ymd_and_hms(2020, 1, 1, 0, 0, 0)
         .single()
@@ -119,7 +119,7 @@ fn us1_s3_escape_still_discards() {
 /// Arms the task-detail view over the fixture's subject task (the
 /// recur editor's `SeriesEdit` verb addresses the focused subject —
 /// the `label_journey_mount` shape, inlined).
-fn mount_task_detail(harness: &mut support::harness::Harness) {
+pub(crate) fn mount_task_detail(harness: &mut support::harness::Harness) {
     harness.press(ActionId::NavFocusDown);
     harness.press(ActionId::TaskEdit);
     harness.driver.advance_time(0);
@@ -132,7 +132,10 @@ fn mount_task_detail(harness: &mut support::harness::Harness) {
 
 /// A `Daily { every: 2 }` head rule on the fixture task (the recur
 /// editor arms against a recurring task).
-fn seed_daily_recur(state: &mut taskboard_domain::AppState, task: taskboard_domain::TaskId) {
+pub(crate) fn seed_daily_recur(
+    state: &mut taskboard_domain::AppState,
+    task: taskboard_domain::TaskId,
+) {
     let recur = taskboard_domain::RecurRule {
         series: taskboard_domain::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(42)),
         anchor: chrono::NaiveDate::from_ymd_opt(2026, 10, 5).expect("fixture date"),
