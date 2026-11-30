@@ -29,7 +29,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::App;
 use crate::commands::{BasicSession, CommandIo, dispatch_line};
 use crate::ipc::protocol::{PROTOCOL_VERSION, Request, Response};
-use crate::ipc::{codec, socket_name, socket_sidecar};
+#[cfg(unix)]
+use crate::ipc::socket_sidecar;
+use crate::ipc::{codec, socket_name};
 
 /// How long a stale-socket connect probe may take before the artifact
 /// is declared dead (local sockets answer or refuse instantly; the

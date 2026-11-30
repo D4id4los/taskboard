@@ -1220,6 +1220,7 @@ pub(crate) trait ServerProbe: Send + Sync + std::fmt::Debug {
 struct DesktopServerProbe;
 
 impl ServerProbe for DesktopServerProbe {
+    #[cfg(unix)]
     fn server_info(&self) -> ProbeFuture<'_> {
         Box::pin(async move {
             // notify-rust's public probe is the sync wrapper (it
@@ -1237,6 +1238,18 @@ impl ServerProbe for DesktopServerProbe {
                         })
                         .map_err(|err| Arc::new(err) as Arc<dyn std::error::Error + Send + Sync>)
                 })
+        })
+    }
+
+    /// Non-unix (issue #1664): typed refusal — desktop toasts are
+    /// unsupported here, and the boot diagnosis (log-only) says so.
+    #[cfg(not(unix))]
+    fn server_info(&self) -> ProbeFuture<'_> {
+        Box::pin(async {
+            Err(Arc::new(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "desktop notifications are unsupported on this platform",
+            )) as Arc<dyn std::error::Error + Send + Sync>)
         })
     }
 }
