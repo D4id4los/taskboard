@@ -20,7 +20,7 @@ pub(in crate::adapter) fn install_stack_width_seams(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_board_stack_width_press, adapter: adapter;
+    install_seam!(window: window.on_board_stack_width_press, adapter: adapter; // slint: board-stack-width-press
     bind mut (a, window), args (column), {        let Ok(column) = usize::try_from(column) else {
         return;
     };
@@ -54,7 +54,7 @@ pub(in crate::adapter) fn install_stack_width_seams(
     a.width_drag = Some((left, right, base));
 
     });
-    install_seam!(window: window.on_board_stack_width_drag, adapter: adapter;
+    install_seam!(window: window.on_board_stack_width_drag, adapter: adapter; // slint: board-stack-width-drag
     bind mut (a, window), args (column, delta), {        let Ok(column) = usize::try_from(column) else {
         return;
     };
@@ -95,7 +95,7 @@ pub(in crate::adapter) fn install_stack_width_seams(
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_board_stack_width_release, adapter: adapter;
+    install_seam!(window: window.on_board_stack_width_release, adapter: adapter; // slint: board-stack-width-release
     bind mut (a, _window), args (column), {        let Ok(_column) = usize::try_from(column) else {
         return;
     };

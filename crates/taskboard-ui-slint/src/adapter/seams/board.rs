@@ -26,7 +26,7 @@ pub(in crate::adapter) fn install_board_bar_seam(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_board_bar_segment_activated, adapter: adapter;
+    install_seam!(window: window.on_board_bar_segment_activated, adapter: adapter; // slint: board-bar-segment-activated
     bind mut (a, window), args (index), {        let Ok(index) = usize::try_from(index) else {
         return;
     };
@@ -51,7 +51,7 @@ pub(in crate::adapter) fn install_board_bar_archived_seam(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_board_bar_archived_activated, adapter: adapter;
+    install_seam!(window: window.on_board_bar_archived_activated, adapter: adapter; // slint: board-bar-archived-activated
     bind mut (a, window), args (index), {        let Ok(index) = usize::try_from(index) else {
         return;
     };
@@ -91,20 +91,20 @@ pub(in crate::adapter) fn install_delete_strip_seams(
     // The armed multi-delete strip's pair (UX-R8 chunk-5 D-9, #882):
     // Confirm routes the armed verb (the second stroke's twin — the
     // armed repeat confirms), Cancel disarms with nothing dispatched.
-    install_seam!(window: window.on_task_multi_delete_strip_confirmed, adapter: adapter;
+    install_seam!(window: window.on_task_multi_delete_strip_confirmed, adapter: adapter; // slint: task-multi-delete-strip-confirmed
     bind mut (a, window), args (), {
         a.route(&window, ActionId::TaskDelete);
     });
-    install_seam!(window: window.on_task_multi_delete_strip_cancelled, adapter: adapter;
+    install_seam!(window: window.on_task_multi_delete_strip_cancelled, adapter: adapter; // slint: task-multi-delete-strip-cancelled
     bind mut (a, window), args (), {
         let outcomes = a.view_state.cancel_confirm_delete();
         a.apply_outcomes(&window, &outcomes);
     });
-    install_seam!(window: window.on_board_delete_strip_confirmed, adapter: adapter;
+    install_seam!(window: window.on_board_delete_strip_confirmed, adapter: adapter; // slint: board-delete-strip-confirmed
     bind mut (a, window), args (), {
         a.route(&window, ActionId::BoardDelete);
     });
-    install_seam!(window: window.on_board_delete_strip_cancelled, adapter: adapter;
+    install_seam!(window: window.on_board_delete_strip_cancelled, adapter: adapter; // slint: board-delete-strip-cancelled
     bind mut (a, window), args (), {
         let outcomes = a.view_state.cancel_confirm_delete();
         a.apply_outcomes(&window, &outcomes);
@@ -114,7 +114,7 @@ pub(in crate::adapter) fn install_delete_strip_seams(
     // verb routes (the ConfirmDelete strip's route-the-verb shape;
     // click ≡ key at every step). Cancel is the disarm, nothing
     // dispatched.
-    install_seam!(window: window.on_board_ceremony_confirmed, adapter: adapter;
+    install_seam!(window: window.on_board_ceremony_confirmed, adapter: adapter; // slint: board-ceremony-confirmed
     bind mut (a, window), args (), {
         match a.view_state.flow() {
             crate::view_state::Flow::ConfirmBoardArchive { .. } => {
@@ -129,7 +129,7 @@ pub(in crate::adapter) fn install_delete_strip_seams(
             _ => {}
         }
     });
-    install_seam!(window: window.on_board_ceremony_cancelled, adapter: adapter;
+    install_seam!(window: window.on_board_ceremony_cancelled, adapter: adapter; // slint: board-ceremony-cancelled
     bind mut (a, window), args (), {
         let outcomes = match a.view_state.flow() {
             crate::view_state::Flow::ConfirmBoardArchive { .. } => {
@@ -145,11 +145,11 @@ pub(in crate::adapter) fn install_delete_strip_seams(
         };
         a.apply_outcomes(&window, &outcomes);
     });
-    install_seam!(window: window.on_stack_delete_strip_confirmed, adapter: adapter;
+    install_seam!(window: window.on_stack_delete_strip_confirmed, adapter: adapter; // slint: stack-delete-strip-confirmed
     bind mut (a, window), args (_column), {
         a.route(&window, ActionId::StackDelete);
     });
-    install_seam!(window: window.on_stack_delete_strip_cancelled, adapter: adapter;
+    install_seam!(window: window.on_stack_delete_strip_cancelled, adapter: adapter; // slint: stack-delete-strip-cancelled
     bind mut (a, window), args (_column), {
         let outcomes = a.view_state.cancel_confirm_delete();
         a.apply_outcomes(&window, &outcomes);
@@ -166,7 +166,7 @@ pub(in crate::adapter) fn install_board_color_seams(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_board_color_picked, adapter: adapter;
+    install_seam!(window: window.on_board_color_picked, adapter: adapter; // slint: board-color-picked
     bind mut (a, window), args (index), {        let Ok(index) = usize::try_from(index) else {
         return;
     };
@@ -177,7 +177,7 @@ pub(in crate::adapter) fn install_board_color_seams(
     let outcomes = a.view_state.commit_board_color(swatch.as_str());
     a.apply_outcomes(&window, &outcomes);
     });
-    install_seam!(window: window.on_board_color_strip_dismissed, adapter: adapter;
+    install_seam!(window: window.on_board_color_strip_dismissed, adapter: adapter; // slint: board-color-strip-dismissed
     bind mut (a, window), args (), {        let outcomes = a.view_state.cancel_board_color();
     a.apply_outcomes(&window, &outcomes);
     });
@@ -190,7 +190,7 @@ pub(in crate::adapter) fn install_stack_create_seams(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_board_new_stack_clicked, adapter: adapter;
+    install_seam!(window: window.on_board_new_stack_clicked, adapter: adapter; // slint: board-new-stack-clicked
     bind mut (a, window), args (), {        settle_pointer_conflict(&mut a, &window);
     a.route(&window, ActionId::StackCreate);
 
@@ -199,15 +199,15 @@ pub(in crate::adapter) fn install_stack_create_seams(
     // key at every step — the click routes the `board.default-preset`
     // action, whose dispatch arm owns the empty-board gate (the
     // direct command dispatch is retired).
-    install_seam!(window: window.on_board_default_preset_clicked, adapter: adapter;
+    install_seam!(window: window.on_board_default_preset_clicked, adapter: adapter; // slint: board-default-preset-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::BoardDefaultPreset);
 
     });
-    install_seam!(window: window.on_board_stack_create_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_board_stack_create_edited, adapter: adapter; [bare_mut] // slint: board-stack-create-edited
     bind mut (a), args (text), {        a.view_state.set_buffer(text.to_string());
 
     });
-    install_seam!(window: window.on_board_stack_create_committed, adapter: adapter;
+    install_seam!(window: window.on_board_stack_create_committed, adapter: adapter; // slint: board-stack-create-committed
     bind mut (a, window), args (text), {        commit_text(&mut a, &window, &text);
 
     });
@@ -219,7 +219,7 @@ pub(in crate::adapter) fn install_stack_done_seam(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_stack_task_done_toggled, adapter: adapter; [bare_ref]
+    install_seam!(window: window.on_stack_task_done_toggled, adapter: adapter; [bare_ref] // slint: stack-task-done-toggled
     bind (a), args (row), {        let Ok(row) = usize::try_from(row) else {
         return;
     };
@@ -231,7 +231,7 @@ pub(in crate::adapter) fn install_stack_done_seam(
 
     // The card play/pause control (UX-R8 chunk-5 D-6): the stack
     // leg's addressing chain.
-    install_seam!(window: window.on_stack_task_track_toggled, adapter: adapter;
+    install_seam!(window: window.on_stack_task_track_toggled, adapter: adapter; // slint: stack-task-track-toggled
     bind mut (a, window), args (row), {        let Ok(row) = usize::try_from(row) else {
         return;
     };
@@ -262,7 +262,7 @@ pub(in crate::adapter) fn install_board_seams(window: &AppWindow, adapter: &Rc<R
     // A card click: focus the (column, row) card (selection state
     // only, §7.1 mouse discipline); activation routes `task.edit`
     // after it.
-    install_seam!(window: window.on_board_task_clicked, adapter: adapter;
+    install_seam!(window: window.on_board_task_clicked, adapter: adapter; // slint: board-task-clicked
     bind mut (a, window), args (column, row), {        focus_board_card(&mut a, &window, column, row);
 
     });
@@ -294,7 +294,7 @@ pub(in crate::adapter) fn install_board_seams(window: &AppWindow, adapter: &Rc<R
     a.apply_outcomes(&window, &outcomes);
 
     });
-    install_seam!(window: window.on_board_task_activated, adapter: adapter;
+    install_seam!(window: window.on_board_task_activated, adapter: adapter; // slint: board-task-activated
     bind mut (a, window), args (column, row), {        if focus_board_card(&mut a, &window, column, row).is_some() {
         a.route(&window, ActionId::TaskEdit);
     }
@@ -303,11 +303,11 @@ pub(in crate::adapter) fn install_board_seams(window: &AppWindow, adapter: &Rc<R
 
     // Header and switcher activation are the same selection move (D8:
     // one mechanism per breakpoint; D13: no stack management in UI).
-    install_seam!(window: window.on_board_header_activated, adapter: adapter;
+    install_seam!(window: window.on_board_header_activated, adapter: adapter; // slint: board-header-activated
     bind mut (a, window), args (column), {        select_column(&mut a, &window, column);
 
     });
-    install_seam!(window: window.on_board_switcher_activated, adapter: adapter;
+    install_seam!(window: window.on_board_switcher_activated, adapter: adapter; // slint: board-switcher-activated
     bind mut (a, window), args (column), {        select_column(&mut a, &window, column);
 
     });
@@ -315,7 +315,7 @@ pub(in crate::adapter) fn install_board_seams(window: &AppWindow, adapter: &Rc<R
     // The Add Task ghost (r2 D8): select the addressed stack, then
     // route task.create — the keyboard's exact action, so click ≡ key
     // by construction (one action, one target-resolution rule).
-    install_seam!(window: window.on_board_add_task_activated, adapter: adapter;
+    install_seam!(window: window.on_board_add_task_activated, adapter: adapter; // slint: board-add-task-activated
     bind mut (a, window), args (column), {        select_column(&mut a, &window, column);
     settle_pointer_conflict(&mut a, &window);
     // The clicked column IS the create target (r4 D4): resolved
@@ -336,7 +336,7 @@ pub(in crate::adapter) fn install_board_seams(window: &AppWindow, adapter: &Rc<R
     // focused task; the checkbox addresses an arbitrary card). No
     // local checked state exists anywhere: the refresh push is the
     // single writer of `TaskCardModel.done`.
-    install_seam!(window: window.on_board_task_done_toggled, adapter: adapter;
+    install_seam!(window: window.on_board_task_done_toggled, adapter: adapter; // slint: board-task-done-toggled
     bind mut (a, window), args (column, row), {        settle_pointer_conflict(&mut a, &window);
     let (Ok(column), Ok(row)) = (usize::try_from(column), usize::try_from(row)) else {
         return;
@@ -351,7 +351,7 @@ pub(in crate::adapter) fn install_board_seams(window: &AppWindow, adapter: &Rc<R
     // The card play/pause control (UX-R8 chunk-5 D-6, US-4): the
     // board leg's addressing chain (the regular and compact cards'
     // seam).
-    install_seam!(window: window.on_board_task_track_toggled, adapter: adapter;
+    install_seam!(window: window.on_board_task_track_toggled, adapter: adapter; // slint: board-task-track-toggled
     bind mut (a, window), args (column, row), {        settle_pointer_conflict(&mut a, &window);
     let (Ok(column), Ok(row)) = (usize::try_from(column), usize::try_from(row)) else {
         return;
@@ -365,12 +365,12 @@ pub(in crate::adapter) fn install_board_seams(window: &AppWindow, adapter: &Rc<R
 
     // The create-row field: keystrokes mirror into the Rust buffer
     // (D9 rule 1); Return commits.
-    install_seam!(window: window.on_board_create_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_board_create_edited, adapter: adapter; [bare_mut] // slint: board-create-edited
     bind mut (a), args (column, text), {        let _ = column;
     a.view_state.set_buffer(text.to_string());
 
     });
-    install_seam!(window: window.on_board_create_committed, adapter: adapter;
+    install_seam!(window: window.on_board_create_committed, adapter: adapter; // slint: board-create-committed
     bind mut (a, window), args (column, text), {        let _ = column;
     commit_text(&mut a, &window, &text);
 
@@ -474,24 +474,24 @@ pub(in crate::adapter) fn commit_text(adapter: &mut Adapter, window: &AppWindow,
 pub(in crate::adapter) fn install_stack_seams(window: &AppWindow, adapter: &Rc<RefCell<Adapter>>) {
     // A card click: focus the row's task (selection state only, §7.1);
     // activation routes `task.edit` after it.
-    install_seam!(window: window.on_stack_task_clicked, adapter: adapter;
+    install_seam!(window: window.on_stack_task_clicked, adapter: adapter; // slint: stack-task-clicked
     bind mut (a, window), args (row), {        activate_stack_row(&mut a, &window, row);
 
     });
-    install_seam!(window: window.on_stack_task_activated, adapter: adapter;
+    install_seam!(window: window.on_stack_task_activated, adapter: adapter; // slint: stack-task-activated
     bind mut (a, window), args (row), {        activate_stack_row(&mut a, &window, row);
     a.route(&window, ActionId::TaskEdit);
 
     });
 
-    install_seam!(window: window.on_stack_create_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_stack_create_edited, adapter: adapter; [bare_mut] // slint: stack-create-edited
     bind mut (a), args (text), {        a.view_state.set_buffer(text.to_string());
 
     });
 
     // The search palette (#348): per-keystroke re-rank, outside-click
     // close, and row activation sharing the keyboard Activate path.
-    install_seam!(window: window.on_palette_query_edited, adapter: adapter;
+    install_seam!(window: window.on_palette_query_edited, adapter: adapter; // slint: palette-query-edited
     bind mut (a, window), args (text), {        a.apply_palette_query(&window, &text);
 
     });
@@ -500,7 +500,7 @@ pub(in crate::adapter) fn install_stack_seams(window: &AppWindow, adapter: &Rc<R
     // (`commit_capture`'s empty-buffer arm closes without commit —
     // the W1 proof-mount's discard-and-close outside click retired);
     // Escape stays the explicit discard seam below.
-    install_seam!(window: window.on_capture_text_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_capture_text_edited, adapter: adapter; [bare_mut] // slint: capture-text-edited
     bind mut (a), args (text), {        a.view_state.set_buffer(text.to_string());
 
     });
@@ -570,7 +570,7 @@ pub(in crate::adapter) fn install_stack_seams(window: &AppWindow, adapter: &Rc<R
     a.finish_mutation(&window);
 
     });
-    install_seam!(window: window.on_palette_dismiss_requested, adapter: adapter;
+    install_seam!(window: window.on_palette_dismiss_requested, adapter: adapter; // slint: palette-dismiss-requested
     bind mut (a, window), args (), {        let outcomes = a.view_state.close_palette();
     a.apply_outcomes(&window, &outcomes);
     a.finish_mutation(&window);
@@ -592,7 +592,7 @@ pub(in crate::adapter) fn install_stack_seams(window: &AppWindow, adapter: &Rc<R
     a.finish_mutation(&window);
 
     });
-    install_seam!(window: window.on_stack_create_committed, adapter: adapter;
+    install_seam!(window: window.on_stack_create_committed, adapter: adapter; // slint: stack-create-committed
     bind mut (a, window), args (text), {        commit_text(&mut a, &window, &text);
 
     });
@@ -604,7 +604,7 @@ pub(in crate::adapter) fn install_stack_seams(window: &AppWindow, adapter: &Rc<R
     // the UI never branches on flow content). The `[try]` install
     // absorbs the settle's teardown `focus-lost` echo exactly as at
     // every other settle seam (task.rs's borrow discipline).
-    install_seam!(window: window.on_board_dead_zone_clicked, adapter: adapter; [try]
+    install_seam!(window: window.on_board_dead_zone_clicked, adapter: adapter; [try] // slint: board-dead-zone-clicked
     bind mut (a, window), args (), {        let state = a.state.load_full();
     a.settle_flow(&window, &state);
 

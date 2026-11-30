@@ -18,7 +18,7 @@ pub(in crate::adapter) fn install_focus_seams(window: &AppWindow, adapter: &Rc<R
     // The scrim / Escape / toggle close: presentation only — the
     // session (the open entry) is untouched by construction (the
     // close outcomes carry no command).
-    install_seam!(window: window.on_focus_overlay_close_requested, adapter: adapter;
+    install_seam!(window: window.on_focus_overlay_close_requested, adapter: adapter; // slint: focus-overlay-close-requested
     bind mut (a, window), args (), {        let outcomes = a.view_state.close_focus_mode();
     a.apply_outcomes(&window, &outcomes);
     a.finish_mutation(&window);
@@ -26,7 +26,7 @@ pub(in crate::adapter) fn install_focus_seams(window: &AppWindow, adapter: &Rc<R
     });
 
     // The quick-note mirror (the capture field's discipline).
-    install_seam!(window: window.on_focus_note_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_focus_note_edited, adapter: adapter; [bare_mut] // slint: focus-note-edited
     bind mut (a), args (text), {        a.view_state.set_buffer(text.to_string());
 
     });
@@ -35,7 +35,7 @@ pub(in crate::adapter) fn install_focus_seams(window: &AppWindow, adapter: &Rc<R
     // flow's commit funnel — clears the buffer and KEEPS the overlay
     // open (rapid-fire capture semantics; an empty commit is a no-op,
     // never a close).
-    install_seam!(window: window.on_focus_note_accepted, adapter: adapter;
+    install_seam!(window: window.on_focus_note_accepted, adapter: adapter; // slint: focus-note-accepted
     bind mut (a, window), args (), {        let thought = a.view_state.buffer().trim().to_owned();
     if thought.is_empty() {
         return; // no-op: the overlay stays as it is
@@ -57,7 +57,7 @@ pub(in crate::adapter) fn install_focus_seams(window: &AppWindow, adapter: &Rc<R
     // `track_target`, then the landed `task.track-start` action (the
     // notification-row Start Task precedent — the router arm maps it
     // to `StartTracking { kind: Work }`).
-    install_seam!(window: window.on_focus_switcher_invoked, adapter: adapter;
+    install_seam!(window: window.on_focus_switcher_invoked, adapter: adapter; // slint: focus-switcher-invoked
     bind mut (a, window), args (index), {        let selected = usize::try_from(index).unwrap_or(usize::MAX);
     let state = a.state.load();
     let Some(task) = crate::presentation::focus_switcher_rows(&state)
@@ -74,7 +74,7 @@ pub(in crate::adapter) fn install_focus_seams(window: &AppWindow, adapter: &Rc<R
     // The panel's stop: the payload-free landed stop. The overlay
     // stays open, showing the idle + switcher state (closing the
     // overlay and stopping the session are deliberately orthogonal).
-    install_seam!(window: window.on_focus_stop_clicked, adapter: adapter;
+    install_seam!(window: window.on_focus_stop_clicked, adapter: adapter; // slint: focus-stop-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::TaskTrackStop);
 
     });

@@ -29,7 +29,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // `apply_outcomes`' borrow — that echo must be absorbed, and it
     // can never mask a legitimate settle (a genuine focus move
     // happens outside any borrow, where the borrow succeeds).
-    install_seam!(window: window.on_text_flow_focus_lost, adapter: adapter; [try]
+    install_seam!(window: window.on_text_flow_focus_lost, adapter: adapter; [try] // slint: text-flow-focus-lost
     bind mut (a, window), args (), {        // The clip-focus law's absorb (#1419, operator ruling
         // 2026-11-25, issue comment 7172599685): a focus-lost that
         // fires while an echo window is open is the synthetic unmount
@@ -80,7 +80,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     a.settle_flow(&window, &state);
 
     });
-    install_seam!(window: window.on_task_title_edit_activated, adapter: adapter;
+    install_seam!(window: window.on_task_title_edit_activated, adapter: adapter; // slint: task-title-edit-activated
     bind mut (a, window), args (), {        a
         .route(&window, ActionId::TaskTitleEdit);
 
@@ -90,17 +90,17 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // slot click commits the exact `UpdateTask` mask immediately
     // (the rule-preset posture — recoverable through `AppUndo`), and
     // the dismissal closes without dispatching.
-    install_seam!(window: window.on_task_importance_edit_asked, adapter: adapter;
+    install_seam!(window: window.on_task_importance_edit_asked, adapter: adapter; // slint: task-importance-edit-asked
     bind mut (a, window), args (), {        a
         .route(&window, ActionId::TaskImportanceEdit);
 
     });
-    install_seam!(window: window.on_task_urgency_edit_asked, adapter: adapter;
+    install_seam!(window: window.on_task_urgency_edit_asked, adapter: adapter; // slint: task-urgency-edit-asked
     bind mut (a, window), args (), {        a
         .route(&window, ActionId::TaskUrgencyEdit);
 
     });
-    install_seam!(window: window.on_priority_slot_clicked, adapter: adapter;
+    install_seam!(window: window.on_priority_slot_clicked, adapter: adapter; // slint: priority-slot-clicked
     bind mut (a, window), args (index), {        let Some(task) = a.view_state.subject_task() else {
             return;
         };
@@ -171,17 +171,17 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // and the overlay toggles dispatch the Assign/Unassign pair
     // over the VIEW'S SUBJECT, resolved through the pass's tables
     // (the id-table seam law — a stale index absorbs typed).
-    install_seam!(window: window.on_labels_manage_asked, adapter: adapter;
+    install_seam!(window: window.on_labels_manage_asked, adapter: adapter; // slint: labels-manage-asked
     bind mut (a, window), args (), {        a
         .route(&window, ActionId::LabelManage);
 
     });
-    install_seam!(window: window.on_labels_overlay_dismiss_requested, adapter: adapter;
+    install_seam!(window: window.on_labels_overlay_dismiss_requested, adapter: adapter; // slint: labels-overlay-dismiss-requested
     bind mut (a, window), args (), {        a
         .route(&window, ActionId::LabelOverlayDismiss);
 
     });
-    install_seam!(window: window.on_chip_unassign_clicked, adapter: adapter;
+    install_seam!(window: window.on_chip_unassign_clicked, adapter: adapter; // slint: chip-unassign-clicked
     bind mut (a, window), args (index), {        let Some(task) = a.view_state.subject_task() else {
             return;
         };
@@ -203,7 +203,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.finish_mutation(&window);
 
     });
-    install_seam!(window: window.on_labels_overlay_row_toggled, adapter: adapter;
+    install_seam!(window: window.on_labels_overlay_row_toggled, adapter: adapter; // slint: labels-overlay-row-toggled
     bind mut (a, window), args (index), {        let Some(task) = a.view_state.subject_task() else {
             return;
         };
@@ -242,7 +242,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // discipline; a no-op edit closes without dispatching), and an
     // empty title is the typed inert (the form stays open — the
     // entries commit's absorbed-miss convention).
-    install_seam!(window: window.on_labels_overlay_add_requested, adapter: adapter;
+    install_seam!(window: window.on_labels_overlay_add_requested, adapter: adapter; // slint: labels-overlay-add-requested
     bind mut (a, window), args (), {        if !matches!(a.view_state.flow(), crate::view_state::Flow::Labels { .. }) {
             return;
         }
@@ -255,7 +255,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_labels_overlay_edit_requested, adapter: adapter;
+    install_seam!(window: window.on_labels_overlay_edit_requested, adapter: adapter; // slint: labels-overlay-edit-requested
     bind mut (a, window), args (index), {        if !matches!(a.view_state.flow(), crate::view_state::Flow::Labels { .. }) {
             return;
         }
@@ -281,7 +281,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_labels_overlay_title_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_labels_overlay_title_edited, adapter: adapter; [bare_mut] // slint: labels-overlay-title-edited
     bind mut (a), args (text), {        if let Some(form) = a.label_form.as_mut() {
             form.title = text.to_string();
         }
@@ -333,7 +333,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         }
 
     });
-    install_seam!(window: window.on_labels_overlay_swatch_clicked, adapter: adapter;
+    install_seam!(window: window.on_labels_overlay_swatch_clicked, adapter: adapter; // slint: labels-overlay-swatch-clicked
     bind mut (a, window), args (index), {        let palette = crate::presentation::derived_swatches();
         let Some(swatch) = palette.get(usize::try_from(index).unwrap_or(usize::MAX))
         else {
@@ -345,7 +345,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         }
 
     });
-    install_seam!(window: window.on_labels_overlay_form_commit_requested, adapter: adapter; [else ( false)]
+    install_seam!(window: window.on_labels_overlay_form_commit_requested, adapter: adapter; [else ( false)] // slint: labels-overlay-form-commit-requested
     bind mut (a, window), args (), {        let Some(form) = a.label_form.clone() else {
             return false; // a stale commit against a disarmed form
         };
@@ -422,7 +422,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         true
 
     });
-    install_seam!(window: window.on_labels_overlay_form_cancelled, adapter: adapter;
+    install_seam!(window: window.on_labels_overlay_form_cancelled, adapter: adapter; // slint: labels-overlay-form-cancelled
     bind mut (a, window), args (), {        if a.label_form.take().is_some() {
             a.refresh_forced(&window);
         }
@@ -434,7 +434,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // dispatches the exact `DeleteLabel` (the verb is
     // `NotUndoable(RestoreClass)` — staging is the requirement), and
     // Cancel/Escape disarms. Arming a different row re-arms.
-    install_seam!(window: window.on_labels_overlay_delete_clicked, adapter: adapter;
+    install_seam!(window: window.on_labels_overlay_delete_clicked, adapter: adapter; // slint: labels-overlay-delete-clicked
     bind mut (a, window), args (index), {        let Some(label) = a
             .tables
             .label_ids
@@ -473,7 +473,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_labels_overlay_delete_cancelled, adapter: adapter;
+    install_seam!(window: window.on_labels_overlay_delete_cancelled, adapter: adapter; // slint: labels-overlay-delete-cancelled
     bind mut (a, window), args (), {        if a.label_delete_armed.take().is_some() {
             a.refresh_forced(&window);
         }
@@ -487,7 +487,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // The first activation arms (the strip mounts), the Confirm
     // dispatches the exact restore command, Cancel disarms (the
     // D-2 grammar).
-    install_seam!(window: window.on_label_restore_requested, adapter: adapter;
+    install_seam!(window: window.on_label_restore_requested, adapter: adapter; // slint: label-restore-requested
     bind mut (a, window), args (index), {        let Some(index_us) = usize::try_from(index).ok() else {
             return;
         };
@@ -540,13 +540,13 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_label_restore_cancelled, adapter: adapter;
+    install_seam!(window: window.on_label_restore_cancelled, adapter: adapter; // slint: label-restore-cancelled
     bind mut (a, window), args (), {        if a.label_restore_armed.take().is_some() {
             a.refresh_forced(&window);
         }
 
     });
-    install_seam!(window: window.on_entry_restore_requested, adapter: adapter;
+    install_seam!(window: window.on_entry_restore_requested, adapter: adapter; // slint: entry-restore-requested
     bind mut (a, window), args (index), {        let Some(index_us) = usize::try_from(index).ok() else {
             return;
         };
@@ -580,7 +580,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_entry_restore_cancelled, adapter: adapter;
+    install_seam!(window: window.on_entry_restore_cancelled, adapter: adapter; // slint: entry-restore-cancelled
     bind mut (a, window), args (), {        if a.entry_restore_armed.take().is_some() {
             a.refresh_forced(&window);
         }
@@ -592,7 +592,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // push derived; a stale index is the typed inert. The first
     // activation arms (the strip mounts), the Confirm dispatches the
     // exact `RestoreHabit { id }`, Cancel disarms.
-    install_seam!(window: window.on_habits_habit_restore_requested, adapter: adapter;
+    install_seam!(window: window.on_habits_habit_restore_requested, adapter: adapter; // slint: habits-habit-restore-requested
     bind mut (a, window), args (index), {        let Some(index_us) = usize::try_from(index).ok() else {
             return;
         };
@@ -623,7 +623,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_habits_habit_restore_cancelled, adapter: adapter;
+    install_seam!(window: window.on_habits_habit_restore_cancelled, adapter: adapter; // slint: habits-habit-restore-cancelled
     bind mut (a, window), args (), {        if a.habit_restore_armed.take().is_some() {
             a.refresh_forced(&window);
         }
@@ -633,7 +633,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // the Confirm dispatches ONE `RestoreHabitsBulk` (#1345) — the
     // pre-image bundle makes the whole roster one undoable journal
     // fact (one `Undo` walks it back), not N per-row facts.
-    install_seam!(window: window.on_habits_habit_restore_all_requested, adapter: adapter;
+    install_seam!(window: window.on_habits_habit_restore_all_requested, adapter: adapter; // slint: habits-habit-restore-all-requested
     bind mut (a, window), args (), {        if a.habit_restore_all_armed {
             a.habit_restore_all_armed = false;
             a.habit_restore_armed = None;
@@ -657,7 +657,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_habits_habit_restore_all_cancelled, adapter: adapter;
+    install_seam!(window: window.on_habits_habit_restore_all_cancelled, adapter: adapter; // slint: habits-habit-restore-all-cancelled
     bind mut (a, window), args (), {        if a.habit_restore_all_armed {
             a.habit_restore_all_armed = false;
             a.refresh_forced(&window);
@@ -666,7 +666,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     });
     // The labels overlay's bulk seam (#1245): the same grammar over
     // the board-scoped label roster (the push's exact filter).
-    install_seam!(window: window.on_label_restore_all_requested, adapter: adapter;
+    install_seam!(window: window.on_label_restore_all_requested, adapter: adapter; // slint: label-restore-all-requested
     bind mut (a, window), args (), {        if a.label_restore_all_armed {
             a.label_restore_all_armed = false;
             let state = a.state.load_full();
@@ -706,7 +706,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_label_restore_all_cancelled, adapter: adapter;
+    install_seam!(window: window.on_label_restore_all_cancelled, adapter: adapter; // slint: label-restore-all-cancelled
     bind mut (a, window), args (), {        if a.label_restore_all_armed {
             a.label_restore_all_armed = false;
             a.refresh_forced(&window);
@@ -718,7 +718,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // zero rules is the disabled row), armed it dispatches the exact
     // `ClearReminderRules { task }` once (UF1's pre-images make the
     // clear one undo step, W-7).
-    install_seam!(window: window.on_rules_clear_asked, adapter: adapter;
+    install_seam!(window: window.on_rules_clear_asked, adapter: adapter; // slint: rules-clear-asked
     bind mut (a, window), args (), {        let Some(task) = a.view_state.subject_task() else {
             return;
         };
@@ -744,7 +744,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_rules_clear_cancelled, adapter: adapter;
+    install_seam!(window: window.on_rules_clear_cancelled, adapter: adapter; // slint: rules-clear-cancelled
     bind mut (a, window), args (), {        if a.rules_clear_armed {
             a.rules_clear_armed = false;
             a.refresh_forced(&window);
@@ -818,17 +818,17 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // absorbed — the mid-pass context settles its own flag, and a
     // later user-driven close converges (the CancelMove arm reads the
     // flag directly).
-    install_seam!(window: window.on_priority_dismiss_requested, adapter: adapter; [try]
+    install_seam!(window: window.on_priority_dismiss_requested, adapter: adapter; [try] // slint: priority-dismiss-requested
     bind mut (a, window), args (), {        if a.priority_open.take().is_some() {
             a.refresh_forced(&window);
         }
 
     });
-    install_seam!(window: window.on_task_title_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_task_title_edited, adapter: adapter; [bare_mut] // slint: task-title-edited
     bind mut (a), args (text), {        a.view_state.set_buffer(text.to_string());
 
     });
-    install_seam!(window: window.on_task_title_committed, adapter: adapter;
+    install_seam!(window: window.on_task_title_committed, adapter: adapter; // slint: task-title-committed
     bind mut (a, window), args (text), {        commit_text(&mut a, &window, &text);
 
     });
@@ -843,13 +843,13 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     bind mut (a, window), args (), {        a.begin_description_edit(&window);
 
     });
-    install_seam!(window: window.on_task_description_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_task_description_edited, adapter: adapter; [bare_mut] // slint: task-description-edited
     bind mut (a), args (text), {        a
         .view_state
         .set_buffer(text.to_string());
 
     });
-    install_seam!(window: window.on_task_description_committed, adapter: adapter;
+    install_seam!(window: window.on_task_description_committed, adapter: adapter; // slint: task-description-committed
     bind mut (a, window), args (_text), {        let outcomes = a.view_state.commit_description();
     a.apply_outcomes(&window, &outcomes);
 
@@ -861,7 +861,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
     // pattern, one helper shape, two callers). The forced refresh
     // carries the emphasis (the unchanged-refresh guard would eat the
     // pass — the offset-edited seam's posture).
-    install_seam!(window: window.on_task_rule_row_clicked, adapter: adapter;
+    install_seam!(window: window.on_task_rule_row_clicked, adapter: adapter; // slint: task-rule-row-clicked
     bind mut (a, window), args (index), {        if let Some(rule) = a
         .tables
         .task_rules
@@ -874,7 +874,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
 
     });
 
-    install_seam!(window: window.on_task_rule_remove_clicked, adapter: adapter;
+    install_seam!(window: window.on_task_rule_remove_clicked, adapter: adapter; // slint: task-rule-remove-clicked
     bind mut (a, window), args (index), {        let Some(rule) = a
         .tables
         .task_rules
@@ -892,7 +892,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
 
     });
 
-    install_seam!(window: window.on_rule_add_preset_clicked, adapter: adapter;
+    install_seam!(window: window.on_rule_add_preset_clicked, adapter: adapter; // slint: rule-add-preset-clicked
     bind mut (a, window), args (index), {        let Some(dur) = crate::presentation::RULE_PRESETS
         .get(usize::try_from(index).unwrap_or(usize::MAX))
         .copied()
@@ -906,7 +906,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
 
     });
 
-    install_seam!(window: window.on_rule_add_custom_accepted, adapter: adapter; [else ( false)]
+    install_seam!(window: window.on_rule_add_custom_accepted, adapter: adapter; [else ( false)] // slint: rule-add-custom-accepted
     bind mut (a, window), args (text), {        // A parse miss dispatches nothing (absorbed — D12): the UI
     // owns no error chrome; the CLI owns typed failures. The miss
     // rides the seam's return (r2 D24): the composition clears its
@@ -927,7 +927,7 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
 
     });
 
-    install_seam!(window: window.on_rule_offset_edited, adapter: adapter;
+    install_seam!(window: window.on_rule_offset_edited, adapter: adapter; // slint: rule-offset-edited
     bind mut (a, window), args (text), {        a.rule_offset_draft = text.to_string();
     a.refresh_forced(&window);
 

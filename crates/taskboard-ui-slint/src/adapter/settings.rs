@@ -2608,7 +2608,7 @@ pub(in crate::adapter) fn install_settings_back_seam(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_settings_back_clicked, adapter: adapter;
+    install_seam!(window: window.on_settings_back_clicked, adapter: adapter; // slint: settings-back-clicked
     bind mut (a, window), args (), {        Adapter::dismiss_tooltip(&window);
     let mut outcomes = a.view_state.close_settings();
     // The armed strip dies with the surface (cross-surface friction
@@ -2636,7 +2636,7 @@ pub(in crate::adapter) fn install_settings_seams(
     adapter: &Rc<RefCell<Adapter>>,
 ) {
     {
-        install_seam!(window: window.on_settings_field_edited, adapter: adapter;
+        install_seam!(window: window.on_settings_field_edited, adapter: adapter; // slint: settings-field-edited
         bind mut (a, window), args (field, text), {            let Ok(field) = usize::try_from(field) else {
                 return;
             };
@@ -2646,14 +2646,14 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_save_clicked, adapter: adapter;
+        install_seam!(window: window.on_settings_save_clicked, adapter: adapter; // slint: settings-save-clicked
         bind mut (a, window), args (server, username, password), {            a
                 .settings_save(&window, &server, &username, &password);
 
         });
     }
     {
-        install_seam!(window: window.on_settings_remove_clicked, adapter: adapter;
+        install_seam!(window: window.on_settings_remove_clicked, adapter: adapter; // slint: settings-remove-clicked
         bind mut (a, window), args (item), {            let Ok(item) = usize::try_from(item) else {
                 return;
             };
@@ -2662,7 +2662,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_refresh_clicked, adapter: adapter;
+        install_seam!(window: window.on_settings_refresh_clicked, adapter: adapter; // slint: settings-refresh-clicked
         bind mut (a, window), args (item), {            let Ok(item) = usize::try_from(item) else {
                 return;
             };
@@ -2671,7 +2671,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_create_clicked, adapter: adapter;
+        install_seam!(window: window.on_settings_create_clicked, adapter: adapter; // slint: settings-create-clicked
         bind mut (a, window), args (item), {            let Ok(item) = usize::try_from(item) else {
                 return;
             };
@@ -2680,7 +2680,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_disconnect_clicked, adapter: adapter;
+        install_seam!(window: window.on_settings_disconnect_clicked, adapter: adapter; // slint: settings-disconnect-clicked
         bind mut (a, window), args (item), {            let Ok(item) = usize::try_from(item) else {
                 return;
             };
@@ -2689,7 +2689,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_files_picked, adapter: adapter;
+        install_seam!(window: window.on_settings_files_picked, adapter: adapter; // slint: settings-files-picked
         bind mut (a, window), args (item, index), {            let (Ok(item), Ok(index)) = (usize::try_from(item), usize::try_from(index)) else {
                 return;
             };
@@ -2698,7 +2698,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_remote_bind_picked, adapter: adapter;
+        install_seam!(window: window.on_settings_remote_bind_picked, adapter: adapter; // slint: settings-remote-bind-picked
         bind mut (a, window), args (item, option), {            let (Ok(item), Ok(option)) = (usize::try_from(item), usize::try_from(option)) else {
                 return;
             };
@@ -2707,7 +2707,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_publish_picked, adapter: adapter;
+        install_seam!(window: window.on_settings_publish_picked, adapter: adapter; // slint: settings-publish-picked
         bind mut (a, window), args (item, option), {            let (Ok(item), Ok(option)) = (usize::try_from(item), usize::try_from(option)) else {
                 return;
             };
@@ -2764,7 +2764,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_preset_picked, adapter: adapter;
+        install_seam!(window: window.on_settings_preset_picked, adapter: adapter; // slint: settings-preset-picked
         bind mut (a, window), args (index), {            let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -2773,7 +2773,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_theme_picked, adapter: adapter;
+        install_seam!(window: window.on_settings_theme_picked, adapter: adapter; // slint: settings-theme-picked
         bind mut (a, window), args (index), {            let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -2782,33 +2782,33 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_view_mounted, adapter: adapter;
+        install_seam!(window: window.on_settings_view_mounted, adapter: adapter; // slint: settings-view-mounted
         bind mut (a, window), args (), {            a.settings_view_mounted(&window);
 
         });
     }
     {
-        install_seam!(window: window.on_settings_scale_committed, adapter: adapter;
+        install_seam!(window: window.on_settings_scale_committed, adapter: adapter; // slint: settings-scale-committed
         bind mut (a, window), args (text), {            a
                 .settings_scale_committed(&window, &text);
 
         });
     }
     {
-        install_seam!(window: window.on_settings_scale_pressed, adapter: adapter;
+        install_seam!(window: window.on_settings_scale_pressed, adapter: adapter; // slint: settings-scale-pressed
         bind mut (a, window), args (), {            a.settings_scale_pressed(&window);
 
         });
     }
     {
-        install_seam!(window: window.on_settings_scale_released, adapter: adapter;
+        install_seam!(window: window.on_settings_scale_released, adapter: adapter; // slint: settings-scale-released
         bind mut (a, window), args (value: f32), {            a
                 .settings_scale_released(&window, f64::from(value));
 
         });
     }
     {
-        install_seam!(window: window.on_settings_scale_focus_lost, adapter: adapter;
+        install_seam!(window: window.on_settings_scale_focus_lost, adapter: adapter; // slint: settings-scale-focus-lost
         bind mut (a, window), args (), {            a.settings_scale_focus_lost(&window);
 
         });
@@ -2818,7 +2818,7 @@ pub(in crate::adapter) fn install_settings_seams(
     {
         // The Files row's poll cadence commit seam (#1083, W-6): the
         // general fields' funnel under the plan row's own address.
-        install_seam!(window: window.on_files_poll_secs_committed, adapter: adapter; // files-poll-secs-committed
+        install_seam!(window: window.on_files_poll_secs_committed, adapter: adapter; // files-poll-secs-committed // slint: files-poll-secs-committed
         bind mut (a, window), args (field, text), {            let Ok(field) = usize::try_from(field) else {
                 return;
             };
@@ -2826,7 +2826,7 @@ pub(in crate::adapter) fn install_settings_seams(
                 .files_poll_secs_committed(&window, field, &text);
 
         });
-        install_seam!(window: window.on_settings_general_committed, adapter: adapter;
+        install_seam!(window: window.on_settings_general_committed, adapter: adapter; // slint: settings-general-committed
         bind mut (a, window), args (field, text), {            let Ok(field) = usize::try_from(field) else {
                 return;
             };
@@ -2836,7 +2836,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_general_focus_lost, adapter: adapter;
+        install_seam!(window: window.on_settings_general_focus_lost, adapter: adapter; // slint: settings-general-focus-lost
         bind mut (a, window), args (field), {            let Ok(field) = usize::try_from(field) else {
                 return;
             };
@@ -2846,7 +2846,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_reminders_picked, adapter: adapter;
+        install_seam!(window: window.on_settings_reminders_picked, adapter: adapter; // slint: settings-reminders-picked
         bind mut (a, window), args (index), {            let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -2856,7 +2856,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_sink_picked, adapter: adapter;
+        install_seam!(window: window.on_settings_sink_picked, adapter: adapter; // slint: settings-sink-picked
         bind mut (a, window), args (index), {            let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -2867,7 +2867,7 @@ pub(in crate::adapter) fn install_settings_seams(
     // The focus section's pick seams (the focus settings editor,
     // #625): the reminders grammar, one block per toggle.
     {
-        install_seam!(window: window.on_settings_focus_enabled_picked, adapter: adapter;
+        install_seam!(window: window.on_settings_focus_enabled_picked, adapter: adapter; // slint: settings-focus-enabled-picked
         bind mut (a, window), args (index), {            let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -2877,7 +2877,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_focus_chain_picked, adapter: adapter;
+        install_seam!(window: window.on_settings_focus_chain_picked, adapter: adapter; // slint: settings-focus-chain-picked
         bind mut (a, window), args (index), {            let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -2887,7 +2887,7 @@ pub(in crate::adapter) fn install_settings_seams(
         });
     }
     {
-        install_seam!(window: window.on_settings_focus_notify_picked, adapter: adapter;
+        install_seam!(window: window.on_settings_focus_notify_picked, adapter: adapter; // slint: settings-focus-notify-picked
         bind mut (a, window), args (index), {            let Ok(index) = usize::try_from(index) else {
                 return;
             };

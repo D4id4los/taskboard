@@ -24,7 +24,7 @@ pub(in crate::adapter) fn install_menu_dismiss_seam(
 ) {
     // An outside click is a full dismissal, not a level-up
     // (round-1 D6: `CloseMenu`, the layer and the toggle share it).
-    install_seam!(window: window.on_menu_dismiss_requested, adapter: adapter;
+    install_seam!(window: window.on_menu_dismiss_requested, adapter: adapter; // slint: menu-dismiss-requested
         bind mut (a, window), args (), {
         a.apply_effect(&window, UiEffect::CloseMenu);
     });
@@ -232,7 +232,7 @@ pub(in crate::adapter) fn install_board_context_seam(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_board_task_context_requested, adapter: adapter;
+    install_seam!(window: window.on_board_task_context_requested, adapter: adapter; // slint: board-task-context-requested
     bind mut (a, window), args (column, row, x, y), {        let (Ok(column), Ok(row)) = (usize::try_from(column), usize::try_from(row)) else {
         return;
     };
@@ -258,7 +258,7 @@ pub(in crate::adapter) fn install_stack_context_seam(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_stack_task_context_requested, adapter: adapter;
+    install_seam!(window: window.on_stack_task_context_requested, adapter: adapter; // slint: stack-task-context-requested
     bind mut (a, window), args (row, x, y), {        let Ok(row) = usize::try_from(row) else {
         return;
     };
@@ -316,7 +316,7 @@ pub(in crate::adapter) fn install_object_context_seams(
 ) {
     // The stack header (the regular header and the compact switcher's
     // segments share the callback).
-    install_seam!(window: window.on_board_header_context_requested, adapter: adapter;
+    install_seam!(window: window.on_board_header_context_requested, adapter: adapter; // slint: board-header-context-requested
     bind mut (a, window), args (column, x, y), {        open_stack_context(&mut a, &window, column, x, y);
 
     });
@@ -324,7 +324,7 @@ pub(in crate::adapter) fn install_object_context_seams(
     // select on left-click (r4 D3) — the two body seams, one home.
     install_body_seams(window, adapter);
     // The board-bar segment.
-    install_seam!(window: window.on_board_segment_context_requested, adapter: adapter;
+    install_seam!(window: window.on_board_segment_context_requested, adapter: adapter; // slint: board-segment-context-requested
     bind mut (a, window), args (index, x, y), {        let Ok(index) = usize::try_from(index) else {
         return;
     };
@@ -352,35 +352,35 @@ pub(in crate::adapter) fn install_object_context_seams(
     });
     // The stack-rename field (per-column; the flow names the stack —
     // the mirror only needs the buffer, the commit resolves the flow).
-    install_seam!(window: window.on_board_stack_rename_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_board_stack_rename_edited, adapter: adapter; [bare_mut] // slint: board-stack-rename-edited
     bind mut (a), args (_column, text), {        a
         .view_state
         .set_buffer(text.to_string());
 
     });
-    install_seam!(window: window.on_board_stack_rename_committed, adapter: adapter;
+    install_seam!(window: window.on_board_stack_rename_committed, adapter: adapter; // slint: board-stack-rename-committed
     bind mut (a, window), args (_column, text), {        commit_text(&mut a, &window, &text);
 
     });
     // The board create/rename fields: the window-level slot's
     // mirror/commit seams (the create-row pattern).
-    install_seam!(window: window.on_board_create_field_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_board_create_field_edited, adapter: adapter; [bare_mut] // slint: board-create-field-edited
     bind mut (a), args (text), {        a
         .view_state
         .set_buffer(text.to_string());
 
     });
-    install_seam!(window: window.on_board_create_field_committed, adapter: adapter;
+    install_seam!(window: window.on_board_create_field_committed, adapter: adapter; // slint: board-create-field-committed
     bind mut (a, window), args (text), {        commit_text(&mut a, &window, &text);
 
     });
-    install_seam!(window: window.on_board_rename_field_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_board_rename_field_edited, adapter: adapter; [bare_mut] // slint: board-rename-field-edited
     bind mut (a), args (text), {        a
         .view_state
         .set_buffer(text.to_string());
 
     });
-    install_seam!(window: window.on_board_rename_field_committed, adapter: adapter;
+    install_seam!(window: window.on_board_rename_field_committed, adapter: adapter; // slint: board-rename-field-committed
     bind mut (a, window), args (text), {        commit_text(&mut a, &window, &text);
 
     });

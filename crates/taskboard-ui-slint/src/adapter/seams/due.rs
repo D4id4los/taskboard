@@ -25,7 +25,7 @@ pub(in crate::adapter) fn install_picker_grid_seam(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_date_picker_grid_focus_changed, adapter: adapter;
+    install_seam!(window: window.on_date_picker_grid_focus_changed, adapter: adapter; // slint: date-picker-grid-focus-changed
     bind mut (a, window), args (focused: bool), {        a.shell.date_picker_grid = focused;
     // The mirror rides with the seam (the Down-in-field path
     // lands here without a `sync` around it).
@@ -55,7 +55,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     // D31a: the section's un-mute affordance — the focused task is the
     // target (the section always names its subject), the banner's
     // one-shot machinery is not needed.
-    install_seam!(window: window.on_task_rule_unmute_clicked, adapter: adapter;
+    install_seam!(window: window.on_task_rule_unmute_clicked, adapter: adapter; // slint: task-rule-unmute-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReminderUnmute);
 
     });
@@ -65,7 +65,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
 
     });
 
-    install_seam!(window: window.on_task_date_edited, adapter: adapter;
+    install_seam!(window: window.on_task_date_edited, adapter: adapter; // slint: task-date-edited
     bind mut (a, window), args (text), {        if let Some(editor) = a.view_state.date_editor_mut() {
         editor.buffer = text.to_string();
         editor.echo =
@@ -93,7 +93,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
 
     });
 
-    install_seam!(window: window.on_task_date_accepted, adapter: adapter;
+    install_seam!(window: window.on_task_date_accepted, adapter: adapter; // slint: task-date-accepted
     bind mut (a, window), args (text), {        // The N-4 stamping law (task-detail-editor UX plan US-1/D-3):
         // the commit mint is `parse_stamp` — a bare date stamps the
         // named date's day-window end over the injected day facts.
@@ -105,7 +105,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
 
     });
 
-    install_seam!(window: window.on_task_date_picker_toggled, adapter: adapter;
+    install_seam!(window: window.on_task_date_picker_toggled, adapter: adapter; // slint: task-date-picker-toggled
     bind mut (a, window), args (), {        // Both arms set the steal latch (round-5 F8, D-3.4): the
     // calendar button's click grab can settle the armed editor
     // before/around the toggle arrives, ending the flow the toggle
@@ -128,7 +128,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
 
     });
 
-    install_seam!(window: window.on_task_date_picker_key, adapter: adapter;
+    install_seam!(window: window.on_task_date_picker_key, adapter: adapter; // slint: task-date-picker-key
     bind mut (a, window), args (code), {        // The click seams carry the widget's int code space; the
     // registry actions arrive as typed `PickerKey` effects on the
     // same function (round-3 D25: one implementation, two
@@ -140,7 +140,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
 
     });
 
-    install_seam!(window: window.on_date_picker_dismiss_requested, adapter: adapter;
+    install_seam!(window: window.on_date_picker_dismiss_requested, adapter: adapter; // slint: date-picker-dismiss-requested
     bind mut (a, window), args (), {        // Outside click (r4 D24, superseding the round-3 D10
     // picker-only rule): the editor settles per the rule —
     // parseable commits, empty/junk discards — and the picker
@@ -159,7 +159,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
 
     });
 
-    install_seam!(window: window.on_date_editor_focus_lost, adapter: adapter;
+    install_seam!(window: window.on_date_editor_focus_lost, adapter: adapter; // slint: date-editor-focus-lost
     bind mut (a, window), args (), {        settle_date_editor(&mut a, &window);
 
     });
@@ -179,7 +179,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
 
     });
 
-    install_seam!(window: window.on_task_date_time_edited, adapter: adapter;
+    install_seam!(window: window.on_task_date_time_edited, adapter: adapter; // slint: task-date-time-edited
     bind mut (a, window), args (text), {        apply_due_time_edited(&mut a, &window, &text);
 
     });
@@ -189,7 +189,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     // and runs the field's own edited logic (the old in-widget shim
     // appended to the field buffer, which the adapter echoes verbatim
     // — the mirror is the same single writer).
-    install_seam!(window: window.on_task_date_quick_typed, adapter: adapter;
+    install_seam!(window: window.on_task_date_quick_typed, adapter: adapter; // slint: task-date-quick-typed
     bind mut (a, window), args (key), {        let mut text = a
         .view_state
         .date_editor()
@@ -204,7 +204,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     // trigger, the digit filter disarms for this open (the full list
     // seeds), and the focus nonce re-grabs the fresh panel (the P5
     // record — an init grab alone does not take).
-    install_seam!(window: window.on_task_date_quick_toggled, adapter: adapter;
+    install_seam!(window: window.on_task_date_quick_toggled, adapter: adapter; // slint: task-date-quick-toggled
     bind mut (a, window), args (), {        if let Some(editor) = a.view_state.date_editor_mut() {
         editor.focus_steal = true;
         editor.time_filter_armed = false;
@@ -215,7 +215,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
 
     });
 
-    install_seam!(window: window.on_task_date_time_picked, adapter: adapter;
+    install_seam!(window: window.on_task_date_time_picked, adapter: adapter; // slint: task-date-time-picked
     bind mut (a, window), args (minutes), {        let Some(time) = crate::due_edit::time_of_minutes(minutes) else {
         return;
     };
@@ -238,7 +238,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
 
     });
 
-    install_seam!(window: window.on_task_date_time_accepted, adapter: adapter;
+    install_seam!(window: window.on_task_date_time_accepted, adapter: adapter; // slint: task-date-time-accepted
     bind mut (a, window), args (text), {        if let Some(editor) = a.view_state.date_editor_mut() {
         editor.time_filter_armed = false;
     }
@@ -269,7 +269,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
 
     });
 
-    install_seam!(window: window.on_task_date_day_clicked, adapter: adapter;
+    install_seam!(window: window.on_task_date_day_clicked, adapter: adapter; // slint: task-date-day-clicked
     bind mut (a, window), args (cell), {        let Some(editor) = a.view_state.date_editor_mut() else {
         return;
     };

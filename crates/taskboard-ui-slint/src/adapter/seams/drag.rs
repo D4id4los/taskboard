@@ -32,7 +32,7 @@ pub(in crate::adapter) fn install_drag_seams(window: &AppWindow, adapter: &Rc<Re
     // then opens the drag flow with the target seeded to the source
     // stack. A stale (column, row) against an older tables pass is
     // absorbed (the `focus_board_card` precedent).
-    install_seam!(window: window.on_board_card_drag_armed, adapter: adapter;
+    install_seam!(window: window.on_board_card_drag_armed, adapter: adapter; // slint: board-card-drag-armed
     bind mut (a, window), args (column, row), {        let (Ok(column), Ok(row)) = (usize::try_from(column), usize::try_from(row)) else {
         return;
     };
@@ -53,7 +53,7 @@ pub(in crate::adapter) fn install_drag_seams(window: &AppWindow, adapter: &Rc<Re
     // runtime's DragMove hit-testing designated it — no geometry
     // crosses to Rust, D-E). Resolves the column against the id
     // tables and reports the target; inert without the drag flow.
-    install_seam!(window: window.on_board_drag_hovered, adapter: adapter;
+    install_seam!(window: window.on_board_drag_hovered, adapter: adapter; // slint: board-drag-hovered
     bind mut (a, window), args (column), {
         a.drag_target_report(&window, column);
     });
@@ -62,7 +62,7 @@ pub(in crate::adapter) fn install_drag_seams(window: &AppWindow, adapter: &Rc<Re
     // confirm — the shared construction site builds exactly the
     // `MoveTask` the keyboard flow confirms (D-F, equivalence by
     // construction; the journey pins the command).
-    install_seam!(window: window.on_board_card_dropped, adapter: adapter;
+    install_seam!(window: window.on_board_card_dropped, adapter: adapter; // slint: board-card-dropped
     bind mut (a, window), args (column), {        let Ok(column) = usize::try_from(column) else {
         return;
     };
@@ -192,7 +192,7 @@ pub(in crate::adapter) fn install_drag_seams(window: &AppWindow, adapter: &Rc<Re
     // synchronously *inside* an `interpret` borrow; that echo is
     // absorbed here — the view-state flow is already gone, which the
     // flow guard would assert anyway.
-    install_seam!(window: window.on_board_card_drag_finished, adapter: adapter; [try]
+    install_seam!(window: window.on_board_card_drag_finished, adapter: adapter; [try] // slint: board-card-drag-finished
     bind mut (a, window), args (column, row, _completed), {        let _ = (column, row);
     // Round 3 (R2, F8): the `completed` early-out is gone — the
     // handler settles whenever the flow is still armed,

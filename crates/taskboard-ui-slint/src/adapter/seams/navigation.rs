@@ -16,11 +16,11 @@ use crate::adapter::install_seam;
 /// right-down context arm and the left-click select arm — one home so
 /// they cannot drift from the header's pair.
 pub(in crate::adapter) fn install_body_seams(window: &AppWindow, adapter: &Rc<RefCell<Adapter>>) {
-    install_seam!(window: window.on_board_body_context_requested, adapter: adapter;
+    install_seam!(window: window.on_board_body_context_requested, adapter: adapter; // slint: board-body-context-requested
     bind mut (a, window), args (column, x, y), {        open_stack_context(&mut a, &window, column, x, y);
 
     });
-    install_seam!(window: window.on_board_body_activated, adapter: adapter;
+    install_seam!(window: window.on_board_body_activated, adapter: adapter; // slint: board-body-activated
     bind mut (a, window), args (column), {        select_column(&mut a, &window, column);
 
     });
@@ -32,7 +32,7 @@ pub(in crate::adapter) fn install_task_back_seam(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_task_back_clicked, adapter: adapter;
+    install_seam!(window: window.on_task_back_clicked, adapter: adapter; // slint: task-back-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::NavFocusBoard);
 
     });
