@@ -221,7 +221,7 @@ pub(in crate::adapter) fn install_notification_seams(
 ) {
     // Dismiss: the synced dismissal fact (the universal surface's one
     // write command).
-    install_seam!(window: window.on_notification_dismiss_clicked, adapter: adapter; [bare_ref]
+    install_seam!(window: window.on_notification_dismiss_clicked, adapter: adapter; [bare_ref] // slint: notification-dismiss-clicked
         bind (a), args (index), {
         let Some(row) = notification_row(&a, index) else {
             return;
@@ -233,7 +233,7 @@ pub(in crate::adapter) fn install_notification_seams(
     // dismissal rows for the task's active occurrences (R3.5.5). An
     // alarm row has no task to done (the button's absence is the
     // presentation's job; a stray index degrades to a no-op).
-    install_seam!(window: window.on_notification_done_clicked, adapter: adapter; [bare_ref]
+    install_seam!(window: window.on_notification_done_clicked, adapter: adapter; [bare_ref] // slint: notification-done-clicked
         bind (a), args (index), {
         let Some(row) = notification_row(&a, index) else {
             return;
@@ -248,7 +248,7 @@ pub(in crate::adapter) fn install_notification_seams(
     // The snooze choice flyout's pick (H4 D3, US-6/S2): the row's
     // chosen span routes the typed delta (the keyboard verb keeps its
     // fixed 1-hour hop — the grammar gains no chord).
-    install_seam!(window: window.on_notification_snooze_span_picked, adapter: adapter;
+    install_seam!(window: window.on_notification_snooze_span_picked, adapter: adapter; // slint: notification-snooze-span-picked
         bind mut (a, window), args (index, span), {
         let Some(row) = notification_row(&a, index) else {
             return;
@@ -261,7 +261,7 @@ pub(in crate::adapter) fn install_notification_seams(
         a.finish_mutation(&window);
     });
 
-    install_seam!(window: window.on_notification_mute_clicked, adapter: adapter;
+    install_seam!(window: window.on_notification_mute_clicked, adapter: adapter; // slint: notification-mute-clicked
         bind mut (a, window), args (index), {
         let Some(row) = notification_row(&a, index) else {
             return;
@@ -273,7 +273,7 @@ pub(in crate::adapter) fn install_notification_seams(
     // TimerCancel verb over the one-shot target. A stray or task row
     // degrades to a no-op (the done-seam's guard shape); the row
     // disappears by derivation at the next refresh.
-    install_seam!(window: window.on_notification_cancel_clicked, adapter: adapter;
+    install_seam!(window: window.on_notification_cancel_clicked, adapter: adapter; // slint: notification-cancel-clicked
         bind mut (a, window), args (index), {
         let Some(row) = notification_row(&a, index) else {
             return;
@@ -288,7 +288,7 @@ pub(in crate::adapter) fn install_notification_seams(
     // alarm row (no task behind the anchor table) degrades to a no-op,
     // the done-seam's guard shape. The issue #210 reservation
     // resolves here.
-    install_seam!(window: window.on_notification_track_start_clicked, adapter: adapter;
+    install_seam!(window: window.on_notification_track_start_clicked, adapter: adapter; // slint: notification-track-start-clicked
         bind mut (a, window), args (index), {
         let Some(row) = notification_row(&a, index) else {
             return;
@@ -302,7 +302,7 @@ pub(in crate::adapter) fn install_notification_seams(
     // the row's task (belt and braces). The one-shot reminder target
     // is deliberately not armed here — nothing on this path consumes
     // it; every snooze/mute seam arms it itself before routing.
-    install_seam!(window: window.on_notification_row_open_requested, adapter: adapter;
+    install_seam!(window: window.on_notification_row_open_requested, adapter: adapter; // slint: notification-row-open-requested
         bind mut (a, window), args (index), {
         let Some(row) = notification_row(&a, index) else {
             return;

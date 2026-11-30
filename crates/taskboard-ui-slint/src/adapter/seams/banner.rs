@@ -27,7 +27,7 @@ pub(in crate::adapter) fn banner_row(
 /// state plus the one-shot reminder target (D4); snooze/mute set the
 /// target and route the registry actions.
 pub(in crate::adapter) fn install_banner_seams(window: &AppWindow, adapter: &Rc<RefCell<Adapter>>) {
-    install_seam!(window: window.on_banner_row_activated, adapter: adapter;
+    install_seam!(window: window.on_banner_row_activated, adapter: adapter; // slint: banner-row-activated
     bind mut (a, window), args (index), {        let Some(banner_row) = banner_row(&a, index) else {
         return;
     };
@@ -37,7 +37,7 @@ pub(in crate::adapter) fn install_banner_seams(window: &AppWindow, adapter: &Rc<
 
     });
 
-    install_seam!(window: window.on_banner_snooze_clicked, adapter: adapter;
+    install_seam!(window: window.on_banner_snooze_clicked, adapter: adapter; // slint: banner-snooze-clicked
     bind mut (a, window), args (index), {        let Some(banner_row) = banner_row(&a, index) else {
         return;
     };
@@ -46,7 +46,7 @@ pub(in crate::adapter) fn install_banner_seams(window: &AppWindow, adapter: &Rc<
 
     });
 
-    install_seam!(window: window.on_banner_mute_clicked, adapter: adapter; // #1011 (SB1 US-3): direction-aware — the row folds `state.reminders.muted`, so a muted task's control dispatches the mute-clearing command directly (the #733 twin grammar on the banner surface); the unmuted direction keeps the routed ReminderMute verb.
+    install_seam!(window: window.on_banner_mute_clicked, adapter: adapter; // #1011 (SB1 US-3): direction-aware — the row folds `state.reminders.muted`, so a muted task's control dispatches the mute-clearing command directly (the #733 twin grammar on the banner surface); the unmuted direction keeps the routed ReminderMute verb. // slint: banner-mute-clicked
     bind mut (a, window), args (index), {        let Some(banner_row) = banner_row(&a, index) else {
         return;
     };
@@ -68,7 +68,7 @@ pub(in crate::adapter) fn install_banner_seams(window: &AppWindow, adapter: &Rc<
     // that precedes it already focused and armed the one-shot target
     // (both idempotent); TaskEdit → Activate → `RefreshNow` performs
     // the push, so no extra refresh. A stale index stays inert.
-    install_seam!(window: window.on_banner_row_open_requested, adapter: adapter;
+    install_seam!(window: window.on_banner_row_open_requested, adapter: adapter; // slint: banner-row-open-requested
     bind mut (a, window), args (index), {        let Some(banner_row) = banner_row(&a, index) else {
         return;
     };

@@ -20,7 +20,7 @@ use crate::actions::ActionId;
 pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<RefCell<Adapter>>) {
     // The make-up valve: the exact `(habit, window, count)` from the
     // row source — what you click is what increments.
-    install_seam!(window: window.on_habits_repair_clicked, adapter: adapter;
+    install_seam!(window: window.on_habits_repair_clicked, adapter: adapter; // slint: habits-repair-clicked
     bind mut (a, window), args (index), {        let Some(&habit) = a
         .tables
         .habits
@@ -66,7 +66,7 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
     // (one selection cursor, never two). Stale index absorbed (the
     // notification-row guard shape); no dispatch, no pass — selection
     // only (habits have no click-to-open verb, H4 reserved).
-    install_seam!(window: window.on_habits_row_activated, adapter: adapter;
+    install_seam!(window: window.on_habits_row_activated, adapter: adapter; // slint: habits-row-activated
     bind mut (a, window), args (index), {        let _ = &window; // the fact mutates no window bit
         settle_pointer_conflict(&mut a, &window);
         if let Some(&habit) = a
@@ -153,12 +153,12 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
     // The recur row: pause open (view intent), the editor's typed
     // commit (the trust boundary parses the date strictly), resume,
     // and the conversion's arm/confirm/cancel.
-    install_seam!(window: window.on_task_recur_pause_asked, adapter: adapter;
+    install_seam!(window: window.on_task_recur_pause_asked, adapter: adapter; // slint: task-recur-pause-asked
     bind mut (a, window), args (), {        a
         .route(&window, ActionId::SeriesPause);
 
     });
-    install_seam!(window: window.on_task_recur_pause_accepted, adapter: adapter;
+    install_seam!(window: window.on_task_recur_pause_accepted, adapter: adapter; // slint: task-recur-pause-accepted
     bind mut (a, window), args (text), {        // The typed date is the trust boundary: strict `%Y-%m-%d`, no
     // leniency — an unparseable draft dispatches nothing.
     let Ok(date) = chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d") else {
@@ -169,13 +169,13 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
     a.route(&window, ActionId::SeriesPauseCommit);
 
     });
-    install_seam!(window: window.on_task_recur_pause_cancelled, adapter: adapter;
+    install_seam!(window: window.on_task_recur_pause_cancelled, adapter: adapter; // slint: task-recur-pause-cancelled
     bind mut (a, window), args (), {        a.recur_pause_open = false;
     a.pause_draft = None;
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_task_recur_resume_clicked, adapter: adapter;
+    install_seam!(window: window.on_task_recur_resume_clicked, adapter: adapter; // slint: task-recur-resume-clicked
     bind mut (a, window), args (), {        let Some(task) = a.view_state.subject_task() else {
         return;
     };
@@ -183,7 +183,7 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
     a.route(&window, ActionId::SeriesResume);
 
     });
-    install_seam!(window: window.on_task_recur_convert_asked, adapter: adapter;
+    install_seam!(window: window.on_task_recur_convert_asked, adapter: adapter; // slint: task-recur-convert-asked
     // The arming is the shared helper (cross-surface friction plan
     // D-2, #832) — identicality with the menu-routed effect arm.
     bind mut (a, window), args (), {        let Some(task) = a.view_state.subject_task() else {
@@ -195,7 +195,7 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
     a.route(&window, ActionId::SeriesConvertArm);
 
     });
-    install_seam!(window: window.on_task_recur_convert_confirmed, adapter: adapter;
+    install_seam!(window: window.on_task_recur_convert_confirmed, adapter: adapter; // slint: task-recur-convert-confirmed
     bind mut (a, window), args (), {        let Some(task) = a.view_state.subject_task() else {
         return;
     };
@@ -214,7 +214,7 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
     a.route(&window, ActionId::SeriesConvertToHabit);
 
     });
-    install_seam!(window: window.on_task_recur_convert_cancelled, adapter: adapter;
+    install_seam!(window: window.on_task_recur_convert_cancelled, adapter: adapter; // slint: task-recur-convert-cancelled
     bind mut (a, window), args (), {        a.recur_confirm_armed = false;
     a.series_target = None;
     a.convert_target = None;
@@ -235,7 +235,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
 
     // The affordances' convergence: the add row, the recur row's edit
     // button, and the Ctrl+R binding all land here (click ≡ key).
-    install_seam!(window: window.on_series_edit_asked, adapter: adapter;
+    install_seam!(window: window.on_series_edit_asked, adapter: adapter; // slint: series-edit-asked
     bind mut (a, window), args (), {        a.route(&window, ActionId::SeriesEdit);
 
     });
@@ -243,7 +243,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
     // The pattern/bound/mode picks: the pushed index contracts
     // (0/1/2, 0/1) map to the draft kinds; an out-of-range index is a
     // stale widget degrading to a no-op.
-    install_seam!(window: window.on_recur_pattern_picked, adapter: adapter;
+    install_seam!(window: window.on_recur_pattern_picked, adapter: adapter; // slint: recur-pattern-picked
     bind mut (a, window), args (index), {        let kind = match index {
             0 => RecurPatternKind::Daily,
             1 => RecurPatternKind::Weekly,
@@ -257,7 +257,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_recur_monthly_mode_picked, adapter: adapter;
+    install_seam!(window: window.on_recur_monthly_mode_picked, adapter: adapter; // slint: recur-monthly-mode-picked
     bind mut (a, window), args (index), {        let mode = match index {
             0 => MonthlyMode::OnDay,
             1 => MonthlyMode::NthWeekday,
@@ -270,7 +270,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_recur_bound_picked, adapter: adapter;
+    install_seam!(window: window.on_recur_bound_picked, adapter: adapter; // slint: recur-bound-picked
     bind mut (a, window), args (index), {        let bound = match index {
             0 => RecurBoundKind::Never,
             1 => RecurBoundKind::Until,
@@ -284,7 +284,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_recur_monthly_weekday_picked, adapter: adapter;
+    install_seam!(window: window.on_recur_monthly_weekday_picked, adapter: adapter; // slint: recur-monthly-weekday-picked
     bind mut (a, window), args (index), {        let Some(slot) = usize::try_from(index).ok() else {
             return;
         };
@@ -298,7 +298,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_recur_weekday_toggled, adapter: adapter;
+    install_seam!(window: window.on_recur_weekday_toggled, adapter: adapter; // slint: recur-weekday-toggled
     bind mut (a, window), args (index), {        let Some(slot) = usize::try_from(index).ok() else {
             return;
         };
@@ -315,7 +315,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
 
     // The text mirrors: the typed text lands in the buffer verbatim
     // (no trim — the parsers are the funnel's business).
-    install_seam!(window: window.on_recur_every_days_edited, adapter: adapter;
+    install_seam!(window: window.on_recur_every_days_edited, adapter: adapter; // slint: recur-every-days-edited
     bind mut (a, window), args (text), {        if let Some(editor) = a.view_state.recur_editor_mut() {
             editor.every_days = text.to_string();
         }
@@ -323,7 +323,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_recur_weekly_interval_edited, adapter: adapter;
+    install_seam!(window: window.on_recur_weekly_interval_edited, adapter: adapter; // slint: recur-weekly-interval-edited
     bind mut (a, window), args (text), {        if let Some(editor) = a.view_state.recur_editor_mut() {
             editor.weekly_interval = text.to_string();
         }
@@ -331,7 +331,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_recur_monthly_day_edited, adapter: adapter;
+    install_seam!(window: window.on_recur_monthly_day_edited, adapter: adapter; // slint: recur-monthly-day-edited
     bind mut (a, window), args (text), {        if let Some(editor) = a.view_state.recur_editor_mut() {
             editor.monthly_day = text.to_string();
         }
@@ -339,7 +339,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_recur_monthly_nth_edited, adapter: adapter;
+    install_seam!(window: window.on_recur_monthly_nth_edited, adapter: adapter; // slint: recur-monthly-nth-edited
     bind mut (a, window), args (text), {        if let Some(editor) = a.view_state.recur_editor_mut() {
             editor.monthly_nth = text.to_string();
         }
@@ -347,7 +347,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_recur_until_edited, adapter: adapter;
+    install_seam!(window: window.on_recur_until_edited, adapter: adapter; // slint: recur-until-edited
     bind mut (a, window), args (text), {        if let Some(editor) = a.view_state.recur_editor_mut() {
             editor.until_text = text.to_string();
         }
@@ -355,7 +355,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_recur_count_edited, adapter: adapter;
+    install_seam!(window: window.on_recur_count_edited, adapter: adapter; // slint: recur-count-edited
     bind mut (a, window), args (text), {        if let Some(editor) = a.view_state.recur_editor_mut() {
             editor.count = text.to_string();
         }
@@ -369,7 +369,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
     // — the seam re-checks, the trust boundary never trusts the
     // widget); the done-subject re-check is the assembly
     // precondition's second gate.
-    install_seam!(window: window.on_recur_commit_clicked, adapter: adapter;
+    install_seam!(window: window.on_recur_commit_clicked, adapter: adapter; // slint: recur-commit-clicked
     bind mut (a, window), args (), {        let Some(task) = a
             .view_state
             .subject_task()
@@ -408,7 +408,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
     // The clean close: the cancel button, the scrim click, and
     // Escape's law all land here — the draft dies with the level,
     // nothing dispatches.
-    install_seam!(window: window.on_recur_editor_cancel_clicked, adapter: adapter;
+    install_seam!(window: window.on_recur_editor_cancel_clicked, adapter: adapter; // slint: recur-editor-cancel-clicked
     bind mut (a, window), args (), {        a.recur_edit_target = None;
         a.recur_draft_rule = None;
         a.set_recur_draft_invalid(&window, false);
@@ -420,7 +420,7 @@ pub(in crate::adapter) fn install_recur_editor_seams(
     // The detach strip's two-step (plan D-C1): the arm/cancel route
     // the flag effects; the confirm routes the detach command over
     // the opener's one-shot target and ends the flow.
-    install_seam!(window: window.on_recur_detach_arm_clicked, adapter: adapter;
+    install_seam!(window: window.on_recur_detach_arm_clicked, adapter: adapter; // slint: recur-detach-arm-clicked
     bind mut (a, window), args (), {        // route() takes every one-shot; the strip's steps re-arm
         // the target from the flow (the convert seams' law) so the
         // confirm still routes.
@@ -428,12 +428,12 @@ pub(in crate::adapter) fn install_recur_editor_seams(
         a.route(&window, ActionId::SeriesEditDetachArm);
 
     });
-    install_seam!(window: window.on_recur_detach_cancel_clicked, adapter: adapter;
+    install_seam!(window: window.on_recur_detach_cancel_clicked, adapter: adapter; // slint: recur-detach-cancel-clicked
     bind mut (a, window), args (), {        a.recur_edit_target = a.view_state.task_of_edit_recur();
         a.route(&window, ActionId::SeriesEditDetachCancel);
 
     });
-    install_seam!(window: window.on_recur_detach_confirm_clicked, adapter: adapter;
+    install_seam!(window: window.on_recur_detach_confirm_clicked, adapter: adapter; // slint: recur-detach-confirm-clicked
     bind mut (a, window), args (), {        a.recur_edit_target = a.view_state.task_of_edit_recur();
         a.route(&window, ActionId::SeriesEditDetach);
         // The detach's consume is the flow's end (the commit's shape).

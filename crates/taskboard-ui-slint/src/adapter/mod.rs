@@ -1435,7 +1435,7 @@ pub(crate) fn install(
         });
     }
     {
-        install_seam!(window: window.on_menu_entry_invoked, adapter: &adapter;
+        install_seam!(window: window.on_menu_entry_invoked, adapter: &adapter; // slint: menu-entry-invoked
         bind mut (a, window), args (index: i32), {            let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -1449,7 +1449,7 @@ pub(crate) fn install(
         // disabled notice (its registry description), an enabled one
         // closes the menu first and routes (round-1 D3). Stale
         // indices against an older open's vec are absorbed.
-        install_seam!(window: window.on_menu_quick_bar_invoked, adapter: &adapter;
+        install_seam!(window: window.on_menu_quick_bar_invoked, adapter: &adapter; // slint: menu-quick-bar-invoked
         bind mut (a, window), args (index: i32), {            let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -1471,7 +1471,7 @@ pub(crate) fn install(
         });
     }
     {
-        install_seam!(window: window.on_menu_submenu_entry_invoked, adapter: &adapter;
+        install_seam!(window: window.on_menu_submenu_entry_invoked, adapter: &adapter; // slint: menu-submenu-entry-invoked
         bind mut (a, window), args (index: i32), {            let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -1480,7 +1480,7 @@ pub(crate) fn install(
         });
     }
     {
-        install_seam!(window: window.on_menu_level_back, adapter: &adapter;
+        install_seam!(window: window.on_menu_level_back, adapter: &adapter; // slint: menu-level-back
         bind mut (a, window), args (), {            a.apply_effect(&window, UiEffect::MenuBack);
 
         });
@@ -1490,7 +1490,7 @@ pub(crate) fn install(
         // unscaled Rust mapping lands in the `Responsive` global
         // (widths `<= 0` are ignored inside the mapping — the null
         // platform reports 0×0).
-        install_seam!(window: window.on_window_width_changed, adapter: &adapter;
+        install_seam!(window: window.on_window_width_changed, adapter: &adapter; // slint: window-width-changed
         bind mut (a, window), args (width: f32), {            let breakpoint =
                 crate::models::to_slint_breakpoint(crate::responsive::breakpoint_for_width(width));
             window

@@ -23,13 +23,13 @@ pub(in crate::adapter) fn install_today_row_seams(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_today_row_clicked, adapter: adapter;
+    install_seam!(window: window.on_today_row_clicked, adapter: adapter; // slint: today-row-clicked
     bind mut (a, window), args (section, row), {        settle_pointer_conflict(&mut a, &window);
     focus_today_row(&mut a, &window, section, row);
 
     });
     // -- the plan-next-day surface (#622, D-3/D-6) --
-    install_seam!(window: window.on_plan_box_activated, adapter: adapter;
+    install_seam!(window: window.on_plan_box_activated, adapter: adapter; // slint: plan-box-activated
     bind mut (a, window), args (index), {        let Some(task) = a
         .tables
         .plan_rows
@@ -42,7 +42,7 @@ pub(in crate::adapter) fn install_today_row_seams(
 
     });
 
-    install_seam!(window: window.on_plan_pool_activated, adapter: adapter;
+    install_seam!(window: window.on_plan_pool_activated, adapter: adapter; // slint: plan-pool-activated
     bind mut (a, window), args (index), {        let Some(task) = a
         .tables
         .plan_rows
@@ -59,7 +59,7 @@ pub(in crate::adapter) fn install_today_row_seams(
 
     });
 
-    install_seam!(window: window.on_plan_box_earlier, adapter: adapter;
+    install_seam!(window: window.on_plan_box_earlier, adapter: adapter; // slint: plan-box-earlier
     bind mut (a, window), args (index), {        let Some(task) = a
         .tables
         .plan_rows
@@ -73,7 +73,7 @@ pub(in crate::adapter) fn install_today_row_seams(
 
     });
 
-    install_seam!(window: window.on_plan_box_later, adapter: adapter;
+    install_seam!(window: window.on_plan_box_later, adapter: adapter; // slint: plan-box-later
     bind mut (a, window), args (index), {        let Some(task) = a
         .tables
         .plan_rows
@@ -87,7 +87,7 @@ pub(in crate::adapter) fn install_today_row_seams(
 
     });
 
-    install_seam!(window: window.on_plan_box_remove, adapter: adapter;
+    install_seam!(window: window.on_plan_box_remove, adapter: adapter; // slint: plan-box-remove
     bind mut (a, window), args (index), {        let Some(task) = a
         .tables
         .plan_rows
@@ -101,7 +101,7 @@ pub(in crate::adapter) fn install_today_row_seams(
 
     });
 
-    install_seam!(window: window.on_plan_time_edited, adapter: adapter;
+    install_seam!(window: window.on_plan_time_edited, adapter: adapter; // slint: plan-time-edited
     bind mut (a, _window), args (text), {        // The D9 mirror rule: the level-held buffers update per
     // keystroke; a refresh never clobbers them while the flow
     // holds them.
@@ -111,14 +111,14 @@ pub(in crate::adapter) fn install_today_row_seams(
 
     });
 
-    install_seam!(window: window.on_plan_effort_edited, adapter: adapter;
+    install_seam!(window: window.on_plan_effort_edited, adapter: adapter; // slint: plan-effort-edited
     bind mut (a, _window), args (text), {        if let Some(place) = a.view_state.plan_place_mut() {
         place.effort_text = text.to_string();
     }
 
     });
 
-    install_seam!(window: window.on_plan_place_commit, adapter: adapter;
+    install_seam!(window: window.on_plan_place_commit, adapter: adapter; // slint: plan-place-commit
     bind mut (a, window), args (), {        a.route(&window, ActionId::PlanCommitPlace);
     if matches!(a.view_state.flow(), crate::view_state::Flow::PlanPlace { .. }) {
         // The parse refusal kept the form: echo the typed text back
@@ -140,7 +140,7 @@ pub(in crate::adapter) fn install_today_row_seams(
 
     });
 
-    install_seam!(window: window.on_plan_place_cancel, adapter: adapter;
+    install_seam!(window: window.on_plan_place_cancel, adapter: adapter; // slint: plan-place-cancel
     bind mut (a, _window), args (), {        // The cancel's wipe is the level's drop (D-H2).
     a.view_state.close_plan_place();
 
@@ -156,7 +156,7 @@ pub(in crate::adapter) fn install_today_row_seams(
     // last-report gate bounds the loop: only a real height change
     // reports, and a re-derivation never changes row widths, so no
     // further report fires (the refresh settles in one pass).
-    install_seam!(window: window.on_today_row_extent, adapter: adapter;
+    install_seam!(window: window.on_today_row_extent, adapter: adapter; // slint: today-row-extent
     bind mut (a, window), args (id, extent), {
         if a.models.today_row_extents.get(&id) != Some(&extent) {
             a.models.today_row_extents.insert(id.clone(), extent);
@@ -222,7 +222,7 @@ pub(in crate::adapter) fn install_today_row_seams(
         );
     }
 
-    install_seam!(window: window.on_today_row_activated, adapter: adapter;
+    install_seam!(window: window.on_today_row_activated, adapter: adapter; // slint: today-row-activated
     bind mut (a, window), args (section, row), {        settle_pointer_conflict(&mut a, &window);
     if focus_today_row(&mut a, &window, section, row).is_some() {
         a.route(&window, ActionId::TaskEdit);
@@ -231,7 +231,7 @@ pub(in crate::adapter) fn install_today_row_seams(
     });
     // The done checkbox (r3 D6): the toggled command, the board
     // cards' seam verbatim (a stale index absorbed).
-    install_seam!(window: window.on_today_row_done_toggled, adapter: adapter; [bare_ref]
+    install_seam!(window: window.on_today_row_done_toggled, adapter: adapter; [bare_ref] // slint: today-row-done-toggled
     bind (a), args (section, row), {        let (Ok(section), Ok(row)) = (usize::try_from(section), usize::try_from(row)) else {
         return;
     };
@@ -243,7 +243,7 @@ pub(in crate::adapter) fn install_today_row_seams(
 
     // The card play/pause control (UX-R8 chunk-5 D-6): the today
     // leg's addressing chain.
-    install_seam!(window: window.on_today_row_track_toggled, adapter: adapter;
+    install_seam!(window: window.on_today_row_track_toggled, adapter: adapter; // slint: today-row-track-toggled
     bind mut (a, window), args (section, row), {        let (Ok(section), Ok(row)) = (usize::try_from(section), usize::try_from(row)) else {
         return;
     };
@@ -255,14 +255,14 @@ pub(in crate::adapter) fn install_today_row_seams(
     // The Tracked section's activation (#490, D-TS7): resolves the
     // row through the tracked-today table and opens the task — the
     // today-row-activated arm verbatim (click ≡ key, §7.1).
-    install_seam!(window: window.on_today_tracked_activated, adapter: adapter;
+    install_seam!(window: window.on_today_tracked_activated, adapter: adapter; // slint: today-tracked-activated
     bind mut (a, window), args (row), {        settle_pointer_conflict(&mut a, &window);
     if focus_tracked_today_row(&mut a, &window, row).is_some() {
         a.route(&window, ActionId::TaskEdit);
     }
 
     });
-    install_seam!(window: window.on_today_row_context_requested, adapter: adapter;
+    install_seam!(window: window.on_today_row_context_requested, adapter: adapter; // slint: today-row-context-requested
     bind mut (a, window), args (section, row, x, y), {        settle_pointer_conflict(&mut a, &window);
     if focus_today_row(&mut a, &window, section, row).is_some() {
         // The today surface carries no selection (R-1's scoping).

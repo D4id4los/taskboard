@@ -46,17 +46,17 @@ pub(in crate::adapter) fn install_tracking_seams(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_tracking_chip_stop_clicked, adapter: adapter;
+    install_seam!(window: window.on_tracking_chip_stop_clicked, adapter: adapter; // slint: tracking-chip-stop-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::TaskTrackStop);
 
     });
 
-    install_seam!(window: window.on_task_track_start_clicked, adapter: adapter;
+    install_seam!(window: window.on_task_track_start_clicked, adapter: adapter; // slint: task-track-start-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::TaskTrackStart);
 
     });
 
-    install_seam!(window: window.on_task_track_stop_clicked, adapter: adapter;
+    install_seam!(window: window.on_task_track_stop_clicked, adapter: adapter; // slint: task-track-stop-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::TaskTrackStop);
 
     });
@@ -77,7 +77,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     // ladder step (form → list; list → close) — the view-state
     // machine resolves it; the armed delete clears with the overlay
     // (the state-truth rule — nothing ticks).
-    install_seam!(window: window.on_track_entries_dismiss_requested, adapter: adapter;
+    install_seam!(window: window.on_track_entries_dismiss_requested, adapter: adapter; // slint: track-entries-dismiss-requested
     bind mut (a, window), args (), {        a.track_entry_target = None;
     // The outside click is a ladder step (D-TS1): the form child ends
     // alone (N1's generic rung); the list closes the overlay.
@@ -97,7 +97,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     // one-shot target into the existing `DeleteTimeEntry`. Disarm
     // rides the push (a dropped row or a closed overlay renders
     // unarmed) and the dismissal seam (state-truth, nothing ticks).
-    install_seam!(window: window.on_track_entry_delete_clicked, adapter: adapter;
+    install_seam!(window: window.on_track_entry_delete_clicked, adapter: adapter; // slint: track-entry-delete-clicked
     bind mut (a, window), args (index), {        let Some(entry) = a
         .tables
         .track_entries
@@ -120,7 +120,7 @@ pub(in crate::adapter) fn install_tracking_seams(
 
     // The add seam (D-TS4): opens the unseeded form over the subject;
     // the seeding lands in the same window as row-activation's.
-    install_seam!(window: window.on_track_form_add_requested, adapter: adapter;
+    install_seam!(window: window.on_track_form_add_requested, adapter: adapter; // slint: track-form-add-requested
     bind mut (a, window), args (), {        let Some(subject) = a.view_state.subject_task() else {
         return;
     };
@@ -136,14 +136,14 @@ pub(in crate::adapter) fn install_tracking_seams(
     // adapter-owned state and refreshes — the widget renders what it
     // is pushed and reports what the user did (§5.1). The commit
     // rides the one funnel (`commit_track_form`).
-    install_seam!(window: window.on_track_form_date_edited, adapter: adapter;
+    install_seam!(window: window.on_track_form_date_edited, adapter: adapter; // slint: track-form-date-edited
     bind mut (a, window), args (text), {        if let Some(form) = a.view_state.track_form_mut() {
         form.date_text = text.to_string();
     }
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_track_form_grid_toggled, adapter: adapter;
+    install_seam!(window: window.on_track_form_grid_toggled, adapter: adapter; // slint: track-form-grid-toggled
     bind mut (a, window), args (), {        if a.view_state.picker().is_some() {
         // The close half: the child ends `Cancelled` — the exit rides
         // the one seam and the form ignores it; the refresh is what
@@ -199,7 +199,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     }
 
     });
-    install_seam!(window: window.on_track_form_grid_key, adapter: adapter;
+    install_seam!(window: window.on_track_form_grid_key, adapter: adapter; // slint: track-form-grid-key
     bind mut (a, window), args (code), {        use crate::due_edit::DatePickerKey as K;
         let Some(key) = crate::due_edit::DatePickerKey::from_code(code) else {
         return;
@@ -236,7 +236,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_track_form_day_clicked, adapter: adapter;
+    install_seam!(window: window.on_track_form_day_clicked, adapter: adapter; // slint: track-form-day-clicked
     bind mut (a, window), args (cell), {        use chrono::TimeZone as _;
         let Some(date) = a
         .view_state
@@ -276,7 +276,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     a.finish_mutation(&window);
 
     });
-    install_seam!(window: window.on_track_form_start_edited, adapter: adapter;
+    install_seam!(window: window.on_track_form_start_edited, adapter: adapter; // slint: track-form-start-edited
     bind mut (a, window), args (text), {        // The keystroke arms the digit filter (round-5 F10, D-3.5).
     if let Some(form) = a.view_state.track_form_mut() {
         form.start_filter_armed = true;
@@ -285,7 +285,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_track_form_end_edited, adapter: adapter;
+    install_seam!(window: window.on_track_form_end_edited, adapter: adapter; // slint: track-form-end-edited
     bind mut (a, window), args (text), {        // The keystroke arms the digit filter (round-5 F10, D-3.5).
     if let Some(form) = a.view_state.track_form_mut() {
         form.end_filter_armed = true;
@@ -297,7 +297,7 @@ pub(in crate::adapter) fn install_tracking_seams(
 
     // The quick lists' typed-shim seams (round-5 D6): append to the
     // field's mirror, run the field's own edited logic.
-    install_seam!(window: window.on_track_form_start_quick_typed, adapter: adapter;
+    install_seam!(window: window.on_track_form_start_quick_typed, adapter: adapter; // slint: track-form-start-quick-typed
     bind mut (a, window), args (key), {        if let Some(form) = a.view_state.track_form_mut() {
         form.start_filter_armed = true;
         let mut text = form.start_text.clone();
@@ -307,7 +307,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_track_form_end_quick_typed, adapter: adapter;
+    install_seam!(window: window.on_track_form_end_quick_typed, adapter: adapter; // slint: track-form-end-quick-typed
     bind mut (a, window), args (key), {        if let Some(form) = a.view_state.track_form_mut() {
         form.end_filter_armed = true;
         let mut text = form.end_text.clone();
@@ -323,7 +323,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     // the recorded asymmetry). The shared nonce re-grabs the fresh
     // panel (one panel mounts per group at a time — the site
     // discriminator picks which).
-    install_seam!(window: window.on_track_form_start_quick_toggled, adapter: adapter;
+    install_seam!(window: window.on_track_form_start_quick_toggled, adapter: adapter; // slint: track-form-start-quick-toggled
     bind mut (a, window), args (), {        if let Some(form) = a.view_state.track_form_mut() {
         form.start_filter_armed = false;
     }
@@ -332,7 +332,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     window.set_track_form_quick_nonce(nonce.wrapping_add(1));
 
     });
-    install_seam!(window: window.on_track_form_end_quick_toggled, adapter: adapter;
+    install_seam!(window: window.on_track_form_end_quick_toggled, adapter: adapter; // slint: track-form-end-quick-toggled
     bind mut (a, window), args (), {        if let Some(form) = a.view_state.track_form_mut() {
         form.end_filter_armed = false;
     }
@@ -415,7 +415,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     // the surface back to the list; `false` keeps the form open with
     // the invalid flavour (the absorbed-miss convention keeps the
     // typed text).
-    install_seam!(window: window.on_track_form_commit_requested, adapter: adapter; [else ( false)]
+    install_seam!(window: window.on_track_form_commit_requested, adapter: adapter; [else ( false)] // slint: track-form-commit-requested
     bind mut (a, window), args (), {        a.commit_track_form(&window)
 
     });
@@ -423,7 +423,7 @@ pub(in crate::adapter) fn install_tracking_seams(
     // The row-activate seam (D-TS3): opens the seeded edit form
     // (the commit funnel owns its Return); the seed resolves
     // through the id table (never a viewport offset).
-    install_seam!(window: window.on_track_entry_row_activated, adapter: adapter;
+    install_seam!(window: window.on_track_entry_row_activated, adapter: adapter; // slint: track-entry-row-activated
     bind mut (a, window), args (index), {        let Some(subject) = a.view_state.subject_task() else {
         return;
     };
@@ -456,14 +456,14 @@ pub(in crate::adapter) fn install_tracking_seams(
     // don't settle and neither does this one.
     // The card play/pause control (UX-R8 chunk-5 D-6): the detail
     // card's seam — the subject task.
-    install_seam!(window: window.on_task_track_toggled, adapter: adapter;
+    install_seam!(window: window.on_task_track_toggled, adapter: adapter; // slint: task-track-toggled
     bind mut (a, window), args (), {        let Some(task) = a.view_state.subject_task() else {
         return;
     };
     send_card_track_toggle(&mut a, &window, task);
 
     });
-    install_seam!(window: window.on_task_done_toggled, adapter: adapter;
+    install_seam!(window: window.on_task_done_toggled, adapter: adapter; // slint: task-done-toggled
     bind (a, _window), args (), {            let Some(task) = a.view_state.subject_task() else {
         return;
     };

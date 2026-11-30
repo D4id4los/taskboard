@@ -17,13 +17,13 @@ use crate::adapter::install_seam;
 /// (the existing `ViewToday` action — no new `UiEffect`).
 #[allow(clippy::too_many_lines)] // the seam bundle: one block per intent, no second parser
 pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<RefCell<Adapter>>) {
-    install_seam!(window: window.on_timers_when_edited, adapter: adapter;
+    install_seam!(window: window.on_timers_when_edited, adapter: adapter; // slint: timers-when-edited
     bind mut (a, window), args (text), {        a.timer_when_draft = text.to_string();
     a.refresh_forced(&window);
 
     });
 
-    install_seam!(window: window.on_timers_create_accepted, adapter: adapter; [else ( false)]
+    install_seam!(window: window.on_timers_create_accepted, adapter: adapter; [else ( false)] // slint: timers-create-accepted
     bind mut (a, window), args (label, when_text, alarm_rung), {        // A whitespace-empty label dispatches nothing (D-P14): the raw
     // label never gets rewritten, an empty one never reaches the
     // engine.
@@ -58,7 +58,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
 
     });
 
-    install_seam!(window: window.on_timers_cancel_clicked, adapter: adapter;
+    install_seam!(window: window.on_timers_cancel_clicked, adapter: adapter; // slint: timers-cancel-clicked
     bind mut (a, window), args (index), {        // A stale index degrades to a no-op (the notification_row
     // guard shape).
     let Some(alarm) = a
@@ -77,7 +77,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     // The chip click focuses the today view: the section sits
     // top-of-page (D-P18), so the existing FocusToday lands it
     // visibly (D-P2).
-    install_seam!(window: window.on_timers_chip_clicked, adapter: adapter;
+    install_seam!(window: window.on_timers_chip_clicked, adapter: adapter; // slint: timers-chip-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ViewToday);
 
     });
@@ -89,7 +89,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     // stages through the armed confirm (the chunk-2 one-armed-subject
     // rule — arming touches no engine state; only the confirm routes
     // `DeleteBreakRule`, whose cascade is NotUndoable).
-    install_seam!(window: window.on_timers_break_create_toggled, adapter: adapter;
+    install_seam!(window: window.on_timers_break_create_toggled, adapter: adapter; // slint: timers-break-create-toggled
     bind mut (a, window), args (), {        a.break_rule_form_open = !a.break_rule_form_open;
     if !a.break_rule_form_open {
         a.break_rule_threshold_draft.clear();
@@ -97,12 +97,12 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_timers_break_threshold_edited, adapter: adapter;
+    install_seam!(window: window.on_timers_break_threshold_edited, adapter: adapter; // slint: timers-break-threshold-edited
     bind mut (a, window), args (text), {        a.break_rule_threshold_draft = text.to_string();
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_timers_break_create_accepted, adapter: adapter; [else ( false)]
+    install_seam!(window: window.on_timers_break_create_accepted, adapter: adapter; [else ( false)] // slint: timers-break-create-accepted
     bind mut (a, window), args (label, threshold_text, alarm_rung), {        // A whitespace-empty label dispatches nothing (the timer
         // form's D-P14 shape).
         if label.trim().is_empty() {
@@ -146,7 +146,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
         true
 
     });
-    install_seam!(window: window.on_timers_break_remove_clicked, adapter: adapter;
+    install_seam!(window: window.on_timers_break_remove_clicked, adapter: adapter; // slint: timers-break-remove-clicked
     bind mut (a, window), args (index), {        let Some(rule) = a
             .tables
             .break_rules
@@ -164,7 +164,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
         a.route(&window, ActionId::BreakRuleRemove);
 
     });
-    install_seam!(window: window.on_timers_break_remove_confirmed, adapter: adapter;
+    install_seam!(window: window.on_timers_break_remove_confirmed, adapter: adapter; // slint: timers-break-remove-confirmed
     bind mut (a, window), args (index), {        let Some(rule) = a
             .tables
             .break_rules
@@ -188,7 +188,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
         a.route(&window, ActionId::BreakRuleRemoveConfirm);
 
     });
-    install_seam!(window: window.on_timers_break_remove_cancelled, adapter: adapter;
+    install_seam!(window: window.on_timers_break_remove_cancelled, adapter: adapter; // slint: timers-break-remove-cancelled
     bind mut (a, window), args (), {        if a.break_rule_armed.take().is_some() {
             a.refresh_forced(&window);
         }
@@ -201,7 +201,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     // composer; the commit funnels through `timers-create-accepted` —
     // the popover adds zero parse paths (the one-parser grep
     // contract). Quick presets are quick-fill, not auto-commit (D-T6).
-    install_seam!(window: window.on_timers_setter_opened, adapter: adapter;
+    install_seam!(window: window.on_timers_setter_opened, adapter: adapter; // slint: timers-setter-opened
     bind mut (a, window), args (), {        // D3 (#1306): the panel mounts conditionally (its preset
     // in-out dies with it), but the window-root two-way mirror
     // outlives the panel — the open seam reseeds it (the
@@ -216,12 +216,12 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     window.set_timer_setter_focus_nonce(nonce.wrapping_add(1));
 
     });
-    install_seam!(window: window.on_timer_setter_dismiss_requested, adapter: adapter;
+    install_seam!(window: window.on_timer_setter_dismiss_requested, adapter: adapter; // slint: timer-setter-dismiss-requested
     bind mut (a, window), args (), {        a.clear_timer_setter();
     window.set_timer_setter_open(false);
 
     });
-    install_seam!(window: window.on_timer_setter_preset_picked, adapter: adapter;
+    install_seam!(window: window.on_timer_setter_preset_picked, adapter: adapter; // slint: timer-setter-preset-picked
     bind mut (a, window), args (index), {        let Some(minutes) = crate::presentation::TIMER_PRESETS_MIN
         .get(usize::try_from(index).unwrap_or(usize::MAX))
     else {
@@ -235,7 +235,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_timer_setter_time_edited, adapter: adapter;
+    install_seam!(window: window.on_timer_setter_time_edited, adapter: adapter; // slint: timer-setter-time-edited
     bind mut (a, window), args (text), {        // The keystroke arms the digit filter (round-5 F10, D-3.5).
     a.setter_filter_armed = true;
     a.setter_time_text = text.to_string();
@@ -247,7 +247,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
 
     // The quick list's typed-shim seam (round-5 D6): append to the
     // mirror, run the field's own edited logic.
-    install_seam!(window: window.on_timer_setter_quick_typed, adapter: adapter;
+    install_seam!(window: window.on_timer_setter_quick_typed, adapter: adapter; // slint: timer-setter-quick-typed
     bind mut (a, window), args (key), {        let mut text = a.setter_time_text.clone();
     text.push_str(&key);
     a.setter_filter_armed = true;
@@ -262,14 +262,14 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     // disarms for this open; no settle funnel rides the setter
     // surface (the recorded asymmetry — the latch is the due
     // editor's). The nonce re-grabs the fresh panel.
-    install_seam!(window: window.on_timer_setter_quick_toggled, adapter: adapter;
+    install_seam!(window: window.on_timer_setter_quick_toggled, adapter: adapter; // slint: timer-setter-quick-toggled
     bind mut (a, window), args (), {        a.setter_filter_armed = false;
     a.refresh_forced(&window);
     let nonce = window.get_timer_setter_quick_nonce();
     window.set_timer_setter_quick_nonce(nonce.wrapping_add(1));
 
     });
-    install_seam!(window: window.on_timer_setter_time_stepped, adapter: adapter;
+    install_seam!(window: window.on_timer_setter_time_stepped, adapter: adapter; // slint: timer-setter-time-stepped
     bind mut (a, window), args (n), {        // A picker-source write disarms the digit filter (round-5 F10).
     a.setter_filter_armed = false;
     // Seed-on-step (r4 D23's semantics): an unset time anchors at
@@ -284,7 +284,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_timer_setter_time_picked, adapter: adapter;
+    install_seam!(window: window.on_timer_setter_time_picked, adapter: adapter; // slint: timer-setter-time-picked
     bind mut (a, window), args (minutes), {        a.setter_filter_armed = false;
     let Some(time) = crate::due_edit::time_of_minutes(minutes) else {
         return;
@@ -295,13 +295,13 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_timer_setter_day_picked, adapter: adapter;
+    install_seam!(window: window.on_timer_setter_day_picked, adapter: adapter; // slint: timer-setter-day-picked
     bind mut (a, window), args (index), {        a.setter_day_offset = u32::try_from(index).unwrap_or(0);
     a.recompose_timer_setter();
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_timer_setter_insist_picked, adapter: adapter;
+    install_seam!(window: window.on_timer_setter_insist_picked, adapter: adapter; // slint: timer-setter-insist-picked
     bind mut (a, window), args (index), {        a.setter_insist = index == 1;
     // D1 (#1306): the standard form, not the bare_mut carve-out —
     // the echo is reply-sourced, so the pick must re-push through

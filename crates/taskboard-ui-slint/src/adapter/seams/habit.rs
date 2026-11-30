@@ -110,7 +110,7 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     // you click is what decrements. Count 0 sets no target: the
     // route's typed `NoTarget` (nothing dispatches, no negative log
     // exists). Never quota-enforced (D-P14 symmetrically).
-    install_seam!(window: window.on_habits_undo_log_clicked, adapter: adapter;
+    install_seam!(window: window.on_habits_undo_log_clicked, adapter: adapter; // slint: habits-undo-log-clicked
     bind mut (a, window), args (index), {        let Some(&habit) = a
         .tables
         .habits
@@ -139,7 +139,7 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     // validity pass; the confirm seam is the trust boundary (board
     // resolved fresh at commit, the quota through the mint); the
     // cancel hits the shared disarm funnel.
-    install_seam!(window: window.on_habits_create_asked, adapter: adapter;
+    install_seam!(window: window.on_habits_create_asked, adapter: adapter; // slint: habits-create-asked
     bind mut (a, window), args (), {        a.route(&window, ActionId::HabitCreate);
 
     });
@@ -220,16 +220,16 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     bind mut (a, window), args (), {        a.disarm_habit_pause(&window);
 
     });
-    install_seam!(window: window.on_habits_create_quota_edited, adapter: adapter;
+    install_seam!(window: window.on_habits_create_quota_edited, adapter: adapter; // slint: habits-create-quota-edited
     bind mut (a, window), args (text), {        a.habit_create_quota = text.to_string();
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_habits_create_cancelled, adapter: adapter;
+    install_seam!(window: window.on_habits_create_cancelled, adapter: adapter; // slint: habits-create-cancelled
     bind mut (a, window), args (), {        a.disarm_habit_create(&window);
 
     });
-    install_seam!(window: window.on_habits_create_confirmed, adapter: adapter; [else ( false)]
+    install_seam!(window: window.on_habits_create_confirmed, adapter: adapter; [else ( false)] // slint: habits-create-confirmed
     bind mut (a, window), args (title, quota_text, target_index), {        // The board resolves fresh at commit — never cached at arm
     // (what you see is what the habit lands on) and ahead of every
     // field refusal: a board that went away under the armed form
@@ -387,7 +387,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
     // display-mirror rule); later keystrokes land in the buffer; the
     // settle rules (commit non-empty / discard empty) fire at the
     // editor's save (the staged-Save grammar's commit funnel).
-    install_seam!(window: window.on_habit_title_edited, adapter: adapter;
+    install_seam!(window: window.on_habit_title_edited, adapter: adapter; // slint: habit-title-edited
     bind mut (a, window), args (t), {
         let subject = a.habit_edit_draft.as_ref().map(|draft| draft.habit);
         let armed = a.view_state.habit_edit_flow_armed(subject, false);
@@ -400,7 +400,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
             a.view_state.set_buffer(t.to_string());
         }
     });
-    install_seam!(window: window.on_habit_description_edited, adapter: adapter;
+    install_seam!(window: window.on_habit_description_edited, adapter: adapter; // slint: habit-description-edited
     bind mut (a, window), args (t), {
         let subject = a.habit_edit_draft.as_ref().map(|draft| draft.habit);
         let armed = a.view_state.habit_edit_flow_armed(subject, true);
@@ -416,7 +416,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
     // The quota row: the kind re-seats the target (a now-mismatched
     // day is carried inert — the D5 decision), the count mints
     // per-keystroke (the create form's validity grammar).
-    install_seam!(window: window.on_habit_quota_kind_picked, adapter: adapter;
+    install_seam!(window: window.on_habit_quota_kind_picked, adapter: adapter; // slint: habit-quota-kind-picked
     bind mut (a, window), args (index), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -446,7 +446,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
         // pass happens to run.
         a.refresh_forced(&window);
     });
-    install_seam!(window: window.on_habit_quota_count_edited, adapter: adapter;
+    install_seam!(window: window.on_habit_quota_count_edited, adapter: adapter; // slint: habit-quota-count-edited
     bind mut (a, window), args (t), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -463,7 +463,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
             }
         }
     });
-    install_seam!(window: window.on_habit_time_edited, adapter: adapter;
+    install_seam!(window: window.on_habit_time_edited, adapter: adapter; // slint: habit-time-edited
     bind mut (a, window), args (t), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -481,7 +481,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
             }
         }
     });
-    install_seam!(window: window.on_habit_time_cleared, adapter: adapter;
+    install_seam!(window: window.on_habit_time_cleared, adapter: adapter; // slint: habit-time-cleared
     bind mut (a, window), args (), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -493,7 +493,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
         }
     });
     // The 7-slot weekday picker (the PerWeek variant's day row).
-    install_seam!(window: window.on_habit_weekday_picked, adapter: adapter;
+    install_seam!(window: window.on_habit_weekday_picked, adapter: adapter; // slint: habit-weekday-picked
     bind mut (a, window), args (index), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -512,7 +512,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
     });
     // The 1..=31 day field (the PerMonth variant's row) — the mint
     // rejects 0 and past 31 (the type's own trust boundary).
-    install_seam!(window: window.on_habit_month_day_edited, adapter: adapter;
+    install_seam!(window: window.on_habit_month_day_edited, adapter: adapter; // slint: habit-month-day-edited
     bind mut (a, window), args (t), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -539,7 +539,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
     // The picker is a draft-backed multi-select; the draft holds the
     // raw mask (a mid-edit empty selection is legal — the save gate
     // blocks it, US-5 AC-3).
-    install_seam!(window: window.on_habit_schedule_day_toggled, adapter: adapter;
+    install_seam!(window: window.on_habit_schedule_day_toggled, adapter: adapter; // slint: habit-schedule-day-toggled
     bind mut (a, window), args (index, checked), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -554,7 +554,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
         }
     });
     // ---- HF4 (W-7): the reminder override's field seams ---------------
-    install_seam!(window: window.on_habit_reminder_base_picked, adapter: adapter;
+    install_seam!(window: window.on_habit_reminder_base_picked, adapter: adapter; // slint: habit-reminder-base-picked
     bind mut (a, window), args (index), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -566,7 +566,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
         // and the validity gates read the current draft.
         a.refresh_forced(&window);
     });
-    install_seam!(window: window.on_habit_reminder_offset_edited, adapter: adapter;
+    install_seam!(window: window.on_habit_reminder_offset_edited, adapter: adapter; // slint: habit-reminder-offset-edited
     bind mut (a, window), args (t), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -578,7 +578,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
         // and the validity gates read the current draft.
         a.refresh_forced(&window);
     });
-    install_seam!(window: window.on_habit_reminder_time_edited, adapter: adapter;
+    install_seam!(window: window.on_habit_reminder_time_edited, adapter: adapter; // slint: habit-reminder-time-edited
     bind mut (a, window), args (t), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -590,7 +590,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
         // and the validity gates read the current draft.
         a.refresh_forced(&window);
     });
-    install_seam!(window: window.on_habit_reminder_snooze_edited, adapter: adapter;
+    install_seam!(window: window.on_habit_reminder_snooze_edited, adapter: adapter; // slint: habit-reminder-snooze-edited
     bind mut (a, window), args (t), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -604,7 +604,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
     });
     // The clear leg (US-6/S3): the explicit `Some(None)` reverts the
     // habit to the plain O-1 default nudge.
-    install_seam!(window: window.on_habit_reminder_clear_clicked, adapter: adapter;
+    install_seam!(window: window.on_habit_reminder_clear_clicked, adapter: adapter; // slint: habit-reminder-clear-clicked
     bind mut (a, window), args (), {
         let _ = &window;
         if let Some(draft) = a.habit_edit_draft.as_mut() {
@@ -664,7 +664,7 @@ pub(in crate::adapter) fn install_habit_editor_seams(
     });
     // The cancel (the back button's twin): discard-and-close —
     // nothing dispatches.
-    install_seam!(window: window.on_habit_editor_cancelled, adapter: adapter;
+    install_seam!(window: window.on_habit_editor_cancelled, adapter: adapter; // slint: habit-editor-cancelled
     bind mut (a, window), args (), {
         a.habit_edit_draft = None;
         // US-10: an armed shared flow stages nothing on cancel (the

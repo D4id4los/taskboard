@@ -17,7 +17,7 @@ use crate::adapter::install_seam;
 /// at the trust boundary; a stale or foreign id dispatches nothing —
 /// the silent law), and the AC-4 outside-click dismissal.
 pub(in crate::adapter) fn install_undo_seams(window: &AppWindow, adapter: &Rc<RefCell<Adapter>>) {
-    install_seam!(window: window.on_undo_branches_open, adapter: adapter;
+    install_seam!(window: window.on_undo_branches_open, adapter: adapter; // slint: undo-branches-open
         bind (a, window), args (), {
         // The mount ack: the models are already current (the open arm
         // minted them); this seam exists so the composition's init and
@@ -25,29 +25,29 @@ pub(in crate::adapter) fn install_undo_seams(window: &AppWindow, adapter: &Rc<Re
         // open — the plan's W-1 row).
         a.sync_undo_picker_models(&window);
     });
-    install_seam!(window: window.on_undo_line_undo, adapter: adapter;
+    install_seam!(window: window.on_undo_line_undo, adapter: adapter; // slint: undo-line-undo
         bind mut (a, window), args (), {
         a.undo_picker_commit(&window, |a, window| a.route(window, ActionId::AppUndo));
     });
-    install_seam!(window: window.on_undo_line_redo, adapter: adapter;
+    install_seam!(window: window.on_undo_line_redo, adapter: adapter; // slint: undo-line-redo
         bind mut (a, window), args (), {
         a.undo_picker_commit(&window, |a, window| a.route(window, ActionId::AppRedo));
     });
-    install_seam!(window: window.on_undo_target_picked, adapter: adapter;
+    install_seam!(window: window.on_undo_target_picked, adapter: adapter; // slint: undo-target-picked
         bind mut (a, window), args (id: slint::SharedString), {
         let Some(target) = Adapter::parse_journal_id(&id) else { return; };
         a.undo_picker_commit(&window, move |a, _window| {
             a.send(taskboard_domain::StateCommand::UndoTo { target });
         });
     });
-    install_seam!(window: window.on_undo_branch_picked, adapter: adapter;
+    install_seam!(window: window.on_undo_branch_picked, adapter: adapter; // slint: undo-branch-picked
         bind mut (a, window), args (id: slint::SharedString), {
         let Some(target) = Adapter::parse_journal_id(&id) else { return; };
         a.undo_picker_commit(&window, move |a, _window| {
             a.send(taskboard_domain::StateCommand::RedoTo { target, consent: false });
         });
     });
-    install_seam!(window: window.on_undo_picker_dismissed, adapter: adapter;
+    install_seam!(window: window.on_undo_picker_dismissed, adapter: adapter; // slint: undo-picker-dismissed
         bind mut (a, window), args (), {
         // AC-4: close with nothing dispatched.
         a.shell.undo_picker = false;

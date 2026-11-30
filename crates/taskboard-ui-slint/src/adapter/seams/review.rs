@@ -32,7 +32,7 @@ pub(in crate::adapter) fn install_review_ledger_seams(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_reflection_row_activated, adapter: adapter;
+    install_seam!(window: window.on_reflection_row_activated, adapter: adapter; // slint: reflection-row-activated
     bind mut (a, window), args (index), {        let Some(id) = a
             .tables
             .reflections
@@ -62,25 +62,25 @@ pub(in crate::adapter) fn install_review_ledger_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_reflection_editor_text_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_reflection_editor_text_edited, adapter: adapter; [bare_mut] // slint: reflection-editor-text-edited
     bind mut (a), args (text), {        a.reflection_text_draft = text.to_string();
 
     });
-    install_seam!(window: window.on_reflection_editor_mood_edited, adapter: adapter;
+    install_seam!(window: window.on_reflection_editor_mood_edited, adapter: adapter; // slint: reflection-editor-mood-edited
     bind mut (a, window), args (text), {        a.reflection_mood_draft = text.to_string();
     // #1495: force the pass so the validity flavour renders on THIS
     // edit (the push path owns the flavour; see on_walk_rating_edited).
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_reflection_editor_energy_edited, adapter: adapter;
+    install_seam!(window: window.on_reflection_editor_energy_edited, adapter: adapter; // slint: reflection-editor-energy-edited
     bind mut (a, window), args (text), {        a.reflection_energy_draft = text.to_string();
     // #1495: force the pass so the validity flavour renders on THIS
     // edit (the push path owns the flavour; see on_walk_rating_edited).
     a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_reflection_editor_flag_toggled, adapter: adapter;
+    install_seam!(window: window.on_reflection_editor_flag_toggled, adapter: adapter; // slint: reflection-editor-flag-toggled
     bind mut (a, window), args (index), {        let Some(flag) = crate::presentation::HEALTH_FLAGS
             .get(usize::try_from(index).unwrap_or(usize::MAX))
         else {
@@ -106,7 +106,7 @@ pub(in crate::adapter) fn install_review_ledger_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_reflection_editor_committed, adapter: adapter;
+    install_seam!(window: window.on_reflection_editor_committed, adapter: adapter; // slint: reflection-editor-committed
     bind mut (a, window), args (), {        let Some(id) = a.reflection_active else {
             return;
         };
@@ -186,7 +186,7 @@ pub(in crate::adapter) fn install_review_ledger_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_reflection_editor_cancelled, adapter: adapter;
+    install_seam!(window: window.on_reflection_editor_cancelled, adapter: adapter; // slint: reflection-editor-cancelled
     bind mut (a, window), args (), {        if a.reflection_active.take().is_some() {
             a.reflection_text_draft.clear();
             a.reflection_mood_draft.clear();
@@ -197,7 +197,7 @@ pub(in crate::adapter) fn install_review_ledger_seams(
         }
 
     });
-    install_seam!(window: window.on_reflection_remove_clicked, adapter: adapter;
+    install_seam!(window: window.on_reflection_remove_clicked, adapter: adapter; // slint: reflection-remove-clicked
     bind mut (a, window), args (index), {        let Some(id) = a
             .tables
             .reflections
@@ -217,7 +217,7 @@ pub(in crate::adapter) fn install_review_ledger_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_reflection_remove_confirmed, adapter: adapter;
+    install_seam!(window: window.on_reflection_remove_confirmed, adapter: adapter; // slint: reflection-remove-confirmed
     bind mut (a, window), args (index), {        let Some(id) = a
             .tables
             .reflections
@@ -245,7 +245,7 @@ pub(in crate::adapter) fn install_review_ledger_seams(
         a.refresh_forced(&window);
 
     });
-    install_seam!(window: window.on_reflection_remove_cancelled, adapter: adapter;
+    install_seam!(window: window.on_reflection_remove_cancelled, adapter: adapter; // slint: reflection-remove-cancelled
     bind mut (a, window), args (), {        if a.reflection_armed.take().is_some() {
             a.refresh_forced(&window);
         }
@@ -257,19 +257,19 @@ pub(in crate::adapter) fn install_review_walk_seams(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
 ) {
-    install_seam!(window: window.on_walk_abort_arm_requested, adapter: adapter;
+    install_seam!(window: window.on_walk_abort_arm_requested, adapter: adapter; // slint: walk-abort-arm-requested
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewAbortArm);
     });
-    install_seam!(window: window.on_walk_abort_accept_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_abort_accept_clicked, adapter: adapter; // slint: walk-abort-accept-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewAbortAccept);
     });
-    install_seam!(window: window.on_walk_abort_dismiss_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_abort_dismiss_clicked, adapter: adapter; // slint: walk-abort-dismiss-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewAbortDismiss);
     });
-    install_seam!(window: window.on_walk_plan_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_plan_clicked, adapter: adapter; // slint: walk-plan-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewWalkPlanner);
     });
-    install_seam!(window: window.on_walk_button_invoked, adapter: adapter; // walk-button-invoked
+    install_seam!(window: window.on_walk_button_invoked, adapter: adapter; // walk-button-invoked // slint: walk-button-invoked
     bind mut (a, window), args (code), {        let action = match code {
             0 => ActionId::ReviewWalkPrev,
             1 => ActionId::ReviewWalkAdvance,
@@ -279,19 +279,19 @@ pub(in crate::adapter) fn install_review_walk_seams(
         };
         a.route(&window, action);
     });
-    install_seam!(window: window.on_walk_file_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_file_clicked, adapter: adapter; // slint: walk-file-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewInboxFile);
     });
-    install_seam!(window: window.on_walk_keep_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_keep_clicked, adapter: adapter; // slint: walk-keep-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewInboxKeep);
     });
-    install_seam!(window: window.on_walk_file_prev_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_file_prev_clicked, adapter: adapter; // slint: walk-file-prev-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewFileTargetPrev);
     });
-    install_seam!(window: window.on_walk_file_next_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_file_next_clicked, adapter: adapter; // slint: walk-file-next-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewFileTargetNext);
     });
-    install_seam!(window: window.on_walk_candidate_activated, adapter: adapter;
+    install_seam!(window: window.on_walk_candidate_activated, adapter: adapter; // slint: walk-candidate-activated
     bind mut (a, window), args (index), {        let index = usize::try_from(index).unwrap_or(usize::MAX);
     let state = a.state.load();
     let candidates = crate::presentation::walk_file_candidates(&state);
@@ -304,27 +304,27 @@ pub(in crate::adapter) fn install_review_walk_seams(
     a.apply_outcomes(&window, &[FlowOutcome::RefreshNow]);
     a.finish_mutation(&window);
     });
-    install_seam!(window: window.on_walk_file_commit_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_file_commit_clicked, adapter: adapter; // slint: walk-file-commit-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewFileCommit);
     });
-    install_seam!(window: window.on_walk_tomorrow_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_tomorrow_clicked, adapter: adapter; // slint: walk-tomorrow-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewCarryTomorrow);
     });
-    install_seam!(window: window.on_walk_pick_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_pick_clicked, adapter: adapter; // slint: walk-pick-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewCarryPickDate);
     });
-    install_seam!(window: window.on_walk_leave_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_leave_clicked, adapter: adapter; // slint: walk-leave-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewCarryLeave);
     });
-    install_seam!(window: window.on_walk_date_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_walk_date_edited, adapter: adapter; [bare_mut] // slint: walk-date-edited
     bind mut (a), args (text), {        if let Some(child) = a.view_state.walk_date_mut() {
         child.date_text = text.to_string();
     }
     });
-    install_seam!(window: window.on_walk_date_commit_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_date_commit_clicked, adapter: adapter; // slint: walk-date-commit-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewCarryDateCommit);
     });
-    install_seam!(window: window.on_walk_answer_edited, adapter: adapter; [bare_mut]
+    install_seam!(window: window.on_walk_answer_edited, adapter: adapter; [bare_mut] // slint: walk-answer-edited
     // #1495: deliberately the bare_mut form — the answer fields carry
     // no `FieldValidity` flavour (the walk overlay pushes only
     // mood/energy validity), so a forced refresh per keystroke here
@@ -338,7 +338,7 @@ pub(in crate::adapter) fn install_review_walk_seams(
     }
     walk.answers[index] = text.to_string();
     });
-    install_seam!(window: window.on_walk_rating_edited, adapter: adapter;
+    install_seam!(window: window.on_walk_rating_edited, adapter: adapter; // slint: walk-rating-edited
     bind mut (a, window), args (kind, text), {        let Some(walk) = a.view_state.walk_mut() else {
         return;
     };
@@ -354,16 +354,16 @@ pub(in crate::adapter) fn install_review_walk_seams(
     // next unrelated refresh (the #1035 reminder-seam precedent).
     a.refresh_forced(&window);
     });
-    install_seam!(window: window.on_walk_record_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_record_clicked, adapter: adapter; // slint: walk-record-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewRecord);
     });
-    install_seam!(window: window.on_walk_finish_clicked, adapter: adapter;
+    install_seam!(window: window.on_walk_finish_clicked, adapter: adapter; // slint: walk-finish-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewFinish);
     });
     // The Today card's activation: the routed opener (the same
     // dispatch as the action — the reference derivation and the
     // kiosk refusal live in the adapter's arms).
-    install_seam!(window: window.on_review_card_clicked, adapter: adapter;
+    install_seam!(window: window.on_review_card_clicked, adapter: adapter; // slint: review-card-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewOpen);
     });
 }

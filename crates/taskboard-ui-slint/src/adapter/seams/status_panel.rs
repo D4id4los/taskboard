@@ -45,22 +45,22 @@ pub(in crate::adapter) fn install_status_panel_seam(
             .global::<crate::StatusPanelFacts>()
             .set_remediation_permitted(!kiosk);
     }
-    install_seam!(window: window.on_status_holder_kill, adapter: adapter;
+    install_seam!(window: window.on_status_holder_kill, adapter: adapter; // slint: status-holder-kill
     bind mut (a, window), args (), {        a.status_remediation_arm(&window, crate::requests::StatusRemediationAction::KillHolder);
 
     });
-    install_seam!(window: window.on_status_lock_force_unlock, adapter: adapter;
+    install_seam!(window: window.on_status_lock_force_unlock, adapter: adapter; // slint: status-lock-force-unlock
     bind mut (a, window), args (), {        a.status_remediation_arm(&window, crate::requests::StatusRemediationAction::ForceUnlock);
 
     });
-    install_seam!(window: window.on_status_daemon_restart, adapter: adapter;
+    install_seam!(window: window.on_status_daemon_restart, adapter: adapter; // slint: status-daemon-restart
     bind mut (a, window), args (), {        a.status_remediation_arm(&window, crate::requests::StatusRemediationAction::RestartDaemon);
 
     });
     // The armed strip's decision pair (W-4): Confirm routes the
     // armed verb's exact request; Cancel disarms with nothing
     // dispatched.
-    install_seam!(window: window.on_status_remediation_armed, adapter: adapter;
+    install_seam!(window: window.on_status_remediation_armed, adapter: adapter; // slint: status-remediation-armed
     bind mut (a, window), args (decision), {        a.status_remediation_decision(&window, decision);
 
     });
@@ -68,7 +68,7 @@ pub(in crate::adapter) fn install_status_panel_seam(
     // outside the adapter borrow (the re-entrancy law); the handler
     // folds the stashed outcome and re-queries (D-3's post-fact
     // refresh).
-    install_seam!(window: window.on_status_remediation_outcome_shown, adapter: adapter;
+    install_seam!(window: window.on_status_remediation_outcome_shown, adapter: adapter; // slint: status-remediation-outcome-shown
     bind mut (a, window), args (), {        a.status_remediation_outcome_fold(&window);
 
     });
