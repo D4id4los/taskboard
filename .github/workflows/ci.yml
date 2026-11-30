@@ -84,10 +84,15 @@ jobs:
 
       - name: Worktree Doctor Fixture Test
         # The #1185 grace window's decision rows (fresh → KEEP, aged →
-        # REMOVE, unique-commit branch → KEEP) exercised against a
-        # throwaway fixture repo — the script's removal predicates are
-        # shell, invisible to the cargo gates.
+        # REMOVE, unique-commit branch → KEEP) and #1654 per-branch target-dir
+        # eviction rules exercised against a throwaway fixture repo — the
+        # script's removal predicates are shell, invisible to the cargo gates.
         run: bash tests/scripts/worktree-doctor-test.sh
+
+      - name: Branch Target-Dir Helper & Gate Wrapper Fixture Test
+        # Pins scripts/target-dir-for-branch.sh (#1654) slugging, CI/main
+        # guards, gate-wrapper auto-export, and commit-clippy-mode warmth.
+        run: bash tests/scripts/target-dir-for-branch-test.sh
 
   msrv:
     name: MSRV Check

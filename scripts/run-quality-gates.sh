@@ -58,6 +58,15 @@
 # refusal. For mutants runs specifically use scripts/mutants-gate.sh
 # (the preflight mode the two-mode law prescribes) — this wrapper's
 # flock would serialize a multi-hour shard against the full suite.
+#
+# Per-branch CARGO_TARGET_DIR (scheme D, #1654 / #890): when CARGO_TARGET_DIR
+# is unset and cwd is an agent worktree (not CI, not the main checkout, not
+# detached HEAD or primary branch main), both the full-suite and arbitrary-
+# command paths call scripts/target-dir-for-branch.sh --auto and export the
+# returned /var/tmp/taskboard-target/<branch-slug> dir. Explicit
+# CARGO_TARGET_DIR is honored untouched. The full-suite coverage quarantine
+# and cleanup resolve ${CARGO_TARGET_DIR:-target}/llvm-cov-target so
+# cargo-llvm-cov's actual output directory is quarantined and removed.
 set -euo pipefail
 
 usage() {
@@ -173,6 +182,30 @@ redirect_tmpdir() {
   fi
 }
 
+# Scheme D per-branch CARGO_TARGET_DIR (#1654) — same logic as
+# scripts/memory-gate.sh's configure_branch_target_dir (cross-reference in the
+# header). Called after the lock is acquired, before the suite or arbitrary
+# command runs.
+configure_branch_target_dir() {
+  if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
+    return 0
+  fi
+  local helper
+  helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/target-dir-for-branch.sh"
+  if [[ ! -x "$helper" ]]; then
+    return 0
+  fi
+  local dir=""
+  if dir="$("$helper" --auto)"; then
+    if [[ -n "$dir" ]]; then
+      export CARGO_TARGET_DIR="$dir"
+      echo "run-quality-gates: CARGO_TARGET_DIR set to ${CARGO_TARGET_DIR} (scheme D per-branch worktree target; #1654)"
+    fi
+  else
+    echo "run-quality-gates: WARNING: target-dir-for-branch.sh --auto failed — continuing with CARGO_TARGET_DIR unset" >&2
+  fi
+}
+
 holder_info() { tr '\n' ';' <"$lock_file" 2>/dev/null || true; }
 holder_field() { # holder_field <key> — one field from the holder record
   grep -oE "(^|[[:space:]])${1}=[^[:space:]]*" "$lock_file" 2>/dev/null \
@@ -268,18 +301,20 @@ printf 'pid=%s branch=%s worktree=%s started=%s\n' \
 echo "run-quality-gates: lock acquired (waited ${waited}s)"
 
 redirect_tmpdir # (#1650) both the full-suite and the arbitrary-command path
+configure_branch_target_dir # (#1654) scheme D per-branch target dir for agent worktrees
 
 if [[ "$#" -eq 0 ]]; then
   echo "run-quality-gates: running the full quality-gate suite (AGENTS.md §10)"
+  cov_target="${CARGO_TARGET_DIR:-target}/llvm-cov-target"
   cargo fmt --all -- --check
   cargo clippy --workspace --all-targets -- -D warnings
   cargo nextest run --workspace
   cargo test --doc --workspace
   cargo deny check
   cargo llvm-cov nextest --workspace --all-features --no-tests=warn --no-report
-  scripts/coverage-quarantine-profraw.sh target/llvm-cov-target
+  scripts/coverage-quarantine-profraw.sh "$cov_target"
   cargo llvm-cov report --lcov --output-path lcov.info
-  rm -rf target/llvm-cov-target
+  rm -rf "$cov_target"
   echo "run-quality-gates: full suite passed"
 else
   if [[ "${1:-}" == "--" ]]; then

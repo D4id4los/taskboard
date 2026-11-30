@@ -61,14 +61,25 @@ if grep -Eq '(^|/)\.cargo/[^/]*\.toml$|(^|/)Cargo\.(toml|lock)$|\.rs$' <<<"$path
   exit 0
 fi
 
-# Cache-warmth premise (#1424): preflight clippy is only cheap when this
-# worktree has actually built before. The fingerprint dir is
-# worktree-local (each worktree has its own target/), so a fresh
-# worktree — or one whose target/ was wiped — fails this check and
-# gates. "Non-empty" means at least one entry beyond . and ..; an
-# unreadable or missing dir is undeterminable ⇒ gated.
-fingerprint_dir="$(git rev-parse --show-toplevel)/target/debug/.fingerprint"
-if [[ ! -d $fingerprint_dir ]] || ! [[ -n $(ls -A "$fingerprint_dir" 2>/dev/null) ]]; then
+# Cache-warmth premise (#1424, extended for scheme D #1654): preflight
+# clippy is only cheap when this checkout's active target dir has actually
+# built before. Resolve target dir the same way memory-gate.sh does:
+# explicit CARGO_TARGET_DIR -> branch target dir via
+# target-dir-for-branch.sh --print-only --auto (agent worktrees, no writes)
+# -> checkout-local target/. "Non-empty" means at least one entry beyond
+# . and ..; an unreadable or missing dir is undeterminable ⇒ gated.
+target_dir="${CARGO_TARGET_DIR:-}"
+if [[ -z $target_dir ]]; then
+  helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/target-dir-for-branch.sh"
+  if [[ -x $helper ]]; then
+    target_dir="$("$helper" --print-only --auto 2>/dev/null || true)"
+  fi
+fi
+if [[ -z $target_dir ]]; then
+  target_dir="$(git rev-parse --show-toplevel)/target"
+fi
+fingerprint_dir="${target_dir%/}/debug/.fingerprint"
+if [[ ! -d $fingerprint_dir ]] || [[ -z $(ls -A "$fingerprint_dir" 2>/dev/null) ]]; then
   echo "gated"
 else
   echo "preflight"
