@@ -31,5 +31,7 @@ mod e2e_hermetic;
 mod mapping_bench_fixtures;
 #[path = "suite/move_marker.rs"]
 mod move_marker;
+#[path = "suite/span_wiremock.rs"]
+mod span_wiremock;
 #[path = "suite/timeout_wiremock.rs"]
 mod timeout_wiremock;

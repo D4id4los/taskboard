@@ -22,6 +22,8 @@ mod engine;
 mod journal_degraded;
 #[path = "suite/manifest_routing.rs"]
 mod manifest_routing;
+#[path = "suite/persist_span.rs"]
+mod persist_span;
 #[path = "suite/settings.rs"]
 mod settings;
 #[path = "suite/sqlite_smoke.rs"]

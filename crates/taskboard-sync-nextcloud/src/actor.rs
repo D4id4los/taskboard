@@ -443,7 +443,11 @@ fn owned_boards(
 /// loop; a Network-classified failure ends the cycle early (the transport
 /// is shared and down; `go_offline` stamps the unattempted boards' rows
 /// anyway — D-12). Backoff stays actor-global.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)] // the cycle IS the design; the seams ARE the constructor
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+// the cycle IS the design; the seams ARE the constructor
+// The cycle leg's duration instrumentation (#1533): the span covers the
+// whole tick; the closing event carries `duration_ms` (below).
+#[tracing::instrument(level = "debug", name = "deck_cycle", skip_all, fields(connector = %id))]
 async fn cycle(
     id: &taskboard_domain::ConnectorId,
     client: &DeckClient,
@@ -912,7 +916,10 @@ async fn cycle(
         }
         st.offline = false;
     }
-    tracing::info!("sync cycle completed");
+    tracing::info!(
+        duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "sync cycle completed"
+    );
 }
 
 /// Reservoir feed (D11): a landed flush's GC-evicted entries join the

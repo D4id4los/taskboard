@@ -19,6 +19,8 @@
 
 use std::sync::Arc;
 
+use tracing::instrument::Instrument as _;
+
 use arc_swap::ArcSwap;
 use chrono::NaiveDate;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -902,6 +904,22 @@ struct Seams<'a> {
     author: Option<taskboard_domain::ids::AuthorId>,
 }
 
+/// Applies one planned batch to the repository — the engine's
+/// per-batch persist leg. The `engine_persist` span (with the
+/// batch's `actions` count) and the caller's `duration_ms` events make
+/// the persist-before-interpret leg readable from traces (#1533).
+async fn persist_batch(
+    repo: &dyn TaskRepository,
+    actions: &[PersistenceAction],
+) -> Result<(), RepositoryError> {
+    repo.apply(actions.to_vec())
+        .instrument(tracing::debug_span!(
+            "engine_persist",
+            actions = actions.len()
+        ))
+        .await
+}
+
 #[allow(clippy::too_many_arguments)] // the seams + receipt + metrics are the context
 async fn execute_command(
     core: &mut EngineCore,
@@ -998,16 +1016,29 @@ async fn execute_command(
         return;
     }
 
-    if let Err(err) = repo.apply(plan.actions.clone()).await {
+    // The per-batch persist leg's duration instrumentation (#1533):
+    // the span + `duration_ms` field make the persist-before-interpret
+    // leg readable from traces (the #1485 hypothesis check).
+    let persist_started = std::time::Instant::now();
+    if let Err(err) = persist_batch(repo.as_ref(), &plan.actions).await {
         // Memory never advanced (interpret runs only after a
         // successful apply) — no rollback needed.
-        tracing::error!(?err, "persisted batch lost; state unchanged");
+        tracing::error!(
+            ?err,
+            duration_ms = u64::try_from(persist_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "persisted batch lost; state unchanged"
+        );
         note_storage_failure(storage_failing, system_out);
         if let Some(reply) = reply {
             let _ = reply.send(Err(ExecuteError::Storage(err)));
         }
         return;
     }
+    tracing::debug!(
+        duration_ms = u64::try_from(persist_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        actions = plan.actions.len(),
+        "persist batch applied"
+    );
     *storage_failing = false;
     let changed = core.interpret(&plan.actions, now);
     // Nudge iff the batch enqueued >= 1 op; a successful forward marks

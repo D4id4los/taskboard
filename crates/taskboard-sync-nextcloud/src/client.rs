@@ -1671,11 +1671,23 @@ impl DeckClient {
 
     /// Drives `attempt` with the [`BackoffPolicy`] until `handle` reports a
     /// final outcome or the retry budget is exhausted.
+    ///
+    /// The request-path duration instrumentation (#1533): the span
+    /// names the verb and resource; the settle event carries
+    /// `duration_ms` and the attempt count, so a hung attempt is
+    /// distinguishable from a fast failure in any trace read.
+    #[tracing::instrument(
+        level = "debug",
+        name = "deck_request",
+        skip_all,
+        fields(method = %call.method, resource = %call.resource)
+    )]
     async fn send_with_retries<T>(
         &self,
         call: Call,
         handle: impl Fn(Raw) -> Result<T, DeckError>,
     ) -> Result<T, DeckError> {
+        let started = std::time::Instant::now();
         let mut retry_index = 0u32;
         loop {
             let outcome = match self.attempt(&call).await {
@@ -1683,11 +1695,25 @@ impl DeckClient {
                 Err(err) => Err(err),
             };
             match outcome {
-                Ok(value) => return Ok(value),
+                Ok(value) => {
+                    tracing::debug!(
+                        duration_ms =
+                            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                        attempts = retry_index + 1,
+                        "deck request settled"
+                    );
+                    return Ok(value);
+                }
                 Err(retryable) if retryable.is_transport() => {
                     let Some(deferred) =
                         self.backoff.defer(retry_index, retryable.advertised_hint())
                     else {
+                        tracing::debug!(
+                            duration_ms =
+                                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                            attempts = retry_index + 1,
+                            "deck request exhausted its retry budget"
+                        );
                         return Err(retryable);
                     };
                     let delay = deferred.delay();
@@ -1701,7 +1727,15 @@ impl DeckClient {
                     self.sleeper.sleep(delay).await;
                     retry_index += 1;
                 }
-                Err(other) => return Err(other),
+                Err(other) => {
+                    tracing::debug!(
+                        duration_ms =
+                            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                        attempts = retry_index + 1,
+                        "deck request failed"
+                    );
+                    return Err(other);
+                }
             }
         }
     }
@@ -1709,6 +1743,12 @@ impl DeckClient {
     /// One request/response round trip. Error statuses are mapped to typed
     /// outcomes; everything else (including `304` for conditional calls)
     /// comes back raw for the caller to interpret.
+    #[tracing::instrument(
+        level = "debug",
+        name = "deck_attempt",
+        skip_all,
+        fields(method = %call.method, resource = %call.resource)
+    )]
     async fn attempt(&self, call: &Call) -> Result<Raw, DeckError> {
         let url = self
             .base_url
