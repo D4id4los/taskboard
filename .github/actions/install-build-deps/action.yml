@@ -1,0 +1,20 @@
+name: 'Install build system deps'
+description: >-
+  The shared apt step for the Linux CI lanes (#1536): lld, libdbus-1-dev,
+  pkg-config and the six Slint GUI packages (libasound2-dev,
+  libgl1-mesa-dev, libegl1-mesa-dev, libxkbcommon-dev, libwayland-dev,
+  libfontconfig1-dev). Every workflow that builds taskboard-app's Slint
+  tree needs the same set — installed by copy before, which is how
+  nextcloud-integration.yml missed them and broke its weekly lane for
+  four weeks (#1403).
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install system deps (keyring sync-secret-service links libdbus-1)
+      shell: bash
+      run: |
+        sudo apt-get update && sudo apt-get install -y \
+          lld libdbus-1-dev libasound2-dev pkg-config \
+          libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libwayland-dev \
+          libfontconfig1-dev
