@@ -7983,3 +7983,141 @@ fn undo_of_a_legacy_adjust_refuses_when_the_window_count_moved_since() {
         "the guard names the moved window, got {err:?}"
     );
 }
+
+// ---- the walk mirror's carried rows (#1604) ----------------------------
+//
+// WalkMirror::seed carries the behaviour rows a walk's step planning
+// reads; each test walks one step whose inverse planning touches the
+// carried map, so a missing carry fails the walk typed.
+
+/// A walk step planning a `CreatedTimeEntry` inverse reads the carried
+/// tracking rows: the undo of a journaled log resolves the entry's
+/// existence against the mirror, and the walk lands the head on the
+/// target with the row gone.
+#[test]
+fn a_walk_step_plans_against_the_carried_tracking_rows() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    h.exec(&StateCommand::LogTime {
+        task,
+        start: ts(400),
+        end: ts(500),
+        kind: crate::tracking::TimeEntryKind::Work,
+    })
+    .expect("logged");
+    let entry_id = *h.disk.tracking.entries.keys().next().expect("row");
+    let task_entry = h
+        .journal
+        .entries
+        .iter()
+        .find(|e| matches!(e.command, StateCommand::CreateTask { .. }))
+        .expect("journaled")
+        .id;
+    h.exec(&StateCommand::UndoTo { target: task_entry })
+        .expect("walked");
+    assert_eq!(h.disk.journal.head, Some(task_entry));
+    assert!(
+        !h.disk.tracking.entries.contains_key(&entry_id),
+        "the log-time step undid"
+    );
+}
+
+/// A walk step planning a `CreatedHabit` inverse reads the carried
+/// habit rows: the undo of a journaled habit create tombstones through
+/// the mirror, never against an empty roster.
+#[test]
+fn a_walk_step_plans_against_the_carried_habit_rows() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "run".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    let stack_entry = h
+        .journal
+        .entries
+        .iter()
+        .find(|e| matches!(e.command, StateCommand::CreateStack { .. }))
+        .expect("journaled")
+        .id;
+    h.exec(&StateCommand::UndoTo {
+        target: stack_entry,
+    })
+    .expect("walked");
+    assert_eq!(h.disk.journal.head, Some(stack_entry));
+    assert!(
+        h.disk.habits.habits[&habit].deleted,
+        "the create-habit step undid"
+    );
+}
+
+/// A walk step replanning a `DeleteTask` forward reads the carried
+/// reminder rules: the redo-down-the-branch leg's delete cascade
+/// deletes the task's sync-imported rules from the carried map, and
+/// the walk lands with the rule gone.
+#[test]
+fn a_redo_to_walk_replans_the_delete_cascade_against_the_carried_rules() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    let _ = stack;
+    let _ = stack;
+    let task_entry = h
+        .journal
+        .entries
+        .iter()
+        .find(|e| matches!(e.command, StateCommand::CreateTask { .. }))
+        .expect("journaled")
+        .id;
+    // A peer-imported rule (sync writes rules without journaling).
+    let rule_id = crate::ids::ReminderRuleId::from(uuid::Uuid::from_u128(0xE60));
+    h.disk.reminders.rules.insert(
+        rule_id,
+        crate::reminders::ReminderRule {
+            id: rule_id,
+            task,
+            kind: crate::reminders::ReminderKind::DueOffset(
+                crate::reminders::ReminderOffset::at_due(),
+            ),
+            insistence: crate::reminders::Insistence::Normal,
+            created_at: ts(h.now),
+            updated_at: ts(h.now),
+            by: None,
+        },
+    );
+    h.sync();
+    h.exec(&StateCommand::DeleteTask { id: task })
+        .expect("deleted");
+    let delete_entry = h.journal.head.expect("journaled");
+
+    // Undo the delete, then redo down the chosen branch: the replanned
+    // delete's rule cascade reads the carried rules.
+    h.exec(&StateCommand::UndoTo { target: task_entry })
+        .expect("walked back");
+    h.exec(&StateCommand::RedoTo {
+        target: delete_entry,
+        consent: false,
+    })
+    .expect("walked forward");
+    assert_eq!(h.disk.journal.head, Some(delete_entry));
+    assert!(
+        !h.disk.reminders.rules.contains_key(&rule_id),
+        "the replanned delete cascade removed the carried rule"
+    );
+    assert!(
+        h.disk.tasks[&task].deleted,
+        "the replanned delete re-tombstoned the task"
+    );
+}
