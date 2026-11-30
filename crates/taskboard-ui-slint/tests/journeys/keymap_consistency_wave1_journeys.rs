@@ -523,6 +523,63 @@ fn us38_s2_reminder_opener_chord_resolves() {
     });
 }
 
+// -- US-39: the inbox view jump (#1636, W-10) ---------------------------
+
+/// Mounts the two-board fixture with board two titled "Inbox" (the
+/// jump's exact-title target) under `preset`, then runs `body`.
+fn inbox_jump_journey(preset: Preset, body: impl FnOnce(&mut JourneyHarness) + Send + 'static) {
+    let (fixture, mut state) = fixture::two_board_state();
+    if let Some(board) = state.boards.get_mut(&fixture.board_two) {
+        "Inbox".clone_into(&mut board.title);
+    }
+    support::driver::run(
+        support::driver::DriverOptions {
+            headless_renderer: true,
+        },
+        move |_driver| {
+            let mut harness = JourneyHarness::mount(state, preset);
+            harness.driver.set_window_size(1000, 900);
+            body(&mut harness);
+        },
+    );
+}
+
+/// US-39/S1 (W-10 — the plan's nominated
+/// `us39_s1_inbox_chord_opens_inbox`): the new Global chord
+/// `Ctrl+Shift+v` jumps to the inbox (the existing `OpenInbox` route
+/// mounts the inbox board's first stack) — standard and vi legs (the
+/// chordless verb was the defect).
+#[test]
+fn us39_s1_inbox_chord_opens_inbox() {
+    for preset in [Preset::Standard, Preset::Vi] {
+        inbox_jump_journey(preset, move |harness| {
+            harness.stroke(parse("Ctrl+Shift+v"));
+            harness.advance();
+            assert_eq!(
+                harness.handle.window().get_current_view(),
+                taskboard_ui_slint::View::StackDetail,
+                "{preset:?}: the inbox chord mounts the inbox stack"
+            );
+        });
+    }
+}
+
+/// US-39/S2: the emacs preset's `C-c v` — the bare second stroke
+/// beside review's `C-c Ctrl+v` (the `Ctrl+Shift+v` spelling folds
+/// onto emacs' `Ctrl+v` scroll and would be dead on arrival).
+#[test]
+fn us39_s2_emacs_inbox_chord_opens_inbox() {
+    inbox_jump_journey(Preset::Emacs, |harness| {
+        press_seq(harness, &["Ctrl+c", "v"]);
+        harness.advance();
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::StackDetail,
+            "the C-c v chord mounts the inbox stack"
+        );
+    });
+}
+
 // -- US-43: the emacs mechanical repairs (#1628/#1633/#1634, W-12) ----
 
 /// US-43/S1 (#1628): with an overdue reminder banner armed on the
