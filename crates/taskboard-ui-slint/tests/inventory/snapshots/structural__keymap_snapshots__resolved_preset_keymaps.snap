@@ -52,6 +52,9 @@ expression: rows
             - Ctrl+Shift+t
           action: view.today
         - sequence:
+            - Ctrl+Shift+v
+          action: view.inbox
+        - sequence:
             - Ctrl+y
           action: app.redo
         - sequence:
@@ -781,6 +784,10 @@ expression: rows
             - Ctrl+c
             - Ctrl+s
           action: reminder.snooze
+        - sequence:
+            - Ctrl+c
+            - v
+          action: view.inbox
         - sequence:
             - Ctrl+c
             - Ctrl+v
@@ -1661,6 +1668,9 @@ expression: rows
         - sequence:
             - Ctrl+Shift+t
           action: view.today
+        - sequence:
+            - Ctrl+Shift+v
+          action: view.inbox
         - sequence:
             - Alt+Left
           action: nav.focus-board

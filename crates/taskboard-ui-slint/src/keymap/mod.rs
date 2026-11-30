@@ -1110,7 +1110,10 @@ mod tests {
         // status panel's global open chord joins as the third row —
         // the close twin's Escape lives in the StatusPanel context,
         // the shared mnemonic chord rides the small Global block.
-        assert_eq!(vi.bindings_in(ContextId::Global).expect("rows").len(), 3);
+        // Wave-1 chunk 2 (D-8, #1636, dated supersession): the inbox
+        // jump joins as the fourth row — the go-to cluster's second
+        // chord, the small Global block's recorded growth.
+        assert_eq!(vi.bindings_in(ContextId::Global).expect("rows").len(), 4);
     }
 
     /// The chord-shift normalization (keymap-parity plan D-3, N-17;
@@ -1466,15 +1469,20 @@ mod tests {
         // Alt+Left alternate (the D-table's Back ruling; the dated
         // supersession of the one-row pin). #1194 (2026-11-24, dated
         // supersession): the status panel's global open chord joins
-        // as the third row.
+        // as the third row. Wave-1 chunk 2 (D-8, #1636, dated
+        // supersession): the inbox jump joins as the fourth row —
+        // the go-to cluster's second chord.
         assert_eq!(
             global.len(),
-            3,
-            "Global carries the today jump + the back alternate + the status panel open chord"
+            4,
+            "Global carries the today jump + the status panel open chord + the back alternate + the inbox jump"
         );
+        // The BTreeMap order sorts by canonical sequence:
+        // Ctrl+Shift+t, Ctrl+Shift+v, Ctrl+Shift+,, Alt+Left.
         assert_eq!(global[0].0, ActionId::ViewToday);
-        assert_eq!(global[1].0, ActionId::StatusPanelOpen);
-        assert_eq!(global[2].0, ActionId::NavFocusBoard);
+        assert_eq!(global[1].0, ActionId::ViewInbox);
+        assert_eq!(global[2].0, ActionId::StatusPanelOpen);
+        assert_eq!(global[3].0, ActionId::NavFocusBoard);
         assert_eq!(
             by_context
                 .get(&ContextId::ViInsert)
@@ -1802,6 +1810,88 @@ mod tests {
                 assert!(
                     table.exact(seq).is_none(),
                     "{preset:?}: the editor table must not consume the departure axis"
+                );
+            }
+        }
+    }
+
+    /// The wave-1 chunk-2 verb-family rows (D-8/D-1, keymap wave 1
+    /// chunk 2, #1636/#1625): the inbox chord resolves at its exact
+    /// per-preset spelling over the global tail of every view chain
+    /// (emacs as the two-stroke `C-c v` — the `Ctrl+Shift+v` fold is
+    /// emacs-dead, the design's audit correction), vi `O` resolves
+    /// `StackCreate` in the two chains that offer the verb, and the
+    /// retired ids carry zero preset rows.
+    #[test]
+    fn the_wave2_verb_family_rows_resolve_per_preset() {
+        use crate::keymap::stroke::parse;
+        for preset in [Preset::Standard, Preset::Emacs, Preset::Vi] {
+            let keymap = Keymap::from_preset(preset);
+            let inbox: &[Stroke] = match preset {
+                Preset::Standard | Preset::Vi => &[parse("Ctrl+Shift+v").expect("parses")],
+                Preset::Emacs => &[
+                    parse("Ctrl+c").expect("parses"),
+                    parse("v").expect("parses"),
+                ],
+            };
+            for view in [
+                ContextId::Today,
+                ContextId::Board,
+                ContextId::StackDetail,
+                ContextId::TaskDetail,
+                ContextId::Settings,
+                ContextId::PlanNextDay,
+            ] {
+                let chain = [view, ContextId::ViNormal, ContextId::Global];
+                assert_eq!(
+                    keymap.resolve(&chain, inbox),
+                    Some(ActionId::ViewInbox),
+                    "{preset:?}: the inbox chord resolves at {view:?}"
+                );
+            }
+            let view_chains = [
+                [ContextId::Board, ContextId::ViNormal, ContextId::Global],
+                [
+                    ContextId::StackDetail,
+                    ContextId::ViNormal,
+                    ContextId::Global,
+                ],
+            ];
+            if preset == Preset::Vi {
+                let o = [parse("O").expect("parses")];
+                for chain in view_chains {
+                    assert_eq!(
+                        keymap.resolve(&chain, &o),
+                        Some(ActionId::StackCreate),
+                        "vi O falls through to StackCreate at {chain:?}"
+                    );
+                }
+            }
+            for verb in [
+                ActionId::TaskTrackStart,
+                ActionId::TaskTrackStop,
+                ActionId::HabitTrackToggle,
+            ] {
+                assert!(
+                    keymap
+                        .first_binding_display(verb, &[ContextId::Global])
+                        .is_none()
+                        && keymap
+                            .first_binding_display(verb, &[ContextId::ViNormal])
+                            .is_none()
+                        && keymap
+                            .first_binding_display(verb, &[ContextId::Today])
+                            .is_none()
+                        && keymap
+                            .first_binding_display(verb, &[ContextId::TaskDetail])
+                            .is_none()
+                        && keymap
+                            .first_binding_display(verb, &[ContextId::Board])
+                            .is_none()
+                        && keymap
+                            .first_binding_display(verb, &[ContextId::StackDetail])
+                            .is_none(),
+                    "{preset:?}: {verb} carries zero preset rows"
                 );
             }
         }

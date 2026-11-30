@@ -471,6 +471,12 @@ static STANDARD_S0: &[(ActionId, ContextId, &[&str])] = &[
     // presets (P10's promise); view.inbox and task.due-today stay
     // menu-reachable without default strokes.
     (ActionId::ViewToday, ContextId::Global, &["Ctrl+Shift+t"]),
+    // The inbox view jump (keymap wave 1 chunk 2, D-8, #1636): the
+    // go-to cluster's second chord beside the today jump — the
+    // chordless verb was the audit's sibling-asymmetry finding.
+    // Chain-verified free in every chain of this preset (the
+    // chorded-case fold lands on `Ctrl+v`, unbound here).
+    (ActionId::ViewInbox, ContextId::Global, &["Ctrl+Shift+v"]),
     // The plan-next-day surface (#622, D-6): the one new binding —
     // the opener (toggle; the planner-context Escape row closes).
     (
@@ -1102,6 +1108,14 @@ static EMACS_S0: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::Global,
         &["Ctrl+c", "Ctrl+v"],
     ),
+    // The inbox view jump (keymap wave 1 chunk 2, D-8, #1636): the
+    // bare `v` second stroke forms the endorsed bare/chord family
+    // beside review's `C-c Ctrl+v` (the accepted `C-c i`/`C-c C-i`
+    // pairs' shape). The audit's `Ctrl+Shift+v` candidate folds onto
+    // `Ctrl+v` — ViewScrollDown's row in every view chain — so the
+    // chord would be dead on arrival (the design's audit
+    // correction); chain-verified free.
+    (ActionId::ViewInbox, ContextId::Global, &["Ctrl+c", "v"]),
     (ActionId::NavNextView, ContextId::Global, &["Ctrl+x", "]"]),
     (ActionId::NavPrevView, ContextId::Global, &["Ctrl+x", "["]),
     // The board-return (J3 US-4, round 9 chunk 11 — the D-table's
@@ -1760,6 +1774,12 @@ static VI_S0: &[(ActionId, ContextId, &[&str])] = &[
     // free w (the walk), beside the view-nav's g t.
     (ActionId::ReviewOpen, ContextId::ViNormal, &["g", "w"]),
     (ActionId::ViewToday, ContextId::Global, &["Ctrl+Shift+t"]),
+    // The inbox view jump (keymap wave 1 chunk 2, D-8, #1636): the
+    // go-to cluster's second chord beside the today jump; the
+    // `g i` candidate was trapped (TaskTitleEdit's `g i` second
+    // stroke) — recorded and rejected. Chain-verified free in every
+    // chain of this preset.
+    (ActionId::ViewInbox, ContextId::Global, &["Ctrl+Shift+v"]),
     // The status panel's open chord (#1194): the close twin is the
     // panel's Escape; the shared mnemonic chord rides vi's small
     // Global block (this preset already carries the Ctrl+Shift+t
