@@ -396,9 +396,12 @@ fn us3_s2_enter_activates_habit_editor() {
     });
 }
 
-/// US-3/AC-3 (W-5): the new `Ctrl+Shift+l` preset chord routes the
-/// exact `LogHabit` for the focused row's current window — the R-5
-/// supersession, the `HabitQuotaEdit` key's focused-row precedent.
+/// US-3/AC-3 (W-5): the preset chord routes the exact `LogHabit` for
+/// the focused row's current window — the R-5 supersession, the
+/// `HabitQuotaEdit` key's focused-row precedent. The spelling is the
+/// wave-1 D-6 move (#1630): `Ctrl+Alt+l` — the old `Ctrl+Shift+l`
+/// was double-booked with `LabelManage`'s Board/TaskDetail rows
+/// across sibling views; the l mnemonic survives.
 #[test]
 fn us3_s3_log_chord_resolves_over_focused_row() {
     let (_fixture, mut state) = fixture::journey_state();
@@ -408,7 +411,7 @@ fn us3_s3_log_chord_resolves_over_focused_row() {
         harness.driver.advance_time(0);
         harness.handle.dispatch_action(ActionId::NavLastItem);
         harness.driver.advance_time(0);
-        harness.driver.press_stroke(parse("Ctrl+Shift+l"));
+        harness.driver.press_stroke(parse("Ctrl+Alt+l"));
         harness.driver.advance_time(0);
         match harness.engine.drain().as_slice() {
             [StateCommand::LogHabit { .. }] => {}

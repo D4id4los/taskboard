@@ -105,7 +105,7 @@ expression: rows
             - Ctrl+Shift+i
           action: habit.history
         - sequence:
-            - Ctrl+Shift+l
+            - Ctrl+Alt+l
           action: habit.log
         - sequence:
             - Ctrl+Shift+o
@@ -926,7 +926,7 @@ expression: rows
             - Ctrl+Shift+i
           action: habit.history
         - sequence:
-            - Ctrl+Shift+l
+            - Ctrl+Alt+l
           action: habit.log
         - sequence:
             - Alt+n
@@ -1726,7 +1726,7 @@ expression: rows
             - Ctrl+Shift+i
           action: habit.history
         - sequence:
-            - Ctrl+Shift+l
+            - Ctrl+Alt+l
           action: habit.log
         - sequence:
             - Ctrl+Shift+o
