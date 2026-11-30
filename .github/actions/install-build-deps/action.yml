@@ -3,18 +3,57 @@ description: >-
   The shared apt step for the Linux CI lanes (#1536): lld, libdbus-1-dev,
   pkg-config and the six Slint GUI packages (libasound2-dev,
   libgl1-mesa-dev, libegl1-mesa-dev, libxkbcommon-dev, libwayland-dev,
-  libfontconfig1-dev). Every workflow that builds taskboard-app's Slint
-  tree needs the same set — installed by copy before, which is how
+  libfontconfig1-dev), plus optional extra-packages (e.g. cross compilers
+  for foreign-target-smoke). Every workflow that builds taskboard-app's
+  Slint tree needs the same set — installed by copy before, which is how
   nextcloud-integration.yml missed them and broke its weekly lane for
-  four weeks (#1403).
+  four weeks (#1403). Applies apt-get retry discipline (#1671):
+  Acquire::Retries=5, 30s HTTP/HTTPS timeouts, --fix-missing followed by
+  a strict install pass, and one bounded retry of the whole command.
+
+inputs:
+  extra-packages:
+    description: >-
+      Optional space-separated apt packages installed alongside the shared
+      base set in the same apt-get invocation.
+    required: false
+    default: ''
 
 runs:
   using: 'composite'
   steps:
     - name: Install system deps (keyring sync-secret-service links libdbus-1)
       shell: bash
+      env:
+        EXTRA_PACKAGES: ${{ inputs.extra-packages }}
       run: |
-        sudo apt-get update && sudo apt-get install -y \
-          lld libdbus-1-dev libasound2-dev pkg-config \
-          libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libwayland-dev \
+        set -euo pipefail
+        apt_opts=(
+          -o Acquire::Retries=5
+          -o Acquire::http::Timeout=30
+          -o Acquire::https::Timeout=30
+        )
+        pkgs=(
+          lld libdbus-1-dev libasound2-dev pkg-config
+          libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libwayland-dev
           libfontconfig1-dev
+        )
+        if [[ -n "${EXTRA_PACKAGES:-}" ]]; then
+          read -r -a extra <<< "${EXTRA_PACKAGES}"
+          pkgs+=("${extra[@]}")
+        fi
+        # Chain with && so set -e suspension inside `if ! install_once` never
+        # skips a failing update or --fix-missing pass. The trailing strict
+        # `install -y` (without --fix-missing) is a near-instant no-op when
+        # everything installed and fails loudly if --fix-missing silently
+        # held back an unfetchable or nonexistent package (#1671).
+        install_once() {
+          sudo apt-get "${apt_opts[@]}" update \
+            && sudo apt-get "${apt_opts[@]}" install -y --fix-missing "${pkgs[@]}" \
+            && sudo apt-get "${apt_opts[@]}" install -y "${pkgs[@]}"
+        }
+        if ! install_once; then
+          echo "::warning::apt-get install failed on attempt 1/2 — retrying once after 15s" >&2
+          sleep 15
+          install_once
+        fi
