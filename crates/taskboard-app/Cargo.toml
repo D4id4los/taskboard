@@ -47,18 +47,11 @@ arboard.workspace = true
 dirs.workspace = true
 rpassword.workspace = true
 rustyline.workspace = true
-# "signal" is production now (not dev-only anymore): the masked-read
-# core's `^C` raise parity (plan D2) needs `nix::sys::signal::raise`;
-# "fs" is unistd::read, "poll" the poll(2) loop.
-nix = { workspace = true, features = ["fs", "poll", "signal"] }
 shell-words.workspace = true
 fd-lock.workspace = true
 toml_edit.workspace = true
 interprocess.workspace = true
 serde_json.workspace = true
-# Desktop toast notifications ([reminders] sink = "desktop"; the D-R10
-# stack ruling) — pinned once in [workspace.dependencies].
-notify-rust.workspace = true
 # Config live-reload watching (#909; the D-STACK stack ruling — pinned
 # once in [workspace.dependencies]).
 notify.workspace = true
@@ -94,6 +87,18 @@ skrifa = { workspace = true, optional = true }
 # ring build (rustls) already imposes. The pure-Rust zbus path
 # (`async-secret-service`) only exposes async APIs and would rework the
 # store; revisit if the release pipeline ever drops system dbus.
+# Unix-only platform glue (#1664): both crates are the unix arms of
+# their platform seams; the non-unix arms are typed stubs in the crate
+# (no silent success), so the deps are target-gated here.
+# "signal" is production now (not dev-only anymore): the masked-read
+# core's `^C` raise parity (plan D2) needs `nix::sys::signal::raise`;
+# "fs" is unistd::read, "poll" the poll(2) loop.
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["fs", "poll", "signal"] }
+# Desktop toast notifications ([reminders] sink = "desktop"; the D-R10
+# stack ruling) — pinned once in [workspace.dependencies]. The `z`
+# feature set is the dbus surface: unix-only.
+notify-rust.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { workspace = true, features = ["sync-secret-service", "crypto-rust"] }
 [target.'cfg(windows)'.dependencies]

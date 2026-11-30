@@ -184,7 +184,7 @@ impl Default for DesktopSink {
     fn default() -> Self {
         Self {
             recent: std::sync::Mutex::default(),
-            backend: Arc::new(NotifyRustBackend),
+            backend: platform_backend(),
         }
     }
 }
@@ -208,8 +208,16 @@ type ToastKey = (ReminderRef, chrono::DateTime<chrono::Utc>);
 /// close is then a no-op the fake records).
 #[derive(Debug)]
 pub(crate) struct ToastHandle {
-    platform: Option<notify_rust::NotificationHandle>,
+    platform: Option<PlatformToast>,
 }
+
+/// The platform toast handle, per target. Non-unix never mints one
+/// ([`UnsupportedBackend`] refuses delivery), so the type is never
+/// constructed there.
+#[cfg(unix)]
+type PlatformToast = notify_rust::NotificationHandle;
+#[cfg(not(unix))]
+type PlatformToast = std::convert::Infallible;
 
 /// The OS toast boundary (`#1369`'s seam): the only code that touches
 /// the platform notification service. The sink logic above it —
@@ -229,11 +237,27 @@ trait ToastBackend: Send + Sync + std::fmt::Debug {
     fn close<'a>(&'a self, handle: ToastHandle) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 }
 
+/// The production backend choice, per target: the real dbus surface on
+/// unix; the typed-refusal stub elsewhere (issue #1664 — no silent
+/// success).
+#[cfg(unix)]
+fn platform_backend() -> Arc<dyn ToastBackend> {
+    Arc::new(NotifyRustBackend)
+}
+
+/// Non-unix production backend choice.
+#[cfg(not(unix))]
+fn platform_backend() -> Arc<dyn ToastBackend> {
+    Arc::new(UnsupportedBackend)
+}
+
 /// The production backend: the only `notify-rust` call sites in the
 /// workspace's delivery paths.
+#[cfg(unix)]
 #[derive(Debug, Default)]
 struct NotifyRustBackend;
 
+#[cfg(unix)]
 impl ToastBackend for NotifyRustBackend {
     fn show<'a>(
         &'a self,
@@ -269,6 +293,37 @@ impl ToastBackend for NotifyRustBackend {
                 platform.close_async().await;
             }
         })
+    }
+}
+
+/// Non-unix backend (issue #1664): desktop toasts are unsupported on
+/// this platform. The refusal is the port's typed [`NotifyError`]
+/// (the sink logs it per attempt and the consumer drops it), with a
+/// one-time warn naming the platform stance — no silent success.
+#[cfg(not(unix))]
+#[derive(Debug, Default)]
+struct UnsupportedBackend;
+
+#[cfg(not(unix))]
+impl ToastBackend for UnsupportedBackend {
+    fn show<'a>(
+        &'a self,
+        _payload: &'a ToastPayload,
+    ) -> Pin<Box<dyn Future<Output = Result<ToastHandle, NotifyError>> + Send + 'a>> {
+        Box::pin(async move {
+            static STANCE: std::sync::Once = std::sync::Once::new();
+            STANCE.call_once(|| {
+                tracing::warn!(
+                    "desktop toasts are unsupported on this platform; \
+                     reminders surface in-app only"
+                );
+            });
+            Err(NotifyError)
+        })
+    }
+
+    fn close<'a>(&'a self, _handle: ToastHandle) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(async move {})
     }
 }
 
@@ -727,7 +782,7 @@ pub(crate) fn mount_focus_boundaries(
         BoundarySurface::Log => Arc::new(LogBoundaries),
         BoundarySurface::Desktop => Arc::new(DesktopBoundaries {
             chime,
-            backend: Arc::new(NotifyRustBackend),
+            backend: platform_backend(),
         }),
     }
 }

@@ -49,25 +49,46 @@
 
 use std::io::IsTerminal;
 use std::io::{self, Write};
+
+#[cfg(unix)]
 use std::os::fd::{AsFd, BorrowedFd};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 
+#[cfg(unix)]
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+#[cfg(unix)]
 use nix::sys::signal::{Signal, raise};
+#[cfg(unix)]
 use nix::sys::termios::{
     LocalFlags, SetArg, SpecialCharacterIndices as cc, Termios, tcgetattr, tcsetattr,
 };
+#[cfg(unix)]
 use nix::unistd::read;
 
 /// The write half of the wake channel: the session loop's cancel arm
 /// fires this while a prompt disposition is outstanding.
+#[cfg(unix)]
 #[derive(Debug)]
 pub struct WakeSink(UnixStream);
 
+/// Non-unix: the wake plumbing exists so the session loop compiles
+/// unchanged, but nothing polls it — the masked-read core (its only
+/// consumer) is unix-only and surfaces a typed `Unsupported` error.
+#[cfg(not(unix))]
+#[derive(Debug)]
+pub struct WakeSink;
+
 /// The read half, owned by the editor thread and polled by the
 /// masked-read core.
+#[cfg(unix)]
 #[derive(Debug)]
 pub struct WakeSource(UnixStream);
+
+/// Non-unix counterpart of [`WakeSource`]: never readable.
+#[cfg(not(unix))]
+#[derive(Debug)]
+pub struct WakeSource;
 
 /// Builds the wake channel: a connected, nonblocking socket pair. A
 /// one-byte write never blocks (the kernel buffers it), so the async
@@ -76,6 +97,7 @@ pub struct WakeSource(UnixStream);
 /// # Errors
 ///
 /// [`std::io::Error`] when the socket pair cannot be created.
+#[cfg(unix)]
 pub fn wakeup_channel() -> io::Result<(WakeSink, WakeSource)> {
     let (sink, source) = UnixStream::pair()?;
     sink.set_nonblocking(true)?;
@@ -83,6 +105,18 @@ pub fn wakeup_channel() -> io::Result<(WakeSink, WakeSource)> {
     Ok((WakeSink(sink), WakeSource(source)))
 }
 
+/// Non-unix: inert wake plumbing (see [`WakeSink`]); the unsupported
+/// platform surfaces at [`read_secret_tty`], never here.
+///
+/// # Errors
+///
+/// Never; the signature matches the unix arm.
+#[cfg(not(unix))]
+pub fn wakeup_channel() -> io::Result<(WakeSink, WakeSource)> {
+    Ok((WakeSink, WakeSource))
+}
+
+#[cfg(unix)]
 impl WakeSink {
     /// Signals every armed masked read. Idempotent by construction: a
     /// one-byte write, dropped when the buffer is full — a full buffer
@@ -92,24 +126,34 @@ impl WakeSink {
     }
 }
 
+#[cfg(not(unix))]
+impl WakeSink {
+    /// Non-unix: nothing is armed; the fire is a no-op.
+    pub(crate) fn fire(&self) {}
+}
+
+#[cfg(unix)]
 impl std::os::fd::AsFd for WakeSink {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.0.as_fd()
     }
 }
 
+#[cfg(unix)]
 impl std::os::fd::AsFd for WakeSource {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.0.as_fd()
     }
 }
 
+#[cfg(unix)]
 impl Clone for WakeSink {
     fn clone(&self) -> Self {
         WakeSink(self.0.try_clone().expect("clone the wake sink"))
     }
 }
 
+#[cfg(unix)]
 impl WakeSource {
     /// Drains and counts the readable wake bytes — the session-tier
     /// pins observe fires through this (0 = none pending).
@@ -138,7 +182,14 @@ impl WakeSource {
     }
 }
 
+#[cfg(not(unix))]
+impl WakeSource {
+    /// Non-unix: nothing is ever pending; the drain is a no-op.
+    pub(crate) fn drain(&self) {}
+}
+
 /// One input byte, or the event that supersedes it.
+#[cfg(unix)]
 enum Byte {
     One(u8),
     Eof,
@@ -148,6 +199,7 @@ enum Byte {
 /// Waits for the next byte on `input`, unless the wake fires first. A
 /// wake ready alongside an already-readable byte is *not* taken here —
 /// the byte wins this round and the wake is taken on the next one.
+#[cfg(unix)]
 fn wait_byte(input: BorrowedFd<'_>, wake: Option<&WakeSource>) -> io::Result<Byte> {
     loop {
         let mut fds = Vec::with_capacity(2);
@@ -189,6 +241,7 @@ fn wait_byte(input: BorrowedFd<'_>, wake: Option<&WakeSource>) -> io::Result<Byt
 /// Reads one rpassword-grammar char: a byte, a UTF-8 assembly, or the
 /// typed error the grammar table maps (mirrors vendored `utf8.rs`,
 /// with every blocking byte read poll-gated against the wake).
+#[cfg(unix)]
 fn read_char(input: BorrowedFd<'_>, wake: Option<&WakeSource>) -> io::Result<char> {
     let byte = match wait_byte(input, wake)? {
         Byte::One(byte) => byte,
@@ -230,6 +283,7 @@ fn read_char(input: BorrowedFd<'_>, wake: Option<&WakeSource>) -> io::Result<cha
 /// `needs_terminal_configuration` fixed true — this core only runs on
 /// a tty): the password and the number of masks currently displayed.
 #[derive(Default)]
+#[cfg(unix)]
 struct MaskState {
     password: String,
     displayed: usize,
@@ -287,11 +341,13 @@ impl MaskState {
 /// Restores the saved termios on every exit path (vendored
 /// `RawModeInput::drop` parity) — the guard makes a dropped restore
 /// impossible.
+#[cfg(unix)]
 struct RawMode<'a> {
     fd: BorrowedFd<'a>,
     saved: Termios,
 }
 
+#[cfg(unix)]
 impl<'a> RawMode<'a> {
     /// Saves the line discipline and applies the masked-read config:
     /// `ECHO | ICANON | ECHONL | ISIG` off (the `^C` byte becomes
@@ -313,6 +369,7 @@ impl<'a> RawMode<'a> {
     }
 }
 
+#[cfg(unix)]
 impl Drop for RawMode<'_> {
     fn drop(&mut self) {
         let _ = tcsetattr(self.fd, SetArg::TCSANOW, &self.saved);
@@ -332,6 +389,7 @@ impl Drop for RawMode<'_> {
 /// [`std::io::Error`]: `Interrupted` on `^C` or a wake,
 /// `UnexpectedEof` on `^D` at an empty password; otherwise the read's
 /// io error.
+#[cfg(unix)]
 pub(crate) fn read_masked(
     input: BorrowedFd<'_>,
     feedback: &mut dyn Write,
@@ -435,6 +493,7 @@ pub(crate) fn read_masked(
 ///
 /// [`std::io::Error`] as [`read_masked`], or when `/dev/tty` cannot be
 /// opened.
+#[cfg(unix)]
 pub fn read_secret_tty(label: &str, wake: Option<&WakeSource>) -> io::Result<String> {
     if !std::io::stdin().is_terminal() {
         return crate::commands::connect::StdinPrompts::read_secret_sync(label);
@@ -452,7 +511,24 @@ pub fn read_secret_tty(label: &str, wake: Option<&WakeSource>) -> io::Result<Str
     Ok(password.trim().to_owned())
 }
 
-#[cfg(test)]
+/// Non-unix: a typed refusal (issue #1664) — no silent success on a
+/// platform without the termios/poll core. The piped-stdin cooked
+/// fallback (`StdinPrompts::read_secret_sync`) is reached by the
+/// caller for non-tty stdin before this arm; a tty prompt is
+/// unsupported here.
+///
+/// # Errors
+///
+/// Always [`std::io::ErrorKind::Unsupported`] on this platform.
+#[cfg(not(unix))]
+pub fn read_secret_tty(_label: &str, _wake: Option<&WakeSource>) -> io::Result<String> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "masked tty input is unsupported on this platform",
+    ))
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::{MaskState, WakeSource, read_masked, wakeup_channel};
     use nix::pty::{OpenptyResult, openpty};

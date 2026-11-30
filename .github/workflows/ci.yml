@@ -328,21 +328,22 @@ jobs:
     #   (via reqwest/rustls) compiles C with the TARGET's C compiler
     #   even under `cargo check`, and no MSVC/osxcross is installable
     #   on ubuntu from apt — dropped for toolchain reasons;
-    # - x86_64-pc-windows-gnu: the cross toolchain (mingw-w64) works,
-    #   but taskboard-app itself does not compile — Unix-only
-    #   nix/notify-rust APIs without #[cfg] gates (9 errors). That is
-    #   production porting work, tracked in #1664; the windows leg of
-    #   the smoke joins when that lands.
-    # What remains is the triple whose platform family the dev box
-    # already proves, with only the architecture foreign:
-    # aarch64-unknown-linux-gnu (gcc-aarch64-linux-gnu from apt
-    # supplies ring's cross C compiler).
+    # - x86_64-pc-windows-gnu: joined in #1664 — the mingw-w64 cross
+    #   toolchain works (measured on the #1593 runs) and the crate's
+    #   Unix-only nix/notify-rust surfaces are cfg-gated with typed
+    #   non-unix arms now (the ring C leg compiles under
+    #   x86_64-w64-mingw32-gcc from apt).
+    # - aarch64-unknown-linux-gnu: the platform family the dev box
+    #   already proves, with only the architecture foreign
+    #   (gcc-aarch64-linux-gnu from apt supplies ring's cross C
+    #   compiler).
     timeout-minutes: 45
     env:
       SQLX_OFFLINE: "true"
       # cc-rs picks the target-specific cross compiler when present;
       # pinned explicitly so a PATH surprise fails loudly.
       CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+      CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc
       # Measured on run 46374051204: pkg-config refuses cross
       # compilation without a target sysroot. Check-only compiles
       # against the HOST dev headers (the documented limitation of
@@ -356,22 +357,30 @@ jobs:
         # The aarch64-linux leg's alsa/fontconfig build scripts run
         # host pkg-config against the host dev packages, exactly like
         # the native build (check-only: the headers are what matters).
+        # mingw-w64 is the windows-gnu leg's cross C compiler (ring's
+        # cc build; nothing on the target is ever linked — check-only).
         run: |
           sudo apt-get update && sudo apt-get install -y \
             lld libdbus-1-dev libasound2-dev pkg-config \
             libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libwayland-dev \
             libfontconfig1-dev \
-            gcc-aarch64-linux-gnu
+            gcc-aarch64-linux-gnu \
+            gcc-mingw-w64-x86-64
 
       - uses: ./.github/actions/setup-rust
 
       - name: Add the foreign target std
-        run: rustup target add aarch64-unknown-linux-gnu
+        run: |
+          rustup target add aarch64-unknown-linux-gnu
+          rustup target add x86_64-pc-windows-gnu
 
-      - name: cargo check the foreign target
+      - name: cargo check the foreign targets
         run: |
           echo "::group::cargo check --target aarch64-unknown-linux-gnu"
           cargo check --locked -p taskboard-app --target aarch64-unknown-linux-gnu
+          echo "::endgroup::"
+          echo "::group::cargo check --target x86_64-pc-windows-gnu"
+          cargo check --locked -p taskboard-app --target x86_64-pc-windows-gnu
           echo "::endgroup::"
 
   sonarcloud:

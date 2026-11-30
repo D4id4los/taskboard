@@ -123,6 +123,7 @@ impl RemediationEffects {
 /// `EPERM` is alive-but-unprivileged (alive), anything else probes
 /// conservatively alive (the kill's typed refusal carries the
 /// verdict either way).
+#[cfg(unix)]
 fn pid_alive_real(pid: u32) -> bool {
     use nix::sys::signal::kill;
     use nix::unistd::Pid;
@@ -135,7 +136,20 @@ fn pid_alive_real(pid: u32) -> bool {
     )
 }
 
+/// Non-unix liveness probe (issue #1664): no signal-0 surface —
+/// one-time platform-stance log, conservatively dead (the remediation
+/// verdict reports the pid as not running rather than pretending).
+#[cfg(not(unix))]
+fn pid_alive_real(_pid: u32) -> bool {
+    static STANCE: std::sync::Once = std::sync::Once::new();
+    STANCE.call_once(|| {
+        tracing::warn!("pid liveness probing is unsupported on this platform");
+    });
+    false
+}
+
 /// The production SIGTERM (the D-3 verb's effect).
+#[cfg(unix)]
 fn signal_term_real(pid: u32) -> std::io::Result<()> {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
@@ -144,6 +158,20 @@ fn signal_term_real(pid: u32) -> std::io::Result<()> {
         Signal::SIGTERM,
     )
     .map_err(|err| std::io::Error::other(err.to_string()))
+}
+
+/// Non-unix SIGTERM leg (issue #1664): typed `Unsupported` refusal —
+/// no silent success; the remediation surface reports the failure.
+#[cfg(not(unix))]
+fn signal_term_real(_pid: u32) -> std::io::Result<()> {
+    static STANCE: std::sync::Once = std::sync::Once::new();
+    STANCE.call_once(|| {
+        tracing::warn!("pid signalling is unsupported on this platform");
+    });
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "pid signalling is unsupported on this platform",
+    ))
 }
 
 /// The production spawn leg: a detached `taskboard daemon run` of
