@@ -416,6 +416,21 @@ report's test list.
 
 ## 8. Verification plan
 
+- **Per-step evidence bindings (amendment 2026-11-30, chunk-1
+  implementation)**: the §6 Test column nominates one test per wiring
+  row; the remaining chunk-1 steps bind their step-ID-nominated
+  evidence with `bound-test:` lines (the #920/#768 mechanism — the
+  tests exist in the nominated file; the lines make the gate's
+  step-resolution exact):
+
+    bound-test: US-35/S2 -> crates/taskboard-ui-slint/tests/journeys/keymap_consistency_wave1_journeys.rs::us35_s2_habit_pause_chord_unchanged_at_today
+    bound-test: US-36/S4 -> crates/taskboard-ui-slint/tests/journeys/keymap_consistency_wave1_journeys.rs::us36_s4_habit_log_chord_moves_to_ctrl_alt_l
+    bound-test: US-42/S2 -> crates/taskboard-ui-slint/tests/journeys/keymap_consistency_wave1_journeys.rs::us42_s2_emacs_home_row_verticals_walk_the_planner
+    bound-test: US-43/S1 -> crates/taskboard-ui-slint/tests/journeys/keymap_consistency_wave1_journeys.rs::us43_s1_mute_chord_reachable_from_board
+    bound-test: US-43/S3 -> crates/taskboard-ui-slint/tests/journeys/keymap_consistency_wave1_journeys.rs::us43_s3_reopen_chord_unified_at_board
+    bound-test: US-43/S4 -> crates/taskboard-ui-slint/tests/journeys/keymap_consistency_wave1_journeys.rs::us43_s4_due_edit_shifted_twin_spelling
+
+
 - **Journey tests** (step-ID-nominated): the §6 Test column
   nominates the existing tests that verify each step's behavior
   (they are re-pinned, never weakened — AGENTS §5). New stroke-level
