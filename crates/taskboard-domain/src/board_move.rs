@@ -505,6 +505,131 @@ mod tests {
         assert_eq!(task.stack, StackId::from_uuid(uuid(102)));
     }
 
+    /// A mover target that equals the local row's own id is a no-op
+    /// pair, not a collision: the collision guard only fires when the
+    /// target id is occupied by a *different* row (the `old != new`
+    /// guard skips self-pairs on the labels arm exactly like on the
+    /// stack and task arms).
+    #[test]
+    fn a_label_mapped_onto_itself_is_not_a_collision() {
+        let self_mapped = BoardAdoption {
+            labels: BTreeMap::from([(RemoteLabelId::deck(9), uuid(5))]),
+            ..adoption()
+        };
+        let state = state();
+        let actions = plan_board_adoption(
+            &tables(&state),
+            &state.outbox,
+            BoardId::from_uuid(uuid(1)),
+            &self_mapped,
+            &files(),
+        )
+        .expect("a self-paired label is skipped, not refused");
+        let PersistenceAction::AdoptMovedBoard(rekey) = &actions[0] else {
+            panic!("the adoption plan's first action is the rekey");
+        };
+        assert!(
+            rekey.labels.contains_key(&LabelId::from_uuid(uuid(5))),
+            "the self-pair still rides the rekey (rewrite is a no-op for it)"
+        );
+    }
+
+    /// The remote-ref clearing after the rekey is scoped to the moved
+    /// board: its labels lose the deck refs, a second board's label
+    /// keeps its own remote untouched.
+    #[test]
+    fn apply_adoption_clears_remote_refs_only_on_the_moved_board() {
+        let other = BoardId::from_uuid(uuid(300));
+        let other_label = LabelId::from_uuid(uuid(305));
+        let other_stack = StackId::from_uuid(uuid(302));
+        let mut state = state();
+        let clocks = || crate::LabelClocks {
+            title: epoch(),
+            color: epoch(),
+            deleted: epoch(),
+        };
+        state.boards.insert(
+            other,
+            Board {
+                id: other,
+                remote: None,
+                title: "other".into(),
+                color: Color::new("0000ff"),
+                archived: false,
+                deleted: false,
+                clocks: BoardClocks {
+                    title: epoch(),
+                    color: epoch(),
+                    archived: epoch(),
+                    deleted: epoch(),
+                },
+                authors: BoardAuthors::default(),
+                remote_seen: None,
+            },
+        );
+        state.labels.insert(
+            other_label,
+            Label {
+                id: other_label,
+                remote: Some(RemoteLabelRef {
+                    board: deck_board(),
+                    label: RemoteLabelId::deck(77),
+                }),
+                board: other,
+                title: "ol".into(),
+                color: Color::new("3366cc"),
+                deleted: false,
+                clocks: clocks(),
+                authors: LabelAuthors::default(),
+                remote_seen: Some(epoch()),
+            },
+        );
+        state.stacks.insert(
+            other_stack,
+            Stack {
+                id: other_stack,
+                remote: Some(RemoteStackRef {
+                    board: deck_board(),
+                    stack: RemoteStackId::deck(78),
+                }),
+                board: other,
+                title: "os".into(),
+                order: 2,
+                archived: false,
+                deleted: false,
+                clocks: crate::StackClocks {
+                    title: epoch(),
+                    order: epoch(),
+                    deleted: epoch(),
+                },
+                authors: StackAuthors::default(),
+                remote_seen: Some(epoch()),
+            },
+        );
+        let actions = plan(&state).expect("plans");
+        apply_actions(&mut state, &actions);
+
+        assert_eq!(
+            state.labels[&LabelId::from_uuid(uuid(105))].remote,
+            None,
+            "the moved label loses its deck ref"
+        );
+        assert!(
+            state.labels[&other_label].remote.is_some(),
+            "the other board's label keeps its remote"
+        );
+        assert!(
+            state.stacks[&StackId::from_uuid(uuid(102))]
+                .remote
+                .is_none(),
+            "the moved stack loses its deck ref"
+        );
+        assert!(
+            state.stacks[&other_stack].remote.is_some(),
+            "the other board's stack keeps its remote"
+        );
+    }
+
     #[test]
     fn the_board_has_exactly_one_owner_on_each_side_of_the_write() {
         let before = state();

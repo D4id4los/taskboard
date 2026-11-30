@@ -706,6 +706,10 @@ mod tests {
         }
         assert_eq!(TimeEntryKind::default(), TimeEntryKind::Work);
         assert_eq!(
+            TimeEntryKind::parse_text_form("work"),
+            Some(TimeEntryKind::Work)
+        );
+        assert_eq!(
             TimeEntryKind::parse_text_form("respite"),
             Some(TimeEntryKind::Respite)
         );

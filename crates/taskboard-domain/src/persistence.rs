@@ -1442,6 +1442,16 @@ mod tests {
                 occurrence: ts(2_000),
                 dismissed_at: ts(2_002),
             }),
+            PersistenceAction::RecordReminderSnooze(crate::reminders::ReminderSnooze {
+                reminder: crate::reminders::ReminderRef::Rule(rule.id),
+                occurrence: ts(1_500),
+                rescheduled_to: ts(9_000),
+            }),
+            PersistenceAction::RecordReminderSnooze(crate::reminders::ReminderSnooze {
+                reminder: crate::reminders::ReminderRef::Default(task),
+                occurrence: ts(2_500),
+                rescheduled_to: ts(9_100),
+            }),
             PersistenceAction::SetTaskRemindersMuted(task, true),
             // Ops: the board's own, its children's, and the other
             // board's (untouched).
@@ -1536,6 +1546,10 @@ mod tests {
         assert!(
             state.reminders.dismissals.is_empty(),
             "the board's dismissal facts clear with its content"
+        );
+        assert!(
+            state.reminders.snoozes.is_empty(),
+            "the board's snooze links clear with its content"
         );
         assert!(!state.reminders.muted.contains(&task));
         assert_eq!(

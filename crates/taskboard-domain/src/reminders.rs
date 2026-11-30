@@ -6485,7 +6485,6 @@ mod tests {
 
     #[test]
     fn remove_break_rule_prunes_only_its_own_rows() {
-        use crate::ids::BreakRuleId;
         let (keep, drop) = (
             break_rule(1, 5_400, "keep", Insistence::Normal),
             break_rule(2, 5_400, "drop", Insistence::Normal),
@@ -6772,6 +6771,165 @@ mod tests {
             ),
             None,
             "a delivered, undismissed alarm occurrence is settled for the deadline"
+        );
+    }
+
+    // ---- #1608 fix-up survivors ---------------------------------------
+
+    #[test]
+    fn stale_sweep_keeps_a_break_rules_aligned_receipt() {
+        // The break pass consults a row at the current crossing: a
+        // delivery at exactly that crossing is aligned and survives the
+        // sweep (the `!=` comparator decides, not the age filter).
+        let rule = break_rule(1, 5_400, "break", Insistence::Normal);
+        let id = rule.id;
+        let start = BASE - 100 * 86_400 - 10_800;
+        let entry = work_entry(1, start, Some(start + 7_200));
+        let crossing = ts(start + 5_400);
+        let aligned = ReminderDelivery {
+            reminder: ReminderRef::Break(id),
+            occurrence: crossing,
+            delivered_at: crossing,
+        };
+        let reminders = ReminderState {
+            break_rules: BTreeMap::from([(id, rule)]),
+            deliveries: BTreeSet::from([aligned]),
+            ..ReminderState::default()
+        };
+        let swept = stale_deliveries(
+            &BTreeMap::new(),
+            &tracking_of(std::slice::from_ref(&entry)),
+            &HabitState::default(),
+            day(),
+            &reminders,
+            &ReminderDefaults::default(),
+            ts(BASE),
+            delivery_prune_age(),
+        );
+        assert!(
+            !swept.contains(&aligned),
+            "the aligned receipt is consulted"
+        );
+    }
+
+    #[test]
+    fn stale_sweep_keeps_a_row_exactly_at_the_horizon_cutoff() {
+        // The age filter is strictly-older: a row whose occurrence is
+        // exactly `now - horizon` is not yet prunable.
+        let at_cutoff = ReminderDelivery {
+            reminder: ReminderRef::Rule(crate::ids::ReminderRuleId::from(uuid::Uuid::from_u128(
+                999,
+            ))),
+            occurrence: ts(BASE - delivery_prune_age().num_seconds()),
+            delivered_at: ts(BASE - delivery_prune_age().num_seconds()),
+        };
+        let reminders = ReminderState {
+            deliveries: BTreeSet::from([at_cutoff]),
+            ..ReminderState::default()
+        };
+        let swept = stale_deliveries(
+            &BTreeMap::new(),
+            &TrackingState::default(),
+            &HabitState::default(),
+            day(),
+            &reminders,
+            &ReminderDefaults::default(),
+            ts(BASE),
+            delivery_prune_age(),
+        );
+        assert!(
+            !swept.contains(&at_cutoff),
+            "a row exactly at the cutoff is still inside the horizon"
+        );
+    }
+
+    #[test]
+    fn next_due_instant_ignores_a_delivered_break_crossing() {
+        // The horizon read can see a future crossing; a delivery row
+        // settled on that crossing keeps it out of the deadline (the
+        // break pass's delivered gate, mirroring the At/alarm arms).
+        let rule = break_rule(1, 5_400, "break", Insistence::Normal);
+        let id = rule.id;
+        let entry = work_entry(1, BASE + 3_600, Some(BASE + 7_200));
+        let crossing = ts(BASE + 9_000);
+        let mut reminders = ReminderState {
+            break_rules: BTreeMap::from([(id, rule)]),
+            ..ReminderState::default()
+        };
+        reminders.deliveries.insert(ReminderDelivery {
+            reminder: ReminderRef::Break(id),
+            occurrence: crossing,
+            delivered_at: ts(BASE),
+        });
+        assert_eq!(
+            next_of(
+                &BTreeMap::new(),
+                &tracking_of(std::slice::from_ref(&entry)),
+                &HabitState::default(),
+                day(),
+                &reminders,
+                ts(BASE)
+            ),
+            None,
+            "a delivered, undismissed break crossing is settled for the deadline"
+        );
+    }
+
+    #[test]
+    fn next_due_instant_ignores_a_delivered_tracker_anchor() {
+        // The tracker pass's settled gate: a delivered row at today's
+        // anchor keeps the deadline at the day boundary, not at the
+        // delivered anchor (the `&&` over delivered+dismissed decides).
+        let habit = tracker_habit(
+            1,
+            HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
+            Some(at(9, 0)),
+        );
+        let id = habit.id;
+        let habits = habits_of(std::slice::from_ref(&habit));
+        let anchor = stamp(2026, 11, 5, 9, 0);
+        let mut reminders = ReminderState::default();
+        reminders.deliveries.insert(ReminderDelivery {
+            reminder: ReminderRef::Tracker(id),
+            occurrence: anchor,
+            delivered_at: stamp(2026, 11, 5, 8, 0),
+        });
+        assert_eq!(
+            next_of(
+                &BTreeMap::new(),
+                &TrackingState::default(),
+                &habits,
+                day5(),
+                &reminders,
+                stamp(2026, 11, 5, 8, 0)
+            ),
+            Some(stamp(2026, 11, 6, 5, 0)),
+            "the delivered anchor is settled; the deadline rides the day boundary"
+        );
+    }
+
+    #[test]
+    fn next_due_instants_day_floor_needs_a_live_armed_habit() {
+        // The boundary floor considers only a live habit with an arm
+        // time: a tombstoned habit leaves the state all-quiet.
+        let mut dead = tracker_habit(
+            1,
+            HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
+            Some(at(9, 0)),
+        );
+        dead.deleted = true;
+        let habits = habits_of(std::slice::from_ref(&dead));
+        assert_eq!(
+            next_of(
+                &BTreeMap::new(),
+                &TrackingState::default(),
+                &habits,
+                day5(),
+                &ReminderState::default(),
+                stamp(2026, 11, 5, 10, 0)
+            ),
+            None,
+            "a dead habit's anchor never arms the day-boundary floor"
         );
     }
 }
