@@ -15,6 +15,11 @@
 // never hue names; two layers only — palette (Theme) → semantic
 // (Semantic). Views reference semantic/role tokens only.
 
+// The two-column breakpoint bridge (#1470): the token below binds
+// this GENERATED global (build.rs mints it from src/responsive.rs's
+// `EXPANSIVE_MIN_WIDTH` — the Rust const is the single literal).
+import { TwoColumnBreakpoint } from "two_column_breakpoint.slint";
+
 // A text role (§3.2): size/weight/family triple, sizes × base-scale.
 export struct TextRole {
     size: length,
@@ -105,14 +110,13 @@ export global Theme {
     // left, habits + day review right). Deliberately unscaled (the
     // breakpoint vocabulary's law — src/responsive.rs: scale and
     // responsiveness compose instead of fighting) and deliberately
-    // EQUAL to the board layout's expansive breakpoint
-    // (`EXPANSIVE_MIN_WIDTH`, src/responsive.rs) — one shared value,
-    // not a second number to keep in sync; the pairing is pinned by
-    // `responsive.rs::the_today_two_column_token_shares_the_
-    // expansive_threshold`. The width test alone decides the arm on
-    // every mount — no kiosk branch (the 2026-11-25 operator
-    // amendment, issue #1436).
-    out property <length> layout-today-two-column-min-width: 1440px;
+    // EQUAL to the board layout's expansive breakpoint — ONE literal
+    // (`EXPANSIVE_MIN_WIDTH`, src/responsive.rs): the value is the
+    // build-generated global above, so the pairing cannot drift
+    // (#1470; the old value-equality test pin is retired). The width
+    // test alone decides the arm on every mount — no kiosk branch
+    // (the 2026-11-25 operator amendment, issue #1436).
+    out property <length> layout-today-two-column-min-width: TwoColumnBreakpoint.expansive-min-width;
 
     // The column resize handle's hit-target width (round-1 D17; the
     // builtin tableview's 10 px pattern, one theme home).
