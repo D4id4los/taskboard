@@ -81,11 +81,18 @@ struct Harness {
     clock: Arc<FixedClock>,
     system_tx: tokio::sync::broadcast::Sender<SystemEvent>,
     notifications: tokio::sync::mpsc::Receiver<NotifierMessage>,
+    /// Retained by every harness so the sync-report lane stays open:
+    /// a drain-mode engine keeps running (it never exits the drain
+    /// while this sender lives). Tests that need the drain to END drop
+    /// their own clone, never this field. Read by no test directly —
+    /// the retention IS the assertion's precondition.
+    #[expect(dead_code)]
+    report_tx: tokio::sync::mpsc::Sender<SyncReport>,
 }
 
 async fn spawn(spawner: Spawner) -> Harness {
     let (sync_out, _sync_in) = tokio::sync::mpsc::channel::<SyncCommand>(8);
-    let (_report_tx, report_rx) = tokio::sync::mpsc::channel::<SyncReport>(8);
+    let (report_tx, report_rx) = tokio::sync::mpsc::channel::<SyncReport>(8);
     let (system_tx, system_rx) = tokio::sync::broadcast::channel::<SystemEvent>(8);
     let (notifier, notifications) = tokio::sync::mpsc::channel::<NotifierMessage>(64);
     let (handle, _join) = spawn_state_engine(
@@ -107,6 +114,7 @@ async fn spawn(spawner: Spawner) -> Harness {
         handle,
         clock: spawner.clock,
         system_tx,
+        report_tx,
         notifications,
     }
 }
@@ -705,6 +713,48 @@ async fn r4_drain_silences_the_timer() {
     assert_eq!(
         drain_notifications(&mut h.notifications),
         [] as [Notification; 0]
+    );
+}
+
+/// R4b (#1655): the drain DISARMS the timer, it does not mute it — with
+/// the sync-report lane still open the engine stays live inside the
+/// drain forever, and in that state the timer wake is never even
+/// constructed: a reminder coming due mid-drain fires zero ticks and
+/// zero notifications (it survives to the next boot's first tick).
+#[cfg_attr(miri, ignore)]
+#[tokio::test(start_paused = true)]
+async fn r4b_the_timer_stays_disarmed_while_the_drain_is_live() {
+    // Due in the future: the boot tick must not fire it, so the test
+    // isolates the drain window.
+    let (state, _) = seeded_task_state(T0 + 3_600);
+    let mut h = spawn(Spawner {
+        repo: Arc::new(InMemoryRepository::with_state(state)),
+        ..Spawner::default()
+    })
+    .await;
+    settle_boot_tick().await;
+    let ticks_at_boot = h.handle.metrics().ticks;
+    h.system_tx.send(SystemEvent::Shutdown).expect("broadcast");
+    wait_draining(&h.handle).await;
+
+    // The lane stays open (the harness retains `report_tx`), so the
+    // engine remains in the drain across this advance — any timer wake
+    // here is a disarming failure, not a shutdown.
+    advance_both(&h.clock, 7_200).await;
+    h.handle.flush().await;
+    let app = h.handle.shared_state().load_full();
+    assert!(
+        app.reminders.deliveries.is_empty(),
+        "the disarmed timer never fires the due reminder"
+    );
+    assert_eq!(
+        drain_notifications(&mut h.notifications),
+        [] as [Notification; 0]
+    );
+    assert_eq!(
+        h.handle.metrics().ticks,
+        ticks_at_boot,
+        "the drain never constructs a timer wake"
     );
 }
 
