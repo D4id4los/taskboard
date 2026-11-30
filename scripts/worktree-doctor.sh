@@ -31,6 +31,13 @@
 #      exactly the 2026-11-17 global-OOM shape
 #      (.artifacts/reports/2026-11-17-oom-incident-concurrency-learning-report.md).
 #      Unreadable MemAvailable counts as below the floor.
+#   5. applies the same fail-closed contract to the host tmpfs /tmp
+#      (#1650, the #1043 recurrence — a mutants run leaked multi-GB
+#      scratch onto tmpfs, which is RAM): reports the used percentage
+#      and exits nonzero at or above
+#      WORKTREE_DOCTOR_TMPFS_MAX_USED_PCT (default 80). A /tmp that is
+#      not tmpfs is reported and skipped (no tmpfs risk); an
+#      unmeasurable /tmp counts as above the ceiling.
 #
 # The sweep enumerates via `git worktree list --porcelain` (#395): only
 # registered worktrees enter the loop, at whatever path they live at.
@@ -64,10 +71,14 @@
 #   WORKTREE_DOCTOR_GRACE_HOURS grace window in hours for a contained,
 #                               zero-unique-commit worktree whose branch
 #                               was born recently (default: 2; 0 disables)
+#   WORKTREE_DOCTOR_TMPFS_MAX_USED_PCT
+#                               tmpfs /tmp used-percentage ceiling
+#                               (default: 80; at/above ⇒ nonzero exit)
 set -euo pipefail
 
 MIN_FREE_G="${WORKTREE_DOCTOR_MIN_FREE_G:-25}"
 MIN_AVAIL_MIB="${WORKTREE_DOCTOR_MIN_AVAIL_MIB:-8192}"
+TMPFS_MAX_USED_PCT="${WORKTREE_DOCTOR_TMPFS_MAX_USED_PCT:-80}"
 ROOT="$(cd "${WORKTREE_DOCTOR_ROOT:-$(dirname "$0")/..}" && pwd)"
 
 if ! git -C "$ROOT" fetch origin --prune --quiet 2>/dev/null; then
@@ -216,4 +227,21 @@ else
   echo "avail: ? MiB (floor: ${MIN_AVAIL_MIB} MiB) — unmeasurable counts as below"
   avail_mib=$(( MIN_AVAIL_MIB - 1 ))
 fi
-[ "$avail_mib" -ge "$MIN_AVAIL_MIB" ]
+[ "$avail_mib" -ge "$MIN_AVAIL_MIB" ] || exit 1
+
+# tmpfs /tmp ceiling (#1650): scratch on tmpfs /tmp consumes
+# MemAvailable directly — report the used percentage, fail closed at or
+# above the ceiling. A non-tmpfs /tmp has no such risk (skipped); an
+# unmeasurable one counts as above (same contract as the floors above).
+tmpfs_line="$(df -k --output=fstype,used,size /tmp 2>/dev/null | tail -n 1)" || tmpfs_line=""
+read -r tmpfs_fstype tmpfs_used_k tmpfs_total_k <<<"${tmpfs_line:-}" || true
+if [[ -z "${tmpfs_fstype:-}" ]]; then
+  echo "tmpfs /tmp: ? (ceiling: ${TMPFS_MAX_USED_PCT}%) — unmeasurable counts as above"
+  exit 1
+elif [[ "$tmpfs_fstype" != "tmpfs" ]]; then
+  echo "tmpfs /tmp: ${tmpfs_fstype} (not tmpfs — ceiling not applied)"
+else
+  tmpfs_pct=$(( tmpfs_used_k * 100 / tmpfs_total_k ))
+  echo "tmpfs /tmp: ${tmpfs_pct}% used (${tmpfs_used_k}k/${tmpfs_total_k}k; ceiling: ${TMPFS_MAX_USED_PCT}%)"
+  (( tmpfs_pct < TMPFS_MAX_USED_PCT )) || exit 1
+fi

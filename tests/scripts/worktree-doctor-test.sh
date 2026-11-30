@@ -103,3 +103,39 @@ else
   # pass.
   echo "worktree-doctor fixture: 3/3 ok (locale test skipped: no UTF-8 collation locale installed)"
 fi
+
+# 5. #1650 tmpfs ceiling: on a tmpfs /tmp, ceiling 0 must fail the
+#    doctor (used > 0 always) and the default ceiling must pass; on a
+#    non-tmpfs /tmp the ceiling is skipped and must never fail. Typed
+#    outcome: the doctor's exit code, plus the ceiling's decision line.
+if [[ "$(df --output=fstype /tmp 2>/dev/null | tail -n 1 | tr -d '[:space:]')" == "tmpfs" ]]; then
+  if (cd "$root" && WORKTREE_DOCTOR_ROOT="$scratch/repo" \
+        WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+        WORKTREE_DOCTOR_GRACE_HOURS=0 WORKTREE_DOCTOR_TMPFS_MAX_USED_PCT=0 \
+        bash "$doctor") >/dev/null 2>&1; then
+    echo "FAIL: doctor passed with tmpfs ceiling 0 (used > 0 always):" >&2
+    exit 1
+  fi
+  ceiling_line="$( (cd "$root" && WORKTREE_DOCTOR_ROOT="$scratch/repo" \
+      WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+      WORKTREE_DOCTOR_GRACE_HOURS=0 \
+      bash "$doctor") 2>/dev/null | grep '^tmpfs /tmp:')"
+  grep -q '% used' <<<"$ceiling_line" || {
+    echo "FAIL: no tmpfs usage report line on a tmpfs /tmp:" >&2
+    echo "$ceiling_line" >&2
+    exit 1
+  }
+  tmpfs_case="5/5 ok"
+else
+  tmpfs_line="$( (cd "$root" && WORKTREE_DOCTOR_ROOT="$scratch/repo" \
+      WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+      WORKTREE_DOCTOR_GRACE_HOURS=0 \
+      bash "$doctor") 2>/dev/null | grep '^tmpfs /tmp:')"
+  grep -q 'not tmpfs' <<<"$tmpfs_line" || {
+    echo "FAIL: non-tmpfs /tmp was not reported as skipped:" >&2
+    echo "$tmpfs_line" >&2
+    exit 1
+  }
+  tmpfs_case="5/5 ok (tmpfs ceiling covered by the non-tmpfs skip path only: /tmp here is not tmpfs)"
+fi
+echo "worktree-doctor fixture: $tmpfs_case"
