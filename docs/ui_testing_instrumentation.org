@@ -94,6 +94,37 @@ The only tier that can observe what a real backend does to a real OS
 window: constraint application, window resizes, decorations,
 fullscreen, geometry persistence. Recipe in §3–§5.
 
+** Tier 0 — the pure-visual viewer loop (developer tooling, not a test tier)
+
+For *visual* iteration (spacing, palette, layout of a probe or a whole
+view) the zero-compile loop is =scripts/ui-preview.sh= (#1640): a
+wrapper around the version-pinned upstream =slint-viewer= binary
+running the real =.slint= tree directly:
+
+#+begin_src sh
+scripts/ui-preview.sh check                 # full ~70-import compile check
+scripts/ui-preview.sh live                  # auto-reload window on app-window.slint
+scripts/ui-preview.sh shot tests/foo_probe.slint 800x600 shot.png
+#+end_src
+
+Save → re-render is sub-second; =check= is the agent-side compile
+gate. Caveats, each measured (2026-11-29 evaluation,
+=.artifacts/reports/2026-11-29-ui-feedback-loop-approaches-report.md=):
+
+- *No Rust-side globals*: models are empty, so full views render as
+  shells — unless the probe carries =.slint=-resident fake models
+  (the view-level demo probes, #1641). Content questions beyond that
+  need Tier 1/3.
+- *Fonts*: the viewer registers no bundled fonts; =JetBrains Mono=
+  falls back to Noto Sans (kbd-hint/time-field metrics drift) and
+  =Inter= resolves only via fontconfig. Install the bundled faces
+  (=-assets/fonts/*.ttf= → =~/.local/share/fonts= + =fc-cache -f=)
+  to close the gap — the script header carries the recipe.
+- *Artifacts*: viewer PNGs are session evidence, never committed;
+  the goldens in =tests/goldens/= (rendered by the compiled harness)
+  stay the visual contract. The viewer pin in the script moves with
+  every slint bump.
+
 * 2. The layout-constraint measurement seam
 
 Slint's public API does not expose window size constraints
