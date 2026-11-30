@@ -923,15 +923,23 @@ impl Adapter {
         // dispatch takes the task path's typed `NoTarget` exactly as
         // before the wave. The habit twin's one-shot mint and the
         // dispatch-time state half below answer about the flipped id.
+        // The D-9 delete rides the same spine (#1632): the Today
+        // delete chord over a habit walk landing arms the staged
+        // `HabitRemove` (the menu arm's staging flag — the confirm's
+        // Escape disarms); a task landing keeps `TaskDelete`'s route
+        // byte-identical.
         if self.view_state.view() == crate::view_state::ViewId::Today
             && !self.kiosk
-            && id == ActionId::TaskTrackToggle
             && matches!(
                 self.view_state.walk_subject(),
                 Some(crate::presentation::RowSubject::Habit(_))
             )
         {
-            id = ActionId::HabitTrackToggle;
+            if id == ActionId::TaskTrackToggle {
+                id = ActionId::HabitTrackToggle;
+            } else if id == ActionId::TaskDelete {
+                id = ActionId::HabitRemove;
+            }
         }
         //
         // The R-8 kind resolution (US-14, #1031): the shared

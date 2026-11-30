@@ -564,14 +564,18 @@ pub enum ActionId {
     /// `TaskEdit` → Activate shape; the adapter resolves the one-shot
     /// subject).
     HabitEdit,
-    /// The habit editor's schedule row (HF4, W-11, US-5): opens the
-    /// editor over the focused habit anchored at the weekday picker —
-    /// the picker is the editor's kind-gated row, the key is its
-    /// Today-context anchor (the `HabitEdit` opener shape).
+    /// The habit editor's schedule row (HF4, W-11, US-5; the wave-1
+    /// D-9 chord, keymap wave 1 chunk 2 #1632): opens the editor over
+    /// the focused habit anchored at the weekday picker — the picker
+    /// is the editor's kind-gated row. The Today-context chord is
+    /// `Ctrl+Alt+d` in every preset (the ratified `Ctrl+Alt`
+    /// secondary-opener family; the d = days mnemonic).
     HabitScheduleEdit,
-    /// The habit editor's reminder row (HF4, W-11, US-6): opens the
-    /// editor over the focused habit anchored at the override section
-    /// (the same opener shape).
+    /// The habit editor's reminder row (HF4, W-11, US-6; the wave-1
+    /// D-9 chord, keymap wave 1 chunk 2 #1632): opens the editor over
+    /// the focused habit anchored at the override section. The
+    /// Today-context chord is `Ctrl+Alt+e` in every preset (the same
+    /// family; the e = reminder edit mnemonic).
     HabitReminderEdit,
     /// The habit history dialog's mount (HF3 W-8, US-7/S1, #957):
     /// opens the month-grid heatmap + statistics projection over the
