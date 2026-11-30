@@ -8,6 +8,43 @@ The workspace carries a single global version (see `docs/architecture.org`);
 `scripts/bump_version.sh <major|minor|patch>` cuts release entries.
 
 ## [Unreleased]
+
+### Keybindings — migration note (keymap-consistency wave 1, chunk 1;
+#1628, #1629, #1630, #1633, #1634, #1635)
+
+These changes move chords some users have learned. The verbs are all
+unchanged — only the strokes moved (the planner rows are purely
+additive). Per preset, old → new:
+
+- **All presets — series pause/resume on a recurring task's detail
+  (#1629)**: pause `Ctrl+Shift+w` → `Ctrl+Shift+y`, resume
+  `Ctrl+Shift+u` → `Ctrl+Shift+w`. The pair now matches the habit
+  trio's scheme (habit pause = `Ctrl+Shift+y`, habit resume =
+  `Ctrl+Shift+w`), so pause/resume no longer flips meaning one view
+  away. `Ctrl+Shift+u` is free at the detail (Today's habit log-undo
+  keeps it).
+- **All presets — log a habit at Today (#1630)**: `Ctrl+Shift+l` →
+  `Ctrl+Alt+l`. The old chord was double-booked with the labels
+  manager on sibling views; `Ctrl+Shift+l` still opens the labels
+  manager, and the `l` mnemonic survives.
+- **emacs preset only**:
+  - New board: `C-c Ctrl+b` → `C-c N` (#1628). The old chord was
+    SequenceDrawn-identical to the reminder mute's global row and
+    shadowed it on the board — `C-c Ctrl+b` now actually mutes an
+    armed banner from the board, and `C-c N` creates a board.
+  - Reopen a task at the board: `C-c Ctrl+Space` → `Ctrl+Space`
+    (#1633) — the same chord the preset already binds at Today and
+    the task detail.
+  - Open the due editor at a task detail: `C-c Ctrl+d` → `C-c Ctrl+D`
+    (#1634). Board delete keeps `C-c Ctrl+d`.
+  - Open the recurrence editor at a task detail: `C-c r` →
+    `C-c Ctrl+R` (#1634). Stack rename keeps bare `C-c r`.
+- **Planner (PlanNextDay) — purely additive (#1635)**: standard
+  preset binds `Up`/`Down` and emacs binds `C-n`/`C-p` to step the
+  plan cursor over the focused pane's rows (the arrows/C-f/C-b pane
+  switch and vi's `h j k l` are unchanged; the earlier Alt-axis
+  spellings remain as alternates).
+
 ### Added
 
 - Board-verb undo, wave 1 (#357, #980): renaming, recoloring and
