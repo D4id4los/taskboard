@@ -7314,6 +7314,15 @@ fn a_tombstone_undo_resolves_the_addressed_event_row_not_a_sibling_image() {
     let mut stranger_row = alive_row;
     stranger_row.id = stranger_id;
     h.disk.habits.events.insert(stranger_id, stranger_row);
+    // The tombstone stands: the addressed row is currently tombstoned
+    // (the recorded post stamp verbatim) — the undo's restore payload
+    // is the captured ALIVE pre row.
+    let mut tombstoned = alive_row;
+    tombstoned.deleted = Some(crate::habit_event::HabitEventTombstone {
+        at: ts(h.now),
+        by: None,
+    });
+    h.disk.habits.events.insert(event, tombstoned);
     h.sync();
 
     let head_before = h.journal.head.expect("a head");
@@ -7340,7 +7349,7 @@ fn a_tombstone_undo_resolves_the_addressed_event_row_not_a_sibling_image() {
             watermark: UndoWatermark(
                 [(
                     JournalEntity::HabitEvent(event),
-                    EntityStamps::HabitEvent(alive_row),
+                    EntityStamps::HabitEvent(h.disk.habits.events[&event]),
                 )]
                 .into_iter()
                 .collect(),
@@ -7850,5 +7859,127 @@ fn a_pushed_board_undo_retracts_the_bound_children_repost_creates() {
             .iter()
             .any(|op| matches!(op.op, crate::outbox::LocalOp::CreateStack(s) if s == other_stack)),
         "the foreign board's pending create rides untouched"
+    );
+}
+
+/// The membership inverse plans against the real label row: undoing an
+/// unassign whose label row was DELETED since (a divergence no writer
+/// journals above the unassign — the planner's decode-consistency
+/// posture) refuses typed at the catalogue's live-label check, never
+/// re-assigns through a phantom live view.
+#[test]
+fn undo_of_an_unassign_refuses_when_the_label_row_was_deleted_since() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    let label = h.label(board);
+    h.exec(&StateCommand::AssignLabel { task, label })
+        .expect("assigned");
+    h.exec(&StateCommand::UnassignLabel { task, label })
+        .expect("unassigned");
+
+    // The label row is deleted under the unassign entry (hand-set: no
+    // writer journals above it), its clock moved — the membership
+    // stamp the entry recorded is untouched.
+    let mut deleted = h.disk.labels[&label].clone();
+    deleted.deleted = true;
+    deleted.clocks.deleted = ts(h.now + 9_999);
+    h.disk.labels.insert(label, deleted);
+    h.sync();
+
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the deleted label refuses the re-assign inverse");
+    assert!(
+        matches!(err, CommandError::LabelDeleted(deleted_label) if deleted_label == label),
+        "the refusal names the deleted label, got {err:?}"
+    );
+}
+
+/// The legacy adjust guard (the pre-#1520 decode ghost): an
+/// `AdjustHabitLog` entry whose window's derived count moved since
+/// (the recorded post stamp names a count the window no longer
+/// carries) refuses typed — never an inverse against a moved window.
+#[test]
+fn undo_of_a_legacy_adjust_refuses_when_the_window_count_moved_since() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "run".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(5).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    let window = crate::habit::WindowStart::of_period(
+        crate::habit::PeriodKind::Day,
+        Harness::day().today(ts(1_000_000)),
+    );
+    // The window currently derives ONE completion; the entry's
+    // recorded post names FIVE — a window that moved since.
+    h.exec(&StateCommand::LogHabit { habit }).expect("logged");
+    let key = crate::habit::HabitLogKey { habit, window };
+    let head_before = h.journal.head.expect("a head");
+    let entry_id = crate::ids::JournalId::from(uuid::Uuid::from_u128(0xE50));
+    let entry = JournalEntry {
+        id: entry_id,
+        board: Some(board),
+        created_at: ts(h.now),
+        parent: Some(head_before),
+        command: StateCommand::AdjustHabitLog {
+            habit,
+            window,
+            count: 0,
+        },
+        facts: UndoFacts::PreImages {
+            images: vec![PreImage::HabitLogRow {
+                key,
+                before: Some(crate::habit::HabitLogEntry {
+                    count: 2,
+                    clock: ts(999_000),
+                    by: None,
+                    skip: false,
+                }),
+            }],
+            watermark: UndoWatermark(
+                [(
+                    JournalEntity::HabitLog(key),
+                    EntityStamps::HabitLog(crate::habit::HabitLogEntry {
+                        count: 5,
+                        clock: ts(h.now),
+                        by: None,
+                        skip: false,
+                    }),
+                )]
+                .into_iter()
+                .collect(),
+            ),
+        },
+        ops: Vec::new(),
+        pushed: false,
+    };
+    h.disk.journal.entries.push(entry);
+    h.disk.journal.head = Some(entry_id);
+    h.sync();
+
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the moved window count refuses the undo");
+    assert!(
+        matches!(
+            err,
+            CommandError::TargetNoLongerInvertible {
+                entity: JournalEntity::HabitLog(moved),
+                field: UndoField::HabitLogCount,
+            } if moved == key
+        ),
+        "the guard names the moved window, got {err:?}"
     );
 }
