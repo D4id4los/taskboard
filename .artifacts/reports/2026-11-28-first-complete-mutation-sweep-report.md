@@ -1142,3 +1142,69 @@ Pre-commit hooks green on both commits;
 `scripts/run-quality-gates.sh cargo nextest run --workspace`:
 **6153 run / 6153 passed, 65 skipped**. `/tmp` clean (only the tool's
 2.5 MB install cache). Full §10 suite and CI watch: dispatcher-owned.
+
+## Wave 3 (2026-11-30) — accepted-survivor landing, `chore/mutation-accepted-wave3`
+
+Scope (operator ruling 2026-11-30): the five long-tail proposed-accepted
+survivors of PR #1649, the ten equivalence survivors of `undo.rs`
+(issue #1604 items 1–10), the ruled deletion of the two unread
+`WalkMirror::seed` carry fields (items 11–12), and the #1610
+`per_period_totals` test gap.
+
+### Production change (the deletion, #1604 items 11–12)
+
+`WalkMirror::seed` no longer carries `reflection` and `roaming` into
+the walk mirror's `PersistedState` — nothing in undo.rs, command.rs,
+or any walk-reachable planner reads them. Compile check and the full
+`taskboard-domain` suite (1706 tests) pass unchanged, confirming the
+dead-carry proof. The `PersistedState` struct fields themselves stay
+(production readers exist outside the walk path). The deletion is
+net-line-neutral for the seed block (two seed lines replaced by the
+explanatory comment), which shifted the undo.rs mutants below the seed
+by +1: `outbox` 3650→3651, `walk_budget` 3663→3664,
+`plan_redo_to` 3810/3811→3811/3812.
+
+### Test addition (#1610)
+
+`per_period_totals` is production-used (commands/habits.rs,
+presentation.rs::habit_statistics), so its survivor
+`habit.rs:1500:5: replace per_period_totals -> BTreeMap<WindowStart,
+u32> with BTreeMap::new()` was a real gap: new lowest-layer unit test
+`per_period_totals_is_the_per_window_counts_map` (two distinct windows,
+counts 3 and 1, exact map equality) kills it — the scoped re-measure
+reports 1 caught, 0 missed for the function. No production change.
+
+### Accepted lines per source (ruled → measured surviving post-change → added)
+
+| Source | Ruled | Verified surviving (current name) | Added / dropped |
+|---|---|---|---|
+| #1649 (Q8) | recur.rs 874:38 (`+`→`-`, `+`→`*`) | same names (scoped `last_day_of` run: 2 missed / 3 caught) | 2 added (#1609) |
+| #1649 (Q8) | reminders.rs 1638:22 (`>`→`>=`) | same name (`next_due_instant` run: 2 missed — the other is the wave-2 1638:68) | 1 added (#1608) |
+| #1649 (Q8) | tracking.rs 445:36 (`>`→`>=`), 454:44 (`&&`→`||`) | same names (`break_crossing` run: 29 mutants, 2 missed) | 2 added (#1612) |
+| #1604 (Q11) | undo.rs 343 guard→true | 343:63, same name | 1 added (#1604) |
+| #1604 (Q11) | undo.rs 1377 delete event_inverse arm | 1377:13, same name | 1 added (#1604) |
+| #1604 (Q11) | undo.rs 1501, 1519 (`!=`→`==`) | 1501:72, 1519:84, same names | 2 added (#1604) |
+| #1604 (Q11) | undo.rs 3650 outbox→vec![] | 3651:9 (post-deletion shift) | 1 added (#1604) |
+| #1604 (Q11) | undo.rs 3663 ×2 (`+`→`-`, `+`→`*` in walk_budget) | 3664:27 ×2 (post-deletion shift) | 2 added (#1604) |
+| #1604 (Q11) | undo.rs 3810/3811 (stall guards: `+=`→`*=`, `>`→`==`/`>=`) | 3811:15 `+=`→`*=`, 3812:18 `>`→`==`, 3812:18 `>`→`>=` (post-deletion shift) | 3 added (#1604) |
+
+Total: **15 accepted lines added**; 0 ruled lines dropped — every ruled
+mutant survived the post-change measurement. The scoped undo.rs run
+(`journaled_habit_event_images|plan_undo|walk_budget|plan_redo_to|outbox`)
+found 58 mutants: 10 missed (all ten above, nothing unruled), 42 caught,
+6 unviable. `mutation-accepted-check.sh --self-test` exits 0; the
+checker over the union of the four measured missed.txt sets is green
+(no NEW survivors).
+
+### Remaining NEW survivors per still-open issue (this chunk's measurements)
+
+None. The union of this chunk's measured survivor sets contains only
+accepted-baseline lines; the open issues #1600, #1602, #1603 keep
+their pre-existing survivors untouched (not re-measured here — those
+files were out of scope).
+
+### Gates
+
+Pre-commit hooks green on all commits; `cargo nextest run -p
+taskboard-domain`: 1706/1706 passed. Full workspace gate and CI watch:
+dispatcher-owned.
