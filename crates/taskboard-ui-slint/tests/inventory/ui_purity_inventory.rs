@@ -56,11 +56,11 @@ const PATTERNS: &[&str] = &[
 /// struct table reads as one huge duplicated token run); the
 /// per-row reasons are the prose below.
 ///
-///   `lib.rs` × `std::env` × 2 — the Wayland session posture probe (`WAYLAND_DISPLAY` / `SOCKET` `var_os`) — documented inexact-by-design window-placement posture (#1350-adjacent; the false-positive arm degrades to a no-op, never a wrong position)
+///   `alarms.rs` × `std::env` × 2 — the Wayland session posture probe (moved from lib.rs by the lib-split refactor; same documented posture) (`WAYLAND_DISPLAY` / `SOCKET` `var_os`) — documented inexact-by-design window-placement posture (#1350-adjacent; the false-positive arm degrades to a no-op, never a wrong position)
 ///   `replies.rs` × `tokio::time` × 6 — the replay-guard failure backoff rides the runtime's MONOTONIC timer (`tokio::time::Instant`) — no wall-clock read, no spawn; #1412 records the sanctioned shape
 ///   `settings.rs` × `tokio::time` × 1 — the settings reply-guard's monotonic timer (same sanctioned shape as replies.rs; #1412)
 const EXEMPTIONS: &[ExemptionRow] = &[
-    ("lib.rs", "std::env", 2),
+    ("alarms.rs", "std::env", 2),
     ("replies.rs", "tokio::time", 6),
     ("settings.rs", "tokio::time", 1),
 ];
