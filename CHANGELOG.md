@@ -9,6 +9,45 @@ The workspace carries a single global version (see `docs/architecture.org`);
 
 ## [Unreleased]
 
+### Keybindings — migration note (keymap-consistency wave 1, chunk 2;
+#1625, #1626, #1631, #1632, #1636, #1638)
+
+The tracking verb family changes shape in this chunk — the largest
+move of the wave. Per preset, old → new:
+
+- **Tracking start/stop chords retire (all presets, #1626)**: the
+  dedicated start and stop chords are gone — standard `F9`/`F10`,
+  emacs `C-c C-i`/`C-c C-o`, vi `I`/`O` (at the task detail, Today,
+  board, and stack detail). The ONE tracking toggle covers both
+  halves (start-if-idle, stop-if-running): standard `Ctrl+F9`, emacs
+  `C-c i`, vi `c`. The verb itself does not change — it is what the
+  card play/pause control already does on click. Over a habit row at
+  Today the same chord now starts/stops the habit's tracker (the
+  habit chord `Ctrl+F10` also retires; the dispatch is subject-aware).
+- **vi `O` is stack-create again (#1625)**: the `O` rows that fired
+  track-stop on every card view are gone; `O` falls through to
+  normal mode and opens the new-stack flow at the board and stack
+  detail, exactly where the verb is offered.
+- **History is one chord (#1638)**: `Ctrl+Shift+i` now also opens the
+  time-entries overlay at the task detail (all presets) — the same
+  chord that opens a habit's heatmap at Today. The old detail
+  spellings stay as alternates: standard `F12`, emacs `C-c e`, vi
+  `E`.
+- **Delete reaches the task detail (#1631)**: standard `Delete`,
+  emacs `Ctrl+d` (the same spelling the preset binds at the board and
+  Today), vi `D` (vim delete-to-end, normal mode only — vi's bare
+  `d` keeps opening the due editor, as recorded). At Today the delete
+  chord is subject-aware (#1632): over a habit row it arms the staged
+  habit-remove confirm (Escape disarms); over a task row nothing
+  changes.
+- **Habit editor openers (#1632)**: `Ctrl+Alt+d` opens the habit
+  editor anchored at the weekday picker, `Ctrl+Alt+e` at the reminder
+  section — Today context, all presets (the ratified `Ctrl+Alt`
+  secondary-opener family).
+- **Inbox jump (#1636)**: standard and vi `Ctrl+Shift+v` jumps to the
+  inbox from anywhere; emacs uses `C-c v` (the `Ctrl+Shift+v`
+  spelling collides with emacs' `Ctrl+v` scroll). Purely additive.
+
 ### Keybindings — migration note (keymap-consistency wave 1, chunk 1;
 #1628, #1629, #1630, #1633, #1634, #1635)
 
