@@ -9,9 +9,11 @@
   operator's 2026-11-29 rulings (#1626: retire the dedicated start
   bindings; #1638: "history is one verb to the user — subject-aware
   dispatch").
-- **Status**: DRAFT — every resolution below is a recommendation
-  awaiting operator acceptance; nothing user-visible changes in this
-  PR.
+- **Status**: **ACCEPTED** — the operator accepted every proposed
+  binding on 2026-11-30 (ruling verbatim: "Yes, I accept all the
+  proposed bindings."); decisions D-1…D-10 are accepted **as
+  recommended** (§Acceptance below). Nothing user-visible changes in
+  this PR.
 - **Method**: every current binding re-verified fresh against
   `crates/taskboard-ui-slint/src/keymap/presets.rs` at HEAD `bca6d2a0`
   (row counts re-parsed: **standard 206, emacs 205, vi 169** — the
@@ -33,6 +35,27 @@
   folding). Two corrections to the audit fell out of the fresh pass
   (§1626-note and §1636-note below); both are recorded on their
   issues.
+
+## Acceptance (2026-11-30)
+
+- **Operator ruling, verbatim**: "Yes, I accept all the proposed
+  bindings."
+- **Scope**: decisions **D-1 through D-10, each accepted as
+  recommended** — D-1 option (a), D-2 option (a), D-3 option (a),
+  D-4 the bundle, D-5 option (a), D-6 option (a), D-7 option (a)
+  (emacs `Ctrl+d`, the preset-own spelling), D-8 option (a), D-9
+  option (a), D-10 option (a) (the side-table ledger). #1635 needs no
+  decision and is accepted as evidence-decided.
+- **The `Ctrl+Alt` secondary-opener family is explicitly ratified**
+  (D-9): `Ctrl+Alt+q`, `Ctrl+Alt+r`, `Ctrl+Alt+l`, `Ctrl+Alt+d`,
+  `Ctrl+Alt+e` become the recorded home for second-tier openers;
+  D-5's and D-8's claims on the last free `Ctrl+Shift+<letter>`
+  identities (x, v) stand, and the D-10 side-table ledger for
+  endorsed shadows is approved as specified.
+- No decision remains open from this round; the wave is
+  implementation-ready per
+  `.artifacts/plans/2026-11-30-keymap-consistency-wave1-dispatch-plan.md`
+  (READY).
 
 ## 0. Reading the waves
 
@@ -86,7 +109,7 @@ Board/StackDetail/TaskDetail/Today chains once the rows are dropped;
 cards loses that stroke; `c` (toggle) remains and is the ruling's
 endorsed path.
 
-**Operator decision**: none beyond Decision 1 (this issue is its
+**Decision (accepted 2026-11-30)**: none beyond Decision 1 (this issue is its
 vi-instance consequence).
 
 ## #1628 (F4, p2) — emacs: `BoardCreate` `C-c Ctrl+b` ≡ `ReminderMute` `C-c Ctrl+b`
@@ -116,7 +139,7 @@ keeps it.
 armed banners) re-learns `C-c N`; the documented mute chord starts
 working from Board again.
 
-**Operator decision**: none (mechanical; the fix is the only
+**Decision (accepted 2026-11-30)**: none (mechanical; the fix is the only
 candidate that survived verification).
 
 ## #1629 (F5, p2) — pause/resume cross-map (`Ctrl+Shift+w` / `Ctrl+Shift+u`)
@@ -148,7 +171,7 @@ collides across presets.
 recurrence row re-learns two chords (and gains a scheme that no
 longer flips meaning one view away).
 
-**Operator decision**: none (the audit's proposal is the only
+**Decision (accepted 2026-11-30)**: none (the audit's proposal is the only
 candidate that unifies without displacing a third verb).
 
 ## #1630 (F6, p2) — `Ctrl+Shift+l` double-booked (HabitLog vs LabelManage)
@@ -178,7 +201,7 @@ vacates it at Today only — at Today the chord then frees).
 **Muscle-memory cost**: habit-loggers re-learn one chord; the l
 mnemonic is unchanged.
 
-**Operator decision**: **Decision 6**.
+**Decision (accepted 2026-11-30)**: **Decision 6**.
 
 ## #1633 (F9, p3) — emacs `TaskReopen` spelling divergence
 
@@ -196,7 +219,7 @@ free at Board; the unification is exact. `C-c Ctrl+Space` frees.
 **Muscle-memory cost**: trivial (the divergent spelling was the
 outlier; today/detail users are unaffected).
 
-**Operator decision**: none.
+**Decision (accepted 2026-11-30)**: none.
 
 ## #1634 (F10, p3) — emacs C-c second-stroke contradictions
 
@@ -218,7 +241,7 @@ at detail too).
 **Muscle-memory cost**: emacs-niche; two detail rows move one
 modifier.
 
-**Operator decision**: none.
+**Decision (accepted 2026-11-30)**: none.
 
 ---
 
@@ -276,7 +299,7 @@ trackers move off `Ctrl+F10`. Mitigation: the toggle's tooltip and
 the changelog entry (UX plan §4/§5); the verb itself (toggle) is
 what the card seams already do on click.
 
-**Operator decision**: **Decision 1** (options: (a) retire both
+**Decision (accepted 2026-11-30)**: **Decision 1** (options: (a) retire both
 twins preset-wide — recommended, ruling-consistent, fixes #1625
 wholesale; (b) retire start only, keep stop — leaves `O` misfiring
 and contradicts the ruling's logic; (c) retire only at
@@ -308,7 +331,7 @@ The per-preset TaskDetail spellings: **recommended — keep as D7
 alternates** (standard `F12` preserves the endorsed F-key ladder
 §5.8; vi `E` preserves the detail-local letter grammar and its
 uppercase-twin reading beside `e`; emacs `C-c e` keeps the C-c
-namespace's bare second stroke). Alternative (operator's call):
+namespace's bare second stroke). Rejected alternative:
 retire emacs `C-c e` and vi `E`, keep standard `F12` only — frees
 `C-c e` and `E`, but breaks two endorsed grammars to save two
 redundant rows; not recommended.
@@ -318,7 +341,7 @@ redundant rows; not recommended.
 **Muscle-memory cost**: zero under the recommendation (pure
 addition); the unified chord is a new, second way to reach history.
 
-**Operator decision**: **Decision 2** (options: (a) keep existing
+**Decision (accepted 2026-11-30)**: **Decision 2** (options: (a) keep existing
 spellings as alternates — recommended; (b) retire emacs/vi spellings,
 keep F12; (c) retire all three — loses the F-key ladder rung and the
 letter grammar; not recommended).
@@ -354,7 +377,7 @@ pairs). vi note: the `g i` candidate is trapped (TaskTitleEdit
 
 **Muscle-memory cost**: pure addition.
 
-**Operator decision**: **Decision 8** (options: (a) per-preset as
+**Decision (accepted 2026-11-30)**: **Decision 8** (options: (a) per-preset as
 above — recommended; (b) Ctrl+Shift+v standard+emacs, emacs binding
 dead-on-arrival — rejected by evidence; (c) leave emacs chordless —
 fails the sibling-asymmetry argument and §2.7).
@@ -385,7 +408,7 @@ contexts' chains by NavFocusUp — different context, no contact);
 
 **Muscle-memory cost**: zero (fills a hole).
 
-**Operator decision**: none (evidence-decided; listed here because
+**Decision (accepted 2026-11-30)**: none (evidence-decided; listed here because
 the issue proposed an if/else and the condition resolved).
 
 ## #1632 (F8, p2) — habit family keyboard remainder
@@ -433,7 +456,7 @@ second reading).
 **Muscle-memory cost**: pure addition; the delete-at-today subjects
 learn one chord for two staged removals.
 
-**Operator decision**: **Decision 9** (options: (a) as above —
+**Decision (accepted 2026-11-30)**: **Decision 9** (options: (a) as above —
 recommended; (b) spend the free Ctrl+Shift identities on the openers
 and re-key #1627/#1636 — churns three decisions; (c) leave the
 openers chordless — contradicts W-11's landed plan text and the
@@ -478,7 +501,7 @@ true.
 **Muscle-memory cost**: pure addition; vi users gain the correct
 verb (and keep the recorded `d` shadow).
 
-**Operator decision**: **Decision 7** (emacs spelling: `Ctrl+d`
+**Decision (accepted 2026-11-30)**: **Decision 7** (emacs spelling: `Ctrl+d`
 recommended over the audit's `Delete` — same free-ness, preset
 grammar kept).
 
@@ -581,7 +604,7 @@ their documented chords from the views where they were silently
 dead — the audit classed the q misfire (quit → quota popover) as
 the sharpest daily misfire in the preset.
 
-**Operator decision**: **Decision 5** (options: (a) the three
+**Decision (accepted 2026-11-30)**: **Decision 5** (options: (a) the three
 re-keys as above — recommended; (b) re-key the Global verbs instead
 (quit/branches/review move off q/e/r) — displaces three
 documented Global chords app-wide to fix three context rows;
@@ -605,20 +628,25 @@ audit's periodic pass.)
 
 ---
 
-# The decision list (operator must rule; ≤10, crisp)
+# The decision list (ruled 2026-11-30; ≤10, crisp)
+
+**Ruling**: the operator accepted every decision **as RECOMMENDED**
+("Yes, I accept all the proposed bindings.", 2026-11-30) — the
+Recommendation column below records what was accepted; the Options
+columns are kept as history of what was weighed.
 
 | # | Issue(s) | Decision | Options | Recommendation | Consequence |
 |---|---|---|---|---|---|
-| 1 | #1625, #1626 | Retire the dedicated `TaskTrackStart`/`TaskTrackStop` preset rows preset-wide (start **and** stop twins), and unify the toggle: `HabitTrackToggle` re-bound to the task toggle's chord per preset (standard `Ctrl+F9`, emacs `C-c i`, vi `c`) with subject-aware dispatch; `Ctrl+F10` retires. | (a) retire both twins preset-wide; (b) retire start only, keep stop; (c) retire only at Board/StackDetail (the #1625 low-risk cut). | **(a)** — the 2026-11-29 ruling's direct reading; fixes #1625 wholesale. | `F9`/`F10`, `C-c C-i`/`C-c C-o`, `I`/`O`, `Ctrl+F10` all free; vi `O` returns to StackCreate; ~25 rows removed; the largest muscle-memory move of the wave. |
-| 2 | #1638 | History = one verb: `Ctrl+Shift+i` in both contexts (Today exists; new TaskDetail rows, all presets), subject-aware projection (habit → heatmap, task → entries overlay). Existing spellings stay as D7 alternates. | (a) keep `F12`/`C-c e`/`E` as alternates; (b) retire emacs/vi spellings, keep `F12`; (c) retire all three. | **(a)** — pure addition, preserves the endorsed F-key ladder and vi letter grammar. | Nothing frees under (a); `C-c e` and `E` free under (b). |
-| 3 | #1629 | `SeriesPause` → `Ctrl+Shift+y`, `SeriesResume` → `Ctrl+Shift+w` (6 rows, all presets) — pause/resume uniform with the habit trio. | (a) align series onto habit scheme; (b) align habit onto series; (c) leave the cross-map. | **(a)** — the audit's low-risk 6-row fix; (b) displaces 6 Today rows incl. HabitUndoLog and re-teaches more users. | `Ctrl+Shift+u` frees at TaskDetail; opposite-verb cross-map gone. |
-| 4 | #1628, #1633, #1634 | Emacs mechanical fixes as one bundle: `BoardCreate` → `C-c N`; `TaskReopen` Board → `Ctrl+Space`; `TaskDueEdit` → `C-c Ctrl+D`; `SeriesEdit` → `C-c Ctrl+R`. | Each is the only verified-free candidate that preserves its mnemonic — no real alternative survived the chain pass. | **Adopt the bundle.** | Mute reachable from Board again; reopen/second-stroke contradictions gone; `C-c Ctrl+b`, `C-c Ctrl+Space` free. |
-| 5 | #1627 | Standard re-keys: `HabitQuotaEdit` → `Ctrl+Alt+q`, `TaskEffortClear` → `Ctrl+Shift+x`, `SeriesEdit` → `Ctrl+Alt+r`. | (a) re-key the context rows; (b) re-key the Global verbs; (c) ledger the shadows and accept. | **(a)** — quits/branches/review regain their chords; two of three keep their letter. | Three standard chords move; `Ctrl+Shift+q/e/r` free at their contexts. |
-| 6 | #1630 | `HabitLog` → `Ctrl+Alt+l` (LabelManage keeps `Ctrl+Shift+l`). | (a) `Ctrl+Alt+l`; (b) `Ctrl+Shift+x`. | **(a)** — preserves the x identity for D-5; the l mnemonic survives. | The habit family's `Ctrl+Shift+*` block loses one member. |
-| 7 | #1631 | Add TaskDetail delete rows in each preset's own spelling: standard `Delete`, emacs `Ctrl+d` (refinement of the audit's `Delete` — same free-ness, preset grammar kept), vi `D`. | (a) preset-own spellings as above; (b) audit's literal proposal (`Delete`/`Delete`/`D`). | **(a)**. | Delete reachable at detail everywhere; vi bare-`d` shadow stays recorded (D-5). |
-| 8 | #1636 | `ViewInbox`: standard + vi → `Ctrl+Shift+v` Global; emacs → `C-c v` (bare second stroke beside review's `C-c Ctrl+v`). The audit's emacs `Ctrl+Shift+v` claim is falsified by the chorded case-fold (`Ctrl+Shift+v` ≡ `Ctrl+v` = ViewScrollDown in every emacs view chain). | (a) per-preset as above; (b) Ctrl+Shift+v everywhere (dead in emacs); (c) emacs stays chordless. | **(a)**. | Go-to cluster symmetric; pure addition. |
-| 9 | #1632 | Habit remainder: `HabitScheduleEdit` → `Ctrl+Alt+d`, `HabitReminderEdit` → `Ctrl+Alt+e` (Today rows, all presets — the `Ctrl+Alt` space becomes the recorded secondary-opener family); `HabitRemove` rides subject-aware dispatch on the delete family's existing Today strokes. | (a) as above; (b) spend the free Ctrl+Shift identities here and re-key D-5/D-8; (c) leave chordless; (d) separate chord for HabitRemove. | **(a)**. | Two new chords; no Ctrl+Shift spend; delete-today becomes subject-aware (toggle/history/delete all read the focused row kind — one grammar). |
-| 10 | #1637 | The oracle + endorsed-shadows ledger + saturation gate, exactly as wave-3 §#1637 specifies; ledger = static side-table in the contract test (not parsed comments, not a row field); oracle lands as W3's first commit, pre-wave, ledger seeded from audit §5 + wave-1's own endorsed same-family pairs. | (a) side-table ledger; (b) parse row comments; (c) new row field. | **(a)** — comments aren't runtime-visible; a field churns 579 rows. | Every future false-premise comment class becomes a red test at edit time; the `Ctrl+Shift+<letter>` space is gated (post-wave-1 it is saturated: v and x both claimed). |
+| 1 | #1625, #1626 | Retire the dedicated `TaskTrackStart`/`TaskTrackStop` preset rows preset-wide (start **and** stop twins), and unify the toggle: `HabitTrackToggle` re-bound to the task toggle's chord per preset (standard `Ctrl+F9`, emacs `C-c i`, vi `c`) with subject-aware dispatch; `Ctrl+F10` retires. | (a) retire both twins preset-wide; (b) retire start only, keep stop; (c) retire only at Board/StackDetail (the #1625 low-risk cut). | **(a) — ACCEPTED** — the 2026-11-29 ruling's direct reading; fixes #1625 wholesale. | `F9`/`F10`, `C-c C-i`/`C-c C-o`, `I`/`O`, `Ctrl+F10` all free; vi `O` returns to StackCreate; ~25 rows removed; the largest muscle-memory move of the wave. |
+| 2 | #1638 | History = one verb: `Ctrl+Shift+i` in both contexts (Today exists; new TaskDetail rows, all presets), subject-aware projection (habit → heatmap, task → entries overlay). Existing spellings stay as D7 alternates. | (a) keep `F12`/`C-c e`/`E` as alternates; (b) retire emacs/vi spellings, keep `F12`; (c) retire all three. | **(a) — ACCEPTED** — pure addition, preserves the endorsed F-key ladder and vi letter grammar. | Nothing frees under (a); `C-c e` and `E` free under (b). |
+| 3 | #1629 | `SeriesPause` → `Ctrl+Shift+y`, `SeriesResume` → `Ctrl+Shift+w` (6 rows, all presets) — pause/resume uniform with the habit trio. | (a) align series onto habit scheme; (b) align habit onto series; (c) leave the cross-map. | **(a) — ACCEPTED** — the audit's low-risk 6-row fix; (b) displaces 6 Today rows incl. HabitUndoLog and re-teaches more users. | `Ctrl+Shift+u` frees at TaskDetail; opposite-verb cross-map gone. |
+| 4 | #1628, #1633, #1634 | Emacs mechanical fixes as one bundle: `BoardCreate` → `C-c N`; `TaskReopen` Board → `Ctrl+Space`; `TaskDueEdit` → `C-c Ctrl+D`; `SeriesEdit` → `C-c Ctrl+R`. | Each is the only verified-free candidate that preserves its mnemonic — no real alternative survived the chain pass. | **Adopt the bundle — ACCEPTED.** | Mute reachable from Board again; reopen/second-stroke contradictions gone; `C-c Ctrl+b`, `C-c Ctrl+Space` free. |
+| 5 | #1627 | Standard re-keys: `HabitQuotaEdit` → `Ctrl+Alt+q`, `TaskEffortClear` → `Ctrl+Shift+x`, `SeriesEdit` → `Ctrl+Alt+r`. | (a) re-key the context rows; (b) re-key the Global verbs; (c) ledger the shadows and accept. | **(a) — ACCEPTED** — quits/branches/review regain their chords; two of three keep their letter. | Three standard chords move; `Ctrl+Shift+q/e/r` free at their contexts. |
+| 6 | #1630 | `HabitLog` → `Ctrl+Alt+l` (LabelManage keeps `Ctrl+Shift+l`). | (a) `Ctrl+Alt+l`; (b) `Ctrl+Shift+x`. | **(a) — ACCEPTED** — preserves the x identity for D-5; the l mnemonic survives. | The habit family's `Ctrl+Shift+*` block loses one member. |
+| 7 | #1631 | Add TaskDetail delete rows in each preset's own spelling: standard `Delete`, emacs `Ctrl+d` (refinement of the audit's `Delete` — same free-ness, preset grammar kept), vi `D`. | (a) preset-own spellings as above; (b) audit's literal proposal (`Delete`/`Delete`/`D`). | **(a) — ACCEPTED.** | Delete reachable at detail everywhere; vi bare-`d` shadow stays recorded (D-5). |
+| 8 | #1636 | `ViewInbox`: standard + vi → `Ctrl+Shift+v` Global; emacs → `C-c v` (bare second stroke beside review's `C-c Ctrl+v`). The audit's emacs `Ctrl+Shift+v` claim is falsified by the chorded case-fold (`Ctrl+Shift+v` ≡ `Ctrl+v` = ViewScrollDown in every emacs view chain). | (a) per-preset as above; (b) Ctrl+Shift+v everywhere (dead in emacs); (c) emacs stays chordless. | **(a) — ACCEPTED.** | Go-to cluster symmetric; pure addition. |
+| 9 | #1632 | Habit remainder: `HabitScheduleEdit` → `Ctrl+Alt+d`, `HabitReminderEdit` → `Ctrl+Alt+e` (Today rows, all presets — the `Ctrl+Alt` space becomes the recorded secondary-opener family); `HabitRemove` rides subject-aware dispatch on the delete family's existing Today strokes. | (a) as above; (b) spend the free Ctrl+Shift identities here and re-key D-5/D-8; (c) leave chordless; (d) separate chord for HabitRemove. | **(a) — ACCEPTED.** | Two new chords; no Ctrl+Shift spend; delete-today becomes subject-aware (toggle/history/delete all read the focused row kind — one grammar). |
+| 10 | #1637 | The oracle + endorsed-shadows ledger + saturation gate, exactly as wave-3 §#1637 specifies; ledger = static side-table in the contract test (not parsed comments, not a row field); oracle lands as W3's first commit, pre-wave, ledger seeded from audit §5 + wave-1's own endorsed same-family pairs. | (a) side-table ledger; (b) parse row comments; (c) new row field. | **(a) — ACCEPTED** — comments aren't runtime-visible; a field churns 579 rows. | Every future false-premise comment class becomes a red test at edit time; the `Ctrl+Shift+<letter>` space is gated (post-wave-1 it is saturated: v and x both claimed). |
 
 (#1635 needs no decision — the interpretation-table evidence decides
 it; listed in wave 1.)
@@ -733,9 +761,10 @@ The implementing chunks re-pin these; none may be weakened
   whether a *unified* surface ever replaces the two projections is a
   UX-surface question explicitly out of wave-1 scope (backlog
   material if the operator wants it).
-- #1632's `Ctrl+Alt` family: establishing a new chord space is
-  ratifying a grammar precedent — if the operator prefers the
-  Ctrl+Shift spend instead, D-5/D-8 re-open (the dependency chain is
-  spelled in Decision 9's options).
+- #1632's `Ctrl+Alt` family: **ratified by the 2026-11-30
+  acceptance** — the `Ctrl+Alt` secondary-opener family is the
+  recorded home for second-tier openers; the Ctrl+Shift-spend
+  alternative is closed (it would have re-opened D-5/D-8; the
+  dependency chain was spelled in Decision 9's options).
 - The audit's emacs row-count delta (204 vs 205): immaterial to any
   finding; noted for the next audit's baseline.
