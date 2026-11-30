@@ -709,6 +709,19 @@ static STANDARD_S0B: &[(ActionId, ContextId, &[&str])] = &[
     ),
     (ActionId::TaskTrackToggle, ContextId::Today, &["Ctrl+F9"]),
     (ActionId::TaskTrackEntries, ContextId::TaskDetail, &["F12"]),
+    // The history verb's unified chord (keymap wave 1 chunk 2, D-2,
+    // #1638): `Ctrl+Shift+i` is the history verb in BOTH card
+    // contexts — occupied at Today by HabitHistory, the same verb
+    // post-unification (the habit row opens the heatmap dialog, this
+    // row opens the entries overlay; the projection difference is a
+    // surface choice, not a verb difference). F12 stays as the D7
+    // alternate (the endorsed F-key ladder). Chain-verified free at
+    // the detail in every preset.
+    (
+        ActionId::TaskTrackEntries,
+        ContextId::TaskDetail,
+        &["Ctrl+Shift+i"],
+    ),
     (ActionId::TaskEffortEdit, ContextId::TaskDetail, &["Ctrl+e"]),
     (
         ActionId::TaskEffortClear,
@@ -1285,6 +1298,16 @@ static EMACS_S0B: &[(ActionId, ContextId, &[&str])] = &[
         ActionId::TaskTrackEntries,
         ContextId::TaskDetail,
         &["Ctrl+c", "e"],
+    ),
+    // The history verb's unified chord (keymap wave 1 chunk 2, D-2,
+    // #1638 — the standard row's twin): `Ctrl+Shift+i` in both card
+    // contexts; the bare `C-c e` second stroke stays as the D7
+    // alternate (the C-c namespace's letter grammar). Chain-verified
+    // free at the detail.
+    (
+        ActionId::TaskTrackEntries,
+        ContextId::TaskDetail,
+        &["Ctrl+Shift+i"],
     ),
     (
         ActionId::TaskEffortEdit,
@@ -1901,6 +1924,16 @@ static VI_S1: &[(ActionId, ContextId, &[&str])] = &[
     // bare `c` clock toggle lives in ViNormal).
     (ActionId::TaskTitleEdit, ContextId::TaskDetail, &["g", "i"]),
     (ActionId::TaskTrackEntries, ContextId::TaskDetail, &["E"]),
+    // The history verb's unified chord (keymap wave 1 chunk 2, D-2,
+    // #1638 — the standard row's twin): `Ctrl+Shift+i` in both card
+    // contexts; the uppercase-twin `E` stays as the D7 alternate
+    // (the detail-local letter grammar beside the description
+    // editor's `e`). Chain-verified free at the detail.
+    (
+        ActionId::TaskTrackEntries,
+        ContextId::TaskDetail,
+        &["Ctrl+Shift+i"],
+    ),
     (ActionId::TaskEffortEdit, ContextId::TaskDetail, &["f"]),
     (ActionId::TaskEffortClear, ContextId::TaskDetail, &["F"]),
     // The series row's chords (US-11, W-12, #1067) and the

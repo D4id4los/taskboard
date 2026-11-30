@@ -267,6 +267,88 @@ fn us33_s3_vi_O_returns_to_stack_create() {
     );
 }
 
+// -- US-34: history is one verb (#1638, W-4) ---------------------------
+
+/// US-34/S1: the unified chord over a focused habit row at Today
+/// mounts the heatmap + statistics dialog (the `HabitHistory` route —
+/// subject resolution through the walk cursor); nothing dispatches.
+#[test]
+fn us34_s1_habit_history_chord_mounts_the_heatmap() {
+    today_habit_journey(|harness| {
+        harness.stroke(parse("Ctrl+Shift+i"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habit_history_open(),
+            "the history chord mounts the heatmap dialog"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "the history opener is a view intent — zero commands"
+        );
+    });
+}
+
+/// US-34/S2 (W-4 — the plan's nominated
+/// `us34_s2_history_chord_opens_the_entries_overlay`): the new
+/// `TaskDetail` row carries the history chord to the task subject —
+/// `Ctrl+Shift+i` opens the time-entries overlay (the verb's task
+/// projection).
+#[test]
+fn us34_s2_history_chord_opens_the_entries_overlay() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        mount_task_detail(harness);
+        harness.stroke(parse("Ctrl+Shift+i"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().track_entries_open,
+            "the history chord opens the entries overlay at the detail"
+        );
+    });
+}
+
+/// US-34/S3: the emacs preset's detail resolves the same chord, and
+/// the preserved alternate (`C-c e`) keeps working beside it.
+#[test]
+fn us34_s3_emacs_history_chord_and_alternate() {
+    let (_fx, state) = fixture::golden_state();
+    support::driver::run(
+        support::driver::DriverOptions {
+            headless_renderer: true,
+        },
+        move |_driver| {
+            let mut harness = JourneyHarness::mount(state, Preset::Emacs);
+            harness.press_preset(Preset::Emacs, ActionId::NavFocusDown);
+            harness.advance();
+            harness.press_preset(Preset::Emacs, ActionId::TaskEdit);
+            harness.advance();
+            assert_eq!(
+                harness.handle.window().get_current_view(),
+                taskboard_ui_slint::View::TaskDetail,
+                "the detail is open"
+            );
+            harness.stroke(parse("Ctrl+Shift+i"));
+            harness.advance();
+            assert!(
+                harness.handle.window().get_task_model().track_entries_open,
+                "the unified chord opens the overlay in emacs too"
+            );
+            harness.stroke(parse("Escape"));
+            harness.advance();
+            assert!(
+                !harness.handle.window().get_task_model().track_entries_open,
+                "Escape dismisses the overlay (the ladder row)"
+            );
+            press_seq(&mut harness, &["Ctrl+c", "e"]);
+            harness.advance();
+            assert!(
+                harness.handle.window().get_task_model().track_entries_open,
+                "the kept C-c e alternate still opens the overlay"
+            );
+        },
+    );
+}
+
 // -- US-43: the emacs mechanical repairs (#1628/#1633/#1634, W-12) ----
 
 /// US-43/S1 (#1628): with an overdue reminder banner armed on the
