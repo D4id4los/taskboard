@@ -311,6 +311,84 @@ fn the_manifest_bijects_with_the_golden_corpus() {
     assert_eq!(entries.len(), pngs.len(), "bijective on both sides");
 }
 
+// -- #1462: the base-scale sweep ------------------------------------------
+//
+// The matrix's `scale` values are the app's OWN base-scale multiplier,
+// but at the matrix widths the 3.0 row exercises design-logical widths
+// (width/scale = 200/333/500) BELOW the interactive minimum
+// (480 design-logical), and no cell exercised base-scale between the
+// 0.5 extreme and 1.0 at a reachable width. The sweep below mounts the
+// two primary surfaces at base-scale 1.5/2.0 at width 1000 (design-
+// logical 667/500 — both reachable), the kiosk legibility lever the
+// layout-atlas (#1411) and the text-size-floor audit read.
+
+/// The sweep's base-scale values (reachable-logical mid multipliers).
+const BASE_SCALES: [f64; 2] = [1.5, 2.0];
+/// The sweep's window width (design-logical 667/500 — reachable).
+const BASE_SCALE_WIDTH: u32 = 1000;
+
+#[test]
+fn the_base_scale_goldens_hold_across_the_primary_surfaces() {
+    pin_utc_zone();
+    let regen = regen_requested();
+    for scale in BASE_SCALES {
+        for (surface, state, note) in [
+            (
+                "board",
+                fixture::golden_state_enriched_at(fixture::PINNED_NOW).1,
+                "board view; the base-scale sweep (#1462; enriched base)",
+            ),
+            (
+                "today",
+                fixture::today_overdue_enriched_at(fixture::PINNED_NOW),
+                "today view; the base-scale sweep (#1462; enriched base)",
+            ),
+        ] {
+            support::driver::run(
+                DriverOptions {
+                    headless_renderer: true,
+                },
+                move |driver: &mut SlintDriver| {
+                    let state = Arc::new(ArcSwap::from_pointee(state));
+                    capture_golden(
+                        driver,
+                        state,
+                        scale_settings(scale),
+                        // The board leg escapes the desktop Today
+                        // default; the today leg is the default view.
+                        |_driver, handle| {
+                            if surface == "board" {
+                                handle.dispatch_action(
+                                    taskboard_ui_slint::actions::ActionId::NavFocusBoard,
+                                );
+                            }
+                        },
+                        &GoldenMeta {
+                            fixture: if surface == "board" {
+                                "golden_state_enriched_at(PINNED_NOW)"
+                            } else {
+                                "today_overdue_enriched_at(PINNED_NOW)"
+                            },
+                            state: note,
+                            scale,
+                        },
+                        BASE_SCALE_WIDTH,
+                        &PathBuf::from(format!(
+                            "{}/tests/goldens/{surface}-{scale:.1}-{BASE_SCALE_WIDTH}.png",
+                            env!("CARGO_MANIFEST_DIR")
+                        )),
+                        regen,
+                    );
+                },
+            );
+        }
+    }
+    assert!(
+        !regen,
+        "goldens regenerated — review the PNG diff before landing"
+    );
+}
+
 #[test]
 fn the_board_goldens_hold_across_the_scale_breakpoint_matrix() {
     pin_utc_zone();

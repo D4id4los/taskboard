@@ -21,10 +21,15 @@
 //! the committed file set: bijective (every PNG has exactly one
 //! entry, and vice versa) and the `width`/`height` axes match the
 //! decoded PNG dimensions. The `scale` axis is capture metadata (the
-//! logical-pixel scale the pass mounted with) — a PNG does not encode
-//! it, so it is not PNG-verifiable; the `name` convention
-//! (`<surface>-<scale>-<width>`) keeps it reviewable in the diff.
-//! Errors are typed; nothing is matched on prose.
+//! app's `Theme.base-scale` multiplier the pass mounted with — the
+//! config's `[ui] scale`, NOT the OS/platform scale; the testing
+//! platform's scale factor is 1, so PNG px are physical px and the
+//! design-logical window a capture exercises is width/scale) — a PNG
+//! does not encode it, so it is not PNG-verifiable; the `name`
+//! convention (`<surface>-<scale>-<width>`) keeps it reviewable in
+//! the diff. The full recorded semantics live in the manifest's
+//! hand-maintained header (#1462). Errors are typed; nothing is
+//! matched on prose.
 
 use std::fs::OpenOptions;
 use std::path::PathBuf;

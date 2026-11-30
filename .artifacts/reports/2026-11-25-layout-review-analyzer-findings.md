@@ -1,7 +1,7 @@
 # Layout Review Analyzer — Findings (round 8, chunk L2, tier 2)
 
 - **Date**: 2026-11-25
-- **Refresh note (2026-11-28, #1582 chunk)**: the corpus was re-run after the probe-driver font registration re-record (the 3 `icon-probe-*.png` goldens now render the bundled faces). The regenerated findings are **byte-identical** to the round-8 baseline — 2415 findings, 27 fix-now before and after (6 C1 + 21 Q1). The pixel churn on this host was 12 px per icon-probe golden at max channel delta 17 (the bundled static instances vs the system-installed Inter — sub-pixel anti-aliasing only), below every analyzer threshold; on a CI machine without system Inter the churn would be larger. No count change to explain.
+- **Refresh note (2026-11-30, #1462/#1492 chunk)**: the corpus was re-run after the scale-axis semantics were recorded (#1462 — the 3.0 row samples sub-minimum design-logical windows; the four 3.0-row real-clip C1s re-grade to accept-as-legacy as fixture noise) and the Q1 sampler became scrim-aware (#1492 — recovered token pairs replace the waived scrim-blend band).
 - **Tier 2 additions** (analyzer-invariant-tier2 plan): Q1 WCAG contrast floor (#1410), I1 icon-size conformance (#1409), and the T1 connected-component glyph-line estimator upgrade (#1417 — the row-run band method and its MAX_LINE_EM_LOGICAL exclusion cap are replaced by component-level glyph classification).
 - **Posture**: advisory-first (binding, plan D6). This report is data, not a gate — the analyzer reports; it never gates. No CI wiring, no nextest test, no pre-commit hook references this tool.
 - **Run command**:
@@ -15,18 +15,18 @@
 
 - **Calibration note** (D7): thresholds calibrated once on this corpus before grading — corner-sampled background flat at RGB ≈ (29,32,40) with ±2/255 anti-aliasing noise; content floor 12/255 sits above the noise and below the dimmest ink; edge floor 8 logical px sits above hairlines and below every real block boundary; text tolerance ±15% absorbs ≤1 px line-height slop at every corpus scale without overlapping ladder rungs (closest separation 12%, 12.5→14). Thresholds were not widened after grading.
 
-## Headline counts — 2415 findings over the corpus
+## Headline counts — 1796 findings over the corpus
 
 | invariant | accept-as-legacy | fix-now | fix-later | total |
 |---|---|---|---|---|
-| A1 | 655 | 0 | 103 | 758 |
-| A2 | 215 | 0 | 230 | 445 |
-| T1 | 262 | 0 | 91 | 353 |
+| A1 | 703 | 0 | 97 | 800 |
+| A2 | 230 | 0 | 235 | 465 |
+| T1 | 289 | 0 | 98 | 387 |
 | M1 | 7 | 0 | 4 | 11 |
-| C1 | 17 | 6 | 0 | 23 |
-| Q1 | 747 | 21 | 0 | 768 |
+| C1 | 23 | 1 | 0 | 24 |
+| Q1 | 0 | 52 | 0 | 52 |
 | I1 | 0 | 0 | 57 | 57 |
-| **total** | **1903** | **27** | **485** | **2415** |
+| **total** | **1252** | **53** | **491** | **1796** |
 
 Grading rubric (D5): **fix-now** — a defect class the project already tracks as a bug (C1 clip signatures); **fix-later** — real drift from the invariant with no open issue (the finding is the intake record for a future backlog issue); **accept-as-legacy** — the deviation is load-bearing in the committed golden or the manifest's state note explains it.
 
@@ -36,7 +36,8 @@ Grading rules applied to this run (deterministic, recorded per D5 — the rubric
 - A1: delta to the nearest shared grid column ≤ 6 px → fix-later (near-miss drift); larger → accept-as-legacy (a distinct layout region, not a near-miss of the grid); no shared column at all (a singleton left edge) → accept-as-legacy (the grid judgment needs a neighbour to be a near-miss of — a lone edge is recorded, not graded fixable).
 - A2: |gap − median| ≤ 8 px → fix-later (token-adjacent drift, the #1334 one-row-offset class); larger → accept-as-legacy (deliberate section breaks and spacers).
 - T1: em ≥ 20 logical px → fix-later (genuine off-ladder text between the title and display rungs); em < 20 → accept-as-legacy (genuinely small off-ladder text — the tier-2 connected-component estimator classifies hairline rules and divider rows out at the component level, so the old hairline class no longer reaches the findings).
-- Q1: a sub-floor contrast ratio is fix-now — the accessibility defect class (a floor is binary: 4.5 ≤ ratio is clean, below it is fix-now; there is no fix-later band inside a floor) — except the scrim-blend ink class → accept-as-legacy: overlay goldens render backdrop content under the modal scrim (measured ink modes sit on the 50% blend of the text tokens, max channel ≤ 140 vs ≥ 166 for unscrimmed text), which is deliberate de-emphasis, not a token defect.
+- Q1: a sub-floor contrast ratio is fix-now — the accessibility defect class (a floor is binary: 4.5 ≤ ratio is clean, below it is fix-now; there is no fix-later band inside a floor). Since #1492 the sampler is scrim-aware: overlay-golden lines rendered under the modal scrim (measured ink on the 50% #0b0d12 blend, max channel ≤ 140 vs ≥ 166 for unscrimmed text) are un-blended through the known transform and judged on the recovered token pair — the old class-wide accept-as-legacy band is retired, and a real sub-floor defect under a scrim now reads like any other.
+- C1: thumb / chrome-speck → accept-as-legacy; real-clip at/above the severing floor → fix-now — EXCEPT inside a sub-minimum window (#1462): the corpus scale axis is the app's base-scale, so the 3.0 row exercises design-logical widths 200/333/500, below the 480 interactive minimum; clips there are fixture noise and grade accept-as-legacy (the finding still reports; the manifest header records the semantics).
 - I1: fix-later (a drift from the Theme.icon-size token with no open issue; the finding is the intake record. Scope: icon-probe goldens only — the threshold string on every finding carries the guard).
 - M1: icon-probe and board-drag-indicator margins → accept-as-legacy (the manifest's state note: deliberate kind-wall padding / mostly-empty drag canvas); the rest → fix-later.
 
@@ -167,6 +168,42 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | A1 | accept-as-legacy | - | x=580 y=4 w=6 h=24 | x=1160 y=8 w=12 h=48 | left edge at 580 px; nearest shared grid column 9 px (delta 571 px) |
 | T1 | fix-later | - | x=8 y=882 w=16 h=16 | x=16 y=1764 w=32 h=32 | text line height 16 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 
+### `board-1.5-1000`
+
+| invariant | grade | classification | region (phys px) | logical | metric |
+|---|---|---|---|---|---|
+| C1 | accept-as-legacy | thumb | x=0 y=103 w=1 h=5 | x=0 y=69 w=1 h=3 | content run touches the left edge (extent 5 px along the edge) — extent 5 px inside the thumb band with a track-column signature (contiguous near-floor band 744 px = 83% of the edge through the run) |
+| A1 | accept-as-legacy | - | x=24 y=846 w=48 h=48 | x=16 y=564 w=32 h=32 | left edge at 24 px; nearest shared grid column 485 px (delta 461 px) |
+| A1 | accept-as-legacy | - | x=30 y=246 w=862 h=48 | x=20 y=164 w=575 h=32 | left edge at 30 px; nearest shared grid column 485 px (delta 455 px) |
+| A1 | accept-as-legacy | - | x=351 y=846 w=106 h=48 | x=234 y=564 w=71 h=32 | left edge at 351 px; nearest shared grid column 485 px (delta 134 px) |
+| A1 | accept-as-legacy | - | x=387 y=12 w=83 h=72 | x=258 y=8 w=55 h=48 | left edge at 387 px; nearest shared grid column 485 px (delta 98 px) |
+| A1 | accept-as-legacy | - | x=861 y=180 w=19 h=60 | x=574 y=120 w=13 h=40 | left edge at 861 px; nearest shared grid column 488 px (delta 373 px) |
+| A2 | fix-later | - | x=0 y=135 w=1000 h=19 | x=0 y=90 w=667 h=13 | gap 19 px vs section median 12 px (delta 7 px) |
+| A2 | accept-as-legacy | - | x=0 y=156 w=1000 h=24 | x=0 y=104 w=667 h=16 | gap 24 px vs section median 12 px (delta 12 px) |
+| A2 | fix-later | - | x=0 y=240 w=1000 h=6 | x=0 y=160 w=667 h=4 | gap 6 px vs section median 12 px (delta 6 px) |
+| T1 | fix-later | - | x=24 y=846 w=48 h=48 | x=16 y=564 w=32 h=32 | text line height 48 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
+| Q1 | fix-now | - | x=0 y=94 w=14 h=16 | x=0 y=63 w=9 h=11 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=226 y=94 w=16 h=16 | x=151 y=63 w=11 h=11 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+
+### `board-2.0-1000`
+
+| invariant | grade | classification | region (phys px) | logical | metric |
+|---|---|---|---|---|---|
+| C1 | accept-as-legacy | thumb | x=0 y=138 w=1 h=6 | x=0 y=69 w=0 h=3 | content run touches the left edge (extent 6 px along the edge) — extent 6 px inside the thumb band with a track-column signature (contiguous near-floor band 692 px = 77% of the edge through the run) |
+| A1 | accept-as-legacy | - | x=32 y=828 w=64 h=64 | x=16 y=414 w=32 h=32 | left edge at 32 px; no other left edge shares this column |
+| A1 | accept-as-legacy | - | x=40 y=328 w=816 h=64 | x=20 y=164 w=408 h=32 | left edge at 40 px; no other left edge shares this column |
+| A1 | accept-as-legacy | - | x=349 y=16 w=111 h=96 | x=174 y=8 w=56 h=48 | left edge at 349 px; no other left edge shares this column |
+| A1 | accept-as-legacy | - | x=356 y=828 w=141 h=64 | x=178 y=414 w=70 h=32 | left edge at 356 px; no other left edge shares this column |
+| A1 | accept-as-legacy | - | x=814 y=240 w=26 h=80 | x=407 y=120 w=13 h=40 | left edge at 814 px; no other left edge shares this column |
+| A2 | accept-as-legacy | - | x=0 y=112 w=1000 h=16 | x=0 y=56 w=500 h=8 | gap 16 px vs section median 26 px (delta 10 px) |
+| A2 | accept-as-legacy | - | x=0 y=144 w=1000 h=13 | x=0 y=72 w=500 h=6 | gap 13 px vs section median 26 px (delta 13 px) |
+| A2 | fix-later | - | x=0 y=208 w=1000 h=32 | x=0 y=104 w=500 h=16 | gap 32 px vs section median 26 px (delta 6 px) |
+| A2 | accept-as-legacy | - | x=0 y=320 w=1000 h=8 | x=0 y=160 w=500 h=4 | gap 8 px vs section median 26 px (delta 18 px) |
+| A2 | accept-as-legacy | - | x=0 y=392 w=1000 h=116 | x=0 y=196 w=500 h=58 | gap 116 px vs section median 26 px (delta 90 px) |
+| T1 | fix-later | - | x=32 y=828 w=64 h=64 | x=16 y=414 w=32 h=32 | text line height 64 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
+| Q1 | fix-now | - | x=0 y=126 w=18 h=20 | x=0 y=63 w=9 h=10 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=302 y=126 w=20 h=20 | x=151 y=63 w=10 h=10 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+
 ### `board-3.0-1000`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
@@ -185,8 +222,8 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=884 y=64 w=28 h=4 | x=295 y=21 w=9 h=1 | text line height 4 px (1 component) → em ≈ 1.9 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=884 y=75 w=28 h=3 | x=295 y=25 w=9 h=1 | text line height 3 px (1 component) → em ≈ 1.4 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=48 y=792 w=96 h=96 | x=16 y=264 w=32 h=32 | text line height 96 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=0 y=190 w=26 h=28 | x=0 y=63 w=9 h=9 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=454 y=190 w=28 h=28 | x=151 y=63 w=9 h=9 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=0 y=190 w=26 h=28 | x=0 y=63 w=9 h=9 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=454 y=190 w=28 h=28 | x=151 y=63 w=9 h=9 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
 
 ### `board-3.0-1500`
 
@@ -208,18 +245,18 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=1384 y=64 w=28 h=4 | x=461 y=21 w=9 h=1 | text line height 4 px (1 component) → em ≈ 1.9 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=1384 y=75 w=28 h=3 | x=461 y=25 w=9 h=1 | text line height 3 px (1 component) → em ≈ 1.4 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=48 y=792 w=96 h=96 | x=16 y=264 w=32 h=32 | text line height 96 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=0 y=190 w=26 h=28 | x=0 y=63 w=9 h=9 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=454 y=190 w=28 h=28 | x=151 y=63 w=9 h=9 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=0 y=190 w=26 h=28 | x=0 y=63 w=9 h=9 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=454 y=190 w=28 h=28 | x=151 y=63 w=9 h=9 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
 
 ### `board-3.0-600`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
 | C1 | accept-as-legacy | thumb | x=599 y=309 w=1 h=3 | x=200 y=103 w=0 h=1 | content run touches the right edge (extent 3 px along the edge) — extent 3 px inside the thumb band with a track-column signature (contiguous near-floor band 259 px = 29% of the edge through the run) |
-| C1 | fix-now | real-clip | x=599 y=456 w=1 h=48 | x=200 y=152 w=0 h=16 | content run touches the right edge (extent 48 px along the edge) — extent 48 px at/above the 12 px severing floor |
+| C1 | accept-as-legacy | real-clip | x=599 y=456 w=1 h=48 | x=200 y=152 w=0 h=16 | content run touches the right edge (extent 48 px along the edge) — extent 48 px at/above the 12 px severing floor |
 | C1 | accept-as-legacy | chrome-speck | x=0 y=309 w=1 h=3 | x=0 y=103 w=0 h=1 | content run touches the left edge (extent 3 px along the edge) — sub-severing extent 3 px at the chrome scale with no track-column signature (near-floor band 144 px = 16% of the edge) |
-| C1 | fix-now | real-clip | x=0 y=336 w=1 h=72 | x=0 y=112 w=0 h=24 | content run touches the left edge (extent 72 px along the edge) — extent 72 px at/above the 12 px severing floor |
-| C1 | fix-now | real-clip | x=0 y=456 w=1 h=48 | x=0 y=152 w=0 h=16 | content run touches the left edge (extent 48 px along the edge) — extent 48 px at/above the 12 px severing floor |
+| C1 | accept-as-legacy | real-clip | x=0 y=336 w=1 h=72 | x=0 y=112 w=0 h=24 | content run touches the left edge (extent 72 px along the edge) — extent 72 px at/above the 12 px severing floor |
+| C1 | accept-as-legacy | real-clip | x=0 y=456 w=1 h=48 | x=0 y=152 w=0 h=16 | content run touches the left edge (extent 48 px along the edge) — extent 48 px at/above the 12 px severing floor |
 | A1 | accept-as-legacy | - | x=145 y=24 w=166 h=144 | x=48 y=8 w=55 h=48 | left edge at 145 px; no other left edge shares this column |
 | A1 | accept-as-legacy | - | x=266 y=792 w=211 h=96 | x=89 y=264 w=70 h=32 | left edge at 266 px; no other left edge shares this column |
 | A2 | accept-as-legacy | - | x=0 y=300 w=600 h=9 | x=0 y=100 w=200 h=3 | gap 9 px vs section median 36 px (delta 27 px) |
@@ -258,8 +295,8 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | fix-later | - | x=16 y=459 w=32 h=32 | x=16 y=459 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 | T1 | fix-later | - | x=920 y=459 w=16 h=32 | x=920 y=459 w=16 h=32 | text line height 32 px (2 components) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 | T1 | accept-as-legacy | - | x=517 y=504 w=2 h=4 | x=517 y=504 w=2 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| Q1 | accept-as-legacy | - | x=0 y=62 w=10 h=12 | x=0 y=62 w=10 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=150 y=62 w=12 h=12 | x=150 y=62 w=12 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=0 y=62 w=10 h=12 | x=0 y=62 w=10 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=150 y=62 w=12 h=12 | x=150 y=62 w=12 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
 
 ### `board-empty-1.0-1000`
 
@@ -271,30 +308,29 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | A1 | accept-as-legacy | - | x=404 y=522 w=193 h=32 | x=404 y=522 w=193 h=32 | left edge at 404 px; nearest shared grid column 434 px (delta 30 px) |
 | A1 | accept-as-legacy | - | x=483 y=426 w=13 h=13 | x=483 y=426 w=13 h=13 | left edge at 483 px; nearest shared grid column 436 px (delta 47 px) |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=0 y=369 w=10 h=12 | x=0 y=369 w=10 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=150 y=369 w=12 h=12 | x=150 y=369 w=12 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=0 y=369 w=10 h=12 | x=0 y=369 w=10 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=150 y=369 w=12 h=12 | x=150 y=369 w=12 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
 
 ### `board-light-0.5-600`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| C1 | accept-as-legacy | thumb | x=0 y=76 w=1 h=8 | x=0 y=152 w=2 h=16 | content run touches the left edge (extent 8 px along the edge) — extent 8 px inside the thumb band with a track-column signature (contiguous near-floor band 848 px = 94% of the edge through the run) |
 | M1 | fix-later | - | x=594 y=0 w=1 h=900 | x=1188 y=0 w=2 h=1800 | right margin 10.0 logical px (5 px at scale 0.5); nearest rung 8 px |
-| A1 | fix-later | - | x=15 y=75 w=21 h=9 | x=30 y=150 w=42 h=18 | left edge at 15 px; nearest shared grid column 9 px (delta 6 px) |
-| A1 | accept-as-legacy | - | x=28 y=882 w=196 h=16 | x=56 y=1764 w=392 h=32 | left edge at 28 px; nearest shared grid column 9 px (delta 19 px) |
-| A1 | accept-as-legacy | - | x=49 y=75 w=20 h=9 | x=98 y=150 w=40 h=18 | left edge at 49 px; nearest shared grid column 9 px (delta 40 px) |
-| A1 | accept-as-legacy | - | x=55 y=75 w=14 h=9 | x=110 y=150 w=28 h=18 | left edge at 55 px; nearest shared grid column 9 px (delta 46 px) |
-| A1 | accept-as-legacy | - | x=71 y=75 w=15 h=9 | x=142 y=150 w=30 h=18 | left edge at 71 px; nearest shared grid column 9 px (delta 62 px) |
-| A1 | accept-as-legacy | - | x=88 y=75 w=19 h=9 | x=176 y=150 w=38 h=18 | left edge at 88 px; nearest shared grid column 9 px (delta 79 px) |
-| A1 | accept-as-legacy | - | x=132 y=75 w=38 h=9 | x=264 y=150 w=76 h=18 | left edge at 132 px; nearest shared grid column 9 px (delta 123 px) |
-| A1 | accept-as-legacy | - | x=147 y=75 w=23 h=9 | x=294 y=150 w=46 h=18 | left edge at 147 px; nearest shared grid column 9 px (delta 138 px) |
-| A1 | accept-as-legacy | - | x=179 y=75 w=15 h=9 | x=358 y=150 w=30 h=18 | left edge at 179 px; nearest shared grid column 9 px (delta 170 px) |
-| A1 | accept-as-legacy | - | x=196 y=75 w=24 h=9 | x=392 y=150 w=48 h=18 | left edge at 196 px; nearest shared grid column 9 px (delta 187 px) |
-| A1 | accept-as-legacy | - | x=208 y=882 w=16 h=16 | x=416 y=1764 w=32 h=32 | left edge at 208 px; nearest shared grid column 9 px (delta 199 px) |
-| A1 | accept-as-legacy | - | x=334 y=882 w=6 h=16 | x=668 y=1764 w=12 h=32 | left edge at 334 px; nearest shared grid column 9 px (delta 325 px) |
-| A1 | accept-as-legacy | - | x=517 y=8 w=20 h=13 | x=1034 y=16 w=40 h=26 | left edge at 517 px; nearest shared grid column 9 px (delta 508 px) |
-| A1 | accept-as-legacy | - | x=547 y=8 w=23 h=13 | x=1094 y=16 w=46 h=26 | left edge at 547 px; nearest shared grid column 9 px (delta 538 px) |
-| A1 | accept-as-legacy | - | x=580 y=8 w=6 h=13 | x=1160 y=16 w=12 h=26 | left edge at 580 px; nearest shared grid column 9 px (delta 571 px) |
+| A1 | accept-as-legacy | - | x=23 y=75 w=21 h=9 | x=46 y=150 w=42 h=18 | left edge at 23 px; nearest shared grid column 12 px (delta 11 px) |
+| A1 | accept-as-legacy | - | x=28 y=882 w=196 h=16 | x=56 y=1764 w=392 h=32 | left edge at 28 px; nearest shared grid column 12 px (delta 16 px) |
+| A1 | accept-as-legacy | - | x=57 y=75 w=20 h=9 | x=114 y=150 w=40 h=18 | left edge at 57 px; nearest shared grid column 12 px (delta 45 px) |
+| A1 | accept-as-legacy | - | x=63 y=75 w=14 h=9 | x=126 y=150 w=28 h=18 | left edge at 63 px; nearest shared grid column 12 px (delta 51 px) |
+| A1 | accept-as-legacy | - | x=79 y=75 w=15 h=9 | x=158 y=150 w=30 h=18 | left edge at 79 px; nearest shared grid column 12 px (delta 67 px) |
+| A1 | accept-as-legacy | - | x=96 y=75 w=19 h=9 | x=192 y=150 w=38 h=18 | left edge at 96 px; nearest shared grid column 12 px (delta 84 px) |
+| A1 | accept-as-legacy | - | x=140 y=75 w=38 h=9 | x=280 y=150 w=76 h=18 | left edge at 140 px; nearest shared grid column 12 px (delta 128 px) |
+| A1 | accept-as-legacy | - | x=155 y=75 w=23 h=9 | x=310 y=150 w=46 h=18 | left edge at 155 px; nearest shared grid column 12 px (delta 143 px) |
+| A1 | accept-as-legacy | - | x=187 y=75 w=15 h=9 | x=374 y=150 w=30 h=18 | left edge at 187 px; nearest shared grid column 12 px (delta 175 px) |
+| A1 | accept-as-legacy | - | x=204 y=75 w=24 h=9 | x=408 y=150 w=48 h=18 | left edge at 204 px; nearest shared grid column 12 px (delta 192 px) |
+| A1 | accept-as-legacy | - | x=208 y=882 w=16 h=16 | x=416 y=1764 w=32 h=32 | left edge at 208 px; nearest shared grid column 12 px (delta 196 px) |
+| A1 | accept-as-legacy | - | x=334 y=882 w=6 h=16 | x=668 y=1764 w=12 h=32 | left edge at 334 px; nearest shared grid column 12 px (delta 322 px) |
+| A1 | accept-as-legacy | - | x=517 y=8 w=20 h=13 | x=1034 y=16 w=40 h=26 | left edge at 517 px; nearest shared grid column 12 px (delta 505 px) |
+| A1 | accept-as-legacy | - | x=547 y=8 w=23 h=13 | x=1094 y=16 w=46 h=26 | left edge at 547 px; nearest shared grid column 12 px (delta 535 px) |
+| A1 | accept-as-legacy | - | x=580 y=8 w=6 h=13 | x=1160 y=16 w=12 h=26 | left edge at 580 px; nearest shared grid column 12 px (delta 568 px) |
 | A2 | fix-later | - | x=0 y=6 w=600 h=2 | x=0 y=12 w=1200 h=4 | gap 2 px vs section median 10 px (delta 8 px) |
 | A2 | fix-later | - | x=0 y=21 w=600 h=5 | x=0 y=42 w=1200 h=10 | gap 5 px vs section median 10 px (delta 5 px) |
 | A2 | accept-as-legacy | - | x=0 y=40 w=600 h=1 | x=0 y=80 w=1200 h=2 | gap 1 px vs section median 10 px (delta 9 px) |
@@ -305,16 +341,15 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| A1 | accept-as-legacy | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | left edge at 16 px; nearest shared grid column 185 px (delta 169 px) |
-| A1 | accept-as-legacy | - | x=52 y=171 w=80 h=17 | x=52 y=171 w=80 h=17 | left edge at 52 px; nearest shared grid column 185 px (delta 133 px) |
-| A1 | accept-as-legacy | - | x=112 y=171 w=20 h=17 | x=112 y=171 w=20 h=17 | left edge at 112 px; nearest shared grid column 185 px (delta 73 px) |
-| A1 | accept-as-legacy | - | x=210 y=78 w=12 h=12 | x=210 y=78 w=12 h=12 | left edge at 210 px; nearest shared grid column 185 px (delta 25 px) |
-| A1 | accept-as-legacy | - | x=216 y=171 w=18 h=17 | x=216 y=171 w=18 h=17 | left edge at 216 px; nearest shared grid column 185 px (delta 31 px) |
-| A1 | accept-as-legacy | - | x=277 y=171 w=45 h=17 | x=277 y=171 w=45 h=17 | left edge at 277 px; nearest shared grid column 185 px (delta 92 px) |
-| A1 | accept-as-legacy | - | x=309 y=171 w=13 h=17 | x=309 y=171 w=13 h=17 | left edge at 309 px; nearest shared grid column 432 px (delta 123 px) |
-| A1 | accept-as-legacy | - | x=395 y=171 w=12 h=17 | x=395 y=171 w=12 h=17 | left edge at 395 px; nearest shared grid column 432 px (delta 37 px) |
-| A1 | accept-as-legacy | - | x=453 y=171 w=25 h=17 | x=453 y=171 w=25 h=17 | left edge at 453 px; nearest shared grid column 433 px (delta 20 px) |
-| A1 | accept-as-legacy | - | x=459 y=24 w=12 h=16 | x=459 y=24 w=12 h=16 | left edge at 459 px; nearest shared grid column 433 px (delta 26 px) |
+| A1 | accept-as-legacy | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | left edge at 16 px; nearest shared grid column 67 px (delta 51 px) |
+| A1 | accept-as-legacy | - | x=128 y=171 w=20 h=17 | x=128 y=171 w=20 h=17 | left edge at 128 px; nearest shared grid column 68 px (delta 60 px) |
+| A1 | accept-as-legacy | - | x=185 y=78 w=37 h=12 | x=185 y=78 w=37 h=12 | left edge at 185 px; nearest shared grid column 68 px (delta 117 px) |
+| A1 | accept-as-legacy | - | x=210 y=78 w=12 h=12 | x=210 y=78 w=12 h=12 | left edge at 210 px; nearest shared grid column 323 px (delta 113 px) |
+| A1 | accept-as-legacy | - | x=232 y=171 w=18 h=17 | x=232 y=171 w=18 h=17 | left edge at 232 px; nearest shared grid column 323 px (delta 91 px) |
+| A1 | accept-as-legacy | - | x=293 y=171 w=45 h=17 | x=293 y=171 w=45 h=17 | left edge at 293 px; nearest shared grid column 323 px (delta 30 px) |
+| A1 | accept-as-legacy | - | x=411 y=171 w=12 h=17 | x=411 y=171 w=12 h=17 | left edge at 411 px; nearest shared grid column 492 px (delta 81 px) |
+| A1 | accept-as-legacy | - | x=459 y=24 w=12 h=16 | x=459 y=24 w=12 h=16 | left edge at 459 px; nearest shared grid column 492 px (delta 33 px) |
+| A1 | accept-as-legacy | - | x=469 y=171 w=25 h=17 | x=469 y=171 w=25 h=17 | left edge at 469 px; nearest shared grid column 492 px (delta 23 px) |
 | A2 | fix-later | - | x=0 y=19 w=1000 h=2 | x=0 y=19 w=1000 h=2 | gap 2 px vs section median 9 px (delta 7 px) |
 | A2 | fix-later | - | x=0 y=23 w=1000 h=1 | x=0 y=23 w=1000 h=1 | gap 1 px vs section median 9 px (delta 8 px) |
 | A2 | fix-later | - | x=0 y=40 w=1000 h=13 | x=0 y=40 w=1000 h=13 | gap 13 px vs section median 9 px (delta 4 px) |
@@ -360,57 +395,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=653 y=112 w=4 h=3 | x=653 y=112 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=653 y=142 w=4 h=3 | x=653 y=142 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=579 y=9 w=11 h=13 | x=579 y=9 w=11 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=443 y=24 w=28 h=15 | x=443 y=24 w=28 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=468 y=24 w=16 h=15 | x=468 y=24 w=16 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=923 y=82 w=14 h=16 | x=923 y=82 w=14 h=16 | ink RGB (95, 97, 103) on background RGB (14, 16, 22) → contrast 3.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=84 w=12 h=12 | x=964 y=84 w=12 h=12 | ink RGB (93, 95, 101) on background RGB (14, 16, 22) → contrast 3.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=85 w=43 h=13 | x=10 y=85 w=43 h=13 | ink RGB (109, 111, 116) on background RGB (14, 16, 22) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=85 w=11 h=13 | x=58 y=85 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=121 w=42 h=16 | x=18 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=61 y=121 w=14 h=16 | x=61 y=121 w=14 h=16 | ink RGB (86, 89, 101) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=121 w=20 h=16 | x=72 y=121 w=20 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=89 y=121 w=6 h=15 | x=89 y=121 w=6 h=15 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=342 y=121 w=42 h=16 | x=342 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=393 y=121 w=59 h=16 | x=393 y=121 w=59 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=714 y=121 w=47 h=16 | x=714 y=121 w=47 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=758 y=121 w=6 h=15 | x=758 y=121 w=6 h=15 | ink RGB (88, 90, 97) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=885 y=121 w=42 h=15 | x=885 y=121 w=42 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=339 y=124 w=6 h=12 | x=339 y=124 w=6 h=12 | ink RGB (66, 69, 80) on background RGB (23, 26, 35) → contrast 1.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=165 w=12 h=12 | x=964 y=165 w=12 h=12 | ink RGB (48, 89, 64) on background RGB (14, 16, 22) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=11 y=166 w=18 h=13 | x=11 y=166 w=18 h=13 | ink RGB (115, 117, 123) on background RGB (14, 16, 22) → contrast 4.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=26 y=166 w=24 h=13 | x=26 y=166 w=24 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=166 w=11 h=13 | x=55 y=166 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=428 y=203 w=24 h=16 | x=428 y=203 w=24 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=449 y=203 w=42 h=20 | x=449 y=203 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=493 y=203 w=32 h=16 | x=493 y=203 w=32 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=531 y=203 w=42 h=20 | x=531 y=203 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=525 y=204 w=10 h=15 | x=525 y=204 w=10 h=15 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=337 y=230 w=58 h=16 | x=337 y=230 w=58 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=395 y=230 w=36 h=16 | x=395 y=230 w=36 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=428 y=230 w=15 h=13 | x=428 y=230 w=15 h=13 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=442 y=230 w=64 h=16 | x=442 y=230 w=64 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=503 y=230 w=28 h=13 | x=503 y=230 w=28 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=547 y=230 w=30 h=13 | x=547 y=230 w=30 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=574 y=230 w=30 h=13 | x=574 y=230 w=30 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=604 y=230 w=21 h=13 | x=604 y=230 w=21 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=626 y=230 w=13 h=13 | x=626 y=230 w=13 h=13 | ink RGB (75, 78, 89) on background RGB (14, 16, 22) → contrast 2.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=636 y=230 w=24 h=13 | x=636 y=230 w=24 h=13 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=359 y=231 w=8 h=12 | x=359 y=231 w=8 h=12 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=258 w=29 h=13 | x=10 y=258 w=29 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=36 y=258 w=23 h=13 | x=36 y=258 w=23 h=13 | ink RGB (112, 114, 120) on background RGB (14, 16, 22) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=724 y=258 w=26 h=13 | x=724 y=258 w=26 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=754 y=258 w=18 h=13 | x=754 y=258 w=18 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=285 w=18 h=15 | x=31 y=285 w=18 h=15 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=52 y=285 w=8 h=15 | x=52 y=285 w=8 h=15 | ink RGB (117, 119, 125) on background RGB (14, 16, 22) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=286 w=16 h=14 | x=18 y=286 w=16 h=14 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=934 y=287 w=25 h=13 | x=934 y=287 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=287 w=17 h=13 | x=964 y=287 w=17 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=565 y=873 w=14 h=14 | x=565 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=347 y=874 w=35 h=13 | x=347 y=874 w=35 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=388 y=874 w=25 h=12 | x=388 y=874 w=25 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=339 y=124 w=6 h=12 | x=339 y=124 w=6 h=12 | ink RGB (121, 125, 142) on background RGB (35, 39, 52) → contrast 3.6:1; role class Body; scrim-recovered pair |
 
 ### `capture-overlay-1.0-1500`
 
@@ -444,57 +429,6 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=986 y=112 w=4 h=3 | x=986 y=112 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=986 y=142 w=4 h=3 | x=986 y=142 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=829 y=9 w=11 h=13 | x=829 y=9 w=11 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=693 y=24 w=28 h=15 | x=693 y=24 w=28 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=718 y=24 w=16 h=15 | x=718 y=24 w=16 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1423 y=82 w=14 h=16 | x=1423 y=82 w=14 h=16 | ink RGB (95, 97, 103) on background RGB (14, 16, 22) → contrast 3.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1464 y=84 w=12 h=12 | x=1464 y=84 w=12 h=12 | ink RGB (93, 95, 101) on background RGB (14, 16, 22) → contrast 3.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=85 w=43 h=13 | x=10 y=85 w=43 h=13 | ink RGB (109, 111, 116) on background RGB (14, 16, 22) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=85 w=11 h=13 | x=58 y=85 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=121 w=42 h=16 | x=18 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=61 y=121 w=14 h=16 | x=61 y=121 w=14 h=16 | ink RGB (86, 89, 101) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=121 w=20 h=16 | x=72 y=121 w=20 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=89 y=121 w=6 h=15 | x=89 y=121 w=6 h=15 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=509 y=121 w=42 h=16 | x=509 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=559 y=121 w=59 h=16 | x=559 y=121 w=59 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1089 y=121 w=47 h=16 | x=1089 y=121 w=47 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1133 y=121 w=6 h=15 | x=1133 y=121 w=6 h=15 | ink RGB (88, 90, 97) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1344 y=121 w=41 h=15 | x=1344 y=121 w=41 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=506 y=124 w=6 h=12 | x=506 y=124 w=6 h=12 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=159 w=29 h=13 | x=10 y=159 w=29 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=36 y=159 w=23 h=13 | x=36 y=159 w=23 h=13 | ink RGB (112, 114, 120) on background RGB (14, 16, 22) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1099 y=159 w=26 h=13 | x=1099 y=159 w=26 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1129 y=159 w=18 h=13 | x=1129 y=159 w=18 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=186 w=18 h=15 | x=31 y=186 w=18 h=15 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=52 y=186 w=8 h=15 | x=52 y=186 w=8 h=15 | ink RGB (117, 119, 125) on background RGB (14, 16, 22) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=187 w=16 h=14 | x=18 y=187 w=16 h=14 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1434 y=188 w=25 h=13 | x=1434 y=188 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1464 y=188 w=17 h=13 | x=1464 y=188 w=17 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=306 y=224 w=24 h=16 | x=306 y=224 w=24 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=327 y=224 w=42 h=20 | x=327 y=224 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=371 y=224 w=32 h=16 | x=371 y=224 w=32 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=409 y=224 w=42 h=20 | x=409 y=224 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=403 y=225 w=10 h=15 | x=403 y=225 w=10 h=15 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1464 y=230 w=12 h=12 | x=1464 y=230 w=12 h=12 | ink RGB (48, 89, 64) on background RGB (14, 16, 22) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=755 y=231 w=18 h=13 | x=755 y=231 w=18 h=13 | ink RGB (115, 117, 123) on background RGB (14, 16, 22) → contrast 4.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=770 y=231 w=24 h=13 | x=770 y=231 w=24 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=799 y=231 w=11 h=13 | x=799 y=231 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=215 y=251 w=58 h=16 | x=215 y=251 w=58 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=273 y=251 w=36 h=16 | x=273 y=251 w=36 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=306 y=251 w=15 h=13 | x=306 y=251 w=15 h=13 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=320 y=251 w=64 h=16 | x=320 y=251 w=64 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=381 y=251 w=28 h=13 | x=381 y=251 w=28 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=425 y=251 w=30 h=13 | x=425 y=251 w=30 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=452 y=251 w=30 h=13 | x=452 y=251 w=30 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=482 y=251 w=21 h=13 | x=482 y=251 w=21 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=504 y=251 w=13 h=13 | x=504 y=251 w=13 h=13 | ink RGB (75, 78, 89) on background RGB (14, 16, 22) → contrast 2.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=514 y=251 w=24 h=13 | x=514 y=251 w=24 h=13 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=237 y=252 w=8 h=12 | x=237 y=252 w=8 h=12 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=555 y=873 w=25 h=13 | x=555 y=873 w=25 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=815 y=873 w=14 h=14 | x=815 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=514 y=874 w=35 h=12 | x=514 y=874 w=35 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
 
 ### `capture-overlay-1.0-600`
 
@@ -524,57 +458,6 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=12 y=186 w=4 h=3 | x=12 y=186 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=12 y=216 w=4 h=3 | x=12 y=216 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=434 y=24 w=34 h=15 | x=434 y=24 w=34 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=489 y=24 w=20 h=16 | x=489 y=24 w=20 h=16 | ink RGB (117, 119, 125) on background RGB (23, 26, 35) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=464 y=25 w=12 h=14 | x=464 y=25 w=12 h=14 | ink RGB (87, 90, 102) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=523 y=82 w=14 h=16 | x=523 y=82 w=14 h=16 | ink RGB (95, 97, 103) on background RGB (14, 16, 22) → contrast 3.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=564 y=84 w=12 h=12 | x=564 y=84 w=12 h=12 | ink RGB (93, 95, 101) on background RGB (14, 16, 22) → contrast 3.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=85 w=43 h=13 | x=10 y=85 w=43 h=13 | ink RGB (109, 111, 116) on background RGB (14, 16, 22) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=85 w=11 h=13 | x=58 y=85 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=121 w=42 h=16 | x=18 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=61 y=121 w=14 h=16 | x=61 y=121 w=14 h=16 | ink RGB (86, 89, 101) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=121 w=20 h=16 | x=72 y=121 w=20 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=89 y=121 w=6 h=15 | x=89 y=121 w=6 h=15 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=22 y=158 w=42 h=16 | x=22 y=158 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=158 w=59 h=16 | x=72 y=158 w=59 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=19 y=161 w=6 h=12 | x=19 y=161 w=6 h=12 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=133 y=195 w=47 h=16 | x=133 y=195 w=47 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=177 y=195 w=6 h=15 | x=177 y=195 w=6 h=15 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=425 y=195 w=42 h=15 | x=425 y=195 w=42 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=564 y=239 w=12 h=12 | x=564 y=239 w=12 h=12 | ink RGB (48, 89, 64) on background RGB (14, 16, 22) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=11 y=240 w=18 h=13 | x=11 y=240 w=18 h=13 | ink RGB (115, 117, 123) on background RGB (14, 16, 22) → contrast 4.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=26 y=240 w=24 h=13 | x=26 y=240 w=24 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=240 w=11 h=13 | x=55 y=240 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=228 y=277 w=24 h=16 | x=228 y=277 w=24 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=249 y=277 w=42 h=20 | x=249 y=277 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=293 y=277 w=32 h=16 | x=293 y=277 w=32 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=331 y=277 w=42 h=20 | x=331 y=277 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=325 y=278 w=10 h=15 | x=325 y=278 w=10 h=15 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=137 y=304 w=58 h=16 | x=137 y=304 w=58 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=195 y=304 w=36 h=16 | x=195 y=304 w=36 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=228 y=304 w=15 h=13 | x=228 y=304 w=15 h=13 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=242 y=304 w=64 h=16 | x=242 y=304 w=64 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=303 y=304 w=28 h=13 | x=303 y=304 w=28 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=347 y=304 w=30 h=13 | x=347 y=304 w=30 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=374 y=304 w=30 h=13 | x=374 y=304 w=30 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=404 y=304 w=21 h=13 | x=404 y=304 w=21 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=426 y=304 w=13 h=13 | x=426 y=304 w=13 h=13 | ink RGB (75, 78, 89) on background RGB (14, 16, 22) → contrast 2.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=436 y=304 w=24 h=13 | x=436 y=304 w=24 h=13 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=159 y=305 w=8 h=12 | x=159 y=305 w=8 h=12 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=332 w=29 h=13 | x=10 y=332 w=29 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=36 y=332 w=23 h=13 | x=36 y=332 w=23 h=13 | ink RGB (112, 114, 120) on background RGB (14, 16, 22) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=424 y=332 w=26 h=13 | x=424 y=332 w=26 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=454 y=332 w=18 h=13 | x=454 y=332 w=18 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=359 w=18 h=15 | x=31 y=359 w=18 h=15 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=52 y=359 w=8 h=15 | x=52 y=359 w=8 h=15 | ink RGB (117, 119, 125) on background RGB (14, 16, 22) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=360 w=16 h=14 | x=18 y=360 w=16 h=14 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=534 y=361 w=25 h=13 | x=534 y=361 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=564 y=361 w=17 h=13 | x=564 y=361 w=17 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=255 y=873 w=25 h=13 | x=255 y=873 w=25 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=365 y=873 w=14 h=14 | x=365 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=214 y=874 w=35 h=12 | x=214 y=874 w=35 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
 
 ### `confirm-strip-danger-1.0-1000`
 
@@ -592,8 +475,8 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=549 y=82 w=2 h=4 | x=549 y=82 w=2 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 | Q1 | fix-now | - | x=320 y=73 w=6 h=13 | x=320 y=73 w=6 h=13 | ink RGB (181, 106, 102) on background RGB (20, 22, 28) → contrast 4.5:1; role class Body |
-| Q1 | accept-as-legacy | - | x=0 y=102 w=10 h=12 | x=0 y=102 w=10 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=150 y=102 w=12 h=12 | x=150 y=102 w=12 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=0 y=102 w=10 h=12 | x=0 y=102 w=10 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=150 y=102 w=12 h=12 | x=150 y=102 w=12 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
 
 ### `confirm-strip-success-1.0-1000`
 
@@ -616,23 +499,21 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=220 y=82 w=2 h=4 | x=220 y=82 w=2 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=267 y=82 w=2 h=4 | x=267 y=82 w=2 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=0 y=102 w=10 h=12 | x=0 y=102 w=10 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=150 y=102 w=12 h=12 | x=150 y=102 w=12 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=0 y=102 w=10 h=12 | x=0 y=102 w=10 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=150 y=102 w=12 h=12 | x=150 y=102 w=12 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
 
 ### `due-editor-datepicker-1.0-1000`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
 | A1 | fix-later | - | x=12 y=152 w=490 h=48 | x=12 y=152 w=490 h=48 | left edge at 12 px; nearest shared grid column 9 px (delta 3 px) |
-| A1 | accept-as-legacy | - | x=74 y=204 w=19 h=272 | x=74 y=204 w=19 h=272 | left edge at 74 px; nearest shared grid column 67 px (delta 7 px) |
 | A1 | accept-as-legacy | - | x=135 y=204 w=20 h=272 | x=135 y=204 w=20 h=272 | left edge at 135 px; nearest shared grid column 100 px (delta 35 px) |
 | A1 | accept-as-legacy | - | x=221 y=204 w=15 h=272 | x=221 y=204 w=15 h=272 | left edge at 221 px; nearest shared grid column 234 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=372 y=79 w=60 h=20 | x=372 y=79 w=60 h=20 | left edge at 372 px; nearest shared grid column 357 px (delta 15 px) |
-| A1 | accept-as-legacy | - | x=419 y=79 w=13 h=20 | x=419 y=79 w=13 h=20 | left edge at 419 px; nearest shared grid column 357 px (delta 62 px) |
-| A1 | accept-as-legacy | - | x=474 y=8 w=19 h=48 | x=474 y=8 w=19 h=48 | left edge at 474 px; nearest shared grid column 487 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=514 y=152 w=91 h=48 | x=514 y=152 w=91 h=48 | left edge at 514 px; nearest shared grid column 489 px (delta 25 px) |
-| A1 | accept-as-legacy | - | x=546 y=79 w=19 h=20 | x=546 y=79 w=19 h=20 | left edge at 546 px; nearest shared grid column 559 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=713 y=8 w=56 h=48 | x=713 y=8 w=56 h=48 | left edge at 713 px; nearest shared grid column 626 px (delta 87 px) |
+| A1 | accept-as-legacy | - | x=388 y=79 w=60 h=20 | x=388 y=79 w=60 h=20 | left edge at 388 px; nearest shared grid column 364 px (delta 24 px) |
+| A1 | accept-as-legacy | - | x=435 y=79 w=13 h=20 | x=435 y=79 w=13 h=20 | left edge at 435 px; nearest shared grid column 364 px (delta 71 px) |
+| A1 | accept-as-legacy | - | x=474 y=8 w=19 h=48 | x=474 y=8 w=19 h=48 | left edge at 474 px; nearest shared grid column 566 px (delta 92 px) |
+| A1 | accept-as-legacy | - | x=514 y=152 w=91 h=48 | x=514 y=152 w=91 h=48 | left edge at 514 px; nearest shared grid column 566 px (delta 52 px) |
+| A1 | fix-later | - | x=562 y=79 w=19 h=20 | x=562 y=79 w=19 h=20 | left edge at 562 px; nearest shared grid column 566 px (delta 4 px) |
 | A2 | accept-as-legacy | - | x=0 y=56 w=1000 h=23 | x=0 y=56 w=1000 h=23 | gap 23 px vs section median 8 px (delta 15 px) |
 | A2 | accept-as-legacy | - | x=0 y=99 w=1000 h=20 | x=0 y=99 w=1000 h=20 | gap 20 px vs section median 8 px (delta 12 px) |
 | A2 | fix-later | - | x=0 y=200 w=1000 h=4 | x=0 y=200 w=1000 h=4 | gap 4 px vs section median 8 px (delta 4 px) |
@@ -642,14 +523,13 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=233 y=23 w=4 h=4 | x=233 y=23 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=335 y=23 w=73 h=17 | x=335 y=23 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | accept-as-legacy | - | x=593 y=23 w=4 h=4 | x=593 y=23 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=236 y=79 w=10 h=4 | x=236 y=79 w=10 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=306 y=79 w=4 h=4 | x=306 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=407 y=79 w=73 h=17 | x=407 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
-| T1 | accept-as-legacy | - | x=666 y=79 w=4 h=4 | x=666 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=252 y=79 w=10 h=4 | x=252 y=79 w=10 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=322 y=79 w=4 h=4 | x=322 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=423 y=79 w=73 h=17 | x=423 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | accept-as-legacy | - | x=682 y=79 w=4 h=4 | x=682 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=20 y=83 w=4 h=6 | x=20 y=83 w=4 h=6 | text line height 6 px (1 component) → em ≈ 8.6 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=172 y=83 w=23 h=17 | x=172 y=83 w=23 h=17 | text line height 17 px (2 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | fix-later | - | x=188 y=83 w=23 h=17 | x=188 y=83 w=23 h=17 | text line height 17 px (2 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=40 y=482 w=6 h=13 | x=40 y=482 w=6 h=13 | ink RGB (107, 111, 125) on background RGB (20, 22, 28) → contrast 3.6:1; role class Body; scrim-blend ink |
 
 ### `focus-overlay-1.0-1000`
 
@@ -706,7 +586,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=312 y=797 w=11 h=3 | x=312 y=797 w=11 h=3 | text line height 3 px (3 components) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 | Q1 | fix-now | - | x=964 y=165 w=12 h=12 | x=964 y=165 w=12 h=12 | ink RGB (85, 147, 110) on background RGB (255, 255, 255) → contrast 3.6:1; role class Body |
-| Q1 | accept-as-legacy | - | x=352 y=819 w=13 h=13 | x=352 y=819 w=13 h=13 | ink RGB (118, 122, 126) on background RGB (238, 240, 242) → contrast 3.8:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=352 y=819 w=13 h=13 | x=352 y=819 w=13 h=13 | ink RGB (118, 122, 126) on background RGB (238, 240, 242) → contrast 3.8:1; role class Body |
 
 ### `icon-probe-0.5-392`
 
@@ -756,9 +636,6 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=27 y=132 w=6 h=4 | x=27 y=132 w=6 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=74 y=340 w=8 h=4 | x=74 y=340 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=81 y=433 w=3 h=3 | x=81 y=433 w=3 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
-| Q1 | accept-as-legacy | - | x=266 y=240 w=9 h=12 | x=266 y=240 w=9 h=12 | ink RGB (94, 97, 110) on background RGB (20, 22, 28) → contrast 2.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=25 y=288 w=9 h=12 | x=25 y=288 w=9 h=12 | ink RGB (110, 114, 127) on background RGB (20, 22, 28) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=22 y=334 w=16 h=16 | x=22 y=334 w=16 h=16 | ink RGB (112, 116, 130) on background RGB (20, 22, 28) → contrast 3.9:1; role class Body; scrim-blend ink |
 | I1 | fix-later | - | x=25 y=26 w=10 h=7 | x=25 y=26 w=10 h=7 | icon bounding box 10 × 7 phys px → 10.0 × 7.0 logical px |
 | I1 | fix-later | - | x=73 y=26 w=10 h=7 | x=73 y=26 w=10 h=7 | icon bounding box 10 × 7 phys px → 10.0 × 7.0 logical px |
 | I1 | fix-later | - | x=121 y=26 w=10 h=7 | x=121 y=26 w=10 h=7 | icon bounding box 10 × 7 phys px → 10.0 × 7.0 logical px |
@@ -815,7 +692,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=13 y=340 w=34 h=19 | x=4 y=113 w=11 h=6 | text line height 19 px (3 components) → em ≈ 9.0 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=26 y=402 w=8 h=5 | x=9 y=134 w=3 h=2 | text line height 5 px (1 component) → em ≈ 2.4 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=87 y=423 w=8 h=8 | x=29 y=141 w=3 h=3 | text line height 8 px (1 component) → em ≈ 3.8 logical px; nearest ladder rung 11 px |
-| Q1 | accept-as-legacy | - | x=102 y=58 w=96 h=48 | x=34 y=19 w=32 h=16 | ink RGB (38, 42, 53) on background RGB (20, 22, 28) → contrast 1.3:1; role class Large; scrim-blend ink |
+| Q1 | fix-now | - | x=102 y=58 w=96 h=48 | x=34 y=19 w=32 h=16 | ink RGB (65, 71, 88) on background RGB (29, 31, 38) → contrast 1.8:1; role class Large; scrim-recovered pair |
 | I1 | fix-later | - | x=25 y=26 w=10 h=7 | x=8 y=9 w=3 h=2 | icon bounding box 10 × 7 phys px → 3.3 × 2.3 logical px |
 | I1 | fix-later | - | x=73 y=26 w=10 h=7 | x=24 y=9 w=3 h=2 | icon bounding box 10 × 7 phys px → 3.3 × 2.3 logical px |
 | I1 | fix-later | - | x=121 y=26 w=10 h=7 | x=40 y=9 w=3 h=2 | icon bounding box 10 × 7 phys px → 3.3 × 2.3 logical px |
@@ -895,18 +772,58 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | A2 | fix-later | - | x=0 y=145 w=1000 h=1 | x=0 y=290 w=2000 h=2 | gap 1 px vs section median 8 px (delta 7 px) |
 | A2 | fix-later | - | x=0 y=850 w=1000 h=6 | x=0 y=1700 w=2000 h=12 | gap 6 px vs section median 9 px (delta 3 px) |
 
+### `labels-form-open-1.0-1000`
+
+| invariant | grade | classification | region (phys px) | logical | metric |
+|---|---|---|---|---|---|
+| A1 | accept-as-legacy | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | left edge at 16 px; nearest shared grid column 9 px (delta 7 px) |
+| A1 | fix-later | - | x=60 y=79 w=16 h=20 | x=60 y=79 w=16 h=20 | left edge at 60 px; nearest shared grid column 57 px (delta 3 px) |
+| A1 | accept-as-legacy | - | x=74 y=223 w=19 h=412 | x=74 y=223 w=19 h=412 | left edge at 74 px; nearest shared grid column 57 px (delta 17 px) |
+| A1 | accept-as-legacy | - | x=145 y=79 w=29 h=20 | x=145 y=79 w=29 h=20 | left edge at 145 px; nearest shared grid column 170 px (delta 25 px) |
+| A1 | accept-as-legacy | - | x=158 y=223 w=15 h=412 | x=158 y=223 w=15 h=412 | left edge at 158 px; nearest shared grid column 170 px (delta 12 px) |
+| A1 | accept-as-legacy | - | x=221 y=223 w=15 h=412 | x=221 y=223 w=15 h=412 | left edge at 221 px; nearest shared grid column 234 px (delta 13 px) |
+| A1 | accept-as-legacy | - | x=279 y=223 w=401 h=412 | x=279 y=223 w=401 h=412 | left edge at 279 px; nearest shared grid column 269 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=291 y=223 w=389 h=412 | x=291 y=223 w=389 h=412 | left edge at 291 px; nearest shared grid column 298 px (delta 7 px) |
+| A1 | accept-as-legacy | - | x=347 y=21 w=13 h=23 | x=347 y=21 w=13 h=23 | left edge at 347 px; nearest shared grid column 357 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=474 y=21 w=19 h=23 | x=474 y=21 w=19 h=23 | left edge at 474 px; nearest shared grid column 566 px (delta 92 px) |
+| A1 | accept-as-legacy | - | x=722 y=21 w=38 h=23 | x=722 y=21 w=38 h=23 | left edge at 722 px; nearest shared grid column 626 px (delta 96 px) |
+| A1 | accept-as-legacy | - | x=748 y=21 w=12 h=23 | x=748 y=21 w=12 h=23 | left edge at 748 px; nearest shared grid column 626 px (delta 122 px) |
+| A2 | accept-as-legacy | - | x=0 y=19 w=1000 h=2 | x=0 y=19 w=1000 h=2 | gap 2 px vs section median 19 px (delta 17 px) |
+| A2 | accept-as-legacy | - | x=0 y=44 w=1000 h=9 | x=0 y=44 w=1000 h=9 | gap 9 px vs section median 19 px (delta 10 px) |
+| A2 | fix-later | - | x=0 y=56 w=1000 h=23 | x=0 y=56 w=1000 h=23 | gap 23 px vs section median 19 px (delta 4 px) |
+| A2 | accept-as-legacy | - | x=0 y=128 w=1000 h=7 | x=0 y=128 w=1000 h=7 | gap 7 px vs section median 19 px (delta 12 px) |
+| A2 | accept-as-legacy | - | x=0 y=175 w=1000 h=4 | x=0 y=175 w=1000 h=4 | gap 4 px vs section median 19 px (delta 15 px) |
+| A2 | accept-as-legacy | - | x=0 y=182 w=1000 h=6 | x=0 y=182 w=1000 h=6 | gap 6 px vs section median 19 px (delta 13 px) |
+| A2 | accept-as-legacy | - | x=0 y=190 w=1000 h=33 | x=0 y=190 w=1000 h=33 | gap 33 px vs section median 19 px (delta 14 px) |
+| A2 | accept-as-legacy | - | x=0 y=635 w=1000 h=39 | x=0 y=635 w=1000 h=39 | gap 39 px vs section median 19 px (delta 20 px) |
+| T1 | accept-as-legacy | - | x=713 y=8 w=4 h=3 | x=713 y=8 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=164 y=23 w=9 h=4 | x=164 y=23 w=9 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=234 y=23 w=3 h=4 | x=234 y=23 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=335 y=23 w=73 h=17 | x=335 y=23 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | accept-as-legacy | - | x=594 y=23 w=3 h=4 | x=594 y=23 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=713 y=53 w=4 h=3 | x=713 y=53 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=252 y=79 w=9 h=4 | x=252 y=79 w=9 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=322 y=79 w=3 h=4 | x=322 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=423 y=79 w=73 h=17 | x=423 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | accept-as-legacy | - | x=682 y=79 w=3 h=4 | x=682 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=20 y=83 w=4 h=6 | x=20 y=83 w=4 h=6 | text line height 6 px (1 component) → em ≈ 8.6 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=488 y=179 w=8 h=4 | x=488 y=179 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=978 y=179 w=8 h=4 | x=978 y=179 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
+
 ### `labels-overlay-1.0-1000`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
 | A1 | fix-later | - | x=43 y=223 w=19 h=12 | x=43 y=223 w=19 h=12 | left edge at 43 px; nearest shared grid column 37 px (delta 6 px) |
-| A1 | accept-as-legacy | - | x=129 y=79 w=29 h=20 | x=129 y=79 w=29 h=20 | left edge at 129 px; nearest shared grid column 116 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=135 y=370 w=20 h=123 | x=135 y=370 w=20 h=123 | left edge at 135 px; nearest shared grid column 152 px (delta 17 px) |
-| A1 | fix-later | - | x=158 y=370 w=15 h=123 | x=158 y=370 w=15 h=123 | left edge at 158 px; nearest shared grid column 154 px (delta 4 px) |
+| A1 | accept-as-legacy | - | x=135 y=370 w=20 h=123 | x=135 y=370 w=20 h=123 | left edge at 135 px; nearest shared grid column 116 px (delta 19 px) |
+| A1 | accept-as-legacy | - | x=145 y=79 w=29 h=20 | x=145 y=79 w=29 h=20 | left edge at 145 px; nearest shared grid column 170 px (delta 25 px) |
+| A1 | accept-as-legacy | - | x=158 y=370 w=15 h=123 | x=158 y=370 w=15 h=123 | left edge at 158 px; nearest shared grid column 170 px (delta 12 px) |
 | A1 | accept-as-legacy | - | x=221 y=370 w=15 h=123 | x=221 y=370 w=15 h=123 | left edge at 221 px; nearest shared grid column 234 px (delta 13 px) |
-| A1 | fix-later | - | x=279 y=370 w=401 h=123 | x=279 y=370 w=401 h=123 | left edge at 279 px; nearest shared grid column 282 px (delta 3 px) |
-| A1 | accept-as-legacy | - | x=291 y=370 w=389 h=123 | x=291 y=370 w=389 h=123 | left edge at 291 px; nearest shared grid column 283 px (delta 8 px) |
-| A1 | accept-as-legacy | - | x=474 y=21 w=19 h=23 | x=474 y=21 w=19 h=23 | left edge at 474 px; nearest shared grid column 487 px (delta 13 px) |
+| A1 | accept-as-legacy | - | x=279 y=370 w=401 h=123 | x=279 y=370 w=401 h=123 | left edge at 279 px; nearest shared grid column 269 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=291 y=370 w=389 h=123 | x=291 y=370 w=389 h=123 | left edge at 291 px; nearest shared grid column 298 px (delta 7 px) |
+| A1 | accept-as-legacy | - | x=347 y=21 w=13 h=23 | x=347 y=21 w=13 h=23 | left edge at 347 px; nearest shared grid column 357 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=474 y=21 w=19 h=23 | x=474 y=21 w=19 h=23 | left edge at 474 px; nearest shared grid column 566 px (delta 92 px) |
 | A1 | accept-as-legacy | - | x=722 y=21 w=38 h=23 | x=722 y=21 w=38 h=23 | left edge at 722 px; nearest shared grid column 626 px (delta 96 px) |
 | A1 | accept-as-legacy | - | x=748 y=21 w=12 h=23 | x=748 y=21 w=12 h=23 | left edge at 748 px; nearest shared grid column 626 px (delta 122 px) |
 | A2 | fix-later | - | x=0 y=19 w=1000 h=2 | x=0 y=19 w=1000 h=2 | gap 2 px vs section median 9 px (delta 7 px) |
@@ -928,86 +845,21 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | fix-later | - | x=335 y=23 w=73 h=17 | x=335 y=23 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | accept-as-legacy | - | x=594 y=23 w=3 h=4 | x=594 y=23 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=713 y=53 w=4 h=3 | x=713 y=53 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=236 y=79 w=9 h=4 | x=236 y=79 w=9 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=306 y=79 w=3 h=4 | x=306 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=407 y=79 w=73 h=17 | x=407 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
-| T1 | accept-as-legacy | - | x=666 y=79 w=3 h=4 | x=666 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=252 y=79 w=9 h=4 | x=252 y=79 w=9 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=322 y=79 w=3 h=4 | x=322 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=423 y=79 w=73 h=17 | x=423 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | accept-as-legacy | - | x=682 y=79 w=3 h=4 | x=682 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=20 y=83 w=4 h=6 | x=20 y=83 w=4 h=6 | text line height 6 px (1 component) → em ≈ 8.6 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=488 y=179 w=8 h=4 | x=488 y=179 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=978 y=179 w=8 h=4 | x=978 y=179 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=856 y=8 w=11 h=14 | x=856 y=8 w=11 h=14 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=720 y=24 w=34 h=16 | x=720 y=24 w=34 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=750 y=24 w=12 h=16 | x=750 y=24 w=12 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=776 y=24 w=19 h=15 | x=776 y=24 w=19 h=15 | ink RGB (85, 88, 100) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=792 y=24 w=27 h=18 | x=792 y=24 w=27 h=18 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=127 y=26 w=48 h=16 | x=127 y=26 w=48 h=16 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=497 y=26 w=15 h=16 | x=497 y=26 w=15 h=16 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=574 y=26 w=21 h=15 | x=574 y=26 w=21 h=15 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=50 y=78 w=20 h=20 | x=50 y=78 w=20 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=968 y=79 w=13 h=14 | x=968 y=79 w=13 h=14 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=199 y=82 w=48 h=16 | x=199 y=82 w=48 h=16 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=569 y=82 w=15 h=16 | x=569 y=82 w=15 h=16 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=646 y=82 w=21 h=15 | x=646 y=82 w=21 h=15 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=117 w=28 h=13 | x=7 y=117 w=28 h=13 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=32 y=117 w=10 h=13 | x=32 y=117 w=10 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=244 y=117 w=25 h=13 | x=244 y=117 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=270 y=117 w=28 h=13 | x=270 y=117 w=28 h=13 | ink RGB (83, 86, 98) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=501 y=117 w=30 h=13 | x=501 y=117 w=30 h=13 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=531 y=117 w=28 h=13 | x=531 y=117 w=28 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=762 y=117 w=32 h=13 | x=762 y=117 w=32 h=13 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=283 y=118 w=8 h=12 | x=283 y=118 w=8 h=12 | ink RGB (83, 86, 98) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=545 y=118 w=7 h=12 | x=545 y=118 w=7 h=12 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=366 y=133 w=25 h=13 | x=366 y=133 w=25 h=13 | ink RGB (120, 102, 60) on background RGB (14, 16, 22) → contrast 3.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=6 y=135 w=11 h=12 | x=6 y=135 w=11 h=12 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=161 w=31 h=16 | x=7 y=161 w=31 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=513 y=161 w=51 h=16 | x=513 y=161 w=51 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=35 y=162 w=39 h=12 | x=35 y=162 w=39 h=12 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=106 y=221 w=38 h=16 | x=106 y=221 w=38 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=144 y=221 w=47 h=16 | x=144 y=221 w=47 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=222 w=25 h=13 | x=7 y=222 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=29 y=222 w=29 h=13 | x=29 y=222 w=29 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=54 y=222 w=39 h=13 | x=54 y=222 w=39 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=78 y=223 w=8 h=12 | x=78 y=223 w=8 h=12 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=968 y=265 w=12 h=12 | x=968 y=265 w=12 h=12 | ink RGB (69, 72, 82) on background RGB (14, 16, 22) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=266 w=16 h=13 | x=7 y=266 w=16 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=20 y=266 w=27 h=13 | x=20 y=266 w=27 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=34 y=266 w=6 h=13 | x=34 y=266 w=6 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=15 y=307 w=14 h=16 | x=15 y=307 w=14 h=16 | ink RGB (70, 73, 84) on background RGB (14, 16, 22) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=6 y=346 w=29 h=13 | x=6 y=346 w=29 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=32 y=346 w=23 h=13 | x=32 y=346 w=23 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=967 y=352 w=14 h=14 | x=967 y=352 w=14 h=14 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=520 y=354 w=17 h=13 | x=520 y=354 w=17 h=13 | ink RGB (113, 115, 121) on background RGB (14, 16, 22) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=390 w=37 h=13 | x=7 y=390 w=37 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=32 y=390 w=5 h=13 | x=32 y=390 w=5 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=41 y=390 w=29 h=13 | x=41 y=390 w=29 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=978 y=402 w=16 h=16 | x=978 y=402 w=16 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=250 y=413 w=30 h=16 | x=250 y=413 w=30 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=414 w=17 h=13 | x=31 y=414 w=17 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=86 y=414 w=25 h=13 | x=86 y=414 w=25 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=149 y=414 w=17 h=13 | x=149 y=414 w=17 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=204 y=414 w=25 h=13 | x=204 y=414 w=25 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=276 y=414 w=28 h=15 | x=276 y=414 w=28 h=15 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=968 y=445 w=12 h=12 | x=968 y=445 w=12 h=12 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=446 w=54 h=13 | x=7 y=446 w=54 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=446 w=53 h=13 | x=58 y=446 w=53 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=92 y=446 w=6 h=13 | x=92 y=446 w=6 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=126 y=446 w=31 h=13 | x=126 y=446 w=31 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=111 y=447 w=15 h=12 | x=111 y=447 w=15 h=12 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=482 w=46 h=16 | x=7 y=482 w=46 h=16 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=50 y=483 w=24 h=12 | x=50 y=483 w=24 h=12 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=565 y=873 w=14 h=14 | x=565 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=347 y=874 w=35 h=13 | x=347 y=874 w=35 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=388 y=874 w=25 h=12 | x=388 y=874 w=25 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
 
 ### `notification-3.0-1000`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| C1 | fix-now | real-clip | x=999 y=209 w=1 h=206 | x=333 y=70 w=0 h=69 | content run touches the right edge (extent 206 px along the edge) — extent 206 px at/above the 12 px severing floor |
-| C1 | fix-now | real-clip | x=0 y=209 w=1 h=206 | x=0 y=70 w=0 h=69 | content run touches the left edge (extent 206 px along the edge) — extent 206 px at/above the 12 px severing floor |
+| C1 | accept-as-legacy | real-clip | x=999 y=209 w=1 h=206 | x=333 y=70 w=0 h=69 | content run touches the right edge (extent 206 px along the edge) — extent 206 px at/above the 12 px severing floor |
+| C1 | accept-as-legacy | real-clip | x=0 y=209 w=1 h=206 | x=0 y=70 w=0 h=69 | content run touches the left edge (extent 206 px along the edge) — extent 206 px at/above the 12 px severing floor |
 | A1 | accept-as-legacy | - | x=225 y=192 w=182 h=240 | x=75 y=64 w=61 h=80 | left edge at 225 px; no other left edge shares this column |
 | A1 | accept-as-legacy | - | x=337 y=24 w=111 h=144 | x=112 y=8 w=37 h=48 | left edge at 337 px; no other left edge shares this column |
 | A1 | accept-as-legacy | - | x=475 y=24 w=170 h=144 | x=158 y=8 w=57 h=48 | left edge at 475 px; no other left edge shares this column |
@@ -1057,8 +909,6 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 |---|---|---|---|---|---|
 | A1 | accept-as-legacy | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | left edge at 16 px; nearest shared grid column 24 px (delta 8 px) |
 | A1 | fix-later | - | x=29 y=64 w=12 h=796 | x=29 y=64 w=12 h=796 | left edge at 29 px; nearest shared grid column 26 px (delta 3 px) |
-| A1 | accept-as-legacy | - | x=53 y=64 w=530 h=796 | x=53 y=64 w=530 h=796 | left edge at 53 px; nearest shared grid column 26 px (delta 27 px) |
-| A1 | accept-as-legacy | - | x=60 y=64 w=523 h=796 | x=60 y=64 w=523 h=796 | left edge at 60 px; nearest shared grid column 26 px (delta 34 px) |
 | A1 | accept-as-legacy | - | x=212 y=864 w=71 h=32 | x=212 y=864 w=71 h=32 | left edge at 212 px; nearest shared grid column 26 px (delta 186 px) |
 | A1 | accept-as-legacy | - | x=436 y=8 w=38 h=48 | x=436 y=8 w=38 h=48 | left edge at 436 px; nearest shared grid column 26 px (delta 410 px) |
 | A1 | accept-as-legacy | - | x=462 y=8 w=12 h=48 | x=462 y=8 w=12 h=48 | left edge at 462 px; nearest shared grid column 26 px (delta 436 px) |
@@ -1069,15 +919,17 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| A1 | accept-as-legacy | - | x=129 y=79 w=29 h=20 | x=129 y=79 w=29 h=20 | left edge at 129 px; nearest shared grid column 116 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=135 y=286 w=20 h=289 | x=135 y=286 w=20 h=289 | left edge at 135 px; nearest shared grid column 152 px (delta 17 px) |
-| A1 | fix-later | - | x=158 y=286 w=15 h=289 | x=158 y=286 w=15 h=289 | left edge at 158 px; nearest shared grid column 154 px (delta 4 px) |
-| A1 | accept-as-legacy | - | x=220 y=286 w=151 h=289 | x=220 y=286 w=151 h=289 | left edge at 220 px; nearest shared grid column 234 px (delta 14 px) |
-| A1 | accept-as-legacy | - | x=474 y=21 w=19 h=23 | x=474 y=21 w=19 h=23 | left edge at 474 px; nearest shared grid column 487 px (delta 13 px) |
-| A1 | fix-later | - | x=590 y=286 w=14 h=289 | x=590 y=286 w=14 h=289 | left edge at 590 px; nearest shared grid column 594 px (delta 4 px) |
-| A1 | accept-as-legacy | - | x=669 y=286 w=111 h=289 | x=669 y=286 w=111 h=289 | left edge at 669 px; nearest shared grid column 626 px (delta 43 px) |
-| A1 | accept-as-legacy | - | x=722 y=21 w=38 h=23 | x=722 y=21 w=38 h=23 | left edge at 722 px; nearest shared grid column 626 px (delta 96 px) |
-| A1 | accept-as-legacy | - | x=748 y=21 w=12 h=23 | x=748 y=21 w=12 h=23 | left edge at 748 px; nearest shared grid column 626 px (delta 122 px) |
+| A1 | accept-as-legacy | - | x=135 y=286 w=20 h=289 | x=135 y=286 w=20 h=289 | left edge at 135 px; nearest shared grid column 116 px (delta 19 px) |
+| A1 | accept-as-legacy | - | x=145 y=79 w=29 h=20 | x=145 y=79 w=29 h=20 | left edge at 145 px; nearest shared grid column 170 px (delta 25 px) |
+| A1 | accept-as-legacy | - | x=158 y=286 w=15 h=289 | x=158 y=286 w=15 h=289 | left edge at 158 px; nearest shared grid column 170 px (delta 12 px) |
+| A1 | accept-as-legacy | - | x=220 y=286 w=181 h=289 | x=220 y=286 w=181 h=289 | left edge at 220 px; nearest shared grid column 246 px (delta 26 px) |
+| A1 | accept-as-legacy | - | x=347 y=21 w=13 h=23 | x=347 y=21 w=13 h=23 | left edge at 347 px; nearest shared grid column 357 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=474 y=21 w=19 h=23 | x=474 y=21 w=19 h=23 | left edge at 474 px; nearest shared grid column 509 px (delta 35 px) |
+| A1 | accept-as-legacy | - | x=664 y=286 w=14 h=289 | x=664 y=286 w=14 h=289 | left edge at 664 px; nearest shared grid column 654 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=688 y=286 w=92 h=289 | x=688 y=286 w=92 h=289 | left edge at 688 px; nearest shared grid column 654 px (delta 34 px) |
+| A1 | accept-as-legacy | - | x=722 y=21 w=38 h=23 | x=722 y=21 w=38 h=23 | left edge at 722 px; nearest shared grid column 654 px (delta 68 px) |
+| A1 | accept-as-legacy | - | x=748 y=21 w=12 h=23 | x=748 y=21 w=12 h=23 | left edge at 748 px; nearest shared grid column 654 px (delta 94 px) |
+| A1 | accept-as-legacy | - | x=758 y=286 w=22 h=289 | x=758 y=286 w=22 h=289 | left edge at 758 px; nearest shared grid column 654 px (delta 104 px) |
 | A2 | fix-later | - | x=0 y=19 w=1000 h=2 | x=0 y=19 w=1000 h=2 | gap 2 px vs section median 9 px (delta 7 px) |
 | A2 | accept-as-legacy | - | x=0 y=56 w=1000 h=23 | x=0 y=56 w=1000 h=23 | gap 23 px vs section median 9 px (delta 14 px) |
 | A2 | accept-as-legacy | - | x=0 y=99 w=1000 h=20 | x=0 y=99 w=1000 h=20 | gap 20 px vs section median 9 px (delta 11 px) |
@@ -1092,92 +944,30 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | fix-later | - | x=335 y=23 w=73 h=17 | x=335 y=23 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | accept-as-legacy | - | x=594 y=23 w=3 h=4 | x=594 y=23 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=713 y=53 w=4 h=3 | x=713 y=53 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=236 y=79 w=9 h=4 | x=236 y=79 w=9 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=306 y=79 w=3 h=4 | x=306 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=407 y=79 w=73 h=17 | x=407 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
-| T1 | accept-as-legacy | - | x=666 y=79 w=3 h=4 | x=666 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=252 y=79 w=9 h=4 | x=252 y=79 w=9 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=322 y=79 w=3 h=4 | x=322 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=423 y=79 w=73 h=17 | x=423 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | accept-as-legacy | - | x=682 y=79 w=3 h=4 | x=682 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=20 y=83 w=4 h=6 | x=20 y=83 w=4 h=6 | text line height 6 px (1 component) → em ≈ 8.6 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=488 y=179 w=8 h=4 | x=488 y=179 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=978 y=179 w=8 h=4 | x=978 y=179 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=856 y=8 w=11 h=14 | x=856 y=8 w=11 h=14 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=720 y=24 w=34 h=16 | x=720 y=24 w=34 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=750 y=24 w=12 h=16 | x=750 y=24 w=12 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=776 y=24 w=19 h=15 | x=776 y=24 w=19 h=15 | ink RGB (85, 88, 100) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=792 y=24 w=27 h=18 | x=792 y=24 w=27 h=18 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=127 y=26 w=48 h=16 | x=127 y=26 w=48 h=16 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=497 y=26 w=15 h=16 | x=497 y=26 w=15 h=16 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=574 y=26 w=21 h=15 | x=574 y=26 w=21 h=15 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=50 y=78 w=20 h=20 | x=50 y=78 w=20 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=968 y=79 w=13 h=14 | x=968 y=79 w=13 h=14 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=199 y=82 w=48 h=16 | x=199 y=82 w=48 h=16 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=569 y=82 w=15 h=16 | x=569 y=82 w=15 h=16 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=646 y=82 w=21 h=15 | x=646 y=82 w=21 h=15 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=117 w=28 h=13 | x=7 y=117 w=28 h=13 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=32 y=117 w=10 h=13 | x=32 y=117 w=10 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=244 y=117 w=25 h=13 | x=244 y=117 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=270 y=117 w=28 h=13 | x=270 y=117 w=28 h=13 | ink RGB (83, 86, 98) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=501 y=117 w=30 h=13 | x=501 y=117 w=30 h=13 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=531 y=117 w=28 h=13 | x=531 y=117 w=28 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=762 y=117 w=32 h=13 | x=762 y=117 w=32 h=13 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=283 y=118 w=8 h=12 | x=283 y=118 w=8 h=12 | ink RGB (83, 86, 98) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=545 y=118 w=7 h=12 | x=545 y=118 w=7 h=12 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=6 y=135 w=11 h=12 | x=6 y=135 w=11 h=12 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=161 w=31 h=16 | x=7 y=161 w=31 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=513 y=161 w=51 h=16 | x=513 y=161 w=51 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=35 y=162 w=39 h=12 | x=35 y=162 w=39 h=12 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=106 y=221 w=38 h=16 | x=106 y=221 w=38 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=144 y=221 w=47 h=16 | x=144 y=221 w=47 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=222 w=25 h=13 | x=7 y=222 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=29 y=222 w=29 h=13 | x=29 y=222 w=29 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=54 y=222 w=39 h=13 | x=54 y=222 w=39 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=78 y=223 w=8 h=12 | x=78 y=223 w=8 h=12 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=968 y=265 w=12 h=12 | x=968 y=265 w=12 h=12 | ink RGB (69, 72, 82) on background RGB (14, 16, 22) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=266 w=16 h=13 | x=7 y=266 w=16 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=20 y=266 w=27 h=13 | x=20 y=266 w=27 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=34 y=266 w=6 h=13 | x=34 y=266 w=6 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=6 y=302 w=29 h=13 | x=6 y=302 w=29 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=32 y=302 w=23 h=13 | x=32 y=302 w=23 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=967 y=308 w=14 h=14 | x=967 y=308 w=14 h=14 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=346 w=37 h=13 | x=7 y=346 w=37 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=32 y=346 w=5 h=13 | x=32 y=346 w=5 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=41 y=346 w=29 h=13 | x=41 y=346 w=29 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=978 y=358 w=16 h=16 | x=978 y=358 w=16 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=370 w=17 h=13 | x=31 y=370 w=17 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=86 y=370 w=25 h=13 | x=86 y=370 w=25 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=149 y=370 w=17 h=13 | x=149 y=370 w=17 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=968 y=401 w=12 h=12 | x=968 y=401 w=12 h=12 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=402 w=54 h=13 | x=7 y=402 w=54 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=402 w=53 h=13 | x=58 y=402 w=53 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=92 y=402 w=6 h=13 | x=92 y=402 w=6 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=126 y=402 w=31 h=13 | x=126 y=402 w=31 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=111 y=403 w=15 h=12 | x=111 y=403 w=15 h=12 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=967 y=443 w=14 h=16 | x=967 y=443 w=14 h=16 | ink RGB (70, 73, 84) on background RGB (14, 16, 22) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=6 y=446 w=17 h=13 | x=6 y=446 w=17 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=21 y=446 w=15 h=16 | x=21 y=446 w=15 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=15 y=479 w=14 h=16 | x=15 y=479 w=14 h=16 | ink RGB (70, 73, 84) on background RGB (14, 16, 22) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=56 y=480 w=13 h=14 | x=56 y=480 w=13 h=14 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=518 w=46 h=16 | x=7 y=518 w=46 h=16 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=50 y=519 w=24 h=12 | x=50 y=519 w=24 h=12 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=565 y=873 w=14 h=14 | x=565 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=347 y=874 w=35 h=13 | x=347 y=874 w=35 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=388 y=874 w=25 h=12 | x=388 y=874 w=25 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
 
 ### `recur-editor-modal-1.0-1000`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| A1 | accept-as-legacy | - | x=129 y=79 w=29 h=20 | x=129 y=79 w=29 h=20 | left edge at 129 px; nearest shared grid column 116 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=135 y=286 w=20 h=289 | x=135 y=286 w=20 h=289 | left edge at 135 px; nearest shared grid column 152 px (delta 17 px) |
-| A1 | fix-later | - | x=158 y=286 w=15 h=289 | x=158 y=286 w=15 h=289 | left edge at 158 px; nearest shared grid column 154 px (delta 4 px) |
-| A1 | accept-as-legacy | - | x=220 y=286 w=69 h=289 | x=220 y=286 w=69 h=289 | left edge at 220 px; nearest shared grid column 234 px (delta 14 px) |
-| A1 | accept-as-legacy | - | x=384 y=286 w=14 h=289 | x=384 y=286 w=14 h=289 | left edge at 384 px; nearest shared grid column 372 px (delta 12 px) |
-| A1 | accept-as-legacy | - | x=408 y=286 w=372 h=289 | x=408 y=286 w=372 h=289 | left edge at 408 px; nearest shared grid column 422 px (delta 14 px) |
-| A1 | accept-as-legacy | - | x=474 y=21 w=19 h=23 | x=474 y=21 w=19 h=23 | left edge at 474 px; nearest shared grid column 487 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=722 y=21 w=38 h=23 | x=722 y=21 w=38 h=23 | left edge at 722 px; nearest shared grid column 626 px (delta 96 px) |
-| A1 | accept-as-legacy | - | x=748 y=21 w=12 h=23 | x=748 y=21 w=12 h=23 | left edge at 748 px; nearest shared grid column 626 px (delta 122 px) |
+| A1 | accept-as-legacy | - | x=135 y=286 w=20 h=289 | x=135 y=286 w=20 h=289 | left edge at 135 px; nearest shared grid column 116 px (delta 19 px) |
+| A1 | accept-as-legacy | - | x=145 y=79 w=29 h=20 | x=145 y=79 w=29 h=20 | left edge at 145 px; nearest shared grid column 170 px (delta 25 px) |
+| A1 | accept-as-legacy | - | x=158 y=286 w=15 h=289 | x=158 y=286 w=15 h=289 | left edge at 158 px; nearest shared grid column 170 px (delta 12 px) |
+| A1 | accept-as-legacy | - | x=220 y=286 w=181 h=289 | x=220 y=286 w=181 h=289 | left edge at 220 px; nearest shared grid column 246 px (delta 26 px) |
+| A1 | accept-as-legacy | - | x=347 y=21 w=13 h=23 | x=347 y=21 w=13 h=23 | left edge at 347 px; nearest shared grid column 357 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=474 y=21 w=19 h=23 | x=474 y=21 w=19 h=23 | left edge at 474 px; nearest shared grid column 509 px (delta 35 px) |
+| A1 | accept-as-legacy | - | x=664 y=286 w=14 h=289 | x=664 y=286 w=14 h=289 | left edge at 664 px; nearest shared grid column 654 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=688 y=286 w=92 h=289 | x=688 y=286 w=92 h=289 | left edge at 688 px; nearest shared grid column 654 px (delta 34 px) |
+| A1 | accept-as-legacy | - | x=722 y=21 w=38 h=23 | x=722 y=21 w=38 h=23 | left edge at 722 px; nearest shared grid column 654 px (delta 68 px) |
+| A1 | accept-as-legacy | - | x=748 y=21 w=12 h=23 | x=748 y=21 w=12 h=23 | left edge at 748 px; nearest shared grid column 654 px (delta 94 px) |
+| A1 | accept-as-legacy | - | x=758 y=286 w=22 h=289 | x=758 y=286 w=22 h=289 | left edge at 758 px; nearest shared grid column 654 px (delta 104 px) |
 | A2 | fix-later | - | x=0 y=19 w=1000 h=2 | x=0 y=19 w=1000 h=2 | gap 2 px vs section median 9 px (delta 7 px) |
 | A2 | accept-as-legacy | - | x=0 y=56 w=1000 h=23 | x=0 y=56 w=1000 h=23 | gap 23 px vs section median 9 px (delta 14 px) |
 | A2 | accept-as-legacy | - | x=0 y=99 w=1000 h=20 | x=0 y=99 w=1000 h=20 | gap 20 px vs section median 9 px (delta 11 px) |
@@ -1192,78 +982,14 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | fix-later | - | x=335 y=23 w=73 h=17 | x=335 y=23 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | accept-as-legacy | - | x=594 y=23 w=3 h=4 | x=594 y=23 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=713 y=53 w=4 h=3 | x=713 y=53 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=236 y=79 w=9 h=4 | x=236 y=79 w=9 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=306 y=79 w=3 h=4 | x=306 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=407 y=79 w=73 h=17 | x=407 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
-| T1 | accept-as-legacy | - | x=666 y=79 w=3 h=4 | x=666 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=252 y=79 w=9 h=4 | x=252 y=79 w=9 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=322 y=79 w=3 h=4 | x=322 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=423 y=79 w=73 h=17 | x=423 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | accept-as-legacy | - | x=682 y=79 w=3 h=4 | x=682 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=20 y=83 w=4 h=6 | x=20 y=83 w=4 h=6 | text line height 6 px (1 component) → em ≈ 8.6 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=488 y=179 w=8 h=4 | x=488 y=179 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=978 y=179 w=8 h=4 | x=978 y=179 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=856 y=8 w=11 h=14 | x=856 y=8 w=11 h=14 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=720 y=24 w=34 h=16 | x=720 y=24 w=34 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=750 y=24 w=12 h=16 | x=750 y=24 w=12 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=776 y=24 w=19 h=15 | x=776 y=24 w=19 h=15 | ink RGB (85, 88, 100) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=792 y=24 w=27 h=18 | x=792 y=24 w=27 h=18 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=127 y=26 w=48 h=16 | x=127 y=26 w=48 h=16 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=497 y=26 w=15 h=16 | x=497 y=26 w=15 h=16 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=574 y=26 w=21 h=15 | x=574 y=26 w=21 h=15 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=50 y=78 w=20 h=20 | x=50 y=78 w=20 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=968 y=79 w=13 h=14 | x=968 y=79 w=13 h=14 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=199 y=82 w=48 h=16 | x=199 y=82 w=48 h=16 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=569 y=82 w=15 h=16 | x=569 y=82 w=15 h=16 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=646 y=82 w=21 h=15 | x=646 y=82 w=21 h=15 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=117 w=28 h=13 | x=7 y=117 w=28 h=13 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=32 y=117 w=10 h=13 | x=32 y=117 w=10 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=244 y=117 w=25 h=13 | x=244 y=117 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=270 y=117 w=28 h=13 | x=270 y=117 w=28 h=13 | ink RGB (83, 86, 98) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=501 y=117 w=30 h=13 | x=501 y=117 w=30 h=13 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=531 y=117 w=28 h=13 | x=531 y=117 w=28 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=762 y=117 w=32 h=13 | x=762 y=117 w=32 h=13 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=283 y=118 w=8 h=12 | x=283 y=118 w=8 h=12 | ink RGB (83, 86, 98) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=545 y=118 w=7 h=12 | x=545 y=118 w=7 h=12 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=6 y=135 w=11 h=12 | x=6 y=135 w=11 h=12 | ink RGB (120, 122, 128) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=161 w=31 h=16 | x=7 y=161 w=31 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=513 y=161 w=51 h=16 | x=513 y=161 w=51 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=35 y=162 w=39 h=12 | x=35 y=162 w=39 h=12 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=106 y=221 w=38 h=16 | x=106 y=221 w=38 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=144 y=221 w=47 h=16 | x=144 y=221 w=47 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=222 w=25 h=13 | x=7 y=222 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=29 y=222 w=29 h=13 | x=29 y=222 w=29 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=54 y=222 w=39 h=13 | x=54 y=222 w=39 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=78 y=223 w=8 h=12 | x=78 y=223 w=8 h=12 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=968 y=265 w=12 h=12 | x=968 y=265 w=12 h=12 | ink RGB (69, 72, 82) on background RGB (14, 16, 22) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=266 w=16 h=13 | x=7 y=266 w=16 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=20 y=266 w=27 h=13 | x=20 y=266 w=27 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=34 y=266 w=6 h=13 | x=34 y=266 w=6 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=6 y=302 w=29 h=13 | x=6 y=302 w=29 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=32 y=302 w=23 h=13 | x=32 y=302 w=23 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=967 y=308 w=14 h=14 | x=967 y=308 w=14 h=14 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=346 w=37 h=13 | x=7 y=346 w=37 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=32 y=346 w=5 h=13 | x=32 y=346 w=5 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=41 y=346 w=29 h=13 | x=41 y=346 w=29 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=978 y=358 w=16 h=16 | x=978 y=358 w=16 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=370 w=17 h=13 | x=31 y=370 w=17 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=86 y=370 w=25 h=13 | x=86 y=370 w=25 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=149 y=370 w=17 h=13 | x=149 y=370 w=17 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=968 y=401 w=12 h=12 | x=968 y=401 w=12 h=12 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=402 w=54 h=13 | x=7 y=402 w=54 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=402 w=53 h=13 | x=58 y=402 w=53 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=92 y=402 w=6 h=13 | x=92 y=402 w=6 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=126 y=402 w=31 h=13 | x=126 y=402 w=31 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=111 y=403 w=15 h=12 | x=111 y=403 w=15 h=12 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=967 y=443 w=14 h=16 | x=967 y=443 w=14 h=16 | ink RGB (70, 73, 84) on background RGB (14, 16, 22) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=6 y=446 w=17 h=13 | x=6 y=446 w=17 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=21 y=446 w=15 h=16 | x=21 y=446 w=15 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=15 y=479 w=14 h=16 | x=15 y=479 w=14 h=16 | ink RGB (70, 73, 84) on background RGB (14, 16, 22) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=56 y=480 w=13 h=14 | x=56 y=480 w=13 h=14 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=7 y=518 w=46 h=16 | x=7 y=518 w=46 h=16 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=50 y=519 w=24 h=12 | x=50 y=519 w=24 h=12 | ink RGB (83, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=565 y=873 w=14 h=14 | x=565 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=347 y=874 w=35 h=13 | x=347 y=874 w=35 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=388 y=874 w=25 h=12 | x=388 y=874 w=25 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
 
 ### `review-empty-1.0-1000`
 
@@ -1327,8 +1053,6 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | fix-later | - | x=956 y=741 w=28 h=29 | x=956 y=741 w=28 h=29 | text line height 29 px (1 component) → em ≈ 41.4 logical px; nearest ladder rung 30 px |
 | T1 | accept-as-legacy | - | x=301 y=830 w=3 h=5 | x=301 y=830 w=3 h=5 | text line height 5 px (1 component) → em ≈ 7.1 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=28 y=101 w=6 h=13 | x=28 y=101 w=6 h=13 | ink RGB (107, 111, 125) on background RGB (20, 22, 28) → contrast 3.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=28 y=173 w=6 h=13 | x=28 y=173 w=6 h=13 | ink RGB (107, 111, 125) on background RGB (20, 22, 28) → contrast 3.6:1; role class Body; scrim-blend ink |
 
 ### `review-walk-1.0-1000`
 
@@ -1369,69 +1093,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=653 y=112 w=4 h=3 | x=653 y=112 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=653 y=142 w=4 h=3 | x=653 y=142 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=443 y=24 w=34 h=15 | x=443 y=24 w=34 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=498 y=24 w=20 h=16 | x=498 y=24 w=20 h=16 | ink RGB (117, 119, 125) on background RGB (23, 26, 35) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=473 y=25 w=12 h=14 | x=473 y=25 w=12 h=14 | ink RGB (87, 90, 102) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=923 y=82 w=14 h=16 | x=923 y=82 w=14 h=16 | ink RGB (95, 97, 103) on background RGB (14, 16, 22) → contrast 3.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=84 w=12 h=12 | x=964 y=84 w=12 h=12 | ink RGB (93, 95, 101) on background RGB (14, 16, 22) → contrast 3.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=85 w=43 h=13 | x=10 y=85 w=43 h=13 | ink RGB (109, 111, 116) on background RGB (14, 16, 22) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=85 w=11 h=13 | x=58 y=85 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=121 w=42 h=16 | x=18 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=61 y=121 w=14 h=16 | x=61 y=121 w=14 h=16 | ink RGB (86, 89, 101) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=121 w=20 h=16 | x=72 y=121 w=20 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=89 y=121 w=6 h=15 | x=89 y=121 w=6 h=15 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=342 y=121 w=42 h=16 | x=342 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=393 y=121 w=59 h=16 | x=393 y=121 w=59 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=714 y=121 w=47 h=16 | x=714 y=121 w=47 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=758 y=121 w=6 h=15 | x=758 y=121 w=6 h=15 | ink RGB (88, 90, 97) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=885 y=121 w=42 h=15 | x=885 y=121 w=42 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=339 y=124 w=6 h=12 | x=339 y=124 w=6 h=12 | ink RGB (66, 69, 80) on background RGB (23, 26, 35) → contrast 1.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=165 w=12 h=12 | x=964 y=165 w=12 h=12 | ink RGB (48, 89, 64) on background RGB (14, 16, 22) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=11 y=166 w=18 h=13 | x=11 y=166 w=18 h=13 | ink RGB (115, 117, 123) on background RGB (14, 16, 22) → contrast 4.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=26 y=166 w=24 h=13 | x=26 y=166 w=24 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=166 w=11 h=13 | x=55 y=166 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=19 y=210 w=46 h=16 | x=19 y=210 w=46 h=16 | ink RGB (114, 116, 122) on background RGB (19, 21, 28) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=62 y=210 w=22 h=13 | x=62 y=210 w=22 h=13 | ink RGB (114, 116, 122) on background RGB (19, 21, 28) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=229 w=53 h=13 | x=18 y=229 w=53 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=70 y=229 w=20 h=13 | x=70 y=229 w=20 h=13 | ink RGB (81, 84, 96) on background RGB (19, 21, 28) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=90 y=229 w=33 h=13 | x=90 y=229 w=33 h=13 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=125 y=229 w=13 h=13 | x=125 y=229 w=13 h=13 | ink RGB (72, 75, 86) on background RGB (19, 21, 28) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=140 y=229 w=63 h=16 | x=140 y=229 w=63 h=16 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=218 y=229 w=25 h=13 | x=218 y=229 w=25 h=13 | ink RGB (82, 85, 97) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=323 y=229 w=66 h=16 | x=323 y=229 w=66 h=16 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=240 y=230 w=62 h=12 | x=240 y=230 w=62 h=12 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=299 y=230 w=27 h=12 | x=299 y=230 w=27 h=12 | ink RGB (80, 84, 95) on background RGB (19, 21, 28) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=386 y=230 w=20 h=15 | x=386 y=230 w=20 h=15 | ink RGB (80, 84, 95) on background RGB (19, 21, 28) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=428 y=265 w=24 h=16 | x=428 y=265 w=24 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=449 y=265 w=42 h=20 | x=449 y=265 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=493 y=265 w=32 h=16 | x=493 y=265 w=32 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=531 y=265 w=42 h=20 | x=531 y=265 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=525 y=266 w=10 h=15 | x=525 y=266 w=10 h=15 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=337 y=292 w=58 h=16 | x=337 y=292 w=58 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=395 y=292 w=36 h=16 | x=395 y=292 w=36 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=428 y=292 w=15 h=13 | x=428 y=292 w=15 h=13 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=442 y=292 w=64 h=16 | x=442 y=292 w=64 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=503 y=292 w=28 h=13 | x=503 y=292 w=28 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=547 y=292 w=30 h=13 | x=547 y=292 w=30 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=574 y=292 w=30 h=13 | x=574 y=292 w=30 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=604 y=292 w=21 h=13 | x=604 y=292 w=21 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=626 y=292 w=13 h=13 | x=626 y=292 w=13 h=13 | ink RGB (75, 78, 89) on background RGB (14, 16, 22) → contrast 2.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=636 y=292 w=24 h=13 | x=636 y=292 w=24 h=13 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=359 y=293 w=8 h=12 | x=359 y=293 w=8 h=12 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=320 w=29 h=13 | x=10 y=320 w=29 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=36 y=320 w=23 h=13 | x=36 y=320 w=23 h=13 | ink RGB (112, 114, 120) on background RGB (14, 16, 22) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=724 y=320 w=26 h=13 | x=724 y=320 w=26 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=754 y=320 w=18 h=13 | x=754 y=320 w=18 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=347 w=18 h=15 | x=31 y=347 w=18 h=15 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=52 y=347 w=8 h=15 | x=52 y=347 w=8 h=15 | ink RGB (117, 119, 125) on background RGB (14, 16, 22) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=348 w=16 h=14 | x=18 y=348 w=16 h=14 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=934 y=349 w=25 h=13 | x=934 y=349 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=349 w=17 h=13 | x=964 y=349 w=17 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=565 y=873 w=14 h=14 | x=565 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=347 y=874 w=35 h=13 | x=347 y=874 w=35 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=388 y=874 w=25 h=12 | x=388 y=874 w=25 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=339 y=124 w=6 h=12 | x=339 y=124 w=6 h=12 | ink RGB (121, 125, 142) on background RGB (35, 39, 52) → contrast 3.6:1; role class Body; scrim-recovered pair |
 
 ### `review-walk-1.0-1500`
 
@@ -1470,69 +1132,6 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=986 y=112 w=4 h=3 | x=986 y=112 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=986 y=142 w=4 h=3 | x=986 y=142 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=693 y=24 w=34 h=15 | x=693 y=24 w=34 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=748 y=24 w=20 h=16 | x=748 y=24 w=20 h=16 | ink RGB (117, 119, 125) on background RGB (23, 26, 35) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=723 y=25 w=12 h=14 | x=723 y=25 w=12 h=14 | ink RGB (87, 90, 102) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1423 y=82 w=14 h=16 | x=1423 y=82 w=14 h=16 | ink RGB (95, 97, 103) on background RGB (14, 16, 22) → contrast 3.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1464 y=84 w=12 h=12 | x=1464 y=84 w=12 h=12 | ink RGB (93, 95, 101) on background RGB (14, 16, 22) → contrast 3.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=85 w=43 h=13 | x=10 y=85 w=43 h=13 | ink RGB (109, 111, 116) on background RGB (14, 16, 22) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=85 w=11 h=13 | x=58 y=85 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=121 w=42 h=16 | x=18 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=61 y=121 w=14 h=16 | x=61 y=121 w=14 h=16 | ink RGB (86, 89, 101) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=121 w=20 h=16 | x=72 y=121 w=20 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=89 y=121 w=6 h=15 | x=89 y=121 w=6 h=15 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=509 y=121 w=42 h=16 | x=509 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=559 y=121 w=59 h=16 | x=559 y=121 w=59 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1089 y=121 w=47 h=16 | x=1089 y=121 w=47 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1133 y=121 w=6 h=15 | x=1133 y=121 w=6 h=15 | ink RGB (88, 90, 97) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1344 y=121 w=41 h=15 | x=1344 y=121 w=41 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=506 y=124 w=6 h=12 | x=506 y=124 w=6 h=12 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=159 w=29 h=13 | x=10 y=159 w=29 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=36 y=159 w=23 h=13 | x=36 y=159 w=23 h=13 | ink RGB (112, 114, 120) on background RGB (14, 16, 22) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1099 y=159 w=26 h=13 | x=1099 y=159 w=26 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1129 y=159 w=18 h=13 | x=1129 y=159 w=18 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=186 w=18 h=15 | x=31 y=186 w=18 h=15 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=52 y=186 w=8 h=15 | x=52 y=186 w=8 h=15 | ink RGB (117, 119, 125) on background RGB (14, 16, 22) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=187 w=16 h=14 | x=18 y=187 w=16 h=14 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1434 y=188 w=25 h=13 | x=1434 y=188 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1464 y=188 w=17 h=13 | x=1464 y=188 w=17 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=306 y=224 w=24 h=16 | x=306 y=224 w=24 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=327 y=224 w=42 h=20 | x=327 y=224 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=371 y=224 w=32 h=16 | x=371 y=224 w=32 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=409 y=224 w=42 h=20 | x=409 y=224 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=403 y=225 w=10 h=15 | x=403 y=225 w=10 h=15 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1464 y=230 w=12 h=12 | x=1464 y=230 w=12 h=12 | ink RGB (48, 89, 64) on background RGB (14, 16, 22) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=755 y=231 w=18 h=13 | x=755 y=231 w=18 h=13 | ink RGB (115, 117, 123) on background RGB (14, 16, 22) → contrast 4.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=770 y=231 w=24 h=13 | x=770 y=231 w=24 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=799 y=231 w=11 h=13 | x=799 y=231 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=215 y=251 w=58 h=16 | x=215 y=251 w=58 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=273 y=251 w=36 h=16 | x=273 y=251 w=36 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=306 y=251 w=15 h=13 | x=306 y=251 w=15 h=13 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=320 y=251 w=64 h=16 | x=320 y=251 w=64 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=381 y=251 w=28 h=13 | x=381 y=251 w=28 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=425 y=251 w=30 h=13 | x=425 y=251 w=30 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=452 y=251 w=30 h=13 | x=452 y=251 w=30 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=482 y=251 w=21 h=13 | x=482 y=251 w=21 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=504 y=251 w=13 h=13 | x=504 y=251 w=13 h=13 | ink RGB (75, 78, 89) on background RGB (14, 16, 22) → contrast 2.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=514 y=251 w=24 h=13 | x=514 y=251 w=24 h=13 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=237 y=252 w=8 h=12 | x=237 y=252 w=8 h=12 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=763 y=275 w=46 h=16 | x=763 y=275 w=46 h=16 | ink RGB (114, 116, 122) on background RGB (19, 21, 28) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=806 y=275 w=22 h=13 | x=806 y=275 w=22 h=13 | ink RGB (114, 116, 122) on background RGB (19, 21, 28) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=762 y=294 w=53 h=13 | x=762 y=294 w=53 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=814 y=294 w=20 h=13 | x=814 y=294 w=20 h=13 | ink RGB (81, 84, 96) on background RGB (19, 21, 28) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=834 y=294 w=33 h=13 | x=834 y=294 w=33 h=13 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=869 y=294 w=13 h=13 | x=869 y=294 w=13 h=13 | ink RGB (72, 75, 86) on background RGB (19, 21, 28) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=884 y=294 w=63 h=16 | x=884 y=294 w=63 h=16 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=962 y=294 w=25 h=13 | x=962 y=294 w=25 h=13 | ink RGB (82, 85, 97) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1067 y=294 w=66 h=16 | x=1067 y=294 w=66 h=16 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=984 y=295 w=62 h=12 | x=984 y=295 w=62 h=12 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1043 y=295 w=27 h=12 | x=1043 y=295 w=27 h=12 | ink RGB (80, 84, 95) on background RGB (19, 21, 28) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1130 y=295 w=20 h=15 | x=1130 y=295 w=20 h=15 | ink RGB (80, 84, 95) on background RGB (19, 21, 28) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=555 y=873 w=25 h=13 | x=555 y=873 w=25 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=815 y=873 w=14 h=14 | x=815 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=514 y=874 w=35 h=12 | x=514 y=874 w=35 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
 
 ### `review-walk-1.0-600`
 
@@ -1564,47 +1163,6 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=12 y=186 w=4 h=3 | x=12 y=186 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=12 y=216 w=4 h=3 | x=12 y=216 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=434 y=24 w=34 h=15 | x=434 y=24 w=34 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=489 y=24 w=20 h=16 | x=489 y=24 w=20 h=16 | ink RGB (117, 119, 125) on background RGB (23, 26, 35) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=464 y=25 w=12 h=14 | x=464 y=25 w=12 h=14 | ink RGB (87, 90, 102) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=523 y=82 w=14 h=16 | x=523 y=82 w=14 h=16 | ink RGB (95, 97, 103) on background RGB (14, 16, 22) → contrast 3.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=564 y=84 w=12 h=12 | x=564 y=84 w=12 h=12 | ink RGB (93, 95, 101) on background RGB (14, 16, 22) → contrast 3.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=85 w=43 h=13 | x=10 y=85 w=43 h=13 | ink RGB (109, 111, 116) on background RGB (14, 16, 22) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=85 w=11 h=13 | x=58 y=85 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=121 w=42 h=16 | x=18 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=61 y=121 w=14 h=16 | x=61 y=121 w=14 h=16 | ink RGB (86, 89, 101) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=121 w=20 h=16 | x=72 y=121 w=20 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=89 y=121 w=6 h=15 | x=89 y=121 w=6 h=15 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=22 y=158 w=42 h=16 | x=22 y=158 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=158 w=59 h=16 | x=72 y=158 w=59 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=19 y=161 w=6 h=12 | x=19 y=161 w=6 h=12 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=133 y=195 w=47 h=16 | x=133 y=195 w=47 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=177 y=195 w=6 h=15 | x=177 y=195 w=6 h=15 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=425 y=195 w=42 h=15 | x=425 y=195 w=42 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=564 y=239 w=12 h=12 | x=564 y=239 w=12 h=12 | ink RGB (48, 89, 64) on background RGB (14, 16, 22) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=11 y=240 w=18 h=13 | x=11 y=240 w=18 h=13 | ink RGB (115, 117, 123) on background RGB (14, 16, 22) → contrast 4.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=26 y=240 w=24 h=13 | x=26 y=240 w=24 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=240 w=11 h=13 | x=55 y=240 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=19 y=284 w=46 h=16 | x=19 y=284 w=46 h=16 | ink RGB (114, 116, 122) on background RGB (19, 21, 28) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=62 y=284 w=22 h=13 | x=62 y=284 w=22 h=13 | ink RGB (114, 116, 122) on background RGB (19, 21, 28) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=303 w=53 h=13 | x=18 y=303 w=53 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=70 y=303 w=20 h=13 | x=70 y=303 w=20 h=13 | ink RGB (81, 84, 96) on background RGB (19, 21, 28) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=90 y=303 w=33 h=13 | x=90 y=303 w=33 h=13 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=125 y=303 w=13 h=13 | x=125 y=303 w=13 h=13 | ink RGB (72, 75, 86) on background RGB (19, 21, 28) → contrast 2.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=140 y=303 w=63 h=16 | x=140 y=303 w=63 h=16 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=218 y=303 w=25 h=13 | x=218 y=303 w=25 h=13 | ink RGB (82, 85, 97) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=323 y=303 w=66 h=16 | x=323 y=303 w=66 h=16 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=240 y=304 w=62 h=12 | x=240 y=304 w=62 h=12 | ink RGB (86, 89, 101) on background RGB (19, 21, 28) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=299 y=304 w=27 h=12 | x=299 y=304 w=27 h=12 | ink RGB (80, 84, 95) on background RGB (19, 21, 28) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=386 y=304 w=20 h=15 | x=386 y=304 w=20 h=15 | ink RGB (80, 84, 95) on background RGB (19, 21, 28) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=228 y=339 w=24 h=16 | x=228 y=339 w=24 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=293 y=339 w=32 h=16 | x=293 y=339 w=32 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=325 y=340 w=10 h=15 | x=325 y=340 w=10 h=15 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=255 y=873 w=25 h=13 | x=255 y=873 w=25 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=365 y=873 w=14 h=14 | x=365 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=214 y=874 w=35 h=12 | x=214 y=874 w=35 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
 
 ### `search-palette-1.0-1000`
 
@@ -1646,57 +1204,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=653 y=142 w=4 h=3 | x=653 y=142 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=562 y=400 w=3 h=3 | x=562 y=400 w=3 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=579 y=9 w=11 h=13 | x=579 y=9 w=11 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=443 y=24 w=28 h=15 | x=443 y=24 w=28 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=468 y=24 w=16 h=15 | x=468 y=24 w=16 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=923 y=82 w=14 h=16 | x=923 y=82 w=14 h=16 | ink RGB (95, 97, 103) on background RGB (14, 16, 22) → contrast 3.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=84 w=12 h=12 | x=964 y=84 w=12 h=12 | ink RGB (93, 95, 101) on background RGB (14, 16, 22) → contrast 3.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=85 w=43 h=13 | x=10 y=85 w=43 h=13 | ink RGB (109, 111, 116) on background RGB (14, 16, 22) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=85 w=11 h=13 | x=58 y=85 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=121 w=42 h=16 | x=18 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=61 y=121 w=14 h=16 | x=61 y=121 w=14 h=16 | ink RGB (86, 89, 101) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=121 w=20 h=16 | x=72 y=121 w=20 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=89 y=121 w=6 h=15 | x=89 y=121 w=6 h=15 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=342 y=121 w=42 h=16 | x=342 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=393 y=121 w=59 h=16 | x=393 y=121 w=59 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=714 y=121 w=47 h=16 | x=714 y=121 w=47 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=758 y=121 w=6 h=15 | x=758 y=121 w=6 h=15 | ink RGB (88, 90, 97) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=885 y=121 w=42 h=15 | x=885 y=121 w=42 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=339 y=124 w=6 h=12 | x=339 y=124 w=6 h=12 | ink RGB (66, 69, 80) on background RGB (23, 26, 35) → contrast 1.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=165 w=12 h=12 | x=964 y=165 w=12 h=12 | ink RGB (48, 89, 64) on background RGB (14, 16, 22) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=11 y=166 w=18 h=13 | x=11 y=166 w=18 h=13 | ink RGB (115, 117, 123) on background RGB (14, 16, 22) → contrast 4.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=26 y=166 w=24 h=13 | x=26 y=166 w=24 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=166 w=11 h=13 | x=55 y=166 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=428 y=203 w=24 h=16 | x=428 y=203 w=24 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=449 y=203 w=42 h=20 | x=449 y=203 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=493 y=203 w=32 h=16 | x=493 y=203 w=32 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=531 y=203 w=42 h=20 | x=531 y=203 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=525 y=204 w=10 h=15 | x=525 y=204 w=10 h=15 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=337 y=230 w=58 h=16 | x=337 y=230 w=58 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=395 y=230 w=36 h=16 | x=395 y=230 w=36 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=428 y=230 w=15 h=13 | x=428 y=230 w=15 h=13 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=442 y=230 w=64 h=16 | x=442 y=230 w=64 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=503 y=230 w=28 h=13 | x=503 y=230 w=28 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=547 y=230 w=30 h=13 | x=547 y=230 w=30 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=574 y=230 w=30 h=13 | x=574 y=230 w=30 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=604 y=230 w=21 h=13 | x=604 y=230 w=21 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=626 y=230 w=13 h=13 | x=626 y=230 w=13 h=13 | ink RGB (75, 78, 89) on background RGB (14, 16, 22) → contrast 2.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=636 y=230 w=24 h=13 | x=636 y=230 w=24 h=13 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=359 y=231 w=8 h=12 | x=359 y=231 w=8 h=12 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=258 w=29 h=13 | x=10 y=258 w=29 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=36 y=258 w=23 h=13 | x=36 y=258 w=23 h=13 | ink RGB (112, 114, 120) on background RGB (14, 16, 22) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=724 y=258 w=26 h=13 | x=724 y=258 w=26 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=754 y=258 w=18 h=13 | x=754 y=258 w=18 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=285 w=18 h=15 | x=31 y=285 w=18 h=15 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=52 y=285 w=8 h=15 | x=52 y=285 w=8 h=15 | ink RGB (117, 119, 125) on background RGB (14, 16, 22) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=286 w=16 h=14 | x=18 y=286 w=16 h=14 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=934 y=287 w=25 h=13 | x=934 y=287 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=287 w=17 h=13 | x=964 y=287 w=17 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=565 y=873 w=14 h=14 | x=565 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=347 y=874 w=35 h=13 | x=347 y=874 w=35 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=388 y=874 w=25 h=12 | x=388 y=874 w=25 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=339 y=124 w=6 h=12 | x=339 y=124 w=6 h=12 | ink RGB (121, 125, 142) on background RGB (35, 39, 52) → contrast 3.6:1; role class Body; scrim-recovered pair |
 
 ### `search-palette-1.0-1500`
 
@@ -1736,57 +1244,6 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=986 y=142 w=4 h=3 | x=986 y=142 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=812 y=400 w=3 h=3 | x=812 y=400 w=3 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=829 y=9 w=11 h=13 | x=829 y=9 w=11 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=693 y=24 w=28 h=15 | x=693 y=24 w=28 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=718 y=24 w=16 h=15 | x=718 y=24 w=16 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1423 y=82 w=14 h=16 | x=1423 y=82 w=14 h=16 | ink RGB (95, 97, 103) on background RGB (14, 16, 22) → contrast 3.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1464 y=84 w=12 h=12 | x=1464 y=84 w=12 h=12 | ink RGB (93, 95, 101) on background RGB (14, 16, 22) → contrast 3.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=85 w=43 h=13 | x=10 y=85 w=43 h=13 | ink RGB (109, 111, 116) on background RGB (14, 16, 22) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=85 w=11 h=13 | x=58 y=85 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=121 w=42 h=16 | x=18 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=61 y=121 w=14 h=16 | x=61 y=121 w=14 h=16 | ink RGB (86, 89, 101) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=121 w=20 h=16 | x=72 y=121 w=20 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=89 y=121 w=6 h=15 | x=89 y=121 w=6 h=15 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=509 y=121 w=42 h=16 | x=509 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=559 y=121 w=59 h=16 | x=559 y=121 w=59 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1089 y=121 w=47 h=16 | x=1089 y=121 w=47 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1133 y=121 w=6 h=15 | x=1133 y=121 w=6 h=15 | ink RGB (88, 90, 97) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1344 y=121 w=41 h=15 | x=1344 y=121 w=41 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=506 y=124 w=6 h=12 | x=506 y=124 w=6 h=12 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=159 w=29 h=13 | x=10 y=159 w=29 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=36 y=159 w=23 h=13 | x=36 y=159 w=23 h=13 | ink RGB (112, 114, 120) on background RGB (14, 16, 22) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1099 y=159 w=26 h=13 | x=1099 y=159 w=26 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1129 y=159 w=18 h=13 | x=1129 y=159 w=18 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=186 w=18 h=15 | x=31 y=186 w=18 h=15 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=52 y=186 w=8 h=15 | x=52 y=186 w=8 h=15 | ink RGB (117, 119, 125) on background RGB (14, 16, 22) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=187 w=16 h=14 | x=18 y=187 w=16 h=14 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1434 y=188 w=25 h=13 | x=1434 y=188 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1464 y=188 w=17 h=13 | x=1464 y=188 w=17 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=306 y=224 w=24 h=16 | x=306 y=224 w=24 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=327 y=224 w=42 h=20 | x=327 y=224 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=371 y=224 w=32 h=16 | x=371 y=224 w=32 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=409 y=224 w=42 h=20 | x=409 y=224 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=403 y=225 w=10 h=15 | x=403 y=225 w=10 h=15 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=1464 y=230 w=12 h=12 | x=1464 y=230 w=12 h=12 | ink RGB (48, 89, 64) on background RGB (14, 16, 22) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=755 y=231 w=18 h=13 | x=755 y=231 w=18 h=13 | ink RGB (115, 117, 123) on background RGB (14, 16, 22) → contrast 4.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=770 y=231 w=24 h=13 | x=770 y=231 w=24 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=799 y=231 w=11 h=13 | x=799 y=231 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=215 y=251 w=58 h=16 | x=215 y=251 w=58 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=273 y=251 w=36 h=16 | x=273 y=251 w=36 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=306 y=251 w=15 h=13 | x=306 y=251 w=15 h=13 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=320 y=251 w=64 h=16 | x=320 y=251 w=64 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=381 y=251 w=28 h=13 | x=381 y=251 w=28 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=425 y=251 w=30 h=13 | x=425 y=251 w=30 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=452 y=251 w=30 h=13 | x=452 y=251 w=30 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=482 y=251 w=21 h=13 | x=482 y=251 w=21 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=504 y=251 w=13 h=13 | x=504 y=251 w=13 h=13 | ink RGB (75, 78, 89) on background RGB (14, 16, 22) → contrast 2.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=514 y=251 w=24 h=13 | x=514 y=251 w=24 h=13 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=237 y=252 w=8 h=12 | x=237 y=252 w=8 h=12 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=555 y=873 w=25 h=13 | x=555 y=873 w=25 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=815 y=873 w=14 h=14 | x=815 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=514 y=874 w=35 h=12 | x=514 y=874 w=35 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
 
 ### `search-palette-1.0-600`
 
@@ -1821,48 +1278,6 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=12 y=216 w=4 h=3 | x=12 y=216 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=362 y=400 w=3 h=3 | x=362 y=400 w=3 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=434 y=24 w=34 h=15 | x=434 y=24 w=34 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=489 y=24 w=20 h=16 | x=489 y=24 w=20 h=16 | ink RGB (117, 119, 125) on background RGB (23, 26, 35) → contrast 3.9:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=464 y=25 w=12 h=14 | x=464 y=25 w=12 h=14 | ink RGB (87, 90, 102) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=523 y=82 w=14 h=16 | x=523 y=82 w=14 h=16 | ink RGB (95, 97, 103) on background RGB (14, 16, 22) → contrast 3.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=564 y=84 w=12 h=12 | x=564 y=84 w=12 h=12 | ink RGB (93, 95, 101) on background RGB (14, 16, 22) → contrast 3.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=85 w=43 h=13 | x=10 y=85 w=43 h=13 | ink RGB (109, 111, 116) on background RGB (14, 16, 22) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=85 w=11 h=13 | x=58 y=85 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=121 w=42 h=16 | x=18 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=61 y=121 w=14 h=16 | x=61 y=121 w=14 h=16 | ink RGB (86, 89, 101) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=121 w=20 h=16 | x=72 y=121 w=20 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=89 y=121 w=6 h=15 | x=89 y=121 w=6 h=15 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=22 y=158 w=42 h=16 | x=22 y=158 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=158 w=59 h=16 | x=72 y=158 w=59 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=19 y=161 w=6 h=12 | x=19 y=161 w=6 h=12 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=133 y=195 w=47 h=16 | x=133 y=195 w=47 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=177 y=195 w=6 h=15 | x=177 y=195 w=6 h=15 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=425 y=195 w=42 h=15 | x=425 y=195 w=42 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=564 y=239 w=12 h=12 | x=564 y=239 w=12 h=12 | ink RGB (48, 89, 64) on background RGB (14, 16, 22) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=11 y=240 w=18 h=13 | x=11 y=240 w=18 h=13 | ink RGB (115, 117, 123) on background RGB (14, 16, 22) → contrast 4.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=26 y=240 w=24 h=13 | x=26 y=240 w=24 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=240 w=11 h=13 | x=55 y=240 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=228 y=277 w=24 h=16 | x=228 y=277 w=24 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=249 y=277 w=42 h=20 | x=249 y=277 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=293 y=277 w=32 h=16 | x=293 y=277 w=32 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=331 y=277 w=42 h=20 | x=331 y=277 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=325 y=278 w=10 h=15 | x=325 y=278 w=10 h=15 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=137 y=304 w=58 h=16 | x=137 y=304 w=58 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=195 y=304 w=36 h=16 | x=195 y=304 w=36 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=228 y=304 w=15 h=13 | x=228 y=304 w=15 h=13 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=242 y=304 w=64 h=16 | x=242 y=304 w=64 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=303 y=304 w=28 h=13 | x=303 y=304 w=28 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=347 y=304 w=30 h=13 | x=347 y=304 w=30 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=374 y=304 w=30 h=13 | x=374 y=304 w=30 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=404 y=304 w=21 h=13 | x=404 y=304 w=21 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=426 y=304 w=13 h=13 | x=426 y=304 w=13 h=13 | ink RGB (75, 78, 89) on background RGB (14, 16, 22) → contrast 2.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=436 y=304 w=24 h=13 | x=436 y=304 w=24 h=13 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=159 y=305 w=8 h=12 | x=159 y=305 w=8 h=12 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=255 y=873 w=25 h=13 | x=255 y=873 w=25 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=365 y=873 w=14 h=14 | x=365 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=214 y=874 w=35 h=12 | x=214 y=874 w=35 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
 
 ### `search-palette-empty-1.0-1000`
 
@@ -1898,57 +1313,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=653 y=112 w=4 h=3 | x=653 y=112 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=653 y=142 w=4 h=3 | x=653 y=142 w=4 h=3 | text line height 3 px (1 component) → em ≈ 4.3 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=579 y=9 w=11 h=13 | x=579 y=9 w=11 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=443 y=24 w=28 h=15 | x=443 y=24 w=28 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=468 y=24 w=16 h=15 | x=468 y=24 w=16 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=923 y=82 w=14 h=16 | x=923 y=82 w=14 h=16 | ink RGB (95, 97, 103) on background RGB (14, 16, 22) → contrast 3.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=84 w=12 h=12 | x=964 y=84 w=12 h=12 | ink RGB (93, 95, 101) on background RGB (14, 16, 22) → contrast 3.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=85 w=43 h=13 | x=10 y=85 w=43 h=13 | ink RGB (109, 111, 116) on background RGB (14, 16, 22) → contrast 3.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=58 y=85 w=11 h=13 | x=58 y=85 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=121 w=42 h=16 | x=18 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=61 y=121 w=14 h=16 | x=61 y=121 w=14 h=16 | ink RGB (86, 89, 101) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=72 y=121 w=20 h=16 | x=72 y=121 w=20 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=89 y=121 w=6 h=15 | x=89 y=121 w=6 h=15 | ink RGB (82, 86, 97) on background RGB (23, 26, 35) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=342 y=121 w=42 h=16 | x=342 y=121 w=42 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=393 y=121 w=59 h=16 | x=393 y=121 w=59 h=16 | ink RGB (87, 91, 103) on background RGB (23, 26, 35) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=714 y=121 w=47 h=16 | x=714 y=121 w=47 h=16 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=758 y=121 w=6 h=15 | x=758 y=121 w=6 h=15 | ink RGB (88, 90, 97) on background RGB (23, 26, 35) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=885 y=121 w=42 h=15 | x=885 y=121 w=42 h=15 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=339 y=124 w=6 h=12 | x=339 y=124 w=6 h=12 | ink RGB (66, 69, 80) on background RGB (23, 26, 35) → contrast 1.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=165 w=12 h=12 | x=964 y=165 w=12 h=12 | ink RGB (48, 89, 64) on background RGB (14, 16, 22) → contrast 2.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=11 y=166 w=18 h=13 | x=11 y=166 w=18 h=13 | ink RGB (115, 117, 123) on background RGB (14, 16, 22) → contrast 4.1:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=26 y=166 w=24 h=13 | x=26 y=166 w=24 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=166 w=11 h=13 | x=55 y=166 w=11 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=428 y=203 w=24 h=16 | x=428 y=203 w=24 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=449 y=203 w=42 h=20 | x=449 y=203 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=493 y=203 w=32 h=16 | x=493 y=203 w=32 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=531 y=203 w=42 h=20 | x=531 y=203 w=42 h=20 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=525 y=204 w=10 h=15 | x=525 y=204 w=10 h=15 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=337 y=230 w=58 h=16 | x=337 y=230 w=58 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=395 y=230 w=36 h=16 | x=395 y=230 w=36 h=16 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=428 y=230 w=15 h=13 | x=428 y=230 w=15 h=13 | ink RGB (83, 86, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=442 y=230 w=64 h=16 | x=442 y=230 w=64 h=16 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=503 y=230 w=28 h=13 | x=503 y=230 w=28 h=13 | ink RGB (81, 84, 96) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=547 y=230 w=30 h=13 | x=547 y=230 w=30 h=13 | ink RGB (80, 83, 95) on background RGB (14, 16, 22) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=574 y=230 w=30 h=13 | x=574 y=230 w=30 h=13 | ink RGB (81, 85, 96) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=604 y=230 w=21 h=13 | x=604 y=230 w=21 h=13 | ink RGB (84, 87, 99) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=626 y=230 w=13 h=13 | x=626 y=230 w=13 h=13 | ink RGB (75, 78, 89) on background RGB (14, 16, 22) → contrast 2.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=636 y=230 w=24 h=13 | x=636 y=230 w=24 h=13 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=359 y=231 w=8 h=12 | x=359 y=231 w=8 h=12 | ink RGB (82, 85, 97) on background RGB (14, 16, 22) → contrast 2.6:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=258 w=29 h=13 | x=10 y=258 w=29 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=36 y=258 w=23 h=13 | x=36 y=258 w=23 h=13 | ink RGB (112, 114, 120) on background RGB (14, 16, 22) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=724 y=258 w=26 h=13 | x=724 y=258 w=26 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=754 y=258 w=18 h=13 | x=754 y=258 w=18 h=13 | ink RGB (119, 121, 127) on background RGB (14, 16, 22) → contrast 4.4:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=31 y=285 w=18 h=15 | x=31 y=285 w=18 h=15 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=52 y=285 w=8 h=15 | x=52 y=285 w=8 h=15 | ink RGB (117, 119, 125) on background RGB (14, 16, 22) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=18 y=286 w=16 h=14 | x=18 y=286 w=16 h=14 | ink RGB (118, 120, 126) on background RGB (14, 16, 22) → contrast 4.3:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=934 y=287 w=25 h=13 | x=934 y=287 w=25 h=13 | ink RGB (86, 89, 101) on background RGB (14, 16, 22) → contrast 2.7:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=964 y=287 w=17 h=13 | x=964 y=287 w=17 h=13 | ink RGB (87, 91, 103) on background RGB (14, 16, 22) → contrast 2.8:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=14 y=862 w=36 h=36 | x=14 y=862 w=36 h=36 | ink RGB (87, 91, 103) on background RGB (19, 21, 28) → contrast 2.7:1; role class Large; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=55 y=873 w=23 h=13 | x=55 y=873 w=23 h=13 | ink RGB (83, 86, 98) on background RGB (19, 21, 28) → contrast 2.5:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=565 y=873 w=14 h=14 | x=565 y=873 w=14 h=14 | ink RGB (120, 122, 128) on background RGB (19, 21, 28) → contrast 4.2:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=347 y=874 w=35 h=13 | x=347 y=874 w=35 h=13 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=388 y=874 w=25 h=12 | x=388 y=874 w=25 h=12 | ink RGB (120, 122, 128) on background RGB (23, 26, 35) → contrast 4.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=339 y=124 w=6 h=12 | x=339 y=124 w=6 h=12 | ink RGB (121, 125, 142) on background RGB (35, 39, 52) → contrast 3.6:1; role class Body; scrim-recovered pair |
 
 ### `settings-1.0-1000`
 
@@ -1995,9 +1360,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 | Q1 | fix-now | - | x=702 y=215 w=32 h=16 | x=702 y=215 w=32 h=16 | ink RGB (123, 130, 151) on background RGB (29, 32, 40) → contrast 4.3:1; role class Body |
 | Q1 | fix-now | - | x=731 y=215 w=48 h=16 | x=731 y=215 w=48 h=16 | ink RGB (123, 130, 151) on background RGB (29, 32, 40) → contrast 4.3:1; role class Body |
-| Q1 | accept-as-legacy | - | x=748 y=216 w=6 h=14 | x=748 y=216 w=6 h=14 | ink RGB (91, 97, 114) on background RGB (29, 32, 40) → contrast 2.6:1; role class Body; scrim-blend ink |
 | Q1 | fix-now | - | x=168 y=505 w=22 h=15 | x=168 y=505 w=22 h=15 | ink RGB (123, 130, 151) on background RGB (29, 32, 40) → contrast 4.3:1; role class Body |
-| Q1 | accept-as-legacy | - | x=118 y=690 w=12 h=12 | x=118 y=690 w=12 h=12 | ink RGB (70, 89, 132) on background RGB (29, 32, 40) → contrast 2.3:1; role class Body; scrim-blend ink |
 
 ### `settings-1.0-1500`
 
@@ -2044,9 +1407,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 | Q1 | fix-now | - | x=1077 y=215 w=32 h=16 | x=1077 y=215 w=32 h=16 | ink RGB (123, 130, 151) on background RGB (29, 32, 40) → contrast 4.3:1; role class Body |
 | Q1 | fix-now | - | x=1106 y=215 w=48 h=16 | x=1106 y=215 w=48 h=16 | ink RGB (123, 130, 151) on background RGB (29, 32, 40) → contrast 4.3:1; role class Body |
-| Q1 | accept-as-legacy | - | x=1123 y=216 w=6 h=14 | x=1123 y=216 w=6 h=14 | ink RGB (91, 97, 114) on background RGB (29, 32, 40) → contrast 2.6:1; role class Body; scrim-blend ink |
 | Q1 | fix-now | - | x=209 y=505 w=22 h=15 | x=209 y=505 w=22 h=15 | ink RGB (123, 130, 151) on background RGB (29, 32, 40) → contrast 4.3:1; role class Body |
-| Q1 | accept-as-legacy | - | x=118 y=690 w=12 h=12 | x=118 y=690 w=12 h=12 | ink RGB (70, 89, 132) on background RGB (29, 32, 40) → contrast 2.3:1; role class Body; scrim-blend ink |
 
 ### `settings-1.0-600`
 
@@ -2066,9 +1427,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 | Q1 | fix-now | - | x=402 y=215 w=32 h=16 | x=402 y=215 w=32 h=16 | ink RGB (123, 130, 151) on background RGB (29, 32, 40) → contrast 4.3:1; role class Body |
 | Q1 | fix-now | - | x=431 y=215 w=48 h=16 | x=431 y=215 w=48 h=16 | ink RGB (123, 130, 151) on background RGB (29, 32, 40) → contrast 4.3:1; role class Body |
-| Q1 | accept-as-legacy | - | x=448 y=216 w=6 h=14 | x=448 y=216 w=6 h=14 | ink RGB (91, 97, 114) on background RGB (29, 32, 40) → contrast 2.6:1; role class Body; scrim-blend ink |
 | Q1 | fix-now | - | x=134 y=505 w=22 h=15 | x=134 y=505 w=22 h=15 | ink RGB (123, 130, 151) on background RGB (29, 32, 40) → contrast 4.3:1; role class Body |
-| Q1 | accept-as-legacy | - | x=118 y=690 w=12 h=12 | x=118 y=690 w=12 h=12 | ink RGB (70, 89, 132) on background RGB (29, 32, 40) → contrast 2.3:1; role class Body; scrim-blend ink |
 
 ### `settings-light-1.0-1000`
 
@@ -2113,31 +1472,31 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=980 y=801 w=4 h=4 | x=980 y=801 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 | Q1 | fix-now | - | x=26 y=88 w=9 h=12 | x=26 y=88 w=9 h=12 | ink RGB (172, 174, 177) on background RGB (255, 255, 255) → contrast 2.2:1; role class Body |
-| Q1 | accept-as-legacy | - | x=260 y=170 w=6 h=15 | x=260 y=170 w=6 h=15 | ink RGB (111, 112, 112) on background RGB (238, 240, 242) → contrast 4.3:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=260 y=170 w=6 h=15 | x=260 y=170 w=6 h=15 | ink RGB (111, 112, 112) on background RGB (238, 240, 242) → contrast 4.3:1; role class Body |
 | Q1 | fix-now | - | x=748 y=170 w=6 h=15 | x=748 y=170 w=6 h=15 | ink RGB (152, 156, 166) on background RGB (247, 248, 248) → contrast 2.6:1; role class Body |
-| Q1 | accept-as-legacy | - | x=170 y=215 w=6 h=15 | x=170 y=215 w=6 h=15 | ink RGB (120, 124, 128) on background RGB (238, 240, 242) → contrast 3.7:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=170 y=215 w=6 h=15 | x=170 y=215 w=6 h=15 | ink RGB (120, 124, 128) on background RGB (238, 240, 242) → contrast 3.7:1; role class Body |
 
 ### `task-view-0.5-500`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| A1 | fix-later | - | x=44 y=40 w=6 h=10 | x=88 y=80 w=12 h=20 | left edge at 44 px; nearest shared grid column 50 px (delta 6 px) |
 | A1 | fix-later | - | x=47 y=227 w=21 h=6 | x=94 y=454 w=42 h=12 | left edge at 47 px; nearest shared grid column 50 px (delta 3 px) |
 | A1 | fix-later | - | x=57 y=227 w=11 h=6 | x=114 y=454 w=22 h=12 | left edge at 57 px; nearest shared grid column 53 px (delta 4 px) |
-| A1 | fix-later | - | x=69 y=40 w=10 h=10 | x=138 y=80 w=20 h=20 | left edge at 69 px; nearest shared grid column 64 px (delta 5 px) |
-| A1 | fix-later | - | x=113 y=4 w=9 h=24 | x=226 y=8 w=18 h=48 | left edge at 113 px; nearest shared grid column 118 px (delta 5 px) |
-| A1 | accept-as-legacy | - | x=134 y=4 w=6 h=24 | x=268 y=8 w=12 h=48 | left edge at 134 px; nearest shared grid column 141 px (delta 7 px) |
-| A1 | fix-later | - | x=156 y=4 w=20 h=24 | x=312 y=8 w=40 h=48 | left edge at 156 px; nearest shared grid column 150 px (delta 6 px) |
-| A1 | accept-as-legacy | - | x=207 y=4 w=6 h=24 | x=414 y=8 w=12 h=48 | left edge at 207 px; nearest shared grid column 214 px (delta 7 px) |
-| A1 | accept-as-legacy | - | x=225 y=4 w=14 h=24 | x=450 y=8 w=28 h=48 | left edge at 225 px; nearest shared grid column 218 px (delta 7 px) |
-| A1 | accept-as-legacy | - | x=227 y=40 w=7 h=10 | x=454 y=80 w=14 h=20 | left edge at 227 px; nearest shared grid column 218 px (delta 9 px) |
-| A1 | fix-later | - | x=248 y=59 w=21 h=6 | x=496 y=118 w=42 h=12 | left edge at 248 px; nearest shared grid column 244 px (delta 4 px) |
-| A1 | accept-as-legacy | - | x=261 y=40 w=14 h=10 | x=522 y=80 w=28 h=20 | left edge at 261 px; nearest shared grid column 244 px (delta 17 px) |
-| A1 | accept-as-legacy | - | x=274 y=4 w=8 h=24 | x=548 y=8 w=16 h=48 | left edge at 274 px; nearest shared grid column 303 px (delta 29 px) |
-| A1 | accept-as-legacy | - | x=288 y=4 w=11 h=24 | x=576 y=8 w=22 h=48 | left edge at 288 px; nearest shared grid column 303 px (delta 15 px) |
-| A1 | fix-later | - | x=306 y=4 w=6 h=24 | x=612 y=8 w=12 h=48 | left edge at 306 px; nearest shared grid column 304 px (delta 2 px) |
-| A1 | fix-later | - | x=310 y=40 w=8 h=10 | x=620 y=80 w=16 h=20 | left edge at 310 px; nearest shared grid column 313 px (delta 3 px) |
-| A1 | accept-as-legacy | - | x=324 y=40 w=11 h=10 | x=648 y=80 w=22 h=20 | left edge at 324 px; nearest shared grid column 313 px (delta 11 px) |
+| A1 | accept-as-legacy | - | x=90 y=4 w=14 h=24 | x=180 y=8 w=28 h=48 | left edge at 90 px; nearest shared grid column 77 px (delta 13 px) |
+| A1 | accept-as-legacy | - | x=100 y=40 w=6 h=10 | x=200 y=80 w=12 h=20 | left edge at 100 px; nearest shared grid column 77 px (delta 23 px) |
+| A1 | accept-as-legacy | - | x=113 y=4 w=9 h=24 | x=226 y=8 w=18 h=48 | left edge at 113 px; nearest shared grid column 123 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=141 y=4 w=12 h=24 | x=282 y=8 w=24 h=48 | left edge at 141 px; nearest shared grid column 134 px (delta 7 px) |
+| A1 | fix-later | - | x=185 y=40 w=11 h=10 | x=370 y=80 w=22 h=20 | left edge at 185 px; nearest shared grid column 182 px (delta 3 px) |
+| A1 | accept-as-legacy | - | x=191 y=4 w=7 h=24 | x=382 y=8 w=14 h=48 | left edge at 191 px; nearest shared grid column 182 px (delta 9 px) |
+| A1 | accept-as-legacy | - | x=207 y=4 w=6 h=24 | x=414 y=8 w=12 h=48 | left edge at 207 px; nearest shared grid column 225 px (delta 18 px) |
+| A1 | accept-as-legacy | - | x=235 y=40 w=7 h=10 | x=470 y=80 w=14 h=20 | left edge at 235 px; nearest shared grid column 226 px (delta 9 px) |
+| A1 | accept-as-legacy | - | x=248 y=59 w=21 h=6 | x=496 y=118 w=42 h=12 | left edge at 248 px; nearest shared grid column 268 px (delta 20 px) |
+| A1 | fix-later | - | x=274 y=4 w=8 h=24 | x=548 y=8 w=16 h=48 | left edge at 274 px; nearest shared grid column 269 px (delta 5 px) |
+| A1 | accept-as-legacy | - | x=288 y=4 w=11 h=24 | x=576 y=8 w=22 h=48 | left edge at 288 px; nearest shared grid column 269 px (delta 19 px) |
+| A1 | fix-later | - | x=306 y=4 w=6 h=24 | x=612 y=8 w=12 h=48 | left edge at 306 px; nearest shared grid column 312 px (delta 6 px) |
+| A1 | fix-later | - | x=318 y=40 w=8 h=10 | x=636 y=80 w=16 h=20 | left edge at 318 px; nearest shared grid column 313 px (delta 5 px) |
+| A1 | accept-as-legacy | - | x=332 y=40 w=11 h=10 | x=664 y=80 w=22 h=20 | left edge at 332 px; nearest shared grid column 313 px (delta 19 px) |
+| A1 | accept-as-legacy | - | x=339 y=482 w=36 h=16 | x=678 y=964 w=72 h=32 | left edge at 339 px; nearest shared grid column 313 px (delta 26 px) |
 | A1 | fix-later | - | x=501 y=59 w=13 h=6 | x=1002 y=118 w=26 h=12 | left edge at 501 px; nearest shared grid column 507 px (delta 6 px) |
 | A1 | accept-as-legacy | - | x=534 y=482 w=6 h=16 | x=1068 y=964 w=12 h=32 | left edge at 534 px; nearest shared grid column 513 px (delta 21 px) |
 | A1 | accept-as-legacy | - | x=607 y=4 w=28 h=24 | x=1214 y=8 w=56 h=48 | left edge at 607 px; nearest shared grid column 513 px (delta 94 px) |
@@ -2163,23 +1522,23 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| A1 | fix-later | - | x=44 y=40 w=6 h=10 | x=88 y=80 w=12 h=20 | left edge at 44 px; nearest shared grid column 50 px (delta 6 px) |
 | A1 | fix-later | - | x=47 y=227 w=21 h=6 | x=94 y=454 w=42 h=12 | left edge at 47 px; nearest shared grid column 50 px (delta 3 px) |
 | A1 | fix-later | - | x=57 y=227 w=11 h=6 | x=114 y=454 w=22 h=12 | left edge at 57 px; nearest shared grid column 53 px (delta 4 px) |
-| A1 | fix-later | - | x=69 y=40 w=10 h=10 | x=138 y=80 w=20 h=20 | left edge at 69 px; nearest shared grid column 64 px (delta 5 px) |
-| A1 | fix-later | - | x=113 y=4 w=9 h=24 | x=226 y=8 w=18 h=48 | left edge at 113 px; nearest shared grid column 118 px (delta 5 px) |
-| A1 | accept-as-legacy | - | x=134 y=4 w=6 h=24 | x=268 y=8 w=12 h=48 | left edge at 134 px; nearest shared grid column 141 px (delta 7 px) |
-| A1 | fix-later | - | x=156 y=4 w=20 h=24 | x=312 y=8 w=40 h=48 | left edge at 156 px; nearest shared grid column 150 px (delta 6 px) |
-| A1 | accept-as-legacy | - | x=207 y=4 w=6 h=24 | x=414 y=8 w=12 h=48 | left edge at 207 px; nearest shared grid column 214 px (delta 7 px) |
-| A1 | accept-as-legacy | - | x=225 y=4 w=14 h=24 | x=450 y=8 w=28 h=48 | left edge at 225 px; nearest shared grid column 218 px (delta 7 px) |
-| A1 | accept-as-legacy | - | x=227 y=40 w=7 h=10 | x=454 y=80 w=14 h=20 | left edge at 227 px; nearest shared grid column 218 px (delta 9 px) |
-| A1 | fix-later | - | x=248 y=59 w=21 h=6 | x=496 y=118 w=42 h=12 | left edge at 248 px; nearest shared grid column 244 px (delta 4 px) |
-| A1 | accept-as-legacy | - | x=261 y=40 w=14 h=10 | x=522 y=80 w=28 h=20 | left edge at 261 px; nearest shared grid column 244 px (delta 17 px) |
-| A1 | accept-as-legacy | - | x=274 y=4 w=8 h=24 | x=548 y=8 w=16 h=48 | left edge at 274 px; nearest shared grid column 303 px (delta 29 px) |
-| A1 | accept-as-legacy | - | x=288 y=4 w=11 h=24 | x=576 y=8 w=22 h=48 | left edge at 288 px; nearest shared grid column 303 px (delta 15 px) |
-| A1 | fix-later | - | x=306 y=4 w=6 h=24 | x=612 y=8 w=12 h=48 | left edge at 306 px; nearest shared grid column 304 px (delta 2 px) |
-| A1 | fix-later | - | x=310 y=40 w=8 h=10 | x=620 y=80 w=16 h=20 | left edge at 310 px; nearest shared grid column 313 px (delta 3 px) |
-| A1 | accept-as-legacy | - | x=324 y=40 w=11 h=10 | x=648 y=80 w=22 h=20 | left edge at 324 px; nearest shared grid column 313 px (delta 11 px) |
+| A1 | accept-as-legacy | - | x=90 y=4 w=14 h=24 | x=180 y=8 w=28 h=48 | left edge at 90 px; nearest shared grid column 77 px (delta 13 px) |
+| A1 | accept-as-legacy | - | x=100 y=40 w=6 h=10 | x=200 y=80 w=12 h=20 | left edge at 100 px; nearest shared grid column 77 px (delta 23 px) |
+| A1 | accept-as-legacy | - | x=113 y=4 w=9 h=24 | x=226 y=8 w=18 h=48 | left edge at 113 px; nearest shared grid column 123 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=141 y=4 w=12 h=24 | x=282 y=8 w=24 h=48 | left edge at 141 px; nearest shared grid column 134 px (delta 7 px) |
+| A1 | fix-later | - | x=185 y=40 w=11 h=10 | x=370 y=80 w=22 h=20 | left edge at 185 px; nearest shared grid column 182 px (delta 3 px) |
+| A1 | accept-as-legacy | - | x=191 y=4 w=7 h=24 | x=382 y=8 w=14 h=48 | left edge at 191 px; nearest shared grid column 182 px (delta 9 px) |
+| A1 | accept-as-legacy | - | x=207 y=4 w=6 h=24 | x=414 y=8 w=12 h=48 | left edge at 207 px; nearest shared grid column 225 px (delta 18 px) |
+| A1 | accept-as-legacy | - | x=235 y=40 w=7 h=10 | x=470 y=80 w=14 h=20 | left edge at 235 px; nearest shared grid column 226 px (delta 9 px) |
+| A1 | accept-as-legacy | - | x=248 y=59 w=21 h=6 | x=496 y=118 w=42 h=12 | left edge at 248 px; nearest shared grid column 268 px (delta 20 px) |
+| A1 | fix-later | - | x=274 y=4 w=8 h=24 | x=548 y=8 w=16 h=48 | left edge at 274 px; nearest shared grid column 269 px (delta 5 px) |
+| A1 | accept-as-legacy | - | x=288 y=4 w=11 h=24 | x=576 y=8 w=22 h=48 | left edge at 288 px; nearest shared grid column 269 px (delta 19 px) |
+| A1 | fix-later | - | x=306 y=4 w=6 h=24 | x=612 y=8 w=12 h=48 | left edge at 306 px; nearest shared grid column 312 px (delta 6 px) |
+| A1 | fix-later | - | x=318 y=40 w=8 h=10 | x=636 y=80 w=16 h=20 | left edge at 318 px; nearest shared grid column 313 px (delta 5 px) |
+| A1 | accept-as-legacy | - | x=332 y=40 w=11 h=10 | x=664 y=80 w=22 h=20 | left edge at 332 px; nearest shared grid column 313 px (delta 19 px) |
+| A1 | accept-as-legacy | - | x=339 y=882 w=36 h=16 | x=678 y=1764 w=72 h=32 | left edge at 339 px; nearest shared grid column 313 px (delta 26 px) |
 | A1 | fix-later | - | x=501 y=59 w=13 h=6 | x=1002 y=118 w=26 h=12 | left edge at 501 px; nearest shared grid column 507 px (delta 6 px) |
 | A1 | accept-as-legacy | - | x=534 y=882 w=6 h=16 | x=1068 y=1764 w=12 h=32 | left edge at 534 px; nearest shared grid column 513 px (delta 21 px) |
 | A1 | accept-as-legacy | - | x=607 y=4 w=28 h=24 | x=1214 y=8 w=56 h=48 | left edge at 607 px; nearest shared grid column 513 px (delta 94 px) |
@@ -2205,14 +1564,16 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| A1 | accept-as-legacy | - | x=724 y=12 w=83 h=72 | x=483 y=8 w=55 h=48 | left edge at 724 px; nearest shared grid column 632 px (delta 92 px) |
-| A1 | accept-as-legacy | - | x=770 y=96 w=19 h=344 | x=513 y=64 w=13 h=229 | left edge at 770 px; nearest shared grid column 632 px (delta 138 px) |
-| A1 | accept-as-legacy | - | x=819 y=96 w=28 h=344 | x=546 y=64 w=19 h=229 | left edge at 819 px; nearest shared grid column 632 px (delta 187 px) |
+| A1 | accept-as-legacy | - | x=263 y=96 w=34 h=344 | x=175 y=64 w=23 h=229 | left edge at 263 px; nearest shared grid column 255 px (delta 8 px) |
+| A1 | accept-as-legacy | - | x=724 y=12 w=83 h=72 | x=483 y=8 w=55 h=48 | left edge at 724 px; nearest shared grid column 546 px (delta 178 px) |
+| A1 | accept-as-legacy | - | x=786 y=96 w=35 h=344 | x=524 y=64 w=23 h=229 | left edge at 786 px; nearest shared grid column 546 px (delta 240 px) |
+| A1 | accept-as-legacy | - | x=843 y=96 w=28 h=344 | x=562 y=64 w=19 h=229 | left edge at 843 px; nearest shared grid column 546 px (delta 297 px) |
 | T1 | accept-as-legacy | - | x=246 y=36 w=14 h=5 | x=164 y=24 w=9 h=3 | text line height 5 px (2 components) → em ≈ 4.8 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=350 y=36 w=6 h=5 | x=233 y=24 w=4 h=3 | text line height 5 px (1 component) → em ≈ 4.8 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=677 y=54 w=26 h=6 | x=451 y=36 w=17 h=4 | text line height 6 px (3 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=354 y=119 w=14 h=6 | x=236 y=79 w=9 h=4 | text line height 6 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=458 y=119 w=6 h=6 | x=305 y=79 w=4 h=4 | text line height 6 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=378 y=119 w=14 h=6 | x=252 y=79 w=9 h=4 | text line height 6 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=482 y=119 w=6 h=6 | x=321 y=79 w=4 h=4 | text line height 6 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=881 y=138 w=27 h=6 | x=587 y=92 w=18 h=4 | text line height 6 px (3 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=91 y=336 w=3 h=3 | x=61 y=224 w=2 h=2 | text line height 3 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=24 y=446 w=48 h=48 | x=16 y=297 w=32 h=32 | text line height 48 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 
@@ -2220,17 +1581,15 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| A1 | accept-as-legacy | - | x=112 y=96 w=27 h=744 | x=75 y=64 w=18 h=496 | left edge at 112 px; nearest shared grid column 101 px (delta 11 px) |
-| A1 | accept-as-legacy | - | x=193 y=96 w=43 h=744 | x=129 y=64 w=29 h=496 | left edge at 193 px; nearest shared grid column 150 px (delta 43 px) |
-| A1 | accept-as-legacy | - | x=202 y=96 w=34 h=744 | x=135 y=64 w=23 h=496 | left edge at 202 px; nearest shared grid column 244 px (delta 42 px) |
-| A1 | accept-as-legacy | - | x=724 y=12 w=83 h=72 | x=483 y=8 w=55 h=48 | left edge at 724 px; nearest shared grid column 632 px (delta 92 px) |
-| A1 | accept-as-legacy | - | x=770 y=96 w=19 h=744 | x=513 y=64 w=13 h=496 | left edge at 770 px; nearest shared grid column 632 px (delta 138 px) |
-| A1 | accept-as-legacy | - | x=819 y=96 w=28 h=744 | x=546 y=64 w=19 h=496 | left edge at 819 px; nearest shared grid column 632 px (delta 187 px) |
+| A1 | accept-as-legacy | - | x=724 y=12 w=83 h=72 | x=483 y=8 w=55 h=48 | left edge at 724 px; nearest shared grid column 546 px (delta 178 px) |
+| A1 | accept-as-legacy | - | x=786 y=96 w=35 h=744 | x=524 y=64 w=23 h=496 | left edge at 786 px; nearest shared grid column 546 px (delta 240 px) |
+| A1 | accept-as-legacy | - | x=843 y=96 w=28 h=744 | x=562 y=64 w=19 h=496 | left edge at 843 px; nearest shared grid column 546 px (delta 297 px) |
 | T1 | accept-as-legacy | - | x=246 y=36 w=14 h=5 | x=164 y=24 w=9 h=3 | text line height 5 px (2 components) → em ≈ 4.8 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=350 y=36 w=6 h=5 | x=233 y=24 w=4 h=3 | text line height 5 px (1 component) → em ≈ 4.8 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=677 y=54 w=26 h=6 | x=451 y=36 w=17 h=4 | text line height 6 px (3 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=354 y=119 w=14 h=6 | x=236 y=79 w=9 h=4 | text line height 6 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=458 y=119 w=6 h=6 | x=305 y=79 w=4 h=4 | text line height 6 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=378 y=119 w=14 h=6 | x=252 y=79 w=9 h=4 | text line height 6 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=482 y=119 w=6 h=6 | x=321 y=79 w=4 h=4 | text line height 6 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=881 y=138 w=27 h=6 | x=587 y=92 w=18 h=4 | text line height 6 px (3 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=91 y=336 w=3 h=3 | x=61 y=224 w=2 h=2 | text line height 3 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=50 y=587 w=3 h=3 | x=33 y=391 w=2 h=2 | text line height 3 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=75 y=673 w=3 h=3 | x=50 y=449 w=2 h=2 | text line height 3 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
@@ -2275,11 +1634,10 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | A1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | left edge at 16 px; nearest shared grid column 22 px (delta 6 px) |
 | A1 | accept-as-legacy | - | x=158 y=404 w=15 h=33 | x=158 y=404 w=15 h=33 | left edge at 158 px; nearest shared grid column 170 px (delta 12 px) |
 | A1 | accept-as-legacy | - | x=221 y=404 w=15 h=33 | x=221 y=404 w=15 h=33 | left edge at 221 px; nearest shared grid column 234 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=372 y=79 w=60 h=20 | x=372 y=79 w=60 h=20 | left edge at 372 px; nearest shared grid column 357 px (delta 15 px) |
-| A1 | accept-as-legacy | - | x=419 y=79 w=13 h=20 | x=419 y=79 w=13 h=20 | left edge at 419 px; nearest shared grid column 357 px (delta 62 px) |
-| A1 | accept-as-legacy | - | x=474 y=8 w=19 h=48 | x=474 y=8 w=19 h=48 | left edge at 474 px; nearest shared grid column 487 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=546 y=79 w=19 h=20 | x=546 y=79 w=19 h=20 | left edge at 546 px; nearest shared grid column 559 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=713 y=8 w=56 h=48 | x=713 y=8 w=56 h=48 | left edge at 713 px; nearest shared grid column 626 px (delta 87 px) |
+| A1 | accept-as-legacy | - | x=388 y=79 w=60 h=20 | x=388 y=79 w=60 h=20 | left edge at 388 px; nearest shared grid column 364 px (delta 24 px) |
+| A1 | accept-as-legacy | - | x=435 y=79 w=13 h=20 | x=435 y=79 w=13 h=20 | left edge at 435 px; nearest shared grid column 488 px (delta 53 px) |
+| A1 | accept-as-legacy | - | x=474 y=8 w=19 h=48 | x=474 y=8 w=19 h=48 | left edge at 474 px; nearest shared grid column 488 px (delta 14 px) |
+| A1 | fix-later | - | x=562 y=79 w=19 h=20 | x=562 y=79 w=19 h=20 | left edge at 562 px; nearest shared grid column 566 px (delta 4 px) |
 | A2 | fix-later | - | x=0 y=56 w=1000 h=23 | x=0 y=56 w=1000 h=23 | gap 23 px vs section median 16 px (delta 7 px) |
 | A2 | fix-later | - | x=0 y=99 w=1000 h=20 | x=0 y=99 w=1000 h=20 | gap 20 px vs section median 16 px (delta 4 px) |
 | A2 | accept-as-legacy | - | x=0 y=128 w=1000 h=3 | x=0 y=128 w=1000 h=3 | gap 3 px vs section median 16 px (delta 13 px) |
@@ -2299,27 +1657,27 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=233 y=23 w=4 h=4 | x=233 y=23 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=335 y=23 w=73 h=17 | x=335 y=23 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | accept-as-legacy | - | x=593 y=23 w=4 h=4 | x=593 y=23 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=236 y=79 w=10 h=4 | x=236 y=79 w=10 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=306 y=79 w=4 h=4 | x=306 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=407 y=79 w=73 h=17 | x=407 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
-| T1 | accept-as-legacy | - | x=666 y=79 w=4 h=4 | x=666 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=252 y=79 w=10 h=4 | x=252 y=79 w=10 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=322 y=79 w=4 h=4 | x=322 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=423 y=79 w=73 h=17 | x=423 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | accept-as-legacy | - | x=682 y=79 w=4 h=4 | x=682 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=20 y=83 w=4 h=6 | x=20 y=83 w=4 h=6 | text line height 6 px (1 component) → em ≈ 8.6 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=172 y=83 w=23 h=17 | x=172 y=83 w=23 h=17 | text line height 17 px (2 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | fix-later | - | x=188 y=83 w=23 h=17 | x=188 y=83 w=23 h=17 | text line height 17 px (2 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=40 y=482 w=6 h=13 | x=40 y=482 w=6 h=13 | ink RGB (107, 111, 125) on background RGB (20, 22, 28) → contrast 3.6:1; role class Body; scrim-blend ink |
 
 ### `task-view-light-1.0-1000`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
 | A1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | left edge at 16 px; nearest shared grid column 22 px (delta 6 px) |
-| A1 | fix-later | - | x=158 y=404 w=15 h=33 | x=158 y=404 w=15 h=33 | left edge at 158 px; nearest shared grid column 154 px (delta 4 px) |
+| A1 | accept-as-legacy | - | x=158 y=404 w=15 h=33 | x=158 y=404 w=15 h=33 | left edge at 158 px; nearest shared grid column 170 px (delta 12 px) |
 | A1 | accept-as-legacy | - | x=221 y=404 w=15 h=33 | x=221 y=404 w=15 h=33 | left edge at 221 px; nearest shared grid column 234 px (delta 13 px) |
-| A1 | fix-later | - | x=279 y=404 w=23 h=33 | x=279 y=404 w=23 h=33 | left edge at 279 px; nearest shared grid column 282 px (delta 3 px) |
-| A1 | fix-later | - | x=372 y=79 w=60 h=21 | x=372 y=79 w=60 h=21 | left edge at 372 px; nearest shared grid column 366 px (delta 6 px) |
-| A1 | accept-as-legacy | - | x=419 y=79 w=13 h=21 | x=419 y=79 w=13 h=21 | left edge at 419 px; nearest shared grid column 366 px (delta 53 px) |
-| A1 | accept-as-legacy | - | x=474 y=21 w=19 h=23 | x=474 y=21 w=19 h=23 | left edge at 474 px; nearest shared grid column 487 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=546 y=79 w=19 h=21 | x=546 y=79 w=19 h=21 | left edge at 546 px; nearest shared grid column 559 px (delta 13 px) |
+| A1 | accept-as-legacy | - | x=279 y=404 w=23 h=33 | x=279 y=404 w=23 h=33 | left edge at 279 px; nearest shared grid column 269 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=347 y=21 w=13 h=23 | x=347 y=21 w=13 h=23 | left edge at 347 px; nearest shared grid column 357 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=388 y=79 w=60 h=21 | x=388 y=79 w=60 h=21 | left edge at 388 px; nearest shared grid column 366 px (delta 22 px) |
+| A1 | accept-as-legacy | - | x=435 y=79 w=13 h=21 | x=435 y=79 w=13 h=21 | left edge at 435 px; nearest shared grid column 366 px (delta 69 px) |
+| A1 | accept-as-legacy | - | x=474 y=21 w=19 h=23 | x=474 y=21 w=19 h=23 | left edge at 474 px; nearest shared grid column 566 px (delta 92 px) |
+| A1 | fix-later | - | x=562 y=79 w=19 h=21 | x=562 y=79 w=19 h=21 | left edge at 562 px; nearest shared grid column 566 px (delta 4 px) |
 | A1 | accept-as-legacy | - | x=748 y=21 w=12 h=23 | x=748 y=21 w=12 h=23 | left edge at 748 px; nearest shared grid column 626 px (delta 122 px) |
 | A2 | fix-later | - | x=0 y=19 w=1000 h=2 | x=0 y=19 w=1000 h=2 | gap 2 px vs section median 10 px (delta 8 px) |
 | A2 | fix-later | - | x=0 y=72 w=1000 h=7 | x=0 y=72 w=1000 h=7 | gap 7 px vs section median 10 px (delta 3 px) |
@@ -2341,16 +1699,16 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | fix-later | - | x=335 y=23 w=73 h=17 | x=335 y=23 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | accept-as-legacy | - | x=593 y=23 w=4 h=4 | x=593 y=23 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=713 y=52 w=4 h=4 | x=713 y=52 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=236 y=79 w=9 h=4 | x=236 y=79 w=9 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=306 y=79 w=3 h=4 | x=306 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=407 y=79 w=73 h=17 | x=407 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
-| T1 | accept-as-legacy | - | x=666 y=79 w=3 h=4 | x=666 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=252 y=79 w=9 h=4 | x=252 y=79 w=9 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=322 y=79 w=3 h=4 | x=322 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=423 y=79 w=73 h=17 | x=423 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | accept-as-legacy | - | x=682 y=79 w=3 h=4 | x=682 y=79 w=3 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=488 y=179 w=8 h=4 | x=488 y=179 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=978 y=179 w=8 h=4 | x=978 y=179 w=8 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 | Q1 | fix-now | - | x=18 y=80 w=9 h=12 | x=18 y=80 w=9 h=12 | ink RGB (172, 174, 177) on background RGB (255, 255, 255) → contrast 2.2:1; role class Body |
 | Q1 | fix-now | - | x=968 y=265 w=12 h=12 | x=968 y=265 w=12 h=12 | ink RGB (135, 138, 141) on background RGB (255, 255, 255) → contrast 3.5:1; role class Body |
-| Q1 | accept-as-legacy | - | x=48 y=446 w=6 h=13 | x=48 y=446 w=6 h=13 | ink RGB (121, 125, 129) on background RGB (255, 255, 255) → contrast 4.1:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=48 y=446 w=6 h=13 | x=48 y=446 w=6 h=13 | ink RGB (121, 125, 129) on background RGB (255, 255, 255) → contrast 4.1:1; role class Body |
 
 ### `task-view-overdue-banner-1.0-1000`
 
@@ -2358,17 +1716,14 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 |---|---|---|---|---|---|
 | A1 | fix-later | - | x=12 y=163 w=490 h=37 | x=12 y=163 w=490 h=37 | left edge at 12 px; nearest shared grid column 9 px (delta 3 px) |
 | A1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | left edge at 16 px; nearest shared grid column 22 px (delta 6 px) |
-| A1 | accept-as-legacy | - | x=217 y=796 w=44 h=16 | x=217 y=796 w=44 h=16 | left edge at 217 px; nearest shared grid column 234 px (delta 17 px) |
+| A1 | accept-as-legacy | - | x=217 y=796 w=44 h=16 | x=217 y=796 w=44 h=16 | left edge at 217 px; nearest shared grid column 200 px (delta 17 px) |
 | A1 | accept-as-legacy | - | x=221 y=404 w=15 h=33 | x=221 y=404 w=15 h=33 | left edge at 221 px; nearest shared grid column 234 px (delta 13 px) |
 | A1 | fix-later | - | x=249 y=796 w=12 h=16 | x=249 y=796 w=12 h=16 | left edge at 249 px; nearest shared grid column 246 px (delta 3 px) |
-| A1 | accept-as-legacy | - | x=335 y=796 w=12 h=16 | x=335 y=796 w=12 h=16 | left edge at 335 px; nearest shared grid column 345 px (delta 10 px) |
-| A1 | accept-as-legacy | - | x=372 y=79 w=60 h=21 | x=372 y=79 w=60 h=21 | left edge at 372 px; nearest shared grid column 357 px (delta 15 px) |
-| A1 | accept-as-legacy | - | x=380 y=796 w=38 h=16 | x=380 y=796 w=38 h=16 | left edge at 380 px; nearest shared grid column 357 px (delta 23 px) |
-| A1 | accept-as-legacy | - | x=393 y=796 w=25 h=16 | x=393 y=796 w=25 h=16 | left edge at 393 px; nearest shared grid column 415 px (delta 22 px) |
-| A1 | fix-later | - | x=419 y=79 w=13 h=21 | x=419 y=79 w=13 h=21 | left edge at 419 px; nearest shared grid column 416 px (delta 3 px) |
-| A1 | accept-as-legacy | - | x=474 y=8 w=19 h=48 | x=474 y=8 w=19 h=48 | left edge at 474 px; nearest shared grid column 487 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=546 y=79 w=19 h=21 | x=546 y=79 w=19 h=21 | left edge at 546 px; nearest shared grid column 559 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=713 y=8 w=56 h=48 | x=713 y=8 w=56 h=48 | left edge at 713 px; nearest shared grid column 780 px (delta 67 px) |
+| A1 | accept-as-legacy | - | x=380 y=796 w=38 h=16 | x=380 y=796 w=38 h=16 | left edge at 380 px; nearest shared grid column 371 px (delta 9 px) |
+| A1 | accept-as-legacy | - | x=388 y=79 w=60 h=21 | x=388 y=79 w=60 h=21 | left edge at 388 px; nearest shared grid column 371 px (delta 17 px) |
+| A1 | accept-as-legacy | - | x=393 y=796 w=25 h=16 | x=393 y=796 w=25 h=16 | left edge at 393 px; nearest shared grid column 371 px (delta 22 px) |
+| A1 | accept-as-legacy | - | x=474 y=8 w=19 h=48 | x=474 y=8 w=19 h=48 | left edge at 474 px; nearest shared grid column 435 px (delta 39 px) |
+| A1 | fix-later | - | x=562 y=79 w=19 h=21 | x=562 y=79 w=19 h=21 | left edge at 562 px; nearest shared grid column 566 px (delta 4 px) |
 | A2 | fix-later | - | x=0 y=56 w=1000 h=8 | x=0 y=56 w=1000 h=8 | gap 8 px vs section median 15 px (delta 7 px) |
 | A2 | fix-later | - | x=0 y=71 w=1000 h=8 | x=0 y=71 w=1000 h=8 | gap 8 px vs section median 15 px (delta 7 px) |
 | A2 | fix-later | - | x=0 y=100 w=1000 h=19 | x=0 y=100 w=1000 h=19 | gap 19 px vs section median 15 px (delta 4 px) |
@@ -2389,14 +1744,13 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=233 y=23 w=4 h=4 | x=233 y=23 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=335 y=23 w=73 h=17 | x=335 y=23 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | accept-as-legacy | - | x=593 y=23 w=4 h=4 | x=593 y=23 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=236 y=79 w=10 h=4 | x=236 y=79 w=10 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=306 y=79 w=4 h=4 | x=306 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=407 y=79 w=73 h=17 | x=407 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
-| T1 | accept-as-legacy | - | x=666 y=79 w=4 h=4 | x=666 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=252 y=79 w=10 h=4 | x=252 y=79 w=10 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=322 y=79 w=4 h=4 | x=322 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=423 y=79 w=73 h=17 | x=423 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | accept-as-legacy | - | x=682 y=79 w=4 h=4 | x=682 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=20 y=83 w=4 h=6 | x=20 y=83 w=4 h=6 | text line height 6 px (1 component) → em ≈ 8.6 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=172 y=83 w=23 h=17 | x=172 y=83 w=23 h=17 | text line height 17 px (2 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | fix-later | - | x=188 y=83 w=23 h=17 | x=188 y=83 w=23 h=17 | text line height 17 px (2 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=40 y=482 w=6 h=13 | x=40 y=482 w=6 h=13 | ink RGB (107, 111, 125) on background RGB (20, 22, 28) → contrast 3.6:1; role class Body; scrim-blend ink |
 
 ### `today-0.5-1000`
 
@@ -2498,6 +1852,57 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | A2 | fix-later | - | x=0 y=842 w=600 h=6 | x=0 y=1684 w=1200 h=12 | gap 6 px vs section median 9 px (delta 3 px) |
 | T1 | fix-later | - | x=8 y=882 w=16 h=16 | x=16 y=1764 w=32 h=32 | text line height 16 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
 
+### `today-1.5-1000`
+
+| invariant | grade | classification | region (phys px) | logical | metric |
+|---|---|---|---|---|---|
+| A1 | accept-as-legacy | - | x=38 y=799 w=32 h=20 | x=25 y=533 w=21 h=13 | left edge at 38 px; nearest shared grid column 31 px (delta 7 px) |
+| A1 | accept-as-legacy | - | x=122 y=745 w=23 h=24 | x=81 y=497 w=15 h=16 | left edge at 122 px; nearest shared grid column 104 px (delta 18 px) |
+| A1 | accept-as-legacy | - | x=205 y=745 w=32 h=24 | x=137 y=497 w=21 h=16 | left edge at 205 px; nearest shared grid column 104 px (delta 101 px) |
+| A1 | accept-as-legacy | - | x=332 y=96 w=302 h=630 | x=221 y=64 w=201 h=420 | left edge at 332 px; nearest shared grid column 104 px (delta 228 px) |
+| A1 | accept-as-legacy | - | x=351 y=846 w=106 h=48 | x=234 y=564 w=71 h=32 | left edge at 351 px; nearest shared grid column 104 px (delta 247 px) |
+| A1 | accept-as-legacy | - | x=373 y=745 w=19 h=24 | x=249 y=497 w=13 h=16 | left edge at 373 px; nearest shared grid column 104 px (delta 269 px) |
+| A1 | accept-as-legacy | - | x=418 y=12 w=56 h=72 | x=279 y=8 w=37 h=48 | left edge at 418 px; nearest shared grid column 104 px (delta 314 px) |
+| A1 | accept-as-legacy | - | x=456 y=12 w=18 h=72 | x=304 y=8 w=12 h=48 | left edge at 456 px; nearest shared grid column 104 px (delta 352 px) |
+| A1 | accept-as-legacy | - | x=488 y=12 w=85 h=72 | x=325 y=8 w=57 h=48 | left edge at 488 px; nearest shared grid column 104 px (delta 384 px) |
+| A1 | accept-as-legacy | - | x=502 y=745 w=18 h=24 | x=335 y=497 w=12 h=16 | left edge at 502 px; nearest shared grid column 104 px (delta 398 px) |
+| A1 | accept-as-legacy | - | x=571 y=745 w=56 h=24 | x=381 y=497 w=37 h=16 | left edge at 571 px; nearest shared grid column 104 px (delta 467 px) |
+| A1 | accept-as-legacy | - | x=589 y=745 w=38 h=24 | x=393 y=497 w=25 h=16 | left edge at 589 px; nearest shared grid column 104 px (delta 485 px) |
+| A1 | accept-as-legacy | - | x=646 y=96 w=175 h=630 | x=431 y=64 w=117 h=420 | left edge at 646 px; nearest shared grid column 104 px (delta 542 px) |
+| A1 | accept-as-legacy | - | x=905 y=96 w=18 h=630 | x=603 y=64 w=12 h=420 | left edge at 905 px; nearest shared grid column 104 px (delta 801 px) |
+| A2 | accept-as-legacy | - | x=0 y=84 w=1000 h=12 | x=0 y=56 w=667 h=8 | gap 12 px vs section median 27 px (delta 15 px) |
+| A2 | fix-later | - | x=0 y=726 w=1000 h=19 | x=0 y=484 w=667 h=13 | gap 19 px vs section median 27 px (delta 8 px) |
+| T1 | accept-as-legacy | - | x=30 y=131 w=3 h=3 | x=20 y=87 w=2 h=2 | text line height 3 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=53 y=253 w=3 h=3 | x=35 y=169 w=2 h=2 | text line height 3 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=188 y=748 w=8 h=3 | x=125 y=499 w=5 h=2 | text line height 3 px (2 components) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=258 y=748 w=3 h=3 | x=172 y=499 w=2 h=2 | text line height 3 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=624 y=748 w=3 h=3 | x=416 y=499 w=2 h=2 | text line height 3 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=947 y=759 w=4 h=3 | x=631 y=506 w=3 h=2 | text line height 3 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=947 y=813 w=4 h=3 | x=631 y=542 w=3 h=2 | text line height 3 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=24 y=846 w=48 h=48 | x=16 y=564 w=32 h=32 | text line height 48 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
+
+### `today-2.0-1000`
+
+| invariant | grade | classification | region (phys px) | logical | metric |
+|---|---|---|---|---|---|
+| A1 | accept-as-legacy | - | x=105 y=693 w=38 h=31 | x=52 y=346 w=19 h=16 | left edge at 105 px; nearest shared grid column 113 px (delta 8 px) |
+| A1 | accept-as-legacy | - | x=163 y=693 w=30 h=31 | x=82 y=346 w=15 h=16 | left edge at 163 px; nearest shared grid column 139 px (delta 24 px) |
+| A1 | accept-as-legacy | - | x=356 y=828 w=141 h=64 | x=178 y=414 w=70 h=32 | left edge at 356 px; nearest shared grid column 139 px (delta 217 px) |
+| A1 | accept-as-legacy | - | x=391 y=16 w=74 h=96 | x=196 y=8 w=37 h=48 | left edge at 391 px; nearest shared grid column 139 px (delta 252 px) |
+| A1 | accept-as-legacy | - | x=484 y=16 w=113 h=96 | x=242 y=8 w=56 h=48 | left edge at 484 px; nearest shared grid column 139 px (delta 345 px) |
+| A1 | accept-as-legacy | - | x=498 y=693 w=25 h=31 | x=249 y=346 w=12 h=16 | left edge at 498 px; nearest shared grid column 139 px (delta 359 px) |
+| A1 | accept-as-legacy | - | x=733 y=128 w=147 h=540 | x=366 y=64 w=74 h=270 | left edge at 733 px; nearest shared grid column 139 px (delta 594 px) |
+| A2 | accept-as-legacy | - | x=0 y=112 w=1000 h=16 | x=0 y=56 w=500 h=8 | gap 16 px vs section median 37 px (delta 21 px) |
+| A2 | accept-as-legacy | - | x=0 y=668 w=1000 h=25 | x=0 y=334 w=500 h=12 | gap 25 px vs section median 37 px (delta 12 px) |
+| T1 | accept-as-legacy | - | x=40 y=174 w=4 h=4 | x=20 y=87 w=2 h=2 | text line height 4 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=71 y=484 w=4 h=4 | x=36 y=242 w=2 h=2 | text line height 4 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=250 y=697 w=12 h=4 | x=125 y=348 w=6 h=2 | text line height 4 px (2 components) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=344 y=697 w=5 h=4 | x=172 y=348 w=2 h=2 | text line height 4 px (1 component) → em ≈ 2.9 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=929 y=712 w=6 h=3 | x=464 y=356 w=3 h=2 | text line height 3 px (1 component) → em ≈ 2.1 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=597 y=714 w=21 h=5 | x=298 y=357 w=10 h=2 | text line height 5 px (3 components) → em ≈ 3.6 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=929 y=784 w=6 h=3 | x=464 y=392 w=3 h=2 | text line height 3 px (1 component) → em ≈ 2.1 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=32 y=828 w=64 h=64 | x=16 y=414 w=32 h=32 | text line height 64 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
+
 ### `today-3.0-1000`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
@@ -2584,21 +1989,20 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | A2 | fix-later | - | x=0 y=177 w=1000 h=24 | x=0 y=177 w=1000 h=24 | gap 24 px vs section median 16 px (delta 8 px) |
 | A2 | fix-later | - | x=0 y=283 w=1000 h=11 | x=0 y=283 w=1000 h=11 | gap 11 px vs section median 16 px (delta 5 px) |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=289 y=229 w=6 h=13 | x=289 y=229 w=6 h=13 | ink RGB (109, 113, 128) on background RGB (29, 32, 40) → contrast 3.4:1; role class Body; scrim-blend ink |
 
 ### `today-habits-1.0-1000`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
 | A1 | fix-later | - | x=41 y=379 w=17 h=12 | x=41 y=379 w=17 h=12 | left edge at 41 px; nearest shared grid column 38 px (delta 3 px) |
-| A1 | fix-later | - | x=44 y=193 w=52 h=41 | x=44 y=193 w=52 h=41 | left edge at 44 px; nearest shared grid column 38 px (delta 6 px) |
+| A1 | fix-later | - | x=60 y=193 w=52 h=41 | x=60 y=193 w=52 h=41 | left edge at 60 px; nearest shared grid column 57 px (delta 3 px) |
 | A1 | accept-as-legacy | - | x=332 y=112 w=313 h=33 | x=332 y=112 w=313 h=33 | left edge at 332 px; nearest shared grid column 430 px (delta 98 px) |
 | A1 | accept-as-legacy | - | x=345 y=864 w=71 h=32 | x=345 y=864 w=71 h=32 | left edge at 345 px; nearest shared grid column 430 px (delta 85 px) |
 | A1 | accept-as-legacy | - | x=355 y=324 w=74 h=12 | x=355 y=324 w=74 h=12 | left edge at 355 px; nearest shared grid column 430 px (delta 75 px) |
 | A1 | accept-as-legacy | - | x=402 y=324 w=27 h=12 | x=402 y=324 w=27 h=12 | left edge at 402 px; nearest shared grid column 430 px (delta 28 px) |
 | A1 | accept-as-legacy | - | x=445 y=8 w=37 h=48 | x=445 y=8 w=37 h=48 | left edge at 445 px; nearest shared grid column 430 px (delta 15 px) |
-| A1 | accept-as-legacy | - | x=487 y=193 w=394 h=41 | x=487 y=193 w=394 h=41 | left edge at 487 px; nearest shared grid column 471 px (delta 16 px) |
 | A1 | accept-as-legacy | - | x=492 y=8 w=57 h=48 | x=492 y=8 w=57 h=48 | left edge at 492 px; nearest shared grid column 505 px (delta 13 px) |
+| A1 | accept-as-legacy | - | x=495 y=193 w=386 h=41 | x=495 y=193 w=386 h=41 | left edge at 495 px; nearest shared grid column 505 px (delta 10 px) |
 | A1 | accept-as-legacy | - | x=529 y=297 w=23 h=16 | x=529 y=297 w=23 h=16 | left edge at 529 px; nearest shared grid column 549 px (delta 20 px) |
 | A1 | accept-as-legacy | - | x=653 y=112 w=172 h=33 | x=653 y=112 w=172 h=33 | left edge at 653 px; nearest shared grid column 549 px (delta 104 px) |
 | A1 | accept-as-legacy | - | x=893 y=193 w=23 h=41 | x=893 y=193 w=23 h=41 | left edge at 893 px; nearest shared grid column 998 px (delta 105 px) |
@@ -2611,35 +2015,36 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | A2 | fix-later | - | x=0 y=313 w=1000 h=11 | x=0 y=313 w=1000 h=11 | gap 11 px vs section median 16 px (delta 5 px) |
 | T1 | fix-later | - | x=893 y=193 w=23 h=33 | x=893 y=193 w=23 h=33 | text line height 33 px (1 component) → em ≈ 47.1 logical px; nearest ladder rung 30 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=10 y=191 w=12 h=12 | x=10 y=191 w=12 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=978 y=191 w=12 h=12 | x=978 y=191 w=12 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=10 y=224 w=12 h=12 | x=10 y=224 w=12 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
-| Q1 | accept-as-legacy | - | x=978 y=224 w=12 h=12 | x=978 y=224 w=12 h=12 | ink RGB (19, 21, 27) on background RGB (20, 22, 28) → contrast 1.0:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=10 y=191 w=12 h=12 | x=10 y=191 w=12 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=978 y=191 w=12 h=12 | x=978 y=191 w=12 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=10 y=224 w=12 h=12 | x=10 y=224 w=12 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
+| Q1 | fix-now | - | x=978 y=224 w=12 h=12 | x=978 y=224 w=12 h=12 | ink RGB (27, 29, 36) on background RGB (29, 31, 38) → contrast 1.0:1; role class Body; scrim-recovered pair |
 
 ### `today-habits-kiosk-0.5-1000`
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| A1 | fix-later | - | x=20 y=890 w=510 h=8 | x=40 y=1780 w=1020 h=16 | left edge at 20 px; nearest shared grid column 23 px (delta 3 px) |
+| A1 | fix-later | - | x=14 y=4 w=12 h=24 | x=28 y=8 w=24 h=48 | left edge at 14 px; nearest shared grid column 17 px (delta 3 px) |
+| A1 | fix-later | - | x=20 y=890 w=510 h=8 | x=40 y=1780 w=1020 h=16 | left edge at 20 px; nearest shared grid column 18 px (delta 2 px) |
 | A1 | fix-later | - | x=28 y=57 w=10 h=7 | x=56 y=114 w=20 h=14 | left edge at 28 px; nearest shared grid column 30 px (delta 2 px) |
-| A1 | accept-as-legacy | - | x=38 y=91 w=10 h=18 | x=76 y=182 w=20 h=36 | left edge at 38 px; nearest shared grid column 30 px (delta 8 px) |
-| A1 | accept-as-legacy | - | x=42 y=91 w=6 h=18 | x=84 y=182 w=12 h=36 | left edge at 42 px; nearest shared grid column 49 px (delta 7 px) |
-| A1 | accept-as-legacy | - | x=60 y=57 w=22 h=7 | x=120 y=114 w=44 h=14 | left edge at 60 px; nearest shared grid column 49 px (delta 11 px) |
-| A1 | accept-as-legacy | - | x=65 y=57 w=17 h=7 | x=130 y=114 w=34 h=14 | left edge at 65 px; nearest shared grid column 49 px (delta 16 px) |
-| A1 | accept-as-legacy | - | x=116 y=57 w=10 h=7 | x=232 y=114 w=20 h=14 | left edge at 116 px; nearest shared grid column 49 px (delta 67 px) |
-| A1 | accept-as-legacy | - | x=159 y=57 w=17 h=7 | x=318 y=114 w=34 h=14 | left edge at 159 px; nearest shared grid column 49 px (delta 110 px) |
-| A1 | accept-as-legacy | - | x=178 y=57 w=31 h=7 | x=356 y=114 w=62 h=14 | left edge at 178 px; nearest shared grid column 49 px (delta 129 px) |
-| A1 | accept-as-legacy | - | x=182 y=57 w=27 h=7 | x=364 y=114 w=54 h=14 | left edge at 182 px; nearest shared grid column 49 px (delta 133 px) |
-| A1 | accept-as-legacy | - | x=196 y=57 w=13 h=7 | x=392 y=114 w=26 h=14 | left edge at 196 px; nearest shared grid column 49 px (delta 147 px) |
-| A1 | accept-as-legacy | - | x=202 y=57 w=7 h=7 | x=404 y=114 w=14 h=14 | left edge at 202 px; nearest shared grid column 49 px (delta 153 px) |
-| A1 | accept-as-legacy | - | x=211 y=57 w=9 h=7 | x=422 y=114 w=18 h=14 | left edge at 211 px; nearest shared grid column 49 px (delta 162 px) |
-| A1 | accept-as-legacy | - | x=226 y=57 w=26 h=7 | x=452 y=114 w=52 h=14 | left edge at 226 px; nearest shared grid column 49 px (delta 177 px) |
+| A1 | fix-later | - | x=46 y=91 w=10 h=18 | x=92 y=182 w=20 h=36 | left edge at 46 px; nearest shared grid column 49 px (delta 3 px) |
+| A1 | accept-as-legacy | - | x=57 y=91 w=438 h=18 | x=114 y=182 w=876 h=36 | left edge at 57 px; nearest shared grid column 50 px (delta 7 px) |
+| A1 | accept-as-legacy | - | x=60 y=57 w=22 h=7 | x=120 y=114 w=44 h=14 | left edge at 60 px; nearest shared grid column 50 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=65 y=57 w=17 h=7 | x=130 y=114 w=34 h=14 | left edge at 65 px; nearest shared grid column 50 px (delta 15 px) |
+| A1 | accept-as-legacy | - | x=116 y=57 w=10 h=7 | x=232 y=114 w=20 h=14 | left edge at 116 px; nearest shared grid column 50 px (delta 66 px) |
+| A1 | accept-as-legacy | - | x=159 y=57 w=17 h=7 | x=318 y=114 w=34 h=14 | left edge at 159 px; nearest shared grid column 50 px (delta 109 px) |
+| A1 | accept-as-legacy | - | x=178 y=57 w=31 h=7 | x=356 y=114 w=62 h=14 | left edge at 178 px; nearest shared grid column 50 px (delta 128 px) |
+| A1 | accept-as-legacy | - | x=182 y=57 w=27 h=7 | x=364 y=114 w=54 h=14 | left edge at 182 px; nearest shared grid column 50 px (delta 132 px) |
+| A1 | accept-as-legacy | - | x=196 y=57 w=13 h=7 | x=392 y=114 w=26 h=14 | left edge at 196 px; nearest shared grid column 50 px (delta 146 px) |
+| A1 | accept-as-legacy | - | x=202 y=57 w=7 h=7 | x=404 y=114 w=14 h=14 | left edge at 202 px; nearest shared grid column 50 px (delta 152 px) |
+| A1 | accept-as-legacy | - | x=211 y=57 w=9 h=7 | x=422 y=114 w=18 h=14 | left edge at 211 px; nearest shared grid column 50 px (delta 161 px) |
+| A1 | accept-as-legacy | - | x=226 y=57 w=26 h=7 | x=452 y=114 w=52 h=14 | left edge at 226 px; nearest shared grid column 50 px (delta 176 px) |
 | A1 | accept-as-legacy | - | x=451 y=154 w=19 h=7 | x=902 y=308 w=38 h=14 | left edge at 451 px; nearest shared grid column 468 px (delta 17 px) |
 | A1 | fix-later | - | x=462 y=154 w=8 h=7 | x=924 y=308 w=16 h=14 | left edge at 462 px; nearest shared grid column 468 px (delta 6 px) |
 | A1 | fix-later | - | x=485 y=4 w=6 h=24 | x=970 y=8 w=12 h=48 | left edge at 485 px; nearest shared grid column 491 px (delta 6 px) |
-| A1 | fix-later | - | x=496 y=4 w=29 h=24 | x=992 y=8 w=58 h=48 | left edge at 496 px; nearest shared grid column 494 px (delta 2 px) |
-| A1 | accept-as-legacy | - | x=524 y=154 w=20 h=7 | x=1048 y=308 w=40 h=14 | left edge at 524 px; nearest shared grid column 494 px (delta 30 px) |
-| A1 | accept-as-legacy | - | x=529 y=154 w=15 h=7 | x=1058 y=308 w=30 h=14 | left edge at 529 px; nearest shared grid column 494 px (delta 35 px) |
+| A1 | fix-later | - | x=494 y=890 w=36 h=8 | x=988 y=1780 w=72 h=16 | left edge at 494 px; nearest shared grid column 496 px (delta 2 px) |
+| A1 | accept-as-legacy | - | x=524 y=154 w=20 h=7 | x=1048 y=308 w=40 h=14 | left edge at 524 px; nearest shared grid column 497 px (delta 27 px) |
+| A1 | accept-as-legacy | - | x=529 y=154 w=15 h=7 | x=1058 y=308 w=30 h=14 | left edge at 529 px; nearest shared grid column 497 px (delta 32 px) |
 | A1 | accept-as-legacy | - | x=942 y=111 w=6 h=22 | x=1884 y=222 w=12 h=44 | left edge at 942 px; nearest shared grid column 999 px (delta 57 px) |
 | A1 | accept-as-legacy | - | x=947 y=91 w=10 h=18 | x=1894 y=182 w=20 h=36 | left edge at 947 px; nearest shared grid column 999 px (delta 52 px) |
 | A1 | accept-as-legacy | - | x=953 y=111 w=40 h=22 | x=1906 y=222 w=80 h=44 | left edge at 953 px; nearest shared grid column 999 px (delta 46 px) |
@@ -2656,22 +2061,26 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| A1 | fix-later | - | x=33 y=112 w=32 h=33 | x=33 y=112 w=32 h=33 | left edge at 33 px; nearest shared grid column 30 px (delta 3 px) |
+| A1 | fix-later | - | x=41 y=232 w=17 h=12 | x=41 y=232 w=17 h=12 | left edge at 41 px; nearest shared grid column 38 px (delta 3 px) |
+| A1 | accept-as-legacy | - | x=45 y=832 w=17 h=14 | x=45 y=832 w=17 h=14 | left edge at 45 px; nearest shared grid column 38 px (delta 7 px) |
+| A1 | fix-later | - | x=52 y=796 w=19 h=16 | x=52 y=796 w=19 h=16 | left edge at 52 px; nearest shared grid column 56 px (delta 4 px) |
 | A1 | fix-later | - | x=74 y=112 w=19 h=33 | x=74 y=112 w=19 h=33 | left edge at 74 px; nearest shared grid column 69 px (delta 5 px) |
-| A1 | accept-as-legacy | - | x=77 y=361 w=37 h=14 | x=77 y=361 w=37 h=14 | left edge at 77 px; nearest shared grid column 69 px (delta 8 px) |
-| A1 | accept-as-legacy | - | x=81 y=796 w=16 h=16 | x=81 y=796 w=16 h=16 | left edge at 81 px; nearest shared grid column 69 px (delta 12 px) |
-| A1 | accept-as-legacy | - | x=97 y=361 w=17 h=14 | x=97 y=361 w=17 h=14 | left edge at 97 px; nearest shared grid column 69 px (delta 28 px) |
-| A1 | accept-as-legacy | - | x=208 y=292 w=18 h=32 | x=208 y=292 w=18 h=32 | left edge at 208 px; nearest shared grid column 181 px (delta 27 px) |
-| A1 | accept-as-legacy | - | x=217 y=796 w=44 h=16 | x=217 y=796 w=44 h=16 | left edge at 217 px; nearest shared grid column 248 px (delta 31 px) |
-| A1 | accept-as-legacy | - | x=269 y=292 w=45 h=32 | x=269 y=292 w=45 h=32 | left edge at 269 px; nearest shared grid column 249 px (delta 20 px) |
-| A1 | accept-as-legacy | - | x=301 y=292 w=13 h=32 | x=301 y=292 w=13 h=32 | left edge at 301 px; nearest shared grid column 344 px (delta 43 px) |
-| A1 | accept-as-legacy | - | x=335 y=796 w=12 h=16 | x=335 y=796 w=12 h=16 | left edge at 335 px; nearest shared grid column 344 px (delta 9 px) |
+| A1 | accept-as-legacy | - | x=81 y=796 w=16 h=16 | x=81 y=796 w=16 h=16 | left edge at 81 px; nearest shared grid column 91 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=113 y=361 w=17 h=14 | x=113 y=361 w=17 h=14 | left edge at 113 px; nearest shared grid column 128 px (delta 15 px) |
+| A1 | accept-as-legacy | - | x=217 y=796 w=44 h=16 | x=217 y=796 w=44 h=16 | left edge at 217 px; nearest shared grid column 197 px (delta 20 px) |
+| A1 | accept-as-legacy | - | x=224 y=292 w=18 h=32 | x=224 y=292 w=18 h=32 | left edge at 224 px; nearest shared grid column 248 px (delta 24 px) |
+| A1 | accept-as-legacy | - | x=285 y=292 w=45 h=32 | x=285 y=292 w=45 h=32 | left edge at 285 px; nearest shared grid column 249 px (delta 36 px) |
+| A1 | accept-as-legacy | - | x=317 y=292 w=13 h=32 | x=317 y=292 w=13 h=32 | left edge at 317 px; nearest shared grid column 369 px (delta 52 px) |
+| A1 | accept-as-legacy | - | x=335 y=796 w=12 h=16 | x=335 y=796 w=12 h=16 | left edge at 335 px; nearest shared grid column 369 px (delta 34 px) |
+| A1 | accept-as-legacy | - | x=344 y=112 w=17 h=33 | x=344 y=112 w=17 h=33 | left edge at 344 px; nearest shared grid column 369 px (delta 25 px) |
 | A1 | accept-as-legacy | - | x=380 y=796 w=38 h=16 | x=380 y=796 w=38 h=16 | left edge at 380 px; nearest shared grid column 371 px (delta 9 px) |
-| A1 | accept-as-legacy | - | x=387 y=292 w=12 h=32 | x=387 y=292 w=12 h=32 | left edge at 387 px; nearest shared grid column 371 px (delta 16 px) |
 | A1 | accept-as-legacy | - | x=393 y=796 w=25 h=16 | x=393 y=796 w=25 h=16 | left edge at 393 px; nearest shared grid column 371 px (delta 22 px) |
-| A1 | fix-later | - | x=442 y=112 w=283 h=33 | x=442 y=112 w=283 h=33 | left edge at 442 px; nearest shared grid column 445 px (delta 3 px) |
-| A1 | accept-as-legacy | - | x=734 y=112 w=28 h=33 | x=734 y=112 w=28 h=33 | left edge at 734 px; nearest shared grid column 470 px (delta 264 px) |
-| A1 | accept-as-legacy | - | x=740 y=112 w=22 h=33 | x=740 y=112 w=22 h=33 | left edge at 740 px; nearest shared grid column 998 px (delta 258 px) |
+| A1 | accept-as-legacy | - | x=403 y=292 w=12 h=32 | x=403 y=292 w=12 h=32 | left edge at 403 px; nearest shared grid column 371 px (delta 32 px) |
+| A1 | fix-later | - | x=445 y=24 w=37 h=19 | x=445 y=24 w=37 h=19 | left edge at 445 px; nearest shared grid column 442 px (delta 3 px) |
+| A1 | accept-as-legacy | - | x=461 y=292 w=25 h=32 | x=461 y=292 w=25 h=32 | left edge at 461 px; nearest shared grid column 442 px (delta 19 px) |
+| A1 | accept-as-legacy | - | x=470 y=24 w=12 h=19 | x=470 y=24 w=12 h=19 | left edge at 470 px; nearest shared grid column 442 px (delta 28 px) |
+| A1 | accept-as-legacy | - | x=734 y=112 w=28 h=33 | x=734 y=112 w=28 h=33 | left edge at 734 px; nearest shared grid column 503 px (delta 231 px) |
+| A1 | accept-as-legacy | - | x=740 y=112 w=22 h=33 | x=740 y=112 w=22 h=33 | left edge at 740 px; nearest shared grid column 503 px (delta 237 px) |
 | A1 | accept-as-legacy | - | x=909 y=112 w=79 h=33 | x=909 y=112 w=79 h=33 | left edge at 909 px; nearest shared grid column 998 px (delta 89 px) |
 | A1 | accept-as-legacy | - | x=914 y=112 w=74 h=33 | x=914 y=112 w=74 h=33 | left edge at 914 px; nearest shared grid column 998 px (delta 84 px) |
 | A2 | accept-as-legacy | - | x=0 y=19 w=1000 h=2 | x=0 y=19 w=1000 h=2 | gap 2 px vs section median 12 px (delta 10 px) |
@@ -2691,7 +2100,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=653 y=112 w=4 h=4 | x=653 y=112 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=653 y=141 w=4 h=4 | x=653 y=141 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=758 y=121 w=6 h=15 | x=758 y=121 w=6 h=15 | ink RGB (111, 112, 112) on background RGB (238, 240, 242) → contrast 4.3:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=758 y=121 w=6 h=15 | x=758 y=121 w=6 h=15 | ink RGB (111, 112, 112) on background RGB (238, 240, 242) → contrast 4.3:1; role class Body |
 | Q1 | fix-now | - | x=964 y=165 w=12 h=12 | x=964 y=165 w=12 h=12 | ink RGB (85, 147, 110) on background RGB (255, 255, 255) → contrast 3.6:1; role class Body |
 | Q1 | fix-now | - | x=918 y=794 w=16 h=16 | x=918 y=794 w=16 h=16 | ink RGB (165, 112, 76) on background RGB (255, 255, 255) → contrast 4.2:1; role class Body |
 | Q1 | fix-now | - | x=918 y=830 w=16 h=16 | x=918 y=830 w=16 h=16 | ink RGB (165, 112, 76) on background RGB (255, 255, 255) → contrast 4.2:1; role class Body |
@@ -2732,24 +2141,23 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 
 | invariant | grade | classification | region (phys px) | logical | metric |
 |---|---|---|---|---|---|
-| A1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | left edge at 16 px; nearest shared grid column 13 px (delta 3 px) |
-| A1 | accept-as-legacy | - | x=33 y=123 w=32 h=12 | x=33 y=123 w=32 h=12 | left edge at 33 px; nearest shared grid column 26 px (delta 7 px) |
+| A1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | left edge at 16 px; nearest shared grid column 20 px (delta 4 px) |
+| A1 | accept-as-legacy | - | x=45 y=833 w=17 h=12 | x=45 y=833 w=17 h=12 | left edge at 45 px; nearest shared grid column 34 px (delta 11 px) |
 | A1 | fix-later | - | x=52 y=797 w=19 h=15 | x=52 y=797 w=19 h=15 | left edge at 52 px; nearest shared grid column 56 px (delta 4 px) |
 | A1 | fix-later | - | x=74 y=123 w=19 h=12 | x=74 y=123 w=19 h=12 | left edge at 74 px; nearest shared grid column 69 px (delta 5 px) |
-| A1 | accept-as-legacy | - | x=77 y=317 w=37 h=12 | x=77 y=317 w=37 h=12 | left edge at 77 px; nearest shared grid column 69 px (delta 8 px) |
-| A1 | accept-as-legacy | - | x=81 y=797 w=16 h=15 | x=81 y=797 w=16 h=15 | left edge at 81 px; nearest shared grid column 69 px (delta 12 px) |
-| A1 | accept-as-legacy | - | x=97 y=317 w=17 h=12 | x=97 y=317 w=17 h=12 | left edge at 97 px; nearest shared grid column 69 px (delta 28 px) |
-| A1 | accept-as-legacy | - | x=208 y=248 w=18 h=32 | x=208 y=248 w=18 h=32 | left edge at 208 px; nearest shared grid column 181 px (delta 27 px) |
-| A1 | accept-as-legacy | - | x=217 y=797 w=44 h=15 | x=217 y=797 w=44 h=15 | left edge at 217 px; nearest shared grid column 248 px (delta 31 px) |
-| A1 | accept-as-legacy | - | x=269 y=248 w=45 h=32 | x=269 y=248 w=45 h=32 | left edge at 269 px; nearest shared grid column 249 px (delta 20 px) |
-| A1 | accept-as-legacy | - | x=301 y=248 w=13 h=32 | x=301 y=248 w=13 h=32 | left edge at 301 px; nearest shared grid column 249 px (delta 52 px) |
+| A1 | accept-as-legacy | - | x=81 y=797 w=16 h=15 | x=81 y=797 w=16 h=15 | left edge at 81 px; nearest shared grid column 91 px (delta 10 px) |
+| A1 | accept-as-legacy | - | x=113 y=317 w=17 h=12 | x=113 y=317 w=17 h=12 | left edge at 113 px; nearest shared grid column 128 px (delta 15 px) |
+| A1 | accept-as-legacy | - | x=217 y=797 w=44 h=15 | x=217 y=797 w=44 h=15 | left edge at 217 px; nearest shared grid column 197 px (delta 20 px) |
+| A1 | accept-as-legacy | - | x=224 y=248 w=18 h=32 | x=224 y=248 w=18 h=32 | left edge at 224 px; nearest shared grid column 248 px (delta 24 px) |
+| A1 | accept-as-legacy | - | x=285 y=248 w=45 h=32 | x=285 y=248 w=45 h=32 | left edge at 285 px; nearest shared grid column 249 px (delta 36 px) |
+| A1 | accept-as-legacy | - | x=317 y=248 w=13 h=32 | x=317 y=248 w=13 h=32 | left edge at 317 px; nearest shared grid column 249 px (delta 68 px) |
 | A1 | accept-as-legacy | - | x=335 y=797 w=12 h=15 | x=335 y=797 w=12 h=15 | left edge at 335 px; nearest shared grid column 249 px (delta 86 px) |
-| A1 | accept-as-legacy | - | x=380 y=797 w=38 h=15 | x=380 y=797 w=38 h=15 | left edge at 380 px; nearest shared grid column 432 px (delta 52 px) |
-| A1 | accept-as-legacy | - | x=387 y=248 w=12 h=32 | x=387 y=248 w=12 h=32 | left edge at 387 px; nearest shared grid column 432 px (delta 45 px) |
-| A1 | accept-as-legacy | - | x=393 y=797 w=25 h=15 | x=393 y=797 w=25 h=15 | left edge at 393 px; nearest shared grid column 432 px (delta 39 px) |
-| A1 | accept-as-legacy | - | x=445 y=248 w=25 h=32 | x=445 y=248 w=25 h=32 | left edge at 445 px; nearest shared grid column 433 px (delta 12 px) |
-| A1 | accept-as-legacy | - | x=544 y=123 w=17 h=12 | x=544 y=123 w=17 h=12 | left edge at 544 px; nearest shared grid column 433 px (delta 111 px) |
-| A1 | accept-as-legacy | - | x=571 y=123 w=48 h=12 | x=571 y=123 w=48 h=12 | left edge at 571 px; nearest shared grid column 433 px (delta 138 px) |
+| A1 | accept-as-legacy | - | x=380 y=797 w=38 h=15 | x=380 y=797 w=38 h=15 | left edge at 380 px; nearest shared grid column 249 px (delta 131 px) |
+| A1 | accept-as-legacy | - | x=393 y=797 w=25 h=15 | x=393 y=797 w=25 h=15 | left edge at 393 px; nearest shared grid column 249 px (delta 144 px) |
+| A1 | accept-as-legacy | - | x=403 y=248 w=12 h=32 | x=403 y=248 w=12 h=32 | left edge at 403 px; nearest shared grid column 249 px (delta 154 px) |
+| A1 | accept-as-legacy | - | x=461 y=248 w=25 h=32 | x=461 y=248 w=25 h=32 | left edge at 461 px; nearest shared grid column 249 px (delta 212 px) |
+| A1 | accept-as-legacy | - | x=544 y=123 w=17 h=12 | x=544 y=123 w=17 h=12 | left edge at 544 px; nearest shared grid column 736 px (delta 192 px) |
+| A1 | accept-as-legacy | - | x=571 y=123 w=48 h=12 | x=571 y=123 w=48 h=12 | left edge at 571 px; nearest shared grid column 736 px (delta 165 px) |
 | A1 | accept-as-legacy | - | x=642 y=123 w=533 h=12 | x=642 y=123 w=533 h=12 | left edge at 642 px; nearest shared grid column 736 px (delta 94 px) |
 | A1 | accept-as-legacy | - | x=745 y=24 w=37 h=19 | x=745 y=24 w=37 h=19 | left edge at 745 px; nearest shared grid column 736 px (delta 9 px) |
 | A1 | accept-as-legacy | - | x=770 y=24 w=12 h=19 | x=770 y=24 w=12 h=19 | left edge at 770 px; nearest shared grid column 736 px (delta 34 px) |
@@ -2776,7 +2184,7 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=1053 y=112 w=4 h=4 | x=1053 y=112 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=1053 y=141 w=4 h=4 | x=1053 y=141 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=1208 y=121 w=6 h=15 | x=1208 y=121 w=6 h=15 | ink RGB (111, 112, 112) on background RGB (238, 240, 242) → contrast 4.3:1; role class Body; scrim-blend ink |
+| Q1 | fix-now | - | x=1208 y=121 w=6 h=15 | x=1208 y=121 w=6 h=15 | ink RGB (111, 112, 112) on background RGB (238, 240, 242) → contrast 4.3:1; role class Body |
 | Q1 | fix-now | - | x=1564 y=230 w=12 h=12 | x=1564 y=230 w=12 h=12 | ink RGB (85, 147, 110) on background RGB (255, 255, 255) → contrast 3.6:1; role class Body |
 | Q1 | fix-now | - | x=1518 y=794 w=16 h=16 | x=1518 y=794 w=16 h=16 | ink RGB (165, 112, 76) on background RGB (255, 255, 255) → contrast 4.2:1; role class Body |
 | Q1 | fix-now | - | x=1518 y=830 w=16 h=16 | x=1518 y=830 w=16 h=16 | ink RGB (165, 112, 76) on background RGB (255, 255, 255) → contrast 4.2:1; role class Body |
@@ -2790,11 +2198,11 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | A1 | accept-as-legacy | - | x=135 y=381 w=20 h=81 | x=135 y=381 w=20 h=81 | left edge at 135 px; nearest shared grid column 116 px (delta 19 px) |
 | A1 | accept-as-legacy | - | x=158 y=381 w=15 h=81 | x=158 y=381 w=15 h=81 | left edge at 158 px; nearest shared grid column 170 px (delta 12 px) |
 | A1 | accept-as-legacy | - | x=221 y=381 w=15 h=81 | x=221 y=381 w=15 h=81 | left edge at 221 px; nearest shared grid column 234 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=372 y=79 w=60 h=20 | x=372 y=79 w=60 h=20 | left edge at 372 px; nearest shared grid column 357 px (delta 15 px) |
-| A1 | accept-as-legacy | - | x=419 y=79 w=13 h=20 | x=419 y=79 w=13 h=20 | left edge at 419 px; nearest shared grid column 357 px (delta 62 px) |
-| A1 | accept-as-legacy | - | x=474 y=8 w=19 h=48 | x=474 y=8 w=19 h=48 | left edge at 474 px; nearest shared grid column 487 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=546 y=79 w=19 h=20 | x=546 y=79 w=19 h=20 | left edge at 546 px; nearest shared grid column 559 px (delta 13 px) |
-| A1 | accept-as-legacy | - | x=713 y=8 w=56 h=48 | x=713 y=8 w=56 h=48 | left edge at 713 px; nearest shared grid column 632 px (delta 81 px) |
+| A1 | accept-as-legacy | - | x=388 y=79 w=60 h=20 | x=388 y=79 w=60 h=20 | left edge at 388 px; nearest shared grid column 364 px (delta 24 px) |
+| A1 | accept-as-legacy | - | x=435 y=79 w=13 h=20 | x=435 y=79 w=13 h=20 | left edge at 435 px; nearest shared grid column 364 px (delta 71 px) |
+| A1 | accept-as-legacy | - | x=474 y=8 w=19 h=48 | x=474 y=8 w=19 h=48 | left edge at 474 px; nearest shared grid column 514 px (delta 40 px) |
+| A1 | fix-later | - | x=562 y=79 w=19 h=20 | x=562 y=79 w=19 h=20 | left edge at 562 px; nearest shared grid column 566 px (delta 4 px) |
+| A1 | fix-later | - | x=632 y=381 w=360 h=81 | x=632 y=381 w=360 h=81 | left edge at 632 px; nearest shared grid column 626 px (delta 6 px) |
 | A2 | fix-later | - | x=0 y=56 w=1000 h=23 | x=0 y=56 w=1000 h=23 | gap 23 px vs section median 18 px (delta 5 px) |
 | A2 | accept-as-legacy | - | x=0 y=128 w=1000 h=7 | x=0 y=128 w=1000 h=7 | gap 7 px vs section median 18 px (delta 11 px) |
 | A2 | fix-later | - | x=0 y=200 w=1000 h=12 | x=0 y=200 w=1000 h=12 | gap 12 px vs section median 18 px (delta 6 px) |
@@ -2810,12 +2218,11 @@ Residual C1 fix-now explanation (round 8 L1, 2026-11-26; amended round 8 B4, 202
 | T1 | accept-as-legacy | - | x=233 y=23 w=4 h=4 | x=233 y=23 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | fix-later | - | x=335 y=23 w=73 h=17 | x=335 y=23 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | accept-as-legacy | - | x=593 y=23 w=4 h=4 | x=593 y=23 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=236 y=79 w=10 h=4 | x=236 y=79 w=10 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | accept-as-legacy | - | x=306 y=79 w=4 h=4 | x=306 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=407 y=79 w=73 h=17 | x=407 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
-| T1 | accept-as-legacy | - | x=666 y=79 w=4 h=4 | x=666 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=252 y=79 w=10 h=4 | x=252 y=79 w=10 h=4 | text line height 4 px (2 components) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | accept-as-legacy | - | x=322 y=79 w=4 h=4 | x=322 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
+| T1 | fix-later | - | x=423 y=79 w=73 h=17 | x=423 y=79 w=73 h=17 | text line height 17 px (6 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | accept-as-legacy | - | x=682 y=79 w=4 h=4 | x=682 y=79 w=4 h=4 | text line height 4 px (1 component) → em ≈ 5.7 logical px; nearest ladder rung 11 px |
 | T1 | accept-as-legacy | - | x=20 y=83 w=4 h=6 | x=20 y=83 w=4 h=6 | text line height 6 px (1 component) → em ≈ 8.6 logical px; nearest ladder rung 11 px |
-| T1 | fix-later | - | x=172 y=83 w=23 h=17 | x=172 y=83 w=23 h=17 | text line height 17 px (2 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
+| T1 | fix-later | - | x=188 y=83 w=23 h=17 | x=188 y=83 w=23 h=17 | text line height 17 px (2 components) → em ≈ 24.3 logical px; nearest ladder rung 20 px |
 | T1 | fix-later | - | x=16 y=864 w=32 h=32 | x=16 y=864 w=32 h=32 | text line height 32 px (1 component) → em ≈ 45.7 logical px; nearest ladder rung 30 px |
-| Q1 | accept-as-legacy | - | x=40 y=482 w=6 h=13 | x=40 y=482 w=6 h=13 | ink RGB (107, 111, 125) on background RGB (20, 22, 28) → contrast 3.6:1; role class Body; scrim-blend ink |
 
