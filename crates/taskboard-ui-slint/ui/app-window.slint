@@ -1441,16 +1441,16 @@ export component AppWindow inherits Window {
                 kind: root.label-overlay-form-open
                     ? DialogKind.edit : DialogKind.confirm;
                 body-preferred-width: Theme.menu-max-width;
-                // The panel's own walk extent (3 roster stops; the add
-                // form's open flip re-arms 9 through the panel's
-                // changed watch) — the mount value tracks the same
-                // flip, so the host's clamp never amputates the walk
-                // behind the form's later stops.
-                walk-stops: root.label-overlay-form-open ? 9 : 3;
+                // The panel owns the extent law (#854): `walk-stops`
+                // binds the panel's own `watch-extent` (3 roster stops;
+                // the add form's open flip re-arms 9 through the
+                // panel's changed watch) — the host's clamp can never
+                // drift behind the form's later stops.
+                walk-stops: labels-panel-detail.watch-extent;
                 viewport-floor: status.y;
                 accepted => root.labels-overlay-form-commit-requested();
                 dismissed => root.labels-overlay-dismiss-requested();
-                LabelsPanel {
+                labels-panel-detail := LabelsPanel {
                 rows: root.label-overlay-rows;
                 form-open: root.label-overlay-form-open;
                 form-title: root.label-overlay-form-title;
@@ -1502,16 +1502,15 @@ export component AppWindow inherits Window {
                 kind: root.label-overlay-form-open
                     ? DialogKind.edit : DialogKind.confirm;
                 body-preferred-width: Theme.menu-max-width;
-                // The panel's own walk extent (3 roster stops; the add
-                // form's open flip re-arms 9 through the panel's
-                // changed watch) — the mount value tracks the same
-                // flip, so the host's clamp never amputates the walk
-                // behind the form's later stops.
-                walk-stops: root.label-overlay-form-open ? 9 : 3;
+                // The panel owns the extent law (#854): `walk-stops`
+                // binds the panel's own `watch-extent` — the board
+                // mount's twin of the detail host's binding, the same
+                // single source (`labels-overlay.slint`).
+                walk-stops: labels-panel-board.watch-extent;
                 viewport-floor: status.y;
                 accepted => root.labels-overlay-form-commit-requested();
                 dismissed => root.labels-overlay-dismiss-requested();
-                LabelsPanel {
+                labels-panel-board := LabelsPanel {
                 rows: root.label-overlay-rows;
                 form-open: root.label-overlay-form-open;
                 form-title: root.label-overlay-form-title;
