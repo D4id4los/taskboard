@@ -139,3 +139,28 @@ else
   tmpfs_case="5/5 ok (tmpfs ceiling covered by the non-tmpfs skip path only: /tmp here is not tmpfs)"
 fi
 echo "worktree-doctor fixture: $tmpfs_case"
+
+# 6. #1425 symlinked checkout path: running the doctor through a
+#    symlinked parent of the checkout must not report registered
+#    worktrees as unregistered siblings (the real-world shape:
+#    /home/viktoria/src → …/programming). The genuine orphan must
+#    still warn (candidates are canonicalised by realpath, so both the
+#    registered and the orphan paths compare — and print — canonical).
+ln -s "$scratch" "$scratch/linkdir"
+mkdir -p "$scratch/repo-WT-symlink-orphan"
+symlink_out="$scratch/doctor-symlink.out"
+(cd "$root" && WORKTREE_DOCTOR_ROOT="$scratch/linkdir/repo" \
+   WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+   WORKTREE_DOCTOR_GRACE_HOURS=0 \
+   bash "$doctor") >"$symlink_out" 2>/dev/null
+if grep "^WARN" "$symlink_out" | grep -qF "$scratch/repo-WT-unique-agent"; then
+  echo "FAIL: registered worktree reported unregistered through the symlinked root:" >&2
+  grep '^WARN' "$symlink_out" >&2
+  exit 1
+fi
+grep "^WARN" "$symlink_out" | grep -qF "$scratch/repo-WT-symlink-orphan" || {
+  echo "FAIL: genuine unregistered sibling no longer warned about:" >&2
+  grep '^WARN' "$symlink_out" >&2
+  exit 1
+}
+echo "worktree-doctor fixture: 6/6 ok"
