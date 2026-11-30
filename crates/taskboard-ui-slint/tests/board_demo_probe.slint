@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The board view's demo probe (#1641): the real `BoardView` mounted
+// with `.slint`-resident fake models so the pure-visual preview tier
+// (the `slint-viewer` loop, `scripts/ui-preview.sh`) renders a
+// populated whole view. Presentation fixture only — never asserted
+// against the adapter's derive; the golden corpus (rendered by the
+// compiled harness) stays the visual contract.
+
+import { BoardView, BoardModel } from "../ui/views/board-view.slint";
+import { BoardBarModel } from "../ui/compositions/board-bar.slint";
+import { DropdownRow, DropdownIndicator, DropdownTone } from "../ui/widgets/dropdown.slint";
+import { Theme, Semantic, DueKind, Tone } from "../ui/theme.slint";
+import { DecorationKind, TrackCardState } from "../ui/widgets/task-card.slint";
+
+export component BoardDemoProbe inherits Window {
+    width: Theme.space-15 * 16;
+    height: Theme.space-15 * 16;
+
+    in property <BoardModel> demo-board: {
+        stacks: [
+            {
+                title: "Backlog",
+                tasks: [
+                    {
+                        title: "Draft the kiosk power budget",
+                        due-phrase: "in 3d · Fri",
+                        scheduled-phrase: "",
+                        effort-phrase: "",
+                        due-kind: DueKind.later,
+                        done: false,
+                        can-done: true,
+                        emphasis: false,
+                        dragging-source: false,
+                        selected: false,
+                        anchor: false,
+                        track-state: TrackCardState.none,
+                        decorations: [],
+                        label-chips: [],
+                        label-chips-overflow: 0,
+                    },
+                    {
+                        title: "Audit the label palette contrast",
+                        due-phrase: "",
+                        scheduled-phrase: "",
+                        effort-phrase: "",
+                        due-kind: DueKind.none,
+                        done: false,
+                        can-done: true,
+                        emphasis: false,
+                        dragging-source: false,
+                        selected: false,
+                        anchor: false,
+                        track-state: TrackCardState.none,
+                        decorations: [],
+                        label-chips: [
+                            {
+                                title: "ui",
+                                color: Semantic.sync-active,
+                                text-color: Theme.text-primary,
+                            },
+                            {
+                                title: "a11y",
+                                color: Semantic.success,
+                                text-color: Theme.text-primary,
+                            },
+                        ],
+                        label-chips-overflow: 0,
+                    },
+                ],
+                create-open: false,
+                rename-open: false,
+                initial-title: "",
+                width-px: Theme.space-15 * 6,
+                delete-armed: false,
+                move-aim: false,
+                badge-label: "",
+                aim-gap: -1,
+            },
+            {
+                title: "In progress",
+                tasks: [
+                    {
+                        title: "Wire the demo probe gallery",
+                        due-phrase: "17:00",
+                        scheduled-phrase: "starts in 2h",
+                        effort-phrase: "est. 3h",
+                        due-kind: DueKind.soon,
+                        done: false,
+                        can-done: true,
+                        emphasis: true,
+                        dragging-source: false,
+                        selected: true,
+                        anchor: true,
+                        track-state: TrackCardState.running-here,
+                        decorations: [
+                            {
+                                kind: DecorationKind.tracking,
+                                label: "tracking 00:42",
+                                tone: Tone.sync-active,
+                            },
+                        ],
+                        label-chips: [
+                            {
+                                title: "ui",
+                                color: Semantic.sync-active,
+                                text-color: Theme.text-primary,
+                            },
+                        ],
+                        label-chips-overflow: 0,
+                    },
+                ],
+                create-open: false,
+                rename-open: false,
+                initial-title: "",
+                width-px: Theme.space-15 * 6,
+                delete-armed: false,
+                move-aim: false,
+                badge-label: "",
+                aim-gap: -1,
+            },
+            {
+                title: "Done",
+                tasks: [
+                    {
+                        title: "Read the dispatch discipline",
+                        due-phrase: "",
+                        scheduled-phrase: "",
+                        effort-phrase: "",
+                        due-kind: DueKind.done,
+                        done: true,
+                        can-done: true,
+                        emphasis: false,
+                        dragging-source: false,
+                        selected: false,
+                        anchor: false,
+                        track-state: TrackCardState.none,
+                        decorations: [],
+                        label-chips: [],
+                        label-chips-overflow: 0,
+                    },
+                ],
+                create-open: false,
+                rename-open: false,
+                initial-title: "",
+                width-px: Theme.space-15 * 6,
+                delete-armed: false,
+                move-aim: false,
+                badge-label: "",
+                aim-gap: -1,
+            },
+        ],
+        selected-stack: 1,
+        move-target: -1,
+        stack-create-open: false,
+        delete-armed-stack: -1,
+    };
+
+    in property <BoardBarModel> demo-bar: {
+        segments: [
+            { title: "Home", color: Semantic.sync-active },
+            { title: "Work", color: Semantic.success },
+            { title: "Gallery", color: Semantic.danger },
+        ],
+        selected: 2,
+        rows: [
+            {
+                label: "Home",
+                indicator: DropdownIndicator.none,
+                tone: DropdownTone.neutral,
+                selected: false,
+                busy: false,
+            },
+            {
+                label: "Work",
+                indicator: DropdownIndicator.none,
+                tone: DropdownTone.neutral,
+                selected: false,
+                busy: false,
+            },
+            {
+                label: "Gallery",
+                indicator: DropdownIndicator.none,
+                tone: DropdownTone.neutral,
+                selected: true,
+                busy: false,
+            },
+        ],
+        archived-rows: [],
+        archived-enabled: true,
+        archived-cue: false,
+    };
+
+    BoardView {
+        width: 100%;
+        height: 100%;
+        board: root.demo-board;
+        board-bar: root.demo-bar;
+    }
+}

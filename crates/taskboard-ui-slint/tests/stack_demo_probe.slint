@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The stack view's demo probe (#1641): the real `StackView` mounted
+// with a `.slint`-resident fake model so the pure-visual preview tier
+// (the `slint-viewer` loop, `scripts/ui-preview.sh`) renders a
+// populated whole view. Presentation fixture only — never asserted
+// against the adapter's derive; the golden corpus (rendered by the
+// compiled harness) stays the visual contract.
+
+import { StackView, StackDetailModel } from "../ui/views/stack-view.slint";
+import { Theme, Semantic, DueKind, Tone } from "../ui/theme.slint";
+import { DecorationKind, TrackCardState } from "../ui/widgets/task-card.slint";
+
+export component StackDemoProbe inherits Window {
+    width: Theme.space-15 * 8;
+    height: Theme.space-15 * 16;
+
+    in property <StackDetailModel> demo-stack: {
+        title: "In progress",
+        tasks: [
+            {
+                title: "Wire the demo probe gallery",
+                due-phrase: "17:00",
+                scheduled-phrase: "starts in 2h",
+                effort-phrase: "est. 3h",
+                due-kind: DueKind.soon,
+                done: false,
+                can-done: true,
+                emphasis: true,
+                dragging-source: false,
+                selected: false,
+                anchor: false,
+                track-state: TrackCardState.running-here,
+                decorations: [
+                    {
+                        kind: DecorationKind.tracking,
+                        label: "tracking 00:42",
+                        tone: Tone.sync-active,
+                    },
+                ],
+                label-chips: [
+                    {
+                        title: "ui",
+                        color: Semantic.sync-active,
+                        text-color: Theme.text-primary,
+                    },
+                ],
+                label-chips-overflow: 0,
+            },
+            {
+                title: "Pin the window-max regression",
+                due-phrase: "2d overdue · 13:00",
+                scheduled-phrase: "",
+                effort-phrase: "",
+                due-kind: DueKind.overdue,
+                done: false,
+                can-done: true,
+                emphasis: false,
+                dragging-source: false,
+                selected: false,
+                anchor: false,
+                track-state: TrackCardState.none,
+                decorations: [
+                    {
+                        kind: DecorationKind.importance,
+                        label: "important",
+                        tone: Tone.warning,
+                    },
+                ],
+                label-chips: [],
+                label-chips-overflow: 0,
+            },
+            {
+                title: "Read the dispatch discipline",
+                due-phrase: "",
+                scheduled-phrase: "",
+                effort-phrase: "",
+                due-kind: DueKind.none,
+                done: true,
+                can-done: true,
+                emphasis: false,
+                dragging-source: false,
+                selected: false,
+                anchor: false,
+                track-state: TrackCardState.none,
+                decorations: [],
+                label-chips: [],
+                label-chips-overflow: 0,
+            },
+        ],
+        create-open: false,
+    };
+
+    StackView {
+        width: 100%;
+        height: 100%;
+        stack: root.demo-stack;
+    }
+}

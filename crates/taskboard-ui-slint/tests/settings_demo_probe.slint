@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The settings view's demo probe (#1641): the real `SettingsView`
+// mounted with `.slint`-resident fake content pushed through the
+// view's `SettingsModel` global, so the pure-visual preview tier (the
+// `slint-viewer` loop, `scripts/ui-preview.sh`) renders a populated
+// whole view. Presentation fixture only — never asserted against the
+// adapter's derive; the golden corpus (rendered by the compiled
+// harness) stays the visual contract.
+
+import { SettingsView, SettingsModel, ConnectionItem, ConnectionItemKind, SettingsRowStatus, SettingsPublishPhase, SettingsAdoptionPhase, SettingsBadgeTone } from "../ui/views/settings-view.slint";
+import { Theme } from "../ui/theme.slint";
+
+export component SettingsDemoProbe inherits Window {
+    width: Theme.space-15 * 12;
+    height: Theme.space-15 * 16;
+
+    init => {
+        SettingsModel.connection-items = [
+            {
+                kind: ConnectionItemKind.account,
+                title: "vic@example.cloud",
+                detail: "",
+                show-title: true,
+                status: SettingsRowStatus.idle,
+                busy: false,
+                pending-phase: SettingsPublishPhase.none,
+                restore-offerable: false,
+                adoption-phase: SettingsAdoptionPhase.none,
+                bound: false,
+                listed: false,
+                backend-word: "",
+                files-on: false,
+                files-enabled-pinned: false,
+                files-anchor-pinned: false,
+                files-restart: false,
+                badge-text: "",
+                badge-tone: SettingsBadgeTone.neutral,
+                action-label: "",
+                action-enabled: false,
+                archived: false,
+                armed: false,
+            },
+            {
+                kind: ConnectionItemKind.files,
+                title: "Files sync",
+                detail: "",
+                show-title: true,
+                status: SettingsRowStatus.idle,
+                busy: false,
+                pending-phase: SettingsPublishPhase.none,
+                restore-offerable: false,
+                adoption-phase: SettingsAdoptionPhase.none,
+                bound: false,
+                listed: false,
+                backend-word: "",
+                files-on: true,
+                files-enabled-pinned: false,
+                files-anchor-pinned: false,
+                files-restart: false,
+                badge-text: "",
+                badge-tone: SettingsBadgeTone.neutral,
+                action-label: "",
+                action-enabled: false,
+                archived: false,
+                armed: false,
+            },
+            {
+                kind: ConnectionItemKind.deck,
+                title: "Deck",
+                detail: "",
+                show-title: true,
+                status: SettingsRowStatus.idle,
+                busy: false,
+                pending-phase: SettingsPublishPhase.none,
+                restore-offerable: false,
+                adoption-phase: SettingsAdoptionPhase.none,
+                bound: false,
+                listed: true,
+                backend-word: "Deck",
+                files-on: false,
+                files-enabled-pinned: false,
+                files-anchor-pinned: false,
+                files-restart: false,
+                badge-text: "",
+                badge-tone: SettingsBadgeTone.neutral,
+                action-label: "",
+                action-enabled: false,
+                archived: false,
+                armed: false,
+            },
+            {
+                kind: ConnectionItemKind.remote,
+                title: "Gallery stack",
+                detail: "Local board",
+                show-title: false,
+                status: SettingsRowStatus.idle,
+                busy: false,
+                pending-phase: SettingsPublishPhase.none,
+                restore-offerable: false,
+                adoption-phase: SettingsAdoptionPhase.none,
+                bound: true,
+                listed: false,
+                backend-word: "",
+                files-on: false,
+                files-enabled-pinned: false,
+                files-anchor-pinned: false,
+                files-restart: false,
+                badge-text: "",
+                badge-tone: SettingsBadgeTone.neutral,
+                action-label: "",
+                action-enabled: false,
+                archived: false,
+                armed: false,
+            },
+            {
+                kind: ConnectionItemKind.files-board,
+                title: "Work roster",
+                detail: "",
+                show-title: false,
+                status: SettingsRowStatus.idle,
+                busy: false,
+                pending-phase: SettingsPublishPhase.none,
+                restore-offerable: false,
+                adoption-phase: SettingsAdoptionPhase.adopted,
+                bound: false,
+                listed: false,
+                backend-word: "",
+                files-on: false,
+                files-enabled-pinned: false,
+                files-anchor-pinned: false,
+                files-restart: false,
+                badge-text: "synced",
+                badge-tone: SettingsBadgeTone.success,
+                action-label: "",
+                action-enabled: false,
+                archived: false,
+                armed: false,
+            },
+        ];
+        SettingsModel.scale-echo = "1.0";
+        SettingsModel.theme-index = 0;
+    }
+
+    SettingsView {
+        width: 100%;
+        height: 100%;
+    }
+}
