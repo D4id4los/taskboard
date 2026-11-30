@@ -6844,13 +6844,43 @@ mod tests {
     }
 
     #[test]
+    fn next_due_instant_carries_an_undelivered_at_rule_occurrence() {
+        // The positive arm of the At pass's gate: an eligible At rule
+        // with a future undelivered instant IS the deadline. The gate's
+        // discriminant decides which rules the pass consults at all.
+        let task = live_task(1, None, 0);
+        let tasks = tasks_with(&task);
+        let instant = ts(BASE + 600);
+        let rule = at_rule(10, task.id, instant);
+        let id = rule.id;
+        let reminders = ReminderState {
+            rules: BTreeMap::from([(id, rule)]),
+            ..ReminderState::default()
+        };
+        assert_eq!(
+            next_of(
+                &tasks,
+                &TrackingState::default(),
+                &HabitState::default(),
+                day(),
+                &reminders,
+                ts(BASE)
+            ),
+            Some(instant),
+            "the At rule's future occurrence is the deadline"
+        );
+    }
+
+    #[test]
     fn next_due_instant_ignores_a_delivered_break_crossing() {
         // The horizon read can see a future crossing; a delivery row
         // settled on that crossing keeps it out of the deadline (the
         // break pass's delivered gate, mirroring the At/alarm arms).
         let rule = break_rule(1, 5_400, "break", Insistence::Normal);
         let id = rule.id;
-        let entry = work_entry(1, BASE + 3_600, Some(BASE + 7_200));
+        // The span must outlast the threshold (2h > 1.5h) so the
+        // unclipped curve actually crosses inside the entry.
+        let entry = work_entry(1, BASE + 3_600, Some(BASE + 10_800));
         let crossing = ts(BASE + 9_000);
         let mut reminders = ReminderState {
             break_rules: BTreeMap::from([(id, rule)]),
