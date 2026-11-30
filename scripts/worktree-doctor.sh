@@ -79,7 +79,12 @@ set -euo pipefail
 MIN_FREE_G="${WORKTREE_DOCTOR_MIN_FREE_G:-25}"
 MIN_AVAIL_MIB="${WORKTREE_DOCTOR_MIN_AVAIL_MIB:-8192}"
 TMPFS_MAX_USED_PCT="${WORKTREE_DOCTOR_TMPFS_MAX_USED_PCT:-80}"
-ROOT="$(cd "${WORKTREE_DOCTOR_ROOT:-$(dirname "$0")/..}" && pwd)"
+# #1425: canonical (pwd -P) — `git worktree list --porcelain` reports
+# canonical paths, and the orphan check below compares path strings.
+# Through a symlinked checkout path (e.g. /home/viktoria/src → …), a
+# logical pwd made every registered worktree also read as an
+# unregistered sibling.
+ROOT="$(cd "${WORKTREE_DOCTOR_ROOT:-$(dirname "$0")/..}" && pwd -P)"
 
 if ! git -C "$ROOT" fetch origin --prune --quiet 2>/dev/null; then
   echo "WARN  fetch failed — merge decisions use stale origin/main"
@@ -185,8 +190,9 @@ done
 
 # Unregistered `*-WT-*` siblings (e.g. a plain dir left by a naming
 # deviation) never enter the sweep — warn so a human can decide.
-# (SC2012 waived for the ls below: the glob is the agent-controlled flat WT-suffix from AGENTS §8, not arbitrary user data)
-# shellcheck disable=SC2012
+# #1425: each candidate is canonicalised (realpath) before the
+# comparison — a checkout reached through a symlinked parent path must
+# not make its registered worktrees read as unregistered siblings.
 while IFS= read -r orphan; do
   [ -n "$orphan" ] || continue
   echo "WARN  not a registered worktree (left alone): $orphan"
@@ -198,7 +204,7 @@ while IFS= read -r orphan; do
 # makes comm's expectation match the collation regardless of the
 # ambient locale.
 done < <(comm -23 \
-           <(ls -d "$ROOT"-WT-* 2>/dev/null | LC_ALL=C sort) \
+           <(for d in "$ROOT"-WT-*; do if [ -d "$d" ]; then realpath -- "$d"; fi; done | LC_ALL=C sort) \
            <(printf '%s\n' "${REGISTERED[@]}" | LC_ALL=C sort) )
 
 if pgrep -f llvm-cov >/dev/null 2>&1; then
