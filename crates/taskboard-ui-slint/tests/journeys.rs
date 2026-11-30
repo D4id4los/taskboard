@@ -21358,12 +21358,14 @@ fn us3_s2_description_shortcut_arms_the_editor() {
     );
 }
 
-/// US-3/S3 (keymap-parity plan W-3) — the clock shortcuts route the
-/// exact commands the chip routes: F9 dispatches `StartTracking` over
-/// the viewed subject, F10 dispatches the payload-free `StopTracking`;
-/// from the Today context the rows resolve (the tracking pair's
-/// second context) and a focusless dispatch is the typed `NoTarget`
-/// (nothing reaches the boundary).
+/// US-3/S3 (keymap-parity plan W-3), re-pinned by the wave-1 D-1
+/// retirement (keymap wave 1 chunk 2, #1626/#1625): the clock
+/// shortcut is the ONE toggle now — `Ctrl+F9` dispatches
+/// `StartTracking` over the viewed subject, the second press the
+/// payload-free `StopTracking`; from the Today context the toggle's
+/// row resolves (the card context) and routes the same commands over
+/// the carried focus (the two honest sources: the focus survives the
+/// view jump).
 #[test]
 fn us3_s3_clock_shortcuts_route_the_exact_commands() {
     let (fixture, state) = fixture::golden_state();
@@ -21378,33 +21380,38 @@ fn us3_s3_clock_shortcuts_route_the_exact_commands() {
         },
         move |harness| {
             open_detail_first_card(&mut *harness, preset);
-            press_preset(&mut *harness, preset, ActionId::TaskTrackStart);
+            press_preset(&mut *harness, preset, ActionId::TaskTrackToggle);
             harness.driver.advance_time(0);
             harness.assert_commands(&[StateCommand::StartTracking {
                 task: task0,
                 kind: taskboard_domain::tracking::TimeEntryKind::Work,
             }]);
-            press_preset(&mut *harness, preset, ActionId::TaskTrackStop);
+            // The toggle's stop half resolves from the projected
+            // tracking state — settle the asserted start into the
+            // snapshot before the second press (the journey
+            // continuity law; us5_s1's pattern).
+            harness.engine.settle(&harness.handle);
+            press_preset(&mut *harness, preset, ActionId::TaskTrackToggle);
             harness.driver.advance_time(0);
             harness.assert_commands(&[StateCommand::StopTracking]);
+            harness.engine.settle(&harness.handle);
 
-            // The Today rows resolve (the tracking pair's Today
-            // context) and route the same commands over the carried
+            // The Today row resolves (the toggle's Today
+            // context) and routes the same commands over the carried
             // focus (the two honest sources: the focus survives the
             // view jump).
             press_preset(&mut *harness, preset, ActionId::ViewToday);
             harness.driver.advance_time(0);
-            press_preset(&mut *harness, preset, ActionId::TaskTrackStart);
+            press_preset(&mut *harness, preset, ActionId::TaskTrackToggle);
             harness.driver.advance_time(0);
-            press_preset(&mut *harness, preset, ActionId::TaskTrackStop);
+            harness.assert_commands(&[StateCommand::StartTracking {
+                task: task0,
+                kind: taskboard_domain::tracking::TimeEntryKind::Work,
+            }]);
+            harness.engine.settle(&harness.handle);
+            press_preset(&mut *harness, preset, ActionId::TaskTrackToggle);
             harness.driver.advance_time(0);
-            harness.assert_commands(&[
-                StateCommand::StartTracking {
-                    task: task0,
-                    kind: taskboard_domain::tracking::TimeEntryKind::Work,
-                },
-                StateCommand::StopTracking,
-            ]);
+            harness.assert_commands(&[StateCommand::StopTracking]);
         },
     );
 }

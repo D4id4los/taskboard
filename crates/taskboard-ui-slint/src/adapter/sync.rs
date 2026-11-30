@@ -908,6 +908,32 @@ impl Adapter {
         // otherwise; a stale click fact can never answer a task
         // walk's stroke.
         //
+        // The wave-1 D-1 subject-aware toggle (keymap wave 1 chunk 2,
+        // #1626/#1625 — the R-8 move-pair flip below is this flip's
+        // mirror direction): the ONE toggle chord binds to the task
+        // id in all four card contexts (the dedicated start/stop rows
+        // and the `Ctrl+F10` habit row retired preset-wide); under a
+        // HABIT walk landing at Today the dispatched id flips to its
+        // habit twin — one chord, one verb, both row kinds (the
+        // preset tables stay the stroke truth; no second binding is
+        // coined). The flip reads the walk cursor per keystroke
+        // (D-KS1: nothing stored). Task subjects and focusless
+        // strokes keep the task id's path byte-identical; on kiosk
+        // the flip refuses (the habit pair's HAB-14 reading) and the
+        // dispatch takes the task path's typed `NoTarget` exactly as
+        // before the wave. The habit twin's one-shot mint and the
+        // dispatch-time state half below answer about the flipped id.
+        if self.view_state.view() == crate::view_state::ViewId::Today
+            && !self.kiosk
+            && id == ActionId::TaskTrackToggle
+            && matches!(
+                self.view_state.walk_subject(),
+                Some(crate::presentation::RowSubject::Habit(_))
+            )
+        {
+            id = ActionId::HabitTrackToggle;
+        }
+        //
         // The R-8 kind resolution (US-14, #1031): the shared
         // Shift+Up/Down stroke is bound to the habit pair (Today
         // context); under a TASK walk landing the stroke flips to its

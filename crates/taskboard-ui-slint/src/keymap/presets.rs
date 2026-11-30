@@ -191,12 +191,14 @@ const HABIT_TODAY_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     // chain of every preset. LabelManage keeps `Ctrl+Shift+l`, and
     // the chord frees at Today.
     (ActionId::HabitLog, ContextId::Today, &["Ctrl+Alt+l"]),
-    // The smart habit-tracking toggle (journey plan D-8, #1305 — the
-    // `task.track-toggle` chord's Ctrl+F9 twin, the adjacent F-key;
-    // a chordless common verb is a defect, not a posture). Ctrl+Shift+p
-    // is ViewPlanNextDay's Global binding and would compose into the
-    // Today chain — the collision is the O-8 resolution's input.
-    (ActionId::HabitTrackToggle, ContextId::Today, &["Ctrl+F10"]),
+    // The smart habit-tracking toggle's dedicated `Ctrl+F10` row
+    // RETIRED with the wave-1 D-1 unification (keymap wave 1 chunk 2,
+    // #1626): the toggle's chord is the task toggle's row in all four
+    // card contexts (`Ctrl+F9` / emacs `C-c i` / vi `c`) and the
+    // adapter flips the dispatched id to `HabitTrackToggle` under a
+    // habit walk landing at Today — one chord, one verb, both row
+    // kinds (the R-8 move-pair flip's mirror; the verb survives, the
+    // C-5 rule).
     // D3a (W-16, #1202 — the keyboard-first law, docs/ux_planning.org
     // §2.7): the row activation is the TaskEdit twin. The single
     // Return row at Today serves the widened walk's BOTH row kinds —
@@ -676,22 +678,22 @@ static STANDARD_S0B: &[(ActionId, ContextId, &[&str])] = &[
         &["F7"],
     ),
     (ActionId::ReminderRuleAdd, ContextId::TaskDetail, &["F8"]),
-    // The clock pair (keymap-parity plan US-3 AC-3, D-1) at TaskDetail
-    // and Today (the today-context rows for the tracking ids).
-    (ActionId::TaskTrackStart, ContextId::TaskDetail, &["F9"]),
-    (ActionId::TaskTrackStop, ContextId::TaskDetail, &["F10"]),
-    (ActionId::TaskTrackStart, ContextId::Today, &["F9"]),
-    (ActionId::TaskTrackStop, ContextId::Today, &["F10"]),
     // --- J3 US-4/US-5, round 9 chunk 11 (the D-table rows; plan
-    // .artifacts/plans/2026-11-19-taskdetail-shortcuts-plan.md §3.2):
-    // the tracker verbs reach Board/StackDetail (US-5, the same
-    // spellings the r8 rows landed at TaskDetail/Today), the ONE
-    // smart toggle binds in all four card contexts (R-8), and the
-    // detail's remaining Tab-only verbs get strokes — Complete/
-    // Reopen mirror this preset's Board/Today spellings, entries
-    // takes F12 (the only free F-key), the effort pair takes the
-    // free Ctrl+e / Ctrl+Shift+E (distinct-from-Ctrl+e per R-6 case
-    // law).
+    // .artifacts/plans/2026-11-19-taskdetail-shortcuts-plan.md §3.2),
+    // amended by the wave-1 D-1 retirement (keymap wave 1 chunk 2,
+    // #1626/#1625): the dedicated TaskTrackStart/TaskTrackStop rows
+    // RETIRED preset-wide (the operator's 2026-11-29 ruling — keeping
+    // start bound beside the smart toggle makes no sense; the stop
+    // twins retire symmetrically, the toggle covers both halves) and
+    // the ONE smart toggle binds in all four card contexts (R-8) with
+    // subject-aware dispatch — over a habit walk landing at Today the
+    // adapter flips the id to `HabitTrackToggle` (the retired
+    // `Ctrl+F10` row's verb survives through the shared chord; the
+    // R-8 move-pair flip's mirror). The detail's remaining Tab-only
+    // verbs get strokes — Complete/Reopen mirror this preset's
+    // Board/Today spellings, entries takes F12 (the only free F-key),
+    // the effort pair takes the free Ctrl+e / Ctrl+Shift+E
+    // (distinct-from-Ctrl+e per R-6 case law).
     (ActionId::TaskComplete, ContextId::TaskDetail, &["Space"]),
     (ActionId::TaskReopen, ContextId::TaskDetail, &["Ctrl+Space"]),
     (
@@ -706,10 +708,6 @@ static STANDARD_S0B: &[(ActionId, ContextId, &[&str])] = &[
         &["Ctrl+F9"],
     ),
     (ActionId::TaskTrackToggle, ContextId::Today, &["Ctrl+F9"]),
-    (ActionId::TaskTrackStart, ContextId::Board, &["F9"]),
-    (ActionId::TaskTrackStop, ContextId::Board, &["F10"]),
-    (ActionId::TaskTrackStart, ContextId::StackDetail, &["F9"]),
-    (ActionId::TaskTrackStop, ContextId::StackDetail, &["F10"]),
     (ActionId::TaskTrackEntries, ContextId::TaskDetail, &["F12"]),
     (ActionId::TaskEffortEdit, ContextId::TaskDetail, &["Ctrl+e"]),
     (
@@ -1240,45 +1238,23 @@ static EMACS_S0B: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::TaskDetail,
         &["Ctrl+c", "Ctrl+u"],
     ),
-    // The clock pair (keymap-parity plan US-3 AC-3, D-1): the
-    // two-stroke approximation of org's C-c C-x C-i/o (the house
-    // chord grammar is two-stroke — the three-stroke original is
-    // recorded, never reshaped). Free at TaskDetail and Today (bare
-    // Ctrl+o is TaskCreate at Board/StackDetail — different
-    // spellings, different contexts).
-    (
-        ActionId::TaskTrackStart,
-        ContextId::TaskDetail,
-        &["Ctrl+c", "Ctrl+i"],
-    ),
-    (
-        ActionId::TaskTrackStop,
-        ContextId::TaskDetail,
-        &["Ctrl+c", "Ctrl+o"],
-    ),
-    (
-        ActionId::TaskTrackStart,
-        ContextId::Today,
-        &["Ctrl+c", "Ctrl+i"],
-    ),
-    (
-        ActionId::TaskTrackStop,
-        ContextId::Today,
-        &["Ctrl+c", "Ctrl+o"],
-    ),
+    // The clock pair's rows RETIRED with the wave-1 D-1 move (keymap
+    // wave 1 chunk 2, #1626/#1625): the two-stroke approximation of
+    // org's C-c C-x C-i/o was the dedicated start/stop grammar — the
+    // smart toggle's bare `C-c i` (below) is the chord now, and the
+    // chorded `C-c C-i`/`C-c C-o` spellings freed (the contract pin
+    // asserts the retirement shape). The R-2 bare/chord hazard
+    // resolves with the retirement: `C-c i` no longer shares its
+    // namespace with a chorded twin.
     // --- J3 US-4/US-5, round 9 chunk 11 (the D-table rows; plan
     // .artifacts/plans/2026-11-19-taskdetail-shortcuts-plan.md §3.2):
-    // the tracker verbs reach Board/StackDetail (US-5), the ONE smart
-    // toggle binds in all four card contexts (R-8), and the detail's
-    // remaining Tab-only verbs join the org C-c user-namespace —
+    // the ONE smart toggle binds in all four card contexts (R-8,
+    // subject-aware at Today over a habit landing — the adapter flips
+    // the id to `HabitTrackToggle`), and the detail's remaining
+    // Tab-only verbs join the org C-c user-namespace —
     // Complete/Reopen mirror the Board/Today spellings, entries the
     // free bare e second stroke, the effort pair C-c C-e / C-c X
     // (bare-shift twin of vi's X; C-c C-x is the unschedule chord).
-    // The R-2 mis-stroke hazard (accepted by the D-table): `C-c i`
-    // (bare, the toggle) vs `C-c C-i` (chorded, the start) are
-    // distinct by the bare/chord rule with the `C-c c` capture
-    // precedent — the contract test pins the pair, tooltips
-    // disambiguate.
     (
         ActionId::TaskComplete,
         ContextId::TaskDetail,
@@ -1304,26 +1280,6 @@ static EMACS_S0B: &[(ActionId, ContextId, &[&str])] = &[
         ActionId::TaskTrackToggle,
         ContextId::Today,
         &["Ctrl+c", "i"],
-    ),
-    (
-        ActionId::TaskTrackStart,
-        ContextId::Board,
-        &["Ctrl+c", "Ctrl+i"],
-    ),
-    (
-        ActionId::TaskTrackStop,
-        ContextId::Board,
-        &["Ctrl+c", "Ctrl+o"],
-    ),
-    (
-        ActionId::TaskTrackStart,
-        ContextId::StackDetail,
-        &["Ctrl+c", "Ctrl+i"],
-    ),
-    (
-        ActionId::TaskTrackStop,
-        ContextId::StackDetail,
-        &["Ctrl+c", "Ctrl+o"],
     ),
     (
         ActionId::TaskTrackEntries,
@@ -1925,28 +1881,24 @@ static VI_S1: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::TaskScheduledEdit, ContextId::TaskDetail, &["s"]),
     (ActionId::TaskDescriptionEdit, ContextId::TaskDetail, &["e"]),
     (ActionId::ReminderRuleAdd, ContextId::TaskDetail, &["a"]),
-    // The clock pair (keymap-parity plan US-3 AC-3, D-1): I/O (vim's
-    // insert-at-begin / open-below mnemonics) at TaskDetail and Today
-    // (free in both contexts — the suite's totality pass is the
-    // oracle; the Today rows are the tracking ids' second context).
-    (ActionId::TaskTrackStart, ContextId::TaskDetail, &["I"]),
-    (ActionId::TaskTrackStop, ContextId::TaskDetail, &["O"]),
-    (ActionId::TaskTrackStart, ContextId::Today, &["I"]),
-    (ActionId::TaskTrackStop, ContextId::Today, &["O"]),
+    // The clock pair's rows RETIRED with the wave-1 D-1 move (keymap
+    // wave 1 chunk 2, #1626/#1625 — this is also #1625's fix): the
+    // I/O uppercase twins were the dedicated start/stop grammar, and
+    // the `O` rows shadowed ViNormal's StackCreate in every card
+    // chain (each card chain is `[View, ViNormal, Global]`, so the
+    // context row exact-matched first and `O` fired track-stop where
+    // the verb was not even offered). With the rows dropped, `O`
+    // falls through to ViNormal and StackCreate regains its key in
+    // exactly the two chains where the verb is offered (Board,
+    // StackDetail); the smart toggle rides ViNormal `c` below.
     // --- J3 US-4/US-5, round 9 chunk 11 (the D-table rows; plan
     // .artifacts/plans/2026-11-19-taskdetail-shortcuts-plan.md §3.2):
-    // the tracker pair reaches Board/StackDetail (US-5 — the same
-    // uppercase twins; the smart toggle rides ViNormal `c` above),
     // the title re-arm gains `g i` (vim gi = insert at the last edit
     // position; the g-family's free second stroke), and the detail's
     // remaining Tab-only verbs take the detail-local letters —
     // entries the uppercase twin of the description editor's `e`,
     // the effort pair `f`/`F` (the natural uppercase twin pair; the
     // bare `c` clock toggle lives in ViNormal).
-    (ActionId::TaskTrackStart, ContextId::Board, &["I"]),
-    (ActionId::TaskTrackStop, ContextId::Board, &["O"]),
-    (ActionId::TaskTrackStart, ContextId::StackDetail, &["I"]),
-    (ActionId::TaskTrackStop, ContextId::StackDetail, &["O"]),
     (ActionId::TaskTitleEdit, ContextId::TaskDetail, &["g", "i"]),
     (ActionId::TaskTrackEntries, ContextId::TaskDetail, &["E"]),
     (ActionId::TaskEffortEdit, ContextId::TaskDetail, &["f"]),

@@ -15,42 +15,29 @@ use support::focus_journey::{JourneyHarness, golden_state_journey};
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::keymap::Preset;
 
-/// US-5/S1 (J3 W-5, round 9 chunk 11) — the start/stop twins resolve
-/// in the Board chain in every preset and route the exact commands
-/// over the walk-focused card: Standard F9/F10, emacs C-c C-i /
-/// C-c C-o, vi I/O. Start then stop per preset; the walk focus never
-/// moves.
+/// US-5/S1 (J3 W-5, round 9 chunk 11), re-pinned by the wave-1 D-1
+/// retirement (keymap wave 1 chunk 2, #1626/#1625): the dedicated
+/// start/stop rows are gone — the tracker verbs' keyboard path in
+/// every preset is the ONE toggle, routing both exact commands over
+/// the walk-focused card. The standard/emacs legs ride their presets'
+/// toggle chords (`Ctrl+F9` / `C-c i`); the vi leg stays in
+/// `the_board_toggle_round_trips_over_the_walk_focus` (the `ViNormal`
+/// `c` row's own test). The walk focus never moves.
 #[test]
 fn us5_s1_tracker_pair_routes_on_the_board_in_every_preset() {
     golden_state_journey(|state| {
-        let legs = [
-            (
-                Preset::Standard,
-                ActionId::TaskTrackStart,
-                ActionId::TaskTrackStop,
-            ),
-            (
-                Preset::Emacs,
-                ActionId::TaskTrackStart,
-                ActionId::TaskTrackStop,
-            ),
-            (
-                Preset::Vi,
-                ActionId::TaskTrackStart,
-                ActionId::TaskTrackStop,
-            ),
-        ];
-        for (preset, start, stop) in legs {
+        let legs = [Preset::Standard, Preset::Emacs];
+        for preset in legs {
             let mut harness = JourneyHarness::mount(state.clone(), preset);
             // Seed the walk focus on the fixture's first card.
             harness.press_preset(preset, ActionId::NavFocusDown);
             harness.advance();
 
-            harness.press_preset(preset, start);
+            harness.press_preset(preset, ActionId::TaskTrackToggle);
             harness.advance();
             let drained = harness.engine.drain();
             let [taskboard_domain::StateCommand::StartTracking { task, .. }] = &drained[..] else {
-                panic!("{preset:?}: the board start routes StartTracking, got {drained:?}");
+                panic!("{preset:?}: the board toggle routes StartTracking, got {drained:?}");
             };
             assert_eq!(
                 harness
@@ -61,11 +48,11 @@ fn us5_s1_tracker_pair_routes_on_the_board_in_every_preset() {
                     .expect("tracked")
                     .title,
                 "task-0",
-                "{preset:?}: the start targeted the walk focus"
+                "{preset:?}: the toggle targeted the walk focus"
             );
             harness.engine.settle(&harness.handle);
 
-            harness.press_preset(preset, stop);
+            harness.press_preset(preset, ActionId::TaskTrackToggle);
             harness.advance();
             let drained = harness.engine.drain();
             assert!(
@@ -73,7 +60,7 @@ fn us5_s1_tracker_pair_routes_on_the_board_in_every_preset() {
                     drained.as_slice(),
                     [taskboard_domain::StateCommand::StopTracking]
                 ),
-                "{preset:?}: the board stop routes StopTracking, got {drained:?}"
+                "{preset:?}: the second toggle press routes StopTracking, got {drained:?}"
             );
             drop(harness);
         }

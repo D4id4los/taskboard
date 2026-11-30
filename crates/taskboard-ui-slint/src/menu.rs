@@ -2187,7 +2187,12 @@ mod tests {
         let page = habit_context_page(&keymap, &chain, subject, &BTreeMap::new());
         let today_bound = [
             ActionId::HabitLog,
-            ActionId::HabitTrackToggle,
+            // The wave-1 D-1 retirement (keymap wave 1 chunk 2,
+            // #1626) removes `HabitTrackToggle`'s `Ctrl+F10` Today
+            // row: the tracking row's hint joins the deliberate-
+            // unbound posture below (the chord arrives through the
+            // task toggle's subject-aware dispatch, not this verb's
+            // own binding) — the row renders, it invents no hint.
             ActionId::HabitSkip,
             ActionId::HabitPause,
             ActionId::HabitResume,

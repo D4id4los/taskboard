@@ -55,7 +55,7 @@ fn state_habit(
 }
 
 /// Seeds an open habit time entry (the running timer) on `habit`.
-fn state_open_entry(state: &mut AppState, habit: taskboard_domain::HabitId) {
+pub(crate) fn state_open_entry(state: &mut AppState, habit: taskboard_domain::HabitId) {
     let now = chrono::Utc::now();
     let entry = HabitTimeEntry {
         id: taskboard_domain::ids::HabitTimeEntryId::from_uuid(uuid::Uuid::now_v7()),

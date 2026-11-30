@@ -1216,11 +1216,12 @@ mod tests {
         }
     }
 
-    /// US-3 AC-4 (keymap-parity plan, D-4): every preset binds the
-    /// three new detail-editor ids in the `TaskDetail` context and the
-    /// tracking pair in `TaskDetail` *and* `Today` — the generated hints
-    /// resolve over the session chains (the no-second-class gate over
-    /// the new ids).
+    /// US-3 AC-4 (keymap-parity plan, D-4), re-pinned by the wave-1
+    /// D-1 retirement (keymap wave 1 chunk 2, #1626): every preset
+    /// binds the detail-editor ids and the ONE tracking toggle in the
+    /// `TaskDetail` context — the dedicated start/stop rows are gone
+    /// (the toggle's dispatch covers both halves; the id survives in
+    /// the registry/menu/notification vocabulary, no preset row).
     #[test]
     fn every_preset_binds_the_detail_shortcut_ids() {
         let detail_chain = [
@@ -1228,7 +1229,6 @@ mod tests {
             ContextId::ViNormal,
             ContextId::Global,
         ];
-        let today_chain = [ContextId::Today, ContextId::ViNormal, ContextId::Global];
         for preset in [Preset::Standard, Preset::Emacs, Preset::Vi] {
             let keymap = Keymap::from_preset(preset);
             for verb in [
@@ -1236,18 +1236,11 @@ mod tests {
                 ActionId::TaskScheduledEdit,
                 ActionId::TaskDescriptionEdit,
                 ActionId::ReminderRuleAdd,
-                ActionId::TaskTrackStart,
-                ActionId::TaskTrackStop,
+                ActionId::TaskTrackToggle,
             ] {
                 assert!(
                     keymap.first_binding_display(verb, &detail_chain).is_some(),
                     "{preset:?} does not bind {verb} in the detail chain"
-                );
-            }
-            for verb in [ActionId::TaskTrackStart, ActionId::TaskTrackStop] {
-                assert!(
-                    keymap.first_binding_display(verb, &today_chain).is_some(),
-                    "{preset:?} does not bind {verb} in the today chain"
                 );
             }
         }
@@ -1806,11 +1799,13 @@ mod tests {
         }
     }
 
-    /// The R-2 mis-stroke contract (round 9 chunk 11): the emacs bare
-    /// second stroke `C-c i` resolves the smart toggle while the
-    /// chorded `C-c C-i` resolves the start verb — distinct bindings
-    /// by the bare/chord rule (the `C-c c` capture precedent), at the
-    /// detail AND on the board (where US-5 put the pair).
+    /// The R-2 mis-stroke contract (round 9 chunk 11), re-pinned by
+    /// the wave-1 D-1 retirement (keymap wave 1 chunk 2, #1626) to
+    /// the retirement shape: the emacs bare second stroke `C-c i`
+    /// resolves the smart toggle while the chorded `C-c C-i` — the
+    /// retired start verb's spelling — resolves NOTHING (the bare/
+    /// chord rule keeps the toggle unambiguous with the start gone;
+    /// the `C-c c` capture precedent).
     #[test]
     fn the_emacs_toggle_and_start_strokes_stay_distinct() {
         use crate::keymap::stroke::parse;
@@ -1827,6 +1822,12 @@ mod tests {
                 ContextId::Global,
             ],
             [ContextId::Board, ContextId::ViNormal, ContextId::Global],
+            [
+                ContextId::StackDetail,
+                ContextId::ViNormal,
+                ContextId::Global,
+            ],
+            [ContextId::Today, ContextId::ViNormal, ContextId::Global],
         ] {
             assert_eq!(
                 keymap.resolve(&chain, &bare),
@@ -1835,20 +1836,29 @@ mod tests {
             );
             assert_eq!(
                 keymap.resolve(&chain, &chorded),
-                Some(ActionId::TaskTrackStart),
-                "chorded C-c C-i is the start at {chain:?}"
+                None,
+                "the retired start spelling C-c C-i is unbound at {chain:?}"
             );
         }
     }
 
-    /// US-5's keymap-side contract (round 9 chunk 11): the start/stop
-    /// twins resolve in the Board and `StackDetail` chains in every
-    /// preset (the r8 rows' verbatim extension).
+    /// US-5's keymap-side contract (round 9 chunk 11), re-pinned by
+    /// the wave-1 D-1 retirement (keymap wave 1 chunk 2, #1625/#1626)
+    /// to the toggle-only shape: the ONE smart toggle resolves in the
+    /// Board and `StackDetail` chains in every preset (`Ctrl+F9` /
+    /// `C-c i` / vi `c` — the vi row lives in `ViNormal`, the card
+    /// chains fall through), and the retired start/stop spellings
+    /// resolve nothing anywhere in those chains.
     #[test]
     fn the_tracker_pair_resolves_on_board_and_stack_detail_in_every_preset() {
         use crate::keymap::stroke::parse;
         for preset in [Preset::Standard, Preset::Emacs, Preset::Vi] {
             let keymap = Keymap::from_preset(preset);
+            let toggle_seq: &[Stroke] = match preset {
+                Preset::Standard => &[parse("Ctrl+F9").expect("Ctrl+F9")],
+                Preset::Emacs => &[parse("Ctrl+c").expect("Ctrl+c"), parse("i").expect("i")],
+                Preset::Vi => &[parse("c").expect("c")],
+            };
             for chain in [
                 [ContextId::Board, ContextId::ViNormal, ContextId::Global],
                 [
@@ -1857,31 +1867,30 @@ mod tests {
                     ContextId::Global,
                 ],
             ] {
-                let (start, stop) = match preset {
-                    Preset::Standard => (parse("F9").expect("F9"), parse("F10").expect("F10")),
-                    Preset::Emacs => (
-                        parse("Ctrl+c").expect("Ctrl+c"),
-                        parse("Ctrl+c").expect("Ctrl+c"),
-                    ),
-                    Preset::Vi => (parse("I").expect("I"), parse("O").expect("O")),
-                };
-                let start_seq: &[Stroke] = match preset {
-                    Preset::Emacs => &[start, parse("Ctrl+i").expect("Ctrl+i")],
-                    _ => &[start],
-                };
-                let stop_seq: &[Stroke] = match preset {
-                    Preset::Emacs => &[stop, parse("Ctrl+o").expect("Ctrl+o")],
-                    _ => &[stop],
-                };
                 assert_eq!(
-                    keymap.resolve(&chain, start_seq),
-                    Some(ActionId::TaskTrackStart),
-                    "{preset:?} start resolves at {chain:?}"
+                    keymap.resolve(&chain, toggle_seq),
+                    Some(ActionId::TaskTrackToggle),
+                    "{preset:?} toggle resolves at {chain:?}"
                 );
-                assert_eq!(
-                    keymap.resolve(&chain, stop_seq),
-                    Some(ActionId::TaskTrackStop),
-                    "{preset:?} stop resolves at {chain:?}"
+            }
+            for verb in [ActionId::TaskTrackStart, ActionId::TaskTrackStop] {
+                assert!(
+                    keymap
+                        .first_binding_display(verb, &[ContextId::Board])
+                        .is_none()
+                        && keymap
+                            .first_binding_display(verb, &[ContextId::StackDetail])
+                            .is_none()
+                        && keymap
+                            .first_binding_display(verb, &[ContextId::Today])
+                            .is_none()
+                        && keymap
+                            .first_binding_display(verb, &[ContextId::TaskDetail])
+                            .is_none()
+                        && keymap
+                            .first_binding_display(verb, &[ContextId::ViNormal])
+                            .is_none(),
+                    "{preset:?}: {verb} has no preset row after the retirement"
                 );
             }
         }
