@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::SecondTick;
+use crate::timers::SecondTick;
 
 /// A6 — a 100 ms poll sequence over synthetic wall seconds: fires
 /// exactly once per second while active, never while inactive,
