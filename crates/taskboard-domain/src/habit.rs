@@ -3533,6 +3533,22 @@ mod hf4_schedule_tests {
         assert!(!set.contains(Weekday::Tue));
     }
 
+    /// `bits` is the stored mask verbatim (the wire form) — not a
+    /// re-derivation from the day walk, and not a constant.
+    #[test]
+    fn weekday_set_bits_is_the_raw_mask() {
+        assert_eq!(
+            WeekdaySet::from_bits(0x15).expect("mint").bits(),
+            0x15,
+            "a mid-mask reads back verbatim"
+        );
+        assert_eq!(
+            WeekdaySet::from(0xFF_u8).bits(),
+            0x7F,
+            "the lenient decode reads back the masked mask"
+        );
+    }
+
     /// The A1 mint: `Some` iff met ≤ scheduled; the typed empty state
     /// is the only empty ratio.
     #[test]

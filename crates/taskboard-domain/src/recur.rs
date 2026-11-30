@@ -2121,6 +2121,20 @@ mod arithmetic_tests {
         );
     }
 
+    /// The month-length table, against hardcoded facts (never the
+    /// function under test as its own oracle): leap February, common
+    /// February, 30-day and 31-day months, and the December carry.
+    #[test]
+    fn last_day_of_matches_the_calendar() {
+        assert_eq!(last_day_of(2024, 1), 31);
+        assert_eq!(last_day_of(2024, 2), 29, "leap February");
+        assert_eq!(last_day_of(2023, 2), 28, "common February");
+        assert_eq!(last_day_of(2024, 4), 30);
+        assert_eq!(last_day_of(2024, 11), 30);
+        assert_eq!(last_day_of(2024, 12), 31, "the December year carry");
+        assert_eq!(last_day_of(2024, 3), 31);
+    }
+
     // P5 — attribution: windows partition the timeline; every stamp
     // attributes to exactly one member; Done stamps sit inside their
     // member's window; the final member is never Missed.

@@ -1663,6 +1663,18 @@ mod tests {
         );
     }
 
+    /// The window's high edge is exclusive even when `now` has moved
+    /// past it: an anchor exactly at `end` is not a miss once `now >
+    /// end` (the shape the `instant < now` clause alone cannot pin).
+    #[test]
+    fn window_misses_excludes_an_anchor_exactly_at_the_window_end() {
+        let start = ts(100_000);
+        let end = ts(100_000 + 86_400);
+        let now = end + chrono::TimeDelta::try_hours(1).unwrap();
+        let tasks = task_map(&[miss_task(7, Some(end), None, 0)]);
+        assert_eq!(window_misses(&tasks, now, (start, end)), Vec::new());
+    }
+
     /// The done list: live ∧ `done ∈ [start, end)`, ordered
     /// `(done, id)`; tombstoned and out-of-window dones excluded.
     #[test]
