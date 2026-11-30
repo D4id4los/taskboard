@@ -1,3 +1,29 @@
+# The golden corpus's harness-generated index (#1140): one [[golden]]
+# entry per committed PNG, upserted by the TASKBOARD_REGEN_GOLDENS=1
+# pass and verified against the file set by
+# the_manifest_bijects_with_the_golden_corpus. This header is
+# hand-maintained; entries are not.
+#
+# Axis semantics (#1462 — the recorded truth, measured):
+# - `scale` is the app's OWN base-scale multiplier (the config's
+#   `[ui] scale`, pushed into Theme.base-scale by the mount; design
+#   §6.1's root multiplier). It is NOT the OS/platform scale — the
+#   testing platform's scale factor is 1 in every capture, so PNG
+#   pixels are physical px and width x height are exact.
+# - `width`/`height` are the WINDOW's pixel size (the driver's
+#   set_window_size push). The DESIGN-logical window a capture
+#   exercises is width/scale x height/scale: tokens render at
+#   base-px x scale, so e.g. the 3.0 row (600/1000/1500) samples
+#   design-logical widths 200/333/500 — BELOW the interactive minimum
+#   (app-window min-width = 480px x base-scale), i.e. unreachable
+#   configurations whose clip findings are fixture noise, not product
+#   defects (the layout-review rubric re-grades them as such).
+# - The 1.5/2.0 cells (board-1.5-1000, board-2.0-1000, today-1.5-1000,
+#   today-2.0-1000) are the base-scale sweep (#1462): base-scale != 1.0
+#   at a REACHABLE design-logical width (1000/1.5 = 667,
+#   1000/2.0 = 500 >= 480) — the kiosk legibility lever the old axis
+#   never exercised.
+
 [[golden]]
 name = "board-0.5-600"
 fixture = "golden_state_enriched_at(PINNED_NOW)"
@@ -435,3 +461,27 @@ name = "labels-form-open-1.0-1000"
 fixture = "golden_state_enriched_at(PINNED_NOW)"
 state = "labels create form open over the task detail: the enlarged picker pair, the colour×tone grid, the commit pair (2026-11-29 #1598 picker enlargement)"
 axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "board-1.5-1000"
+fixture = "golden_state_enriched_at(PINNED_NOW)"
+state = "board view; the base-scale sweep (#1462; enriched base)"
+axes = { scale = 1.5, width = 1000, height = 900 }
+
+[[golden]]
+name = "today-1.5-1000"
+fixture = "today_overdue_enriched_at(PINNED_NOW)"
+state = "today view; the base-scale sweep (#1462; enriched base)"
+axes = { scale = 1.5, width = 1000, height = 900 }
+
+[[golden]]
+name = "board-2.0-1000"
+fixture = "golden_state_enriched_at(PINNED_NOW)"
+state = "board view; the base-scale sweep (#1462; enriched base)"
+axes = { scale = 2.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "today-2.0-1000"
+fixture = "today_overdue_enriched_at(PINNED_NOW)"
+state = "today view; the base-scale sweep (#1462; enriched base)"
+axes = { scale = 2.0, width = 1000, height = 900 }
