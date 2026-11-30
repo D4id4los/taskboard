@@ -1071,3 +1071,74 @@ crates/taskboard-domain/src/pipeline.rs:351:15: replace || with && in keep_board
 crates/taskboard-domain/src/pipeline.rs:403:15: replace || with && in keep_label_intent # log-only (class b): the mutated predicate guards only a tracing::debug! span; no test-observable behaviour — issue #1603
 crates/taskboard-domain/src/reminders.rs:65:9: replace ReminderOffset::at_due -> Self with Default::default() # equivalent (class b): at_due() is literally Self::default() — issue #1608
 ```
+
+## Wave 2 (2026-11-30) — accepted-survivor landing, `chore/mutation-accepted-wave2`
+
+Operator ruling 2026-11-29/30 (items 1–36 minus the resolver trio, which
+was retired by deletion instead). Every accepted name was re-derived from
+a real post-landing `cargo mutants` measurement (one file per run, lane
+flags, `scripts/memory-gate.sh`); names must appear byte-exact in the
+run's `missed.txt`.
+
+### Deletions
+
+- **`KeymapResolver::feed` shift-fold fallback (resolver.rs), DELETED**
+  (#1652): no preset binds `NavNextItem`/`NavPrevItem`; an override of an
+  unbound action lands in `Global` only, where the D9 `MaskedContext`
+  check drops it (`Global` ∉ ITEM_WALK). Retires resolver items 18–20.
+  Commit `2ad0fb9d`.
+- **`habit.rs` `per_period_totals` (5a), NOT DELETED — not dead.** The
+  #1610 comment called it a test bridge, but it has two production
+  consumers: `taskboard-app/src/commands/habits.rs:1396` (the stats
+  command handler) and `presentation.rs:8679` `habit_statistics`
+  (production, above the first `#[cfg(test)]` at 7040), plus the
+  `lib.rs` re-export and 3 test call sites. Deleting it would have to
+  inline a passthrough into production call sites — out of scope. The
+  finding is re-recorded on #1610; `habit.rs` lines did not shift.
+
+### Accepted lines per source PR (ruled → measured surviving → added)
+
+| Source | Ruled | Verified surviving (current name) | Added / dropped |
+|---|---|---|---|
+| #1651 (2a) | pipeline.rs 56:5 | not generated in the post-merge run | dropped (not in missed.txt) |
+| #1651 (2a) | pipeline.rs 57:9 / 67:9 / 77:9 / 84:9 | same names | 4 added (#1603) |
+| #1651 (2a) | pipeline.rs 200:10, 597:17 | same names | 2 added (#1603) |
+| #1651 (2a) | reconcile.rs 103:33 | same name | 1 added (#1605) |
+| #1651 (2a) | merge.rs 2267:23 | same name | 1 added (#1607) |
+| #1649 (2b) | habit.rs 3269:61 | same name | 1 added (#1610) |
+| #1649 (2b) | reminders.rs 1069:16 | same name | 1 added (#1608) |
+| #1649 (2b) | reminders.rs 228:9 ×2 | same names | 2 added (#1608) |
+| #1649+rec | reminders.rs 1638:68 | same name | 1 added (#1608) |
+| #1649 (2b) | board_move.rs 232:32 | same name | 1 added (#1612) |
+| #1653 (2c) | presentation.rs 2238:66 | 2301:66 (`<=`→`>`) | 1 added (#1600) |
+| #1653 (2c) | 3569:36 / 3569:68 | 3632:36 / 3632:68 (`+`→`*`; the `+`→`-` variants were caught) | 2 added (#1600) |
+| #1653 (2c) | 3571:73 | 3634:73 (all three variants survive) | 3 added (#1600) |
+| #1653 (2c) | 690:18 hex_to_hsl | 753:18 (`>`→`>=`) | 1 added (#1600) |
+| #1653 (2c) | 723:18 / 732:14 / 735:14 / 738:14 / 740:21 / 742:21 | 786:18 / 795:14 / **798:14 (`>`→`>=`)** / 801:14 / 803:21 / 805:21 — one surviving variant each; 798:14 survives as `>`→`>=`, not `<`→`<=` | 6 added (#1600) |
+| #1653 (2c) | 8826:14 | 8889:14 (`<`→`<=`) | 1 added (#1600) |
+| #1653 (2c) | 2775:42 | 2838:42 (`<`→`<=`) | 1 added (#1600) |
+| #1656 (2d) | command.rs 2175:17 / 2189:17 / 3399:23 | 2216:17 / 2230:17 / 3440:23 (same mutants; file shifted +41 above the probe since the #1656 measurement) | 3 added (#1601) |
+
+Total: **30 accepted lines added** (8 + 5 + 14 + 3); 4 ruled lines
+dropped (the pipeline `-> None` helpers, no longer generated);
+`mutation-accepted-check.sh --self-test` exits 0.
+
+### Still-open survivors seen in the measurements (not ruled → not added)
+
+- pipeline.rs `apply_sync_report`: 563:56, 566:41, 757:22, 758:21, 802:21,
+  and the `+=` counters 1100/1114/1225/1248/1319 — issue #1603.
+- reminders.rs `stale_deliveries` 1027:66, 1046:21, 1059:35, 1084:34;
+  `next_due_instant` 1638:22, 1685:17, 1699:17, 1712:38 — issue #1608.
+- board_move.rs `plan_board_adoption` 112:18, 151:31, 157:35;
+  `apply_adoption` 290:37 — issue #1612.
+
+(These are the mutants a scoped measurement of the touched functions
+found still missed on current `origin/main`; the sibling test chunks'
+open PRs target some of them.)
+
+### Gates
+
+Pre-commit hooks green on both commits;
+`scripts/run-quality-gates.sh cargo nextest run --workspace`:
+**6153 run / 6153 passed, 65 skipped**. `/tmp` clean (only the tool's
+2.5 MB install cache). Full §10 suite and CI watch: dispatcher-owned.
