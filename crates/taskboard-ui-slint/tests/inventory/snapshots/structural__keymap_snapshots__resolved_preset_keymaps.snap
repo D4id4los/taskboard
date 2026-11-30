@@ -399,6 +399,9 @@ expression: rows
             - Ctrl+Shift+e
           action: task.effort-clear
         - sequence:
+            - Ctrl+Shift+i
+          action: task.track-entries
+        - sequence:
             - Ctrl+Shift+k
           action: task.toggle-tracker
         - sequence:
@@ -1255,6 +1258,9 @@ expression: rows
             - Ctrl+f
           action: nav.focus-right
         - sequence:
+            - Ctrl+Shift+i
+          action: task.track-entries
+        - sequence:
             - Ctrl+Shift+l
           action: label.manage
         - sequence:
@@ -1791,6 +1797,9 @@ expression: rows
             - g
             - k
           action: task.toggle-tracker
+        - sequence:
+            - Ctrl+Shift+i
+          action: task.track-entries
         - sequence:
             - Ctrl+Shift+l
           action: label.manage

@@ -469,6 +469,10 @@ mod tests {
                 // rows, in every preset (the no-second-class gate).
                 ActionId::HabitLog,
                 ActionId::HabitEdit,
+                // The wave-1 D-2 unification (keymap wave 1 chunk 2,
+                // #1638): the history chord is the history verb in the
+                // Today context too — the habit row's projection.
+                ActionId::HabitHistory,
             ] {
                 assert!(
                     keymap.first_binding_display(verb, &chain).is_some(),
