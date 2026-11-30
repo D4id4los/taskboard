@@ -270,3 +270,26 @@ fn us43_s4_due_edit_shifted_twin_spelling() {
         );
     });
 }
+
+/// US-36/S4 (#1630, W-6's `HabitLog` slice): the moved log chord
+/// `Ctrl+Alt+l` routes the exact `LogHabit` over the focused habit
+/// row in every preset — the mnemonic survives, the chord joins the
+/// ratified `Ctrl+Alt` secondary-opener family, and the double-booked
+/// `Ctrl+Shift+l` (`LabelManage`'s sibling-view chord) frees at Today.
+#[test]
+fn us36_s4_habit_log_chord_moves_to_ctrl_alt_l() {
+    let (_fixture, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    run_today(state, move |harness| {
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.driver.press_stroke(parse("Ctrl+Alt+l"));
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [StateCommand::LogHabit { .. }] => {}
+            other => panic!("the moved log chord routes over the focused row, got {other:?}"),
+        }
+    });
+}

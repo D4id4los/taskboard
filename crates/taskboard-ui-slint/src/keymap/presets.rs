@@ -178,12 +178,19 @@ const HABIT_TODAY_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     // (click ≡ key through the shared one-shot mint). The Today
     // chain's `d` was free in every preset; the case-law spelling.
     (ActionId::HabitRepair, ContextId::Today, &["Ctrl+Shift+d"]),
-    // D3a (W-5, #1202 — the accepted R-5 supersession): the focused
-    // row's log chord — the HabitQuotaEdit key's precedent (a
-    // section-scoped id routing over the walk cursor via
-    // ctx.habit_target; no per-row dispatch bypass). The Today
-    // chain's `l` was free in every preset; the case-law spelling.
-    (ActionId::HabitLog, ContextId::Today, &["Ctrl+Shift+l"]),
+    // D3a (W-5, #1202 — the accepted R-5 supersession; re-keyed by
+    // the wave-1 D-6 move, #1630): the focused row's log chord — the
+    // HabitQuotaEdit key's precedent (a section-scoped id routing
+    // over the walk cursor via ctx.habit_target; no per-row dispatch
+    // bypass). The old `Ctrl+Shift+l` was double-booked: LabelManage
+    // binds the identical chord at Board and TaskDetail, and Today
+    // and Board are sibling views — the same chord logged a habit in
+    // one and opened labels in the other. HabitLog (the younger row)
+    // moves to `Ctrl+Alt+l`, the ratified `Ctrl+Alt` secondary-opener
+    // family (the l mnemonic survives); chain-verified free in every
+    // chain of every preset. LabelManage keeps `Ctrl+Shift+l`, and
+    // the chord frees at Today.
+    (ActionId::HabitLog, ContextId::Today, &["Ctrl+Alt+l"]),
     // The smart habit-tracking toggle (journey plan D-8, #1305 — the
     // `task.track-toggle` chord's Ctrl+F9 twin, the adjacent F-key;
     // a chordless common verb is a defect, not a posture). Ctrl+Shift+p
