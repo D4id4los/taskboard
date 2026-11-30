@@ -26,6 +26,9 @@ serde_json.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+# The #1533 span-test recorder: a custom Layer asserting the persist
+# leg's span/fields structurally (workspace pin).
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

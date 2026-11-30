@@ -422,12 +422,18 @@ fn fork_alarm(path: &str) {
 /// Runs one cycle: attach first when needed, then the steady cycle.
 /// State mutations and the status watch update happen on every path
 /// where they are meaningful (the stop-write set, parks, streaks).
+///
+/// The cycle leg's duration instrumentation (#1533): the span covers
+/// the whole tick and the settle event carries `duration_ms`, so the
+/// sync refresh tail is a trace read, not a bespoke harness.
+#[tracing::instrument(level = "debug", name = "files_sync_cycle", skip_all)]
 pub async fn run_cycle<T: FilesTransport>(
     transport: &T,
     ctx: &SyncContext,
     st: &mut LoopState,
     status: &watch::Sender<FilesSyncStatus>,
 ) -> CycleVerdict {
+    let started = std::time::Instant::now();
     let verdict = if st.attached {
         steady_cycle(transport, ctx, st).await
     } else {
@@ -439,6 +445,10 @@ pub async fn run_cycle<T: FilesTransport>(
     // cycle ended mid-flight.
     let verdict: Result<(bool, usize, usize), TransportError> = match verdict {
         Err(CycleError::Aborted) => {
+            tracing::debug!(
+                duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                "files-sync cycle aborted"
+            );
             publish_status(status, Some(&CycleOutcome::Aborted), st);
             return CycleVerdict::Aborted;
         }
@@ -461,7 +471,7 @@ pub async fn run_cycle<T: FilesTransport>(
         }
         changed
     });
-    match verdict {
+    let settled = match verdict {
         Ok((published, read_devices, import_rejected)) => {
             st.failure_streak = 0;
             st.retry_after_floor = Duration::ZERO;
@@ -503,7 +513,12 @@ pub async fn run_cycle<T: FilesTransport>(
                 retry_after,
             }
         }
-    }
+    };
+    tracing::debug!(
+        duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "files-sync cycle settled"
+    );
+    settled
 }
 
 fn publish_status(

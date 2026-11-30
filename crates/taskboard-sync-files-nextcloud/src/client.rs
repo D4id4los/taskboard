@@ -317,6 +317,17 @@ impl WebDavFilesTransport {
 
     /// Sends one request (with retries on the transport class) and
     /// hands the raw response to `handle`.
+    ///
+    /// The request-path duration instrumentation (#1533): the span
+    /// names the verb and path; the settle event carries `duration_ms`
+    /// and the attempt count, so a hung attempt is distinguishable
+    /// from a fast failure in any trace read.
+    #[tracing::instrument(
+        level = "debug",
+        name = "files_sync_request",
+        skip_all,
+        fields(method = %method, path = url.path())
+    )]
     async fn send_with_retries<T>(
         &self,
         method: Method,
@@ -325,6 +336,7 @@ impl WebDavFilesTransport {
         body: Option<&[u8]>,
         handle: impl Fn(Raw) -> Result<T, TransportError>,
     ) -> Result<T, TransportError> {
+        let started = std::time::Instant::now();
         let mut retry_index = 0u32;
         loop {
             let outcome = self
@@ -332,9 +344,23 @@ impl WebDavFilesTransport {
                 .await
                 .and_then(&handle);
             match outcome {
-                Ok(value) => return Ok(value),
+                Ok(value) => {
+                    tracing::debug!(
+                        duration_ms =
+                            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                        attempts = retry_index + 1,
+                        "files-sync request settled"
+                    );
+                    return Ok(value);
+                }
                 Err(retryable) if retryable.is_transport() => {
                     let Some(delay) = self.backoff.delay(retry_index) else {
+                        tracing::debug!(
+                            duration_ms =
+                                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                            attempts = retry_index + 1,
+                            "files-sync request exhausted its retry budget"
+                        );
                         return Err(retryable);
                     };
                     tracing::warn!(
@@ -345,12 +371,26 @@ impl WebDavFilesTransport {
                     self.sleeper.sleep(delay).await;
                     retry_index += 1;
                 }
-                Err(other) => return Err(other),
+                Err(other) => {
+                    tracing::debug!(
+                        duration_ms =
+                            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                        attempts = retry_index + 1,
+                        "files-sync request failed"
+                    );
+                    return Err(other);
+                }
             }
         }
     }
 
     /// One request/response round trip.
+    #[tracing::instrument(
+        level = "debug",
+        name = "files_sync_attempt",
+        skip_all,
+        fields(method = %method, path = url.path())
+    )]
     async fn attempt(
         &self,
         method: Method,
