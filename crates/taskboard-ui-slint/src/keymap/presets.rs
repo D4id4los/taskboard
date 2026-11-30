@@ -702,30 +702,28 @@ static STANDARD_S0B: &[(ActionId, ContextId, &[&str])] = &[
     ),
     // The series row's chords (US-11, W-12, #1067) and the
     // tracker-kind toggle (US-12, W-13, #1068): the parity remainder's
-    // detail rows. The pause chord's spelling is the R-7 move — the
-    // plan's Ctrl+Shift+r candidate is SeriesEdit's landed round-7
-    // chord in this preset's TaskDetail, the collision authority fails
-    // the suite, and the spelling moves (never a quiet drop). The
-    // second move is the global-shadow law: Ctrl+Shift+p is
-    // ViewPlanNextDay's global stroke, and the detail chain's shadow
-    // breaks the planner-reach contract (J-P5) — the free `w` (the
-    // wait mnemonic; the `w` letter is unclaimed in this preset's
-    // detail chain and in the Global set, bare or Ctrl+Shift-chorded)
-    // carries the pair. Ctrl+Shift+u is free in
-    // this preset's detail chain. The kind toggle shadows the global
-    // CaptureQuick chord inside the detail chain only — the
+    // detail rows. The pause/resume spellings are the wave-1 D-3 move
+    // (#1629): pause = `Ctrl+Shift+y`, resume = `Ctrl+Shift+w` — the
+    // habit trio's exact scheme (HabitPause/HabitResume at Today),
+    // so pause/resume no longer flips meaning one view away. The
+    // chain replay verified `Ctrl+Shift+y` free in every chain of
+    // every preset (occupied only at Today by HabitPause — the same
+    // verb family), and `Ctrl+Shift+w` free at the detail once
+    // SeriesPause vacates it. `Ctrl+Shift+u` freed at the detail
+    // (Today's HabitUndoLog keeps it). The kind toggle shadows the
+    // global CaptureQuick chord inside the detail chain only — the
     // context-precedence shadow is the recorded cost (the emacs
     // C-c Ctrl+s snooze precedent), the identity is distinct
     // (Ctrl+Shift+k ≠ Ctrl+k).
     (
         ActionId::SeriesPause,
         ContextId::TaskDetail,
-        &["Ctrl+Shift+w"],
+        &["Ctrl+Shift+y"],
     ),
     (
         ActionId::SeriesResume,
         ContextId::TaskDetail,
-        &["Ctrl+Shift+u"],
+        &["Ctrl+Shift+w"],
     ),
     (
         ActionId::TaskToggleTracker,
@@ -1310,21 +1308,23 @@ static EMACS_S0B: &[(ActionId, ContextId, &[&str])] = &[
         &["Ctrl+c", "X"],
     ),
     // The series row's chords (US-11, W-12, #1067) and the
-    // tracker-kind toggle (US-12, W-13, #1068): the chord spellings
-    // are free in this preset's detail chain — the shared pause/resume
-    // pair (the R-7 note on standard's Ctrl+Shift+r collision does not
-    // reach this preset) and the C-c user-namespace's bare k for the
-    // kind toggle (the plan's emacs candidate; the bare second stroke
+    // tracker-kind toggle (US-12, W-13, #1068): the pause/resume
+    // spellings are the wave-1 D-3 move (#1629) — the same
+    // all-preset shared shape as the other presets (pause =
+    // `Ctrl+Shift+y`, resume = `Ctrl+Shift+w`, the habit trio's
+    // scheme; chain-verified free in this preset's detail chain after
+    // the vacate). The kind toggle takes the C-c user-namespace's
+    // bare k (the plan's emacs candidate; the bare second stroke
     // rides the row-verb convention).
     (
         ActionId::SeriesPause,
         ContextId::TaskDetail,
-        &["Ctrl+Shift+w"],
+        &["Ctrl+Shift+y"],
     ),
     (
         ActionId::SeriesResume,
         ContextId::TaskDetail,
-        &["Ctrl+Shift+u"],
+        &["Ctrl+Shift+w"],
     ),
     (
         ActionId::TaskToggleTracker,
@@ -1898,20 +1898,22 @@ static VI_S1: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::TaskEffortEdit, ContextId::TaskDetail, &["f"]),
     (ActionId::TaskEffortClear, ContextId::TaskDetail, &["F"]),
     // The series row's chords (US-11, W-12, #1067) and the
-    // tracker-kind toggle (US-12, W-13, #1068): the shared chord
-    // spellings (free in this preset's detail chain; the R-7 note on
-    // standard's Ctrl+Shift+r does not reach here) and the g-family's
-    // free k second stroke for the kind toggle (the plan's vi
-    // candidate; exact-match-first keeps bare k's motion exact).
+    // tracker-kind toggle (US-12, W-13, #1068): the pause/resume
+    // spellings are the wave-1 D-3 move (#1629) — the same all-preset
+    // shared shape (pause = `Ctrl+Shift+y`, resume = `Ctrl+Shift+w`,
+    // the habit trio's scheme; chain-verified free in this preset's
+    // detail chain after the vacate). The kind toggle takes the
+    // g-family's free k second stroke (the plan's vi candidate;
+    // exact-match-first keeps bare k's motion exact).
     (
         ActionId::SeriesPause,
         ContextId::TaskDetail,
-        &["Ctrl+Shift+w"],
+        &["Ctrl+Shift+y"],
     ),
     (
         ActionId::SeriesResume,
         ContextId::TaskDetail,
-        &["Ctrl+Shift+u"],
+        &["Ctrl+Shift+w"],
     ),
     (
         ActionId::TaskToggleTracker,

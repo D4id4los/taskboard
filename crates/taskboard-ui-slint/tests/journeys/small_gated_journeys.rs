@@ -754,13 +754,12 @@ fn us8_s2_repair_no_window_typed_refusal() {
 // -- US-11: the series pause/resume chords -------------------------------
 
 /// US-11/AC-1 (`us11_s1_series_pause_chord_resolves`): an active
-/// series' Ctrl+Shift+p opens the recur row's inline pause editor over
+/// series' Ctrl+Shift+y opens the recur row's inline pause editor over
 /// the viewed subject — the chord twin of the pause affordance's view
-/// intent. The spelling is the R-7 move (the plan's Ctrl+Shift+r is
-/// `SeriesEdit`'s landed chord; the second move is the global-shadow
-/// law — Ctrl+Shift+p is `ViewPlanNextDay`'s global stroke and the
-/// shadow breaks the planner-reach contract, so the free `w` carries
-/// the pair in every preset).
+/// intent. The spelling is the wave-1 D-3 move (#1629): pause joins
+/// the habit trio's `y` in every preset, uniform across the row
+/// kinds (the earlier R-7 `w` spelling cross-mapped against
+/// `HabitResume` one view away).
 #[test]
 fn us11_s1_series_pause_chord_resolves() {
     let (fx, mut state) = fixture::golden_state();
@@ -768,7 +767,7 @@ fn us11_s1_series_pause_chord_resolves() {
     support::harness::run_journey(state, move |harness| {
         mount_task_detail(harness);
         harness.stroke(
-            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+w")
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+y")
                 .expect("the US-11 pause spelling parses"),
         );
         harness.driver.advance_time(0);
@@ -781,8 +780,10 @@ fn us11_s1_series_pause_chord_resolves() {
 }
 
 /// US-11/AC-2 (`us11_s2_series_resume_chord_resolves`): a paused
-/// series' Ctrl+Shift+u routes the resume — `PauseSeries { until:
-/// None }`, the field-clear twin the recur row's resume seam routes.
+/// series' Ctrl+Shift+w routes the resume — `PauseSeries { until:
+/// None }`, the field-clear twin the recur row's resume seam routes
+/// (the wave-1 D-3 move #1629: resume = `w`, `HabitResume`'s key, in
+/// every preset; `Ctrl+Shift+u` freed at the detail).
 #[test]
 fn us11_s2_series_resume_chord_resolves() {
     let (fx, mut state) = fixture::golden_state();
@@ -795,7 +796,7 @@ fn us11_s2_series_resume_chord_resolves() {
     support::harness::run_journey(state, move |harness| {
         mount_task_detail(harness);
         harness.stroke(
-            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+u")
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+w")
                 .expect("the US-11 resume spelling parses"),
         );
         harness.driver.advance_time(0);

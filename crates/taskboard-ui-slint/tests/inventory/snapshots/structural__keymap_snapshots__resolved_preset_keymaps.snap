@@ -429,10 +429,10 @@ expression: rows
             - Ctrl+Shift+r
           action: series.edit
         - sequence:
-            - Ctrl+Shift+u
+            - Ctrl+Shift+w
           action: series.resume
         - sequence:
-            - Ctrl+Shift+w
+            - Ctrl+Shift+y
           action: series.pause
         - sequence:
             - Up
@@ -1327,9 +1327,6 @@ expression: rows
             - Ctrl+p
           action: nav.focus-up
         - sequence:
-            - Ctrl+Shift+u
-          action: series.resume
-        - sequence:
             - Alt+v
           action: view.scroll-up
         - sequence:
@@ -1337,6 +1334,9 @@ expression: rows
           action: view.scroll-down
         - sequence:
             - Ctrl+Shift+w
+          action: series.resume
+        - sequence:
+            - Ctrl+Shift+y
           action: series.pause
         - sequence:
             - Alt+Up
@@ -1879,14 +1879,14 @@ expression: rows
             - s
           action: task.scheduled-edit
         - sequence:
-            - Ctrl+Shift+u
-          action: series.resume
-        - sequence:
             - Ctrl+Shift+w
-          action: series.pause
+          action: series.resume
         - sequence:
             - y
           action: task.schedule-today
+        - sequence:
+            - Ctrl+Shift+y
+          action: series.pause
         - sequence:
             - F3
           action: task.importance-edit

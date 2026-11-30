@@ -49,6 +49,8 @@ mod habit_tracking_journeys;
 mod habits_journey;
 #[path = "journeys/keymap_case_seam.rs"]
 mod keymap_case_seam;
+#[path = "journeys/keymap_consistency_wave1_journeys.rs"]
+mod keymap_consistency_wave1_journeys;
 #[path = "journeys/labels_palette_journeys.rs"]
 mod labels_palette_journeys;
 #[path = "journeys/misc_gated_journeys.rs"]
