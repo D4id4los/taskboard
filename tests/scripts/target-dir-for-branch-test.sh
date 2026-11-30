@@ -97,4 +97,60 @@ out7b="$(cd "$nongit" && env -u CI -u GITHUB_ACTIONS TASKBOARD_TARGET_ROOT="$tro
 [[ -z "$out7b" ]] || fail "7: non-git dir --auto printed '$out7b'"
 echo "ok 7 - detached HEAD and non-git dir excluded"
 
-echo "target-dir-for-branch fixture: 7/7 ok"
+# 8. Gate wrapper integration (memory-gate.sh --preflight, memory-gate.sh hold,
+#    run-quality-gates.sh arbitrary command):
+#    - In linked agent worktree with CARGO_TARGET_DIR unset -> auto-exports
+#      $troot/feat-agent-branch.
+#    - Explicit CARGO_TARGET_DIR -> honored untouched.
+#    - In main checkout -> stays unset.
+#    - Under CI=true in linked worktree -> stays unset.
+run_gate_probe() { # run_gate_probe <dir> <env-args...> -- <wrapper> [wrapper-args...]
+  local dir="$1"; shift
+  local env_args=()
+  while [[ "$1" != "--" ]]; do
+    env_args+=("$1")
+    shift
+  done
+  shift
+  # shellcheck disable=SC2016 # inner bash expands CARGO_TARGET_DIR after wrapper exports it
+  (cd "$dir" && env -u CARGO_TARGET_DIR -u CI -u GITHUB_ACTIONS \
+     MEMORY_GATE_MIN_AVAIL_MIB=0 TASKBOARD_TARGET_ROOT="$troot" \
+     "${env_args[@]}" "$@" -- bash -c 'printf "CTD=%s\n" "${CARGO_TARGET_DIR:-<UNSET>}"') \
+    | grep '^CTD=' | tail -n 1
+}
+
+got8a="$(run_gate_probe "$wt" -- bash "$root/scripts/memory-gate.sh" --preflight)"
+[[ "$got8a" == "CTD=$troot/feat-agent-branch" ]] || fail "8a: memory-gate --preflight in worktree got '$got8a'"
+
+got8b="$(run_gate_probe "$wt" -- bash "$root/scripts/memory-gate.sh")"
+[[ "$got8b" == "CTD=$troot/feat-agent-branch" ]] || fail "8b: memory-gate hold in worktree got '$got8b'"
+
+got8c="$(run_gate_probe "$wt" -- bash "$root/scripts/run-quality-gates.sh")"
+[[ "$got8c" == "CTD=$troot/feat-agent-branch" ]] || fail "8c: run-quality-gates in worktree got '$got8c'"
+
+got8d="$(run_gate_probe "$wt" "CARGO_TARGET_DIR=$scratch/custom-target" -- bash "$root/scripts/memory-gate.sh" --preflight)"
+[[ "$got8d" == "CTD=$scratch/custom-target" ]] || fail "8d: explicit CARGO_TARGET_DIR overridden: got '$got8d'"
+
+got8e="$(run_gate_probe "$repo" -- bash "$root/scripts/memory-gate.sh" --preflight)"
+[[ "$got8e" == "CTD=<UNSET>" ]] || fail "8e: main checkout should keep CARGO_TARGET_DIR unset, got '$got8e'"
+
+got8f="$(run_gate_probe "$wt" "CI=true" -- bash "$root/scripts/memory-gate.sh" --preflight)"
+[[ "$got8f" == "CTD=<UNSET>" ]] || fail "8f: CI=true should keep CARGO_TARGET_DIR unset, got '$got8f'"
+
+got8g="$(run_gate_probe "$wt" "CI=true" -- bash "$root/scripts/run-quality-gates.sh")"
+[[ "$got8g" == "CTD=<UNSET>" ]] || fail "8g: run-quality-gates under CI=true should keep CARGO_TARGET_DIR unset, got '$got8g'"
+echo "ok 8 - memory-gate and run-quality-gates auto-export in worktrees, skip CI/main, honor explicit override"
+
+# 9. commit-clippy-mode.sh checks the scheme-D branch dir's debug/.fingerprint
+#    in agent worktrees (cold -> gated, warm -> preflight).
+echo "doc edit" > "$wt/README.md"
+git -C "$wt" add README.md
+rm -rf "$troot/feat-agent-branch/debug"
+mode_cold="$(cd "$wt" && env -u CARGO_TARGET_DIR -u CI -u GITHUB_ACTIONS TASKBOARD_TARGET_ROOT="$troot" bash "$root/scripts/commit-clippy-mode.sh")"
+[[ "$mode_cold" == "gated" ]] || fail "9: cold branch target dir gave '$mode_cold', want gated"
+mkdir -p "$troot/feat-agent-branch/debug/.fingerprint/stub"
+mode_warm="$(cd "$wt" && env -u CARGO_TARGET_DIR -u CI -u GITHUB_ACTIONS TASKBOARD_TARGET_ROOT="$troot" bash "$root/scripts/commit-clippy-mode.sh")"
+[[ "$mode_warm" == "preflight" ]] || fail "9: warm branch target dir gave '$mode_warm', want preflight"
+echo "ok 9 - commit-clippy-mode detects scheme-D branch target warmth"
+
+echo "target-dir-for-branch fixture: 9/9 ok"

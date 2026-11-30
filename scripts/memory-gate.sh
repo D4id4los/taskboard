@@ -52,6 +52,15 @@
 # an unwritable /var/tmp only warns — the gate must not turn a
 # disk-permission quirk into a refusal.
 #
+# Per-branch CARGO_TARGET_DIR (scheme D, #1654 / #890; both modes, before
+# exec): when CARGO_TARGET_DIR is unset and the cwd is an agent worktree
+# (not CI, not the main checkout, not detached HEAD or primary branch main),
+# the gate calls scripts/target-dir-for-branch.sh --auto and exports the
+# returned /var/tmp/taskboard-target/<branch-slug> dir. An explicit
+# CARGO_TARGET_DIR (e.g. CARGO_TARGET_DIR="$PWD/target") is honored
+# untouched; CI and the main checkout stay untouched. Best-effort: a
+# missing helper or unwritable target root only warns.
+#
 # Usage:
 #   scripts/memory-gate.sh [--] <cmd> [args…]          run <cmd> under the gate (hold mode)
 #   scripts/memory-gate.sh --preflight [--] <cmd> [args…]
@@ -132,6 +141,30 @@ redirect_tmpdir() {
   fi
 }
 
+# Scheme D per-branch CARGO_TARGET_DIR (#1654): when CARGO_TARGET_DIR is
+# unset and cwd is an eligible agent worktree (not CI, not main checkout),
+# resolve + create /var/tmp/taskboard-target/<branch-slug> via the single
+# helper. Explicit CARGO_TARGET_DIR is honored untouched.
+configure_branch_target_dir() {
+  if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
+    return 0
+  fi
+  local helper
+  helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/target-dir-for-branch.sh"
+  if [[ ! -x "$helper" ]]; then
+    return 0
+  fi
+  local dir=""
+  if dir="$("$helper" --auto)"; then
+    if [[ -n "$dir" ]]; then
+      export CARGO_TARGET_DIR="$dir"
+      echo "memory-gate: CARGO_TARGET_DIR set to ${CARGO_TARGET_DIR} (scheme D per-branch worktree target; #1654)"
+    fi
+  else
+    echo "memory-gate: WARNING: target-dir-for-branch.sh --auto failed — continuing with CARGO_TARGET_DIR unset" >&2
+  fi
+}
+
 # Preflight mode (two-mode law): one MemAvailable reading, fail closed,
 # no waiting, no lock — fd 9 is never opened, so nothing can be held
 # across the command's duration by construction. A long self-capped run
@@ -153,6 +186,7 @@ if [[ "${1:-}" == "--preflight" ]]; then
   fi
   echo "memory-gate: preflight MemAvailable ${avail} MiB (floor ${floor} MiB) — running: $*"
   redirect_tmpdir
+  configure_branch_target_dir
   exec "$@"
 fi
 
@@ -291,4 +325,5 @@ done
 
 echo "memory-gate: running under the gate (MemAvailable ${avail} MiB, floor ${floor} MiB): $*"
 redirect_tmpdir
+configure_branch_target_dir
 exec "$@" # exec keeps fd 9 open, so the lock lives exactly as long as the command
