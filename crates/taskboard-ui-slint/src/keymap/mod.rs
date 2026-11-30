@@ -2102,4 +2102,66 @@ mod validation_tests {
         assert_eq!(result.keymap, Keymap::from_preset(Preset::Vi));
         assert_eq!(result.findings, Vec::new());
     }
+
+    /// The wave-1 D-4 emacs bundle (#1628/#1633/#1634): the repaired
+    /// spellings resolve at exactly their chains — board-create takes
+    /// the bare-shift twin `C-c N` and the mute regains the freed
+    /// `C-c Ctrl+b` in the board chain (the `SequenceDrawn` shadow is
+    /// dead); reopen is the plain `Ctrl+Space` in every context; the
+    /// due editor and the series editor take the shifted twins
+    /// `C-c Ctrl+D`/`C-c Ctrl+R` at the detail (the second-stroke
+    /// contradictions with `BoardDelete`'s `C-c Ctrl+d` and
+    /// `StackRename`'s bare `C-c r` are gone — those keep their
+    /// spellings).
+    #[test]
+    fn the_emacs_bundle_rows_resolve_after_the_wave1_re_keys() {
+        let keymap = Keymap::from_preset(Preset::Emacs);
+        let board_chain = [ContextId::Board, ContextId::Global];
+        let detail_chain = [ContextId::TaskDetail, ContextId::Global];
+        let resolve = |chain: &[ContextId], spellings: &[&str]| {
+            let seq = stroke::parse_sequence(spellings.iter().copied())
+                .expect("the pinned spelling parses");
+            keymap.resolve(chain, &seq)
+        };
+        assert_eq!(
+            resolve(&board_chain, &["Ctrl+c", "N"]),
+            Some(ActionId::BoardCreate),
+            "board-create takes the bare-shift twin at Board"
+        );
+        assert_eq!(
+            resolve(&board_chain, &["Ctrl+c", "Ctrl+b"]),
+            Some(ActionId::ReminderMute),
+            "the mute regains its freed chord at Board"
+        );
+        assert_eq!(
+            resolve(&board_chain, &["Ctrl+Space"]),
+            Some(ActionId::TaskReopen),
+            "reopen is the plain CUA chord at Board"
+        );
+        assert_eq!(
+            resolve(&detail_chain, &["Ctrl+c", "Ctrl+Shift+d"]),
+            Some(ActionId::TaskDueEdit),
+            "the due editor takes the shifted twin at the detail"
+        );
+        assert_eq!(
+            resolve(&detail_chain, &["Ctrl+c", "Ctrl+Shift+r"]),
+            Some(ActionId::SeriesEdit),
+            "the series editor takes the shifted twin at the detail"
+        );
+        assert_eq!(
+            resolve(&detail_chain, &["Ctrl+c", "r"]),
+            None,
+            "bare C-c r is StackRename's Board-context spelling, unbound at the detail"
+        );
+        assert_eq!(
+            resolve(&board_chain, &["Ctrl+c", "r"]),
+            Some(ActionId::StackRename),
+            "StackRename keeps bare C-c r"
+        );
+        assert_eq!(
+            resolve(&board_chain, &["Ctrl+c", "Ctrl+d"]),
+            Some(ActionId::BoardDelete),
+            "BoardDelete keeps C-c Ctrl+d"
+        );
+    }
 }

@@ -991,6 +991,9 @@ expression: rows
             - Return
           action: task.edit
         - sequence:
+            - Ctrl+Space
+          action: task.reopen
+        - sequence:
             - Alt+<
           action: nav.first-item
         - sequence:
@@ -1010,16 +1013,12 @@ expression: rows
           action: nav.focus-left
         - sequence:
             - Ctrl+c
-            - Ctrl+Space
-          action: task.reopen
+            - N
+          action: board.create
         - sequence:
             - Ctrl+c
             - b
           action: board.rename
-        - sequence:
-            - Ctrl+c
-            - Ctrl+b
-          action: board.create
         - sequence:
             - Ctrl+c
             - Ctrl+d
@@ -1251,7 +1250,7 @@ expression: rows
           action: task.effort-clear
         - sequence:
             - Ctrl+c
-            - Ctrl+d
+            - Ctrl+Shift+d
           action: task.due-edit
         - sequence:
             - Ctrl+c
@@ -1283,7 +1282,7 @@ expression: rows
           action: task.track-stop
         - sequence:
             - Ctrl+c
-            - r
+            - Ctrl+Shift+r
           action: series.edit
         - sequence:
             - Ctrl+c

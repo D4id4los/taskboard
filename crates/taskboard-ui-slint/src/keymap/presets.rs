@@ -1148,13 +1148,20 @@ static EMACS_S0B: &[(ActionId, ContextId, &[&str])] = &[
     // activation claims its Return first (the D18 reservation's
     // activation-focus census, pushed by the widgets themselves).
     (ActionId::TaskTitleEdit, ContextId::TaskDetail, &["Return"]),
-    // The recurrence editor's opener (round-7 D-7.1): the C-c
-    // user-namespace's r — free at TaskDetail (the board family's
-    // C-c r binds StackRename in the Board context only).
+    // The recurrence editor's opener (round-7 D-7.1; re-spelled by
+    // the wave-1 D-4 bundle, #1634): the shifted-twin second stroke
+    // C-c Ctrl+R. The bare `r` was a second-stroke contradiction —
+    // the board family's C-c r binds StackRename at Board, so the
+    // detail's series-edit and the board's rename shared one spelling
+    // across sibling chains. Ctrl+R identity-folds onto
+    // Ctrl+Shift+r, unbound as a second stroke in this preset's every
+    // chain (chain-verified); the row spells the shifted identity
+    // canonically (Ctrl+Shift+r — the chorded-letter spelling law);
+    // StackRename keeps bare C-c r.
     (
         ActionId::SeriesEdit,
         ContextId::TaskDetail,
-        &["Ctrl+c", "r"],
+        &["Ctrl+c", "Ctrl+Shift+r"],
     ),
     // The priority pickers (UX R-3 D-1, #788): the CUA function keys
     // are free in emacs' TaskDetail too (no emacs-authentic
@@ -1174,15 +1181,22 @@ static EMACS_S0B: &[(ActionId, ContextId, &[&str])] = &[
     // The roster-only mount's stroke (tag-color plan D-7, US-2): the
     // same action carries the same mnemonic across its contexts.
     (ActionId::LabelManage, ContextId::Board, &["Ctrl+Shift+l"]),
-    // The detail editors' shortcuts (keymap-parity plan US-3, D-1/D-4):
-    // the org C-c user-namespace carries the domain verbs. C-c C-d is
-    // the due editor (free at TaskDetail — BoardDelete's C-c Ctrl+d is
-    // the Board context only); C-c ' the description editor (chorded
-    // printable, shift kept by the chord rule).
+    // The detail editors' shortcuts (keymap-parity plan US-3, D-1/D-4;
+    // re-spelled by the wave-1 D-4 bundle, #1634): the shifted-twin
+    // second stroke C-c Ctrl+D. The bare C-c Ctrl+d was a
+    // second-stroke contradiction — BoardDelete binds the identical
+    // sequence at Board, so the due editor's chord resolved
+    // board-delete in the board chain and the due editor only at the
+    // detail. Ctrl+D identity-folds onto Ctrl+Shift+d, unbound as a
+    // second stroke in this preset's every chain (chain-verified);
+    // BoardDelete keeps C-c Ctrl+d, now unambiguous at the detail
+    // too; the row spells the shifted identity canonically
+    // (Ctrl+Shift+d — the chorded-letter spelling law, test-pinned). C-c ' the description editor (chorded printable, shift
+    // kept by the chord rule).
     (
         ActionId::TaskDueEdit,
         ContextId::TaskDetail,
-        &["Ctrl+c", "Ctrl+d"],
+        &["Ctrl+c", "Ctrl+Shift+d"],
     ),
     (
         ActionId::TaskDescriptionEdit,
@@ -1449,11 +1463,17 @@ static EMACS_S1: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::Board,
         &["Ctrl+c", "Delete"],
     ),
-    (
-        ActionId::BoardCreate,
-        ContextId::Board,
-        &["Ctrl+c", "Ctrl+b"],
-    ),
+    // Board-create (re-spelled by the wave-1 D-4 bundle, #1628): the
+    // bare-shift second stroke C-c N — the landed C-c X bare-shift
+    // twin precedent. The old C-c Ctrl+b was SequenceDrawn-identical
+    // to ReminderMute's Global row: the Board row won the board chain
+    // (presses opened new boards over armed banners) and the
+    // documented mute chord was dead on the app's main surface. The
+    // bell mnemonic keeps C-c Ctrl+b; C-c N identity-folds onto
+    // Ctrl+Shift+n as a second stroke — unbound in this preset's
+    // every chain (chain-verified; the C-c Ctrl+N candidate was
+    // trapped by TaskScheduleTomorrow's C-c Ctrl+n and rejected).
+    (ActionId::BoardCreate, ContextId::Board, &["Ctrl+c", "N"]),
     (ActionId::BoardRename, ContextId::Board, &["Ctrl+c", "b"]),
     // The color picker's opener (UX R-4 D-1, #791): the C-c family's
     // free Ctrl+f second stroke (StackNext owns bare Ctrl+f here —
@@ -1475,11 +1495,14 @@ static EMACS_S1: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::Board,
         &["Ctrl+c", "Ctrl+d"],
     ),
-    (
-        ActionId::TaskReopen,
-        ContextId::Board,
-        &["Ctrl+c", "Ctrl+Space"],
-    ),
+    // Task-reopen at Board (re-spelled by the wave-1 D-4 bundle,
+    // #1633): the plain CUA chord Ctrl+Space — the same spelling this
+    // preset already binds at Today and TaskDetail, so one verb, one
+    // chord in every context. The old C-c Ctrl+Space was this
+    // preset's lone divergent reopen spelling (standard uses
+    // Ctrl+Space throughout); the chord frees and the unification is
+    // exact (chain-verified free at Board).
+    (ActionId::TaskReopen, ContextId::Board, &["Ctrl+Space"]),
     (ActionId::TaskReopen, ContextId::Today, &["Ctrl+Space"]),
     // Round-1 chunk 2 (D18): no emacs-authentic candidate exists, so
     // the pair shares the CUA strokes (the design's recorded rule).

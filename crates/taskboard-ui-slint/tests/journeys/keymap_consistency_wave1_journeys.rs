@@ -155,3 +155,118 @@ fn us35_s2_habit_pause_chord_unchanged_at_today() {
         );
     });
 }
+
+// -- US-43: the emacs mechanical repairs (#1628/#1633/#1634, W-12) ----
+
+use support::focus_journey::{JourneyHarness, golden_state_journey};
+
+use taskboard_ui_slint::keymap::Preset;
+
+/// US-43/S1 (#1628): the emacs board chain no longer opens the
+/// board-create flow on `C-c Ctrl+b` — the sequence was
+/// SequenceDrawn-identical to the mute's Global row, and the Board
+/// row won, so presses opened new boards over armed banners. With
+/// board-create moved to `C-c N`, the freed chord routes the mute
+/// verb (typed `NoTarget` while no banner row holds the one-shot
+/// target — the mute's keyboard reach is the contract suite's
+/// `the_emacs_bundle_rows_resolve_after_the_wave1_re_keys` pin; the
+/// banner surface's row-focus prerequisite is unchanged surface
+/// behavior).
+#[test]
+fn us43_s1_mute_chord_reachable_from_board() {
+    golden_state_journey(|state| {
+        let preset = Preset::Emacs;
+        let mut harness = JourneyHarness::mount(state, preset);
+        press_seq(&mut harness, &["Ctrl+c", "Ctrl+b"]);
+        harness.advance();
+        assert!(
+            !harness.handle.window().get_board_create_open(),
+            "the shadowed chord no longer opens the board-create flow"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
+/// Presses a two-stroke sequence stroke by stroke (the driver's
+/// delivery is per-press; the resolver composes the sequence).
+fn press_seq(harness: &mut JourneyHarness, spellings: &[&str]) {
+    for spelling in spellings {
+        harness.stroke(parse(spelling));
+    }
+}
+
+/// US-43/S2 (#1628 — the plan's nominated
+/// `us43_s2_board_create_moves_to_c_c_N`): the bare-shift twin `C-c N`
+/// carries board-create in the emacs board chain (the create flow
+/// arms; the old shadowed chord is freed for the bell).
+#[test]
+// The uppercase N is the UX journey plan's nominated step token
+// (us43_s2_board_create_moves_to_c_c_N, W-12) — the stroke itself is
+// the bare-shift `N`; the non-snake-case allowance is the token's.
+#[allow(non_snake_case)]
+fn us43_s2_board_create_moves_to_c_c_N() {
+    golden_state_journey(|state| {
+        let preset = Preset::Emacs;
+        let mut harness = JourneyHarness::mount(state, preset);
+        press_seq(&mut harness, &["Ctrl+c", "N"]);
+        harness.advance();
+        assert!(
+            harness.handle.window().get_board_create_open(),
+            "C-c N arms the board-create flow"
+        );
+    });
+}
+
+/// US-43/S3 (#1633): the emacs board chain reopens a completed
+/// focused task with the plain `Ctrl+Space` — the same spelling the
+/// preset already binds at Today and `TaskDetail` (the lone divergent
+/// `C-c Ctrl+Space` spelling is gone).
+#[test]
+fn us43_s3_reopen_chord_unified_at_board() {
+    golden_state_journey(|state| {
+        let preset = Preset::Emacs;
+        let mut harness = JourneyHarness::mount(state, preset);
+        harness.press_preset(preset, ActionId::NavFocusDown);
+        harness.advance();
+        harness.press_preset(preset, ActionId::TaskComplete);
+        harness.advance();
+        harness.engine.settle(&harness.handle);
+        harness.stroke(parse("Ctrl+Space"));
+        harness.advance();
+        let drained = harness.engine.drain();
+        assert!(
+            matches!(
+                drained.as_slice(),
+                [taskboard_domain::StateCommand::SetTaskDone { done: false, .. }]
+            ),
+            "Ctrl+Space reopens the done subject, got {drained:?}"
+        );
+    });
+}
+
+/// US-43/S4 (#1634): the emacs due editor takes the shifted-twin
+/// `C-c Ctrl+D` at the detail — the old `C-c Ctrl+d` was
+/// SequenceDrawn-identical to `BoardDelete`'s Board row (a
+/// second-stroke contradiction across sibling chains).
+#[test]
+fn us43_s4_due_edit_shifted_twin_spelling() {
+    golden_state_journey(|state| {
+        let preset = Preset::Emacs;
+        let mut harness = JourneyHarness::mount(state, preset);
+        harness.press_preset(preset, ActionId::NavFocusDown);
+        harness.advance();
+        harness.press_preset(preset, ActionId::TaskEdit);
+        harness.advance();
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::TaskDetail,
+            "the detail is open"
+        );
+        press_seq(&mut harness, &["Ctrl+c", "Ctrl+D"]);
+        harness.advance();
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "C-c Ctrl+D arms the due editor's picker"
+        );
+    });
+}
