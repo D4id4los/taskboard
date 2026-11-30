@@ -6677,3 +6677,681 @@ fn us4_s1_plain_reflex_semantics_unchanged_with_enriched_rows() {
         "beta is back after the second redo"
     );
 }
+
+// ---- the 2026-11-30 mutant-kill batch (#1604) --------------------------
+//
+// Each test pins one guard/one capture arm the mutation sweep caught
+// surviving; the lowest layer (this pure harness) is the right tier for
+// every one of them.
+
+/// The redo-consent gate's scope facts count only the DELETED board's
+/// live subtree and the DELETED board's pending ops: a foreign board's
+/// live rows and ops stay out of the confirmation prompt, tombstoned
+/// rows of the deleted board stay out too, and the ref-delete /
+/// label-op / board-op arms each key on the gate board exactly.
+#[test]
+fn redo_of_delete_board_counts_scope_facts_from_its_own_live_subtree() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let live_stack = h.stack(board);
+    let live_task = h.task(live_stack, "t");
+    let live_label = h.label(board);
+    // A tombstoned stack / task / label of the SAME board: the gate
+    // must not count them.
+    let dead_stack = h.stack(board);
+    let dead_task = h.task(live_stack, "dead");
+    let dead_label = h.label(board);
+    h.exec(&StateCommand::DeleteTask { id: dead_task })
+        .expect("deleted task");
+    h.exec(&StateCommand::DeleteStack { id: dead_stack })
+        .expect("deleted stack");
+    h.exec(&StateCommand::DeleteLabel { id: dead_label })
+        .expect("deleted label");
+    // A foreign board with its own live subtree and pending ops: the
+    // gate must not count any of them.
+    let other = h.board();
+    let other_stack = h.stack(other);
+    let _other_task = h.task(other_stack, "o");
+    let other_label = h.label(other);
+    h.exec(&StateCommand::UpdateLabel {
+        id: other_label,
+        changes: crate::messages::LabelChanges {
+            title: Some("renamed".into()),
+            ..Default::default()
+        },
+    })
+    .expect("renamed");
+    // Ref-delete ops key their board exactly: one for the gate board,
+    // one for the foreign board (decode-shaped outbox rows — the
+    // ref-delete grammar the push pipeline writes).
+    h.disk.outbox.push(crate::outbox::PendingOp {
+        op_id: h.ids.new_op_id(),
+        op: crate::outbox::LocalOp::DeleteRemoteStack {
+            board,
+            stack: crate::ids::RemoteStackRef {
+                board: crate::ids::RemoteBoardId::deck(7),
+                stack: crate::ids::RemoteStackId::deck(41),
+            },
+        },
+        queued_at: ts(h.now),
+    });
+    h.disk.outbox.push(crate::outbox::PendingOp {
+        op_id: h.ids.new_op_id(),
+        op: crate::outbox::LocalOp::DeleteRemoteStack {
+            board: other,
+            stack: crate::ids::RemoteStackRef {
+                board: crate::ids::RemoteBoardId::deck(7),
+                stack: crate::ids::RemoteStackId::deck(42),
+            },
+        },
+        queued_at: ts(h.now),
+    });
+    // The gate board is bound: `bound` rides the receipt.
+    let mut bound_board = h.disk.boards[&board].clone();
+    bound_board.remote = Some(crate::ids::RemoteBoardBinding {
+        connector: crate::ids::ConnectorId::from("test"),
+        board: crate::ids::RemoteBoardId::deck(7),
+    });
+    h.disk.boards.insert(board, bound_board);
+    h.sync();
+
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    h.exec(&StateCommand::Undo).expect("undone");
+    let err = h
+        .exec(&StateCommand::Redo { consent: false })
+        .expect_err("the board re-delete needs consent");
+    assert!(
+        matches!(
+            &err,
+            CommandError::RedoConfirmationRequired {
+                stacks: 1,
+                tasks: 1,
+                labels: 1,
+                pending_ops: 1,
+                bound: true,
+                ..
+            }
+        ),
+        "the gate counts the board's own live subtree and its own pending ops, got {err:?}"
+    );
+    let _ = (live_task, live_label);
+}
+
+/// The synthesis verbs' capture (#1519): a `TombstoneHabitEvent`
+/// command's journal entry carries the event row pre-image (`before:
+/// Some`) AND the post-write watermark stamp — and the honest undo
+/// restores the captured row verbatim through the
+/// `HabitEventTombstoned` inverse.
+#[test]
+fn a_tombstone_entry_captures_the_event_row_pre_image_and_post_stamp() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "water".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    h.exec(&StateCommand::LogHabit { habit }).expect("logged");
+    let event = *h.disk.habits.events.keys().next().expect("minted event");
+    h.exec(&StateCommand::TombstoneHabitEvent { event })
+        .expect("tombstoned");
+
+    let entry = h.journal.entries.last().expect("journaled").clone();
+    let UndoFacts::PreImages { images, watermark } = &entry.facts else {
+        panic!("a tombstone journals PreImages");
+    };
+    let pre_row = images.iter().find_map(|image| match image {
+        PreImage::HabitEventRow {
+            id: image_id,
+            before,
+        } if *image_id == event => Some(*before),
+        _ => None,
+    });
+    let Some(Some(pre_row)) = pre_row else {
+        panic!("the tombstone captures the alive pre row, got {pre_row:?}");
+    };
+    assert!(
+        pre_row.deleted.is_none(),
+        "the captured pre row is the alive row"
+    );
+    assert!(matches!(
+        watermark.0.get(&JournalEntity::HabitEvent(event)),
+        Some(EntityStamps::HabitEvent(post)) if post.deleted.is_some()
+    ));
+
+    // The honest undo restores the captured row verbatim.
+    h.exec(&StateCommand::Undo).expect("undone");
+    let restored = h.disk.habits.events.get(&event).expect("row");
+    assert!(
+        restored.deleted.is_none(),
+        "the undo un-tombstones the captured fact"
+    );
+}
+
+/// The synthesis verbs' verbatim-row guard: a row that moved since the
+/// tombstone (any fact, here the tombstone stamp itself) refuses the
+/// undo typed — never a stale restore.
+#[test]
+fn undo_of_a_tombstone_refuses_when_the_row_moved_since() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "water".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    h.exec(&StateCommand::LogHabit { habit }).expect("logged");
+    let event = *h.disk.habits.events.keys().next().expect("minted event");
+    h.exec(&StateCommand::TombstoneHabitEvent { event })
+        .expect("tombstoned");
+
+    // A third-party write moves the row's tombstone stamp.
+    let row = h.disk.habits.events.get_mut(&event).expect("row");
+    row.deleted = Some(crate::habit_event::HabitEventTombstone {
+        at: ts(h.now + 9_999),
+        by: None,
+    });
+    h.sync();
+
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the moved row refuses the undo");
+    assert!(
+        matches!(
+            err,
+            CommandError::TargetNoLongerInvertible {
+                entity: JournalEntity::HabitEvent(moved),
+                field: UndoField::HabitEvents,
+            } if moved == event
+        ),
+        "the guard names the moved event, got {err:?}"
+    );
+}
+
+/// The journal-restore resolution (#1187): a decoded
+/// `RestoreTimeEntryFromJournal` entry resolves its payload from the
+/// addressed entry's OWN `DeleteTimeEntry` pre-image — never the first
+/// `TimeEntry` image in the list (the decode-ghost two-image entry the
+/// resolution order must survive).
+#[test]
+fn a_journal_restore_resolves_the_addressed_entry_row_not_a_sibling_image() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    h.exec(&StateCommand::LogTime {
+        task,
+        start: ts(400),
+        end: ts(500),
+        kind: crate::tracking::TimeEntryKind::Work,
+    })
+    .expect("logged");
+    let sibling = *h.disk.tracking.entries.keys().next().expect("minted row");
+    let sibling_row = h.disk.tracking.entries[&sibling].clone();
+
+    // The addressed delete's payload: a hard-absent row the restore
+    // must resurrect.
+    let target_id = crate::ids::TimeEntryId::from(uuid::Uuid::from_u128(0xE2));
+    let mut target_row = sibling_row.clone();
+    target_row.id = target_id;
+    target_row.start = ts(700);
+    target_row.end = Some(ts(800));
+
+    let head_before = h.journal.head.expect("a head");
+    let g_id = crate::ids::JournalId::from(uuid::Uuid::from_u128(0xE10));
+    let f_id = crate::ids::JournalId::from(uuid::Uuid::from_u128(0xE11));
+    let delete_entry = JournalEntry {
+        id: g_id,
+        board: Some(board),
+        created_at: ts(h.now),
+        parent: Some(head_before),
+        command: StateCommand::DeleteTimeEntry { id: target_id },
+        facts: UndoFacts::PreImages {
+            images: vec![
+                // The sibling image FIRST: a resolution by list order
+                // picks the wrong row.
+                PreImage::TimeEntry {
+                    id: sibling,
+                    before: Some(Box::new(sibling_row)),
+                },
+                PreImage::TimeEntry {
+                    id: target_id,
+                    before: Some(Box::new(target_row.clone())),
+                },
+            ],
+            watermark: UndoWatermark::default(),
+        },
+        ops: Vec::new(),
+        pushed: false,
+    };
+    let restore_entry = JournalEntry {
+        id: f_id,
+        board: Some(board),
+        created_at: ts(h.now),
+        parent: Some(g_id),
+        command: StateCommand::RestoreTimeEntryFromJournal { from: g_id },
+        facts: UndoFacts::PreImages {
+            images: Vec::new(),
+            watermark: UndoWatermark::default(),
+        },
+        ops: Vec::new(),
+        pushed: false,
+    };
+    h.disk.journal.entries.push(delete_entry);
+    h.disk.journal.entries.push(restore_entry);
+    h.disk.journal.head = Some(g_id);
+    h.sync();
+
+    h.exec(&StateCommand::Redo { consent: false })
+        .expect("redone");
+    let restored = h
+        .disk
+        .tracking
+        .entries
+        .get(&target_id)
+        .expect("resurrected");
+    assert_eq!(
+        restored.start,
+        ts(700),
+        "the addressed entry's own pre-image is the resurrect payload"
+    );
+}
+
+/// The window-snapshot resolution: an adjust undo reads the snapshot
+/// pair of its OWN habit's window — a sibling habit's
+/// `HabitEventWindow` image earlier in the pre-image list never
+/// hijacks the inverse (the decode-ghost two-habit entry).
+#[test]
+fn an_adjust_undo_uses_its_own_habit_window_snapshot() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let mut habit_of = |title: &str| match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: title.into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    let other = habit_of("other");
+    let habit = habit_of("mine");
+    let window = crate::habit::WindowStart::of_period(
+        crate::habit::PeriodKind::Day,
+        Harness::day().today(ts(1_000_000)),
+    );
+    // The addressed habit's window holds one live completion; its
+    // undo tombstones exactly that minted fact.
+    h.exec(&StateCommand::LogHabit { habit }).expect("logged");
+    let event = h
+        .disk
+        .habits
+        .events
+        .values()
+        .find(|e| e.habit == habit)
+        .expect("minted event")
+        .id;
+
+    let head_before = h.journal.head.expect("a head");
+    let entry_id = crate::ids::JournalId::from(uuid::Uuid::from_u128(0xE20));
+    let stranger_stamp: EventSnapshot = vec![(
+        crate::habit_event::HabitEventId::from(uuid::Uuid::from_u128(0xE21)),
+        None,
+    )];
+    let entry = JournalEntry {
+        id: entry_id,
+        board: Some(board),
+        created_at: ts(h.now),
+        parent: Some(head_before),
+        command: StateCommand::AdjustHabitLog {
+            habit,
+            window,
+            count: 0,
+        },
+        facts: UndoFacts::PreImages {
+            images: vec![
+                // The stranger habit's window image FIRST: a
+                // resolution by list order hijacks the inverse.
+                PreImage::HabitEventWindow {
+                    habit: other,
+                    window,
+                    events: Vec::new(),
+                    minted: Vec::new(),
+                },
+                PreImage::HabitEventWindow {
+                    habit,
+                    window,
+                    events: Vec::new(),
+                    minted: vec![event],
+                },
+            ],
+            watermark: UndoWatermark(
+                [
+                    (
+                        JournalEntity::HabitEventWindow(other, window),
+                        EntityStamps::HabitEventWindow(stranger_stamp),
+                    ),
+                    (
+                        JournalEntity::HabitEventWindow(habit, window),
+                        EntityStamps::HabitEventWindow(vec![(event, None)]),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+            ),
+        },
+        ops: Vec::new(),
+        pushed: false,
+    };
+    h.disk.journal.entries.push(entry);
+    h.disk.journal.head = Some(entry_id);
+    h.sync();
+
+    h.exec(&StateCommand::Undo).expect("undone");
+    let restored = h.disk.habits.events.get(&event).expect("row");
+    assert!(
+        restored.deleted.is_some(),
+        "the undo tombstoned the addressed habit's minted fact"
+    );
+}
+
+/// The label-clock guard: a label row whose title clock moved since
+/// the journaled update refuses the undo typed — never a stale
+/// restore through the pre-image diff.
+#[test]
+fn undo_of_a_label_update_refuses_when_the_title_clock_moved_since() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let label = h.label(board);
+    h.exec(&StateCommand::UpdateLabel {
+        id: label,
+        changes: crate::messages::LabelChanges {
+            title: Some("v2".into()),
+            ..Default::default()
+        },
+    })
+    .expect("renamed");
+
+    // A third-party write moves both the title and its clock.
+    let mut diverged = h.disk.labels[&label].clone();
+    diverged.title = "v3".into();
+    diverged.clocks.title = ts(h.now + 9_999);
+    h.disk.labels.insert(label, diverged);
+    h.sync();
+
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the moved label clock refuses the undo");
+    assert!(
+        matches!(
+            err,
+            CommandError::TargetNoLongerInvertible {
+                entity: JournalEntity::Label(moved),
+                field: UndoField::Title,
+            } if moved == label
+        ),
+        "the guard names the label's title field, got {err:?}"
+    );
+}
+
+/// The `DeleteTask` undo's tombstone-stand guard: a task resurrected
+/// since the journaled delete (its `deleted` clock untouched — the
+/// peer-merge resurrect shape) refuses; the inverse is never a
+/// re-delete of a live row.
+#[test]
+fn undo_of_a_task_delete_refuses_when_the_tombstone_does_not_stand() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    h.exec(&StateCommand::DeleteTask { id: task })
+        .expect("deleted");
+
+    // A peer resurrect: live again on the SAME recorded deleted clock.
+    let mut resurrected = h.disk.tasks[&task].clone();
+    resurrected.deleted = false;
+    h.disk.tasks.insert(task, resurrected);
+    h.sync();
+
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the resurrected task refuses the undo");
+    assert!(
+        matches!(
+            err,
+            CommandError::TargetNoLongerInvertible {
+                entity: JournalEntity::Task(moved),
+                field: UndoField::Deleted,
+            } if moved == task
+        ),
+        "the guard names the task's deleted field, got {err:?}"
+    );
+}
+
+/// The walk budget is the walk's step supply, not a decorative number:
+/// an `UndoTo` two entries deep consumes two steps and lands the head
+/// exactly on the target.
+#[test]
+fn undo_to_lands_the_head_on_the_target_across_two_steps() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    let label = h.label(board);
+    let stack_entry = h
+        .journal
+        .entries
+        .iter()
+        .find(|e| matches!(e.command, StateCommand::CreateStack { .. }))
+        .expect("journaled")
+        .id;
+    h.exec(&StateCommand::UndoTo {
+        target: stack_entry,
+    })
+    .expect("walked");
+    assert_eq!(
+        h.disk.journal.head,
+        Some(stack_entry),
+        "the head landed exactly on the target"
+    );
+    assert!(
+        h.disk.tasks[&task].deleted && h.disk.labels[&label].deleted,
+        "the create-task and create-label steps undid"
+    );
+}
+
+/// The legacy row-grammar resolution (the pre-#1520 decode ghost): a
+/// `LogHabit` entry carrying TWO `HabitLogRow` pre-images resolves the
+/// key, the recorded pre count, and the recorded post stamp from its
+/// OWN habit's row — the first-listed stranger habit's row never
+/// hijacks the inverse.
+#[test]
+fn a_legacy_log_undo_resolves_its_own_habits_row_pre_image() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let mut habit_of = |title: &str| match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: title.into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(5).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    let stranger = habit_of("stranger");
+    let habit = habit_of("mine");
+    let window = crate::habit::WindowStart::of_period(
+        crate::habit::PeriodKind::Day,
+        Harness::day().today(ts(1_000_000)),
+    );
+    // The addressed habit's window holds one completion: the derived
+    // count 1 matches the recorded post, so the honest undo corrects
+    // the count back to the recorded pre (3).
+    h.exec(&StateCommand::LogHabit { habit }).expect("logged");
+    let stranger_key = crate::habit::HabitLogKey {
+        habit: stranger,
+        window,
+    };
+    let key = crate::habit::HabitLogKey { habit, window };
+    let row_of = |count: u32, at: i64, skip: bool| crate::habit::HabitLogEntry {
+        count,
+        clock: ts(at),
+        by: None,
+        skip,
+    };
+    let head_before = h.journal.head.expect("a head");
+    let entry_id = crate::ids::JournalId::from(uuid::Uuid::from_u128(0xE30));
+    let entry = JournalEntry {
+        id: entry_id,
+        board: Some(board),
+        created_at: ts(h.now),
+        parent: Some(head_before),
+        command: StateCommand::LogHabit { habit },
+        facts: UndoFacts::PreImages {
+            images: vec![
+                // The stranger habit's row FIRST: a resolution by list
+                // order (or by any-identity) hijacks the inverse.
+                PreImage::HabitLogRow {
+                    key: stranger_key,
+                    before: Some(row_of(7, 999_000, false)),
+                },
+                PreImage::HabitLogRow {
+                    key,
+                    before: Some(row_of(3, 999_000, false)),
+                },
+            ],
+            watermark: UndoWatermark(
+                [
+                    (
+                        JournalEntity::HabitLog(stranger_key),
+                        EntityStamps::HabitLog(row_of(9, h.now, false)),
+                    ),
+                    (
+                        JournalEntity::HabitLog(key),
+                        EntityStamps::HabitLog(row_of(1, h.now, false)),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+            ),
+        },
+        ops: Vec::new(),
+        pushed: false,
+    };
+    h.disk.journal.entries.push(entry);
+    h.disk.journal.head = Some(entry_id);
+    h.sync();
+
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert_eq!(
+        derived_count(&h.disk, habit, window),
+        3,
+        "the undo corrected the count to the addressed habit's recorded pre"
+    );
+}
+
+/// The verbatim-row inverse's resolution: a decoded tombstone entry
+/// carrying TWO `HabitEventRow` pre-images restores the ADDRESSED
+/// event's captured row — the first-listed stranger row never
+/// hijacks the inverse (the restore leg and its re-tombstone twin
+/// share the resolution law).
+#[test]
+fn a_tombstone_undo_resolves_the_addressed_event_row_not_a_sibling_image() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "water".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    h.exec(&StateCommand::LogHabit { habit }).expect("logged");
+    let event = *h.disk.habits.events.keys().next().expect("minted event");
+    let alive_row = *h.disk.habits.events.get(&event).expect("row");
+
+    // The stranger row is a live fact the inverse must never touch.
+    let stranger_id = crate::habit_event::HabitEventId::from(uuid::Uuid::from_u128(0xE40));
+    let mut stranger_row = alive_row;
+    stranger_row.id = stranger_id;
+    h.disk.habits.events.insert(stranger_id, stranger_row);
+    h.sync();
+
+    let head_before = h.journal.head.expect("a head");
+    let entry_id = crate::ids::JournalId::from(uuid::Uuid::from_u128(0xE41));
+    let entry = JournalEntry {
+        id: entry_id,
+        board: Some(board),
+        created_at: ts(h.now),
+        parent: Some(head_before),
+        command: StateCommand::TombstoneHabitEvent { event },
+        facts: UndoFacts::PreImages {
+            images: vec![
+                // The stranger row FIRST: a resolution by list order
+                // resurrects the wrong fact.
+                PreImage::HabitEventRow {
+                    id: stranger_id,
+                    before: Some(stranger_row),
+                },
+                PreImage::HabitEventRow {
+                    id: event,
+                    before: Some(alive_row),
+                },
+            ],
+            watermark: UndoWatermark(
+                [(
+                    JournalEntity::HabitEvent(event),
+                    EntityStamps::HabitEvent(alive_row),
+                )]
+                .into_iter()
+                .collect(),
+            ),
+        },
+        ops: Vec::new(),
+        pushed: false,
+    };
+    h.disk.journal.entries.push(entry);
+    h.disk.journal.head = Some(entry_id);
+    h.sync();
+
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert!(
+        h.disk.habits.events[&event].deleted.is_none(),
+        "the addressed fact was resurrected"
+    );
+    assert!(
+        h.disk.habits.events[&stranger_id].deleted.is_none(),
+        "the stranger fact was never touched"
+    );
+}
