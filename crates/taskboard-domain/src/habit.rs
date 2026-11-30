@@ -4416,6 +4416,36 @@ mod statistics_tests {
         assert!(per_period_totals(&counts).is_empty());
     }
 
+    // US-9 AC-1: the totals map is the counts map itself — each
+    // window's total is that window's count, verbatim, across
+    // distinct windows.
+    #[test]
+    fn per_period_totals_is_the_per_window_counts_map() {
+        let subject = habit(
+            8,
+            HabitTarget::PerDay(NonZeroCount::new(1).expect("nonzero")),
+        );
+        let mut log = BTreeMap::new();
+        put(
+            &mut log,
+            subject.id,
+            NaiveDate::from_ymd_opt(2026, 11, 19).expect("date"),
+            3,
+        );
+        put(
+            &mut log,
+            subject.id,
+            NaiveDate::from_ymd_opt(2026, 11, 20).expect("date"),
+            1,
+        );
+        let (counts, _) = views(&subject, &log);
+        assert_eq!(counts.len(), 2, "fixture: two distinct windows");
+        assert_eq!(per_period_totals(&counts), counts);
+        for (window, total) in per_period_totals(&counts) {
+            assert_eq!(total, counts[&window]);
+        }
+    }
+
     // D-H12: former-kind (non-canonical) rows are inert — they never
     // render as misses, never join the horizon, never dilute the
     // denominator.
