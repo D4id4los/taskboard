@@ -27,6 +27,7 @@
 //!    commit; a count that rose fails it (a new violation has no
 //!    entry).
 
+use crate::inventory_common::ExemptionRow;
 use crate::source_scan::Blanked;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -35,298 +36,283 @@ use std::path::PathBuf;
 /// comments and strings never vote).
 const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visible:"];
 
-/// An exemption entry: every live site of `pattern` in `file` is
-/// recorded, with the governing issue and the reason the rule does not
-/// (yet) apply. `live_sites` is the honesty predicate — the scan must
-/// count exactly this many.
-struct Exemption {
-    file: &'static str,
-    pattern: &'static str,
-    live_sites: usize,
-    reason: &'static str,
-}
-
-const EXEMPTIONS: &[Exemption] = &[
-    // -- The shell (app-window.slint) --------------------------------
-    Exemption {
-        file: "app-window.slint",
-        pattern: "key-pressed",
-        live_sites: 1,
-        reason: "the root key-root capture interception point — the whole-view key tunnel of the keyboard architecture (review §4 trace); structural",
-    },
-    Exemption {
-        file: "app-window.slint",
-        pattern: "TouchArea {",
-        live_sites: 8,
-        reason: "shell pointer plumbing: window drag/backdrop surfaces and toolbar chrome hosts, not click affordances; the widget policy bans hand-rolled activation widgets, not pointer-drag plumbing (review §5)",
-    },
-    Exemption {
-        file: "app-window.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the root key-root scope itself — the single structural keyboard entry (review §4)",
-    },
-    Exemption {
-        file: "app-window.slint",
-        pattern: "visible:",
-        live_sites: 18,
-        reason: "host-chrome visibility echoes (hover/focus indicators, transient overlays); the mount-not-visible law (guidelines §5) applies to section gating — the residue class #1350 tracks for the views",
-    },
-    // -- The second top-level window (alarm-window.slint) ------------
-    Exemption {
-        file: "alarm-window.slint",
-        pattern: "key-pressed",
-        live_sites: 1,
-        reason: "the structurally-forced duplicated ladder — a separate top-level Window is invisible to the AppWindow capture (review §4 smell 1; #1360)",
-    },
-    Exemption {
-        file: "alarm-window.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "the alarm window's drag/positioning surface (review §4 smell 1; #1360)",
-    },
-    Exemption {
-        file: "alarm-window.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the second window's keyboard scope — structurally forced (see key-pressed; #1360)",
-    },
-    // -- Compositions --------------------------------------------------
-    Exemption {
-        file: "compositions/action-menu.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "backdrop-dismiss surface of the menu host (pointer plumbing, not an activation widget)",
-    },
-    Exemption {
-        file: "compositions/action-menu.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the menu shell's focus host — hosts own walk arming, never key handlers (review §4; `docs/widget_interactions.org`)",
-    },
-    Exemption {
-        file: "compositions/action-menu.slint",
-        pattern: "visible:",
-        live_sites: 1,
-        reason: "row-state echoes (divider/scroll hints); not section gating",
-    },
-    Exemption {
-        file: "compositions/board-bar.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "bar drag surface (window move plumbing, not an activation widget)",
-    },
-    Exemption {
-        file: "compositions/board-bar.slint",
-        pattern: "visible:",
-        live_sites: 1,
-        reason: "degraded-sync badge echo; state echo, not section gating",
-    },
-    Exemption {
-        file: "compositions/board-layout.slint",
-        pattern: "TouchArea {",
-        live_sites: 6,
-        reason: "card drag-and-drop surfaces (the Flickable/press plumbing of the move gesture) — pointer-drag plumbing, not click affordances",
-    },
-    Exemption {
-        file: "compositions/date-picker.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "the grid's cell-press surface rides the widget ladder; host-side scope is the focus host (see FocusScope entry)",
-    },
-    Exemption {
-        file: "compositions/date-picker.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the grid-scope keyboard host (the calendar is fully keyboard-operable through the keymap — review §4); structural",
-    },
-    Exemption {
-        file: "compositions/focus-overlay.slint",
-        pattern: "key-pressed",
-        live_sites: 1,
-        reason: "hand-rolled activation-block residue (#1350; review §5 row 3) — recorded so the pattern cannot spread, migrated by #1350",
-    },
-    Exemption {
-        file: "compositions/focus-overlay.slint",
-        pattern: "TouchArea {",
-        live_sites: 2,
-        reason: "hand-rolled activation-block residue (#1350; review §5 rows 3/10)",
-    },
-    Exemption {
-        file: "compositions/focus-overlay.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "hand-rolled activation-block residue (#1350; review §5 row 3)",
-    },
-    Exemption {
-        file: "compositions/focus-overlay.slint",
-        pattern: "visible:",
-        live_sites: 2,
-        reason: "phase-caption/switcher echoes; state echoes, not section gating",
-    },
-    Exemption {
-        file: "compositions/habits.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "habit drag/reorder surface (pointer plumbing)",
-    },
-    Exemption {
-        file: "compositions/labels-overlay.slint",
-        pattern: "TouchArea {",
-        live_sites: 2,
-        reason: "overlay backdrop-dismiss surfaces (pointer plumbing)",
-    },
-    Exemption {
-        file: "compositions/labels-overlay.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the overlay's mask-walk focus host (hosts own walk arming; `docs/widget_interactions.org`)",
-    },
-    Exemption {
-        file: "compositions/notification-surface.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "surface drag/dismiss plumbing, not an activation widget",
-    },
-    Exemption {
-        file: "compositions/recur-editor.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the editor's focus host (walk arming; `docs/widget_interactions.org`)",
-    },
-    Exemption {
-        file: "compositions/rule-list.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "list hover/press plumbing of the row ladder (see #1350 for the pressable-row migration class)",
-    },
-    Exemption {
-        file: "compositions/search-palette.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "overlay backdrop-dismiss surface (pointer plumbing)",
-    },
-    Exemption {
-        file: "compositions/status-bar.slint",
-        pattern: "TouchArea {",
-        live_sites: 2,
-        reason: "bar hover/press plumbing (kiosk posture surfaces)",
-    },
-    Exemption {
-        file: "compositions/status-bar.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the bar's focus host (walk arming)",
-    },
-    Exemption {
-        file: "compositions/status-bar.slint",
-        pattern: "visible:",
-        live_sites: 1,
-        reason: "status echo; state echo, not section gating",
-    },
-    Exemption {
-        file: "compositions/status-panel.slint",
-        pattern: "visible:",
-        live_sites: 5,
-        reason: "per-row status echoes; state echoes, not section gating",
-    },
-    Exemption {
-        file: "compositions/timer-setter.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the setter's focus host (walk arming)",
-    },
-    Exemption {
-        file: "compositions/track-entries.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "hand-rolled activation-block residue (#1350; review §5 rows 4/5)",
-    },
-    Exemption {
-        file: "compositions/track-entries.slint",
-        pattern: "FocusScope {",
-        live_sites: 2,
-        reason: "hand-rolled activation-block residue (#1350; review §5 rows 4/5)",
-    },
-    Exemption {
-        file: "compositions/tracked-today.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "hand-rolled activation-block residue (#1350; review §5 row 5)",
-    },
-    // -- Views -------------------------------------------------------
-    Exemption {
-        file: "views/board-view.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the view's focus-target scope (focus seam, no key handler — views never see keys)",
-    },
-    Exemption {
-        file: "views/plan-next-day-view.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "hand-rolled activation-block residue (#1350; review §5 rows 1/2)",
-    },
-    Exemption {
-        file: "views/review-view.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the view's focus-target scope (no key handler)",
-    },
-    Exemption {
-        file: "views/review-view.slint",
-        pattern: "visible:",
-        live_sites: 1,
-        reason: "section echo; state echo, not section gating",
-    },
-    Exemption {
-        file: "views/review-walk-overlay.slint",
-        pattern: "visible:",
-        live_sites: 1,
-        reason: "walk-card echo; state echo, not section gating",
-    },
-    Exemption {
-        file: "views/settings-view.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the view's focus-target scope (no key handler)",
-    },
-    Exemption {
-        file: "views/stack-view.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the view's focus-target scope (no key handler)",
-    },
-    Exemption {
-        file: "views/task-view.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the view's focus-target scope (no key handler)",
-    },
-    Exemption {
-        file: "views/task-view.slint",
-        pattern: "visible:",
-        live_sites: 15,
-        reason: "region echoes (editor insets, banners, scrolled-region hints); the mount-not-visible residue class is #1350's migration list",
-    },
-    Exemption {
-        file: "views/today-view.slint",
-        pattern: "TouchArea {",
-        live_sites: 1,
-        reason: "section hover/press plumbing (residue class #1350)",
-    },
-    Exemption {
-        file: "views/today-view.slint",
-        pattern: "FocusScope {",
-        live_sites: 1,
-        reason: "the view's focus-target scope (no key handler)",
-    },
-    Exemption {
-        file: "views/today-view.slint",
-        pattern: "visible:",
-        live_sites: 1,
-        reason: "section echoes; state echoes, not section gating",
-    },
+const EXEMPTIONS: &[ExemptionRow] = &[
+    (
+        "app-window.slint",
+        "key-pressed",
+        1,
+        "the root key-root capture interception point — the whole-view key tunnel of the keyboard architecture (review §4 trace); structural",
+    ),
+    (
+        "app-window.slint",
+        "TouchArea {",
+        8,
+        "shell pointer plumbing: window drag/backdrop surfaces and toolbar chrome hosts, not click affordances; the widget policy bans hand-rolled activation widgets, not pointer-drag plumbing (review §5)",
+    ),
+    (
+        "app-window.slint",
+        "FocusScope {",
+        1,
+        "the root key-root scope itself — the single structural keyboard entry (review §4)",
+    ),
+    (
+        "app-window.slint",
+        "visible:",
+        18,
+        "host-chrome visibility echoes (hover/focus indicators, transient overlays); the mount-not-visible law (guidelines §5) applies to section gating — the residue class #1350 tracks for the views",
+    ),
+    (
+        "alarm-window.slint",
+        "key-pressed",
+        1,
+        "the structurally-forced duplicated ladder — a separate top-level Window is invisible to the AppWindow capture (review §4 smell 1; #1360)",
+    ),
+    (
+        "alarm-window.slint",
+        "TouchArea {",
+        1,
+        "the alarm window's drag/positioning surface (review §4 smell 1; #1360)",
+    ),
+    (
+        "alarm-window.slint",
+        "FocusScope {",
+        1,
+        "the second window's keyboard scope — structurally forced (see key-pressed; #1360)",
+    ),
+    (
+        "compositions/action-menu.slint",
+        "TouchArea {",
+        1,
+        "backdrop-dismiss surface of the menu host (pointer plumbing, not an activation widget)",
+    ),
+    (
+        "compositions/action-menu.slint",
+        "FocusScope {",
+        1,
+        "the menu shell's focus host — hosts own walk arming, never key handlers (review §4; `docs/widget_interactions.org`)",
+    ),
+    (
+        "compositions/action-menu.slint",
+        "visible:",
+        1,
+        "row-state echoes (divider/scroll hints); not section gating",
+    ),
+    (
+        "compositions/board-bar.slint",
+        "TouchArea {",
+        1,
+        "bar drag surface (window move plumbing, not an activation widget)",
+    ),
+    (
+        "compositions/board-bar.slint",
+        "visible:",
+        1,
+        "degraded-sync badge echo; state echo, not section gating",
+    ),
+    (
+        "compositions/board-layout.slint",
+        "TouchArea {",
+        6,
+        "card drag-and-drop surfaces (the Flickable/press plumbing of the move gesture) — pointer-drag plumbing, not click affordances",
+    ),
+    (
+        "compositions/date-picker.slint",
+        "TouchArea {",
+        1,
+        "the grid's cell-press surface rides the widget ladder; host-side scope is the focus host (see FocusScope entry)",
+    ),
+    (
+        "compositions/date-picker.slint",
+        "FocusScope {",
+        1,
+        "the grid-scope keyboard host (the calendar is fully keyboard-operable through the keymap — review §4); structural",
+    ),
+    (
+        "compositions/focus-overlay.slint",
+        "key-pressed",
+        1,
+        "hand-rolled activation-block residue (#1350; review §5 row 3) — recorded so the pattern cannot spread, migrated by #1350",
+    ),
+    (
+        "compositions/focus-overlay.slint",
+        "TouchArea {",
+        2,
+        "hand-rolled activation-block residue (#1350; review §5 rows 3/10)",
+    ),
+    (
+        "compositions/focus-overlay.slint",
+        "FocusScope {",
+        1,
+        "hand-rolled activation-block residue (#1350; review §5 row 3)",
+    ),
+    (
+        "compositions/focus-overlay.slint",
+        "visible:",
+        2,
+        "phase-caption/switcher echoes; state echoes, not section gating",
+    ),
+    (
+        "compositions/habits.slint",
+        "TouchArea {",
+        1,
+        "habit drag/reorder surface (pointer plumbing)",
+    ),
+    (
+        "compositions/labels-overlay.slint",
+        "TouchArea {",
+        2,
+        "overlay backdrop-dismiss surfaces (pointer plumbing)",
+    ),
+    (
+        "compositions/labels-overlay.slint",
+        "FocusScope {",
+        1,
+        "the overlay's mask-walk focus host (hosts own walk arming; `docs/widget_interactions.org`)",
+    ),
+    (
+        "compositions/notification-surface.slint",
+        "TouchArea {",
+        1,
+        "surface drag/dismiss plumbing, not an activation widget",
+    ),
+    (
+        "compositions/recur-editor.slint",
+        "FocusScope {",
+        1,
+        "the editor's focus host (walk arming; `docs/widget_interactions.org`)",
+    ),
+    (
+        "compositions/rule-list.slint",
+        "TouchArea {",
+        1,
+        "list hover/press plumbing of the row ladder (see #1350 for the pressable-row migration class)",
+    ),
+    (
+        "compositions/search-palette.slint",
+        "TouchArea {",
+        1,
+        "overlay backdrop-dismiss surface (pointer plumbing)",
+    ),
+    (
+        "compositions/status-bar.slint",
+        "TouchArea {",
+        2,
+        "bar hover/press plumbing (kiosk posture surfaces)",
+    ),
+    (
+        "compositions/status-bar.slint",
+        "FocusScope {",
+        1,
+        "the bar's focus host (walk arming)",
+    ),
+    (
+        "compositions/status-bar.slint",
+        "visible:",
+        1,
+        "status echo; state echo, not section gating",
+    ),
+    (
+        "compositions/status-panel.slint",
+        "visible:",
+        5,
+        "per-row status echoes; state echoes, not section gating",
+    ),
+    (
+        "compositions/timer-setter.slint",
+        "FocusScope {",
+        1,
+        "the setter's focus host (walk arming)",
+    ),
+    (
+        "compositions/track-entries.slint",
+        "TouchArea {",
+        1,
+        "hand-rolled activation-block residue (#1350; review §5 rows 4/5)",
+    ),
+    (
+        "compositions/track-entries.slint",
+        "FocusScope {",
+        2,
+        "hand-rolled activation-block residue (#1350; review §5 rows 4/5)",
+    ),
+    (
+        "compositions/tracked-today.slint",
+        "TouchArea {",
+        1,
+        "hand-rolled activation-block residue (#1350; review §5 row 5)",
+    ),
+    (
+        "views/board-view.slint",
+        "FocusScope {",
+        1,
+        "the view's focus-target scope (focus seam, no key handler — views never see keys)",
+    ),
+    (
+        "views/plan-next-day-view.slint",
+        "FocusScope {",
+        1,
+        "hand-rolled activation-block residue (#1350; review §5 rows 1/2)",
+    ),
+    (
+        "views/review-view.slint",
+        "FocusScope {",
+        1,
+        "the view's focus-target scope (no key handler)",
+    ),
+    (
+        "views/review-view.slint",
+        "visible:",
+        1,
+        "section echo; state echo, not section gating",
+    ),
+    (
+        "views/review-walk-overlay.slint",
+        "visible:",
+        1,
+        "walk-card echo; state echo, not section gating",
+    ),
+    (
+        "views/settings-view.slint",
+        "FocusScope {",
+        1,
+        "the view's focus-target scope (no key handler)",
+    ),
+    (
+        "views/stack-view.slint",
+        "FocusScope {",
+        1,
+        "the view's focus-target scope (no key handler)",
+    ),
+    (
+        "views/task-view.slint",
+        "FocusScope {",
+        1,
+        "the view's focus-target scope (no key handler)",
+    ),
+    (
+        "views/task-view.slint",
+        "visible:",
+        15,
+        "region echoes (editor insets, banners, scrolled-region hints); the mount-not-visible residue class is #1350's migration list",
+    ),
+    (
+        "views/today-view.slint",
+        "TouchArea {",
+        1,
+        "section hover/press plumbing (residue class #1350)",
+    ),
+    (
+        "views/today-view.slint",
+        "FocusScope {",
+        1,
+        "the view's focus-target scope (no key handler)",
+    ),
+    (
+        "views/today-view.slint",
+        "visible:",
+        1,
+        "section echoes; state echoes, not section gating",
+    ),
 ];
 
 /// `ui/*.slint` (top-level) plus the views/ and compositions/ walks —
@@ -380,41 +366,26 @@ fn live_sites() -> BTreeMap<(String, &'static str), usize> {
 #[test]
 fn the_widget_policy_inventory_is_total_and_stale_free() {
     let live = live_sites();
-    for (file, pattern) in live.keys() {
-        let entry = EXEMPTIONS
-            .iter()
-            .find(|entry| entry.file == file.as_str() && entry.pattern == *pattern)
-            .unwrap_or_else(|| {
-                panic!(
-                    "a {pattern} site in {file} has no exemption entry — \
-                     the widget policy forbids it there (`docs/widget_interactions.org`); \
-                     either move the site to ui/widgets/ or record an explicit, \
-                     issue-linked exemption"
-                )
-            });
-        let observed = live.get(&(file.clone(), *pattern)).copied().unwrap_or(0);
-        assert_eq!(
-            entry.live_sites, observed,
-            "the exemption count for {pattern} in {file} disagrees with the scan"
-        );
-    }
+    crate::inventory_common::assert_total_and_stale_free(
+        &live,
+        EXEMPTIONS,
+        "the widget policy (docs/widget_interactions.org, design §5.1, guidelines §5): a covered file carries no hand-rolled key path, activation surface, bare scope, or visible:-gated section",
+    );
+    // The stale-half's extra leg: a widget-policy entry whose residue
+    // migrated must leave in the same commit (a zero-count row is
+    // stale even though the count comparison above is symmetric).
     for entry in EXEMPTIONS {
         let observed = live
-            .get(&(entry.file.to_owned(), entry.pattern))
+            .get(&((entry.0).to_owned(), entry.1))
             .copied()
             .unwrap_or(0);
         assert!(
             observed > 0,
             "stale exemption: {} in {} no longer has live sites — \
              remove the entry in the same commit that migrated the residue ({})",
-            entry.pattern,
-            entry.file,
-            entry.reason
-        );
-        assert_eq!(
-            observed, entry.live_sites,
-            "the exemption count for {} in {} is stale",
-            entry.pattern, entry.file
+            entry.1,
+            entry.0,
+            entry.3
         );
     }
 }

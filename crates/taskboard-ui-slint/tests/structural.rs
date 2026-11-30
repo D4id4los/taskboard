@@ -20,6 +20,8 @@ mod alarm_window_structural;
 mod bench_fixture_contract;
 #[path = "inventory/icon_mapping.rs"]
 mod icon_mapping;
+#[path = "inventory/inventory_common.rs"]
+mod inventory_common;
 #[path = "inventory/keymap_snapshots.rs"]
 mod keymap_snapshots;
 #[path = "inventory/seam_inventory.rs"]

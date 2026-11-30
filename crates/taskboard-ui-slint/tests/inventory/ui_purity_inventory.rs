@@ -23,6 +23,7 @@
 //! stale entry (remove it in the same commit), a raised count is a new
 //! violation.
 
+use crate::inventory_common::ExemptionRow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -49,46 +50,25 @@ const PATTERNS: &[&str] = &[
     "sqlx",
 ];
 
-/// An exemption entry: every live site of `pattern` in `file` is
-/// recorded, with the governing issue and why the rule does not apply.
-struct Exemption {
-    file: &'static str,
-    pattern: &'static str,
-    live_sites: usize,
-    reason: &'static str,
-}
-
-const EXEMPTIONS: &[Exemption] = &[
-    Exemption {
-        file: "lib.rs",
-        pattern: "std::env",
-        live_sites: 2,
-        reason: "the Wayland session posture probe (WAYLAND_DISPLAY/SOCKET var_os) — documented inexact-by-design window-placement posture (#1350-adjacent; the false-positive arm degrades to a no-op, never a wrong position)",
-    },
-    Exemption {
-        file: "replies.rs",
-        pattern: "tokio::time",
-        live_sites: 6,
-        reason: "the replay-guard failure backoff rides the runtime's MONOTONIC timer (tokio::time::Instant) — no wall-clock read, no spawn; #1412 records the sanctioned shape",
-    },
-    Exemption {
-        file: "replies.rs",
-        pattern: "std::time::Instant",
-        live_sites: 0,
-        reason: "placeholder: the guard's Instant reads are tokio::time::Instant (see the tokio::time entry)",
-    },
-    Exemption {
-        file: "settings.rs",
-        pattern: "tokio::time",
-        live_sites: 1,
-        reason: "the settings reply-guard's monotonic timer (same sanctioned shape as replies.rs; #1412)",
-    },
-    Exemption {
-        file: "settings.rs",
-        pattern: "std::time::Instant",
-        live_sites: 0,
-        reason: "placeholder: the guard's Instant read is tokio::time::Instant (see the tokio::time entry)",
-    },
+const EXEMPTIONS: &[ExemptionRow] = &[
+    (
+        "lib.rs",
+        "std::env",
+        2,
+        "the Wayland session posture probe (WAYLAND_DISPLAY/SOCKET var_os) — documented inexact-by-design window-placement posture (#1350-adjacent; the false-positive arm degrades to a no-op, never a wrong position)",
+    ),
+    (
+        "replies.rs",
+        "tokio::time",
+        6,
+        "the replay-guard failure backoff rides the runtime's MONOTONIC timer (tokio::time::Instant) — no wall-clock read, no spawn; #1412 records the sanctioned shape",
+    ),
+    (
+        "settings.rs",
+        "tokio::time",
+        1,
+        "the settings reply-guard's monotonic timer (same sanctioned shape as replies.rs; #1412)",
+    ),
 ];
 
 /// `src/**/*.rs`, sorted for a deterministic scan. The walk (not a
@@ -246,32 +226,26 @@ fn live_sites() -> BTreeMap<(String, &'static str), usize> {
 #[test]
 fn the_ui_purity_inventory_is_total_and_stale_free() {
     let live = live_sites();
-    for (file, pattern) in live.keys() {
-        let entry = EXEMPTIONS
-            .iter()
-            .find(|entry| entry.file == file.as_str() && entry.pattern == *pattern)
-            .unwrap_or_else(|| {
-                panic!(
-                    "a {pattern} site in {file} breaks the UI purity rules \
-                     (AGENTS §1–§3, coding guidelines §5) and has no exemption — \
-                     remove the site or record an explicit, issue-linked exemption"
-                )
-            });
-        let observed = live.get(&(file.clone(), *pattern)).copied().unwrap_or(0);
-        assert_eq!(
-            entry.live_sites, observed,
-            "the exemption count for {pattern} in {file} disagrees with the scan"
-        );
-    }
+    crate::inventory_common::assert_total_and_stale_free(
+        &live,
+        EXEMPTIONS,
+        "the UI purity rules (AGENTS §1-§3, coding guidelines §5): no IO, no async runtime, no locks, no wall-clock reads in src/",
+    );
+    // The stale-half's extra leg: a widget-policy entry whose residue
+    // migrated must leave in the same commit (a zero-count row is
+    // stale even though the count comparison above is symmetric).
     for entry in EXEMPTIONS {
         let observed = live
-            .get(&(entry.file.to_owned(), entry.pattern))
+            .get(&((entry.0).to_owned(), entry.1))
             .copied()
             .unwrap_or(0);
-        assert_eq!(
-            observed, entry.live_sites,
-            "the exemption count for {} in {} is stale ({})",
-            entry.pattern, entry.file, entry.reason
+        assert!(
+            observed > 0,
+            "stale exemption: {} in {} no longer has live sites — \
+             remove the entry in the same commit that migrated the residue ({})",
+            entry.1,
+            entry.0,
+            entry.3
         );
     }
 }
