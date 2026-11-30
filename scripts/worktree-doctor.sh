@@ -310,9 +310,13 @@ done
 [ -d "$target_df_probe" ] || target_df_probe="/var/tmp"
 
 # Surviving registered worktrees (re-queried after Step 1 removals) protect
-# their checked-out branches from target-dir eviction.
+# their checked-out branches from target-dir eviction. Fail-closed: if
+# enumeration fails, active_branches_known stays 0 and all branch target dirs
+# are kept report-only.
 declare -A ACTIVE_BRANCHES=()
+active_branches_known=0
 if surviving_porcelain="$(git -C "$ROOT" worktree list --porcelain 2>/dev/null)"; then
+  active_branches_known=1
   while IFS= read -r ab; do
     [ -n "$ab" ] && ACTIVE_BRANCHES["$ab"]=1
   done < <(sed -n 's|^branch refs/heads/||p' <<<"$surviving_porcelain")
@@ -380,6 +384,8 @@ if [ -d "$TARGET_ROOT" ]; then
     if [ -z "$keep_reason" ]; then
       if [ "$td_branch" = "main" ]; then
         keep_reason="primary branch"
+      elif [ "$active_branches_known" -eq 0 ]; then
+        keep_reason="worktrees unenumerable — report-only"
       elif [ -n "${ACTIVE_BRANCHES[$td_branch]+x}" ]; then
         keep_reason="active worktree"
       elif [ -z "$origin_main" ]; then
@@ -439,21 +445,24 @@ if (( ${#LANDED_ENTRIES[@]} > 0 )); then
     size_fmt="$(format_kib "$size_k")"
     if target_budget_breached; then
       if [ ! -L "$td" ] && [ -d "$td" ]; then
-        rm -rf -- "$td"
-        echo "EVICT  (landed branch ${td_branch}, ${size_fmt}): $td"
-        if (( target_total_k >= size_k )); then
-          target_total_k=$(( target_total_k - size_k ))
-        else
-          target_total_k=0
-        fi
-        if (( target_free_unmeasurable == 0 )); then
-          new_free_k="$(read_target_free_k)"
-          if [[ "$new_free_k" =~ ^[0-9]+$ ]]; then
-            target_free_k="$new_free_k"
+        if rm -rf -- "$td" 2>/dev/null; then
+          echo "EVICT  (landed branch ${td_branch}, ${size_fmt}): $td"
+          if (( target_total_k >= size_k )); then
+            target_total_k=$(( target_total_k - size_k ))
           else
-            target_free_unmeasurable=1
-            target_free_k=0
+            target_total_k=0
           fi
+          if (( target_free_unmeasurable == 0 )); then
+            new_free_k="$(read_target_free_k)"
+            if [[ "$new_free_k" =~ ^[0-9]+$ ]]; then
+              target_free_k="$new_free_k"
+            else
+              target_free_unmeasurable=1
+              target_free_k=0
+            fi
+          fi
+        else
+          echo "KEEP   (evict refused, ${size_fmt}): $td"
         fi
       fi
     else
