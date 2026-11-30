@@ -82,6 +82,29 @@ jobs:
         # release workflow) against regressions in its golden cases.
         run: python3 scripts/changelog.py self-test
 
+      - name: Shellcheck (scripts + git hooks)
+        # The authoritative shellcheck run (#1676): the dev-side
+        # pre-commit run is best-effort (skipped when the linter is not
+        # installed), so a red script must not sit unnoticed. `-x`
+        # follows source statements; scripts/*.sh covers every
+        # gate/harness script, .githooks/pre-commit the hook itself.
+        # Install carries the #1671 apt retry discipline.
+        run: |
+          set -euo pipefail
+          apt_opts=(-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          install_once() {
+            sudo apt-get "${apt_opts[@]}" update \
+              && sudo apt-get "${apt_opts[@]}" install -y --fix-missing shellcheck \
+              && sudo apt-get "${apt_opts[@]}" install -y shellcheck
+          }
+          if ! install_once; then
+            echo "::warning::apt-get install failed on attempt 1/2 — retrying once after 15s" >&2
+            sleep 15
+            install_once
+          fi
+          shellcheck --version
+          shellcheck -x scripts/*.sh .githooks/*
+
       - name: Worktree Doctor Fixture Test
         # The #1185 grace window's decision rows (fresh → KEEP, aged →
         # REMOVE, unique-commit branch → KEEP) and #1654 per-branch target-dir
