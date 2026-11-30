@@ -70,29 +70,13 @@ impl KeymapResolver {
             self.pending.clear();
             return Resolution::Action(action);
         }
-        // UX-R8 D-4's shift-walk fold (the selection extension): a
-        // shift-bearing named-key stroke whose shift-stripped form
-        // resolves to a walk row (NavNextItem/NavPrevItem) resolves
-        // to that row — shift is the extension's real modifier, the
-        // adapter reads `stroke.shift` and routes the extension. The
-        // printable rows fold shift into the glyph (`stroke.rs`), so
-        // the fallback is the arrows' alone; an exact shift-bearing
-        // binding wins above (checked first).
-        if !had_pending
-            && stroke.shift
-            && let Some(action @ (ActionId::NavNextItem | ActionId::NavPrevItem)) = ({
-                let stripped = Stroke {
-                    shift: false,
-                    ..stroke
-                };
-                (stripped != stroke)
-                    .then(|| keymap.resolve(chain, std::slice::from_ref(&stripped)))
-                    .flatten()
-            })
-        {
-            self.pending.clear();
-            return Resolution::Action(action);
-        }
+        // (The UX-R8 D-4 shift-walk fold fallback that stood here was
+        // deleted 2026-11-30, #1652: no preset binds
+        // NavNextItem/NavPrevItem and an override of the unbound
+        // action lands in `Global` only, where the D9 MaskedContext
+        // check drops it (Global ∉ ITEM_WALK) — no keymap can ever
+        // resolve a shift-stripped stroke to those actions, so the
+        // branch was unreachable.)
         if keymap.has_prefix(chain, &self.pending) {
             return Resolution::Pending;
         }
