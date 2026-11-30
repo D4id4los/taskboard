@@ -9,6 +9,7 @@
 //! ride-along the wiring rows name.
 
 use crate::habit_surface_journeys::state_habit;
+use crate::habit_tracking_journeys::state_open_entry;
 use crate::small_gated_journeys::{mount_task_detail, past_due, seed_daily_recur};
 use crate::support;
 use crate::walk_planner_support as planner_support;
@@ -142,6 +143,128 @@ fn us35_s2_habit_pause_chord_unchanged_at_today() {
             "the habit pause chord arms the habit pause editor"
         );
     });
+}
+
+// -- US-33: tracking is one toggle (#1625/#1626, W-1..W-3) -------------
+
+/// US-33/S1 (W-1 — the plan's nominated
+/// `us33_s1_habit_toggle_chord_routes_the_subject_toggle`): the task
+/// toggle's chord over a focused HABIT row flips the habit's tracking
+/// — the subject-aware dispatch routes `HabitTrackToggle` (the
+/// retired `Ctrl+F10` row's verb survives through the shared chord).
+/// Two legs over the deterministic fixtures (the chord's dispatch
+/// reads the open-entry fact about the exact target): idle →
+/// `StartHabitTracking`, running → `StopHabitTracking`.
+#[test]
+fn us33_s1_habit_toggle_chord_routes_the_subject_toggle() {
+    today_habit_journey(|harness| {
+        harness.stroke(parse("Ctrl+F9"));
+        harness.driver.advance_time(0);
+        let drained = harness.engine.drain();
+        assert!(
+            matches!(
+                drained.as_slice(),
+                [StateCommand::StartHabitTracking { .. }]
+            ),
+            "the toggle chord starts the focused habit's tracker, got {drained:?}"
+        );
+    });
+
+    let (_fixture, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    let habit = state_habit(&mut state, board);
+    state_open_entry(&mut state, habit);
+    let settings = UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        ..UiSettings::default()
+    };
+    support::harness::run_journey_no_escape_with_settings(state, settings, move |harness| {
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Ctrl+F9"));
+        harness.driver.advance_time(0);
+        let drained = harness.engine.drain();
+        let [StateCommand::StopHabitTracking { habit: stopped }] = &drained[..] else {
+            panic!("the same chord stops the running habit tracker, got {drained:?}");
+        };
+        assert_eq!(stopped, &habit, "the stop targeted the walk focus");
+    });
+}
+
+/// US-33/S2 (W-2 — the plan's nominated
+/// `us33_s2_task_toggle_chord_routes_both_halves`): the toggle chord
+/// over a focused task card still routes both halves (start-if-idle,
+/// stop-if-running) — the retirement removes the dedicated twins, the
+/// toggle keeps their verbs.
+#[test]
+fn us33_s2_task_toggle_chord_routes_both_halves() {
+    let (_fx, state) = fixture::golden_state();
+    support::driver::run(
+        support::driver::DriverOptions {
+            headless_renderer: true,
+        },
+        move |_driver| {
+            let mut harness = JourneyHarness::mount(state, Preset::Standard);
+            harness.press_preset(Preset::Standard, ActionId::NavFocusDown);
+            harness.advance();
+            harness.stroke(parse("Ctrl+F9"));
+            harness.advance();
+            let drained = harness.engine.drain();
+            let [StateCommand::StartTracking { task, .. }] = &drained[..] else {
+                panic!("the toggle chord starts over the walked card, got {drained:?}");
+            };
+            let walked = harness
+                .engine
+                .snapshot()
+                .tasks
+                .get(task)
+                .expect("tracked")
+                .title
+                .clone();
+            assert_eq!(walked, "task-0", "the toggle targeted the walk focus");
+            harness.engine.settle(&harness.handle);
+            harness.stroke(parse("Ctrl+F9"));
+            harness.advance();
+            let drained = harness.engine.drain();
+            assert!(
+                matches!(drained.as_slice(), [StateCommand::StopTracking]),
+                "the same chord stops the running tracker, got {drained:?}"
+            );
+        },
+    );
+}
+
+/// US-33/S3 (W-3 — the plan's nominated
+/// `us33_s3_vi_O_returns_to_stack_create`): with the vi preset's
+/// `TaskTrackStop` card rows retired, bare `O` at the board chain
+/// falls through to `ViNormal` and arms the stack-create flow (the
+/// #1625 misfire is gone) — and drains no tracking command.
+#[test]
+// The uppercase O is the UX journey plan's nominated step token
+// (us33_s3_vi_O_returns_to_stack_create, W-3) — the stroke itself is
+// the bare-shift `O`; the non-snake-case allowance is the token's.
+#[allow(non_snake_case)]
+fn us33_s3_vi_O_returns_to_stack_create() {
+    let (_fx, state) = fixture::golden_state();
+    support::driver::run(
+        support::driver::DriverOptions {
+            headless_renderer: true,
+        },
+        move |_driver| {
+            let mut harness = JourneyHarness::mount(state, Preset::Vi);
+            harness.stroke(parse("O"));
+            harness.advance();
+            assert!(
+                harness.handle.window().get_board_model().stack_create_open,
+                "O arms the stack-create flow at the board"
+            );
+            assert!(
+                harness.engine.drain().is_empty(),
+                "O dispatches no tracking (or any) command"
+            );
+        },
+    );
 }
 
 // -- US-43: the emacs mechanical repairs (#1628/#1633/#1634, W-12) ----

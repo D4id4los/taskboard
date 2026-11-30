@@ -2910,7 +2910,11 @@ fn the_detail_shortcut_hints_project_the_preset_rows() {
 /// empty map (the structural "binds nothing" case) rather than a
 /// shipped preset; the bound leg is unchanged — vi carries
 /// `task.complete` in `ViNormal` (chain-visible at `TaskDetail`) and
-/// the `task.track-start` override is an add-new, landing in Global.
+/// the `task.track-start` override is an add-new, landing in Global
+/// (re-pinned by the wave-1 D-1 retirement: with the preset rows gone
+/// the override is a true add-new — the D9 Global targeting; the
+/// fixture's stroke moved off `Ctrl+Shift+t`, which vi's Global
+/// `ViewToday` row occupies, to the free `Ctrl+Shift+u`).
 /// Label content is never asserted.
 #[test]
 fn the_header_hint_projections_follow_the_mounted_verb() {
@@ -2952,7 +2956,7 @@ fn the_header_hint_projections_follow_the_mounted_verb() {
             preset: crate::keymap::Preset::Vi,
             overrides: BTreeMap::from([(
                 "task.track-start".to_owned(),
-                vec![vec!["Ctrl+Shift+t".to_owned()]],
+                vec![vec!["Ctrl+Shift+u".to_owned()]],
             )]),
         };
         let built = crate::keymap::build(&raw);

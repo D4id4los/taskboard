@@ -156,20 +156,11 @@ expression: rows
             - Alt+Right
           action: nav.focus-right
         - sequence:
-            - F9
-          action: task.track-start
-        - sequence:
             - Ctrl+F9
           action: task.track-toggle
         - sequence:
-            - F10
-          action: task.track-stop
-        - sequence:
             - Shift+F10
           action: row.menu
-        - sequence:
-            - Ctrl+F10
-          action: habit.track-toggle
         - sequence:
             - F11
           action: task.schedule-today
@@ -299,14 +290,8 @@ expression: rows
             - Ctrl+F3
           action: board.color-edit
         - sequence:
-            - F9
-          action: task.track-start
-        - sequence:
             - Ctrl+F9
           action: task.track-toggle
-        - sequence:
-            - F10
-          action: task.track-stop
         - sequence:
             - Shift+F10
           action: row.menu
@@ -367,14 +352,8 @@ expression: rows
             - Alt+Right
           action: nav.focus-right
         - sequence:
-            - F9
-          action: task.track-start
-        - sequence:
             - Ctrl+F9
           action: task.track-toggle
-        - sequence:
-            - F10
-          action: task.track-stop
         - sequence:
             - F11
           action: task.schedule-today
@@ -480,14 +459,8 @@ expression: rows
             - F8
           action: reminder.rule-add
         - sequence:
-            - F9
-          action: task.track-start
-        - sequence:
             - Ctrl+F9
           action: task.track-toggle
-        - sequence:
-            - F10
-          action: task.track-stop
         - sequence:
             - F11
           action: task.schedule-today
@@ -880,16 +853,8 @@ expression: rows
           action: task.track-toggle
         - sequence:
             - Ctrl+c
-            - Ctrl+i
-          action: task.track-start
-        - sequence:
-            - Ctrl+c
             - Ctrl+n
           action: task.schedule-tomorrow
-        - sequence:
-            - Ctrl+c
-            - Ctrl+o
-          action: task.track-stop
         - sequence:
             - Ctrl+c
             - t
@@ -988,9 +953,6 @@ expression: rows
         - sequence:
             - Shift+F10
           action: row.menu
-        - sequence:
-            - Ctrl+F10
-          action: habit.track-toggle
     - context: board
       bindings:
         - sequence:
@@ -1043,20 +1005,12 @@ expression: rows
           action: task.track-toggle
         - sequence:
             - Ctrl+c
-            - Ctrl+i
-          action: task.track-start
-        - sequence:
-            - Ctrl+c
             - m
           action: stack.move
         - sequence:
             - Ctrl+c
             - Ctrl+n
           action: task.schedule-tomorrow
-        - sequence:
-            - Ctrl+c
-            - Ctrl+o
-          action: task.track-stop
         - sequence:
             - Ctrl+c
             - p
@@ -1172,16 +1126,8 @@ expression: rows
           action: task.track-toggle
         - sequence:
             - Ctrl+c
-            - Ctrl+i
-          action: task.track-start
-        - sequence:
-            - Ctrl+c
             - Ctrl+n
           action: task.schedule-tomorrow
-        - sequence:
-            - Ctrl+c
-            - Ctrl+o
-          action: task.track-stop
         - sequence:
             - Ctrl+c
             - Ctrl+x
@@ -1272,20 +1218,12 @@ expression: rows
           action: task.track-toggle
         - sequence:
             - Ctrl+c
-            - Ctrl+i
-          action: task.track-start
-        - sequence:
-            - Ctrl+c
             - k
           action: task.toggle-tracker
         - sequence:
             - Ctrl+c
             - Ctrl+n
           action: task.schedule-tomorrow
-        - sequence:
-            - Ctrl+c
-            - Ctrl+o
-          action: task.track-stop
         - sequence:
             - Ctrl+c
             - Ctrl+Shift+r
@@ -1714,12 +1652,6 @@ expression: rows
             - Return
           action: habit.edit
         - sequence:
-            - I
-          action: task.track-start
-        - sequence:
-            - O
-          action: task.track-stop
-        - sequence:
             - X
           action: task.unschedule
         - sequence:
@@ -1770,9 +1702,6 @@ expression: rows
         - sequence:
             - Shift+F10
           action: row.menu
-        - sequence:
-            - Ctrl+F10
-          action: habit.track-toggle
     - context: board
       bindings:
         - sequence:
@@ -1782,17 +1711,11 @@ expression: rows
             - Shift+Tab
           action: nav.prev-control
         - sequence:
-            - I
-          action: task.track-start
-        - sequence:
             - J
           action: nav.extend-next
         - sequence:
             - K
           action: nav.extend-prev
-        - sequence:
-            - O
-          action: task.track-stop
         - sequence:
             - X
           action: task.unschedule
@@ -1817,12 +1740,6 @@ expression: rows
             - Shift+Tab
           action: nav.prev-control
         - sequence:
-            - I
-          action: task.track-start
-        - sequence:
-            - O
-          action: task.track-stop
-        - sequence:
             - X
           action: task.unschedule
         - sequence:
@@ -1845,12 +1762,6 @@ expression: rows
         - sequence:
             - F
           action: task.effort-clear
-        - sequence:
-            - I
-          action: task.track-start
-        - sequence:
-            - O
-          action: task.track-stop
         - sequence:
             - X
           action: task.unschedule
