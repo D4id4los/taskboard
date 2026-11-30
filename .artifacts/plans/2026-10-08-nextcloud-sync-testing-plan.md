@@ -336,8 +336,13 @@ tracked and `.env` ignored.
 
 - Nextcloud major-version matrix for the docker tier (oldest supported +
   latest stable).
-- Scheduled live-tier runs via a self-hosted LAN runner (keeps CI logs
-  private; replaces the manual-only rule if ever wanted).
+- ~~Scheduled live-tier runs via a self-hosted LAN runner~~ — **closed as
+  not planned (2026-11-30 operator ruling, #117)**: tests against the
+  production Nextcloud (Tier 3) only ever run when the operator starts
+  them manually by telling an agent to do so; there is no scheduled or
+  automated run and no self-hosted runner for as long as this is a small
+  one-person project, so the zero-secrets-on-GitHub property stands
+  permanently (`docs/testing_strategy.org`).
 - Full Deck client surface (stacks, cards, attachments), sync actor,
   conflict resolution — future feature plans.
 

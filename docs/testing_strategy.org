@@ -310,7 +310,12 @@ invocation.
   full story against the real deployment: its Nextcloud version, reverse
   proxy, and TLS chain. It /never/ runs in CI — no Nextcloud secret of
   any kind exists on GitHub, so the server address cannot leak into the
-  repository's public CI logs. Run it locally on demand:
+  repository's public CI logs. *Standing operator law (2026-11-30, #117):*
+  tests against the production Nextcloud only ever run when the operator
+  starts them manually by telling an agent to do so; there is no
+  scheduled or automated run (and no self-hosted runner) for as long as
+  this is a small one-person project, so the zero-secrets-on-GitHub
+  property stands permanently. Run it locally on demand:
 
 #+begin_src sh
 cargo nextest run --run-ignored only -E 'test(it_nextcloud_live)'
@@ -417,8 +422,10 @@ a wire-tier flavour instead of OCS payloads:
   real hosted tier, because a provider-managed server can drift at
   upgrade time. Same =.env= convention as the Deck tier
   (=TASKBOARD_IT_NEXTCLOUD_URL/USER/TOKEN=); skip-never-fail without
-  it. Drift between a pin and the hosted reality goes into the
-  known-server matrix above — never a hermetic-suite break.
+  it. Subject to the same 2026-11-30 (#117) manual-only law above —
+  never scheduled or automated. Drift between a pin and the hosted
+  reality goes into the known-server matrix above — never a
+  hermetic-suite break.
 
 ** App-level E2E (binary-driving, tier-2 reuse)
 
