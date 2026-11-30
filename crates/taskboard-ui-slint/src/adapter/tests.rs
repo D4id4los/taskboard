@@ -498,4 +498,37 @@ mod ui_small_inventory_tests {
             );
         });
     }
+
+    // -- #1467: the one-shot dies at every root-view landing --------------
+
+    /// The quota opener's mint is the one sanctioned survivor (#1303) —
+    /// but only until a root-view landing: the #1467 hygiene retires
+    /// the one-shot at the effect pass's identity diff (the same
+    /// enumerate-once tail that dismisses the tooltip and resets the
+    /// editing facts), so a click fact minted on Today can never
+    /// answer a later dispatch on another root view. The quota
+    /// popover itself never changes the view identity, so the
+    /// survivor survives its own dispatch (the quota journeys pin
+    /// that half).
+    #[test]
+    fn the_root_view_landing_clears_the_habit_focus_one_shot() {
+        on_slint_thread(|| {
+            let (state, _task, _habit) = fixture();
+            let rig = rig(state);
+            // The mint: the quota opener's seam (the sanctioned
+            // survivor's path — the fixture's single habit at row 0).
+            rig.handle.window().invoke_habits_quota_edit_asked(0);
+            assert!(
+                rig.adapter().borrow().test_focused_habit().is_some(),
+                "precondition: the opener's mint holds"
+            );
+            // The landing: a root-view flip away from Today.
+            rig.route(ActionId::NavNextView);
+            assert_eq!(
+                rig.adapter().borrow().test_focused_habit(),
+                None,
+                "the landing retires the one-shot (#1467)"
+            );
+        });
+    }
 }

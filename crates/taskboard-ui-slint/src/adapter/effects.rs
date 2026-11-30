@@ -421,6 +421,14 @@ impl Adapter {
         // over, without the mounted view moving).
         if self.view_state.view_identity() != before {
             Self::dismiss_tooltip(window);
+            // The root-view-landing twin (#1467): the opener's habit
+            // focus one-shot dies with the surface that armed it — a
+            // non-menu mint surviving a landing would answer a later,
+            // unrelated dispatch with a stale habit. The quota
+            // popover's commit-leg mint (#1303's sanctioned survivor)
+            // is untouched: the popover never changes the view
+            // identity, so its dispatch does not enter this leg.
+            self.focused_habit = None;
             // The D20 reset seam 2 (view swaps): the same unmount
             // hazard as the flow end, one enumerate-once tail.
             Self::reset_editing_facts(window);
