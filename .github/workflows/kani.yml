@@ -24,9 +24,13 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
-      - name: Install system deps (keyring sync-secret-service links libdbus-1)
+      # Minimal set (libdbus-1 only) with the #1671 retry discipline via
+      # the shared composite (#1677) — the full install-build-deps set
+      # (lld + Slint GL chain) is wasted minutes on a kani lane.
+      - uses: ./.github/actions/install-apt-packages
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+        with:
+          packages: libdbus-1-dev pkg-config
       - name: Install Kani (version-pinned; Kani manages its own nightly)
         run: |
           cargo install kani-verifier --locked --version 0.68.0
@@ -40,9 +44,13 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
-      - name: Install system deps (keyring sync-secret-service links libdbus-1)
+      # Minimal set (libdbus-1 only) with the #1671 retry discipline via
+      # the shared composite (#1677) — the full install-build-deps set
+      # (lld + Slint GL chain) is wasted minutes on a kani lane.
+      - uses: ./.github/actions/install-apt-packages
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+        with:
+          packages: libdbus-1-dev pkg-config
       - name: Install Kani (version-pinned; Kani manages its own nightly)
         run: |
           cargo install kani-verifier --locked --version 0.68.0
