@@ -10,11 +10,12 @@
 //! boundary and the pushed picker projection properties. Colour
 //! values are asserted as hex strings through the presentation
 //! conversion the mint owns; no label or status text is ever matched.
-//! Keyboard discipline note (US-28/S4): the picker's arrows re-emit
-//! through the same `hue-picked`/`sat-val-picked` seams the drags
-//! ride (the widget holds no separate keyboard path — D-4), so the
-//! nudge legs drive those seams at the arrow steps; headless tab-focus
-//! simulation into the widget's `FocusScope`s is not drivable here.
+//! Keyboard note (US-28/S4): the nudge legs drive the widget's own
+//! `key-pressed` handlers through the #1502 harness seam — the picker
+//! pair's scopes are focused via the window's public `mask-focus`
+//! nonce seam and the arrows are injected as raw strokes (the
+//! handlers re-emit the same `hue-picked`/`sat-val-picked` callbacks
+//! the drags ride, D-4).
 
 use crate::support;
 
@@ -391,45 +392,78 @@ fn us28_s3_overlay_commit_persists_the_pick() {
     });
 }
 
-/// US-28/S4 (AC-5) — the keyboard nudges reach any colour: the
-/// arrows ride the same seams (D-4), so a strip-wrap nudge sequence
-/// (359° → +3° wraps to 2°) and clamped square nudges each rewrite
-/// the draft exactly — every reachable-by-drag colour is reachable
-/// by the nudge path.
+/// US-28/S4 (AC-5) — the keyboard nudges reach any colour: the arrows
+/// are injected as raw strokes onto the focused widget scopes (the
+/// #1502 harness seam — `mask-focus` lands on the bar/SV `FocusScope`,
+/// the arrows drive its `key-pressed` handler), so a strip-wrap nudge
+/// sequence (359° → +3° wraps to 2°) and clamped square nudges each
+/// rewrite the draft exactly — every reachable-by-drag colour is
+/// reachable by the widget's own keyboard path.
 #[test]
 fn us28_s4_keyboard_nudges_reach_any_colour() {
     let (_fx, state) = fixture::golden_state();
     support::harness::run_journey(state, move |harness: &mut Harness| {
         open_label_form(harness);
-        let window = harness.handle.window();
+        let right = taskboard_ui_slint::keymap::stroke::parse("Right").expect("Right parses");
+        let down = taskboard_ui_slint::keymap::stroke::parse("Down").expect("Down parses");
 
-        // The strip's wrap nudge: seed near the top of the dial, then
-        // nudge past the seam.
-        window.invoke_labels_overlay_hue_picked(359.0);
+        // The strip's wrap nudge through bar-scope's handler: seed
+        // near the top of the dial, focus the scope, one Right past
+        // the seam.
+        harness
+            .handle
+            .window()
+            .invoke_labels_overlay_hue_picked(359.0);
         harness.driver.advance_time(0);
-        let seed = window.get_label_overlay_form_colour().to_string();
+        let seed = harness
+            .handle
+            .window()
+            .get_label_overlay_form_colour()
+            .to_string();
         let (_, sat, val) =
             taskboard_ui_slint::presentation::hex_to_hsv(&seed).expect("minted draft");
-        window.invoke_labels_overlay_hue_picked((359.0 + 3.0) % 360.0);
+        harness.focus_scope(|w| w.invoke_mask_focus(4), "Hue");
+        harness.stroke(right);
         harness.driver.advance_time(0);
         assert_eq!(
-            window.get_label_overlay_form_colour().to_string(),
+            harness
+                .handle
+                .window()
+                .get_label_overlay_form_colour()
+                .to_string(),
             taskboard_ui_slint::presentation::hsv_to_hex(2.0, sat, val),
             "the wrapped nudge lands on the projected colour"
         );
 
-        // The square's clamped nudges: the corners are reachable.
-        window.invoke_labels_overlay_sat_val_picked(0.0, 1.0);
+        // The square's clamped nudges through sv-scope's handler:
+        // seed the (sat 0, val 1) corner, then Right/Down-step to the
+        // opposite corner — the clamps hold at the unit band's edge.
+        harness
+            .handle
+            .window()
+            .invoke_labels_overlay_sat_val_picked(0.0, 1.0);
         harness.driver.advance_time(0);
-        let seed = window.get_label_overlay_form_colour().to_string();
+        let seed = harness
+            .handle
+            .window()
+            .get_label_overlay_form_colour()
+            .to_string();
         let (hue, _, _) =
             taskboard_ui_slint::presentation::hex_to_hsv(&seed).expect("minted draft");
-        window.invoke_labels_overlay_sat_val_picked(1.0, 0.0);
+        harness.focus_scope(|w| w.invoke_mask_focus(3), "Shade");
+        for _ in 0..20 {
+            harness.stroke(right);
+            harness.stroke(down);
+        }
         harness.driver.advance_time(0);
         assert_eq!(
-            window.get_label_overlay_form_colour().to_string(),
+            harness
+                .handle
+                .window()
+                .get_label_overlay_form_colour()
+                .to_string(),
             taskboard_ui_slint::presentation::hsv_to_hex(hue, 1.0, 0.0),
-            "the opposite square corner is reachable by nudges"
+            "the opposite square corner is reachable by the nudge path"
         );
     });
 }

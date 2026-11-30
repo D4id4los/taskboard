@@ -266,6 +266,30 @@ impl Harness {
         self.guard.press_n(presses);
     }
 
+    /// Focuses a **named inner `FocusScope`** (#1502): invokes `focus`
+    /// (the window's own public focus seam — the nonce hand-offs the
+    /// markup exposes for scopes a consumer cannot name), settles the
+    /// mount on the mock clock, and asserts the focus owner's
+    /// accessible label is `expected_label` (the named scope's typed
+    /// address). Raw key events injected after this land on the
+    /// scope's own `key-pressed` handler — the widget-level keyboard
+    /// path, not the seams it re-emits through.
+    pub fn focus_scope(
+        &mut self,
+        focus: impl FnOnce(&taskboard_ui_slint::AppWindow),
+        expected_label: &str,
+    ) {
+        focus(self.handle.window());
+        // The nonce hand-off is a property change handler; the mock
+        // clock's handler pass delivers it (and the focus() it calls).
+        self.driver.advance_time(0);
+        assert_eq!(
+            self.driver.focused_label().as_deref(),
+            Some(expected_label),
+            "the focus seam landed on the named scope {expected_label:?}"
+        );
+    }
+
     /// Types raw text (the title-entry convention: the characters go
     /// through the same `press_stroke` path — they count).
     pub fn type_text(&mut self, text: &str) {
