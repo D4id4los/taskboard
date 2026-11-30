@@ -103,8 +103,20 @@ fn write_breakpoint_bridge(manifest: &Path, out: &Path) {
          export global TwoColumnBreakpoint {{\n    \
          out property <length> expansive-min-width: {literal}px;\n}}\n"
     );
-    std::fs::write(out.join("two_column_breakpoint.slint"), generated)
-        .unwrap_or_else(|err| panic!("breakpoint bridge write failed: {err}"));
+    // Write only on content change (#1678): `slint_build` emits
+    // `cargo:rerun-if-changed` on this OUT_DIR file, so an unconditional
+    // write freshened its mtime past every build's `invoked.timestamp`
+    // and made the crate perpetually dirty — a ~67 s recompile of
+    // taskboard-ui-slint on every zero-edit warm build/clippy. When the
+    // bytes already match, the file (and its mtime) is left untouched
+    // and Cargo sees the crate as fresh. A parse failure still panics
+    // above, before any write — "parse failure fails the build" holds.
+    let bridge = out.join("two_column_breakpoint.slint");
+    let unchanged = std::fs::read(&bridge).is_ok_and(|existing| existing == generated.as_bytes());
+    if !unchanged {
+        std::fs::write(&bridge, generated)
+            .unwrap_or_else(|err| panic!("breakpoint bridge write failed: {err}"));
+    }
     // The const moves → the token must follow: rerun on the source.
     println!(
         "cargo:rerun-if-changed={}",
