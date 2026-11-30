@@ -251,9 +251,16 @@ implementation specs into the root directory or source folders.
   merge on GitHub. A failing required check is never bypassed or
   force-past — it is diagnosed and fixed on the branch.
 - **Never push to a remote** without an explicit instruction from the user.
+- **No actions on other repositories (2026-11-30, #778)**: agents of this
+  project never take GitHub actions on repositories other than
+  `D4id4los/taskboard` — no issues, comments, pull requests, forks, or
+  stars on other projects. Read-only web access is fine; upstream
+  reports are prepared locally under `.artifacts/reports/` for the
+  operator to review and decide alone.
 - The push/merge restrictions in this section apply to git refs and
-  PRs only. Creating or commenting on GitHub issues is always
-  permitted and expected (see §7's standing authorization).
+  PRs only. Creating or commenting on GitHub issues in
+  `D4id4los/taskboard` is always permitted and expected (see §7's
+  standing authorization).
 - **Never merge a feature branch into `main`** (double-rebase style) without
   an explicit order from the user; the user reviews changes before they
   enter `main`.
