@@ -63,12 +63,8 @@ jobs:
         # journey binary), whose Slint tree needs the same six GUI
         # packages ci.yml installs — without them
         # yeslogic-fontconfig-sys panics at pkg-config fontconfig.
+      - uses: ./.github/actions/install-build-deps
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update && sudo apt-get install -y \
-            lld libdbus-1-dev pkg-config \
-            libasound2-dev libgl1-mesa-dev libegl1-mesa-dev \
-            libxkbcommon-dev libwayland-dev libfontconfig1-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
