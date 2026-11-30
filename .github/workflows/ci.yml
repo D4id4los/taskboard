@@ -320,41 +320,53 @@ jobs:
     runs-on: ubuntu-latest
     # Check-only smoke (#1593): prove the platform-dirs seam's foreign
     # cfg arms (and every other foreign-only cfg in the app closure)
-    # compile on each first-class platform triple. cargo check needs
-    # only the target's std (`rustup target add`) and never links, so
-    # no cross toolchain/SDK is required.
+    # compile on the foreign platform triples.
+    #
+    # Target selection (measured on this PR's own CI run, 46369341025):
+    # the app closure carries `ring` (via reqwest/rustls), whose build
+    # script compiles C with the TARGET's C compiler even under `cargo
+    # check`. That makes the viable triples exactly those whose cross C
+    # toolchain apt can install: windows-gnu (mingw-w64) and
+    # aarch64-linux-gnu (gcc-aarch64-linux-gnu). Dropped, deliberately:
+    # x86_64-pc-windows-msvc (cc-rs wants MSVC's lib.exe — not
+    # installable on ubuntu) and the two *-apple-darwin triples (no
+    # osxcross in apt). Their cfg arms are target_os-keyed, not
+    # toolchain-env-keyed, so the gnu/msvc distinction does not change
+    # what the smoke proves about the seam.
     timeout-minutes: 45
     env:
       SQLX_OFFLINE: "true"
+      # cc-rs picks the target-specific cross compilers when present;
+      # pinned explicitly so a PATH surprise fails loudly.
+      CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc
+      CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
     steps:
       - uses: actions/checkout@v7
 
       - name: Install system deps
         # The aarch64-linux leg's alsa/fontconfig build scripts run
-        # host pkg-config exactly like the native build.
+        # host pkg-config against the host dev packages, exactly like
+        # the native build (check-only: the headers are what matters).
         run: |
           sudo apt-get update && sudo apt-get install -y \
             lld libdbus-1-dev libasound2-dev pkg-config \
             libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libwayland-dev \
-            libfontconfig1-dev
+            libfontconfig1-dev \
+            gcc-mingw-w64-x86-64 gcc-aarch64-linux-gnu
 
       - uses: ./.github/actions/setup-rust
 
       - name: Add the foreign target stds
         run: |
           rustup target add \
-            x86_64-pc-windows-msvc \
-            aarch64-apple-darwin \
-            x86_64-apple-darwin \
+            x86_64-pc-windows-gnu \
             aarch64-unknown-linux-gnu
 
       - name: cargo check each foreign target
         run: |
           set -euo pipefail
           for target in \
-            x86_64-pc-windows-msvc \
-            aarch64-apple-darwin \
-            x86_64-apple-darwin \
+            x86_64-pc-windows-gnu \
             aarch64-unknown-linux-gnu
           do
             echo "::group::cargo check --target $target"
