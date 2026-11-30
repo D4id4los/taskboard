@@ -277,14 +277,38 @@ implementation specs into the root directory or source folders.
 - **Worktree lifecycle (disk hygiene)**: worktrees are disposable — a
   left-behind `target/` dir costs 36–55G each (measured 2026-10-18,
   `.artifacts/reports/2026-10-18-agent-worktree-disk-usage-report.md`).
-  Any agent creating (or recreating) a worktree first runs
-  `scripts/worktree-doctor.sh` from the main checkout — a nonzero exit
-  means a resource floor is breached (free disk or MemAvailable, the
-  memory gate added with #889): STOP and report. The agent that
-  hands off at PR-green removes its worktree:
+  Under **scheme D** (#890 ruling, rolled out in #1654), agent worktrees
+  store build artifacts outside the worktree in a branch-keyed
+  `CARGO_TARGET_DIR=/var/tmp/taskboard-target/<branch-slug>` (single
+  spelling: `scripts/target-dir-for-branch.sh`; exported automatically
+  by `scripts/memory-gate.sh` and `scripts/run-quality-gates.sh`
+  whenever `CARGO_TARGET_DIR` is unset in an agent worktree — never on
+  CI runners or in the main checkout). The branch target dir **survives
+  worktree teardown** so a recreated worktree for the same branch
+  resumes warm instead of paying a cold rebuild. Any agent creating (or
+  recreating) a worktree first runs `scripts/worktree-doctor.sh` from
+  the main checkout — a nonzero exit means a resource floor is breached
+  (checkout disk free, MemAvailable added with #889, host tmpfs `/tmp`
+  ceiling added with #1650, or the per-branch target-dir budget added
+  with #1654): STOP and report.
+  - **Per-branch target-dir budget & automatic eviction (#1654,
+    2026-11-30 operator rulings)**: `/var/tmp/taskboard-target/*` may
+    use at most **100 GiB in total**, AND free disk space on the
+    target-dir filesystem must remain at or above **100 GiB** at all
+    times — whichever limit is hit first triggers **automatic**
+    eviction of landed-branch dirs (branch fully contained in
+    `origin/main` via strict ancestry or rebase-merge `git cherry`
+    equivalence, and not checked out in any surviving worktree), oldest
+    first, without asking, stopping as soon as both limits are met. A
+    non-landed branch's dir (or any dir whose branch cannot be proven
+    landed) is **never** evicted automatically — uncommitted or unpushed
+    work may depend on it; if both limits cannot be met with landed dirs
+    alone, the doctor stops and reports (nonzero exit).
+  The agent that hands off at PR-green removes its worktree:
   `git worktree remove --force ../<project-root>-WT-<branch-name>`
-  (everything precious is pushed; `--force` only discards regenerable
-  build output); a later round that resumes the chunk recreates it
+  (everything precious is pushed; the branch target dir under
+  `/var/tmp/taskboard-target/` survives teardown); a later round that
+  resumes the chunk recreates it
   (`git worktree add ../<project-root>-WT-<branch-name> <branch>`).
   **Active-worktree safety** (2026-10-23, issue #415 — concurrent
   agents had live worktrees deleted):
@@ -371,15 +395,18 @@ steps). Agents run the script only in `--no-push` mode.
 Before every handoff:
 
 ```sh
+# In an agent worktree, scripts/memory-gate.sh and scripts/run-quality-gates.sh
+# auto-export CARGO_TARGET_DIR="$(scripts/target-dir-for-branch.sh)" when unset
+# (CI runners and the main checkout stay on the default ./target).
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo nextest run --workspace
 cargo test --doc --workspace
 cargo deny check
 cargo llvm-cov nextest --workspace --all-features --no-tests=warn --no-report
-scripts/coverage-quarantine-profraw.sh target/llvm-cov-target
+scripts/coverage-quarantine-profraw.sh "${CARGO_TARGET_DIR:-target}/llvm-cov-target"
 cargo llvm-cov report --lcov --output-path lcov.info
-rm -rf target/llvm-cov-target   # local hygiene; the tree is spent
+rm -rf "${CARGO_TARGET_DIR:-target}/llvm-cov-target"   # local hygiene; the tree is spent
 ```
 
 On a machine where several agents may work in parallel worktrees, run
@@ -390,24 +417,30 @@ worktree via `--git-common-dir`), so only one full suite runs at a time
 and the others block, printing the current holder — three overlapping
 coverage suites OOM the box no matter how each agent caps its own `-j`.
 It also takes arbitrary commands (`scripts/run-quality-gates.sh cargo
-nextest run --workspace`) for one-off heavy runs, and `--status` shows
+nextest run --workspace`) for one-off heavy runs, exports the scheme-D
+branch-keyed `CARGO_TARGET_DIR` via `scripts/target-dir-for-branch.sh
+--auto` when unset in an agent worktree (#1654), and `--status` shows
 who holds the lock. A holder that dies (OOM kill included) releases the
 lock automatically — there are no stale locks. CI never needs the
-wrapper (one suite per runner).
+wrapper (one suite per runner; `CARGO_TARGET_DIR` stays unset there).
 
 Every agent-launched `cargo` invocation (a targeted `cargo test -p`,
 a `cargo build`, clippy, a release build, a mutants shard — anything)
 routes through `scripts/memory-gate.sh <command>` instead of running
 the command bare: the gate checks `MemAvailable` against the box's
 floor, holds an exclusive lock so the box's heavy-command concurrency
-is exactly 1, and redirects TMPDIR off tmpfs. The pre-commit hooks
-already wrap clippy this way. Routing *everything* is the 2026-11-23
-systemd-oomd incident law: oomd kills on memory PRESSURE (swap
-thrash), not on the floor the gate samples at entry, and five agents'
-"cheap" un-gated targeted builds aggregate past the box's budget even
-when each entry check passed — so the gate must never see an un-gated
-cargo command. (The #906/#931 incident law predates this; this
-closes its escape hatch.)
+is exactly 1, redirects TMPDIR off tmpfs, and — when `CARGO_TARGET_DIR`
+is unset in an agent worktree (not CI, not the main checkout) — exports
+`CARGO_TARGET_DIR=/var/tmp/taskboard-target/<branch-slug>` via
+`scripts/target-dir-for-branch.sh --auto` (#1654; an explicit
+`CARGO_TARGET_DIR` such as `CARGO_TARGET_DIR="$PWD/target"` is honored
+untouched). The pre-commit hooks already wrap clippy this way. Routing
+*everything* is the 2026-11-23 systemd-oomd incident law: oomd kills on
+memory PRESSURE (swap thrash), not on the floor the gate samples at
+entry, and five agents' "cheap" un-gated targeted builds aggregate past
+the box's budget even when each entry check passed — so the gate must
+never see an un-gated cargo command. (The #906/#931 incident law
+predates this; this closes its escape hatch.)
 
 A `cargo mutants` run uses `scripts/mutants-gate.sh <args…>` — the
 ONLY sanctioned spelling for mutants (#1650, the #1043 recurrence: a
@@ -423,11 +456,12 @@ The coverage gate is the CI-identical three-command sequence (not the
 monolithic `cargo llvm-cov --workspace`): the quarantine step drops torn
 profraws from legitimately SIGKILLed instrumented children before the
 merge, so a killed test binary cannot abort the whole report — the
-2026-10-13 coverage-flake fix, applied on both sides. The trailing
-`rm` is local-only hygiene — CI runners are ephemeral:
-`target/llvm-cov-target` (13–25G per worktree when left behind) is a
-separate dir from the incremental cache, so deleting it after
+2026-10-13 coverage-flake fix, applied on both sides. The trailing `rm` is local-only hygiene — CI runners are ephemeral:
+`${CARGO_TARGET_DIR:-target}/llvm-cov-target` (13–25G when left behind)
+is a separate dir from the incremental cache, so deleting it after
 `lcov.info` is written invalidates nothing; the next coverage run
-rebuilds it, as it would anyway.
+rebuilds it, as it would anyway (and `scripts/worktree-doctor.sh`
+scrubs any leftover `llvm-cov-target` from both worktrees and
+`/var/tmp/taskboard-target/*`).
 
 Do not offer a result containing `clippy` warnings or formatting drift.
