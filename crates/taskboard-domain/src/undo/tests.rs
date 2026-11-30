@@ -8124,3 +8124,33 @@ fn a_redo_to_walk_replans_the_delete_cascade_against_the_carried_rules() {
         "the replanned delete re-tombstoned the task"
     );
 }
+
+/// A walk step undoing a `DeleteBoard` reads the carried board rows:
+/// the composite restore guards the board row against the mirror's
+/// boards map, and the walk lands on the target with the subtree
+/// restored.
+#[test]
+fn a_walk_step_plans_against_the_carried_board_rows() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    h.task(stack, "t");
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let stack_entry = h
+        .journal
+        .entries
+        .iter()
+        .find(|e| matches!(e.command, StateCommand::CreateStack { .. }))
+        .expect("journaled")
+        .id;
+    h.exec(&StateCommand::UndoTo {
+        target: stack_entry,
+    })
+    .expect("walked");
+    assert_eq!(h.disk.journal.head, Some(stack_entry));
+    assert!(
+        !h.disk.boards[&board].deleted,
+        "the delete-board step restored the subtree"
+    );
+}
