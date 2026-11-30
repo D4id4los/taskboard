@@ -563,7 +563,6 @@ pub fn apply_sync_report(
         .retain(|_, id| stacks[&tasks[id].stack].board == board_id);
     ctx.label_by_ref
         .retain(|_, id| labels[id].board == board_id);
-    ctx.board_by_ref.retain(|_, id| *id == board_id);
     task_by_board_card.retain(|_, id| stacks[&tasks[id].stack].board == board_id);
     let board_deleted = boards[&board_id].deleted;
     if board_deleted {
@@ -2376,7 +2375,6 @@ fn apply_push_outcomes(
                             let (update, delete) = pending_board_intent(outbox, id, read_at);
                             keep_board_intent(&mut merged, local, id, update, delete);
                             boards.insert(id, merged);
-                            ctx.board_by_ref.insert(echo.id, id);
                         }
                         if let LocalOp::DeleteBoard(id) = op.op
                             && let Some(local) = boards.get(&id)
