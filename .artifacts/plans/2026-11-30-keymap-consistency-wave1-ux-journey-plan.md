@@ -11,8 +11,15 @@
   the dedicated start bindings; #1638 history is one verb —
   subject-aware dispatch), and the design report's decision list
   D-1…D-10.
-- **Status**: DRAFT pending operator acceptance — dispatch may chunk
-  only after acceptance.
+- **Status**: **ACCEPTED 2026-11-30** — the operator accepted all
+  proposed bindings ("Yes, I accept all the proposed bindings.";
+  D-1…D-10 as recommended in the design report, the `Ctrl+Alt`
+  secondary-opener family ratified). Dispatch may proceed per the
+  dispatch plan (READY). Gate self-check at acceptance:
+  `checks 70, FOUND 28, MISSING 42, AMBIGUOUS 0, INVENTORY-MISS 0`
+  — the 42 MISSING are the per-plan journey tests that land with the
+  implementing chunks (naming law, stage-2 timing); nothing
+  AMBIGUOUS, nothing INVENTORY-MISS.
 - **Surfaces touched**: keymap presets (all three), the in-app
   action tooltips/hints (rendered from the keymap snapshots), the
   Today/Board/TaskDetail keyboard grammars. No view, widget, or
@@ -54,8 +61,10 @@ Non-goals (each with a home):
 
 - No unified history *surface* — the heatmap dialog and entries
   overlay stay separate projections; unification, if ever wanted, is
-  a future UX round (home: #1638 stays open until the operator rules
-  on the alternates question).
+  a future UX round (home: #1638 — the alternates question is
+  resolved by the 2026-11-30 acceptance, existing spellings stay as
+  D-2 alternates; a unified surface would need a fresh backlog
+  issue).
 - No new chord spaces beyond the `Ctrl+Alt` secondary-opener family
   (D-9); no retro-re-keying of endorsed divergences (audit §5) —
   home: the audit's §5 record.

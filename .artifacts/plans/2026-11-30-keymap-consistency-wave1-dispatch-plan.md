@@ -11,16 +11,17 @@
   (stories US-33…US-43, wiring W-1…W-12, rulings R-1…R-4), the
   2026-11-29 audit report (§5 endorsed shadows — the oracle ledger's
   seed), and the issues #1625–#1638 with the operator's 2026-11-29
-  rulings. **Status gate**: the design report and the UX plan are
-  DRAFT — the operator's acceptance is the precondition for every
-  chunk below.
-- **Status**: **PARTIALLY READY** — dispatchable now: nothing (all
-  three chunks are gated on the operator accepting the design
-  report's decision list D-1…D-10 and the UX journey plan; the UX
-  plan's Status flips to ACCEPTED at acceptance). Deliberately not
-  dispatched here: #1395/#1396 coverage postures (stand as recorded),
-  #1638's unified-surface question (explicit non-goal), the endorsed
-  divergences of the audit §5 (no work).
+  rulings. **Status gate**: RESOLVED — the operator accepted the
+  design round on 2026-11-30 ("Yes, I accept all the proposed
+  bindings."; D-1…D-10 as recommended, the `Ctrl+Alt` family
+  ratified); the design report and the UX journey plan both carry
+  ACCEPTED status. Each stage-1 prompt's precondition now verifies
+  that the ACCEPTED status is present in the artefacts (a drift
+  check, not a blocker).
+- **Status**: **READY** — dispatchable now: chunk 1. Deliberately
+  not dispatched here: #1395/#1396 coverage postures (stand as
+  recorded), #1638's unified-surface question (explicit non-goal),
+  the endorsed divergences of the audit §5 (no work).
 
 ## 1. Chunks & ordering
 
@@ -38,6 +39,79 @@ table; chunk 3's oracle lands last-by-chunk but first-in-chunk (its
 first commit is test-only against the post-chunk-2 table), and its
 #1627 re-keys are the oracle's first customers. Default dispatch
 order: 1, 2, 3, each after the previous PR merges.
+
+**Execution order — explicit & executable** (the design report's own
+chunking, §0 waves W1→W2→W3; the acceptance brief's "oracle first"
+sketch maps to the report's W3-first-*in-chunk* rule, not a
+re-ordering of chunks):
+
+1. **Chunk 1 first** ("pure fixes") — D-3, D-4, D-6 and the #1635
+   evidence-decided rows: no design choice, smallest blast radius,
+   and it cleans the table before chunk 2's dispatch spine re-pins
+   land on the already-fixed spellings.
+2. **Chunk 2 second** ("verb families") — D-1, D-2, D-7, D-8, D-9:
+   the largest surface (~25 retired rows + the subject-aware
+   dispatch spine); serial after chunk 1 because all chunks edit
+   `presets.rs` and regenerate the same snapshot file.
+3. **Chunk 3 last-by-chunk, first-in-chunk** ("the guard rail") —
+   D-10 then D-5: the report's W3 law is that the #1637
+   chain-composition oracle + endorsed-shadows side-table ledger +
+   `Ctrl+Shift+<letter>` saturation gate is the **first commit of
+   the chunk** (test-only, green against the post-chunk-2 table,
+   ledger seeded from audit §5 + the wave's own same-family pairs),
+   so every later re-keying *inside the chunk* (D-5's three
+   #1627 re-keys, its first customers) is mechanically checked.
+   The report records the reasons: chunks 1–2 are the evidence- and
+   ruling-decided moves whose tables the fresh design pass already
+   verified stroke-by-stroke; the oracle formalizes that pass
+   in-tree and guards the table from chunk 3 onward (the audit's
+   false-premise comment class becomes a red test at edit time).
+
+**Operator hold point (binding on the dispatcher, every chunk)**:
+the dispatcher shows the operator the before/after key table of the
+chunk (per preset — the design report's before/after tables are the
+template; the chunk's actual snapshot diff is the source) **BEFORE
+the PR is merged**. The operator asked to see each chunk's changes;
+a chunk whose table has not been shown is not merge-eligible. The
+showing happens alongside the §5 merge bookkeeping — after
+`mergeStateStatus CLEAN`, before the operator's merge on GitHub.
+
+**Per-chunk documentation mandate (binding on stage 2 and stage 3,
+every chunk)**:
+
+- **Re-pinned tests, named per chunk** (from the design report's
+  pinning list; re-pinned to the new spellings, never weakened —
+  AGENTS §5): every chunk re-pins
+  `keymap_snapshots.rs::resolved_preset_keymaps_are_documented`
+  (the snapshot diff IS the wave's binding record) plus its report
+  section's named contract tests — chunk 1:
+  `the_series_and_kind_toggle_rows_resolve_in_the_detail_chains`,
+  `every_preset_resolves_the_board_lifecycle_verbs_in_the_board_chain`,
+  `every_preset_covers_the_core_verbs`; chunk 2:
+  `every_preset_resolves_the_habit_keyboard_rows_in_the_today_chain`,
+  `the_today_context_holds_no_duplicate_strokes_after_the_habit_rows`,
+  `every_preset_binds_the_detail_shortcut_ids`,
+  `the_detail_verb_table_folds_to_a_binding_in_every_preset`,
+  `the_emacs_toggle_and_start_strokes_stay_distinct` (re-pinned to
+  the retirement shape),
+  `the_tracker_pair_resolves_on_board_and_stack_detail_in_every_preset`
+  (re-pinned to the toggle-only shape),
+  `every_preset_resolves_the_board_verbs_in_the_view_chain`,
+  `every_preset_resolves_the_stack_verbs_in_the_board_chain`; chunk
+  3: the D21 contract suite the oracle extends + the saturation
+  gate's red-path fixture.
+- **Before/after key table per preset**: stage 3 posts it as a PR
+  comment on the chunk's PR **and** includes it in the PR body
+  (generated from the snapshot diff, formatted like the design
+  report's tables).
+- **Documentation trio**: the in-app keybinding reference (rendered
+  from the resolved snapshots — verify it regenerates), the user
+  docs key table (docs/ — the chunk's touched verbs' rows), and a
+  **CHANGELOG migration note** (what moved, what retired, the new
+  way — chunk 2's retirement is the largest move and needs the
+  fullest note).
+- The stage-2 and stage-3 prompts below restate the mandate; their
+  chunk sections (§2/§3/§4) name the chunk-specific tests.
 
 **Dispatch mechanics**: one agent session per prompt, in order
 (1.1 → 1.2 → 1.3, then 2.1 → …); never two agents share a worktree.
@@ -223,7 +297,7 @@ You are the stage-2 IMPLEMENTATION agent for chunk 1 of the keymap-consistency w
 1. Read AGENTS.md, the design report (D-3, D-4, D-6, #1635; the before/after tables are normative), the UX journey plan (US-35/36/39/42/43, W-5/6/10/11/12), the dispatch plan .artifacts/plans/2026-11-30-keymap-consistency-wave1-dispatch-plan.md §1/§2, and the stage-1 plan in the worktree ../taskboard-WT-feat-keymap-wave1-pure-fixes (branch feat/keymap-wave1-pure-fixes). Recreate the worktree on that branch if missing.
 2. Implement exactly per the approved plan, TDD, every commit standalone. Hard rules: no test weakened or deleted (the contract tests are re-pinned to the new spellings, never dropped); the keymap_snapshots YAML regenerates with the re-keys (the snapshot diff IS the binding record); every changed row's comment states the corrected chain reasoning (the HabitHistory comment presets.rs:161-165 is the model) — the false-premise comment class is what this wave exists to kill; SPDX headers unchanged; no new commands.
 3. Run scripts/ux-coverage.sh .artifacts/plans/2026-11-30-keymap-consistency-wave1-ux-journey-plan.md --gate — MISSING on a claimed row is not done (create the chunk's journey tests in tests/journeys/keymap_consistency_wave1_journeys.rs with the step-token names the plan nominates). Then the fast gate: scripts/run-quality-gates.sh cargo nextest run --workspace (background + poll; flock deferral per the long-command discipline — commit landed work first, never block on a held lock).
-4. Bookkeeping: update the docs/ux-surface-census.org rows for the touched keymap entries. Do NOT touch the backlog issues' closure — the dispatcher owns at-merge closures.
+4. Bookkeeping: update the docs/ux-surface-census.org rows for the touched keymap entries. Documentation mandate (binding, §1): generate the before/after key table per preset from the snapshot diff and hand it to stage 3; update the in-app keybinding reference, the user docs key table rows, and add the CHANGELOG migration note (what moved, the new spellings). Do NOT touch the backlog issues' closure — the dispatcher owns at-merge closures.
 5. No push, no PR. Never push to or merge main.
 6. Backlog issues: open/comment autonomously for any out-of-scope finding; list numbers.
 
@@ -240,7 +314,7 @@ You are the stage-3 REVIEW agent for chunk 1 of the keymap-consistency wave 1 (b
 3. Code-quality mandate: (a) code quality — naming, comment discipline (constraints, not narration; the rewritten row comments state the chain reasoning), no dead code, test quality per AGENTS §5; (b) SRP — crate boundaries per AGENTS §2; (c) single level of abstraction per function body. Findings fixed on the branch (amend/reword, no duplicate-subject fixups).
 4. Re-run the fast gate yourself (run-quality-gates.sh cargo nextest run --workspace) and scripts/ux-coverage.sh <ux plan> --gate; any failure is a finding.
 5. Fix every issue directly on the branch.
-6. Ship: push the branch, open the PR to main with gh (Refs #1628 #1629 #1630 #1633 #1634 #1635), then report the URL — the dispatcher owns gh pr checks --watch, merge-state verification, teardown, and at-merge issue closures. Never merge; never touch main.
+6. Ship: push the branch, open the PR to main with gh (Refs #1628 #1629 #1630 #1633 #1634 #1635), then report the URL — the dispatcher owns gh pr checks --watch, merge-state verification, teardown, and at-merge issue closures. PR requirements (§1 mandate): the before/after key table per preset appears both as a PR comment and in the PR body; the in-app keybinding reference, the user docs key table and the CHANGELOG migration note are verified updated; the re-pinned contract tests are named in the body (never weakened). The dispatcher shows the operator this table BEFORE the PR merges (hold point). Never merge; never touch main.
 7. Backlog issues: open/comment autonomously; list numbers.
 8. Teardown: from the project root, git -C /home/viktoria/nextcloud/viktoria/programming/taskboard worktree remove --force ../taskboard-WT-feat-keymap-wave1-pure-fixes (a resuming round starts a fresh -v2 branch). Confirm with git worktree list.
 
@@ -296,7 +370,7 @@ You are the stage-2 IMPLEMENTATION agent for chunk 2 of the keymap-consistency w
 1. Read AGENTS.md, the design report (D-1/D-2/D-7/D-8/D-9 normative), the UX journey plan (US-33/34/37/38), the dispatch plan §1/§3, and the stage-1 plan in ../taskboard-WT-feat-keymap-wave1-verb-families (branch feat/keymap-wave1-verb-families). Recreate the worktree if missing.
 2. Implement per the plan, TDD, every commit standalone. Hard rules: the retirements remove rows — the verbs survive through the toggle (no verb lost is the C-5 rule; the plan documents it per row); the subject-aware dispatch reads already-mirrored state per keystroke (the D-KS1 self-healing rule — nothing stored between keystrokes); the notification surface's `t` grammar is untouched; no new StateCommand/UiRequest/ActionId (the UX plan §7 delta is empty); the doc-comment corrections land with the rows they describe.
 3. Run scripts/ux-coverage.sh <ux plan> --gate (MISSING on a claimed row is not done) then the fast gate via scripts/run-quality-gates.sh cargo nextest run --workspace (background + poll; flock deferral — commit first, never block).
-4. Bookkeeping: census rows for tracking/history/delete/inbox/openers. Do not close backlog issues.
+4. Bookkeeping: census rows for tracking/history/delete/inbox/openers. Documentation mandate (binding, §1): generate the before/after key table per preset from the snapshot diff and hand it to stage 3; update the in-app keybinding reference, the user docs key table rows, and add the CHANGELOG migration note (the retirement of the start/stop chords and `Ctrl+F10` is the largest move — note it fully). Do not close backlog issues.
 5. No push, no PR.
 6. Backlog issues: autonomously; list numbers.
 
@@ -313,7 +387,7 @@ You are the stage-3 REVIEW agent for chunk 2 of the keymap-consistency wave 1 (b
 3. Code-quality mandate: (a) code quality — naming, comment discipline, no dead code (retired ActionIds TaskTrackStart/TaskTrackStop STAY in actions.rs — they remain registry/dispatch vocabulary; only preset rows retire — flag any dead-code deletion as a finding), test quality per AGENTS §5; (b) SRP per AGENTS §2; (c) single level of abstraction. Fix findings on the branch.
 4. Re-run the fast gate + the UX gate; failures are findings.
 5. Fix everything on the branch (amend/reword).
-6. Ship: push, open the PR (Refs #1625 #1626 #1631 #1632 #1636 #1638), report the URL — dispatcher owns checks/teardown/closures. Never merge; never touch main.
+6. Ship: push, open the PR (Refs #1625 #1626 #1631 #1632 #1636 #1638), report the URL — dispatcher owns checks/teardown/closures. PR requirements (§1 mandate): the before/after key table per preset appears both as a PR comment and in the PR body; the in-app keybinding reference, the user docs key table and the CHANGELOG migration note are verified updated; the re-pinned contract tests (incl. the emacs bare/chord pin re-pinned to the retirement shape) are named in the body. The dispatcher shows the operator this table BEFORE the PR merges (hold point). Never merge; never touch main.
 7. Backlog issues: autonomously; list numbers.
 8. Teardown: git -C /home/viktoria/nextcloud/viktoria/programming/taskboard worktree remove --force ../taskboard-WT-feat-keymap-wave1-verb-families; confirm via git worktree list.
 
@@ -368,7 +442,7 @@ You are the stage-2 IMPLEMENTATION agent for chunk 3 of the keymap-consistency w
 1. Read AGENTS.md, the design report (D-5 + #1637 normative), the audit report §5/§7, the UX journey plan, the dispatch plan §1/§4, and the stage-1 plan in ../taskboard-WT-feat-keymap-wave1-chain-oracle (branch feat/keymap-wave1-chain-oracle). Recreate the worktree if missing.
 2. Implement per the plan. FIRST COMMIT is the oracle + ledger + lint + saturation gate, test-only, green against the current table. THEN each D-5 re-key is its own commit, oracle-green. Hard rules: the oracle mirrors stroke.rs identity exactly (a mismatch means false greens — add an identity unit test); the ledger cites authorities (audit §5 numbering + presets.rs comments); no production code beyond the three re-key row edits and their comments; the saturation gate's red path is proven by a test-local fixture, never by breaking the real table.
 3. Run scripts/ux-coverage.sh <ux plan> --gate then the fast gate (run-quality-gates.sh cargo nextest run --workspace; background + poll; flock deferral — commit first).
-4. Bookkeeping: census rows for the three re-keys. Do not close issues.
+4. Bookkeeping: census rows for the three re-keys. Documentation mandate (binding, §1): generate the before/after key table per preset from the snapshot diff and hand it to stage 3; update the in-app keybinding reference, the user docs key table rows, and add the CHANGELOG migration note (quit/undo-branches/review regain their chords — say so). Do not close issues.
 5. No push, no PR.
 6. Backlog issues: autonomously; list numbers.
 
@@ -385,7 +459,7 @@ You are the stage-3 REVIEW agent for chunk 3 of the keymap-consistency wave 1 (b
 3. Code-quality mandate: (a) code quality — naming, comment discipline, no speculative generality (the oracle serves this table; no plugin points), test quality per AGENTS §5; (b) SRP per AGENTS §2; (c) single level of abstraction. Fix findings on the branch.
 4. Re-run the fast gate + the UX gate; failures are findings.
 5. Fix on the branch (amend/reword).
-6. Ship: push, open the PR (Refs #1627 #1637), report the URL — dispatcher owns checks/teardown/closures. Never merge; never touch main.
+6. Ship: push, open the PR (Refs #1627 #1637), report the URL — dispatcher owns checks/teardown/closures. PR requirements (§1 mandate): the before/after key table per preset appears both as a PR comment and in the PR body; the in-app keybinding reference, the user docs key table and the CHANGELOG migration note are verified updated. The dispatcher shows the operator this table BEFORE the PR merges (hold point). Never merge; never touch main.
 7. Backlog issues: autonomously; list numbers.
 8. Teardown: git -C /home/viktoria/nextcloud/viktoria/programming/taskboard worktree remove --force ../taskboard-WT-feat-keymap-wave1-chain-oracle; confirm via git worktree list.
 
@@ -399,11 +473,12 @@ Report: verdict, findings, fixes, PR URL, worktree-removed confirmation.
   with the PR reference. Chunk 2 closes #1625 #1626 #1631 #1632
   #1636 #1638. Chunk 3 closes #1627 #1637.
 - **Deliberately not dispatched here**: #1395/#1396 (postures
-  stand), the #1638 unified-surface question (explicit non-goal,
-  issue stays open for the operator's alternates ruling — note:
-  the issue closes on the dispatch unification; the surface question
-  needs a fresh backlog issue if the operator wants it), the audit's
-  endorsed divergences (no work; ledgered in chunk 3).
+  stand), the #1638 unified-surface question (explicit non-goal;
+  the alternates question is resolved by the 2026-11-30 acceptance
+  — existing spellings stay as D-2 alternates; the issue closes on
+  the dispatch unification and a unified surface, if ever wanted,
+  needs a fresh backlog issue), the audit's endorsed divergences
+  (no work; ledgered in chunk 3).
 - What opens next: the second consistency wave, if the operator
   wants one — the oracle's sibling-context lint output is the next
   round's input (the lint's post-wave list should be empty except
