@@ -40,7 +40,7 @@ jobs:
 
       - uses: ./.github/actions/install-build-deps
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
 
       - uses: mozilla-actions/sccache-action@v0.0.11
         # Pinned (house pin policy): v0.0.11 = latest release at resolve

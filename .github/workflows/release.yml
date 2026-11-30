@@ -86,7 +86,7 @@ jobs:
       - uses: ./.github/actions/install-build-deps
         if: runner.os == 'Linux'
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
         with:
           targets: ${{ matrix.target }}
 
