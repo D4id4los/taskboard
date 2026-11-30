@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The today view's demo probe (#1641): the real `TodayView` mounted
+// with a `.slint`-resident fake model so the pure-visual preview tier
+// (the `slint-viewer` loop, `scripts/ui-preview.sh`) renders a
+// populated whole view instead of an empty shell. Presentation
+// fixture only — never asserted against the adapter's derive; the
+// golden corpus (rendered by the compiled harness) stays the visual
+// contract, so demo content drift is a probe-local concern.
+
+import { TodayView, TodayModel } from "../ui/views/today-view.slint";
+import { Theme, Semantic, DueKind, Tone } from "../ui/theme.slint";
+import { DecorationKind, TrackCardState } from "../ui/widgets/task-card.slint";
+
+export component TodayDemoProbe inherits Window {
+    width: Theme.space-15 * 12;
+    height: Theme.space-15 * 16;
+
+    in property <TodayModel> demo: {
+        sections: [
+            {
+                label: "Overdue",
+                count: 1,
+                rows: [
+                    {
+                        id: "018f3c4a-1111-7111-8111-000000000001",
+                        context: "Home › Chores",
+                        card: {
+                            title: "Reseal the workshop window",
+                            due-phrase: "2d overdue · 13:00",
+                            scheduled-phrase: "",
+                            effort-phrase: "",
+                            due-kind: DueKind.overdue,
+                            done: false,
+                            can-done: true,
+                            emphasis: true,
+                            dragging-source: false,
+                            selected: false,
+                            anchor: false,
+                            track-state: TrackCardState.none,
+                            decorations: [
+                                {
+                                    kind: DecorationKind.reminder,
+                                    label: "reminds 08:00",
+                                    tone: Tone.warning,
+                                },
+                            ],
+                            label-chips: [],
+                            label-chips-overflow: 0,
+                        },
+                    },
+                ],
+            },
+            {
+                label: "Today",
+                count: 2,
+                rows: [
+                    {
+                        id: "018f3c4a-1111-7111-8111-000000000002",
+                        context: "Taskboard › Gallery",
+                        card: {
+                            title: "Wire the demo probe gallery",
+                            due-phrase: "17:00",
+                            scheduled-phrase: "starts in 2h",
+                            effort-phrase: "est. 3h",
+                            due-kind: DueKind.soon,
+                            done: false,
+                            can-done: true,
+                            emphasis: false,
+                            dragging-source: false,
+                            selected: false,
+                            anchor: false,
+                            track-state: TrackCardState.running-here,
+                            decorations: [
+                                {
+                                    kind: DecorationKind.tracking,
+                                    label: "tracking 00:42",
+                                    tone: Tone.sync-active,
+                                },
+                            ],
+                            label-chips: [
+                                {
+                                    title: "ui",
+                                    color: Semantic.sync-active,
+                                    text-color: Theme.text-primary,
+                                },
+                            ],
+                            label-chips-overflow: 0,
+                        },
+                    },
+                    {
+                        id: "018f3c4a-1111-7111-8111-000000000003",
+                        context: "",
+                        card: {
+                            title: "Water the plants",
+                            due-phrase: "",
+                            scheduled-phrase: "",
+                            effort-phrase: "",
+                            due-kind: DueKind.none,
+                            done: false,
+                            can-done: true,
+                            emphasis: false,
+                            dragging-source: false,
+                            selected: false,
+                            anchor: false,
+                            track-state: TrackCardState.none,
+                            decorations: [],
+                            label-chips: [],
+                            label-chips-overflow: 0,
+                        },
+                    },
+                ],
+            },
+            {
+                label: "Done",
+                count: 1,
+                rows: [
+                    {
+                        id: "018f3c4a-1111-7111-8111-000000000004",
+                        context: "",
+                        card: {
+                            title: "Read the dispatch discipline",
+                            due-phrase: "",
+                            scheduled-phrase: "",
+                            effort-phrase: "",
+                            due-kind: DueKind.done,
+                            done: true,
+                            can-done: true,
+                            emphasis: false,
+                            dragging-source: false,
+                            selected: false,
+                            anchor: false,
+                            track-state: TrackCardState.none,
+                            decorations: [],
+                            label-chips: [],
+                            label-chips-overflow: 0,
+                        },
+                    },
+                ],
+            },
+        ],
+        empty: false,
+        tracked-today: [
+            { title: "Wire the demo probe gallery", total: "00:42" },
+        ],
+        tracked-day-total: "00:42 tracked",
+    };
+
+    TodayView {
+        width: 100%;
+        height: 100%;
+        today: root.demo;
+    }
+}
