@@ -417,6 +417,9 @@ expression: rows
             - Ctrl+Shift+y
           action: series.pause
         - sequence:
+            - Delete
+          action: task.delete
+        - sequence:
             - Up
           action: nav.focus-up
         - sequence:
@@ -1252,6 +1255,9 @@ expression: rows
             - Ctrl+y
           action: task.schedule-today
         - sequence:
+            - Ctrl+d
+          action: task.delete
+        - sequence:
             - Alt+f
           action: nav.focus-right
         - sequence:
@@ -1762,6 +1768,9 @@ expression: rows
         - sequence:
             - Shift+Tab
           action: nav.prev-control
+        - sequence:
+            - D
+          action: task.delete
         - sequence:
             - E
           action: task.track-entries

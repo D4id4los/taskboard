@@ -349,6 +349,51 @@ fn us34_s3_emacs_history_chord_and_alternate() {
     );
 }
 
+// -- US-37: delete everywhere it is offered (#1631/#1632) --------------
+
+/// US-37/S1 (W-7 — the plan's nominated
+/// `us37_s1_detail_delete_rows_resolve`): the task detail gains each
+/// preset's own delete spelling — standard `Delete`, emacs `Ctrl+d`
+/// (the preset's Board/Today delete spelling), vi `D` (vim
+/// delete-to-end; the recorded bare-`d` shadow keeps `d d` a
+/// due-editor misfire at the detail) — and each routes the exact
+/// `DeleteTask` over the viewed subject.
+#[test]
+fn us37_s1_detail_delete_rows_resolve() {
+    let legs = [
+        (Preset::Standard, "Delete"),
+        (Preset::Emacs, "Ctrl+d"),
+        (Preset::Vi, "D"),
+    ];
+    for (preset, chord) in legs {
+        let (_fx, state) = fixture::golden_state();
+        support::driver::run(
+            support::driver::DriverOptions {
+                headless_renderer: true,
+            },
+            move |_driver| {
+                let mut harness = JourneyHarness::mount(state, preset);
+                harness.press_preset(preset, ActionId::NavFocusDown);
+                harness.advance();
+                harness.press_preset(preset, ActionId::TaskEdit);
+                harness.advance();
+                assert_eq!(
+                    harness.handle.window().get_current_view(),
+                    taskboard_ui_slint::View::TaskDetail,
+                    "{preset:?}: the detail is open"
+                );
+                harness.stroke(parse(chord));
+                harness.advance();
+                let drained = harness.engine.drain();
+                assert!(
+                    matches!(drained.as_slice(), [StateCommand::DeleteTask { .. }]),
+                    "{preset:?}: the {chord} delete chord routes DeleteTask, got {drained:?}"
+                );
+            },
+        );
+    }
+}
+
 // -- US-43: the emacs mechanical repairs (#1628/#1633/#1634, W-12) ----
 
 /// US-43/S1 (#1628): with an overdue reminder banner armed on the

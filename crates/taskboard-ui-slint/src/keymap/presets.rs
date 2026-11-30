@@ -722,6 +722,12 @@ static STANDARD_S0B: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::TaskDetail,
         &["Ctrl+Shift+i"],
     ),
+    // The detail delete row (keymap wave 1 chunk 2, D-7, #1631):
+    // delete reaches the task detail in this preset's own delete
+    // spelling (`Delete`, the Board/Today rows' spelling) — the
+    // detail was the delete verb's one card context without a chord.
+    // Chain-verified free at the detail.
+    (ActionId::TaskDelete, ContextId::TaskDetail, &["Delete"]),
     (ActionId::TaskEffortEdit, ContextId::TaskDetail, &["Ctrl+e"]),
     (
         ActionId::TaskEffortClear,
@@ -1309,6 +1315,13 @@ static EMACS_S0B: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::TaskDetail,
         &["Ctrl+Shift+i"],
     ),
+    // The detail delete row (keymap wave 1 chunk 2, D-7, #1631 — the
+    // accepted refinement of the audit's `Delete`): this preset's own
+    // delete spelling `Ctrl+d`, matching the Board/Today rows —
+    // preset grammar kept, equally free (the editor table's `Ctrl+d`
+    // DeleteForward is the field scope; in normal mode the chord is
+    // unbound at the detail).
+    (ActionId::TaskDelete, ContextId::TaskDetail, &["Ctrl+d"]),
     (
         ActionId::TaskEffortEdit,
         ContextId::TaskDetail,
@@ -1934,6 +1947,14 @@ static VI_S1: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::TaskDetail,
         &["Ctrl+Shift+i"],
     ),
+    // The detail delete row (keymap wave 1 chunk 2, D-7, #1631):
+    // vim's delete-to-end `D` — the detail delete in normal mode only
+    // (ViInsert binds only Escape; the editor table binds no `D`).
+    // The recorded `d` shadow stands: bare `d` exact-matches the due
+    // editor first, so the Today delete spelling `d d` is (and
+    // stays) unreachable at the detail — `D` is the detail delete.
+    // Chain-verified free in every vi chain.
+    (ActionId::TaskDelete, ContextId::TaskDetail, &["D"]),
     (ActionId::TaskEffortEdit, ContextId::TaskDetail, &["f"]),
     (ActionId::TaskEffortClear, ContextId::TaskDetail, &["F"]),
     // The series row's chords (US-11, W-12, #1067) and the
