@@ -402,6 +402,16 @@ when each entry check passed — so the gate must never see an un-gated
 cargo command. (The #906/#931 incident law predates this; this
 closes its escape hatch.)
 
+A `cargo mutants` run uses `scripts/mutants-gate.sh <args…>` — the
+ONLY sanctioned spelling for mutants (#1650, the #1043 recurrence: a
+mutants run outside the gate's TMPDIR redirection filled the host's
+tmpfs `/tmp`). The wrapper applies the memory gate's `--preflight`
+floor check + TMPDIR redirection (the two-mode law: a long self-capped
+shard never holds the gate lock) and audits `/tmp` for leftover
+`cargo-mutants-*.tmp` scratch afterwards. `scripts/run-quality-gates.sh`
+also redirects TMPDIR since #1650, but it is not the mutants spelling —
+its flock would serialize a multi-hour shard against the full suite.
+
 The coverage gate is the CI-identical three-command sequence (not the
 monolithic `cargo llvm-cov --workspace`): the quarantine step drops torn
 profraws from legitimately SIGKILLed instrumented children before the

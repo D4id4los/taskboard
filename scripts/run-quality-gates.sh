@@ -45,6 +45,19 @@
 #                       new env var. Duplicated, not sourced (shell, no
 #                       shared config; the doctor's floor keeps its own
 #                       WORKTREE_DOCTOR_MIN_AVAIL_MIB name).
+#
+# TMPDIR redirection (#1650, the #1043 recurrence): the wrapper's
+# arbitrary-command mode took any heavy command under the §10 flock, but
+# until now only scripts/memory-gate.sh redirected TMPDIR — a
+# copy-mode `cargo mutants` run wrapped here still landed multi-GB
+# scratch on tmpfs /tmp. Every run under this lock now gets the same
+# off-tmpfs TMPDIR the memory gate sets (same logic, duplicated with
+# this cross-reference: shell, no shared config). An explicitly chosen
+# non-/tmp TMPDIR is honored untouched; an unwritable /var/tmp only
+# warns — the gate must not turn a disk-permission quirk into a
+# refusal. For mutants runs specifically use scripts/mutants-gate.sh
+# (the preflight mode the two-mode law prescribes) — this wrapper's
+# flock would serialize a multi-hour shard against the full suite.
 set -euo pipefail
 
 usage() {
@@ -141,6 +154,25 @@ preflight_mem_floor() {
   echo "run-quality-gates: pre-flight MemAvailable ${avail} MiB (floor ${floor} MiB)"
 }
 
+# TMPDIR redirection (#1650) — same logic as scripts/memory-gate.sh's
+# redirect_tmpdir (cross-reference in the header). Called after the lock
+# is acquired, before the suite or the arbitrary command runs.
+redirect_tmpdir() {
+  local resolved=""
+  if [[ -n "${TMPDIR:-}" ]]; then
+    resolved="$(realpath -m -- "${TMPDIR}" 2>/dev/null)" || resolved=""
+  fi
+  # unset, or under /tmp (including exactly /tmp) → redirect
+  if [[ -z "${TMPDIR:-}" || "${resolved}" == "/tmp" || "${resolved}" == /tmp/* ]]; then
+    if [[ -d /var/tmp && -w /var/tmp ]]; then
+      export TMPDIR=/var/tmp
+      echo "run-quality-gates: TMPDIR redirected to /var/tmp (host /tmp is tmpfs; scratch must not consume MemAvailable)"
+    else
+      echo "run-quality-gates: WARNING: TMPDIR unset or under tmpfs /tmp but /var/tmp is not writable — continuing with TMPDIR=${TMPDIR:-unset}" >&2
+    fi
+  fi
+}
+
 holder_info() { tr '\n' ';' <"$lock_file" 2>/dev/null || true; }
 holder_field() { # holder_field <key> — one field from the holder record
   grep -oE "(^|[[:space:]])${1}=[^[:space:]]*" "$lock_file" 2>/dev/null \
@@ -234,6 +266,8 @@ branch="$(git branch --show-current 2>/dev/null || echo unknown)"
 printf 'pid=%s branch=%s worktree=%s started=%s\n' \
   "$$" "${branch}" "$(git rev-parse --show-toplevel)" "$(date -Is)" >"$lock_file"
 echo "run-quality-gates: lock acquired (waited ${waited}s)"
+
+redirect_tmpdir # (#1650) both the full-suite and the arbitrary-command path
 
 if [[ "$#" -eq 0 ]]; then
   echo "run-quality-gates: running the full quality-gate suite (AGENTS.md §10)"
