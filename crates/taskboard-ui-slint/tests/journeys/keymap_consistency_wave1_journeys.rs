@@ -14,7 +14,7 @@ use crate::small_gated_journeys::{mount_task_detail, past_due, seed_daily_recur}
 use crate::support;
 use crate::walk_planner_support as planner_support;
 
-use slint::Model as _;
+use slint::{ComponentHandle as _, Model as _};
 use support::driver::JourneyDriver as _;
 use support::fixture;
 use support::focus_journey::JourneyHarness;
@@ -392,6 +392,135 @@ fn us37_s1_detail_delete_rows_resolve() {
             },
         );
     }
+}
+
+/// US-37/S2 (W-8 — the plan's nominated
+/// `us37_s2_today_delete_is_subject_aware`): the Today delete chord
+/// arms the staged habit remove over a habit walk landing (the
+/// subject-aware dispatch — no `DeleteTask` ever drains), the armed
+/// confirm enables inside the same subject's menu, and the confirm
+/// routes the tombstone. The task-path leg proves the byte-identical
+/// task subject: a task landing under the same chord routes
+/// `DeleteTask` exactly as before the wave.
+#[test]
+fn us37_s2_today_delete_is_subject_aware() {
+    let (_fx, mut state) = fixture::golden_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Delete"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.engine.drain().is_empty(),
+            "the habit-subject delete stages the remove — nothing reaches the boundary"
+        );
+        // The armed confirm enables inside the same subject's menu
+        // (the keyboard arm shares the menu arm's staging flag), and
+        // the confirm routes the tombstone over the walk-armed
+        // subject.
+        harness
+            .handle
+            .window()
+            .invoke_habits_context_requested(0, 120.0, 120.0);
+        harness.driver.advance_time(0);
+        let entries = harness
+            .handle
+            .window()
+            .global::<taskboard_ui_slint::KeyboardState>()
+            .get_menu_entries();
+        let find = |action: &str| {
+            (0..entries.row_count())
+                .map(|i| entries.row_data(i).expect("row"))
+                .find(|r| r.action == action)
+                .unwrap_or_else(|| panic!("{action} renders"))
+        };
+        assert!(
+            find("habit.remove-confirm").enabled,
+            "the keyboard arm enables the staged confirm"
+        );
+        harness.handle.dispatch_action(ActionId::HabitRemoveConfirm);
+        harness.driver.advance_time(0);
+        let drained = harness.engine.drain();
+        assert!(
+            matches!(drained.as_slice(), [StateCommand::DeleteHabit { .. }]),
+            "the confirm routes the tombstone, got {drained:?}"
+        );
+    });
+}
+
+/// US-37/S2's task-path leg: over a task walk landing the Today
+/// delete chord keeps its pre-wave reading — the exact `DeleteTask`
+/// over the focused task (byte-identical task path).
+#[test]
+fn us37_s2_task_delete_stays_byte_identical_at_today() {
+    let (fx, mut state) = fixture::golden_state();
+    // A due-today task mounts a Today row the walk can land on (the
+    // detail-focus fixture's seeding).
+    state
+        .tasks
+        .get_mut(&fx.task0)
+        .expect("fixture task")
+        .duedate = Some(fixture::PINNED_NOW);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::ViewToday);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Delete"));
+        harness.driver.advance_time(0);
+        let drained = harness.engine.drain();
+        let [StateCommand::DeleteTask { id, .. }] = &drained[..] else {
+            panic!("the task-subject delete routes DeleteTask unchanged, got {drained:?}");
+        };
+        assert_eq!(id, &fx.task0, "the delete targeted the walk focus");
+    });
+}
+
+// -- US-38: the habit editor's keyboard openers (#1632, W-9) -----------
+
+/// US-38/S1 (W-9 — the plan's nominated
+/// `us38_s1_schedule_opener_chord_resolves`): `Ctrl+Alt+d` over a
+/// focused habit row mounts the habit editor variant (the opener is
+/// a view intent — zero commands; the schedule row is the editor's
+/// kind-gated row).
+#[test]
+fn us38_s1_schedule_opener_chord_resolves() {
+    today_habit_journey(|harness| {
+        harness.stroke(parse("Ctrl+Alt+d"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::TaskDetail,
+            "the opener mounts the habit editor variant"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "the opener is a view intent — zero commands"
+        );
+    });
+}
+
+/// US-38/S2: `Ctrl+Alt+e` over a focused habit row mounts the habit
+/// editor variant identically (the reminder section's opener).
+#[test]
+fn us38_s2_reminder_opener_chord_resolves() {
+    today_habit_journey(|harness| {
+        harness.stroke(parse("Ctrl+Alt+e"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::TaskDetail,
+            "the opener mounts the habit editor variant"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "the opener is a view intent — zero commands"
+        );
+    });
 }
 
 // -- US-43: the emacs mechanical repairs (#1628/#1633/#1634, W-12) ----

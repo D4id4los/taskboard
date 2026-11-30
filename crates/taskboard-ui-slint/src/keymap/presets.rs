@@ -199,6 +199,29 @@ const HABIT_TODAY_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     // habit walk landing at Today — one chord, one verb, both row
     // kinds (the R-8 move-pair flip's mirror; the verb survives, the
     // C-5 rule).
+    // The editor's schedule/reminder openers (keymap wave 1 chunk 2,
+    // D-9, #1632): the seven-verb family's openers become
+    // keyboard-reachable — Today-context rows in every preset (the
+    // O-8 parity law). They take the RATIFIED `Ctrl+Alt`
+    // secondary-opener family (the acceptance's recorded home for
+    // second-tier openers; the `Ctrl+Shift+<letter>` space is
+    // saturated — audit §7 — and its two free identities are D-5's
+    // and D-8's). d = days/weekday-picker anchor, e = reminder edit;
+    // both route the shared `HabitEdit` effect over the walk cursor's
+    // subject (the click ≡ key law). Chain-verified free in every
+    // chain of every preset (the family's only other `Ctrl+Alt`
+    // occupants are `Ctrl+Alt+l` at Today and `Ctrl+Alt+m` at Board —
+    // distinct strokes, no contact).
+    (
+        ActionId::HabitScheduleEdit,
+        ContextId::Today,
+        &["Ctrl+Alt+d"],
+    ),
+    (
+        ActionId::HabitReminderEdit,
+        ContextId::Today,
+        &["Ctrl+Alt+e"],
+    ),
     // D3a (W-16, #1202 — the keyboard-first law, docs/ux_planning.org
     // §2.7): the row activation is the TaskEdit twin. The single
     // Return row at Today serves the widened walk's BOTH row kinds —

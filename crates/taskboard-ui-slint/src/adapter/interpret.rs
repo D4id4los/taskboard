@@ -417,20 +417,16 @@ impl Adapter {
             // (the convert arm's exact posture).
             (_, UiEffect::HabitRemoveArm | UiEffect::HabitRemoveCancel) if self.kiosk => Vec::new(),
             (_, UiEffect::HabitRemoveArm) => {
-                let armed = match self.focused_habit {
+                // The subject resolution (keymap wave 1 chunk 2, D-9,
+                // #1632): the `HabitEdit` opener chain — the menu
+                // opener's click fact first (the menu path is
+                // byte-identical), the walk cursor's habit landing
+                // last (the keyboard delete arm's subject source).
+                let armed = match self.habit_edit_subject() {
                     Some(habit) => {
-                        let live = self
-                            .state
-                            .load()
-                            .habits
-                            .habits
-                            .get(&habit)
-                            .is_some_and(taskboard_domain::habit::Habit::is_live);
-                        if live {
-                            self.habit_remove_armed = Some(habit);
-                            self.reproject_habit_menu(window);
-                        }
-                        live
+                        self.habit_remove_armed = Some(habit);
+                        self.reproject_habit_menu(window);
+                        true
                     }
                     None => false,
                 };

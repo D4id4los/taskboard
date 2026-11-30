@@ -99,6 +99,12 @@ expression: rows
             - Ctrl+Shift+d
           action: habit.repair
         - sequence:
+            - Ctrl+Alt+d
+          action: habit.schedule-edit
+        - sequence:
+            - Ctrl+Alt+e
+          action: habit.reminder-edit
+        - sequence:
             - Ctrl+Shift+h
           action: habit.create
         - sequence:
@@ -891,6 +897,12 @@ expression: rows
             - Ctrl+Shift+d
           action: habit.repair
         - sequence:
+            - Ctrl+Alt+d
+          action: habit.schedule-edit
+        - sequence:
+            - Ctrl+Alt+e
+          action: habit.reminder-edit
+        - sequence:
             - Alt+f
           action: nav.focus-right
         - sequence:
@@ -1675,6 +1687,12 @@ expression: rows
         - sequence:
             - Ctrl+Shift+d
           action: habit.repair
+        - sequence:
+            - Ctrl+Alt+d
+          action: habit.schedule-edit
+        - sequence:
+            - Ctrl+Alt+e
+          action: habit.reminder-edit
         - sequence:
             - Ctrl+Shift+h
           action: habit.create
