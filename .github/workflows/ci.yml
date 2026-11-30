@@ -315,6 +315,53 @@ jobs:
           fail_ci_if_error: false
           # CODECOV_TOKEN is optional for public repos, but recommended.
 
+  foreign-target-smoke:
+    name: Foreign-target compile smoke (platform-dirs seam)
+    runs-on: ubuntu-latest
+    # Check-only smoke (#1593): prove the platform-dirs seam's foreign
+    # cfg arms (and every other foreign-only cfg in the app closure)
+    # compile on each first-class platform triple. cargo check needs
+    # only the target's std (`rustup target add`) and never links, so
+    # no cross toolchain/SDK is required.
+    timeout-minutes: 45
+    env:
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system deps
+        # The aarch64-linux leg's alsa/fontconfig build scripts run
+        # host pkg-config exactly like the native build.
+        run: |
+          sudo apt-get update && sudo apt-get install -y \
+            lld libdbus-1-dev libasound2-dev pkg-config \
+            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libwayland-dev \
+            libfontconfig1-dev
+
+      - uses: ./.github/actions/setup-rust
+
+      - name: Add the foreign target stds
+        run: |
+          rustup target add \
+            x86_64-pc-windows-msvc \
+            aarch64-apple-darwin \
+            x86_64-apple-darwin \
+            aarch64-unknown-linux-gnu
+
+      - name: cargo check each foreign target
+        run: |
+          set -euo pipefail
+          for target in \
+            x86_64-pc-windows-msvc \
+            aarch64-apple-darwin \
+            x86_64-apple-darwin \
+            aarch64-unknown-linux-gnu
+          do
+            echo "::group::cargo check --target $target"
+            cargo check --locked -p taskboard-app --target "$target"
+            echo "::endgroup::"
+          done
+
   sonarcloud:
     name: SonarCloud Analysis
     runs-on: ubuntu-latest
