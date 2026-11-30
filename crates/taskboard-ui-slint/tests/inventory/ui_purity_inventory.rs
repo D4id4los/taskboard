@@ -50,25 +50,19 @@ const PATTERNS: &[&str] = &[
     "sqlx",
 ];
 
+/// Every live site of the scanned patterns, one row per class.
+/// The rows are single-line tuples on purpose (the Sonar
+/// duplication gate normalizes string literals, so a verbose
+/// struct table reads as one huge duplicated token run); the
+/// per-row reasons are the prose below.
+///
+///   `lib.rs` × `std::env` × 2 — the Wayland session posture probe (`WAYLAND_DISPLAY` / `SOCKET` `var_os`) — documented inexact-by-design window-placement posture (#1350-adjacent; the false-positive arm degrades to a no-op, never a wrong position)
+///   `replies.rs` × `tokio::time` × 6 — the replay-guard failure backoff rides the runtime's MONOTONIC timer (`tokio::time::Instant`) — no wall-clock read, no spawn; #1412 records the sanctioned shape
+///   `settings.rs` × `tokio::time` × 1 — the settings reply-guard's monotonic timer (same sanctioned shape as replies.rs; #1412)
 const EXEMPTIONS: &[ExemptionRow] = &[
-    (
-        "lib.rs",
-        "std::env",
-        2,
-        "the Wayland session posture probe (WAYLAND_DISPLAY/SOCKET var_os) — documented inexact-by-design window-placement posture (#1350-adjacent; the false-positive arm degrades to a no-op, never a wrong position)",
-    ),
-    (
-        "replies.rs",
-        "tokio::time",
-        6,
-        "the replay-guard failure backoff rides the runtime's MONOTONIC timer (tokio::time::Instant) — no wall-clock read, no spawn; #1412 records the sanctioned shape",
-    ),
-    (
-        "settings.rs",
-        "tokio::time",
-        1,
-        "the settings reply-guard's monotonic timer (same sanctioned shape as replies.rs; #1412)",
-    ),
+    ("lib.rs", "std::env", 2),
+    ("replies.rs", "tokio::time", 6),
+    ("settings.rs", "tokio::time", 1),
 ];
 
 /// `src/**/*.rs`, sorted for a deterministic scan. The walk (not a
@@ -242,10 +236,10 @@ fn the_ui_purity_inventory_is_total_and_stale_free() {
         assert!(
             observed > 0,
             "stale exemption: {} in {} no longer has live sites — \
-             remove the entry in the same commit that migrated the residue ({})",
+             remove the entry in the same commit that migrated the residue \
+             (its reason lives in the EXEMPTIONS doc comment)",
             entry.1,
-            entry.0,
-            entry.3
+            entry.0
         );
     }
 }
