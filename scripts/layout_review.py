@@ -176,18 +176,27 @@ Q1_INK_EXTREME_PERCENTILE = 95.0
 # 30–60% blends; known-compliant text at scale ≥ 1.0 measures ≥ 8 px.
 Q1_MIN_LINE_HEIGHT_PX = 8
 
-# Q1 grading (calibration, 2026-11-25 corpus run): the overlay goldens
-# (search-palette, capture-overlay, review-walk, recur-editor-modal,
-# labels-overlay) render the backdrop content under the modal scrim
-# (scrim #0b0d12 at 50% alpha, theme.slint:135) — the measured ink modes
-# there sit exactly on the 50% blend of the text tokens (text-primary
-# #e8eaf0 → (121,123,129); text-secondary #a6abbd → (88,91,103)), while
-# the dimmest unscrimmed text token (text-secondary) measures ≥ 166 on
-# its max channel. The 140 ceiling (mid-gap) classifies scrim-blend ink:
-# those lines are deliberate modal de-emphasis, not a token defect — the
-# rubric absorbs that legacy noise (accept-as-legacy) and the detector
-# still reports every line.
+# Q1 scrim recovery (#1492, superseding the 2026-11-25 grading band):
+# the overlay goldens (search-palette, capture-overlay, review-walk,
+# recur-editor-modal, labels-overlay) render the backdrop content under
+# the modal scrim (scrim #0b0d12 at 50% alpha, theme.slint:135) — the
+# measured ink modes there sit exactly on the 50% blend of the text
+# tokens (text-primary #e8eaf0 → (121,123,129); text-secondary #a6abbd
+# → (88,91,103)), while the dimmest unscrimmed text token
+# (text-secondary) measures ≥ 166 on its max channel. The 140 ceiling
+# (mid-gap) is the *detection* predicate for the scrimmed-sampler arm:
+# when the measured ink sits in the band, both ink and (banded)
+# background are un-blended through the known 50% #0b0d12 transform
+# (recovered = 2·measured − scrim) and Q1 reports the TOKEN-PAIR ratio
+# under the scrim instead of waiving the whole class — a real sub-floor
+# defect under a scrim now grades fix-now like any other.
 SCRIM_INK_MAX_CHANNEL = 140
+
+# The modal scrim's flat colour (#0b0d12, ui/theme.slint:135) at its
+# 50% alpha: rendered = 0.5·scrim + 0.5·backdrop, so the backdrop
+# recovers as 2·measured − scrim per channel.
+SCRIM_RGB = (11, 13, 18)
+SCRIM_ALPHA = 0.5
 
 # I1 (#1409): icon components must measure this many logical px, within
 # ICON_TOL_LOGICAL of it (Theme.icon-size, ui/theme.slint:92).
@@ -420,6 +429,19 @@ def contrast_ratio(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
 def _modal_colour(pixels: np.ndarray) -> tuple[int, int, int]:
     vals, counts = np.unique(pixels, axis=0, return_counts=True)
     return tuple(int(v) for v in vals[int(np.argmax(counts))])
+
+
+def unblend_scrim(colour: tuple[int, int, int]) -> tuple[int, int, int]:
+    """Recovers the pre-scrim backdrop colour through the known 50%
+    #0b0d12 transform (#1492): rendered = α·scrim + (1−α)·backdrop, so
+    backdrop = (rendered − α·scrim)/(1−α). Clamped into the byte range
+    (an already-unscrimmed colour pushed negative recovers to 0 — the
+    caller predicates the arm on the scrim band first)."""
+    a = SCRIM_ALPHA
+    return tuple(
+        max(0, min(255, round((c - a * s) / (1.0 - a))))
+        for c, s in zip(colour, SCRIM_RGB)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -856,18 +878,33 @@ def detect_q1(
         extreme = content[dev >= np.percentile(dev, Q1_INK_EXTREME_PERCENTILE)]
         ink = _modal_colour(extreme)
         ratio = contrast_ratio(ink, bg)
+        # The scrim-aware sampler (#1492): when BOTH pair members sit in
+        # the scrim-blend band — dark ink on a dark panel, the modal
+        # overlay's signature — un-blend the pair through the known 50%
+        # #0b0d12 transform and judge the TOKEN-PAIR ratio; the modal
+        # de-emphasis no longer waives the class, and a real sub-floor
+        # defect under a scrim is visible like any other. A light
+        # background (the light palette's dark ink on light panels)
+        # stays verbatim: dark-on-light ink also lives in the band, but
+        # that pair never passed through the scrim.
+        scrim = max(ink) <= SCRIM_INK_MAX_CHANNEL and max(bg) <= SCRIM_INK_MAX_CHANNEL
+        ink_reported, bg_reported = ink, bg
+        if scrim:
+            ink_reported = unblend_scrim(ink)
+            bg_reported = unblend_scrim(bg)
+            ratio = contrast_ratio(ink_reported, bg_reported)
         em = (y1 - y0 + 1) / EM_FRACTION / scale
         large = em >= LARGE_TEXT_EM_LOGICAL
         floor = LARGE_MIN_RATIO if large else BODY_MIN_RATIO
         if ratio < floor:
-            scrim = max(ink) <= SCRIM_INK_MAX_CHANNEL
             findings.append(
                 {
                     "invariant": "Q1",
                     "region": (px0, py0, px1 - px0 + 1, py1 - py0 + 1),
-                    "metric": f"ink RGB {ink} on background RGB {bg} → contrast "
-                    f"{ratio:.1f}:1; role class {'Large' if large else 'Body'}"
-                    + ("; scrim-blend ink" if scrim else ""),
+                    "metric": f"ink RGB {ink_reported} on background RGB "
+                    f"{bg_reported} → contrast {ratio:.1f}:1; role class "
+                    f"{'Large' if large else 'Body'}"
+                    + ("; scrim-recovered pair" if scrim else ""),
                     "threshold": f"WCAG 2.x: Body ≥ {BODY_MIN_RATIO}:1 (em < "
                     f"{LARGE_TEXT_EM_LOGICAL}), Large ≥ {LARGE_MIN_RATIO}:1 (em ≥ "
                     f"{LARGE_TEXT_EM_LOGICAL}); method per token_tests.rs",
@@ -959,8 +996,9 @@ def grade_for(finding: dict, golden: str = "") -> str:
     larger (or no shared column) → accept-as-legacy;
     A2 — |gap − median| ≤ 8 px → fix-later, larger → accept-as-legacy;
     T1 — em ≥ 20 logical px → fix-later, below → accept-as-legacy;
-    Q1 — sub-floor → fix-now, except the scrim-blend ink class →
-    accept-as-legacy (calibration evidence in the constant's comment);
+    Q1 — sub-floor → fix-now (the scrim-recovery sampler #1492 un-blends
+    scrimmed pairs first, so no class-wide waiver remains; the finding's
+    `scrim` flag is provenance, not a grade input);
     M1 — icon-probe and board-drag-indicator margins →
     accept-as-legacy (the manifest's state note), the rest → fix-later.
     """
@@ -978,7 +1016,10 @@ def grade_for(finding: dict, golden: str = "") -> str:
     if inv == "T1":
         return "fix-later" if finding.get("em", 0) >= 20 else "accept-as-legacy"
     if inv == "Q1":
-        return "accept-as-legacy" if finding.get("scrim") else "fix-now"
+        # No scrim waiver remains (#1492): the sampler recovers the
+        # pre-scrim token pair before the ratio is judged, so a
+        # sub-floor ratio is a real defect wherever it renders.
+        return "fix-now"
     if inv == "M1":
         legacy = ("icon-probe", "board-drag-indicator")
         return "accept-as-legacy" if golden.startswith(legacy) else "fix-later"
@@ -1210,11 +1251,13 @@ def emit_md(
     " hairline class no longer reaches the findings).")
     out.append("- Q1: a sub-floor contrast ratio is fix-now — the accessibility defect"
     " class (a floor is binary: 4.5 ≤ ratio is clean, below it is fix-now;"
-    " there is no fix-later band inside a floor) — except the scrim-blend ink"
-    " class → accept-as-legacy: overlay goldens render backdrop content under"
-    " the modal scrim (measured ink modes sit on the 50% blend of the text"
-    " tokens, max channel ≤ 140 vs ≥ 166 for unscrimmed text), which is"
-    " deliberate de-emphasis, not a token defect.")
+    " there is no fix-later band inside a floor). Since #1492 the sampler"
+    " is scrim-aware: overlay-golden lines rendered under the modal scrim"
+    " (measured ink on the 50% #0b0d12 blend, max channel ≤ 140 vs ≥ 166"
+    " for unscrimmed text) are un-blended through the known transform and"
+    " judged on the recovered token pair — the old class-wide"
+    " accept-as-legacy band is retired, and a real sub-floor defect under"
+    " a scrim now reads like any other.")
     out.append("- I1: fix-later (a drift from the Theme.icon-size token with no open"
     " issue; the finding is the intake record. Scope: icon-probe goldens only"
     " — the threshold string on every finding carries the guard).")
@@ -1466,8 +1509,8 @@ def self_test() -> bool:
         abs(contrast_ratio((123, 45, 67), (123, 45, 67)) - 1.0) < 1e-9,
     )
 
-    def q1_fixture(ink: tuple, em: float, n: int = 2) -> Image.Image:
-        im = _canvas(300, 140)
+    def q1_fixture(ink: tuple, em: float, n: int = 2, bg: tuple = (29, 32, 40)) -> Image.Image:
+        im = _canvas(300, 140, bg=bg)
         h_line = max(3, round(em * EM_FRACTION))
         y = 20
         for _ in range(n):
@@ -1489,12 +1532,37 @@ def self_test() -> bool:
         and all(f["grade"] == "fix-now" for f in fs)
         and r_sub < 4.5,
     )
-    # scrim-blend ink class: a near-neutral sub-floor ink whose max channel
-    # sits in the scrim band grades accept-as-legacy (the calibration class)
-    fs = [f for f in findings_of(q1_fixture((120, 120, 120), 14)) if f["invariant"] == "Q1"]
+    # scrim recovery (#1492): the 50% #0b0d12 blend of a COMPLIANT token
+    # pair — text-secondary (166,171,189) over the canvas (29,32,40) —
+    # measures (88,92,103) on (20,22,29); the sampler un-blends to the
+    # token pair and no finding fires (the old band waived the whole
+    # class; recovery judges it).
+    scrim_bg = tuple(round(0.5 * (c + s)) for c, s in zip((29, 32, 40), SCRIM_RGB))
+    scrim_ink = tuple(round(0.5 * (c + s)) for c, s in zip((166, 171, 189), SCRIM_RGB))
+    fs = [
+        f
+        for f in findings_of(
+            q1_fixture(scrim_ink, 14, bg=scrim_bg),
+        )
+        if f["invariant"] == "Q1"
+    ]
     check(
-        "Q1 scrim-blend ink (max channel ≤ 140) → findings graded accept-as-legacy",
-        len(fs) == 2 and all(f["grade"] == "accept-as-legacy" for f in fs),
+        "Q1 scrim-recovered compliant pair → no finding (recovery, not waiver)",
+        not fs and contrast_ratio((166, 171, 189), (29, 32, 40)) >= 4.5,
+    )
+    # a GENUINE sub-floor ink under the scrim — the 50% blend of the
+    # danger debt tone (170,90,90) — recovers to a sub-floor pair and
+    # grades fix-now (the band used to waive exactly this defect class).
+    blended_subfloor = tuple(round(0.5 * (c + s)) for c, s in zip((170, 90, 90), SCRIM_RGB))
+    fs = [
+        f
+        for f in findings_of(q1_fixture(blended_subfloor, 14, bg=scrim_bg))
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 scrim-recovered sub-floor ink → findings graded fix-now",
+        len(fs) == 2
+        and all(f["grade"] == "fix-now" and f.get("scrim") for f in fs),
     )
     r = contrast_ratio((230, 230, 235), (29, 32, 40))
     fs = [f for f in findings_of(q1_fixture((230, 230, 235), 14)) if f["invariant"] == "Q1"]
@@ -1624,7 +1692,351 @@ def self_test() -> bool:
         and fs[0]["classification"] == "real-clip"
         and fs[0]["grade"] == "fix-now",
     )
+    # --- I1 icon-size conformance ---------------------------------------------
+    def i1_fixture(w: int, h: int) -> Image.Image:
+        im = _canvas(200, 120)
+        _rect(im, 40, 40, 40 + w - 1, 40 + h - 1)
+        return im
 
+    fs = [f for f in findings_of(i1_fixture(12, 12), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check("I1 compliant (12×12, icon-probe scope) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(14, 14), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check("I1 tolerance pin (14×14, within ±2) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(17, 17), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check(
+        "I1 off-token (17×17, icon-probe scope) → exactly one I1 finding",
+        len(fs) == 1 and fs[0]["region"] == (40, 40, 17, 17),
+    )
+    fs = [f for f in findings_of(i1_fixture(12, 40), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check("I1 aspect guard (12×40 bar, not square-ish) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(17, 17), 1.0, "kinds-1.0-396") if f["invariant"] == "I1"]
+    check("I1 scope guard (17×17 off the probe scope) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(24, 24), 2.0, "icon-probe-2.0-396") if f["invariant"] == "I1"]
+    check("I1 scale pin (24×24 phys at scale 2.0 = 12 logical) → no I1 finding", not fs)
+
+    # --- M1 margin conformance -------------------------------------------------
+    m1_ok = _canvas(200, 300)
+    _rect(m1_ok, 16, 16, 183, 283)  # 16-px margins all around (a rung)
+    fs = [f for f in findings_of(m1_ok) if f["invariant"] == "M1"]
+    check("M1 compliant (16-px margins, a rung) → no M1 finding", not fs)
+
+    m1_bad = _canvas(200, 300)
+    _rect(m1_bad, 18, 16, 183, 283)  # 18-px left margin; others on-rung
+    fs = [f for f in findings_of(m1_bad) if f["invariant"] == "M1"]
+    check(
+        "M1 off-ladder (18-px left margin) → exactly one M1 finding on the left edge",
+        len(fs) == 1 and fs[0]["region"][0] == 18,
+    )
+
+    m1_rung24 = _canvas(200, 300)
+    _rect(m1_rung24, 24, 24, 175, 275)  # 24-px margins (a rung)
+    fs = [f for f in findings_of(m1_rung24) if f["invariant"] == "M1"]
+    check("M1 rung pin (24-px margins, a rung) → no M1 finding", not fs)
+
+    # --- C1 clip sentinel --------------------------------------------------------
+    c1_bad = _canvas(200, 100)
+    _rect(c1_bad, 150, 40, 199, 60)  # flush against the right edge
+    fs = [f for f in findings_of(c1_bad) if f["invariant"] == "C1"]
+    check("C1 clip (block touching the right edge) → one C1 finding", len(fs) == 1)
+
+    c1_ok = _canvas(200, 100)
+    _rect(c1_ok, 150, 40, 180, 60)  # same block, fully inside
+    fs = [f for f in findings_of(c1_ok) if f["invariant"] == "C1"]
+    check("C1 clean (block fully inside) → no C1 finding", not fs)
+
+    c1_backdrop = _canvas(200, 100, bg=(29, 32, 40))
+    # uniform full-bleed non-modal field: corner sampling makes it the
+    # background → no content at all (the backdrop pin, plan §3 C1)
+    _rect(c1_backdrop, 0, 0, 199, 99, color=(40, 44, 54))
+    fs = [f for f in findings_of(c1_backdrop) if f["invariant"] == "C1"]
+    check("C1 backdrop pin (uniform full-bleed field) → no C1 finding", not fs)
+
+    # flat backdrop along an edge with other content elsewhere: the touching
+    # run must be exempt, real clips must not be
+    c1_hdr = _canvas(200, 100)
+    _rect(c1_hdr, 0, 0, 199, 9, color=(40, 44, 54))  # flat full-width header band
+    fs = [f for f in findings_of(c1_hdr) if f["invariant"] == "C1"]
+    check("C1 flat-backdrop exemption (flat edge band) → no C1 finding", not fs)
+
+    # --- C1 classification (#1418): constructed cases both ways -----------
+    # (a) thumb-in-track: a scrollbar thumb — a short run flush to the
+    # right edge (barely above the content floor) inside a low-contrast
+    # track column that runs most of the edge height.
+    def thumb_fixture() -> Image.Image:
+        im = _canvas(200, 300)
+        _rect(im, 196, 10, 199, 289, color=(41, 44, 52))  # the track column (dev 12)
+        _rect(im, 196, 130, 199, 137, color=(70, 74, 82))  # the thumb (dev > floor)
+        return im
+
+    fs = [f for f in findings_of(thumb_fixture()) if f["invariant"] == "C1"]
+    check(
+        "C1 thumb-in-track fixture → one finding classified thumb",
+        len(fs) == 1 and fs[0]["classification"] == "thumb",
+    )
+
+    # (b) bare sliver: the same 8-px flush run WITHOUT the track —
+    # must classify real-clip, never thumb (no bare size threshold).
+    def sliver_fixture() -> Image.Image:
+        im = _canvas(200, 300)
+        _rect(im, 196, 130, 199, 137, color=(70, 74, 82))
+        return im
+
+    fs = [f for f in findings_of(sliver_fixture()) if f["invariant"] == "C1"]
+    check(
+        "C1 bare sliver fixture (no track) → classified real-clip",
+        len(fs) == 1 and fs[0]["classification"] == "real-clip",
+    )
+
+    # (c) chrome speck: a 3-px run at the frame periphery, no track.
+    speck = _canvas(200, 300)
+    _rect(speck, 197, 40, 199, 42, color=(70, 74, 82))
+    fs = [f for f in findings_of(speck) if f["invariant"] == "C1"]
+    check(
+        "C1 chrome-speck fixture (3-px run, no track) → classified chrome-speck",
+        len(fs) == 1 and fs[0]["classification"] == "chrome-speck",
+    )
+
+    # (d) real flush panel: a wide, strongly-deviating panel flush at
+    # the edge, extent past the severing floor → real-clip fix-now.
+    panel = _canvas(200, 300)
+    _rect(panel, 150, 100, 199, 160, color=(200, 200, 200))
+    fs = [f for f in findings_of(panel) if f["invariant"] == "C1"]
+    check(
+        "C1 real flush panel fixture → real-clip graded fix-now",
+        len(fs) == 1
+        and fs[0]["classification"] == "real-clip"
+        and fs[0]["grade"] == "fix-now",
+    )
+    # --- I1 icon-size conformance ---------------------------------------------
+    def i1_fixture(w: int, h: int) -> Image.Image:
+        im = _canvas(200, 120)
+        _rect(im, 40, 40, 40 + w - 1, 40 + h - 1)
+        return im
+
+    fs = [f for f in findings_of(i1_fixture(12, 12), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check("I1 compliant (12×12, icon-probe scope) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(14, 14), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check("I1 tolerance pin (14×14, within ±2) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(17, 17), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check(
+        "I1 off-token (17×17, icon-probe scope) → exactly one I1 finding",
+        len(fs) == 1 and fs[0]["region"] == (40, 40, 17, 17),
+    )
+    fs = [f for f in findings_of(i1_fixture(12, 40), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check("I1 aspect guard (12×40 bar, not square-ish) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(17, 17), 1.0, "kinds-1.0-396") if f["invariant"] == "I1"]
+    check("I1 scope guard (17×17 off the probe scope) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(24, 24), 2.0, "icon-probe-2.0-396") if f["invariant"] == "I1"]
+    check("I1 scale pin (24×24 phys at scale 2.0 = 12 logical) → no I1 finding", not fs)
+
+    # --- M1 margin conformance -------------------------------------------------
+    m1_ok = _canvas(200, 300)
+    _rect(m1_ok, 16, 16, 183, 283)  # 16-px margins all around (a rung)
+    fs = [f for f in findings_of(m1_ok) if f["invariant"] == "M1"]
+    check("M1 compliant (16-px margins, a rung) → no M1 finding", not fs)
+
+    m1_bad = _canvas(200, 300)
+    _rect(m1_bad, 18, 16, 183, 283)  # 18-px left margin; others on-rung
+    fs = [f for f in findings_of(m1_bad) if f["invariant"] == "M1"]
+    check(
+        "M1 off-ladder (18-px left margin) → exactly one M1 finding on the left edge",
+        len(fs) == 1 and fs[0]["region"][0] == 18,
+    )
+
+    m1_rung24 = _canvas(200, 300)
+    _rect(m1_rung24, 24, 24, 175, 275)  # 24-px margins (a rung)
+    fs = [f for f in findings_of(m1_rung24) if f["invariant"] == "M1"]
+    check("M1 rung pin (24-px margins, a rung) → no M1 finding", not fs)
+
+    # --- C1 clip sentinel --------------------------------------------------------
+    c1_bad = _canvas(200, 100)
+    _rect(c1_bad, 150, 40, 199, 60)  # flush against the right edge
+    fs = [f for f in findings_of(c1_bad) if f["invariant"] == "C1"]
+    check("C1 clip (block touching the right edge) → one C1 finding", len(fs) == 1)
+
+    c1_ok = _canvas(200, 100)
+    _rect(c1_ok, 150, 40, 180, 60)  # same block, fully inside
+    fs = [f for f in findings_of(c1_ok) if f["invariant"] == "C1"]
+    check("C1 clean (block fully inside) → no C1 finding", not fs)
+
+    c1_backdrop = _canvas(200, 100, bg=(29, 32, 40))
+    # uniform full-bleed non-modal field: corner sampling makes it the
+    # background → no content at all (the backdrop pin, plan §3 C1)
+    _rect(c1_backdrop, 0, 0, 199, 99, color=(40, 44, 54))
+    fs = [f for f in findings_of(c1_backdrop) if f["invariant"] == "C1"]
+    check("C1 backdrop pin (uniform full-bleed field) → no C1 finding", not fs)
+
+    # flat backdrop along an edge with other content elsewhere: the touching
+    # run must be exempt, real clips must not be
+    c1_hdr = _canvas(200, 100)
+    _rect(c1_hdr, 0, 0, 199, 9, color=(40, 44, 54))  # flat full-width header band
+    fs = [f for f in findings_of(c1_hdr) if f["invariant"] == "C1"]
+    check("C1 flat-backdrop exemption (flat edge band) → no C1 finding", not fs)
+
+    # --- C1 classification (#1418): constructed cases both ways -----------
+    # (a) thumb-in-track: a scrollbar thumb — a short run flush to the
+    # right edge (barely above the content floor) inside a low-contrast
+    # track column that runs most of the edge height.
+    def thumb_fixture() -> Image.Image:
+        im = _canvas(200, 300)
+        _rect(im, 196, 10, 199, 289, color=(41, 44, 52))  # the track column (dev 12)
+        _rect(im, 196, 130, 199, 137, color=(70, 74, 82))  # the thumb (dev > floor)
+        return im
+
+    fs = [f for f in findings_of(thumb_fixture()) if f["invariant"] == "C1"]
+    check(
+        "C1 thumb-in-track fixture → one finding classified thumb",
+        len(fs) == 1 and fs[0]["classification"] == "thumb",
+    )
+
+    # (b) bare sliver: the same 8-px flush run WITHOUT the track —
+    # must classify real-clip, never thumb (no bare size threshold).
+    def sliver_fixture() -> Image.Image:
+        im = _canvas(200, 300)
+        _rect(im, 196, 130, 199, 137, color=(70, 74, 82))
+        return im
+
+    fs = [f for f in findings_of(sliver_fixture()) if f["invariant"] == "C1"]
+    check(
+        "C1 bare sliver fixture (no track) → classified real-clip",
+        len(fs) == 1 and fs[0]["classification"] == "real-clip",
+    )
+
+    # (c) chrome speck: a 3-px run at the frame periphery, no track.
+    speck = _canvas(200, 300)
+    _rect(speck, 197, 40, 199, 42, color=(70, 74, 82))
+    fs = [f for f in findings_of(speck) if f["invariant"] == "C1"]
+    check(
+        "C1 chrome-speck fixture (3-px run, no track) → classified chrome-speck",
+        len(fs) == 1 and fs[0]["classification"] == "chrome-speck",
+    )
+
+    # (d) real flush panel: a wide, strongly-deviating panel flush at
+    # the edge, extent past the severing floor → real-clip fix-now.
+    panel = _canvas(200, 300)
+    _rect(panel, 150, 100, 199, 160, color=(200, 200, 200))
+    fs = [f for f in findings_of(panel) if f["invariant"] == "C1"]
+    check(
+        "C1 real flush panel fixture → real-clip graded fix-now",
+        len(fs) == 1
+        and fs[0]["classification"] == "real-clip"
+        and fs[0]["grade"] == "fix-now",
+    )
+    # --- I1 icon-size conformance ---------------------------------------------
+    def i1_fixture(w: int, h: int) -> Image.Image:
+        im = _canvas(200, 120)
+        _rect(im, 40, 40, 40 + w - 1, 40 + h - 1)
+        return im
+
+    fs = [f for f in findings_of(i1_fixture(12, 12), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check("I1 compliant (12×12, icon-probe scope) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(14, 14), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check("I1 tolerance pin (14×14, within ±2) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(17, 17), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check(
+        "I1 off-token (17×17, icon-probe scope) → exactly one I1 finding",
+        len(fs) == 1 and fs[0]["region"] == (40, 40, 17, 17),
+    )
+    fs = [f for f in findings_of(i1_fixture(12, 40), 1.0, "icon-probe-1.0-396") if f["invariant"] == "I1"]
+    check("I1 aspect guard (12×40 bar, not square-ish) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(17, 17), 1.0, "kinds-1.0-396") if f["invariant"] == "I1"]
+    check("I1 scope guard (17×17 off the probe scope) → no I1 finding", not fs)
+    fs = [f for f in findings_of(i1_fixture(24, 24), 2.0, "icon-probe-2.0-396") if f["invariant"] == "I1"]
+    check("I1 scale pin (24×24 phys at scale 2.0 = 12 logical) → no I1 finding", not fs)
+
+    # --- M1 margin conformance -------------------------------------------------
+    m1_ok = _canvas(200, 300)
+    _rect(m1_ok, 16, 16, 183, 283)  # 16-px margins all around (a rung)
+    fs = [f for f in findings_of(m1_ok) if f["invariant"] == "M1"]
+    check("M1 compliant (16-px margins, a rung) → no M1 finding", not fs)
+
+    m1_bad = _canvas(200, 300)
+    _rect(m1_bad, 18, 16, 183, 283)  # 18-px left margin; others on-rung
+    fs = [f for f in findings_of(m1_bad) if f["invariant"] == "M1"]
+    check(
+        "M1 off-ladder (18-px left margin) → exactly one M1 finding on the left edge",
+        len(fs) == 1 and fs[0]["region"][0] == 18,
+    )
+
+    m1_rung24 = _canvas(200, 300)
+    _rect(m1_rung24, 24, 24, 175, 275)  # 24-px margins (a rung)
+    fs = [f for f in findings_of(m1_rung24) if f["invariant"] == "M1"]
+    check("M1 rung pin (24-px margins, a rung) → no M1 finding", not fs)
+
+    # --- C1 clip sentinel --------------------------------------------------------
+    c1_bad = _canvas(200, 100)
+    _rect(c1_bad, 150, 40, 199, 60)  # flush against the right edge
+    fs = [f for f in findings_of(c1_bad) if f["invariant"] == "C1"]
+    check("C1 clip (block touching the right edge) → one C1 finding", len(fs) == 1)
+
+    c1_ok = _canvas(200, 100)
+    _rect(c1_ok, 150, 40, 180, 60)  # same block, fully inside
+    fs = [f for f in findings_of(c1_ok) if f["invariant"] == "C1"]
+    check("C1 clean (block fully inside) → no C1 finding", not fs)
+
+    c1_backdrop = _canvas(200, 100, bg=(29, 32, 40))
+    # uniform full-bleed non-modal field: corner sampling makes it the
+    # background → no content at all (the backdrop pin, plan §3 C1)
+    _rect(c1_backdrop, 0, 0, 199, 99, color=(40, 44, 54))
+    fs = [f for f in findings_of(c1_backdrop) if f["invariant"] == "C1"]
+    check("C1 backdrop pin (uniform full-bleed field) → no C1 finding", not fs)
+
+    # flat backdrop along an edge with other content elsewhere: the touching
+    # run must be exempt, real clips must not be
+    c1_hdr = _canvas(200, 100)
+    _rect(c1_hdr, 0, 0, 199, 9, color=(40, 44, 54))  # flat full-width header band
+    fs = [f for f in findings_of(c1_hdr) if f["invariant"] == "C1"]
+    check("C1 flat-backdrop exemption (flat edge band) → no C1 finding", not fs)
+
+    # --- C1 classification (#1418): constructed cases both ways -----------
+    # (a) thumb-in-track: a scrollbar thumb — a short run flush to the
+    # right edge (barely above the content floor) inside a low-contrast
+    # track column that runs most of the edge height.
+    def thumb_fixture() -> Image.Image:
+        im = _canvas(200, 300)
+        _rect(im, 196, 10, 199, 289, color=(41, 44, 52))  # the track column (dev 12)
+        _rect(im, 196, 130, 199, 137, color=(70, 74, 82))  # the thumb (dev > floor)
+        return im
+
+    fs = [f for f in findings_of(thumb_fixture()) if f["invariant"] == "C1"]
+    check(
+        "C1 thumb-in-track fixture → one finding classified thumb",
+        len(fs) == 1 and fs[0]["classification"] == "thumb",
+    )
+
+    # (b) bare sliver: the same 8-px flush run WITHOUT the track —
+    # must classify real-clip, never thumb (no bare size threshold).
+    def sliver_fixture() -> Image.Image:
+        im = _canvas(200, 300)
+        _rect(im, 196, 130, 199, 137, color=(70, 74, 82))
+        return im
+
+    fs = [f for f in findings_of(sliver_fixture()) if f["invariant"] == "C1"]
+    check(
+        "C1 bare sliver fixture (no track) → classified real-clip",
+        len(fs) == 1 and fs[0]["classification"] == "real-clip",
+    )
+
+    # (c) chrome speck: a 3-px run at the frame periphery, no track.
+    speck = _canvas(200, 300)
+    _rect(speck, 197, 40, 199, 42, color=(70, 74, 82))
+    fs = [f for f in findings_of(speck) if f["invariant"] == "C1"]
+    check(
+        "C1 chrome-speck fixture (3-px run, no track) → classified chrome-speck",
+        len(fs) == 1 and fs[0]["classification"] == "chrome-speck",
+    )
+
+    # (d) real flush panel: a wide, strongly-deviating panel flush at
+    # the edge, extent past the severing floor → real-clip fix-now.
+    panel = _canvas(200, 300)
+    _rect(panel, 150, 100, 199, 160, color=(200, 200, 200))
+    fs = [f for f in findings_of(panel) if f["invariant"] == "C1"]
+    check(
+        "C1 real flush panel fixture → real-clip graded fix-now",
+        len(fs) == 1
+        and fs[0]["classification"] == "real-clip"
+        and fs[0]["grade"] == "fix-now",
+    )
     # (e) sub-severing real clip → real-clip graded fix-later (the
     # rubric's new home for the small real drift, law [L](c)).
     small_panel = _canvas(200, 300)
