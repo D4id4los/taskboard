@@ -364,13 +364,11 @@ jobs:
         # the native build (check-only: the headers are what matters).
         # mingw-w64 is the windows-gnu leg's cross C compiler (ring's
         # cc build; nothing on the target is ever linked — check-only).
-        run: |
-          sudo apt-get update && sudo apt-get install -y \
-            lld libdbus-1-dev libasound2-dev pkg-config \
-            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libwayland-dev \
-            libfontconfig1-dev \
-            gcc-aarch64-linux-gnu \
-            gcc-mingw-w64-x86-64
+        # Routed through the shared composite so the #1671 apt-get retry
+        # discipline lives in one place.
+        uses: ./.github/actions/install-build-deps
+        with:
+          extra-packages: gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64
 
       - uses: ./.github/actions/setup-rust
 
