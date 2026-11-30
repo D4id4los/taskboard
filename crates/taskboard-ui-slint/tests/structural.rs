@@ -28,5 +28,9 @@ mod seam_inventory;
 mod severing_census;
 #[path = "inventory/source_scan.rs"]
 mod source_scan;
+#[path = "inventory/ui_purity_inventory.rs"]
+mod ui_purity_inventory;
 #[path = "inventory/view_mount_inventory.rs"]
 mod view_mount_inventory;
+#[path = "inventory/widget_policy_inventory.rs"]
+mod widget_policy_inventory;
