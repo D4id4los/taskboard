@@ -14,13 +14,28 @@
 #      a branch whose commits exist nowhere but this machine (no
 #      origin/<branch> ref AND HEAD not contained in origin/main) is
 #      kept as never pushed;
-#   2. deletes target/llvm-cov-target from surviving worktrees (the
-#      coverage tree is spent once lcov.info exists; separate from the
+#   2. deletes target/llvm-cov-target from surviving worktrees AND
+#      <target-dir>/llvm-cov-target from surviving per-branch target dirs
+#      (the coverage tree is spent once lcov.info exists; separate from the
 #      incremental cache, so nothing else is invalidated) — skipped when
 #      an llvm-cov run appears active;
-#   3. exits nonzero when free space on the checkout's filesystem is
+#   3. audits scheme-D per-branch target dirs under
+#      WORKTREE_DOCTOR_TARGET_ROOT (default /var/tmp/taskboard-target,
+#      #1654 / #890 ruling, 2026-11-30 operator budget rulings): reports
+#      sizes, enforces BOTH the total-size budget (default 100 GiB) AND the
+#      target-dir filesystem free-space floor (default 100 GiB — measured
+#      on the target-dir disk independently from $ROOT because /var/tmp may
+#      live on a different mount), and AUTOMATICALLY evicts landed-branch
+#      dirs (branch fully contained in origin/main — strict ancestry or
+#      rebase-merged via `git cherry` — and not checked out in any
+#      surviving worktree) oldest first until both limits are satisfied.
+#      Non-landed branch dirs (and any dir whose branch cannot be proven
+#      landed) are NEVER evicted automatically; if either limit remains
+#      breached after all landed dirs are evicted, the doctor stops and
+#      exits nonzero;
+#   4. exits nonzero when free space on the checkout's filesystem is
 #      below the floor, so callers stop instead of filling the disk;
-#   4. applies the same fail-closed contract to MEMORY: exits nonzero
+#   5. applies the same fail-closed contract to MEMORY: exits nonzero
 #      when /proc/meminfo MemAvailable is below
 #      WORKTREE_DOCTOR_MIN_AVAIL_MIB (default 8192 — same constant and
 #      evidence base as MEMORY_GATE_MIN_AVAIL_MIB in
@@ -31,7 +46,7 @@
 #      exactly the 2026-11-17 global-OOM shape
 #      (.artifacts/reports/2026-11-17-oom-incident-concurrency-learning-report.md).
 #      Unreadable MemAvailable counts as below the floor.
-#   5. applies the same fail-closed contract to the host tmpfs /tmp
+#   6. applies the same fail-closed contract to the host tmpfs /tmp
 #      (#1650, the #1043 recurrence — a mutants run leaked multi-GB
 #      scratch onto tmpfs, which is RAM): reports the used percentage
 #      and exits nonzero at or above
@@ -66,7 +81,7 @@
 #
 # Env overrides:
 #   WORKTREE_DOCTOR_ROOT       anchor checkout (default: this repo root)
-#   WORKTREE_DOCTOR_MIN_FREE_G free-space floor in GiB (default: 25)
+#   WORKTREE_DOCTOR_MIN_FREE_G free-space floor in GiB on $ROOT (default: 25)
 #   WORKTREE_DOCTOR_MIN_AVAIL_MIB MemAvailable floor in MiB (default: 8192)
 #   WORKTREE_DOCTOR_GRACE_HOURS grace window in hours for a contained,
 #                               zero-unique-commit worktree whose branch
@@ -74,11 +89,28 @@
 #   WORKTREE_DOCTOR_TMPFS_MAX_USED_PCT
 #                               tmpfs /tmp used-percentage ceiling
 #                               (default: 80; at/above ⇒ nonzero exit)
+#   WORKTREE_DOCTOR_TARGET_ROOT per-branch target dirs root (default:
+#                               ${TASKBOARD_TARGET_ROOT:-/var/tmp/taskboard-target})
+#   WORKTREE_DOCTOR_TARGET_MAX_TOTAL_G
+#                               max total GiB across per-branch target dirs
+#                               before automatic landed eviction (default: 100)
+#   WORKTREE_DOCTOR_TARGET_MIN_FREE_G
+#                               min free GiB on the target-dir filesystem
+#                               before automatic landed eviction (default: 100)
+#   WORKTREE_DOCTOR_TARGET_MAX_TOTAL_KIB / WORKTREE_DOCTOR_TARGET_MIN_FREE_KIB
+#                               exact KiB overrides for the two target-dir
+#                               limits (default: *_G * 1024 * 1024; primarily
+#                               for MB-scale fixture tests)
 set -euo pipefail
 
 MIN_FREE_G="${WORKTREE_DOCTOR_MIN_FREE_G:-25}"
 MIN_AVAIL_MIB="${WORKTREE_DOCTOR_MIN_AVAIL_MIB:-8192}"
 TMPFS_MAX_USED_PCT="${WORKTREE_DOCTOR_TMPFS_MAX_USED_PCT:-80}"
+TARGET_ROOT="${WORKTREE_DOCTOR_TARGET_ROOT:-${TASKBOARD_TARGET_ROOT:-/var/tmp/taskboard-target}}"
+TARGET_MAX_TOTAL_G="${WORKTREE_DOCTOR_TARGET_MAX_TOTAL_G:-100}"
+TARGET_MIN_FREE_G="${WORKTREE_DOCTOR_TARGET_MIN_FREE_G:-100}"
+TARGET_MAX_TOTAL_KIB="${WORKTREE_DOCTOR_TARGET_MAX_TOTAL_KIB:-$(( TARGET_MAX_TOTAL_G * 1024 * 1024 ))}"
+TARGET_MIN_FREE_KIB="${WORKTREE_DOCTOR_TARGET_MIN_FREE_KIB:-$(( TARGET_MIN_FREE_G * 1024 * 1024 ))}"
 # #1425: canonical (pwd -P) — `git worktree list --porcelain` reports
 # canonical paths, and the orphan check below compares path strings.
 # Through a symlinked checkout path (e.g. /home/viktoria/src → …), a
@@ -216,7 +248,245 @@ else
       echo "SCRUB  coverage tree:         $wt"
     fi
   done
+  if [ -d "$TARGET_ROOT" ]; then
+    shopt -s nullglob
+    for td in "$TARGET_ROOT"/*; do
+      if [ ! -L "$td" ] && [ -d "$td/llvm-cov-target" ]; then
+        rm -rf -- "$td/llvm-cov-target"
+        echo "SCRUB  coverage tree:         $td"
+      fi
+    done
+    shopt -u nullglob
+  fi
 fi
+
+# Scheme D (#1654 / #890): per-branch target-dir budget and automatic
+# oldest-first eviction of landed branches.
+#
+# Dual limit (2026-11-30 operator rulings):
+#   1. total size of per-branch target dirs <= TARGET_MAX_TOTAL_KIB (100 GiB)
+#   2. free disk space on TARGET_ROOT's mount >= TARGET_MIN_FREE_KIB (100 GiB)
+# Whichever limit is hit first triggers automatic eviction of landed-branch
+# dirs (oldest mtime first) until both limits are met. Non-landed dirs (and
+# dirs whose branch cannot be proven landed) are NEVER auto-evicted; if either
+# limit remains breached afterwards, the doctor stops nonzero.
+format_kib() {
+  local kib="$1"
+  LC_ALL=C awk -v k="$kib" 'BEGIN {
+    if (k >= 1048576) printf "%.1fG", k / 1048576;
+    else if (k >= 1024) printf "%.1fM", k / 1024;
+    else printf "%dK", k;
+  }'
+}
+
+# A commit is contained in origin/main if it is either a strict git ancestor
+# OR patch-equivalent under `git cherry` (all `-` lines, zero `+` lines).
+# `main` is rebase-merged on GitHub (AGENTS §8), so landed local branches
+# carry rewritten SHAs and fail `merge-base --is-ancestor` while having zero
+# unmerged `+` commits in `git cherry`. Even an `--allow-empty` unmerged
+# commit emits `+` in `git cherry` and stays protected.
+commit_contained_in_origin_main() {
+  local sha="$1"
+  [ -n "$origin_main" ] || return 1
+  if git -C "$ROOT" merge-base --is-ancestor "$sha" "$origin_main" 2>/dev/null; then
+    return 0
+  fi
+  local cherry_out
+  if cherry_out="$(git -C "$ROOT" cherry "$origin_main" "$sha" 2>/dev/null)" \
+     && [ -n "$cherry_out" ] \
+     && grep -q '^-' <<<"$cherry_out" \
+     && ! grep -q '^+' <<<"$cherry_out"; then
+    return 0
+  fi
+  return 1
+}
+
+# Find the nearest existing directory for TARGET_ROOT so the disk free-space
+# floor is enforced even before the first per-branch target dir exists.
+target_df_probe="$TARGET_ROOT"
+while [ ! -d "$target_df_probe" ] && [ "$target_df_probe" != "/" ] && [ -n "$target_df_probe" ]; do
+  target_df_probe="$(dirname "$target_df_probe")"
+done
+[ -d "$target_df_probe" ] || target_df_probe="/var/tmp"
+
+# Surviving registered worktrees (re-queried after Step 1 removals) protect
+# their checked-out branches from target-dir eviction.
+declare -A ACTIVE_BRANCHES=()
+if surviving_porcelain="$(git -C "$ROOT" worktree list --porcelain 2>/dev/null)"; then
+  while IFS= read -r ab; do
+    [ -n "$ab" ] && ACTIVE_BRANCHES["$ab"]=1
+  done < <(sed -n 's|^branch refs/heads/||p' <<<"$surviving_porcelain")
+fi
+
+# Reverse-slug map (same LC_ALL=C [^A-Za-z0-9._-] -> '-' rule as
+# scripts/target-dir-for-branch.sh) used when a directory lacks
+# .taskboard-branch (e.g. created manually). Collisions are marked <AMBIGUOUS>
+# and kept rather than guessed.
+declare -A SLUG_TO_BRANCH=()
+if [ -d "$TARGET_ROOT" ]; then
+  while IFS=$'\t' read -r b_slug b_name; do
+    [ -n "$b_slug" ] || continue
+    if [ -z "${SLUG_TO_BRANCH[$b_slug]+x}" ]; then
+      SLUG_TO_BRANCH["$b_slug"]="$b_name"
+    elif [ "${SLUG_TO_BRANCH[$b_slug]}" != "$b_name" ]; then
+      SLUG_TO_BRANCH["$b_slug"]="<AMBIGUOUS>"
+    fi
+  done < <(
+    git -C "$ROOT" for-each-ref --format='%(refname:short)' refs/heads refs/remotes/origin 2>/dev/null \
+      | sed 's|^origin/||' \
+      | grep -vxE 'origin|HEAD' \
+      | LC_ALL=C sort -u \
+      | LC_ALL=C awk '{
+          slug = $0
+          gsub(/[^A-Za-z0-9._-]/, "-", slug)
+          print slug "\t" $0
+        }'
+  )
+fi
+
+target_total_k=0
+declare -a LANDED_ENTRIES=()
+declare -a KEPT_ENTRIES=()
+if [ -d "$TARGET_ROOT" ]; then
+  shopt -s nullglob
+  for td in "$TARGET_ROOT"/*; do
+    if [ -L "$td" ] || [ ! -d "$td" ]; then
+      continue
+    fi
+    slug="$(basename "$td")"
+    size_k="$(du -sk -- "$td" 2>/dev/null | awk '{print $1}')" || size_k=0
+    [[ "$size_k" =~ ^[0-9]+$ ]] || size_k=0
+    target_total_k=$(( target_total_k + size_k ))
+    mtime="$(stat -c '%Y' -- "$td" 2>/dev/null)" || mtime=0
+    [[ "$mtime" =~ ^[0-9]+$ ]] || mtime=0
+
+    td_branch=""
+    keep_reason=""
+    if [ ! -L "$td/.taskboard-branch" ] && [ -f "$td/.taskboard-branch" ]; then
+      IFS= read -r td_branch <"$td/.taskboard-branch" || td_branch=""
+    fi
+    if [ -z "$td_branch" ]; then
+      if [ -n "${SLUG_TO_BRANCH[$slug]+x}" ]; then
+        if [ "${SLUG_TO_BRANCH[$slug]}" = "<AMBIGUOUS>" ]; then
+          keep_reason="ambiguous branch slug"
+        else
+          td_branch="${SLUG_TO_BRANCH[$slug]}"
+        fi
+      else
+        keep_reason="no matching branch ref"
+      fi
+    fi
+
+    if [ -z "$keep_reason" ]; then
+      if [ "$td_branch" = "main" ]; then
+        keep_reason="primary branch"
+      elif [ -n "${ACTIVE_BRANCHES[$td_branch]+x}" ]; then
+        keep_reason="active worktree"
+      elif [ -z "$origin_main" ]; then
+        keep_reason="origin/main unresolvable — report-only"
+      else
+        checked_refs=0
+        all_contained=1
+        for ref in "refs/heads/$td_branch" "refs/remotes/origin/$td_branch"; do
+          if ref_sha="$(git -C "$ROOT" rev-parse --verify --quiet "$ref" 2>/dev/null)"; then
+            checked_refs=$(( checked_refs + 1 ))
+            if ! commit_contained_in_origin_main "$ref_sha"; then
+              all_contained=0
+              break
+            fi
+          fi
+        done
+        if [ "$checked_refs" -eq 0 ]; then
+          keep_reason="branch ref missing — cannot prove landed"
+        elif [ "$all_contained" -eq 0 ]; then
+          keep_reason="non-landed branch"
+        fi
+      fi
+    fi
+
+    if [ -n "$keep_reason" ]; then
+      KEPT_ENTRIES+=("${keep_reason}"$'\t'"${size_k}"$'\t'"${td}")
+    else
+      LANDED_ENTRIES+=("${mtime}"$'\t'"${size_k}"$'\t'"${td}"$'\t'"${td_branch}")
+    fi
+  done
+  shopt -u nullglob
+fi
+
+read_target_free_k() {
+  df --output=avail -k "$target_df_probe" 2>/dev/null | tail -n 1 | tr -d '[:space:]'
+}
+
+target_free_unmeasurable=0
+target_free_k="$(read_target_free_k)"
+if [[ ! "$target_free_k" =~ ^[0-9]+$ ]]; then
+  target_free_unmeasurable=1
+  target_free_k=0
+fi
+
+target_budget_breached() {
+  (( target_total_k > TARGET_MAX_TOTAL_KIB )) && return 0
+  if (( target_free_unmeasurable == 0 )) && (( target_free_k < TARGET_MIN_FREE_KIB )); then
+    return 0
+  fi
+  return 1
+}
+
+if (( ${#LANDED_ENTRIES[@]} > 0 )); then
+  mapfile -t SORTED_LANDED < <(printf '%s\n' "${LANDED_ENTRIES[@]}" | LC_ALL=C sort -t $'\t' -k1,1n -k3,3)
+  for entry in "${SORTED_LANDED[@]}"; do
+    IFS=$'\t' read -r _mtime size_k td td_branch <<<"$entry"
+    size_fmt="$(format_kib "$size_k")"
+    if target_budget_breached; then
+      if [ ! -L "$td" ] && [ -d "$td" ]; then
+        rm -rf -- "$td"
+        echo "EVICT  (landed branch ${td_branch}, ${size_fmt}): $td"
+        if (( target_total_k >= size_k )); then
+          target_total_k=$(( target_total_k - size_k ))
+        else
+          target_total_k=0
+        fi
+        if (( target_free_unmeasurable == 0 )); then
+          new_free_k="$(read_target_free_k)"
+          if [[ "$new_free_k" =~ ^[0-9]+$ ]]; then
+            target_free_k="$new_free_k"
+          else
+            target_free_unmeasurable=1
+            target_free_k=0
+          fi
+        fi
+      fi
+    else
+      echo "KEEP   (landed, within budget, ${size_fmt}): $td"
+    fi
+  done
+fi
+
+if (( ${#KEPT_ENTRIES[@]} > 0 )); then
+  for entry in "${KEPT_ENTRIES[@]}"; do
+    IFS=$'\t' read -r reason size_k td <<<"$entry"
+    size_fmt="$(format_kib "$size_k")"
+    echo "KEEP   (${reason}, ${size_fmt}): $td"
+  done
+fi
+
+target_budget_failed=0
+echo "target-dirs total: $(format_kib "$target_total_k") (${target_total_k}K; budget: $(format_kib "$TARGET_MAX_TOTAL_KIB"))"
+if (( target_total_k > TARGET_MAX_TOTAL_KIB )); then
+  echo "ERROR  target-dirs total exceeds budget after evicting all landed branches (non-landed dirs are never auto-evicted)" >&2
+  target_budget_failed=1
+fi
+if (( target_free_unmeasurable == 1 )); then
+  echo "target-dirs disk free: ? (floor: $(format_kib "$TARGET_MIN_FREE_KIB")) — unmeasurable counts as below"
+  target_budget_failed=1
+else
+  echo "target-dirs disk free: $(format_kib "$target_free_k") (${target_free_k}K; floor: $(format_kib "$TARGET_MIN_FREE_KIB"))"
+  if (( target_free_k < TARGET_MIN_FREE_KIB )); then
+    echo "ERROR  target-dirs disk free space below floor after evicting all landed branches (non-landed dirs are never auto-evicted)" >&2
+    target_budget_failed=1
+  fi
+fi
+[ "$target_budget_failed" -eq 0 ] || exit 1
 
 if free_k="$(df --output=avail -k "$ROOT" 2>/dev/null | tail -n 1)"; then
   free_g=$(( free_k / 1024 / 1024 ))

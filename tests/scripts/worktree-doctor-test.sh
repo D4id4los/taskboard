@@ -37,6 +37,8 @@ git worktree add -q -b fresh-agent "$scratch/WT-fresh-agent" 2>/dev/null
 run_doctor() { # prints the doctor's decision rows (fixture repo only)
   (cd "$root" && WORKTREE_DOCTOR_ROOT="$scratch/repo" \
      WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+     WORKTREE_DOCTOR_TARGET_ROOT="$scratch/targets-empty" \
+     WORKTREE_DOCTOR_TARGET_MIN_FREE_G=0 \
      WORKTREE_DOCTOR_GRACE_HOURS="${1:-2}" \
      bash "$doctor") | grep -F "$scratch/"
 }
@@ -89,6 +91,8 @@ if utf8_locale="$(pick_utf8_locale)"; then
   doctor_err="$scratch/doctor.err"
   (cd "$root" && WORKTREE_DOCTOR_ROOT="$scratch/repo" \
      WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+     WORKTREE_DOCTOR_TARGET_ROOT="$scratch/targets-empty" \
+     WORKTREE_DOCTOR_TARGET_MIN_FREE_G=0 \
      WORKTREE_DOCTOR_GRACE_HOURS=0 LC_ALL="$utf8_locale" \
      bash "$doctor") >/dev/null 2>"$doctor_err"
   if grep -q "not in sorted order" "$doctor_err"; then
@@ -111,6 +115,8 @@ fi
 if [[ "$(df --output=fstype /tmp 2>/dev/null | tail -n 1 | tr -d '[:space:]')" == "tmpfs" ]]; then
   if (cd "$root" && WORKTREE_DOCTOR_ROOT="$scratch/repo" \
         WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+        WORKTREE_DOCTOR_TARGET_ROOT="$scratch/targets-empty" \
+        WORKTREE_DOCTOR_TARGET_MIN_FREE_G=0 \
         WORKTREE_DOCTOR_GRACE_HOURS=0 WORKTREE_DOCTOR_TMPFS_MAX_USED_PCT=0 \
         bash "$doctor") >/dev/null 2>&1; then
     echo "FAIL: doctor passed with tmpfs ceiling 0 (used > 0 always):" >&2
@@ -118,6 +124,8 @@ if [[ "$(df --output=fstype /tmp 2>/dev/null | tail -n 1 | tr -d '[:space:]')" =
   fi
   ceiling_line="$( (cd "$root" && WORKTREE_DOCTOR_ROOT="$scratch/repo" \
       WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+      WORKTREE_DOCTOR_TARGET_ROOT="$scratch/targets-empty" \
+      WORKTREE_DOCTOR_TARGET_MIN_FREE_G=0 \
       WORKTREE_DOCTOR_GRACE_HOURS=0 \
       bash "$doctor") 2>/dev/null | grep '^tmpfs /tmp:')"
   grep -q '% used' <<<"$ceiling_line" || {
@@ -129,6 +137,8 @@ if [[ "$(df --output=fstype /tmp 2>/dev/null | tail -n 1 | tr -d '[:space:]')" =
 else
   tmpfs_line="$( (cd "$root" && WORKTREE_DOCTOR_ROOT="$scratch/repo" \
       WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+      WORKTREE_DOCTOR_TARGET_ROOT="$scratch/targets-empty" \
+      WORKTREE_DOCTOR_TARGET_MIN_FREE_G=0 \
       WORKTREE_DOCTOR_GRACE_HOURS=0 \
       bash "$doctor") 2>/dev/null | grep '^tmpfs /tmp:')"
   grep -q 'not tmpfs' <<<"$tmpfs_line" || {
@@ -151,6 +161,8 @@ mkdir -p "$scratch/repo-WT-symlink-orphan"
 symlink_out="$scratch/doctor-symlink.out"
 (cd "$root" && WORKTREE_DOCTOR_ROOT="$scratch/linkdir/repo" \
    WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+   WORKTREE_DOCTOR_TARGET_ROOT="$scratch/targets-empty" \
+   WORKTREE_DOCTOR_TARGET_MIN_FREE_G=0 \
    WORKTREE_DOCTOR_GRACE_HOURS=0 \
    bash "$doctor") >"$symlink_out" 2>/dev/null
 if grep "^WARN" "$symlink_out" | grep -qF "$scratch/repo-WT-unique-agent"; then
@@ -164,3 +176,190 @@ grep "^WARN" "$symlink_out" | grep -qF "$scratch/repo-WT-symlink-orphan" || {
   exit 1
 }
 echo "worktree-doctor fixture: 6/6 ok"
+
+# ---------------------------------------------------------------------------
+# 7–13. #1654 scheme-D per-branch target-dir eviction + dual budget checks.
+# ---------------------------------------------------------------------------
+# Build a dedicated fixture repo for target-dir cases so worktree state from
+# tests 1–6 does not interfere.
+trepo="$scratch/target-repo"
+targets="$scratch/fake-targets"
+mkdir -p "$targets"
+git -C "$scratch" init --quiet --initial-branch=main target-repo
+git -C "$trepo" config user.email test@example.invalid
+git -C "$trepo" config user.name test
+echo base > "$trepo/base.txt"
+git -C "$trepo" add base.txt
+git -C "$trepo" commit -q -m base
+base_sha="$(git -C "$trepo" rev-parse HEAD)"
+
+# Strict-ancestor landed branch (old)
+git -C "$trepo" checkout -q -b feat/landed-old
+echo old > "$trepo/old.txt"
+git -C "$trepo" add old.txt
+git -C "$trepo" commit -q -m "landed old"
+landed_old_sha="$(git -C "$trepo" rev-parse HEAD)"
+
+# Second strict-ancestor landed branch (newer)
+git -C "$trepo" checkout -q main
+git -C "$trepo" merge -q --ff-only "$landed_old_sha"
+git -C "$trepo" checkout -q -b feat/landed-new
+echo new > "$trepo/new.txt"
+git -C "$trepo" add new.txt
+git -C "$trepo" commit -q -m "landed new"
+landed_new_sha="$(git -C "$trepo" rev-parse HEAD)"
+git -C "$trepo" checkout -q main
+git -C "$trepo" merge -q --ff-only "$landed_new_sha"
+
+# Rebase-merged landed branch: branched off base_sha, cherry-picked onto main
+# (different SHA, NOT a strict git ancestor — the GitHub rebase-merge shape).
+git -C "$trepo" checkout -q -b fix/rebased-landed "$base_sha"
+echo rebased > "$trepo/rebased.txt"
+git -C "$trepo" add rebased.txt
+git -C "$trepo" commit -q -m "rebased change"
+rebased_sha="$(git -C "$trepo" rev-parse HEAD)"
+git -C "$trepo" checkout -q main
+git -C "$trepo" cherry-pick "$rebased_sha" >/dev/null
+
+# Advance origin/main to main's tip.
+git -C "$trepo" update-ref refs/remotes/origin/main "$(git -C "$trepo" rev-parse HEAD)"
+
+# Non-landed branch (carries unique unmerged commit)
+git -C "$trepo" checkout -q -b feat/in-flight
+echo wip > "$trepo/wip.txt"
+git -C "$trepo" add wip.txt
+git -C "$trepo" commit -q -m "in-flight wip"
+git -C "$trepo" checkout -q main
+
+# Landed branch that STILL has a surviving registered worktree (dirty, so
+# Step 1 keeps the worktree — its target dir must stay protected too).
+git -C "$trepo" worktree add -q -b feat/active-landed "$scratch/target-repo-WT-feat-active-landed" "$landed_old_sha"
+echo dirty > "$scratch/target-repo-WT-feat-active-landed/dirty.txt"
+
+make_filler_dir() { # make_filler_dir <dir> <mb> <touch-timestamp> [branch-meta]
+  local d="$1" mb="$2" ts="$3" meta="${4:-}"
+  mkdir -p "$d"
+  dd if=/dev/zero of="$d/blob.bin" bs=1M count="$mb" status=none
+  if [[ -n "$meta" ]]; then
+    printf '%s\n' "$meta" >"$d/.taskboard-branch"
+  fi
+  touch -t "$ts" "$d"
+}
+
+run_target_doctor() { # run_target_doctor <max_total_kib> <min_free_kib> <out_file>
+  local max_k="$1" min_free_k="$2" out="$3"
+  (cd "$root" && WORKTREE_DOCTOR_ROOT="$trepo" \
+     WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+     WORKTREE_DOCTOR_GRACE_HOURS=0 \
+     WORKTREE_DOCTOR_TARGET_ROOT="$targets" \
+     WORKTREE_DOCTOR_TARGET_MAX_TOTAL_KIB="$max_k" \
+     WORKTREE_DOCTOR_TARGET_MIN_FREE_KIB="$min_free_k" \
+     bash "$doctor") >"$out" 2>&1
+}
+
+# Seed 4 dirs of 2 MiB each (~8 MiB total):
+#   - feat-landed-old   (oldest, NO .taskboard-branch -> proves reverse-slug)
+#   - fix-rebased-landed (second oldest, with .taskboard-branch -> proves cherry)
+#   - feat-landed-new   (newest landed, with .taskboard-branch)
+#   - feat-in-flight    (non-landed, oldest mtime of all -> must NEVER evict)
+#   - feat-active-landed (landed + active dirty worktree -> must NEVER evict)
+make_filler_dir "$targets/feat-in-flight"     2 202601010000 "feat/in-flight"
+make_filler_dir "$targets/feat-active-landed" 2 202601010100 "feat/active-landed"
+make_filler_dir "$targets/feat-landed-old"    2 202601020000 ""
+make_filler_dir "$targets/fix-rebased-landed" 2 202601030000 "fix/rebased-landed"
+make_filler_dir "$targets/feat-landed-new"    2 202601040000 "feat/landed-new"
+
+# 7. Under both limits (20 MiB budget, 0 free floor) -> nothing evicted, exit 0.
+out7="$scratch/t7.out"
+run_target_doctor $((20 * 1024)) 0 "$out7" || {
+  echo "FAIL 7: doctor failed when under target-dir budget:" >&2
+  cat "$out7" >&2
+  exit 1
+}
+for d in feat-in-flight feat-active-landed feat-landed-old fix-rebased-landed feat-landed-new; do
+  [[ -d "$targets/$d" ]] || { echo "FAIL 7: $d was evicted while under budget" >&2; exit 1; }
+done
+grep -q '^target-dirs total:' "$out7" || { echo "FAIL 7: missing target-dirs total summary" >&2; exit 1; }
+grep -q '^target-dirs disk free:' "$out7" || { echo "FAIL 7: missing target-dirs disk free summary" >&2; exit 1; }
+echo "worktree-doctor fixture: 7/7 ok (under budget -> all kept, sizes reported)"
+
+# 8. Total-size limit hit (7 MiB budget for ~10 MiB total): must evict
+#    oldest landed (feat-landed-old) + second-oldest rebase-merged landed
+#    (fix-rebased-landed), STOP once total <= 7 MiB (~6 MiB left), keeping
+#    newest landed (feat-landed-new), active-worktree landed
+#    (feat-active-landed), and non-landed (feat-in-flight), exit 0.
+out8="$scratch/t8.out"
+run_target_doctor $((7 * 1024)) 0 "$out8" || {
+  echo "FAIL 8: doctor failed after meeting total budget via landed eviction:" >&2
+  cat "$out8" >&2
+  exit 1
+}
+[[ ! -d "$targets/feat-landed-old" ]] || { echo "FAIL 8: oldest landed dir was not evicted" >&2; exit 1; }
+[[ ! -d "$targets/fix-rebased-landed" ]] || { echo "FAIL 8: rebase-merged landed dir was not evicted" >&2; exit 1; }
+[[ -d "$targets/feat-landed-new" ]] || { echo "FAIL 8: newest landed dir was over-evicted after budget was met" >&2; exit 1; }
+[[ -d "$targets/feat-in-flight" ]] || { echo "FAIL 8: non-landed dir was evicted" >&2; exit 1; }
+[[ -d "$targets/feat-active-landed" ]] || { echo "FAIL 8: active-worktree landed dir was evicted" >&2; exit 1; }
+grep -q '^EVICT ' "$out8" || { echo "FAIL 8: missing EVICT decision line" >&2; exit 1; }
+echo "worktree-doctor fixture: 8/8 ok (oldest-first + rebase-merged + stop boundary + active/non-landed kept)"
+
+# 9. Total budget impossible with landed dirs alone (3 MiB budget; ~4 MiB in
+#    protected non-landed + active-worktree dirs, 2 MiB in feat-landed-new):
+#    evicts feat-landed-new, keeps non-landed & active-worktree, exits NONZERO.
+out9="$scratch/t9.out"
+if run_target_doctor $((3 * 1024)) 0 "$out9"; then
+  echo "FAIL 9: doctor exited 0 despite total budget still breached by non-landed dirs:" >&2
+  cat "$out9" >&2
+  exit 1
+fi
+[[ ! -d "$targets/feat-landed-new" ]] || { echo "FAIL 9: remaining landed dir was not evicted" >&2; exit 1; }
+[[ -d "$targets/feat-in-flight" ]] || { echo "FAIL 9: non-landed dir was evicted under budget pressure" >&2; exit 1; }
+[[ -d "$targets/feat-active-landed" ]] || { echo "FAIL 9: active-worktree dir was evicted under budget pressure" >&2; exit 1; }
+echo "worktree-doctor fixture: 9/9 ok (budget breach with only protected dirs -> stops nonzero, preserves protected)"
+
+# 10. Disk-free floor breached (set floor 100 GiB above actual disk free, total
+#     budget generous at 50 MiB): must automatically evict landed dir AND keep
+#     non-landed dir AND exit NONZERO because disk free cannot meet floor.
+make_filler_dir "$targets/feat-landed-old" 2 202601020000 "feat/landed-old"
+actual_free_k="$(df --output=avail -k "$targets" | tail -n 1 | tr -d '[:space:]')"
+unreachable_free_k=$(( actual_free_k + 100 * 1024 * 1024 ))
+out10="$scratch/t10.out"
+if run_target_doctor $((50 * 1024)) "$unreachable_free_k" "$out10"; then
+  echo "FAIL 10: doctor exited 0 despite target-dir disk-free floor breach:" >&2
+  cat "$out10" >&2
+  exit 1
+fi
+[[ ! -d "$targets/feat-landed-old" ]] || { echo "FAIL 10: landed dir was not evicted on disk-free floor trigger" >&2; exit 1; }
+[[ -d "$targets/feat-in-flight" ]] || { echo "FAIL 10: non-landed dir was evicted on disk-free floor trigger" >&2; exit 1; }
+echo "worktree-doctor fixture: 10/10 ok (disk-free floor triggers landed eviction, preserves non-landed, stops nonzero)"
+
+# 11. Unknown directory (no matching branch ref in git) is NEVER auto-evicted
+#     even when total budget is breached (fail-closed toward KEEP).
+make_filler_dir "$targets/mystery-orphan-dir" 2 202601010000 ""
+out11="$scratch/t11.out"
+if run_target_doctor $((1 * 1024)) 0 "$out11"; then
+  echo "FAIL 11: doctor exited 0 despite unknown dir exceeding budget:" >&2
+  cat "$out11" >&2
+  exit 1
+fi
+[[ -d "$targets/mystery-orphan-dir" ]] || { echo "FAIL 11: unprovable unknown dir was auto-evicted" >&2; exit 1; }
+rm -rf "$targets/mystery-orphan-dir"
+echo "worktree-doctor fixture: 11/11 ok (unresolvable dir preserved, stops nonzero)"
+
+# 12. Coverage tree inside a branch target dir (<dir>/llvm-cov-target) is
+#     scrubbed BEFORE budget evaluation (skipped if llvm-cov is active on host).
+mkdir -p "$targets/feat-in-flight/llvm-cov-target"
+dd if=/dev/zero of="$targets/feat-in-flight/llvm-cov-target/cov.bin" bs=1M count=4 status=none
+out12="$scratch/t12.out"
+if pgrep -f llvm-cov >/dev/null 2>&1; then
+  echo "worktree-doctor fixture: 12/12 ok (coverage scrub skipped: live llvm-cov process on host)"
+else
+  # Total without llvm-cov-target is ~4 MiB; with it is ~8 MiB. Budget 6 MiB
+  # passes ONLY if llvm-cov-target is scrubbed before budget accounting.
+  run_target_doctor $((6 * 1024)) 0 "$out12" || {
+    echo "FAIL 12: doctor failed — llvm-cov-target inside branch target dir was not scrubbed before budget check:" >&2
+    cat "$out12" >&2
+    exit 1
+  }
+  [[ ! -d "$targets/feat-in-flight/llvm-cov-target" ]] || { echo "FAIL 12: llvm-cov-target survived scrub" >&2; exit 1; }
+  echo "worktree-doctor fixture: 12/12 ok (branch target llvm-cov-target scrubbed before budget check)"
+fi
