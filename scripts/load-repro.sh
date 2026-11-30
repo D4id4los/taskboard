@@ -31,7 +31,7 @@ SELF_TEST=0
 # trap context that each one is actually gone before the pid files go
 # away. `kill -0` is polled with a bounded wait: SIGTERM delivery is
 # asynchronous, and a script has no asynchronous runtime to await.
-# shellcheck disable=SC2329 # registered via `trap cleanup EXIT INT TERM` below; shellcheck does not count trap registration as invocation
+# shellcheck disable=SC2317,SC2329 # invoked indirectly via `trap cleanup EXIT INT TERM` below; shellcheck does not count trap registration as an invocation site, so the body reads as unreachable (SC2317) and the function never called (SC2329 — older shellcheck versions report both)
 cleanup() {
     for pid_file in "$SPIN_DIR"/*.pid; do
         # Glob unmatched: no children were recorded.

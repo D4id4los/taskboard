@@ -16,9 +16,13 @@ python3 scripts/check_slint_tokens.py
 
 # Shellcheck over scripts/*.sh (#907): every gate/harness script is
 # lint-clean by policy; deliberate idioms carry inline `# shellcheck
-# disable=` waivers with recorded rationale. Runs only when a
-# shellcheck binary exists (the dev image may not have one; CI's
-# Security & License lane is the authoritative run).
+# disable=` waivers with recorded rationale. Runs only when the
+# linter is installed (the dev image may not have one; CI's dedicated
+# lint step over scripts/ is the authoritative run — #1676).
+# NOTE for future edits: no comment line may START with the word
+# "shellcheck" — the linter parses such a line as a directive and
+# fails the whole file (SC1072). Always phrase the leading word
+# differently ("the shellcheck step", "a shellcheck run", ...).
 if command -v shellcheck >/dev/null 2>&1; then
   echo "[pre-commit] shellcheck scripts/*.sh"
   shellcheck -x scripts/*.sh
