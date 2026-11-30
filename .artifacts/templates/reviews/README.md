@@ -5,11 +5,12 @@ templates/ that is never copied and filled in. Origin:
 .artifacts/reports/2026-11-25-recurring-review-agents-evaluation-report.md
 -->
 
-# Recurring Review Templates
+# Review & Triage Templates
 
-Four prompts for unattended, analysis-only idle-time runs. Each produces
-one report under `.artifacts/reports/` and `backlog:` issues per
-AGENTS.md §7, and fixes nothing.
+Five prompts for unattended, analysis-only idle-time runs (four
+recurring reviews plus one on-demand GUI observations triage pass).
+Each produces one report under `.artifacts/reports/` and `backlog:`
+issues per AGENTS.md §7, and fixes nothing.
 
 | Template | Slug | Cadence | Asks |
 |---|---|---|---|
@@ -17,9 +18,11 @@ AGENTS.md §7, and fixes nothing.
 | `ui-ux-design-review.md` | `ui-ux-design` | fortnightly, one slice per run | Does the interface work for its user: contrast, labels, icons, layout, heuristics |
 | `architecture-drift-review.md` | `architecture-drift` | monthly, one crate slice per run | Did new code keep the house architecture |
 | `watchlist-flaky-pass.md` | `watchlist-pass` | fortnightly | What happened on the flaky-test watchlist, and what should happen to each entry |
+| `gui-observations-triage.md` | `gui-observations-triage` | on-demand | Given a list of user-observed GUI issues, what causes them, how broad is each defect across views, and how should they be grouped into `backlog:` issues |
 
-All four bind `_common-rules.md` (safety frame, anchoring, ledger,
-issue hygiene, report form).
+All five bind `_common-rules.md` (safety frame, anchoring, issue
+hygiene, report form; the four recurring reviews also carry a
+previous-report ledger).
 
 ## How to queue a run
 
@@ -42,10 +45,16 @@ issue hygiene, report form).
   `Run the recurring review defined in .artifacts/templates/reviews/architecture-drift-review.md. …`
 - **Watchlist pass**
   `Run the recurring review defined in .artifacts/templates/reviews/watchlist-flaky-pass.md. …`
+- **GUI observations triage** (on-demand; append `Observations:` inline
+  or `Observations file: <path>`, plus optional build/environment
+  context — full template in §7 of that file)
+  `Run the GUI observations triage defined in .artifacts/templates/reviews/gui-observations-triage.md. It is an unattended, analysis-only idle-time run: that template, the common rules it binds, and AGENTS.md are the whole instruction. Do not ask questions — deliver the report and the GitHub issues the template specifies.`
 
-A run has no guaranteed start time. Every template anchors its window
-on the previous report of its family, so a late run reviews everything
-since the last one and nothing is missed or done twice.
+A run has no guaranteed start time. Every recurring template anchors
+its window on the previous report of its family, so a late run reviews
+everything since the last one and nothing is missed or done twice; the
+on-demand triage pass reconciles against current `HEAD` and existing
+GitHub issues instead.
 
 ## What a run may do
 
@@ -72,7 +81,7 @@ labels, or stop a process by name.
   finding.
 - To change a shared rule, edit `_common-rules.md`. The **binding
   prelude** at the top of each template restates the safety frame and
-  must read identically in all four — change them together.
+  must read identically in all five — change them together.
 - Reports are untracked until committed with the next docs change.
 
 ## Tracking what the reviews found
