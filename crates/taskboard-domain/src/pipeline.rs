@@ -9823,6 +9823,105 @@ mod duplicate_reconcile_tests {
         );
         assert_eq!(app.stacks.len(), 2);
     }
+
+    #[test]
+    fn a_contested_orphan_inside_the_stack_create_window_stays_put() {
+        // §2b's contested guard consults the board-scoped task ref index:
+        // the orphan's nested card resolves to a live bound task of this
+        // board, so the crash-window collapse refuses even though the
+        // survivor stack's own create is pending in the outbox.
+        let mut orphan = remote_stack(2, BASE + 10);
+        orphan.title = "stack 1".into();
+        orphan.order = 1;
+        let mut nested = twin(2, 950, BASE + 10);
+        nested.title = "nested".into();
+        let mut task = bound_task(800);
+        task.remote = Some(nested.id);
+        task.title = "nested".into();
+        let state = base_state(task);
+        let stack_id = local_stack().id;
+        let create_op = PendingOp {
+            op_id: OpId(Uuid::from_u128(710)),
+            op: LocalOp::CreateStack(stack_id),
+            queued_at: ts(BASE),
+        };
+        let (app, actions, _) = run(
+            &state,
+            &[create_op],
+            &snapshot(vec![remote_stack(1, BASE), orphan], vec![nested]),
+            &[],
+        );
+        assert_eq!(
+            app.stacks.len(),
+            2,
+            "the contested orphan is adopted, not collapsed"
+        );
+        assert!(
+            enqueued_ref_deletes(&actions)
+                .iter()
+                .all(|op| !matches!(op, LocalOp::DeleteRemoteStack { .. })),
+            "no stack delete fires for a contested orphan"
+        );
+    }
+
+    #[test]
+    fn only_the_creates_own_echo_suppresses_its_section_4b_completion() {
+        // DEC-6 via §4b: `echoed_this_cycle` keys on the signature's OWN
+        // op id. The pending create (701) completes true even though a
+        // sibling create's (700) applied echo rides the same cycle's
+        // pushes; only an echo of 701 itself would suppress it.
+        let mut a = bound_task(500);
+        a.remote = None;
+        a.remote_seen = None;
+        let mut b = bound_task(600);
+        b.remote = None;
+        b.remote_seen = None;
+        let state = {
+            let mut s = base_state(a.clone());
+            s.tasks.insert(b.id, b.clone());
+            s
+        };
+        let mut card_a = remote_task(1, 900, BASE + 10);
+        card_a.title = "LOCAL 500".into();
+        card_a.created_at = ts(BASE + 10);
+        let mut card_b = remote_task(1, 901, BASE + 10);
+        card_b.title = "LOCAL 600".into();
+        card_b.created_at = ts(BASE + 10);
+        let create_a = PendingOp {
+            op_id: OpId(Uuid::from_u128(700)),
+            op: LocalOp::CreateTask(a.id),
+            queued_at: ts(BASE),
+        };
+        let create_b = PendingOp {
+            op_id: OpId(Uuid::from_u128(701)),
+            op: LocalOp::CreateTask(b.id),
+            queued_at: ts(BASE),
+        };
+        let (app, actions, _) = run(
+            &state,
+            &[create_a, create_b],
+            &single_stack_snapshot(vec![card_a.clone(), card_b], BASE),
+            &[echo_push(700, card_a)],
+        );
+        assert_eq!(app.tasks.len(), 2, "no duplicate rows adopted");
+        assert_eq!(
+            app.tasks[&b.id].remote,
+            Some(card_ref(1, 901)),
+            "the pending create's twin collapsed and rebound to the survivor"
+        );
+        assert!(
+            actions.iter().any(
+                |action| matches!(action, PersistenceAction::CompleteOp(id) if *id == OpId(Uuid::from_u128(701)))
+            ),
+            "the pending create completes true: only its own echo suppresses the §4b completion"
+        );
+        assert!(
+            actions.iter().any(
+                |action| matches!(action, PersistenceAction::CompleteOp(id) if *id == OpId(Uuid::from_u128(700)))
+            ),
+            "the echoed create completes in §1"
+        );
+    }
 }
 
 #[cfg(test)]
