@@ -601,7 +601,7 @@ fn undo_on_board_and_redo_on_board_commands_round_trip() {
     let undo = StateCommand::UndoOnBoard { board };
     let redo = StateCommand::RedoOnBoard {
         board,
-        consent: false,
+        consent: crate::messages::RedoConsent::None,
     };
     for command in [undo, redo] {
         let json = serde_json::to_string(&command).expect("serializes");
@@ -784,10 +784,10 @@ fn us2_s1_both_windows_carry_the_enrichment() {
 
 // -- the OD-3 re-arm fact (wave-1 chunk 3, #357/#980) ----------------------
 
-/// `redo_delete_board` names the board iff the head's greatest child —
-/// the same `(created_at, id)` selection a bare `Redo` replans — is a
-/// stored `DeleteBoard`; a non-delete greatest child (or a delete that
-/// is not the greatest) names nothing.
+/// `redo_delete` names the `(entry, board)` target iff the head's
+/// greatest child — the same `(created_at, id)` selection a bare
+/// `Redo` replans — is a stored `DeleteBoard`; a non-delete greatest
+/// child (or a delete that is not the greatest) names nothing.
 #[test]
 fn the_undo_view_names_the_delete_redo_target() {
     let ids = CountingIds::new();
@@ -805,10 +805,18 @@ fn the_undo_view_names_the_delete_redo_target() {
         title: "older sibling".into(),
     };
     rename_child.board = Some(other);
+    let delete_id = delete_child.id;
     journal.entries = vec![root.clone(), delete_child, rename_child];
     journal.head = Some(root.id);
-    // The delete is the greatest child: the fact names its board.
-    assert_eq!(UndoView::derive(&journal).redo_delete_board, Some(board));
+    // The delete is the greatest child: the fact names both its entry
+    // and its board.
+    assert_eq!(
+        UndoView::derive(&journal).redo_delete,
+        Some(RedoDeleteTarget {
+            entry: delete_id,
+            board,
+        })
+    );
     // A NEWER non-delete child takes the greatest slot: the fact dies
     // even though an older delete child stays on the branch.
     let mut rename_tip = entry_at(&ids, Some(root.id), 400);
@@ -819,7 +827,7 @@ fn the_undo_view_names_the_delete_redo_target() {
     rename_tip.board = Some(board);
     journal.entries.push(rename_tip);
     assert_eq!(
-        UndoView::derive(&journal).redo_delete_board,
+        UndoView::derive(&journal).redo_delete,
         None,
         "a non-delete greatest child names nothing"
     );
@@ -828,7 +836,7 @@ fn the_undo_view_names_the_delete_redo_target() {
     let leaf = entry_at(&ids, None, 100);
     childless.entries = vec![leaf.clone()];
     childless.head = Some(leaf.id);
-    assert_eq!(UndoView::derive(&childless).redo_delete_board, None);
+    assert_eq!(UndoView::derive(&childless).redo_delete, None);
 }
 
 /// The scoped variant (#355): the fact follows the scope — only an
@@ -843,15 +851,19 @@ fn the_undo_view_scoped_redo_delete_fact_follows_the_scope() {
     let mut delete_in_b = entry_at(&ids, Some(root.id), 200);
     delete_in_b.command = crate::messages::StateCommand::DeleteBoard { board: board_b };
     delete_in_b.board = Some(board_b);
+    let delete_b_id = delete_in_b.id;
     journal.entries = vec![root.clone(), delete_in_b];
     journal.head = Some(root.id);
     assert_eq!(
-        UndoView::derive_for_board(&journal, board_a).redo_delete_board,
+        UndoView::derive_for_board(&journal, board_a).redo_delete,
         None,
         "the delete child is out of A's scope"
     );
     assert_eq!(
-        UndoView::derive_for_board(&journal, board_b).redo_delete_board,
-        Some(board_b)
+        UndoView::derive_for_board(&journal, board_b).redo_delete,
+        Some(RedoDeleteTarget {
+            entry: delete_b_id,
+            board: board_b,
+        })
     );
 }

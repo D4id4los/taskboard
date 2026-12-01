@@ -22,8 +22,8 @@ use taskboard_domain::ReminderKind;
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
 use taskboard_domain::{
     Color, CommandOutcome, ImportedReflection, LocalOp, NotifierMessage, PushOutcome, PushResult,
-    ReflectionEntry, RemoteBoard, StateCommand, SyncCommand, SyncErrorKind, SyncPhase, SyncReport,
-    SystemEvent, UserDataReport,
+    RedoConsent, ReflectionEntry, RemoteBoard, StateCommand, SyncCommand, SyncErrorKind, SyncPhase,
+    SyncReport, SystemEvent, UserDataReport,
 };
 use taskboard_state::{DayRollConfig, spawn_state_engine_with_user_data};
 
@@ -2586,7 +2586,10 @@ async fn s51_redo_reapplies_forward() {
     })
     .await;
     s.run(StateCommand::Undo).await;
-    s.run(StateCommand::Redo { consent: false }).await;
+    s.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await;
     s.snap("s51");
 }
 
@@ -2715,7 +2718,10 @@ async fn s54_reminder_rule_verbs_undo_through_pre_images() {
     })
     .await;
     s.run(StateCommand::Undo).await;
-    s.run(StateCommand::Redo { consent: false }).await;
+    s.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await;
     s.run(StateCommand::RemoveReminderRule {
         rule: *s
             .handle

@@ -36,6 +36,13 @@ pub struct FakeEngine {
     /// per command, across families (#1219). Fixture continuity,
     /// not an oracle.
     ledger: Vec<UndoFace>,
+    /// Deterministic journal-id counter for fake board-delete faces
+    /// (#1659 pinned-consent journeys).
+    next_journal_id: u128,
+    /// The typed refusal from the last `Redo` command that failed the
+    /// fake's OD-3 / #1659 consent gate (fixture continuity for the
+    /// stale-head journey).
+    last_redo_refusal: Option<taskboard_domain::CommandError>,
 }
 
 /// One continuity-bearing mutation's inverse (the ledger's entry,
@@ -92,6 +99,8 @@ enum BoardEditFace {
 /// D-3 no-fresh-id law's fake twin): board + live stacks + live tasks
 /// + live labels, restored as they were.
 struct BoardSubtreeFace {
+    /// Synthetic journal entry id for this delete face (#1659).
+    entry: taskboard_domain::JournalId,
     board: taskboard_domain::Board,
     stacks: Vec<taskboard_domain::Stack>,
     tasks: Vec<taskboard_domain::Task>,
@@ -117,22 +126,70 @@ impl FakeEngine {
         }
     }
 
+    /// The last typed refusal emitted by the fake's redo consent gate
+    /// (#1659).
+    pub fn last_redo_refusal(&self) -> Option<&taskboard_domain::CommandError> {
+        self.last_redo_refusal.as_ref()
+    }
+
+    /// Simulates a cross-lane head move (e.g. CLI delete + undo on
+    /// `board`) WITHOUT publishing a new snapshot to the UI yet — the
+    /// exact race window #1659 closes. Returns the new redo head's
+    /// journal id.
+    pub fn replace_redo_head_out_of_band(
+        &mut self,
+        board: taskboard_domain::BoardId,
+    ) -> taskboard_domain::JournalId {
+        let entry = Self::next_journal_id(&mut self.next_journal_id);
+        let snapshot = self.state.load();
+        let row = snapshot
+            .boards
+            .get(&board)
+            .expect("target board present in fixture")
+            .clone();
+        self.redoable
+            .push(UndoFace::BoardDeleted(Box::new(BoardSubtreeFace {
+                entry,
+                board: row,
+                stacks: Vec::new(),
+                tasks: Vec::new(),
+                labels: Vec::new(),
+                pushed: false,
+            })));
+        entry
+    }
+
+    fn next_journal_id(counter: &mut u128) -> taskboard_domain::JournalId {
+        *counter += 1;
+        taskboard_domain::JournalId::from_uuid(uuid::Uuid::from_u128(*counter))
+    }
+
+    fn top_redo_delete(redoable: &[UndoFace]) -> Option<taskboard_domain::RedoDeleteTarget> {
+        match redoable.last() {
+            Some(UndoFace::BoardDeleted(face)) => Some(taskboard_domain::RedoDeleteTarget {
+                entry: face.entry,
+                board: face.board.id,
+            }),
+            _ => None,
+        }
+    }
+
     /// The post-mutation undo-view posture (fixture continuity — the
     /// engine derives the view at every publish; the fake notes the
     /// fields the journeys read).
     fn note_board_mutation(state: &mut AppState) {
         state.undo.can_undo = true;
         state.undo.can_redo = false;
-        state.undo.redo_delete_board = None;
+        state.undo.redo_delete = None;
     }
 
     /// One board face's undo half: applies the inverse and answers the
-    /// redo-target fact (`Some(board)` iff the face is a delete — the
-    /// derived `redo_delete_board` field's fake twin).
+    /// redo-target fact (`Some(target)` iff the face is a delete — the
+    /// derived `redo_delete` field's fake twin).
     fn apply_board_undo(
         state: &mut AppState,
         face: &UndoFace,
-    ) -> Option<taskboard_domain::BoardId> {
+    ) -> Option<taskboard_domain::RedoDeleteTarget> {
         match face {
             UndoFace::BoardEdited(BoardEditFace::Renamed { id, before, .. }) => {
                 if let Some(row) = state.boards.get_mut(id) {
@@ -174,7 +231,10 @@ impl FakeEngine {
                     row.deleted = false;
                     state.labels.insert(row.id, row);
                 }
-                Some(face.board.id)
+                Some(taskboard_domain::RedoDeleteTarget {
+                    entry: face.entry,
+                    board: face.board.id,
+                })
             }
             _ => None,
         }
@@ -359,6 +419,8 @@ impl FakeEngine {
                 applied: 0,
                 ledger: Vec::new(),
                 redoable: Vec::new(),
+                next_journal_id: 0x1659_0000,
+                last_redo_refusal: None,
             },
         )
     }
@@ -698,7 +760,9 @@ impl FakeEngine {
                     if let Some(row) = state.boards.get(&board)
                         && !row.deleted
                     {
+                        let entry = Self::next_journal_id(&mut self.next_journal_id);
                         let subtree = BoardSubtreeFace {
+                            entry,
                             board: row.clone(),
                             stacks: state
                                 .stacks
@@ -844,23 +908,53 @@ impl FakeEngine {
                             self.redoable.push(face);
                             state.undo.can_undo = true;
                             state.undo.can_redo = true;
-                            state.undo.redo_delete_board = redo_delete;
+                            state.undo.redo_delete = redo_delete;
                         }
                         None => {}
                     }
                 }
-                // The redo leg's continuity (the wave-1 board verbs):
-                // replaying the popped face's `after` half re-lands the
-                // forward verb; the face returns to the ledger. The
-                // consent gate itself is the engine's (the fake just
-                // applies).
-                StateCommand::Redo { .. } => {
+                // The redo leg's continuity (the wave-1 board verbs;
+                // target-pinned consent #1659): enforces `ForEntry`
+                // mismatch and unconsented delete refusal so the
+                // journeys observe the typed refusal and unchanged
+                // state; otherwise pops and replays the `after` half.
+                StateCommand::Redo { consent } => {
+                    let top_entry = match self.redoable.last() {
+                        Some(UndoFace::BoardDeleted(face)) => Some(face.entry),
+                        _ => None,
+                    };
+                    if let taskboard_domain::RedoConsent::ForEntry(expected) = consent
+                        && top_entry != Some(expected)
+                    {
+                        self.last_redo_refusal =
+                            Some(taskboard_domain::CommandError::RedoTargetMismatch {
+                                expected,
+                                actual: top_entry,
+                            });
+                        state.undo.redo_delete = Self::top_redo_delete(&self.redoable);
+                        continue;
+                    }
+                    if let Some(UndoFace::BoardDeleted(face)) = self.redoable.last()
+                        && !consent.permits(face.entry)
+                    {
+                        self.last_redo_refusal =
+                            Some(taskboard_domain::CommandError::RedoConfirmationRequired {
+                                entry: face.entry,
+                                stacks: face.stacks.len(),
+                                tasks: face.tasks.len(),
+                                labels: face.labels.len(),
+                                pending_ops: 0,
+                                bound: face.board.remote.is_some(),
+                            });
+                        continue;
+                    }
+                    self.last_redo_refusal = None;
                     if let Some(face) = self.redoable.pop() {
                         Self::apply_board_redo(&mut state, &face);
                         self.ledger.push(face);
                         state.undo.can_undo = true;
                         state.undo.can_redo = !self.redoable.is_empty();
-                        state.undo.redo_delete_board = None;
+                        state.undo.redo_delete = Self::top_redo_delete(&self.redoable);
                     }
                 }
                 // The tracking verbs' continuity (round 9 chunk 11,

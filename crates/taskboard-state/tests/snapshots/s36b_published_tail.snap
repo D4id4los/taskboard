@@ -38,5 +38,5 @@ undo:
       label: Create stack
       payload: todo
   branch_children: []
-  redo_delete_board: ~
+  redo_delete: ~
 last_updated: "1970-01-01T10:05:00Z"

@@ -15,7 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use taskboard_domain::{
-    AppState, BoardId, ReviewCadence, SearchTarget, StackId, StateCommand, TaskChanges, TaskId,
+    AppState, BoardId, JournalId, RedoConsent, RedoDeleteTarget, ReviewCadence, SearchTarget,
+    StackId, StateCommand, TaskChanges, TaskId,
 };
 
 use crate::actions::ContextId;
@@ -620,20 +621,21 @@ pub enum Flow {
     /// the detail chips. Tag-color plan D-3 widens the payload to a
     /// subject enum — one flow, two mounts (the roster-only board
     /// mount carries no assignment toggles).
-    /// The OD-3 redo re-arm's consent strip (wave-1, #357/#980): the
-    /// `ConfirmDelete(Board)` shape armed over an *undone delete's
-    /// redo target* — the same ceremony, same strip, same caption
-    /// facts; the Confirm routes the consented `Redo` (the stored
-    /// delete re-plans, the redo pointer advances), the Cancel
+    /// The OD-3 redo re-arm's consent strip (wave-1, #357/#980; target
+    /// pinning #1659): the `ConfirmDelete(Board)` shape armed over an
+    /// *undone delete's redo target* — the same ceremony, same strip,
+    /// same caption facts, naming the armed board; the Confirm routes
+    /// `Redo { consent: RedoConsent::ForEntry(entry) }` (the stored
+    /// delete re-plans iff `entry` is still the redo head; otherwise
+    /// the engine refuses typed with `RedoTargetMismatch`), the Cancel
     /// dispatches nothing and leaves the redo entry on the stack. The
-    /// arming reads the published `UndoView::redo_delete_board` fact
-    /// (the UI command lane is fire-and-forget; the engine's typed
-    /// refusal can never arm the strip). Board death disarms at
-    /// reconcile; the flow lives only while the redo target still is
-    /// the head's greatest child (a foreign publish that moved the
-    /// target re-arms on the next attempt — the engine's own gate
-    /// re-refuses typed).
+    /// arming reads the published `UndoView::redo_delete` fact (the UI
+    /// command lane is fire-and-forget; the engine's typed refusal can
+    /// never arm the strip). Reconcile disarms on board death OR when
+    /// `state.undo.redo_delete` no longer equals this target (selection
+    /// changes never disarm).
     ConfirmBoardDeleteRedo {
+        entry: JournalId,
         board: BoardId,
     },
     Labels {
@@ -4672,39 +4674,50 @@ impl ViewState {
         }
     }
 
-    /// The redo re-arm's arm half (OD-3, wave-1): arms
-    /// `ConfirmBoardDeleteRedo` over the named board — the second
-    /// stroke (or the strip's Confirm) commits the consented redo;
-    /// a board no longer live answers with no outcomes (the caller
-    /// falls through to the plain dispatch; the engine refuses
-    /// typed — the inert posture).
+    /// The redo re-arm's arm half (OD-3, wave-1; pinned #1659): arms
+    /// `ConfirmBoardDeleteRedo` over the published `(entry, board)`
+    /// target — the second stroke for the SAME target (or the strip's
+    /// Confirm) commits the entry-pinned redo; a board no longer live
+    /// answers with no outcomes (the caller falls through to the plain
+    /// dispatch; the engine refuses typed — the inert posture).
     pub fn begin_board_delete_redo(
         &mut self,
         state: &AppState,
-        board: BoardId,
+        target: RedoDeleteTarget,
     ) -> Vec<FlowOutcome> {
-        if state.boards.get(&board).is_none_or(|row| row.deleted) {
+        if state
+            .boards
+            .get(&target.board)
+            .is_none_or(|row| row.deleted)
+        {
             return Vec::new();
         }
-        if *self.flow() == (Flow::ConfirmBoardDeleteRedo { board }) {
+        let next = Flow::ConfirmBoardDeleteRedo {
+            entry: target.entry,
+            board: target.board,
+        };
+        if *self.flow() == next {
             return self.commit_board_delete_redo();
         }
-        self.write_flow(Flow::ConfirmBoardDeleteRedo { board });
+        self.write_flow(next);
         vec![FlowOutcome::RefreshNow]
     }
 
-    /// The redo re-arm's confirm half: dispatches the consented redo
-    /// of the stored delete (the cascade re-runs, the redo pointer
-    /// advances) and clears the flow — the cancel exit dispatches
-    /// nothing and the entry stays on the stack (the pointer advances
-    /// only on committed commands).
+    /// The redo re-arm's confirm half: dispatches the entry-pinned redo
+    /// of the stored delete (the cascade re-runs iff `entry` is still
+    /// the redo head; otherwise the engine refuses typed) and clears
+    /// the flow — the cancel exit dispatches nothing and the entry
+    /// stays on the stack (the pointer advances only on committed
+    /// commands).
     fn commit_board_delete_redo(&mut self) -> Vec<FlowOutcome> {
-        let Flow::ConfirmBoardDeleteRedo { .. } = self.flow().clone() else {
+        let Flow::ConfirmBoardDeleteRedo { entry, .. } = self.flow().clone() else {
             return Vec::new();
         };
         self.write_flow(Flow::None);
         vec![
-            FlowOutcome::Command(StateCommand::Redo { consent: true }),
+            FlowOutcome::Command(StateCommand::Redo {
+                consent: RedoConsent::ForEntry(entry),
+            }),
             FlowOutcome::RefreshNow,
         ]
     }
@@ -5235,13 +5248,17 @@ impl ViewState {
             // The board ceremony strips (OP1): the armed board's
             // death ends the flow silently (the reconcile-vanish
             // pattern; the preview dies with the flow).
-            // The redo re-arm's strip (OD-3, wave-1): the armed
-            // subject is the redo target (the published fact's board),
-            // not the selection — a selection change must not disarm a
-            // consent ceremony the user explicitly invoked; only the
-            // board's own death does (then the redo attempt falls
-            // through and the engine refuses typed).
-            Flow::ConfirmBoardDeleteRedo { board } if !Self::board_live(state, board) => {
+            // The redo re-arm's strip (OD-3, wave-1; pinned #1659): the
+            // armed subject is the redo target (the published fact's
+            // `(entry, board)`), not the selection — a selection change
+            // must not disarm a consent ceremony the user explicitly
+            // invoked; board death OR any head move that changes
+            // `state.undo.redo_delete` disarms silently so a stale strip
+            // cannot stay mounted after a foreign publish.
+            Flow::ConfirmBoardDeleteRedo { entry, board }
+                if !Self::board_live(state, board)
+                    || state.undo.redo_delete != Some(RedoDeleteTarget { entry, board }) =>
+            {
                 self.write_flow(Flow::None);
             }
             Flow::ConfirmBoardArchive { board }
@@ -7580,12 +7597,16 @@ mod tests {
     #[test]
     fn redo_delete_strip_disarms_on_cancel_and_foreign_settle() {
         let (state, b1, _, _) = fixture();
+        let target = RedoDeleteTarget {
+            entry: JournalId::from_uuid(uuid::Uuid::from_u128(0x0016_5910)),
+            board: b1,
+        };
         let mut vs = ViewState::new();
         vs.reconcile(&state);
         vs.select_board(&state, b1);
         // The re-arm mounts the strip.
         assert_eq!(
-            vs.begin_board_delete_redo(&state, b1),
+            vs.begin_board_delete_redo(&state, target),
             vec![FlowOutcome::RefreshNow]
         );
         assert!(matches!(*vs.flow(), Flow::ConfirmBoardDeleteRedo { .. }));
@@ -7594,7 +7615,7 @@ mod tests {
         assert_eq!(*vs.flow(), Flow::None);
         // The foreign settle (the settle law): the same disarm.
         assert_eq!(
-            vs.begin_board_delete_redo(&state, b1),
+            vs.begin_board_delete_redo(&state, target),
             vec![FlowOutcome::RefreshNow]
         );
         assert_eq!(vs.settle_foreign(&state), vec![FlowOutcome::RefreshNow]);
@@ -10641,22 +10662,112 @@ mod edit_recur_tests {
             Flow::None,
             "the armed board's death ends the strip"
         );
-        // The redo strip (OD-3, wave-1): a foreign board does NOT disarm
-        // it — the armed subject is the redo target, never the selection
-        // — but the armed board's own death does (the redo attempt then
-        // falls through and the engine refuses typed).
-        vs.write_flow(Flow::ConfirmBoardDeleteRedo { board: board2 });
+        // The redo strip (OD-3, wave-1; pinned #1659): a foreign board
+        // does NOT disarm it while `redo_delete` still matches — the
+        // armed subject is the redo target, never the selection — but
+        // the armed board's own death does (even when `redo_delete`
+        // still names that entry, pinning `!Self::board_live` directly).
+        let redo_entry_2 = JournalId::from_uuid(uuid::Uuid::from_u128(0x0016_5920));
+        state.undo.redo_delete = Some(RedoDeleteTarget {
+            entry: redo_entry_2,
+            board: board2,
+        });
+        vs.write_flow(Flow::ConfirmBoardDeleteRedo {
+            entry: redo_entry_2,
+            board: board2,
+        });
         vs.reconcile(&state);
         assert!(
             matches!(*vs.flow(), Flow::ConfirmBoardDeleteRedo { .. }),
             "a selection-side foreign board does not disarm the redo strip"
         );
-        vs.write_flow(Flow::ConfirmBoardDeleteRedo { board: board1 });
+        let redo_entry_1 = JournalId::from_uuid(uuid::Uuid::from_u128(0x0016_5921));
+        state.undo.redo_delete = Some(RedoDeleteTarget {
+            entry: redo_entry_1,
+            board: board1,
+        });
+        vs.write_flow(Flow::ConfirmBoardDeleteRedo {
+            entry: redo_entry_1,
+            board: board1,
+        });
         vs.reconcile(&state);
         assert_eq!(
             *vs.flow(),
             Flow::None,
             "the armed redo board's death ends the strip"
+        );
+    }
+
+    /// #1659: `ConfirmBoardDeleteRedo` disarms on reconcile when the
+    /// published `UndoView.redo_delete` target moves (to `None` or to
+    /// another entry) or the armed board dies, while surviving an
+    /// unrelated board-selection switch.
+    #[test]
+    fn reconcile_disarms_board_delete_redo_when_target_changes_but_survives_selection_switch() {
+        let (mut state, board1, _, _) = fixture();
+        let (board2, _) = second_board(&mut state);
+        let entry1 = JournalId::from_uuid(uuid::Uuid::from_u128(0x0016_5901));
+        let entry2 = JournalId::from_uuid(uuid::Uuid::from_u128(0x0016_5902));
+        let target1 = RedoDeleteTarget {
+            entry: entry1,
+            board: board1,
+        };
+        state.undo.redo_delete = Some(target1);
+
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        assert_eq!(
+            vs.begin_board_delete_redo(&state, target1),
+            vec![FlowOutcome::RefreshNow]
+        );
+        assert_eq!(
+            *vs.flow(),
+            Flow::ConfirmBoardDeleteRedo {
+                entry: entry1,
+                board: board1,
+            }
+        );
+
+        // Switching selected board to board2 keeps the redo strip armed
+        // while `redo_delete` still names `target1`.
+        vs.select_board(&state, board2);
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::ConfirmBoardDeleteRedo {
+                entry: entry1,
+                board: board1,
+            },
+            "a selection switch does not disarm a live redo consent"
+        );
+
+        // A foreign publish moving the redo head to another entry disarms.
+        state.undo.redo_delete = Some(RedoDeleteTarget {
+            entry: entry2,
+            board: board2,
+        });
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "a different redo target disarms the stale strip"
+        );
+
+        // Re-arm on target2, then exhaust the redo line (`None`): disarms.
+        let target2 = RedoDeleteTarget {
+            entry: entry2,
+            board: board2,
+        };
+        assert_eq!(
+            vs.begin_board_delete_redo(&state, target2),
+            vec![FlowOutcome::RefreshNow]
+        );
+        state.undo.redo_delete = None;
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "exhausting the redo target disarms the stale strip"
         );
     }
 

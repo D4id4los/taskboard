@@ -17,8 +17,8 @@ use support::driver::JourneyDriver as _;
 use support::fixture;
 use support::harness::Harness;
 
-use taskboard_domain::StateCommand;
 use taskboard_domain::ids::BoardId;
+use taskboard_domain::{CommandError, RedoConsent, StateCommand};
 use taskboard_ui_slint::actions::ActionId;
 
 /// Mounts the two-board fixture on the board view (the ceremonies
@@ -123,7 +123,12 @@ fn us1_s3_board_verb_redo_replays() {
         harness.driver.advance_time(0);
         let drained = harness.engine.drain();
         assert!(
-            matches!(&drained[..], [StateCommand::Redo { consent: false }]),
+            matches!(
+                &drained[..],
+                [StateCommand::Redo {
+                    consent: RedoConsent::None
+                }]
+            ),
             "the redo reflex routes the bare engine verb: {drained:?}"
         );
         harness.engine.settle(&harness.handle);
@@ -296,6 +301,13 @@ fn us2_s5_redo_of_delete_re_arms_confirm() {
         harness.press(ActionId::AppUndo);
         harness.driver.advance_time(0);
         harness.engine.settle(&harness.handle);
+        let pinned = harness
+            .engine
+            .snapshot()
+            .undo
+            .redo_delete
+            .expect("the undo published the pinned redo-delete target");
+        assert_eq!(pinned.board, board);
         // The redo reflex re-arms: nothing dispatches, the strip mounts.
         harness.press(ActionId::AppRedo);
         harness.driver.advance_time(0);
@@ -309,16 +321,19 @@ fn us2_s5_redo_of_delete_re_arms_confirm() {
             harness.handle.window().get_board_delete_armed(),
             "the SAME consent strip re-arms"
         );
-        // Confirm: the consented redo dispatches and the cascade re-runs.
+        // Confirm: the entry-pinned redo dispatches and the cascade re-runs.
         harness
             .handle
             .window()
             .invoke_board_delete_strip_confirmed();
         harness.driver.advance_time(0);
         let drained = harness.engine.drain();
-        assert!(
-            matches!(&drained[..], [StateCommand::Redo { consent: true }]),
-            "the confirm exit routes the consented redo: {drained:?}"
+        assert_eq!(
+            drained,
+            vec![StateCommand::Redo {
+                consent: RedoConsent::ForEntry(pinned.entry),
+            }],
+            "the confirm exit routes the entry-pinned redo"
         );
         harness.engine.settle(&harness.handle);
         let snapshot = harness.engine.snapshot();
@@ -326,6 +341,76 @@ fn us2_s5_redo_of_delete_re_arms_confirm() {
         assert!(
             !snapshot.undo.can_redo,
             "the redo pointer advanced (the branch is adopted)"
+        );
+    });
+}
+
+/// US-2/S5 (W-7, AC-4, #1659): the re-armed strip passes the published
+/// entry id in `RedoConsent::ForEntry(entry)`, and when a cross-lane
+/// action moves the redo head before Confirm lands, the engine refuses
+/// typed (`CommandError::RedoTargetMismatch`) without deleting either
+/// board and leaves the strip disarmed.
+#[test]
+fn us2_s5_redo_consent_pins_target_and_refuses_stale_head() {
+    let (_fixture, state) = fixture::two_board_state();
+    board_journey(state, |harness| {
+        let boards: Vec<BoardId> = harness.engine.snapshot().boards.keys().copied().collect();
+        let (board_a, board_b) = (boards[0], boards[1]);
+        commit_board_delete(harness);
+        harness.engine.settle(&harness.handle);
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        let pinned = harness
+            .engine
+            .snapshot()
+            .undo
+            .redo_delete
+            .expect("published redo-delete target");
+        assert_eq!(pinned.board, board_a);
+
+        // Arm the redo consent strip.
+        harness.press(ActionId::AppRedo);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_board_delete_armed());
+
+        // Cross-lane race: another delete+undo replaces the redo head
+        // before the UI receives a publish.
+        let newer_entry = harness.engine.replace_redo_head_out_of_band(board_b);
+
+        // User confirms the stale strip: Confirm carries the pinned
+        // entry from the armed snapshot.
+        harness
+            .handle
+            .window()
+            .invoke_board_delete_strip_confirmed();
+        harness.driver.advance_time(0);
+        let drained = harness.engine.drain();
+        assert_eq!(
+            drained,
+            vec![StateCommand::Redo {
+                consent: RedoConsent::ForEntry(pinned.entry),
+            }],
+            "confirm pins the armed entry id"
+        );
+
+        // Engine settles the stale consent: typed mismatch refusal,
+        // neither board is deleted, and the strip stays disarmed.
+        harness.engine.settle(&harness.handle);
+        assert_eq!(
+            harness.engine.last_redo_refusal(),
+            Some(&CommandError::RedoTargetMismatch {
+                expected: pinned.entry,
+                actual: Some(newer_entry),
+            }),
+            "the engine refuses the stale consent target typed"
+        );
+        let snapshot = harness.engine.snapshot();
+        assert!(!snapshot.boards[&board_a].deleted, "board A stays live");
+        assert!(!snapshot.boards[&board_b].deleted, "board B stays live");
+        assert!(
+            !harness.handle.window().get_board_delete_armed(),
+            "the strip is disarmed"
         );
     });
 }

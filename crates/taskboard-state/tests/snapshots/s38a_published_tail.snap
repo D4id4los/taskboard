@@ -23,5 +23,5 @@ undo:
   head_label: ~
   recent: []
   branch_children: []
-  redo_delete_board: ~
+  redo_delete: ~
 last_updated: "2026-06-15T00:00:00Z"

@@ -146,7 +146,7 @@ configuration (design §3).
 | US-2/S2 | Consent strip Confirm | commits the delete | `StateCommand::DeleteBoard` | cascade tombstones locally, one wire intent queued; toast row offers undo | typed refusals (absent board) |
 | US-2/S3 | Toast undo row / CLI `undo` (entry not pushed) | invokes undo | `StateCommand::Undo` | composite restore: board+stacks+tasks+labels live with pre-delete values, rules resurrected; queued delete op retracted; flush re-queued | watermark refusal → typed, state unchanged |
 | US-2/S4 | Toast undo row / CLI `undo` (entry pushed) | invokes undo | `StateCommand::Undo` | subtree restores locally; board present and **unbound**; receipt carries the unbound-restore fact | same typed watermark refusal |
-| US-2/S5 | Global redo reflex → re-armed delete consent strip | invokes redo | `StateCommand::Redo` | the `BoardDelete` confirm strip **re-arms** (OD-3, as ruled — the redo never re-deletes on its own); confirm → cascade re-runs, redo branch adopted; cancel → nothing dispatched, redo entry stays on the stack | cancel exit = escape, state unchanged; typed refusals as S2 |
+| US-2/S5 | Global redo reflex → re-armed delete consent strip | invokes redo | `StateCommand::Redo` | the `BoardDelete` confirm strip **re-arms** (OD-3, as ruled — the redo never re-deletes on its own) and names the armed board; confirm routes `RedoConsent::ForEntry(entry)` pinned to the published redo target → cascade re-runs, redo branch adopted; cancel → nothing dispatched, redo entry stays on the stack | cancel exit = escape, state unchanged; stale head (moved before confirm) → typed `RedoTargetMismatch` refusal, neither board deleted; stale publish → reconcile disarms |
 
 ### US-3 — consent copy facts
 
@@ -181,7 +181,7 @@ US-1 is a linear reflex: commit → undo → (redo); no overlay.
 | W-4 | crates/taskboard-ui-slint/src/level_state.rs | undo toast row (redo leg) | — | UndoView rows (AppState) | ActionId::AppRedo | StateCommand::Redo | n/a — rows already generic | US-1/S3 | crates/taskboard-ui-slint/tests/journeys/board_verb_undo_journeys.rs::us1_s3_board_verb_redo_replays |
 | W-5 | crates/taskboard-ui-slint/src/level_state.rs | delete-undo toast row | — | UndoView rows (AppState) | ActionId::AppUndo | StateCommand::Undo | n/a — rows already generic | US-2/S2, US-2/S3 | crates/taskboard-ui-slint/tests/journeys/board_verb_undo_journeys.rs::us2_s2_board_delete_commit_queues_intent; crates/taskboard-ui-slint/tests/journeys/board_verb_undo_journeys.rs::us2_s3_board_delete_undo_restores_subtree |
 | W-6 | crates/taskboard-ui-slint/src/level_state.rs | pushed-delete undo receipt | — | UndoView rows (AppState) | ActionId::AppUndo | StateCommand::Undo | n/a — rows already generic | US-2/S4 | crates/taskboard-ui-slint/tests/journeys/board_verb_undo_journeys.rs::us2_s4_pushed_delete_undo_restores_unbound |
-| W-7 | crates/taskboard-ui-slint/src/level_state.rs | redo-of-delete toast row → re-armed consent strip | — | UndoView rows (AppState) | ActionId::AppRedo | StateCommand::Redo | n/a — rows already generic | US-2/S5 | crates/taskboard-ui-slint/tests/journeys/board_verb_undo_journeys.rs::us2_s5_redo_of_delete_re_arms_confirm; crates/taskboard-ui-slint/tests/journeys/board_verb_undo_journeys.rs::us2_s5_redo_cancelled_delete_stays_on_stack |
+| W-7 | crates/taskboard-ui-slint/src/level_state.rs | redo-of-delete toast row → re-armed consent strip | — | UndoView rows (AppState) | ActionId::AppRedo | StateCommand::Redo | n/a — rows already generic | US-2/S5 | crates/taskboard-ui-slint/tests/journeys/board_verb_undo_journeys.rs::us2_s5_redo_of_delete_re_arms_confirm; crates/taskboard-ui-slint/tests/journeys/board_verb_undo_journeys.rs::us2_s5_redo_cancelled_delete_stays_on_stack; crates/taskboard-ui-slint/tests/journeys/board_verb_undo_journeys.rs::us2_s5_redo_consent_pins_target_and_refuses_stale_head |
 
 W-3…W-7 change nothing structurally: the toast already renders
 UndoView-driven rows; the delta is that board-verb heads now classify
@@ -207,7 +207,8 @@ are the affordances the journeys depend on.
   `us2_s3_board_delete_undo_restores_subtree`,
   `us2_s4_pushed_delete_undo_restores_unbound`,
   `us2_s5_redo_of_delete_re_arms_confirm`,
-  `us2_s5_redo_cancelled_delete_stays_on_stack` — W-3…W-7.
+  `us2_s5_redo_cancelled_delete_stays_on_stack`,
+  `us2_s5_redo_consent_pins_target_and_refuses_stale_head` — W-3…W-7.
 - **Seam tests**: `us2_s4_unbound_restore_receipt` (typed receipt
   fact), `us2_s5_redo_re_arms_the_ceremony` (confirm exit re-deletes
   and advances the redo pointer; cancel exit dispatches nothing and

@@ -425,17 +425,31 @@ pub struct UndoView {
     /// `command_label`, never synthesizes (trap c); never persisted;
     /// derived at every publish like the rest of the view.
     pub branch_children: Vec<UndoLabel>,
-    /// The OD-3 re-arm fact (wave-1 #357/#980): the redo target — the
-    /// head's greatest child, the same selection a bare `Redo`
-    /// replans — is a `DeleteBoard` entry over this board, so the
-    /// consent ceremony must re-arm before the redo dispatches.
+    /// The OD-3 re-arm fact (wave-1 #357/#980; target pinning #1659):
+    /// the redo target — the head's greatest child, the same selection
+    /// a bare `Redo` replans — is a `DeleteBoard` entry, naming BOTH
+    /// the exact journal entry and its board so the consent ceremony
+    /// can pin its confirmation to that entry and name the board.
     /// `None` = the redo target is not a delete (the redo dispatches
     /// plainly). Memory-only, derived at every publish like the rest
     /// of the view; never persisted. The UI command lane is
     /// fire-and-forget (the engine's `RedoConfirmationRequired`
     /// refusal never reaches it), so this published fact is the only
     /// route the strip's arming has.
-    pub redo_delete_board: Option<crate::ids::BoardId>,
+    pub redo_delete: Option<RedoDeleteTarget>,
+}
+
+/// The published identity of an undone `DeleteBoard` sitting at the
+/// redo head (OD-3 re-arm, #1659): pairs the exact [`JournalId`] that
+/// consent pins to with the [`BoardId`] the strip names and guards on.
+/// One atomic option on [`UndoView`] makes a half-populated fact
+/// unrepresentable. Memory-only (`Serialize`-only; never persisted).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct RedoDeleteTarget {
+    /// The journal entry at the redo head that consent is pinned to.
+    pub entry: JournalId,
+    /// The board that entry would re-delete.
+    pub board: BoardId,
 }
 
 /// One recent-command row of the [`UndoView`].
@@ -491,7 +505,7 @@ impl UndoView {
             can_undo: head.is_some(),
             can_redo,
             head_label: head.map(|entry| command_label(&entry.command)),
-            redo_delete_board: redo_delete_target(journal, journal.head),
+            redo_delete: redo_delete_target(journal, journal.head),
             recent: journal
                 .entries
                 .iter()
@@ -538,7 +552,7 @@ impl UndoView {
             head_label: head
                 .filter(|entry| entry.board == Some(board))
                 .map(|entry| command_label(&entry.command)),
-            redo_delete_board: redo_delete_target_scoped(journal, journal.head, board),
+            redo_delete: redo_delete_target_scoped(journal, journal.head, board),
             recent: journal
                 .entries
                 .iter()
@@ -571,13 +585,10 @@ fn redo_children_newest_first(
     rows
 }
 
-/// The OD-3 re-arm fact's derivation (`UndoView::redo_delete_board`):
-/// the greatest child — the entry a bare `Redo` replans — names its
-/// board iff it is a stored `DeleteBoard`.
-fn redo_delete_target(
-    journal: &JournalState,
-    head: Option<JournalId>,
-) -> Option<crate::ids::BoardId> {
+/// The OD-3 re-arm fact's derivation (`UndoView::redo_delete`): the
+/// greatest child — the entry a bare `Redo` replans — names its entry
+/// and board iff it is a stored `DeleteBoard`.
+fn redo_delete_target(journal: &JournalState, head: Option<JournalId>) -> Option<RedoDeleteTarget> {
     redo_children_newest_first(journal, head)
         .first()
         .and_then(|entry| redo_delete_of_entry(entry))
@@ -589,16 +600,19 @@ fn redo_delete_target_scoped(
     journal: &JournalState,
     head: Option<JournalId>,
     board: BoardId,
-) -> Option<BoardId> {
+) -> Option<RedoDeleteTarget> {
     redo_children_newest_first(journal, head)
         .into_iter()
         .find(|entry| entry.board == Some(board))
         .and_then(redo_delete_of_entry)
 }
 
-fn redo_delete_of_entry(entry: &JournalEntry) -> Option<BoardId> {
+fn redo_delete_of_entry(entry: &JournalEntry) -> Option<RedoDeleteTarget> {
     match entry.command {
-        StateCommand::DeleteBoard { board } => Some(board),
+        StateCommand::DeleteBoard { board } => Some(RedoDeleteTarget {
+            entry: entry.id,
+            board,
+        }),
         _ => None,
     }
 }

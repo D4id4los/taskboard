@@ -44,7 +44,10 @@ pub(in crate::adapter) fn install_undo_seams(window: &AppWindow, adapter: &Rc<Re
         bind mut (a, window), args (id: slint::SharedString), {
         let Some(target) = Adapter::parse_journal_id(&id) else { return; };
         a.undo_picker_commit(&window, move |a, _window| {
-            a.send(taskboard_domain::StateCommand::RedoTo { target, consent: false });
+            a.send(taskboard_domain::StateCommand::RedoTo {
+                target,
+                consent: taskboard_domain::RedoConsent::None,
+            });
         });
     });
     install_seam!(window: window.on_undo_picker_dismissed, adapter: adapter; // slint: undo-picker-dismissed

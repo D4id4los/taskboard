@@ -620,6 +620,18 @@ pub fn board_archive_caption(facts: &RecoveryFacts) -> String {
     )
 }
 
+/// The armed board-delete redo strip's caption (#1659): binds the
+/// armed subject's title into the caption so a redo armed while
+/// viewing a different board names the board it will delete instead of
+/// saying "this board". Render output — the typed [`RecoveryFacts`]
+/// and the pinned target id are the contract.
+#[must_use]
+pub fn board_delete_redo_caption(facts: &RecoveryFacts, board_title: &str) -> String {
+    let base = board_delete_caption(facts);
+    let rest = base.strip_prefix("Deletes this board").unwrap_or(&base);
+    format!("Deletes board \"{board_title}\"{rest}")
+}
+
 /// The sidecar warning caption (D-S2's loud fence): empty for healthy
 /// (absent evidence is the ruled silence); an unreadable reason renders
 /// the "update this app" warning class with the typed reason tag. The

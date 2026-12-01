@@ -1560,20 +1560,32 @@ pub fn plan_redo(
     outbox: &[PendingOp],
     journal: &JournalState,
     scope: UndoScope,
-    consent: bool,
+    consent: crate::messages::RedoConsent,
     ids: &dyn IdGenerator,
     defaults: &ReminderDefaults,
     day: DayCalendar,
     now: DateTime<Utc>,
     author: Option<crate::ids::AuthorId>,
 ) -> Result<CommandPlan, CommandError> {
-    let head_id = journal.head.ok_or_else(|| nothing_to_redo(scope))?;
-    let target = journal
-        .children_of(head_id)
-        .into_iter()
-        .filter(|entry| scope_covers(scope, entry.board))
-        .max_by_key(|entry| (entry.created_at, entry.id))
-        .ok_or_else(|| nothing_to_redo(scope))?;
+    let target = journal.head.and_then(|head_id| {
+        journal
+            .children_of(head_id)
+            .into_iter()
+            .filter(|entry| scope_covers(scope, entry.board))
+            .max_by_key(|entry| (entry.created_at, entry.id))
+    });
+    // #1659: entry-pinned consent (from the UI's re-armed strip)
+    // requires that the head's current greatest in-scope child is still
+    // the exact entry the user consented to. Any head movement between
+    // arming and confirm (another delete, a non-delete edit, or an
+    // exhausted redo line) refuses typed without re-planning.
+    if let crate::messages::RedoConsent::ForEntry(expected) = consent {
+        let actual = target.map(|entry| entry.id);
+        if actual != Some(expected) {
+            return Err(CommandError::RedoTargetMismatch { expected, actual });
+        }
+    }
+    let target = target.ok_or_else(|| nothing_to_redo(scope))?;
     plan_redo_of_entry(
         app, outbox, journal, target, consent, ids, defaults, day, now, author,
     )
@@ -1590,7 +1602,7 @@ fn plan_redo_of_entry(
     outbox: &[PendingOp],
     journal: &JournalState,
     target: &JournalEntry,
-    consent: bool,
+    consent: crate::messages::RedoConsent,
     ids: &dyn IdGenerator,
     defaults: &ReminderDefaults,
     day: DayCalendar,
@@ -1604,15 +1616,15 @@ fn plan_redo_of_entry(
     // `DeleteBoard` entry re-arms the forward ceremony's consent — a
     // destructive re-delete gets the same informed consent as the
     // first delete, the journal line is not consent enough for a
-    // second one. `consent: false` refuses typed with the strip's
+    // second one. Unconsented redo refuses typed with the strip's
     // scope facts; nothing is dispatched and the redo entry stays on
     // the stack (the pointer advances only on committed commands, so
     // the cancel exit consumes nothing — a later redo attempt re-arms
-    // again). `consent: true` falls through and re-plans the stored
+    // again). Matching consent falls through and re-plans the stored
     // delete through the ordinary catalogue (fresh tombstone clocks),
     // adopting the redo branch.
     if let StateCommand::DeleteBoard { board } = target.command
-        && !consent
+        && !consent.permits(target.id)
     {
         let scope = delete_redo_scope_facts(app, outbox, board);
         return Err(CommandError::RedoConfirmationRequired {
@@ -3769,7 +3781,7 @@ pub fn plan_redo_to(
     outbox: &[PendingOp],
     journal: &JournalState,
     target: crate::ids::JournalId,
-    consent: bool,
+    consent: crate::messages::RedoConsent,
     ids: &dyn IdGenerator,
     defaults: &ReminderDefaults,
     day: DayCalendar,
@@ -3877,19 +3889,27 @@ pub fn plan_redo_to(
         merged.extend(plan.actions);
     }
     // Phase 2: the greatest-child walk to the branch's tip (S2: the
-    // head lands on the tip — the branch's own head).
+    // head lands on the tip — the branch's own head). Calls
+    // `plan_redo_of_entry` directly so `RedoConsent::ForEntry` permits
+    // the named delete step anywhere along the walk without rejecting
+    // sibling non-delete steps.
     for _ in 0..budget {
         let Some(tip) = mirror.journal().head else {
             break;
         };
-        if mirror.journal().children_of(tip).is_empty() {
+        let Some(next) = mirror
+            .journal()
+            .children_of(tip)
+            .into_iter()
+            .max_by_key(|entry| (entry.created_at, entry.id))
+        else {
             break;
-        }
-        let plan = plan_redo(
+        };
+        let plan = plan_redo_of_entry(
             &mirror.app(),
             &mirror.outbox(),
             mirror.journal(),
-            UndoScope::Global,
+            next,
             consent,
             ids,
             defaults,

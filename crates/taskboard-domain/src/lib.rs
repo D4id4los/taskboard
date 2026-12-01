@@ -127,8 +127,8 @@ pub use ids::{
 };
 pub use journal::{
     EntityStamps, JOURNAL_AGE_FLOOR, JOURNAL_CAP, JournalEntity, JournalEntry, JournalState,
-    NotUndoableReason, PreImage, UNDO_RECENT_WINDOW, UndoFacts, UndoField, UndoLabel, UndoView,
-    UndoWatermark, command_label, evict_journal, evict_journal_ids,
+    NotUndoableReason, PreImage, RedoDeleteTarget, UNDO_RECENT_WINDOW, UndoFacts, UndoField,
+    UndoLabel, UndoView, UndoWatermark, command_label, evict_journal, evict_journal_ids,
 };
 pub use merge::{
     BreakRuleFoldChanges, RuleFoldChanges, adopt_board_if_newer, adopt_label_after_push,
@@ -139,8 +139,8 @@ pub use merge::{
 };
 pub use messages::{
     AppDataEvidence, AppDataUnreadable, ConfigReloadOutcome, EngineSignal, HabitChanges,
-    ImportedReflection, ImportedSetting, LabelChanges, StateCommand, SyncCommand, SyncReport,
-    SystemEvent, TaskChanges, UserDataReport,
+    ImportedReflection, ImportedSetting, LabelChanges, RedoConsent, StateCommand, SyncCommand,
+    SyncReport, SystemEvent, TaskChanges, UserDataReport,
 };
 pub use outbox::{LocalOp, OpId, PendingOp};
 pub use ownership::BoardOwnershipMap;
