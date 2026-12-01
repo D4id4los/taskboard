@@ -1208,3 +1208,61 @@ files were out of scope).
 Pre-commit hooks green on all commits; `cargo nextest run -p
 taskboard-domain`: 1706/1706 passed. Full workspace gate and CI watch:
 dispatcher-owned.
+
+## Wave 4 (2026-11-30) — accepted-survivor landing, `chore/mutation-accepted-wave4`
+
+Scope (operator ruling 2026-11-30): the ruled deletion of the unread
+`RemoteIndex::board_by_ref` index (#1680, its own commit) and the seven
+log-only counter survivors of `apply_sync_report` (PR #1688 "Proposed
+accepted lines" items 2–8, issue #1603).
+
+### Production change (the deletion, #1680)
+
+`RemoteIndex::board_by_ref` had zero readers anywhere in the workspace:
+populated by `from_state`, initialized empty in `from_bindings`, and
+maintained at two pipeline.rs sites (`apply_sync_report`'s board-scope
+retain at 566 and `apply_push_outcomes`' UpdateBoard echo insert at
+2379). Dropped with the unused `BoardId` import in remote.rs. Pure
+dead-code removal; retires the behaviorally invisible `566:41` retain
+mutant (the #1652 precedent). The deletion removed pipeline.rs line 566
+and shifted every `apply_sync_report` line below it by **−1**:
+1100→1099, 1114→1113, 1225→1224, 1248→1247, 1319→1318.
+
+### Post-deletion measurement
+
+Scoped run (2026-12-01, on top of #1688's killing tests merged locally
+for the measurement only — the PR branch itself stays based on
+`origin/main`): `cargo mutants --re 'in apply_sync_report$'` — 80
+mutants: **7 missed, 69 caught, 2 unviable, 2 timeouts**.
+
+| Source (ruled line) | Post-deletion verified | Added / dropped |
+|---|---|---|
+| 1100:29 (`+=`→`*=`) | 1099:29, same name, MISSED | added (#1603) |
+| 1114:33 (`+=`→`*=`) | 1113:33, same name, MISSED | added (#1603) |
+| 1225:39 (`+=`→`-=`) | 1224:39, TIMEOUT (not a kill) | added (#1603) |
+| 1225:39 (`+=`→`*=`) | 1224:39, MISSED | added (#1603) |
+| 1248:39 (`+=`→`-=`) | 1247:39, MISSED | added (#1603) |
+| 1248:39 (`+=`→`*=`) | 1247:39, MISSED | added (#1603) |
+| 1319:35 (`+=`→`*=`) | 1318:35, TIMEOUT (not a kill; MISSED in the pre-deletion sweeps — the known MISSED↔TIMEOUT flap on log-only sites) | added (#1603) |
+
+All seven ruled lines verified and added; none dropped. The already
+accepted `597:17` survives post-deletion as `596:17` (same name,
+shifted — baseline entry unchanged, wave 2's `!=`/`==` note: the wave-2
+entry spells `replace && with ||`, byte-identical pre- and
+post-deletion).
+
+### Remaining NEW survivors
+
+`pipeline.rs:801:21: replace || with && in apply_sync_report` — the
+pre-deletion `802:21`, a known first-complete-sweep survivor (issue
+#1603, "test gap: pin at lowest layer") that #1688's tests do not kill.
+Not ruled accepted; NOT added — the lane stays red on it until #1603
+fixes or an operator ruling accepts it. With that line, `pipeline.rs`'s
+`apply_sync_report` scope is fully accounted: the 7 missed = 6 of this
+wave's accepted lines + 596:17 (wave 2) + the unruled 801:21; the two
+timeouts are the ruled 1224:39 `-=` and 1318:35 `*=`.
+
+### Gates
+
+`mutation-accepted-check.sh --self-test` exit 0. Workspace fast gate:
+see the PR description (dispatcher-owned full §10 and CI watch).
