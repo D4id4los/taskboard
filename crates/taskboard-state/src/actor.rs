@@ -1975,4 +1975,105 @@ mod tests {
             "the repaint signal was sent before the swapped snapshot became visible"
         );
     }
+
+    /// Direct unit test of [`ingest_sync_report`]'s `Failed { pushes: [] }`
+    /// phase-selection rule (k7): a `Network` verdict from a *lost*
+    /// connector holds `Offline`, while a connected connector's `Network`
+    /// verdict and any non-network verdict (even from a lost connector)
+    /// stamp `Failed { last_error }`.
+    ///
+    /// Running directly against `ingest_sync_report` in the lib unit-test
+    /// binary pins both weekly-delta timeout mutants from run 46445588268
+    /// (`replace ingest_sync_report with ()` and `replace && with ||`)
+    /// with zero sleeps, zero polling, and an injected clock — before the
+    /// integration suites' `eventually` loops run, so either mutation
+    /// fails typed in milliseconds instead of hanging into a TIMEOUT.
+    #[tokio::test]
+    async fn ingest_failed_report_holds_offline_only_for_lost_connector_network_errors() {
+        use std::collections::HashMap;
+        use std::time::Duration;
+        use taskboard_domain::test_support::{
+            InMemoryRepository, ManualClock, test_binding, test_connector,
+        };
+        use taskboard_domain::{RemoteBoardId, SyncErrorKind, SyncReport};
+
+        let connector = test_connector();
+        let mut persisted = marker_state("bound");
+        let board = persisted.boards.values_mut().next().expect("one board");
+        board.remote = test_binding(RemoteBoardId::deck(42));
+        let mut core = EngineCore::from_persisted(persisted.clone());
+        let shared = Arc::new(ArcSwap::from_pointee(core.app()));
+        let (signals, _rx) = broadcast::channel::<EngineSignal>(4);
+        let repo: Arc<dyn TaskRepository> = Arc::new(InMemoryRepository::with_state(persisted));
+        let ids = CountingIds::new();
+        let clock = ManualClock::from_secs(36_000);
+        let (notifier, _notifier_rx) = mpsc::channel::<NotifierMessage>(4);
+        let metrics = EngineMetrics::default();
+        let (system_tx, _system_rx) = broadcast::channel::<SystemEvent>(4);
+        let system_out = system_tx.downgrade();
+        let day = taskboard_domain::days::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).expect("UTC offset"),
+        };
+        let seams = || IngestSeams {
+            repo: &repo,
+            ids: &ids,
+            clock: &clock,
+            notifier: &notifier,
+        };
+        let failed = |kind| SyncReport::Failed {
+            connector: connector.clone(),
+            board: None,
+            kind,
+            pushes: Vec::new(),
+            duration: Duration::ZERO,
+            read_at: clock.now(),
+            features: DeckFeatures::CONSERVATIVE,
+        };
+        let no_outage = HashMap::new();
+        let lost = HashMap::from([(connector.clone(), clock.now())]);
+
+        // (1) Connected + Network -> Failed { Network }
+        //     (kills `replace ingest_sync_report with ()` and `&& -> ||`).
+        // (2) Lost + Auth -> Failed { Auth } (also kills `&& -> ||`).
+        // (3) Lost + Network -> Offline (pins the true branch of `&&`).
+        for (kind, outage, expected, why) in [
+            (
+                SyncErrorKind::Network,
+                &no_outage,
+                SyncPhase::Failed {
+                    last_error: SyncErrorKind::Network,
+                },
+                "a connected connector's Network failure stamps Failed { Network }",
+            ),
+            (
+                SyncErrorKind::Auth,
+                &lost,
+                SyncPhase::Failed {
+                    last_error: SyncErrorKind::Auth,
+                },
+                "a non-network failure from a lost connector still stamps Failed",
+            ),
+            (
+                SyncErrorKind::Network,
+                &lost,
+                SyncPhase::Offline,
+                "a Network failure from a lost connector holds Offline",
+            ),
+        ] {
+            ingest_sync_report(
+                &mut core,
+                &shared,
+                &signals,
+                seams(),
+                &metrics,
+                &system_out,
+                outage,
+                failed(kind),
+                day,
+            )
+            .await;
+            assert_eq!(shared.load().sync.aggregate().phase, expected, "{why}");
+        }
+    }
 }
