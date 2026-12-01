@@ -9567,6 +9567,57 @@ mod duplicate_reconcile_tests {
         assert_eq!(*events, []);
     }
 
+    /// §4b's scope guard (the pipeline's `bound || suppressed` skip): a
+    /// snapshot card that is already bound to a local task is owned —
+    /// it is never a crash-window duplicate candidate, so an unbound
+    /// orphan create of identical content neither rebinds onto it nor
+    /// completes on its evidence. (The collapse itself is pinned by
+    /// `a_crash_window_twin_collapses_in_4b…` over an unbound card.)
+    #[test]
+    fn a_bound_card_is_never_a_crash_window_duplicate_candidate() {
+        let a = twin(1, 800, BASE + 10);
+        // The owner: bound to the snapshot card. The orphan: an unbound
+        // local create of the same content, still pending in the outbox
+        // (the crash window's signature).
+        let owner = bound_task(800);
+        let mut orphan = bound_task(800);
+        orphan.id = TaskId::from(Uuid::from_u128(801));
+        orphan.remote = None;
+        orphan.remote_seen = None;
+        let mut state = base_state(owner.clone());
+        state.tasks.insert(orphan.id, orphan.clone());
+        let create_op = PendingOp {
+            op_id: OpId(Uuid::from_u128(701)),
+            op: LocalOp::CreateTask(orphan.id),
+            queued_at: ts(BASE),
+        };
+        let (app, actions, _) = run(
+            &state,
+            &[create_op],
+            &single_stack_snapshot(vec![a.clone()], BASE),
+            &[],
+        );
+
+        assert_eq!(app.tasks.len(), 2);
+        let orphan_after = app.tasks.get(&orphan.id).expect("the orphan stays");
+        assert_eq!(
+            orphan_after.remote, None,
+            "the owned card is not a duplicate candidate: no rebind"
+        );
+        assert!(
+            !actions.iter().any(|action| matches!(
+                action,
+                PersistenceAction::CompleteOp(id) if *id == OpId(Uuid::from_u128(701))
+            )),
+            "the pending create does not complete on another task's card"
+        );
+        assert_eq!(
+            task_by_card(&app, 800).id,
+            owner.id,
+            "the card's binding stays with its owner"
+        );
+    }
+
     #[test]
     fn a_strangers_twin_card_is_adopted_normally() {
         // Clause 2 through the pipeline: no create in scope ⇒ the pass
