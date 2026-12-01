@@ -291,18 +291,31 @@ jobs:
           fi
 
       - name: Run Mutation Testing (${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }})
-        # Exit contract (#1401, kept; refined by the accepted baseline,
-        # ruling 3 of #1480): surviving mutants are an expected *report*
-        # outcome — but only those on the accepted baseline, decided by
-        # the SEPARATE accepted-check step below. This step's only exit
-        # contract: a nonzero cargo-mutants exit with NO survivors file
-        # is an infrastructure failure and propagates; a nonzero exit
-        # WITH survivors present is the survivors outcome and this step
-        # exits 0 (the checker owns the green/red decision). A shard
-        # that runs into the job cap is killed BY THE RUNNER: the step
-        # never returns, the job goes failure — loud, reported by the
-        # dead-man's switch, and (crucially for finalize) no swept
-        # marker is ever uploaded.
+        # Exit contract (#1401, #1480 ruling 3, #1717 timeout handling),
+        # verified against cargo-mutants 27.1.0 (src/exit_code.rs,
+        # src/outcome.rs, src/output.rs):
+        #   0  Success            all viable mutants caught
+        #   1  Usage              CLI/argument/manifest error  -> infra
+        #   2  FoundProblems      >=1 missed, 0 timeouts       -> checker
+        #   3  Timeout            >=1 timeout (precedence over -> warn +
+        #                         FoundProblems; missed.txt       summary +
+        #                         may be empty or non-empty)      checker
+        #   4  BaselineFailed     unmutated tests fail/hang    -> infra
+        #   5  FilterDiffMismatch --in-diff text mismatch      -> infra
+        #   6  FilterDiffInvalid  --in-diff unparseable        -> infra
+        #   70 Software           internal software error      -> infra
+        # OutputDir::new creates empty missed.txt/timeout.txt at start;
+        # outcomes.json is written only when outcomes are recorded and on
+        # finish(). Exit 2 requires non-empty missed.txt + outcomes.json;
+        # exit 3 requires non-empty timeout.txt + outcomes.json, annotates
+        # every timed-out mutant (::warning::) and lists them in
+        # $GITHUB_STEP_SUMMARY, and exits 0 so the accepted-baseline check
+        # below runs on missed.txt (empty on timeout-only => green;
+        # non-empty => checked against scripts/mutation-accepted.txt).
+        # Every other exit code (or exit 2/3 missing its output files)
+        # fails the step as an infrastructure failure. A shard that hits
+        # the 240-min cap is killed by the runner: the step never returns,
+        # the job fails loudly, and no swept marker is uploaded.
         # cargo-mutants always writes mutants.out/ in the workspace
         # root — the output dir name is fixed; do not pass -d/-o here.
         id: run
@@ -319,6 +332,7 @@ jobs:
           # share one target/ in --in-place mode, so the incremental
           # cache is reused mutant after mutant.
           CARGO_INCREMENTAL: "1"
+          SHARD_LABEL: "${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }}"
         run: |
           set -euo pipefail
           if [ -z "$SHARD_ARGS" ]; then
@@ -346,12 +360,57 @@ jobs:
             --test-tool nextest --test-workspace=false
           code=$?
           set -e
-          if (( code != 0 )) && [ ! -s mutants.out/missed.txt ]; then
-            echo "::error::cargo mutants exited ${code} with no survivors file — infrastructure failure"
-            exit "$code"
-          fi
-          # Survivors present (exit 0 or the survivors exit code): the
-          # accepted-baseline check below is the green/red decision.
+          case "$code" in
+            0)
+              # All viable tested mutants caught.
+              ;;
+            2)
+              # FoundProblems: >=1 surviving mutant, 0 timeouts.
+              if [ ! -s mutants.out/missed.txt ] || [ ! -s mutants.out/outcomes.json ]; then
+                echo "::error::cargo mutants exited 2 (FoundProblems) without missed.txt/outcomes.json — infrastructure failure"
+                exit "$code"
+              fi
+              ;;
+            3)
+              # Timeout (#1717): >=1 timed-out mutant (and possibly
+              # survivors too, since Timeout outranks FoundProblems).
+              if [ ! -s mutants.out/timeout.txt ] || [ ! -s mutants.out/outcomes.json ]; then
+                echo "::error::cargo mutants exited 3 (Timeout) without timeout.txt/outcomes.json — infrastructure failure"
+                exit "$code"
+              fi
+              timeout_count=0
+              while IFS= read -r mutant || [ -n "$mutant" ]; do
+                [ -n "$mutant" ] || continue
+                timeout_count=$((timeout_count + 1))
+                echo "::warning::Timed-out mutant (${SHARD_LABEL}): ${mutant}"
+              done < mutants.out/timeout.txt
+              if [ -s mutants.out/missed.txt ]; then
+                outcome_note="timeouts + survivors (survivors checked against the accepted baseline below)"
+              else
+                outcome_note="timeout-only (0 surviving mutants; accepted-check runs on an empty survivors set)"
+              fi
+              echo "cargo mutants exited 3 (${timeout_count} timed-out mutant(s); ${outcome_note}) — non-infra outcome"
+              {
+                echo "### Timed-out mutants — ${SHARD_LABEL} (${timeout_count})"
+                echo ""
+                echo "Outcome: ${outcome_note}. Full logs live in the uploaded \`mutants.out/\` artifact."
+                echo ""
+                echo '```text'
+                cat mutants.out/timeout.txt
+                echo '```'
+                echo ""
+              } >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              # 1=Usage, 4=BaselineFailed, 5=FilterDiffMismatch,
+              # 6=FilterDiffInvalid, 70=Software, or signal kill.
+              echo "::error::cargo mutants exited ${code} — infrastructure failure"
+              exit "$code"
+              ;;
+          esac
+          # Exit 0 (all caught), 2 (survivors), or 3 (timeouts, with or
+          # without survivors): the accepted-baseline check below owns
+          # the green/red decision on mutants.out/missed.txt.
 
       - name: Check the accepted baseline (${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }})
         # The green/red decision, in its own step with an explicit
@@ -427,6 +486,9 @@ jobs:
             cat mutants.out/*.log || true
             if [ -s mutants.out/missed.txt ]; then
               echo "Surviving mutants found — see artifacts."
+            fi
+            if [ -s mutants.out/timeout.txt ]; then
+              echo "Timed-out mutants found — see step summary and artifacts."
             fi
           fi
 
