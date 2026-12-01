@@ -10,7 +10,7 @@ use std::sync::Arc;
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
 use taskboard_domain::{
     AppState, CommandOutcome, LocalOp, NotifierMessage, PersistedState, PushOutcome, PushResult,
-    RemoteBoard, StateCommand, SyncCommand, SyncReport, SystemEvent, TaskRepository,
+    RedoConsent, RemoteBoard, StateCommand, SyncCommand, SyncReport, SystemEvent, TaskRepository,
     persistence::RepositoryError,
 };
 use taskboard_state::{DayRollConfig, ExecuteError, spawn_state_engine};
@@ -175,9 +175,11 @@ async fn an_undo_flips_the_published_state_and_the_persisted_journal() {
     // Redo through the engine. Redo re-plans the *forward intent*
     // (D3): a create re-mints a fresh task — the original id stays a
     // tombstone, a new live task carries the intent.
-    rig.run(StateCommand::Redo { consent: false })
-        .await
-        .expect("accepted");
+    rig.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await
+    .expect("accepted");
     let app = rig.state();
     assert!(app.tasks[&task].deleted, "the old id stays retired");
     assert_eq!(
@@ -534,9 +536,11 @@ async fn log_time_round_trips_through_the_engine() {
             .contains_key(&logged.id)
     );
     // Redo: re-mints fresh (the old id stays retired), same intent.
-    rig.run(StateCommand::Redo { consent: false })
-        .await
-        .expect("accepted");
+    rig.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await
+    .expect("accepted");
     let app = rig.state();
     assert!(
         !app.tracking.entries.contains_key(&logged.id),
@@ -616,9 +620,11 @@ async fn adjust_time_entry_round_trips_through_the_engine() {
         app.tracking.entries[&entry_id]
     );
     // Redo: the forward mask re-applied.
-    rig.run(StateCommand::Redo { consent: false })
-        .await
-        .expect("accepted");
+    rig.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await
+    .expect("accepted");
     let app = rig.state();
     assert_eq!(
         (
@@ -660,9 +666,11 @@ async fn create_habit_round_trips_through_the_engine() {
     assert!(app.habits.habits[&habit].deleted);
     assert!(rig.repo.snapshot().habits.habits[&habit].deleted);
     // Redo: re-mints fresh.
-    rig.run(StateCommand::Redo { consent: false })
-        .await
-        .expect("accepted");
+    rig.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await
+    .expect("accepted");
     let app = rig.state();
     assert!(app.habits.habits[&habit].deleted, "old id retired");
     let fresh = app
@@ -711,9 +719,11 @@ async fn update_habit_round_trips_through_the_engine() {
     );
     assert_eq!(rig.repo.snapshot().habits.habits[&habit], *after);
     // Redo: the forward changeset re-applied.
-    rig.run(StateCommand::Redo { consent: false })
-        .await
-        .expect("accepted");
+    rig.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await
+    .expect("accepted");
     let app = rig.state();
     let after = &app.habits.habits[&habit];
     assert_eq!((after.title.as_str(), after.target), ("water 2", week));
@@ -746,9 +756,11 @@ async fn move_habit_round_trips_through_the_engine() {
         "memory ≡ disk"
     );
     // Redo.
-    rig.run(StateCommand::Redo { consent: false })
-        .await
-        .expect("accepted");
+    rig.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await
+    .expect("accepted");
     assert_eq!(rig.state().habits.habits[&habit].order, 42);
 }
 
@@ -810,9 +822,11 @@ async fn adjust_habit_log_round_trips_through_the_engine() {
     assert_eq!(derived(&app.habits), pre);
     assert_eq!(derived(&rig.repo.snapshot().habits), pre, "memory ≡ disk");
     // Redo: the audited correction re-applied.
-    rig.run(StateCommand::Redo { consent: false })
-        .await
-        .expect("accepted");
+    rig.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await
+    .expect("accepted");
     assert_eq!(derived(&rig.state().habits), 5);
 }
 
@@ -997,9 +1011,11 @@ async fn a_delete_stack_undo_flips_the_published_state_and_the_persisted_journal
         "the published undo projection derives from the persisted line"
     );
     // Redo re-plans the forward intent: the delete re-cascades.
-    rig.run(StateCommand::Redo { consent: false })
-        .await
-        .expect("accepted");
+    rig.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await
+    .expect("accepted");
     let app = rig.state();
     assert!(app.stacks[&stack].deleted);
     assert!(app.tasks[&task].deleted);
@@ -1175,9 +1191,11 @@ async fn engine_undo_of_restore_task_flips_the_published_state_and_the_persisted
         "the head sits on the restore entry's parent"
     );
     // Redo re-plans the forward intent: the task lives again.
-    rig.run(StateCommand::Redo { consent: false })
-        .await
-        .expect("accepted");
+    rig.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await
+    .expect("accepted");
     let app = rig.state();
     assert!(!app.tasks[&task].deleted, "redo re-restores");
 }
@@ -1320,9 +1338,11 @@ async fn us1_s4_undo_clears_the_skip_mark_through_the_global_line() {
     // write to the window refuses" applies to a second undo after the
     // redo (the AdjustHabitLog precedent verbatim); the
     // undo → redo pair is the pinned journey here.
-    rig.run(StateCommand::Redo { consent: false })
-        .await
-        .expect("accepted");
+    rig.run(StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .await
+    .expect("accepted");
     let app = rig.state();
     assert!(
         derived_skip_of(&app.habits, habit, key.window),

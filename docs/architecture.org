@@ -195,8 +195,8 @@ convergence trails adoption by one cycle.
 The command journal backs the global undo/redo reflex (the engine
 synthesizes same-verb inverses from the entries' pre-images; the
 derived =UndoView= projection feeds the toast/picker surfaces and the
-CLI =undo=/=redo= receipts, and the =redo_delete_board= fact names a
-redo target that re-arms its ceremony). Wave 1 (#357/#980) makes the
+CLI =undo=/=redo= receipts, and the =redo_delete= fact names the
+entry and board of a redo target that re-arms its ceremony). Wave 1 (#357/#980) makes the
 four board verbs invertible — =RenameBoard=, =SetBoardColor=,
 =SetBoardArchived= as mechanical same-verb inverses and =DeleteBoard=
 as a composite local subtree restore (pre-push: the queued delete op

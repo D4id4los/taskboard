@@ -1005,6 +1005,11 @@ pub(crate) async fn redo_on(
     app: &crate::App,
     consent: bool,
 ) -> Result<JournalReceipt, CommandError> {
+    let consent = if consent {
+        taskboard_domain::RedoConsent::Confirmed
+    } else {
+        taskboard_domain::RedoConsent::None
+    };
     match app.engine.execute(StateCommand::Redo { consent }).await? {
         taskboard_domain::CommandOutcome::Redone { entry } => {
             let state = app.engine.shared_state().load_full();
@@ -1179,6 +1184,11 @@ pub(crate) async fn redo_to_on(
 ) -> Result<JournalReceipt, CommandError> {
     let state = app.engine.shared_state().load_full();
     let target = resolve_journal_target(&state, selector)?;
+    let consent = if consent {
+        taskboard_domain::RedoConsent::Confirmed
+    } else {
+        taskboard_domain::RedoConsent::None
+    };
     match app
         .engine
         .execute(StateCommand::RedoTo { target, consent })
@@ -1587,7 +1597,7 @@ mod predicate_tests {
         let in_window = JournalId::from_uuid(Uuid::from_u128(1));
         let other = JournalId::from_uuid(Uuid::from_u128(2));
         state.undo = UndoView {
-            redo_delete_board: None,
+            redo_delete: None,
             recent: vec![
                 UndoLabel {
                     id: in_window,

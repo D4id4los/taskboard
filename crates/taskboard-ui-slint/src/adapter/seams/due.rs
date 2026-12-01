@@ -703,7 +703,7 @@ impl Adapter {
             Some((target, true)) => self.undo_picker_commit(window, move |a, _window| {
                 a.send(taskboard_domain::StateCommand::RedoTo {
                     target,
-                    consent: false,
+                    consent: taskboard_domain::RedoConsent::None,
                 });
             }),
             // A cursor past the projection's rows (a refresh shrank

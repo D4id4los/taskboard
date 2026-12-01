@@ -255,6 +255,19 @@ pub enum CommandError {
         /// would reach the server).
         bound: bool,
     },
+    /// A pinned redo consent (`RedoConsent::ForEntry(expected)`, #1659)
+    /// arrived after the redo head moved — the head's greatest child is
+    /// no longer the entry the consent strip named (either a different
+    /// entry sits at the redo head or no redo candidate remains).
+    /// Refused typed without re-planning so consent for one entry can
+    /// never apply to another.
+    #[error("the consented redo target is no longer at the redo head")]
+    RedoTargetMismatch {
+        /// The journal entry the consent was pinned to.
+        expected: crate::ids::JournalId,
+        /// The head's current greatest in-scope child, if any.
+        actual: Option<crate::ids::JournalId>,
+    },
     /// A board-scoped undo (`UndoOnBoard`, #355) found no in-scope
     /// head: the line is empty, or the head's journal entry is tagged
     /// with another board — or with no board at all (the

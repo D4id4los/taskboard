@@ -9,7 +9,7 @@
 
 use crate::presentation::{
     board_archive_caption, board_archive_recovery_facts, board_delete_caption,
-    board_delete_recovery_facts,
+    board_delete_recovery_facts, board_delete_redo_caption,
 };
 
 /// US-3/S1 (W-1, AC-1): the armed delete strip's caption facts — the
@@ -26,6 +26,7 @@ fn us3_s1_board_delete_caption_facts() {
     // is render output (never an oracle) — the structural fact is
     // that the armed facts produce a caption at all.
     assert_ne!(board_delete_caption(&facts), "");
+    assert_ne!(board_delete_redo_caption(&facts, "Project Alpha"), "");
 }
 
 /// US-3/S2 (W-2, AC-1): the armed archive strip's caption fact — the

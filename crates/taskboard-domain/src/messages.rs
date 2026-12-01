@@ -742,18 +742,19 @@ pub enum StateCommand {
     /// Redo the head's most recent child (greatest `(created_at, id)` —
     /// the D5 editor rule). Engine-routed symmetric to [`StateCommand::Undo`].
     ///
-    /// `consent` gates the OD-3 re-arm (wave-1 #357/#980): a redo
-    /// target that is a `DeleteBoard` entry re-arms the forward
-    /// ceremony's consent — `consent: false` refuses typed
+    /// `consent` gates the OD-3 re-arm (wave-1 #357/#980; target pinning
+    /// #1659): a redo target that is a `DeleteBoard` entry re-arms the
+    /// forward ceremony's consent — `RedoConsent::None` refuses typed
     /// (`RedoConfirmationRequired`, nothing dispatched, the redo entry
-    /// stays on the stack), `consent: true` re-plans the stored delete
-    /// (the cascade re-runs, the redo branch is adopted). Every other
-    /// target replans regardless of the flag. The strip's confirm exit
-    /// dispatches `consent: true`; never persisted.
+    /// stays on the stack), `RedoConsent::Confirmed` is single-shot CLI
+    /// consent (`--confirm`), and `RedoConsent::ForEntry(entry)` pins
+    /// consent to the exact journal entry the UI strip named (refusing
+    /// typed with `RedoTargetMismatch` if the redo head moved before
+    /// confirm). Never persisted.
     Redo {
-        /// Informed consent for a destructive re-delete (OD-3).
+        /// Informed consent for a destructive re-delete (OD-3, #1659).
         #[serde(default)]
-        consent: bool,
+        consent: RedoConsent,
     },
     /// Undo the line head's journaled command, but only if it touched
     /// `board` (issue #355): the strict frontier rule — the head is
@@ -775,10 +776,10 @@ pub enum StateCommand {
     RedoOnBoard {
         /// The board whose scope the redo answers to.
         board: BoardId,
-        /// Informed consent for a destructive re-delete (OD-3, see
-        /// [`StateCommand::Redo`]).
+        /// Informed consent for a destructive re-delete (OD-3, #1659,
+        /// see [`StateCommand::Redo`]).
         #[serde(default)]
-        consent: bool,
+        consent: RedoConsent,
     },
     /// Jump the undo line back to a named journal entry (UF2, #353):
     /// the branch-picker's ancestor verb. Engine-routed like
@@ -810,12 +811,12 @@ pub enum StateCommand {
     RedoTo {
         /// The journal entry naming the chosen branch.
         target: JournalId,
-        /// Informed consent for a destructive re-delete (OD-3, see
-        /// [`StateCommand::Redo`]) — a delete entry mid-walk re-arms
+        /// Informed consent for a destructive re-delete (OD-3, #1659,
+        /// see [`StateCommand::Redo`]) — a delete entry mid-walk re-arms
         /// the same way (the picker is an offer surface, not a consent
         /// surface).
         #[serde(default)]
-        consent: bool,
+        consent: RedoConsent,
     },
     /// Resurrect one tombstoned task from a journal pre-image — the
     /// inverse *instrument* of `DeleteTask`'s undo (ADR 0019 §11), not a
@@ -939,6 +940,44 @@ pub enum StateCommand {
         /// The journaled `DeleteTimeEntry` entry to restore from.
         from: crate::ids::JournalId,
     },
+}
+
+/// Informed consent for a destructive redo (OD-3, wave-1 #357/#980;
+/// target pinning #1659):
+/// - [`RedoConsent::None`]: no consent — a `DeleteBoard` redo refuses
+///   typed with [`crate::command::CommandError::RedoConfirmationRequired`];
+///   non-delete entries replan normally.
+/// - [`RedoConsent::Confirmed`]: blanket consent from a single-shot CLI
+///   `--confirm` invocation (or `RedoTo`, whose `target` already pins
+///   the branch).
+/// - [`RedoConsent::ForEntry`]: consent pinned to the exact journal
+///   entry the UI's re-armed strip named. On a bare `Redo` /
+///   `RedoOnBoard`, if the head's greatest in-scope child is no longer
+///   that entry at commit time (a cross-lane head move between arming
+///   and confirm), the engine refuses typed with
+///   [`crate::command::CommandError::RedoTargetMismatch`] without
+///   re-planning.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RedoConsent {
+    /// No destructive-redo consent (the default).
+    #[default]
+    None,
+    /// Single-shot blanket consent (CLI `--confirm`).
+    Confirmed,
+    /// Consent pinned to one exact journal entry (UI consent strip).
+    ForEntry(JournalId),
+}
+
+impl RedoConsent {
+    /// Whether this consent permits re-deleting for `entry`.
+    #[must_use]
+    pub fn permits(self, entry: JournalId) -> bool {
+        match self {
+            Self::None => false,
+            Self::Confirmed => true,
+            Self::ForEntry(expected) => expected == entry,
+        }
+    }
 }
 
 /// Sparse task edit: `None` = untouched, `Some(_)` = set. Stamp the

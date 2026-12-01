@@ -949,8 +949,9 @@ fn domain_error_kind(err: &taskboard_domain::CommandError) -> &'static str {
         D::NothingToRedoForBoard { .. } => "nothing-to-redo-for-board",
         D::TargetNotUndoable(_) => "target-not-undoable",
         D::TargetNoLongerInvertible { .. } => "target-not-invertible",
-        // UF2 (#353): the branch-picker's stale-row refusal.
-        D::TargetNotInLine => "target-not-in-line",
+        // UF2 (#353): the branch-picker's stale-row refusal; #1659:
+        // pinned redo consent whose target moved off the redo head.
+        D::TargetNotInLine | D::RedoTargetMismatch { .. } => "target-not-in-line",
         D::UndoTargetHasDependents { .. } => "undo-target-has-dependents",
         // The #901 restore-family divergence refusal (ids are minted
         // once — a present same-id row is divergence, never clobbered).

@@ -2343,8 +2343,22 @@ fn push_board(
     // typed facts on the window are the journeys' oracle).
     let archive_facts = crate::presentation::board_archive_recovery_facts();
     let delete_facts = crate::presentation::board_delete_recovery_facts();
-    window
-        .set_board_delete_caption(crate::presentation::board_delete_caption(&delete_facts).into());
+    // #1659 recognition wrinkle: the redo-armed strip is not gated on
+    // selection, so when the user views a different board it names the
+    // armed board's title instead of saying "this board".
+    let redo_delete_title = match &flow {
+        Flow::ConfirmBoardDeleteRedo { board, .. } => state
+            .boards
+            .get(board)
+            .map(|row| row.title.as_str())
+            .filter(|title| !title.is_empty()),
+        _ => None,
+    };
+    let delete_caption = match redo_delete_title {
+        Some(title) => crate::presentation::board_delete_redo_caption(&delete_facts, title),
+        None => crate::presentation::board_delete_caption(&delete_facts),
+    };
+    window.set_board_delete_caption(delete_caption.into());
     window.set_board_delete_undoable(delete_facts.undoable);
     window.set_board_delete_remote_restored(delete_facts.remote_restored);
     // usize → the model's `int` via the shared cast (the
