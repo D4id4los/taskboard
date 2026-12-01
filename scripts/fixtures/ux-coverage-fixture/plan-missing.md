@@ -3,8 +3,11 @@
 <!-- Self-test data for scripts/ux-coverage.sh --self-test; never a real
 plan. Identical to plan.md (the §8 bound-test mapping included) plus
 three rows whose evidence resolves NOWHERE inside tree/: the W-3
-callback, the W-3 command token, and the US-2/S3 journey step. The gate
-must report exactly those three MISSING rows and exit 1 under --gate. -->
+callback, the W-3 command token, and the US-2/S3 journey step (which
+IS nominated — fixture_journeys.rs::us2_s3_ghost_test does not exist —
+so the step reads MISSING, the nominated-but-unwritten outcome, never
+the #1684 UNNOMINATED plan defect). The gate must report exactly those
+three MISSING rows and exit 1 under --gate. -->
 
 - **Date**: 2026-11-13
 - **Kind**: UX journey plan fixture.
@@ -74,7 +77,7 @@ Fixture flow omitted (fixture).
 |---|---|---|---|---|---|---|---|---|---|
 | W-1 | fixture-view.slint | FixtureButton | fixture_tap | on_fixture_tap | FixtureTap | DoFixtureThing; ShowFixtureToast | — | US-1/S1; US-1/S2 | fixture_journeys.rs::us1_s1_fixture_create |
 | W-2 | fixture-view.slint | FixtureBadge | — | — | — | — | — | US-2/S1: display-only badge, no dispatch | fixture_journeys.rs::us2_s1_badge |
-| W-3 | fixture-view.slint | GhostButton | ghost_callback | on_ghost_callback | — | GhostCommand | — | US-2/S3 | (missing on purpose) |
+| W-3 | fixture-view.slint | GhostButton | ghost_callback | on_ghost_callback | — | GhostCommand | — | US-2/S3 | fixture_journeys.rs::us2_s3_ghost_test |
 
 ## 7. Command-contract delta
 

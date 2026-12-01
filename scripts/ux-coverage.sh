@@ -28,10 +28,16 @@
 #     exists and every one of its steps is covered;
 #   - rulings: every ruling row carries a non-empty reason.
 #
-# Verdict states (docs/ux_planning.org §2.3): FOUND (file:line) and
-# BOUND (file:line) pass; MISSING, AMBIGUOUS (k candidates: …) and
-# INVENTORY-MISS (slint:line, adapter:line) are open rows. The
-# naming/binding law lives in docs/ux_planning.org §2.3.
+# Verdict states (docs/ux_planning.org §2.3): FOUND (file:line),
+# BOUND (file:line), and WAIVED (plan waive-unnominated) pass;
+# MISSING, AMBIGUOUS (k candidates: …), INVENTORY-MISS (slint:line,
+# adapter:line), and UNNOMINATED are open rows. #1684: a declared §4
+# step with NO §6 nomination and NO bound-test mapping is UNNOMINATED
+# (acceptance-time plan defect — do not wait for stage 2 to surface
+# it), unless an explicit `waive-unnominated:` mapping (same grammar
+# as bound-test:) makes it WAIVED (a deliberate, reviewed deferral —
+# never silent). The naming/binding law lives in
+# docs/ux_planning.org §2.3.
 #
 # HONEST LIMITS: this gate proves wiring exists and is claimed-tested —
 # not that the UX is good. Quality is the walkthrough protocol's job
@@ -44,9 +50,10 @@
 # 2, `PARSE-ERROR: <section>: <what>`), never a silently skipped check.
 # Cells may be empty or `—`; emptiness is data, not malformation.
 #
-# Exit codes: 0 = all rows FOUND/BOUND (or plain informational run);
-# 1 = a well-formed plan has MISSING/AMBIGUOUS/INVENTORY-MISS rows and
-# --gate was given; 2 = parse error; 64 = usage error.
+# Exit codes: 0 = all rows FOUND/BOUND/WAIVED (or plain informational
+# run); 1 = a well-formed plan has MISSING/AMBIGUOUS/INVENTORY-MISS/
+# UNNOMINATED rows and --gate was given; 2 = parse error; 64 = usage
+# error.
 #
 # Usage:
 #   scripts/ux-coverage.sh <plan.md> [--gate] [--root <dir>]
@@ -72,22 +79,22 @@ usage: scripts/ux-coverage.sh <plan.md> [--gate] [--root <dir>]
        scripts/ux-coverage.sh --self-test
 
   <plan.md>      UX journey plan written from the template
-  --gate         exit 1 when any row is MISSING, AMBIGUOUS or
-                 INVENTORY-MISS (a plain run prints the same table but
-                 exits 0 — the report is informational)
+  --gate         exit 1 when any row is MISSING, AMBIGUOUS,
+                 INVENTORY-MISS or UNNOMINATED (a plain run prints the
+                 same table but exits 0 — the report is informational)
   --root <dir>   repository root for evidence greps (default: the git
                  toplevel of the caller's working directory — from a
                  worktree that is the worktree; outside any git repo
                  the script's repo toplevel is the fallback)
   --self-test    exercise the bundled fixture's PASS, BOUND, AMBIGUOUS,
-                 INVENTORY-MISS, MISSING and dead-bound-test paths, a
-                 malformed-table variant, the #965 boundary-matching
-                 variants (prefix-miss and prefix-found), the
-                 #967/#970 exclusion variants and the #1285
-                 test-alias variants; asserts exit codes and
+                 INVENTORY-MISS, MISSING, UNNOMINATED, WAIVED and
+                 dead-bound-test paths, malformed-table/waiver variants,
+                 the #965 boundary-matching variants (prefix-miss and
+                 prefix-found), the #967/#970 exclusion variants and
+                 the #1285 test-alias variants; asserts exit codes and
                  row counts only
 
-exit codes: 0 all FOUND/BOUND / informational; 1 open rows under
+exit codes: 0 all FOUND/BOUND/WAIVED / informational; 1 open rows under
             --gate; 2 PARSE-ERROR; 64 usage
 EOF
 }
@@ -414,6 +421,8 @@ n_missing=0
 n_ambiguous=0
 n_bound=0
 n_invmiss=0
+n_waived=0
+n_unnominated=0
 
 emit_found() {
   echo "$1 → FOUND ($FOUND_EV)"
@@ -444,6 +453,14 @@ emit_ambiguous() { # emit_ambiguous <label> <candidates...>
 emit_inventory_miss() { # emit_inventory_miss <label> <slint-ev> <adapter-ev>
   echo "$1 → INVENTORY-MISS ($2, $3)"
   n_invmiss=$((n_invmiss + 1))
+}
+emit_waived() { # emit_waived <label>
+  echo "$1 → WAIVED (plan waive-unnominated)"
+  n_waived=$((n_waived + 1))
+}
+emit_unnominated() { # emit_unnominated <label>
+  echo "$1 → UNNOMINATED"
+  n_unnominated=$((n_unnominated + 1))
 }
 
 # Absence predicate (#1266, strict superset): a cell is absent when it
@@ -1045,6 +1062,114 @@ self_test() {
     rc=1
   fi
 
+  # 33. #1684 UNNOMINATED: the declared US-1/S3 step carries no §6
+  #     nomination, no bound-test mapping and no ambient test — the
+  #     acceptance-time plan defect reads UNNOMINATED (never MISSING),
+  #     fails --gate (exit 1), and poisons all four US-1 matrix
+  #     citations (cites US-1 → MISSING) exactly like an open step.
+  bash "${BASH_SOURCE[0]}" "$fx/plan-unnominated.md" --gate --root "$fx/tree" \
+    >"$tmp/unnom.out" 2>&1 && code=0 || code=$?
+  u=$(grep -c 'US-1/S3 journey test → UNNOMINATED$' "$tmp/unnom.out" || true)
+  m=$(grep -c 'US-1/S3 journey test → MISSING$' "$tmp/unnom.out" || true)
+  g=$(grep -c ' cites US-1 → MISSING$' "$tmp/unnom.out" || true)
+  s=$(grep -c 'UNNOMINATED: 1' "$tmp/unnom.out" || true)
+  if [[ $code -eq 1 && $u -eq 1 && $m -eq 0 && $g -eq 4 && $s -eq 1 ]]; then
+    echo "self-test 33 (#1684 un-nominated step reads UNNOMINATED, gate fails, story poisoned): PASS"
+  else
+    echo "self-test 33 (#1684 un-nominated step reads UNNOMINATED, gate fails, story poisoned): FAIL (exit $code, $u UNNOMINATED, $m MISSING-step rows, $g poisoned citations, summary $s)"
+    sed 's/^/    /' "$tmp/unnom.out"
+    rc=1
+  fi
+
+  # 34. #1684 informational: the same plan without --gate still exits
+  #     0 — the report is informational; only the gate mode fails.
+  bash "${BASH_SOURCE[0]}" "$fx/plan-unnominated.md" --root "$fx/tree" \
+    >"$tmp/unnomplain.out" 2>&1 && code=0 || code=$?
+  u=$(grep -c '→ UNNOMINATED$' "$tmp/unnomplain.out" || true)
+  if [[ $code -eq 0 && $u -eq 1 ]]; then
+    echo "self-test 34 (#1684 plain run stays informational exit 0): PASS"
+  else
+    echo "self-test 34 (#1684 plain run stays informational exit 0): FAIL (exit $code, $u UNNOMINATED)"
+    sed 's/^/    /' "$tmp/unnomplain.out"
+    rc=1
+  fi
+
+  # 35. #1684 WAIVED: the same un-nominated step WITH an explicit
+  #     waive-unnominated: mapping reads WAIVED, passes --gate
+  #     (exit 0), and un-poisons US-1's matrix citations — the deferral
+  #     is visible in the summary, never silent.
+  bash "${BASH_SOURCE[0]}" "$fx/plan-unnominated-waived.md" --gate --root "$fx/tree" \
+    >"$tmp/waived.out" 2>&1 && code=0 || code=$?
+  w=$(grep -c 'US-1/S3 journey test → WAIVED (' "$tmp/waived.out" || true)
+  g=$(grep -c ' cites US-1 → MISSING$' "$tmp/waived.out" || true)
+  s=$(grep -c 'WAIVED: 1, UNNOMINATED: 0' "$tmp/waived.out" || true)
+  if [[ $code -eq 0 && $w -eq 1 && $g -eq 0 && $s -eq 1 ]]; then
+    echo "self-test 35 (#1684 waived step reads WAIVED, gate passes, waiver visible): PASS"
+  else
+    echo "self-test 35 (#1684 waived step reads WAIVED, gate passes, waiver visible): FAIL (exit $code, $w WAIVED, $g poisoned citations, summary $s)"
+    sed 's/^/    /' "$tmp/waived.out"
+    rc=1
+  fi
+
+  # 36. #1684 waiver validation: a malformed waive-unnominated: line,
+  #     a waiver with an empty/dash reason, and a waiver naming an
+  #     undeclared step are each hard parse errors (exit 2) — never
+  #     silent skips.
+  local wv_malformed wv_empty wv_unknown wv_shadow wv_nom
+  sed -e 's/^  waive-unnominated: US-1\/S3: deferred.*$/  waive-unnominated: US-1\/S3 -> wrong-arrow/' \
+    "$fx/plan-unnominated-waived.md" >"$tmp/wv-malformed.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/wv-malformed.md" --gate --root "$fx/tree" \
+    >"$tmp/wvmal.out" 2>&1 && code=0 || code=$?
+  if [[ $code -eq 2 ]]; then wv_malformed=ok; else wv_malformed=bad; fi
+
+  sed -e 's/^  waive-unnominated: US-1\/S3: deferred.*$/  waive-unnominated: US-1\/S3: —/' \
+    "$fx/plan-unnominated-waived.md" >"$tmp/wv-empty.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/wv-empty.md" --gate --root "$fx/tree" \
+    >"$tmp/wvempty.out" 2>&1 && code=0 || code=$?
+  if [[ $code -eq 2 ]]; then wv_empty=ok; else wv_empty=bad; fi
+
+  sed -e 's/^  waive-unnominated: US-1\/S3: deferred.*$/  waive-unnominated: US-9\/S9: no such step/' \
+    "$fx/plan-unnominated-waived.md" >"$tmp/wv-unknown.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/wv-unknown.md" --gate --root "$fx/tree" \
+    >"$tmp/wvunknown.out" 2>&1 && code=0 || code=$?
+  if [[ $code -eq 2 ]]; then wv_unknown=ok; else wv_unknown=bad; fi
+
+  if [[ $wv_malformed == ok && $wv_empty == ok && $wv_unknown == ok ]]; then
+    echo "self-test 36 (#1684 waiver parse errors: malformed/dash-reason/unknown-step exit 2): PASS"
+  else
+    echo "self-test 36 (#1684 waiver parse errors: malformed/dash-reason/unknown-step exit 2): FAIL (malformed=$wv_malformed empty=$wv_empty unknown=$wv_unknown)"
+    sed 's/^/    /' "$tmp/wvmal.out" "$tmp/wvempty.out" "$tmp/wvunknown.out"
+    rc=1
+  fi
+
+  # 37. #1684 waiver priority: a waiver never shadows a real §6
+  #     nomination (nominated-but-missing stays MISSING, never WAIVED)
+  #     nor an ambient AMBIGUOUS hit (plan-ambiguous.md + waiver stays
+  #     3 AMBIGUOUS, 0 WAIVED).
+  { cat "$fx/plan-ambiguous.md"; printf '\n  waive-unnominated: US-1/S1: never shadows ambient\n'; } \
+    >"$tmp/wv-ambig.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/wv-ambig.md" --gate --root "$fx/tree" \
+    >"$tmp/wvambig.out" 2>&1 && code=0 || code=$?
+  a=$(grep -c 'AMBIGUOUS (' "$tmp/wvambig.out" || true)
+  w=$(grep -c '→ WAIVED (' "$tmp/wvambig.out" || true)
+  if [[ $code -eq 1 && $a -eq 3 && $w -eq 0 ]]; then wv_shadow=ok; else wv_shadow=bad; fi
+
+  { cat "$fx/plan-missing.md"; printf '\n  waive-unnominated: US-2/S3: never shadows a nomination\n'; } \
+    >"$tmp/wv-nom.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/wv-nom.md" --gate --root "$fx/tree" \
+    >"$tmp/wvnom.out" 2>&1 && code=0 || code=$?
+  m=$(grep -c 'US-2/S3 journey test → MISSING$' "$tmp/wvnom.out" || true)
+  w=$(grep -c '→ WAIVED (' "$tmp/wvnom.out" || true)
+  if [[ $code -eq 1 && $m -eq 1 && $w -eq 0 ]]; then wv_nom=ok; else wv_nom=bad; fi
+
+  if [[ $wv_shadow == ok && $wv_nom == ok ]]; then
+    echo "self-test 37 (#1684 waiver never shadows AMBIGUOUS ambient hits or real §6 nominations): PASS"
+  else
+    echo "self-test 37 (#1684 waiver never shadows AMBIGUOUS ambient hits or real §6 nominations): FAIL (ambig=$wv_shadow nom=$wv_nom)"
+    sed 's/^/    /' "$tmp/wvambig.out" "$tmp/wvnom.out"
+    rc=1
+  fi
+
   rm -rf "$tmp"
   return $rc
 }
@@ -1270,6 +1395,42 @@ main() {
   # bullet in §8; the grammar binds the line shape, not its margin)
   done < <(grep -E '^[[:space:]]*test-alias:' "$plan" || true)
 
+  # --- Un-nominated-step waiver mapping (#1684). A plan may declare a
+  #     §4 step deliberately test-less at acceptance time with a
+  #     `waive-unnominated: US-<n>/S<k>: <reason>` line (the same
+  #     margin/backtick/S- tolerance as bound-test:). The reason must
+  #     be non-empty (absence is the dash, #1266) and the step id must
+  #     be declared in §4 — a waiver naming an undeclared step is a
+  #     hard parse error, never a silent skip. A waiver never shadows a
+  #     real nomination or an ambient hit: resolution order in
+  #     resolve_step puts the waiver below every nomination class and
+  #     below ambient AMBIGUOUS hits, above only the zero-hit
+  #     UNNOMINATED outcome.
+  local -A waive_nom=()
+  local v_line v_step
+  while IFS= read -r v_line; do
+    # shellcheck disable=SC2001 # trimming every leading-space char class; a ${var//} replacement cannot express a class
+    v_line=$(sed 's/^[[:space:]]*//' <<<"$v_line")
+    [[ $v_line =~ ^waive-unnominated:[[:space:]]*(\`?US-[0-9]+/S-?[0-9]+\`?)[[:space:]]*:[[:space:]]*(.*)$ ]] || {
+      echo "PARSE-ERROR: waive-unnominated: malformed line: $v_line" >&2
+      exit 2
+    }
+    v_step=${BASH_REMATCH[1]}
+    v_step=${v_step//\`/} # (#1181) an inline code span around the step id
+    v_step=${v_step/\/S-/\/S}
+    if [[ -z ${declared_steps[$v_step]:-} ]]; then
+      echo "PARSE-ERROR: waive-unnominated: unknown step id: ${BASH_REMATCH[1]}" >&2
+      exit 2
+    fi
+    if is_absent "${BASH_REMATCH[2]}"; then
+      echo "PARSE-ERROR: waive-unnominated: ${BASH_REMATCH[1]}: missing reason" >&2
+      exit 2
+    fi
+    waive_nom[$v_step]=1
+  # (leading indentation tolerated — plans list mappings under a
+  # bullet in §8; the grammar binds the line shape, not its margin)
+  done < <(grep -E '^[[:space:]]*waive-unnominated:' "$plan" || true)
+
   # Resolve a nomination file side to a path: sides containing `/` are
   # root-relative; bare names live under the Test-root, falling back to
   # a by-name search (src unit-test files like lib.rs).
@@ -1286,10 +1447,13 @@ main() {
 
   # --- Journey-step resolution (plan §3 D2). Priority: exact-name
   #     nomination > file-scoped token nomination > bound-test >
-  #     unscoped (ambient hits are AMBIGUOUS, never a credit).
-  #     Sets: verdict_ok=1 when the step is covered (FOUND/BOUND).
+  #     unscoped (ambient hits are AMBIGUOUS, never a credit; zero
+  #     ambient hits with no nomination is UNNOMINATED unless waived,
+  #     #1684).
+  #     Sets: verdict_ok=1 when the step is covered (FOUND/BOUND/WAIVED).
   resolve_step() { # resolve_step <label> <step-id> <token>
     local label=$1 sid=$2 token=$3
+    sid=${sid/\/S-/\/S} # the D4 grammar's `S-<k>` normalizes like bound-test
     local name files f path
     local -a hits=()
 
@@ -1377,7 +1541,18 @@ main() {
     #     attribution failure *is* #920.
     mapfile -t hits < <(fn_boundary_matches "$token" "${test_files[@]}")
     if (( ${#hits[@]} == 0 )); then
-      emit_missing "$label"
+      # #1684: no nomination anywhere (steps 1–3 fell through) and no
+      # ambient test either. This is a *plan* defect, not an evidence
+      # defect — the §6 Test column never nominated this step, so it
+      # reads UNNOMINATED (a distinct acceptance-time verdict), or
+      # WAIVED when an explicit waive-unnominated: mapping declares the
+      # deferral. A waived step is covered-by-waiver: it does not
+      # poison the story's matrix citations.
+      if [[ -n ${waive_nom[$sid]:-} ]]; then
+        emit_waived "$label"
+        return 0
+      fi
+      emit_unnominated "$label"
       return 1
     fi
     emit_ambiguous "$label" "${hits[@]}"
@@ -1513,8 +1688,8 @@ main() {
   done
 
   echo "---"
-  echo "checks: $((n_found + n_missing + n_ambiguous + n_bound + n_invmiss)), FOUND: ${n_found}, MISSING: ${n_missing}, AMBIGUOUS: ${n_ambiguous}, BOUND: ${n_bound}, INVENTORY-MISS: ${n_invmiss}"
-  if [[ $gate -eq 1 && $((n_missing + n_ambiguous + n_invmiss)) -gt 0 ]]; then
+  echo "checks: $((n_found + n_missing + n_ambiguous + n_bound + n_invmiss + n_waived + n_unnominated)), FOUND: ${n_found}, MISSING: ${n_missing}, AMBIGUOUS: ${n_ambiguous}, BOUND: ${n_bound}, INVENTORY-MISS: ${n_invmiss}, WAIVED: ${n_waived}, UNNOMINATED: ${n_unnominated}"
+  if [[ $gate -eq 1 && $((n_missing + n_ambiguous + n_invmiss + n_unnominated)) -gt 0 ]]; then
     return 1
   fi
   return 0
