@@ -9,6 +9,9 @@
 pub mod presets;
 pub mod stroke;
 
+#[cfg(test)]
+mod chain_oracle;
+
 pub use presets::Preset;
 pub use stroke::{Stroke, StrokeParseError};
 

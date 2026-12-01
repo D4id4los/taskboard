@@ -773,11 +773,12 @@ static STANDARD_S0B: &[(ActionId, ContextId, &[&str])] = &[
     // every preset (occupied only at Today by HabitPause — the same
     // verb family), and `Ctrl+Shift+w` free at the detail once
     // SeriesPause vacates it. `Ctrl+Shift+u` freed at the detail
-    // (Today's HabitUndoLog keeps it). The kind toggle shadows the
-    // global CaptureQuick chord inside the detail chain only — the
-    // context-precedence shadow is the recorded cost (the emacs
-    // C-c Ctrl+s snooze precedent), the identity is distinct
-    // (Ctrl+Shift+k ≠ Ctrl+k).
+    // (Today's HabitUndoLog keeps it). The kind toggle's `Ctrl+Shift+k`
+    // is identity-identical to Global `CaptureQuick` and intentionally
+    // shadows it inside the detail chain — the context-precedence shadow
+    // is the recorded D-5 cost (audit §5.3, ledgered in
+    // `chain_oracle.rs`; `CaptureQuick` stays menu-reachable at detail
+    // and chord-reachable everywhere else).
     (
         ActionId::SeriesPause,
         ContextId::TaskDetail,
@@ -1950,12 +1951,14 @@ static VI_S1: &[(ActionId, ContextId, &[&str])] = &[
     // The detail editors' shortcuts (keymap-parity plan US-3, D-1/D-4):
     // single-mnemonic detail verbs at the TaskDetail context (the
     // SeriesEdit `r` precedent) — d the due editor (vim
-    // delete-into-register: the date change as the detail's "delete";
-    // vi's own `d d` rows live in the Board contexts), s the
-    // scheduled twin, e the description editor, a the rule add (vim
-    // append — the mnemonic add). Within the detail chain these
-    // shadow their ViNormal spellings by context precedence (the D-5
-    // rule; the shadow is the recorded cost).
+    // delete-into-register: the date change as the detail's "delete"),
+    // s the scheduled twin, e the description editor, a the rule add
+    // (vim append — the mnemonic add). Within the detail chain s and a
+    // shadow their ViNormal spellings (`ReminderSnooze` / `ModeInsert`)
+    // and bare d is a strict-prefix trap over ViNormal's `d d`
+    // (`TaskDelete`, which is chain-visible at TaskDetail; detail delete
+    // therefore rides `D` per wave-1 D-7, #1631) — all three are
+    // recorded D-5 costs (audit §5.4, ledgered in `chain_oracle.rs`).
     (ActionId::TaskDueEdit, ContextId::TaskDetail, &["d"]),
     (ActionId::TaskScheduledEdit, ContextId::TaskDetail, &["s"]),
     (ActionId::TaskDescriptionEdit, ContextId::TaskDetail, &["e"]),
