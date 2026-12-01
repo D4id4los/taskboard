@@ -505,3 +505,123 @@ async fn u13_redo_confirm_redeletes_and_advances() {
         "the cascade re-ran: no live boards remain: {titles:?}"
     );
 }
+
+/// U-14 (#1660): `--confirm` is a redo-only consent flag — `tasks undo`
+/// and `tasks undo to <id>` reject it at the clap parse boundary
+/// (`UnknownArgument`, nonzero stderr exit), never silently ignoring it.
+/// Both placements on `tasks redo to <id>` (`--confirm` before or after
+/// `to <id>`) parse with `confirm: true`, and `--confirm` never leaks
+/// upward onto `tasks`.
+#[test]
+fn u14_undo_rejects_confirm_and_redo_to_accepts_both_placements() {
+    use clap::error::ErrorKind as ClapErrorKind;
+
+    for argv in [
+        &["taskboard", "tasks", "undo", "to", "12345678", "--confirm"][..],
+        &["taskboard", "tasks", "undo", "--confirm"][..],
+        &["taskboard", "tasks", "undo", "--confirm", "to", "12345678"][..],
+        &["taskboard", "tasks", "--confirm", "redo"][..],
+    ] {
+        let Err(err) = Cli::try_parse_from(argv) else {
+            panic!("must reject --confirm on {argv:?}");
+        };
+        assert_eq!(
+            err.kind(),
+            ClapErrorKind::UnknownArgument,
+            "typed clap rejection for {argv:?}"
+        );
+        assert!(err.use_stderr(), "usage error exits nonzero for {argv:?}");
+    }
+
+    assert!(matches!(
+        parse_tasks(&["tasks", "redo", "--confirm"]),
+        TasksCmd::Redo {
+            mode: None,
+            confirm: true,
+        }
+    ));
+    for argv in [
+        &["tasks", "redo", "to", "12345678", "--confirm"][..],
+        &["tasks", "redo", "--confirm", "to", "12345678"][..],
+    ] {
+        assert!(
+            matches!(
+                parse_tasks(argv),
+                TasksCmd::Redo {
+                    mode: Some(taskboard_app::cli::JournalJump::To { ref id }),
+                    confirm: true,
+                } if id == "12345678"
+            ),
+            "redo to with --confirm must carry confirm: true for {argv:?}"
+        );
+    }
+}
+
+/// U-15 (#1660 sibling silent-ignore): `tasks redo --confirm to <id>`
+/// through the real clap parse + `dispatch_line` forwards `confirm: true`
+/// to `redo_to_on` so the undone board delete re-runs instead of
+/// silently ignoring `--confirm`.
+#[tokio::test]
+async fn u15_session_lane_redo_confirm_before_to_redeletes_board() {
+    let dir = tempdir();
+    let config = seeded_config(dir.path(), "u15.db").await;
+
+    boards::delete(config.clone(), forbidden_store(), None, true)
+        .await
+        .expect("the confirmed delete lands");
+    tasks::undo(config.clone(), forbidden_store())
+        .await
+        .expect("the delete head undoes");
+
+    let store = forbidden_store();
+    let app = taskboard_app::bootstrap::bootstrap_in(
+        config.clone(),
+        store.clone(),
+        Arc::new(taskboard_app::notifications::LogSink),
+        taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+    )
+    .await
+    .expect("session boots");
+    let session = BasicSession {
+        config: config.clone(),
+        store,
+        config_path: None,
+    };
+
+    let target_id = app
+        .engine
+        .shared_state()
+        .load()
+        .undo
+        .redo_delete
+        .expect("undone delete sits at redo head")
+        .entry
+        .as_uuid()
+        .to_string();
+
+    let cli = Cli::try_parse_from(["taskboard", "tasks", "redo", "--confirm", "to", &target_id])
+        .expect("redo --confirm to <id> parses");
+    let cmd = cli.command.expect("parsed command");
+
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let exit = {
+        let mut io = CommandIo {
+            out: &mut out,
+            err: &mut err,
+            json: true,
+        };
+        dispatch_line(&session, &app, cmd, &mut io).await
+    };
+    app.shutdown().await;
+
+    assert_eq!(exit, 0, "stderr: {}", String::from_utf8_lossy(&err));
+    let receipt: JournalReceipt = serde_json::from_slice(&out).expect("the redo receipt is JSON");
+    assert_eq!(receipt.verb, JournalVerb::Redo);
+    assert_eq!(receipt.entry, target_id);
+    let titles = live_board_titles(&config, dir.path()).await;
+    assert!(
+        titles.is_empty(),
+        "the cascade re-ran: no live boards remain: {titles:?}"
+    );
+}

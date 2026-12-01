@@ -1710,7 +1710,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
         Command::Tasks {
             cmd:
                 TasksCmd::Undo {
-                    mode: Some(crate::cli::JournalJump::To { id, .. }),
+                    mode: Some(crate::cli::JournalJump::To { id }),
                 },
         } => run_core(
             &mut ctx.io,
@@ -1731,8 +1731,8 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
         Command::Tasks {
             cmd:
                 TasksCmd::Redo {
-                    mode: Some(crate::cli::JournalJump::To { id, confirm }),
-                    ..
+                    mode: Some(crate::cli::JournalJump::To { id }),
+                    confirm,
                 },
         } => run_core(
             &mut ctx.io,
@@ -2712,7 +2712,7 @@ async fn tasks_line(
             emit_result(io, tasks::undo_on(app).await, tasks::render_text_undo)
         }
         TasksCmd::Undo {
-            mode: Some(crate::cli::JournalJump::To { id, .. }),
+            mode: Some(crate::cli::JournalJump::To { id }),
         } => emit_result(
             io,
             tasks::undo_to_on(app, &id).await,
@@ -2727,8 +2727,8 @@ async fn tasks_line(
             tasks::render_text_undo,
         ),
         TasksCmd::Redo {
-            mode: Some(crate::cli::JournalJump::To { id, confirm }),
-            ..
+            mode: Some(crate::cli::JournalJump::To { id }),
+            confirm,
         } => emit_result(
             io,
             tasks::redo_to_on(app, &id, confirm).await,
