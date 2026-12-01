@@ -444,7 +444,7 @@ async fn s2_offline_queue_accumulation() {
 /// S3 — sync ingestion: a `Completed` report binds the board and pulls
 /// remote entities in.
 #[cfg_attr(miri, ignore)] // insta needs socketpair (environment gate)
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn s3_sync_ingestion_binds_and_pulls() {
     let s = Scenario::start().await;
     s.clock.advance_secs(60);
@@ -532,7 +532,7 @@ async fn s3_sync_ingestion_binds_and_pulls() {
 /// S4 — sync resolution: push outcomes complete ops (and dead-letter the
 /// rejected one), draining `pending_ops`.
 #[cfg_attr(miri, ignore)] // insta needs socketpair (environment gate)
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn s4_sync_resolution_drains_outbox() {
     let mut s = Scenario::start().await;
     let CommandOutcome::CreatedStack(stack) = s
@@ -687,7 +687,7 @@ async fn s5_rejections_leave_state_untouched() {
 
 /// S6 — network-lost/restored cycle: the phase machine's transitions.
 #[cfg_attr(miri, ignore)] // insta needs socketpair (environment gate)
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn s6_network_lost_restored_cycle() {
     // The offline transition addresses bound boards (C8): the scenario's
     // subject is a configured install, so it seeds the bound shape.
@@ -945,7 +945,7 @@ async fn s9_boards_delete_cascade() {
 /// facts clear in one bulk action; the board row and the sync status
 /// survive (a bound board re-materializes from the next pull).
 #[cfg_attr(miri, ignore)] // insta needs socketpair (environment gate)
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn s10_boards_reset() {
     let mut s = Scenario::start_empty().await;
     let CommandOutcome::CreatedBoard(board) = s
@@ -2061,7 +2061,7 @@ fn seed_task_id() -> taskboard_domain::TaskId {
 /// card's remote absence tombstones, clears the binding, and emits no
 /// event. The 99% path.
 #[cfg_attr(miri, ignore)]
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn s41_synced_card_absence_disappears() {
     let s = Scenario::start_with(bound_card_seed(false)).await;
     let mut events = s.system_tx.subscribe();
@@ -2087,7 +2087,7 @@ async fn s41_synced_card_absence_disappears() {
 /// live unbound task, the stale update dead-letters, one create queues,
 /// and the broadcast carries `TaskResurrected` exactly once.
 #[cfg_attr(miri, ignore)]
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn s42_unsynced_edit_resurrects_as_new_card() {
     let s = Scenario::start_with(bound_card_seed(true)).await;
     let mut events = s.system_tx.subscribe();
@@ -2130,7 +2130,7 @@ async fn s42_unsynced_edit_resurrects_as_new_card() {
 /// S43 — one new card per contention episode: the create's echo rebinds,
 /// and a second absence of the *fresh* card is an ordinary synced delete.
 #[cfg_attr(miri, ignore)]
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn s43_second_absence_after_rebind_tombstones() {
     let s = Scenario::start_with(bound_card_seed(true)).await;
     let mut events = s.system_tx.subscribe();
@@ -2222,7 +2222,7 @@ async fn s43_second_absence_after_rebind_tombstones() {
 /// S44 — cascade territory: a card with unsynced edits listed under a
 /// remotely-deleted stack keeps tombstone-wins (D-3d), no event.
 #[cfg_attr(miri, ignore)]
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn s44_cascade_absence_stays_tombstoned() {
     let s = Scenario::start_with(bound_card_seed(true)).await;
     let mut events = s.system_tx.subscribe();
@@ -2881,7 +2881,7 @@ async fn u4_stale_row_skipped_after_local_edit() {
 /// there is a finding, not a fix.
 #[cfg_attr(miri, ignore)] // insta needs socketpair (environment gate)
 #[allow(clippy::too_many_lines)] // one journey: bind, queue, one cycle, settle
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn s_deck_full_sync_golden() {
     let mut s = Scenario::start_empty().await;
     let CommandOutcome::CreatedBoard(board) = s
@@ -3013,7 +3013,7 @@ async fn s_deck_full_sync_golden() {
 /// (seq-ordered or author-blind) cannot produce this tree.
 #[cfg_attr(miri, ignore)] // insta needs socketpair (environment gate)
 #[allow(clippy::too_many_lines)] // one journey: bind, queue, one files cycle, settle
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn s_files_board_sync_golden() {
     const BOARD_UUID: uuid::Uuid = uuid::Uuid::from_u128(0xB0A1D);
     let mut s = Scenario::start_empty().await;
