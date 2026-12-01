@@ -252,7 +252,7 @@ async fn wait_draining(handle: &taskboard_state::EngineHandle) {
 
 /// A1: the execute reply carries the receipt and the entity is queryable
 /// through the shared state.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a1_execute_reply_carries_receipt_and_state_is_queryable() {
     let h = harness().await;
     let stack = h
@@ -287,7 +287,7 @@ async fn a1_execute_reply_carries_receipt_and_state_is_queryable() {
 
 /// A2: a reply-less dispatch still persists and signals (observed after
 /// the flush barrier).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a2_dispatch_persists_and_signals() {
     let h = harness().await;
     let mut signals = h.handle.subscribe();
@@ -324,7 +324,7 @@ async fn a2_dispatch_persists_and_signals() {
 }
 
 /// A3: the flush barrier settles every previously dispatched command.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a3_flush_barrier_settles_dispatches() {
     let h = harness().await;
     let stack = h
@@ -356,7 +356,7 @@ async fn a3_flush_barrier_settles_dispatches() {
 }
 
 /// A4: the nudge is forwarded iff the accepted batch enqueued >= 1 op.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a4_nudge_forwarded_iff_ops_enqueued() {
     let mut h = harness().await;
     let stack = h
@@ -413,7 +413,7 @@ async fn a4_nudge_forwarded_iff_ops_enqueued() {
 
 /// A5: a `Completed` report is ingested — the adopted entity and the
 /// last-success stamp become visible in the published state.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a5_completed_report_ingestion_publishes() {
     let h = harness().await;
     h.report_tx
@@ -456,7 +456,7 @@ async fn a5_completed_report_ingestion_publishes() {
 }
 
 /// A6: a `Failed` report sets the typed phase.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a6_failed_report_sets_typed_phase() {
     // The per-board status write addresses bound boards.
     let h = spawn(Spawner {
@@ -491,7 +491,7 @@ async fn a6_failed_report_sets_typed_phase() {
 
 /// A7: `NetworkLost` persists the Offline phase; `NetworkRestored` only
 /// forwards a nudge (no self-declared phase change).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a7_network_lost_persists_offline_and_restored_only_nudges() {
     let mut h = spawn(Spawner {
         repo: Arc::new(InMemoryRepository::with_state(
@@ -528,7 +528,7 @@ async fn a7_network_lost_persists_offline_and_restored_only_nudges() {
 /// A7's per-connector sibling: `ConnectorLost(c)` flips only c's bound
 /// boards to `Offline`; the board bound to another connector keeps its
 /// phase (the scoped write derives its target set from the binding tags).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a7c_connector_lost_flips_only_that_connectors_boards() {
     let mut state = common::seed_bound_board_state("alpha-board");
     let alpha_board = *state.boards.keys().next().expect("seeded board");
@@ -579,7 +579,7 @@ async fn a7c_connector_lost_flips_only_that_connectors_boards() {
 /// per-connector health off these rows; a Failed-flicker-then-latch
 /// would make a down connector indistinguishable from a transient
 /// error).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k7_failed_network_verdicts_hold_offline_while_the_connector_is_lost() {
     let h = spawn(bound_harness()).await;
     // Settle the row Idle on evidence, then lose the connector.
@@ -627,7 +627,7 @@ async fn k7_failed_network_verdicts_hold_offline_while_the_connector_is_lost() {
 /// Network }` verdict. A `Completed` report from the connector proves
 /// its transport is up, so the engine reaps the entry there; a later
 /// network verdict must stamp `Failed { Network }`, not `Offline`.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k8_completed_report_from_a_restarted_actor_reaps_the_stale_offline_episode() {
     let h = spawn(bound_harness()).await;
     // Settle the row Idle on evidence, then lose the connector.
@@ -697,7 +697,7 @@ async fn k8_completed_report_from_a_restarted_actor_reaps_the_stale_offline_epis
 /// deterministic through the harness: the `Offline` phase is observed
 /// (the stamp exists) before the stale report is sent, and the stale
 /// report's landing is observed via its counters before the verdict.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k8b_a_completed_report_older_than_the_outage_does_not_reap_the_episode() {
     let h = spawn(bound_harness()).await;
     // Settle the row Idle on evidence, then lose the connector.
@@ -757,7 +757,7 @@ async fn k8b_a_completed_report_older_than_the_outage_does_not_reap_the_episode(
 
 /// A7's empty-target sibling: a `ConnectorLost` for a connector with no
 /// bound boards writes nothing anywhere.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a7d_connector_lost_without_bound_boards_writes_nothing() {
     let h = spawn(Spawner {
         repo: Arc::new(InMemoryRepository::with_state(
@@ -784,7 +784,7 @@ async fn a7d_connector_lost_without_bound_boards_writes_nothing() {
 
 /// A7's per-connector restore sibling: `ConnectorRestored(c)` forwards
 /// the sync nudge and changes no phase.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a7e_connector_restored_forwards_the_nudge_only() {
     let mut h = spawn(Spawner {
         repo: Arc::new(InMemoryRepository::with_state(
@@ -813,7 +813,7 @@ async fn a7e_connector_restored_forwards_the_nudge_only() {
 
 /// A7's draining sibling: per-connector network events arriving during
 /// the shutdown drain are ignored — no offline write, no nudge.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a7f_draining_engine_ignores_connector_events() {
     let mut h = spawn(Spawner {
         repo: Arc::new(InMemoryRepository::with_state(
@@ -856,7 +856,7 @@ async fn a7f_draining_engine_ignores_connector_events() {
 
 /// A8: `Shutdown` starts the shutdown drain; the loop exits once the
 /// reports channel closes (timeout guard, not a sleep).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a8_shutdown_drains_then_exits_when_reports_close() {
     let h = harness().await;
     h.system_tx.send(SystemEvent::Shutdown).expect("broadcast");
@@ -871,7 +871,7 @@ async fn a8_shutdown_drains_then_exits_when_reports_close() {
 /// A9: a storage failure replies `Storage`, leaves the published state
 /// unchanged and signal-free, and the next command succeeds against the
 /// unchanged state.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a9_storage_failure_reverts_nothing_and_recovers() {
     let h = spawn(Spawner {
         repo: Arc::new(FlakyRepository::new(1, seed_board_state("board"))),
@@ -921,7 +921,7 @@ async fn a9_storage_failure_reverts_nothing_and_recovers() {
 /// A17: `StorageFailed` is edge-triggered — one event per failure epoch
 /// (a dying disk fires once, not once per command), reset by any
 /// successful persistence.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a17_storage_failed_is_edge_triggered_per_epoch() {
     let repo = Arc::new(FlakyRepository::new(1, seed_board_state("board")));
     let h = spawn(Spawner {
@@ -1001,7 +1001,7 @@ async fn a17_storage_failed_is_edge_triggered_per_epoch() {
 }
 
 /// A10: executing on a stopped engine yields `EngineGone`.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a10_execute_after_shutdown_is_engine_gone() {
     let h = harness().await;
     h.system_tx.send(SystemEvent::Shutdown).expect("broadcast");
@@ -1028,7 +1028,7 @@ async fn a10_execute_after_shutdown_is_engine_gone() {
 }
 
 /// A11: boot hydration publishes the persisted state before any command.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a11_boot_hydration_publishes_pre_loop() {
     let (state, stack_id) = seeded_stack_state();
     let h = spawn(Spawner {
@@ -1047,7 +1047,7 @@ async fn a11_boot_hydration_publishes_pre_loop() {
 
 /// A12: a failing boot repo surfaces `EngineStartupError::Load` and no
 /// engine is started.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a12_boot_failure_surfaces_load_error() {
     let (sync_out, _sync_in) = tokio::sync::mpsc::channel::<SyncCommand>(8);
     let (_report_tx, report_rx) = tokio::sync::mpsc::channel::<SyncReport>(8);
@@ -1110,7 +1110,7 @@ fn seeded_stack_state() -> (PersistedState, StackId) {
 /// shape — outbox and validators included, which the published `AppState`
 /// deliberately omits — reflecting every previously accepted message (FIFO,
 /// same durability story as the `Flush` barrier).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn read_state_returns_the_post_apply_persisted_shape() {
     use taskboard_domain::SyncStateReader as _;
 
@@ -1133,7 +1133,7 @@ async fn read_state_returns_the_post_apply_persisted_shape() {
 
 /// A stopped engine surfaces as the port's transient `Unavailable`, not a
 /// panic and not a hang.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn read_state_on_a_stopped_engine_maps_to_unavailable() {
     use taskboard_domain::SyncStateReader as _;
 
@@ -1151,7 +1151,7 @@ async fn read_state_on_a_stopped_engine_maps_to_unavailable() {
 /// A `Completed` report's validators are persisted under the engine's own
 /// board binding (phase 4 decision 4) — and identical validators on the
 /// next report append nothing (iff-different rule).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn completed_report_persists_validators_under_the_board_binding() {
     let h = spawn(Spawner::default()).await;
     let validators = taskboard_domain::BoardPullValidators {
@@ -1230,7 +1230,7 @@ async fn completed_report_persists_validators_under_the_board_binding() {
 /// a `Completed` report for the *second* board files its validators
 /// under the second board's remote id — never under the first-bound
 /// board's (the pre-chunk-4 pick, which would misfile them at ≥2).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn validators_file_under_the_reported_board_not_the_first_bound_one() {
     let (state, _second) = two_bound_boards();
     let h = spawn(Spawner {
@@ -1279,7 +1279,7 @@ async fn validators_file_under_the_reported_board_not_the_first_bound_one() {
 
 /// One `Completed` report per board settles *each* bound board's own
 /// status row — the per-board map, not a single shared phase.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn per_board_reports_settle_each_bound_boards_row() {
     let (state, _second) = two_bound_boards();
     let h = spawn(Spawner {
@@ -1309,7 +1309,7 @@ async fn per_board_reports_settle_each_bound_boards_row() {
 /// the op completes, the echo binds, the phase returns to `Idle` — and no
 /// tombstoning happens for the missing snapshot.
 #[allow(clippy::too_many_lines)] // the binding setup is the scenario
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn failed_report_with_pushes_applies_the_evidence() {
     use taskboard_domain::SyncStateReader as _;
 
@@ -1476,7 +1476,7 @@ fn failed_report() -> SyncReport {
 /// G1: a report sent *after* `Shutdown` is still ingested — the drain
 /// keeps landing cycle evidence instead of dropping it (the
 /// duplicate-create window).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn g1_shutdown_keeps_ingesting_reports() {
     // The per-board status write addresses bound boards.
     let h = spawn(Spawner {
@@ -1510,7 +1510,7 @@ async fn g1_shutdown_keeps_ingesting_reports() {
 
 /// G2: in drain mode `Execute` is declined with `EngineGone` and `Flush`
 /// still answers promptly (the barrier never hangs).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn g2_drain_declines_execute_and_answers_flush() {
     let h = harness().await;
     h.system_tx.send(SystemEvent::Shutdown).expect("broadcast");
@@ -1541,7 +1541,7 @@ async fn g2_drain_declines_execute_and_answers_flush() {
 /// G3: closing the reports channel after `Shutdown` ends the drain — the
 /// engine task exits (the sync actor owns the sender, so its exit is the
 /// drain's end signal).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn g3_reports_close_ends_the_drain() {
     let h = harness().await;
     h.system_tx.send(SystemEvent::Shutdown).expect("broadcast");
@@ -1555,7 +1555,7 @@ async fn g3_reports_close_ends_the_drain() {
 
 /// G4: `Shutdown` with the reports channel *already* closed exits
 /// immediately — no drain that can never end.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn g4_shutdown_with_reports_already_closed_exits_immediately() {
     let h = harness().await;
     drop(h.report_tx);
@@ -1572,7 +1572,7 @@ async fn g4_shutdown_with_reports_already_closed_exits_immediately() {
 
 /// G5: a report sent *before* `Shutdown` is ingested before the drain
 /// begins (biased order: reports are drained ahead of system events).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn g5_pre_shutdown_reports_ingest_before_drain() {
     // The per-board status write addresses bound boards.
     let h = spawn(Spawner {
@@ -1606,7 +1606,7 @@ async fn g5_pre_shutdown_reports_ingest_before_drain() {
 
 /// G6: a second `Shutdown` during the drain is ignored — idempotent, no
 /// state corruption, no premature exit.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn g6_second_shutdown_during_drain_is_ignored() {
     let h = harness().await;
     h.system_tx.send(SystemEvent::Shutdown).expect("broadcast");
@@ -1637,7 +1637,7 @@ async fn eventually_idle(handle: &taskboard_state::EngineHandle) {
 
 /// A13: `CreateBoard` on an empty db replies `CreatedBoard`, publishes the
 /// board, and persists exactly the `UpsertBoard` (no outbox op).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a13_create_board_persists_and_publishes() {
     let repo = Arc::new(InMemoryRepository::with_state(PersistedState::default()));
     let h = spawn(Spawner {
@@ -1669,7 +1669,7 @@ async fn a13_create_board_persists_and_publishes() {
 
 /// A14: `CreateBoard` always mints — a second create lands a distinct
 /// board (the refusal lift; titles are not uniqueness keys).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a14_create_board_always_mints_a_distinct_board() {
     let h = harness().await;
     let outcome = h
@@ -1691,7 +1691,7 @@ async fn a14_create_board_always_mints_a_distinct_board() {
 }
 
 /// A15: `BindBoard` mutates the board row in memory and persistence.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a15_bind_board_sets_the_remote_binding() {
     // The harness board ships bound (the configured-install fixture);
     // the binding act itself needs an unbound one.
@@ -1728,7 +1728,7 @@ async fn a15_bind_board_sets_the_remote_binding() {
 /// executes end to end — the published state loses the binding and the
 /// board's stored status row drops to the derived default — and a
 /// repeat is an accepted `NoOp`.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn unbind_arm_executes_publishes_and_repeats_as_noop() {
     let mut seeded = common::seed_bound_board_state("board");
     let board_id = seeded.boards.values().next().expect("one board").id;
@@ -1772,7 +1772,7 @@ async fn unbind_arm_executes_publishes_and_repeats_as_noop() {
 /// Routing only: `ReconcileByTitle` over a settled single-board state
 /// is an accepted `NoOp` (no candidates) — the engine rides the
 /// domain's plan-apply-interpret path untouched.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn reconcile_arm_over_settled_state_is_noop() {
     let h = harness().await;
     let outcome = h
@@ -1789,7 +1789,7 @@ async fn reconcile_arm_over_settled_state_is_noop() {
 /// A16: `MoveStack` routes end to end — `Applied`, the order change is
 /// published, the sync nudge rides the enqueued op; an unchanged order
 /// is an accepted `NoOp` that enqueues nothing.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a16_move_stack_routes_applies_and_nudges_iff_changed() {
     let mut h = harness().await;
     let created = h
@@ -1847,7 +1847,7 @@ async fn a16_move_stack_routes_applies_and_nudges_iff_changed() {
 /// "continuing without sync" contract the WI-H detach relies on).
 /// `RequestSync` afterwards answers `NoOp` — the nudge fails closed on
 /// the dead channel without marking `Syncing`.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h1_engine_continues_without_sync_after_the_reports_channel_closes() {
     let h = harness().await;
     let board = h.board_id();
@@ -1904,7 +1904,7 @@ async fn h1_engine_continues_without_sync_after_the_reports_channel_closes() {
 /// engine stays a daemon while a system-event producer still lives — the
 /// `NetworkLost` event must still be ingested into the persisted Offline
 /// phase. (The mirror contract h1 pins for connector death.)
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn engine_stays_a_daemon_when_commands_and_reports_close() {
     // The per-board offline write addresses bound boards.
     let h = spawn(Spawner {
@@ -1988,7 +1988,7 @@ async fn engine_exits_when_all_sources_close() {
 /// system channel has died, a storage failure emits nothing — the channel
 /// is closed, no receiver can appear — and the loop is unaffected: the
 /// engine answers the failure with `Storage`, then recovers.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn storage_failed_is_silent_after_the_last_external_producer_dies() {
     let repo = Arc::new(FlakyRepository::new(1, seed_board_state("board")));
     let h = spawn(Spawner {
@@ -2053,7 +2053,7 @@ fn etag_validators() -> taskboard_domain::BoardPullValidators {
 /// probed flags pass through ingestion and land on the report's board
 /// row — the published `AppState` carries the typed warning (F3's
 /// engine half) without the app layer re-deriving anything.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn completed_report_derives_sidecar_health_and_features_on_the_row() {
     let h = spawn(Spawner {
         repo: Arc::new(InMemoryRepository::with_state(
@@ -2144,7 +2144,7 @@ fn two_bound_boards() -> (PersistedState, taskboard_domain::BoardId) {
 /// F4-02a: sending the *identical* `Completed` report a second time
 /// appends nothing — the iff-differs batching means no second batch
 /// reaches the repository at all (the empty-batch fast path).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn identical_completed_report_appends_nothing() {
     let repo = Arc::new(RecordingRepository::seeded());
     let h = spawn(Spawner {
@@ -2238,7 +2238,7 @@ async fn identical_completed_report_appends_nothing() {
 /// F4-02b: a subsequent `Failed` report carries the last-success stamp
 /// forward instead of clearing it — the status write reads the engine's
 /// carried status, not a default.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn failed_report_keeps_the_last_success_stamp() {
     let h = harness().await;
     h.report_tx
@@ -2308,7 +2308,7 @@ async fn expect_nudge(rx: &mut tokio::sync::mpsc::Receiver<SyncCommand>) -> Sync
 
 /// j1: attach registers the sender; every nudge issued *after* the ack
 /// fans out through it (the ack's FIFO proof).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn j1_attach_registers_the_sender_and_later_nudges_fan_out() {
     let h = harness().await;
     let (tx, mut rx) = tokio::sync::mpsc::channel::<SyncCommand>(8);
@@ -2328,7 +2328,7 @@ async fn j1_attach_registers_the_sender_and_later_nudges_fan_out() {
 /// j2: the standalone dead entry (receiver dropped at boot, reports
 /// channel still open — the parked-sender world) prunes on the first
 /// fan-out, and the registry keeps accepting entries afterwards.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn j2_standalone_dead_entry_prunes_and_the_registry_keeps_working() {
     let h = harness().await;
     drop(h.sync_in);
@@ -2363,7 +2363,7 @@ async fn j2_standalone_dead_entry_prunes_and_the_registry_keeps_working() {
 /// j3: fan-out forwards iff any send lands; `Closed` entries prune
 /// lazily over both dead paths — a sender dead *after* attach (the
 /// detached-actor path) and, per j2, the one dead at boot.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn j3_fan_out_forwards_iff_any_send_lands_and_prunes_dead_entries() {
     let h = harness().await;
     // The boot entry is dead by construction here (j2's standalone
@@ -2399,7 +2399,7 @@ async fn j3_fan_out_forwards_iff_any_send_lands_and_prunes_dead_entries() {
 /// j4: a full connector inbox still counts as forwarded (`Full` is a
 /// coalesce, not a failure) — pinned through the new fan-out, with the
 /// boot entry dropped so only the full inbox can carry the outcome.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn j4_full_connector_inbox_still_counts_as_forwarded() {
     let h = harness().await;
     drop(h.sync_in);
@@ -2425,7 +2425,7 @@ async fn j4_full_connector_inbox_still_counts_as_forwarded() {
 /// j5: attach during drain is declined typed — and the decline leaves
 /// the loop's exit conditions untouched (the engine still finishes its
 /// drain once the reports channel closes).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn j5_attach_during_drain_is_declined_typed() {
     let h = harness().await;
     h.system_tx
@@ -2526,7 +2526,7 @@ fn bound_harness() -> Spawner {
 /// entity (the board itself included: 1 + 2 stacks + 3 tasks + 1 label —
 /// here tasks are empty, so 1 + 2 + 0 + 1), and the cycle's wall duration
 /// onto its board's row.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k1_a_completed_report_counts_cycle_pushes_pulls_and_duration_on_its_board() {
     let h = spawn(bound_harness()).await;
     h.report_tx
@@ -2558,7 +2558,7 @@ async fn k1_a_completed_report_counts_cycle_pushes_pulls_and_duration_on_its_boa
 /// The trap pin: a no-change cycle (the identical report replays to an
 /// empty action batch) still counts its cycle AND still publishes — the
 /// counters ride the existing ingestion wake; no new wake source.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k2_a_no_change_cycle_still_counts_and_publishes() {
     let h = spawn(bound_harness()).await;
     let mut signals = h.handle.subscribe();
@@ -2579,7 +2579,7 @@ async fn k2_a_no_change_cycle_still_counts_and_publishes() {
 /// A connector-wide failure (no board identity) counts the cycle, the
 /// failure, and the duration on *every* board bound to the reporting
 /// connector — pushes untouched.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k3_a_connector_wide_failure_counts_every_connector_board() {
     let (state, _) = two_bound_boards();
     let h = spawn(Spawner {
@@ -2629,7 +2629,7 @@ async fn k3_a_connector_wide_failure_counts_every_connector_board() {
 }
 
 /// A board-scoped failure counts only the resolved failing board.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k4_a_board_scoped_failure_counts_only_the_failing_board() {
     let (state, second) = two_bound_boards();
     let h = spawn(Spawner {
@@ -2680,7 +2680,7 @@ async fn k4_a_board_scoped_failure_counts_only_the_failing_board() {
 /// The offline episode edge: two `NetworkLost` events inside one episode
 /// count once; a restore (a cycle's evidence lands, the phase leaves
 /// `Offline`) re-arms the edge for the next loss.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k5_network_lost_counts_one_episode_per_board_until_restored() {
     let h = spawn(bound_harness()).await;
     h.system_tx.send(SystemEvent::NetworkLost).expect("send");
@@ -2716,7 +2716,7 @@ async fn k5_network_lost_counts_one_episode_per_board_until_restored() {
 /// Counters are cumulative per process run: a fresh engine over the same
 /// repository starts from zero by construction (the counters never enter
 /// the persisted shape).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k6_counters_restart_from_zero_on_a_fresh_engine_over_the_same_repo() {
     let repo: Arc<dyn TaskRepository> = Arc::new(InMemoryRepository::with_state(
         common::seed_bound_board_state("board"),
@@ -2759,7 +2759,7 @@ async fn k6_counters_restart_from_zero_on_a_fresh_engine_over_the_same_repo() {
 }
 
 /// Nudges and the `Syncing` transient count no cycles — only reports do.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k7_nudges_and_mark_syncing_count_no_cycles() {
     let h = spawn(bound_harness()).await;
     let outcome = h
@@ -2783,7 +2783,7 @@ async fn k7_nudges_and_mark_syncing_count_no_cycles() {
 /// command and one publish signal; a semantically rejected one counts the
 /// rejection. Exact snapshots — the counters are the status surface's
 /// facts, never in `AppState`.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn k8_the_handle_counts_commands_rejections_and_signals() {
     use taskboard_state::EngineMetricsSnapshot as Snap;
 
@@ -3064,7 +3064,7 @@ async fn folded_synced_dismissal_withdraws_the_toast() {
 /// steps *backward* between them — `last_success` honestly moves back
 /// with the clock (a display fact), while the cycle count is what
 /// freshness consumers may rely on.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn counters_advance_across_a_backward_clock_step() {
     let clock = Arc::new(FixedClock::from_secs(T0));
     let h = spawn(Spawner {
@@ -3494,7 +3494,7 @@ async fn the_roll_re_arms_reminders_by_construction() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn completing_a_recurring_head_spawns_over_the_live_engine() {
     // The spawn end-to-end: the receipt is the domain plan's, the whole
     // batch persists, and the published state carries the open
@@ -3595,7 +3595,7 @@ async fn tracker_task(h: &Harness) -> taskboard_domain::TaskId {
     task
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_engine_surfaces_the_tracker_rejection_typed() {
     let h = harness().await;
     let task = tracker_task(&h).await;
@@ -4084,7 +4084,7 @@ async fn quiesced_pointer(handle: &taskboard_state::EngineHandle) -> Arc<AppStat
 /// `UpsertReflectionEntry`; the outbox, the undo journal, and the sync
 /// rows are byte-identical; an absent-target tombstone materialises no
 /// ghost row.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn u1_import_lands_without_touching_any_board_machinery() {
     let repo = Arc::new(RecordingRepository::seeded());
     let h = spawn(Spawner {
@@ -4147,7 +4147,7 @@ async fn u1_import_lands_without_touching_any_board_machinery() {
 /// The no-op pin: a report whose rows are all absent-stale applies no
 /// batch and publishes nothing — after a marker command's publish has
 /// quiesced, the shared pointer is exactly the marker's.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn u2_noop_report_writes_and_publishes_nothing() {
     let repo = Arc::new(RecordingRepository::seeded());
     let h = spawn(Spawner {
@@ -4212,7 +4212,7 @@ async fn u2_noop_report_writes_and_publishes_nothing() {
 /// (`UpsertRoamingSetting` + `RecordReminderDelivery`), publishes
 /// once, and a replayed identical report is the full no-op (no batch
 /// lands, nothing publishes).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn u4_settings_and_proofs_ingest_and_replay_idempotently() {
     let repo = Arc::new(RecordingRepository::seeded());
     let h = spawn(Spawner {
@@ -4316,7 +4316,7 @@ async fn u4_settings_and_proofs_ingest_and_replay_idempotently() {
 /// The latch pin: a closed user-data lane is inert, never fatal — the
 /// loop keeps serving commands (and the same daemon rule holds for the
 /// lane the harness dropped).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn u3_closed_user_data_lane_keeps_serving_commands() {
     let mut h = harness().await;
     let (closed_tx, _) = tokio::sync::mpsc::channel::<UserDataReport>(1);
@@ -4345,7 +4345,7 @@ async fn u3_closed_user_data_lane_keeps_serving_commands() {
 /// advances — the whole create-set at once, then exactly the edited
 /// field on an update. The authorless engine (the default fixture) is
 /// pinned by the whole existing suite.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn j1_authored_engine_stamps_some_on_every_local_write() {
     use taskboard_domain::ids::AuthorId;
 
@@ -4428,7 +4428,7 @@ async fn j1_authored_engine_stamps_some_on_every_local_write() {
 /// board to a `(connector, remote)` pair another board already holds is
 /// a typed refusal, and the refused claim leaves the state untouched
 /// (never an overwrite, never silent).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn second_claim_on_an_owned_remote_is_a_typed_refusal() {
     let mut seeded = common::seed_board_state("holder");
     let holder_id = seeded.boards.values().next().expect("one board").id;
@@ -4504,7 +4504,7 @@ async fn second_claim_on_an_owned_remote_is_a_typed_refusal() {
 /// T7 — report attribution is ownership-scoped (D-BF5): a `Completed`
 /// report naming a board bound to a *different* connector is
 /// structurally unresolvable — nothing merges, nothing binds.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cross_connector_report_folds_nothing() {
     let h = spawn(Spawner {
         repo: Arc::new(InMemoryRepository::with_state(
@@ -4625,7 +4625,7 @@ fn bound_recording_repo() -> Arc<RecordingRepository> {
 /// The `mark_bound_syncing` true-leg: a `RequestSync` over a bound
 /// board flips the row's memory-only phase to `Syncing` and publishes
 /// it (mutant: the marker constant-false-s and the flip never lands).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn survivor_request_sync_marks_the_bound_board_syncing() {
     let h = spawn(bound_harness()).await;
     let reply = h.handle.execute(StateCommand::RequestSync).await;
@@ -4644,7 +4644,7 @@ async fn survivor_request_sync_marks_the_bound_board_syncing() {
 /// The `mark_bound_syncing` false-leg: over a board-less connector the
 /// marker reports "nothing changed" — no repaint signal may fire
 /// (mutant: constant-true publishes on every nudge).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn survivor_request_sync_over_no_bound_board_publishes_nothing() {
     let h = harness().await;
     let mut signals = h.handle.subscribe();
@@ -4661,7 +4661,7 @@ async fn survivor_request_sync_over_no_bound_board_publishes_nothing() {
 /// The `sync_status_action` carry-over: a failed verdict row keeps the
 /// prior cycle's sidecar health and probed features (mutants: the
 /// `sidecar`/`features` fields drop to their defaults).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn survivor_failed_verdict_row_keeps_sidecar_and_features() {
     let repo = bound_recording_repo();
     let h = spawn(Spawner {
@@ -4758,7 +4758,7 @@ async fn survivor_failed_verdict_row_keeps_sidecar_and_features() {
 /// unbind retired this binding, a stale Completed Deck cycle for it
 /// must fold as nothing — no duplicate board materializes (mutant: the
 /// guard is `false` and the fold mints a second board).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn survivor_a_stale_deck_cycle_for_a_retired_binding_drops() {
     let h = spawn(bound_harness()).await;
 
@@ -4813,7 +4813,7 @@ async fn survivor_a_stale_deck_cycle_for_a_retired_binding_drops() {
 /// keeps ingesting sync reports until the *reports* lane closes — the
 /// sync actor's exit is exactly when the last cycle's evidence has
 /// landed (mutant: the `!` deletion exits while reports are open).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn survivor_drain_keeps_ingesting_reports_until_the_lane_closes() {
     let h = spawn(bound_harness()).await;
     h.system_tx.send(SystemEvent::Shutdown).expect("broadcast");
@@ -4839,7 +4839,7 @@ async fn survivor_drain_keeps_ingesting_reports_until_the_lane_closes() {
 /// The all-lanes-closed break predicate: closing *only* the commands
 /// lane must not break the loop — reports keep ingesting (mutant: the
 /// `&&`→`||` split breaks early on the commands closure alone).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn survivor_closing_only_the_commands_lane_keeps_the_loop_alive() {
     let repo = bound_recording_repo();
     let Harness {
@@ -4895,7 +4895,7 @@ async fn survivor_closing_only_the_commands_lane_keeps_the_loop_alive() {
 /// files ingestion block): a Files-tagged snapshot counts the same
 /// `1 + stacks + tasks + labels` pulls and the landed pushes onto its
 /// board's row.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn survivor_a_files_cycle_counts_pulls_and_pushes_on_its_board() {
     // The board must be files-bound for the report to resolve; the
     // fixture binds deck 42, so bind a second board files-side instead.
@@ -4974,7 +4974,7 @@ async fn survivor_a_files_cycle_counts_pulls_and_pushes_on_its_board() {
 /// The evidence-then-verdict leg (#1611 survivor: the `pushes` field of
 /// the failed-with-pushes delta): a `Failed` report's landed pushes
 /// count onto its board's row alongside the failure.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn survivor_a_failed_cycle_still_counts_its_landed_pushes() {
     let h = spawn(bound_harness()).await;
     h.report_tx
@@ -5008,7 +5008,7 @@ async fn survivor_a_failed_cycle_still_counts_its_landed_pushes() {
 /// The user-data applied-counter sum (#1611 survivor: a `+`→`*` flop
 /// zeroes the sum whenever any lane is empty): a settings-only report
 /// lands its row even though the journal and proof lanes are empty.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn survivor_a_settings_only_user_data_report_lands() {
     let repo = bound_recording_repo();
     let h = spawn(Spawner {
