@@ -356,8 +356,34 @@ fn us2_s5_redo_cancelled_delete_stays_on_stack() {
             .is_empty()
             .then_some(())
             .expect("the cancel exit dispatches nothing");
+        // The disarm is observable: the strip unmounts with the flow.
+        assert!(
+            !harness.handle.window().get_board_delete_armed(),
+            "the cancel exit disarms the consent strip"
+        );
         let snapshot = harness.engine.snapshot();
         assert!(!snapshot.boards[&board].deleted, "the board stays live");
         assert!(snapshot.undo.can_redo, "the redo entry stays on the stack");
+        // The re-arm → foreign settle cycle (a new flow replaces the
+        // armed strip): disarm again, nothing dispatched, the entry
+        // still on the stack — a later redo re-arms a third time.
+        harness.press(ActionId::AppRedo);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_board_delete_armed(),
+            "the redo re-arms after the cancel"
+        );
+        harness.press(ActionId::BoardCreate);
+        harness.driver.advance_time(0);
+        harness
+            .engine
+            .drain()
+            .is_empty()
+            .then_some(())
+            .expect("the foreign settle dispatches nothing");
+        assert!(
+            !harness.handle.window().get_board_delete_armed(),
+            "the foreign settle disarms the re-armed strip"
+        );
     });
 }
