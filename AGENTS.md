@@ -292,8 +292,9 @@ implementation specs into the root directory or source folders.
   ceiling added with #1650, or the per-branch target-dir budget added
   with #1654): STOP and report.
   - **Per-branch target-dir budget & automatic eviction (#1654,
-    2026-11-30 operator rulings)**: `/var/tmp/taskboard-target/*` may
-    use at most **100 GiB in total**, AND free disk space on the
+    2026-11-30 operator rulings; total raised 100→200 GiB by the
+    2026-12-01 operator ruling, Q21)**: `/var/tmp/taskboard-target/*` may
+    use at most **200 GiB in total**, AND free disk space on the
     target-dir filesystem must remain at or above **100 GiB** at all
     times — whichever limit is hit first triggers **automatic**
     eviction of landed-branch dirs (branch fully contained in

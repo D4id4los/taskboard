@@ -207,3 +207,11 @@ floor, and `#1650` tmpfs `/tmp` ceiling remain intact. Additions:
 - Bare `apt-get` calls without retry discipline in `.github/workflows/miri.yml`,
   `.github/workflows/kani.yml`, and `.github/workflows/mutation-testing.yml`
   (`minimal` leg).
+
+## Amendment (2026-12-01, operator ruling Q21)
+
+The per-branch target-dir **total budget was raised from 100 GiB to 200 GiB**
+(`WORKTREE_DOCTOR_TARGET_MAX_TOTAL_G` default and its exact-KiB companion).
+The **free-disk floor is unchanged at 100 GiB**. Sections 1.1, 1.4, and 1.5
+above still describe the original 100 GiB total; this note supersedes that
+number only. Recorded on issue #1654.
