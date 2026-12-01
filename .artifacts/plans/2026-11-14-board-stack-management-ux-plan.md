@@ -591,6 +591,8 @@ kind is involved in these journeys.
   Kanban Setup", the ring-highlight meaning) are judged, not
   text-asserted; the stage-3 walkthrough covers them.
 
+bound-test: US-10/S4 -> crates/taskboard-app/tests/cli/cli_verbs.rs::reconcile_confirmation_gate_then_counts_then_idempotent_rerun
+
 ## 9. Definition of done (retrofit)
 
 - [x] Wiring inventory: every row FOUND under
