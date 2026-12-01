@@ -2289,4 +2289,31 @@ mod validation_tests {
             "BoardDelete keeps C-c Ctrl+d"
         );
     }
+
+    /// Wave-1 D-5 (#1627): the re-keyed context rows and the unshadowed
+    /// Global verbs resolve cleanly in their target chains.
+    #[test]
+    fn the_d5_rekeyed_rows_and_regained_globals_resolve() {
+        let today_chain = [ContextId::Today, ContextId::ViNormal, ContextId::Global];
+        let ctrl_alt_q = [stroke::parse("Ctrl+Alt+q").expect("parses")];
+        let ctrl_shift_q = [stroke::parse("Ctrl+Shift+q").expect("parses")];
+        for preset in [Preset::Standard, Preset::Emacs, Preset::Vi] {
+            let keymap = Keymap::from_preset(preset);
+            assert_eq!(
+                keymap.resolve(&today_chain, &ctrl_alt_q),
+                Some(ActionId::HabitQuotaEdit),
+                "{preset:?}: HabitQuotaEdit resolves on Ctrl+Alt+q at Today"
+            );
+            let expected_q = if preset == Preset::Standard {
+                Some(ActionId::AppExit)
+            } else {
+                None
+            };
+            assert_eq!(
+                keymap.resolve(&today_chain, &ctrl_shift_q),
+                expected_q,
+                "{preset:?}: Ctrl+Shift+q is freed from HabitQuotaEdit at Today"
+            );
+        }
+    }
 }

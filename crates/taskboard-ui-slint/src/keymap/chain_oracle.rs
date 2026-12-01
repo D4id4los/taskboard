@@ -916,20 +916,11 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
     },
 ];
 
-/// Temporary staging entries for the three `#1627` D-5 defects still present
-/// on the post-chunk-2 table before the D-5 re-key commits land. Kept strictly
-/// separate from [`ENDORSED_SHADOWS`]; each D-5 commit deletes its entry and
-/// the final D-5 commit removes this slice altogether.
+/// Temporary staging entries for the remaining `#1627` D-5 defects still
+/// present before their re-key commits land. Kept strictly separate from
+/// [`ENDORSED_SHADOWS`]; each D-5 commit deletes its entry and the final D-5
+/// commit removes this slice altogether.
 const PENDING_D5_SHADOWS: &[EndorsedShadow] = &[
-    EndorsedShadow {
-        kind: ShadowKind::Exact,
-        preset: Preset::Standard,
-        winning_action: ActionId::HabitQuotaEdit,
-        losing_action: ActionId::AppExit,
-        sequence: &["Ctrl+Shift+q"],
-        authority: "PENDING D-5 (#1627): removed by HabitQuotaEdit -> Ctrl+Alt+q",
-        date: "2026-12-01",
-    },
     EndorsedShadow {
         kind: ShadowKind::Exact,
         preset: Preset::Standard,
@@ -1048,24 +1039,26 @@ struct SaturationSpec {
 }
 
 /// Recorded per-preset `Ctrl+Shift+<letter>` free sets and allocation counts
-/// on the post-chunk-2 (pre-D5) table. Standard has only `'x'` free (claimed
-/// by D-5 `TaskEffortClear`); Emacs and Vi free `'q'` when `HabitQuotaEdit`
-/// moves in D-5.
+/// after D-5 `HabitQuotaEdit -> Ctrl+Alt+q`: Standard still holds `'q'` on
+/// Global `AppExit` and has only `'x'` free (for D-5 `TaskEffortClear`);
+/// Emacs and Vi freed `'q'`.
 const CTRL_SHIFT_SPECS: [SaturationSpec; 3] = [
     SaturationSpec {
         preset: Preset::Standard,
         free_letters: &['x'],
-        binding_count: 35,
+        binding_count: 34,
     },
     SaturationSpec {
         preset: Preset::Emacs,
-        free_letters: &['b', 'e', 'f', 'g', 'k', 'm', 'r', 's', 'v', 'x', 'z'],
-        binding_count: 23,
+        free_letters: &['b', 'e', 'f', 'g', 'k', 'm', 'q', 'r', 's', 'v', 'x', 'z'],
+        binding_count: 22,
     },
     SaturationSpec {
         preset: Preset::Vi,
-        free_letters: &['b', 'e', 'f', 'g', 'j', 'k', 'm', 'n', 'r', 's', 'x', 'z'],
-        binding_count: 18,
+        free_letters: &[
+            'b', 'e', 'f', 'g', 'j', 'k', 'm', 'n', 'q', 'r', 's', 'x', 'z',
+        ],
+        binding_count: 17,
     },
 ];
 
