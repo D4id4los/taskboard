@@ -7572,6 +7572,35 @@ mod tests {
         assert_eq!(*vs.flow(), Flow::None);
     }
 
+    /// The OD-3 redo strip's close shape (the armed-delete disarm): the
+    /// cancel exit and the foreign settle each clear the armed flow and
+    /// answer `RefreshNow` — the redo entry itself is untouched (the
+    /// pointer advances only on committed commands). Nothing dispatches
+    /// on either path.
+    #[test]
+    fn redo_delete_strip_disarms_on_cancel_and_foreign_settle() {
+        let (state, b1, _, _) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.select_board(&state, b1);
+        // The re-arm mounts the strip.
+        assert_eq!(
+            vs.begin_board_delete_redo(&state, b1),
+            vec![FlowOutcome::RefreshNow]
+        );
+        assert!(matches!(*vs.flow(), Flow::ConfirmBoardDeleteRedo { .. }));
+        // The cancel exit: disarm + refresh, nothing dispatched.
+        assert_eq!(vs.cancel_board_delete_redo(), vec![FlowOutcome::RefreshNow]);
+        assert_eq!(*vs.flow(), Flow::None);
+        // The foreign settle (the settle law): the same disarm.
+        assert_eq!(
+            vs.begin_board_delete_redo(&state, b1),
+            vec![FlowOutcome::RefreshNow]
+        );
+        assert_eq!(vs.settle_foreign(&state), vec![FlowOutcome::RefreshNow]);
+        assert_eq!(*vs.flow(), Flow::None);
+    }
+
     #[test]
     fn rename_stack_flow_seeds_the_buffer_and_commits_the_rename() {
         let (state, _, [s0, _], _) = fixture();
