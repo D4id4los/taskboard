@@ -158,16 +158,18 @@ const HABIT_TODAY_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::HabitSkip, ContextId::Today, &["Ctrl+Shift+o"]),
     (ActionId::HabitPause, ContextId::Today, &["Ctrl+Shift+y"]),
     (ActionId::HabitResume, ContextId::Today, &["Ctrl+Shift+w"]),
-    // The inline quota edit (W-5/O-8, #961): the focused row's key
-    // twin of the phrase click — one stroke per preset (the O-8
-    // parity law). The rebase moved it off HF2's original Ctrl+Shift+w
-    // (HF1's HabitResume landed there first; a duplicated chord
-    // cross-consumes) to the free q — the quota mnemonic.
-    (
-        ActionId::HabitQuotaEdit,
-        ContextId::Today,
-        &["Ctrl+Shift+q"],
-    ),
+    // The inline quota edit (W-5/O-8, #961; re-keyed by wave-1 D-5,
+    // #1627): the focused row's key twin of the phrase click — one
+    // stroke across all three presets (the O-8 parity law). The old
+    // `Ctrl+Shift+q` shadowed Global `AppExit` in Standard's
+    // `[Today, ViNormal, Global]` chain (making quit unreachable from
+    // Today and firing the quota popover on a quit attempt). Moving to
+    // `Ctrl+Alt+q` joins the ratified `Ctrl+Alt` secondary-opener
+    // family beside `HabitLog` (`l`), `HabitScheduleEdit` (`d`), and
+    // `HabitReminderEdit` (`e`) — mnemonic preserved, chain-verified
+    // free in every chain of every preset, and `Ctrl+Shift+q` reaches
+    // Global `AppExit` from Today again.
+    (ActionId::HabitQuotaEdit, ContextId::Today, &["Ctrl+Alt+q"]),
     // HF3 (W-11, US-7/S1, O-8 parity): the history opener is bound in
     // every preset (the no-second-class gate) — the Today-context
     // chord is free (Ctrl+Shift+t is ViewToday's global row; the

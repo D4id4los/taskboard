@@ -694,6 +694,50 @@ fn us43_s4_due_edit_shifted_twin_spelling() {
     );
 }
 
+/// US-36/S1 (#1627, W-6's `HabitQuotaEdit` / `AppExit` slice): moving
+/// `HabitQuotaEdit` off `Ctrl+Shift+q` onto `Ctrl+Alt+q` unshadows Global
+/// `AppExit` in the standard Today chain. Over a focused habit row at Today,
+/// `Ctrl+Alt+q` opens the quota popover (the moved opener — the popover's
+/// Escape/outside dismissal rung is US-4/S3's evidence) and `Ctrl+Shift+q`
+/// fires the quit request instead of the popover.
+#[test]
+fn us36_s1_quit_chord_reachable_from_today() {
+    today_habit_journey(|harness| {
+        harness.stroke(parse("Ctrl+Alt+q"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habits_quota_open(),
+            "Ctrl+Alt+q opens the habit quota popover over the focused row"
+        );
+        assert_eq!(
+            harness.handle.quit_requests(),
+            0,
+            "the quota opener does not trigger quit"
+        );
+        // The host's dismissal funnel (the popover's own rung, us4_s3's
+        // pinned seam) closes the popover before the quit leg.
+        harness.handle.window().invoke_habits_quota_dismissed();
+        harness.driver.advance_time(0);
+
+        harness.stroke(parse("Ctrl+Shift+q"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.quit_requests(),
+            1,
+            "Ctrl+Shift+q reaches Global AppExit from Today"
+        );
+        assert!(
+            !harness.handle.window().get_habits_quota_open(),
+            "Ctrl+Shift+q no longer misfires into the quota popover"
+        );
+        assert_eq!(
+            harness.engine.drain(),
+            Vec::<StateCommand>::new(),
+            "neither view intent nor exit emits a StateCommand"
+        );
+    });
+}
+
 /// US-36/S4 (#1630, W-6's `HabitLog` slice): the moved log chord
 /// `Ctrl+Alt+l` routes the exact `LogHabit` over the focused habit
 /// row in every preset — the mnemonic survives, the chord joins the

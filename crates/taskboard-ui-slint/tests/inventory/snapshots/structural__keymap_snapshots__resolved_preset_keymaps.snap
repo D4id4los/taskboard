@@ -120,7 +120,7 @@ expression: rows
             - Ctrl+Shift+o
           action: habit.skip
         - sequence:
-            - Ctrl+Shift+q
+            - Ctrl+Alt+q
           action: habit.quota-edit
         - sequence:
             - Ctrl+Shift+u
@@ -940,7 +940,7 @@ expression: rows
             - Ctrl+p
           action: nav.focus-up
         - sequence:
-            - Ctrl+Shift+q
+            - Ctrl+Alt+q
           action: habit.quota-edit
         - sequence:
             - Ctrl+Shift+u
@@ -1716,7 +1716,7 @@ expression: rows
             - Ctrl+Shift+o
           action: habit.skip
         - sequence:
-            - Ctrl+Shift+q
+            - Ctrl+Alt+q
           action: habit.quota-edit
         - sequence:
             - t
