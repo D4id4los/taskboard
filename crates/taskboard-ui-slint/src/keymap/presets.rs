@@ -486,10 +486,11 @@ static STANDARD_S0: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::Global,
         &["Ctrl+Shift+p"],
     ),
-    // The review walk's opener (UX R-4 D-8, #804): the CUA shift-chord
-    // family, R free in this preset's Global (Ctrl+Shift+r is the recurrence
-    // editor's TaskDetail binding — different context, no contract
-    // contact).
+    // The review walk's opener (UX R-4 D-8, #804; unshadowed by wave-1
+    // D-5, #1627): Global terminates every view chain, so TaskDetail's
+    // old `SeriesEdit` (`Ctrl+Shift+r`) shadowed this row in the detail
+    // chain. D-5 moved `SeriesEdit` to `Ctrl+Alt+r`, leaving
+    // `Ctrl+Shift+r` unambiguous across every chain of this preset.
     (ActionId::ReviewOpen, ContextId::Global, &["Ctrl+Shift+r"]),
     (
         ActionId::ViewPlanNextDay,
@@ -672,15 +673,14 @@ static STANDARD_S0B: &[(ActionId, ContextId, &[&str])] = &[
     // Round 3 (W-SM-d, F26): the title re-arm — F2, the CUA rename
     // convention, matching this preset's own `StackRename = F2`.
     (ActionId::TaskTitleEdit, ContextId::TaskDetail, &["F2"]),
-    // The recurrence editor's opener (round-7 D-7.1): Ctrl+Shift+r, the
-    // repeat mnemonic — a `TaskTitleEdit`-class editing verb, the one
-    // series verb with a preset binding (the row verbs stay
-    // pointer-grade).
-    (
-        ActionId::SeriesEdit,
-        ContextId::TaskDetail,
-        &["Ctrl+Shift+r"],
-    ),
+    // The recurrence editor's opener (round-7 D-7.1; re-keyed by wave-1
+    // D-5, #1627): moved off `Ctrl+Shift+r` — which shadowed Global
+    // `ReviewOpen` inside `[TaskDetail, ViNormal, Global]` — onto
+    // `Ctrl+Alt+r` (the ratified `Ctrl+Alt` secondary-opener family,
+    // repeat mnemonic preserved). Chain-verified free in every chain of
+    // this preset; `Ctrl+Shift+r` reaches Global `ReviewOpen` from
+    // `TaskDetail` again.
+    (ActionId::SeriesEdit, ContextId::TaskDetail, &["Ctrl+Alt+r"]),
     // The priority pickers (UX R-3 D-1, #788): F3/F4 — the CUA
     // sequence continues after F2's rename (free in this preset's
     // TaskDetail; verified against the conflict contract).

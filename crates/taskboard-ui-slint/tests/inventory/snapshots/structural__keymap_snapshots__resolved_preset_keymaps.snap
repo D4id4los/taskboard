@@ -414,7 +414,7 @@ expression: rows
             - Ctrl+Shift+l
           action: label.manage
         - sequence:
-            - Ctrl+Shift+r
+            - Ctrl+Alt+r
           action: series.edit
         - sequence:
             - Ctrl+Shift+w
