@@ -738,6 +738,70 @@ fn us36_s1_quit_chord_reachable_from_today() {
     });
 }
 
+/// Mounts `TaskDetail` over `golden_state` (after an optional fixture
+/// mutation), then runs `verify` with the mounted harness and `fx.task0`.
+fn standard_detail_journey(
+    prepare: impl FnOnce(&fixture::Fixture, &mut AppState),
+    verify: impl FnOnce(&mut Harness, taskboard_domain::TaskId) + Send + 'static,
+) {
+    let (fx, mut state) = fixture::golden_state();
+    prepare(&fx, &mut state);
+    let task0 = fx.task0;
+    support::harness::run_journey(state, move |harness| {
+        mount_task_detail(harness);
+        verify(harness, task0);
+    });
+}
+
+/// US-36/S2 (#1627, W-6's `TaskEffortClear` / `AppUndoBranches` slice):
+/// moving `TaskEffortClear` off `Ctrl+Shift+e` onto `Ctrl+Shift+x` unshadows
+/// Global `AppUndoBranches` in the standard `TaskDetail` chain. Two legs over
+/// a task carrying an effort estimate: `Ctrl+Shift+e` mounts the undo-branches
+/// picker with zero commands drained (raw Escape on `undo_picker` is tracked
+/// out-of-scope in #1709 / OBS-14, so the two legs run independently without
+/// faking dismissal), and `Ctrl+Shift+x` clears the estimate
+/// (`UpdateTask { effort: Some(None) }`).
+#[test]
+fn us36_s2_undo_branches_chord_reachable_from_task_detail() {
+    let seed_effort = |fx: &fixture::Fixture, state: &mut AppState| {
+        state.tasks.get_mut(&fx.task0).expect("fixture task").effort =
+            Some(taskboard_domain::Effort::new(1800));
+    };
+
+    standard_detail_journey(seed_effort, |harness, _task0| {
+        harness.stroke(parse("Ctrl+Shift+e"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_undo_picker_open(),
+            "Ctrl+Shift+e reaches Global AppUndoBranches from TaskDetail"
+        );
+        assert_eq!(
+            harness.engine.drain(),
+            Vec::<StateCommand>::new(),
+            "Ctrl+Shift+e no longer clears the task's effort estimate"
+        );
+    });
+
+    standard_detail_journey(seed_effort, |harness, task0| {
+        harness.stroke(parse("Ctrl+Shift+x"));
+        harness.driver.advance_time(0);
+        let drained = harness.engine.drain();
+        let [StateCommand::UpdateTask { id, changes }] = &drained[..] else {
+            panic!("Ctrl+Shift+x routes UpdateTask to clear effort, got {drained:?}");
+        };
+        assert_eq!(id, &task0, "the clear targeted the viewed task");
+        assert_eq!(
+            changes.effort,
+            Some(None),
+            "Ctrl+Shift+x clears the seeded effort estimate"
+        );
+    });
+}
+
 /// US-36/S4 (#1630, W-6's `HabitLog` slice): the moved log chord
 /// `Ctrl+Alt+l` routes the exact `LogHabit` over the focused habit
 /// row in every preset — the mnemonic survives, the chord joins the

@@ -723,8 +723,9 @@ static STANDARD_S0B: &[(ActionId, ContextId, &[&str])] = &[
     // R-8 move-pair flip's mirror). The detail's remaining Tab-only
     // verbs get strokes — Complete/Reopen mirror this preset's
     // Board/Today spellings, entries takes F12 (the only free F-key),
-    // the effort pair takes the free Ctrl+e / Ctrl+Shift+E
-    // (distinct-from-Ctrl+e per R-6 case law).
+    // and `TaskEffortEdit` takes the free `Ctrl+e` (unshifted — distinct
+    // from Global `AppUndoBranches` `Ctrl+Shift+e` per the R-6 case law;
+    // `TaskEffortClear` moved to `Ctrl+Shift+x` in wave-1 D-5 below).
     (ActionId::TaskComplete, ContextId::TaskDetail, &["Space"]),
     (ActionId::TaskReopen, ContextId::TaskDetail, &["Ctrl+Space"]),
     (
@@ -760,10 +761,18 @@ static STANDARD_S0B: &[(ActionId, ContextId, &[&str])] = &[
     // Chain-verified free at the detail.
     (ActionId::TaskDelete, ContextId::TaskDetail, &["Delete"]),
     (ActionId::TaskEffortEdit, ContextId::TaskDetail, &["Ctrl+e"]),
+    // Re-keyed by wave-1 D-5 (#1627): the old `Ctrl+Shift+e` shadowed
+    // Global `AppUndoBranches` in `[TaskDetail, ViNormal, Global]`
+    // (making the branches picker unreachable from the detail view).
+    // `Ctrl+Shift+x` takes the family's clear mnemonic (emacs `C-c X`,
+    // vi `X`), claims the final free `Ctrl+Shift+<letter>` identity in
+    // Standard (saturation gate), and is chain-verified free in every
+    // chain of this preset; `Ctrl+Shift+e` reaches Global
+    // `AppUndoBranches` from `TaskDetail` again.
     (
         ActionId::TaskEffortClear,
         ContextId::TaskDetail,
-        &["Ctrl+Shift+e"],
+        &["Ctrl+Shift+x"],
     ),
     // The series row's chords (US-11, W-12, #1067) and the
     // tracker-kind toggle (US-12, W-13, #1068): the parity remainder's

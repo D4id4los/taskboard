@@ -916,30 +916,19 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
     },
 ];
 
-/// Temporary staging entries for the remaining `#1627` D-5 defects still
-/// present before their re-key commits land. Kept strictly separate from
-/// [`ENDORSED_SHADOWS`]; each D-5 commit deletes its entry and the final D-5
-/// commit removes this slice altogether.
-const PENDING_D5_SHADOWS: &[EndorsedShadow] = &[
-    EndorsedShadow {
-        kind: ShadowKind::Exact,
-        preset: Preset::Standard,
-        winning_action: ActionId::TaskEffortClear,
-        losing_action: ActionId::AppUndoBranches,
-        sequence: &["Ctrl+Shift+e"],
-        authority: "PENDING D-5 (#1627): removed by TaskEffortClear -> Ctrl+Shift+x",
-        date: "2026-12-01",
-    },
-    EndorsedShadow {
-        kind: ShadowKind::Exact,
-        preset: Preset::Standard,
-        winning_action: ActionId::SeriesEdit,
-        losing_action: ActionId::ReviewOpen,
-        sequence: &["Ctrl+Shift+r"],
-        authority: "PENDING D-5 (#1627): removed by SeriesEdit -> Ctrl+Alt+r",
-        date: "2026-12-01",
-    },
-];
+/// Temporary staging entry for the final `#1627` D-5 defect still present
+/// before its re-key commit lands. Kept strictly separate from
+/// [`ENDORSED_SHADOWS`]; Commit 4 (`SeriesEdit -> Ctrl+Alt+r`) deletes this
+/// slice altogether.
+const PENDING_D5_SHADOWS: &[EndorsedShadow] = &[EndorsedShadow {
+    kind: ShadowKind::Exact,
+    preset: Preset::Standard,
+    winning_action: ActionId::SeriesEdit,
+    losing_action: ActionId::ReviewOpen,
+    sequence: &["Ctrl+Shift+r"],
+    authority: "PENDING D-5 (#1627): removed by SeriesEdit -> Ctrl+Alt+r",
+    date: "2026-12-01",
+}];
 
 // ---------------------------------------------------------------------------
 // Informational sibling-context lint (disjoint view contexts, same sequence,
@@ -1039,13 +1028,13 @@ struct SaturationSpec {
 }
 
 /// Recorded per-preset `Ctrl+Shift+<letter>` free sets and allocation counts
-/// after D-5 `HabitQuotaEdit -> Ctrl+Alt+q`: Standard still holds `'q'` on
-/// Global `AppExit` and has only `'x'` free (for D-5 `TaskEffortClear`);
-/// Emacs and Vi freed `'q'`.
+/// after D-5 `TaskEffortClear -> Ctrl+Shift+x`: Standard is now SATURATED
+/// (26/26 letters bound, zero free identities — `'e'` stays on Global
+/// `AppUndoBranches` and `'x'` is claimed by `TaskEffortClear`).
 const CTRL_SHIFT_SPECS: [SaturationSpec; 3] = [
     SaturationSpec {
         preset: Preset::Standard,
-        free_letters: &['x'],
+        free_letters: &[],
         binding_count: 34,
     },
     SaturationSpec {
@@ -1377,38 +1366,31 @@ fn oracle_respects_stroke_identity_folding() {
 /// letter — all on throwaway fixtures without breaking the real table.
 #[test]
 fn saturation_gate_rejects_unrecorded_ctrl_shift_allocation() {
-    // (a) Claiming a free letter (`Ctrl+Shift+x`) without updating the spec.
-    let mut claimed_free = Keymap::from_preset(Preset::Standard);
+    // (a) Claiming a free letter (`Ctrl+Shift+b` on Emacs) without updating
+    //     the spec fails as `UnrecordedAllocation`.
+    let mut claimed_free = Keymap::from_preset(Preset::Emacs);
     claimed_free.insert(
-        ActionId::TaskEffortClear,
-        ContextId::Board,
-        stroke::parse_sequence(["Ctrl+Shift+x"]).expect("parses"),
+        ActionId::BoardSelect,
+        ContextId::Today,
+        stroke::parse_sequence(["Ctrl+Shift+b"]).expect("parses"),
     );
-    let err = verify_ctrl_shift_saturation(Preset::Standard, &claimed_free, &CTRL_SHIFT_SPECS[0])
-        .expect_err("claiming free x without updating spec must fail");
+    let err = verify_ctrl_shift_saturation(Preset::Emacs, &claimed_free, &CTRL_SHIFT_SPECS[1])
+        .expect_err("claiming free b without updating spec must fail");
     assert!(matches!(
         err,
-        SaturationError::UnrecordedAllocation { ref newly_bound, .. } if newly_bound == &['x']
+        SaturationError::UnrecordedAllocation { ref newly_bound, .. } if newly_bound == &['b']
     ));
 
-    // (b) Saturated 26/26 preset receives one more Ctrl+Shift+<letter> row on
-    //     an already-occupied letter in a sibling context.
-    let saturated_spec = SaturationSpec {
-        preset: Preset::Standard,
-        free_letters: &[],
-        binding_count: CTRL_SHIFT_SPECS[0].binding_count + 1,
-    };
-    assert!(
-        verify_ctrl_shift_saturation(Preset::Standard, &claimed_free, &saturated_spec).is_ok(),
-        "baseline saturated fixture matches"
-    );
-    let mut overflow = claimed_free;
+    // (b) The saturated 26/26 Standard preset receives one more
+    //     `Ctrl+Shift+<letter>` row on an already-occupied letter in a sibling
+    //     context — rejected as `SaturatedAllocationGrowth`.
+    let mut overflow = Keymap::from_preset(Preset::Standard);
     overflow.insert(
         ActionId::BoardSelect,
         ContextId::Today,
         stroke::parse_sequence(["Ctrl+Shift+g"]).expect("parses"),
     );
-    let err = verify_ctrl_shift_saturation(Preset::Standard, &overflow, &saturated_spec)
+    let err = verify_ctrl_shift_saturation(Preset::Standard, &overflow, &CTRL_SHIFT_SPECS[0])
         .expect_err("growing a saturated 26/26 map must fail");
     assert!(matches!(
         err,
