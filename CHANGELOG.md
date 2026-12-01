@@ -9,6 +9,38 @@ The workspace carries a single global version (see `docs/architecture.org`);
 
 ## [Unreleased]
 
+### Keybindings — migration note (keymap-consistency wave 1, chunk 3;
+#1627, #1637)
+
+Three context bindings that shadowed Global chords in the `standard`
+preset move so that quit, undo-branches, and review-open work from every
+view again. Per preset, old → new:
+
+- **All presets — edit habit quota at Today (#1627, D-5)**:
+  `Ctrl+Shift+q` → `Ctrl+Alt+q` (shared `HABIT_TODAY_ROWS` block —
+  joins the ratified `Ctrl+Alt` secondary-opener family alongside habit
+  log `Ctrl+Alt+l`, schedule `Ctrl+Alt+d`, and reminder `Ctrl+Alt+e`;
+  O-8 all-preset parity preserved). In the `standard` preset,
+  `Ctrl+Shift+q` now reaches **Quit taskboard** (`AppExit`) from Today
+  again instead of opening the quota popover; in `emacs` and `vi`,
+  `Ctrl+Shift+q` frees at Today.
+- **`standard` preset — clear task effort at TaskDetail (#1627, D-5)**:
+  `Ctrl+Shift+e` → `Ctrl+Shift+x` (matches the clear mnemonic `C-c X` in
+  `emacs` and `X` in `vi`, claiming the final free `Ctrl+Shift+<letter>`
+  identity in `standard`). `Ctrl+Shift+e` now reaches **Undo branches**
+  (`AppUndoBranches`) from `TaskDetail` again (`emacs` `C-c X` and `vi`
+  `F` are unchanged).
+- **`standard` preset — edit recurrence series at TaskDetail (#1627,
+  D-5)**: `Ctrl+Shift+r` → `Ctrl+Alt+r` (joins the ratified `Ctrl+Alt`
+  secondary-opener family, preserving the `r` mnemonic). `Ctrl+Shift+r`
+  now reaches **Review** (`ReviewOpen`) from `TaskDetail` again (`emacs`
+  `C-c Ctrl+R` and `vi` `r` are unchanged).
+- **Contract guard rail (#1637, D-10)**: adds a chain-composition
+  contract oracle over every reachable `scope_stack` chain × preset with
+  a bidirectional endorsed-shadows ledger, an informational
+  sibling-context lint, and a `Ctrl+Shift+<letter>` saturation gate
+  (`standard` is now 26/26 saturated).
+
 ### Keybindings — migration note (keymap-consistency wave 1, chunk 2;
 #1625, #1626, #1631, #1632, #1636, #1638)
 
