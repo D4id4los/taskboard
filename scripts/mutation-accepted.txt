@@ -184,3 +184,13 @@ crates/taskboard-domain/src/pipeline.rs:1224:39: replace += with *= in apply_syn
 crates/taskboard-domain/src/pipeline.rs:1247:39: replace += with -= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
 crates/taskboard-domain/src/pipeline.rs:1247:39: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
 crates/taskboard-domain/src/pipeline.rs:1318:35: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+#
+# --- 2026-12-01 wave 5: accepted additions (operator ruling Q20, 2026-12-01; source: scheduled weekly delta run 46445588268, 2026-11-30; see the 2026-11-28 sweep report's Wave 5 section) ---
+# The two OD-4 consent-caption survivors of PR #1661 (the armed
+# board-delete / board-archive strips). Scoped post-ruling measurement
+# (2026-12-01, ui-pure shard flags): 6 mutants, 2 missed (the two below),
+# 4 caught, 0 timeouts. The String::new() mutants are killed by the
+# actions_tests.rs presence checks; only the exact-string mutants survive
+# (AGENTS §5 forbids asserting them).
+crates/taskboard-ui-slint/src/presentation.rs:601:5: replace board_delete_caption -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:613:5: replace board_archive_caption -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
