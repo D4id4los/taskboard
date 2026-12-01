@@ -1266,3 +1266,28 @@ timeouts are the ruled 1224:39 `-=` and 1318:35 `*=`.
 
 `mutation-accepted-check.sh --self-test` exit 0. Workspace fast gate:
 see the PR description (dispatcher-owned full §10 and CI watch).
+
+## Wave 5 (2026-12-01) — accepted-survivor landing, `chore/mutation-accepted-wave5-and-cache-budget`
+
+Scope (operator ruling Q20, 2026-12-01): the two OD-4 consent-caption
+survivors the scheduled weekly delta run surfaced in
+`presentation.rs` (run 46445588268, 2026-11-30, red on the two NEW
+survivors): `board_delete_caption` and `board_archive_caption` — the
+armed board-delete / board-archive strips' phrase tables from PR #1661.
+
+Post-ruling scoped measurement (2026-12-01, ui-pure shard flags:
+`--in-place --test-tool nextest --test-workspace=false -p
+taskboard-ui-slint --file crates/taskboard-ui-slint/src/presentation.rs
+--timeout-multiplier 2.0`): 6 mutants, **2 missed / 4 caught /
+0 timeouts / 0 unviable**. Missed (byte-exact):
+`601:5: replace board_delete_caption -> String with "xyzzy".into()` and
+`613:5: replace board_archive_caption -> String with "xyzzy".into()`.
+The `String::new()` twins of both functions are killed by the
+`actions_tests.rs` presence checks (`assert_ne!(caption, "")`) —
+consistent with class (a): the strings are display text only, no
+empty/non-empty decision, count, length, ordering, or id depends on
+them (the delete caption's sole production consumer is the
+`board-delete-caption` window property push in `models.rs`; the archive
+caption's helper is test-only today — filed as `backlog:` issue #1718).
+Both missed lines added to `scripts/mutation-accepted.txt` as wave 5
+(issue #1600); the checker over the measured `missed.txt` exits 0.
