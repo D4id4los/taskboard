@@ -214,7 +214,22 @@ on_*= handler in =adapter.rs=); each command / =ActionId= token must
      =AMBIGUOUS= — a bare token in a tree shared by many plans cannot
      be attributed to this one, and that attribution failure is
      exactly the #920 false-green; ambient hits are triage states,
-     never credits.
+     never credits. When zero hits exist in the shared Test-root
+     (acceptance time, before stage 2 writes tests), the step reads
+     =UNNOMINATED= (#1684) — a distinct acceptance-time *plan defect*
+     rather than =MISSING=, so multi-step §6 omissions are caught
+     before a UX plan is frozen instead of surfacing in stage 2 as
+     =AMBIGUOUS=. A step that is deliberately left un-nominated (e.g.,
+     manual verification or an explicit P2 deferral) may carry a
+     plan-body waiver line =waive-unnominated: US-<n>/S<k>: <reason>=
+     (same indentation, backtick, and =S-k= tolerance as
+     =bound-test:=), which turns the zero-hit un-nominated step into
+     =WAIVED (plan waive-unnominated)=. A malformed waiver line, a
+     missing or dash-only reason, or a waiver naming a step not
+     declared in §4 is a hard parse error (exit 2). Waivers sit below
+     every nomination class and below ambient =AMBIGUOUS= hits — a
+     waiver never shadows a real §6 nomination, a =bound-test:= line,
+     or an ambient hit.
 
   *Naming law (going forward)*: each plan's journey tests live in a
   per-plan file =tests/journeys/<topic>_journeys.rs= (=topic = the plan
@@ -238,19 +253,23 @@ on_*= handler in =adapter.rs=); each command / =ActionId= token must
   matcher work.
 - For each **capability-matrix cell** marked with a story: that
   story's §4 table exists and all its steps are covered per the
-  above (=AMBIGUOUS= poisons the citation like =MISSING= does); each
-  ruling must have a non-empty reason.
+  above (=AMBIGUOUS= and =UNNOMINATED= poison the citation like
+  =MISSING= does; =WAIVED= satisfies it); each ruling must have a
+  non-empty reason.
 
 Output: one line per check ending in exactly one verdict state —
-=FOUND (file:line)=, =BOUND (file:line)=, =MISSING=, =AMBIGUOUS (k
-candidates: …)=, or =INVENTORY-MISS (slint:line, adapter:line)= — then
-a counts line =checks: N, FOUND: a, MISSING: b, AMBIGUOUS: c, BOUND:
-d, INVENTORY-MISS: e=. A plain run is informational (exit 0) unless a
-parse error occurred; =--gate= exits 1 when
-=MISSING + AMBIGUOUS + INVENTORY-MISS > 0= (FOUND and BOUND are the
-only passing states). A malformed or missing table is a hard parse
-error (exit 2, =PARSE-ERROR: <section>: <what>=), never a silent skip.
-Usage errors exit 64.
+=FOUND (file:line)=, =BOUND (file:line)=, =WAIVED (plan
+waive-unnominated)=, =MISSING=, =AMBIGUOUS (k candidates: …)=,
+=INVENTORY-MISS (slint:line, adapter:line)=, or =UNNOMINATED= — then a
+counts line =checks: N, FOUND: a, MISSING: b, AMBIGUOUS: c, BOUND: d,
+INVENTORY-MISS: e, WAIVED: f, UNNOMINATED: g=. A plain run is
+informational (exit 0) unless a parse error occurred; =--gate= exits 1
+when =MISSING + AMBIGUOUS + INVENTORY-MISS + UNNOMINATED > 0= (FOUND,
+BOUND, and WAIVED are the only passing states). A malformed or missing
+table — or a malformed/unknown/reasonless =bound-test:=, =test-alias:=,
+or =waive-unnominated:= line — is a hard parse error (exit 2,
+=PARSE-ERROR: <section>: <what>=), never a silent skip. Usage errors
+exit 64.
 
 *Honest limits*: the gate proves *wiring exists and is
 claimed-tested*, not that the UX is good — quality is the walkthrough
@@ -262,10 +281,11 @@ time. The gate is a stage-2 self-check and a stage-3 mandate input,
 
 *Fixture & self-test*: =scripts/ux-coverage.sh --self-test= runs the
 gate against the bundled fixture
-(=scripts/fixtures/ux-coverage-fixture/=) — a fully-resolving plan
-(exit 0), a plan with exactly three deliberately-missing rows (exit
-1), and a malformed-header variant generated on the fly (exit 2) —
-asserting exit codes and row counts only.
+(=scripts/fixtures/ux-coverage-fixture/=) — including fully-resolving
+(exit 0), deliberately-missing (exit 1), ambiguous (exit 1),
+inventory-miss (exit 1), un-nominated and waived (#1684, exit 1 / exit
+0), and malformed-header/waiver/alias variants (exit 2) — asserting
+exit codes and row counts only.
 
 ** 2.4 Review-stage walkthrough protocol + UX surface census
 
