@@ -22,7 +22,8 @@
 #   3. audits scheme-D per-branch target dirs under
 #      WORKTREE_DOCTOR_TARGET_ROOT (default /var/tmp/taskboard-target,
 #      #1654 / #890 ruling, 2026-11-30 operator budget rulings): reports
-#      sizes, enforces BOTH the total-size budget (default 100 GiB) AND the
+#      sizes, enforces BOTH the total-size budget (default 200 GiB,
+#      raised from 100 by the 2026-12-01 operator ruling, Q21) AND the
 #      target-dir filesystem free-space floor (default 100 GiB — measured
 #      on the target-dir disk independently from $ROOT because /var/tmp may
 #      live on a different mount), and AUTOMATICALLY evicts landed-branch
@@ -93,7 +94,8 @@
 #                               ${TASKBOARD_TARGET_ROOT:-/var/tmp/taskboard-target})
 #   WORKTREE_DOCTOR_TARGET_MAX_TOTAL_G
 #                               max total GiB across per-branch target dirs
-#                               before automatic landed eviction (default: 100)
+#                               before automatic landed eviction (default: 200;
+#                               2026-12-01 operator ruling, raised from 100)
 #   WORKTREE_DOCTOR_TARGET_MIN_FREE_G
 #                               min free GiB on the target-dir filesystem
 #                               before automatic landed eviction (default: 100)
@@ -107,7 +109,7 @@ MIN_FREE_G="${WORKTREE_DOCTOR_MIN_FREE_G:-25}"
 MIN_AVAIL_MIB="${WORKTREE_DOCTOR_MIN_AVAIL_MIB:-8192}"
 TMPFS_MAX_USED_PCT="${WORKTREE_DOCTOR_TMPFS_MAX_USED_PCT:-80}"
 TARGET_ROOT="${WORKTREE_DOCTOR_TARGET_ROOT:-${TASKBOARD_TARGET_ROOT:-/var/tmp/taskboard-target}}"
-TARGET_MAX_TOTAL_G="${WORKTREE_DOCTOR_TARGET_MAX_TOTAL_G:-100}"
+TARGET_MAX_TOTAL_G="${WORKTREE_DOCTOR_TARGET_MAX_TOTAL_G:-200}"
 TARGET_MIN_FREE_G="${WORKTREE_DOCTOR_TARGET_MIN_FREE_G:-100}"
 TARGET_MAX_TOTAL_KIB="${WORKTREE_DOCTOR_TARGET_MAX_TOTAL_KIB:-$(( TARGET_MAX_TOTAL_G * 1024 * 1024 ))}"
 TARGET_MIN_FREE_KIB="${WORKTREE_DOCTOR_TARGET_MIN_FREE_KIB:-$(( TARGET_MIN_FREE_G * 1024 * 1024 ))}"
@@ -264,7 +266,8 @@ fi
 # oldest-first eviction of landed branches.
 #
 # Dual limit (2026-11-30 operator rulings):
-#   1. total size of per-branch target dirs <= TARGET_MAX_TOTAL_KIB (100 GiB)
+#   1. total size of per-branch target dirs <= TARGET_MAX_TOTAL_KIB (200 GiB;
+#      raised from 100 by the 2026-12-01 operator ruling, Q21)
 #   2. free disk space on TARGET_ROOT's mount >= TARGET_MIN_FREE_KIB (100 GiB)
 # Whichever limit is hit first triggers automatic eviction of landed-branch
 # dirs (oldest mtime first) until both limits are met. Non-landed dirs (and
