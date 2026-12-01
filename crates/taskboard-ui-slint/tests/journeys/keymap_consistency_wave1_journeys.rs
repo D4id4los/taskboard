@@ -802,6 +802,53 @@ fn us36_s2_undo_branches_chord_reachable_from_task_detail() {
     });
 }
 
+/// US-36/S3 (#1627, W-6's `SeriesEdit` / `ReviewOpen` slice): moving
+/// standard `SeriesEdit` off `Ctrl+Shift+r` onto `Ctrl+Alt+r` unshadows
+/// Global `ReviewOpen` in the standard `TaskDetail` chain. At `TaskDetail`,
+/// `Ctrl+Shift+r` opens the review walk (and Escape backs out cleanly without
+/// opening the recurrence editor), and `Ctrl+Alt+r` opens the recurrence
+/// editor (and Escape dismisses it), draining zero commands.
+#[test]
+fn us36_s3_review_open_chord_reachable_from_task_detail() {
+    standard_detail_journey(
+        |_, _| (),
+        |harness, _task0| {
+            harness.stroke(parse("Ctrl+Shift+r"));
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_walk_model().open,
+                "Ctrl+Shift+r reaches Global ReviewOpen from TaskDetail"
+            );
+            assert!(
+                !harness.handle.window().get_recur_editor_open(),
+                "Ctrl+Shift+r no longer misfires into the recurrence editor"
+            );
+            harness.stroke(parse("Escape"));
+            harness.driver.advance_time(0);
+            assert!(
+                !harness.handle.window().get_walk_model().open,
+                "Escape backs out of the review walk"
+            );
+
+            harness.stroke(parse("Ctrl+Alt+r"));
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_recur_editor_open(),
+                "Ctrl+Alt+r opens the recurrence editor at TaskDetail"
+            );
+            assert!(
+                !harness.handle.window().get_walk_model().open,
+                "Ctrl+Alt+r does not open the review walk"
+            );
+            assert_eq!(
+                harness.engine.drain(),
+                Vec::<StateCommand>::new(),
+                "neither review walk nor recur editor open emits a StateCommand"
+            );
+        },
+    );
+}
+
 /// US-36/S4 (#1630, W-6's `HabitLog` slice): the moved log chord
 /// `Ctrl+Alt+l` routes the exact `LogHabit` over the focused habit
 /// row in every preset — the mnemonic survives, the chord joins the

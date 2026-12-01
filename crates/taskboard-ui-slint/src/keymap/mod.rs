@@ -2338,5 +2338,21 @@ mod validation_tests {
             Some(ActionId::AppUndoBranches),
             "standard Global AppUndoBranches regains Ctrl+Shift+e at TaskDetail"
         );
+        assert_eq!(
+            standard.resolve(
+                &detail_chain,
+                &[stroke::parse("Ctrl+Alt+r").expect("parses")]
+            ),
+            Some(ActionId::SeriesEdit),
+            "standard SeriesEdit resolves on Ctrl+Alt+r at TaskDetail"
+        );
+        assert_eq!(
+            standard.resolve(
+                &detail_chain,
+                &[stroke::parse("Ctrl+Shift+r").expect("parses")]
+            ),
+            Some(ActionId::ReviewOpen),
+            "standard Global ReviewOpen regains Ctrl+Shift+r at TaskDetail"
+        );
     }
 }
