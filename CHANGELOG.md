@@ -26,10 +26,10 @@ view again. Per preset, old → new:
   `Ctrl+Shift+q` frees at Today.
 - **`standard` preset — clear task effort at TaskDetail (#1627, D-5)**:
   `Ctrl+Shift+e` → `Ctrl+Shift+x` (matches the clear mnemonic `C-c X` in
-  `emacs` and `X` in `vi`, claiming the final free `Ctrl+Shift+<letter>`
-  identity in `standard`). `Ctrl+Shift+e` now reaches **Undo branches**
+  `emacs`, claiming the final free `Ctrl+Shift+<letter>` identity in
+  `standard`). `Ctrl+Shift+e` now reaches **Undo branches**
   (`AppUndoBranches`) from `TaskDetail` again (`emacs` `C-c X` and `vi`
-  `F` are unchanged).
+  `F` are unchanged; `X` in `vi` is `TaskUnschedule`).
 - **`standard` preset — edit recurrence series at TaskDetail (#1627,
   D-5)**: `Ctrl+Shift+r` → `Ctrl+Alt+r` (joins the ratified `Ctrl+Alt`
   secondary-opener family, preserving the `r` mnemonic). `Ctrl+Shift+r`

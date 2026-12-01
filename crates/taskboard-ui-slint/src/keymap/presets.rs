@@ -764,10 +764,11 @@ static STANDARD_S0B: &[(ActionId, ContextId, &[&str])] = &[
     // Re-keyed by wave-1 D-5 (#1627): the old `Ctrl+Shift+e` shadowed
     // Global `AppUndoBranches` in `[TaskDetail, ViNormal, Global]`
     // (making the branches picker unreachable from the detail view).
-    // `Ctrl+Shift+x` takes the family's clear mnemonic (emacs `C-c X`,
-    // vi `X`), claims the final free `Ctrl+Shift+<letter>` identity in
-    // Standard (saturation gate), and is chain-verified free in every
-    // chain of this preset; `Ctrl+Shift+e` reaches Global
+    // `Ctrl+Shift+x` takes the family's clear mnemonic (matching emacs
+    // `C-c X`; vi keeps `F` beside `f` `TaskEffortEdit`, while `X` in vi
+    // is `TaskUnschedule`), claims the final free `Ctrl+Shift+<letter>`
+    // identity in Standard (saturation gate), and is chain-verified free
+    // in every chain of this preset; `Ctrl+Shift+e` reaches Global
     // `AppUndoBranches` from `TaskDetail` again.
     (
         ActionId::TaskEffortClear,

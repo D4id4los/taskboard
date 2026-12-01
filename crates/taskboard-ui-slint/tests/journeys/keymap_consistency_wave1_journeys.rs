@@ -805,9 +805,10 @@ fn us36_s2_undo_branches_chord_reachable_from_task_detail() {
 /// US-36/S3 (#1627, W-6's `SeriesEdit` / `ReviewOpen` slice): moving
 /// standard `SeriesEdit` off `Ctrl+Shift+r` onto `Ctrl+Alt+r` unshadows
 /// Global `ReviewOpen` in the standard `TaskDetail` chain. At `TaskDetail`,
-/// `Ctrl+Shift+r` opens the review walk (and Escape backs out cleanly without
-/// opening the recurrence editor), and `Ctrl+Alt+r` opens the recurrence
-/// editor (and Escape dismisses it), draining zero commands.
+/// `Ctrl+Shift+r` opens the review walk (and raw Escape backs out cleanly
+/// without opening the recurrence editor), and `Ctrl+Alt+r` opens the
+/// recurrence editor (dismissal rides the modal host's cancel seam),
+/// draining zero commands.
 #[test]
 fn us36_s3_review_open_chord_reachable_from_task_detail() {
     standard_detail_journey(

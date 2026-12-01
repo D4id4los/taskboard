@@ -529,7 +529,7 @@ const fn picker(
         winning_action,
         losing_action,
         sequence,
-        "round-3 D25 DatePicker non-masking head priority (keymap/mod.rs:995; presets.rs)",
+        "round-3 D25 DatePicker non-masking head priority (keymap/mod.rs:998; presets.rs)",
         "2026-11-12",
     )
 }
@@ -614,7 +614,7 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
         ActionId::TaskScheduledEdit,
         ActionId::ReminderSnooze,
         &["Ctrl+c", "Ctrl+s"],
-        "audit §5.2 (keymap-parity D-5 pin; presets.rs:1279-1289)",
+        "audit §5.2 (keymap-parity D-5 pin; presets.rs:1292-1302)",
         "2026-11-29",
     ),
     exact(
@@ -622,7 +622,7 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
         ActionId::TaskToggleTracker,
         ActionId::CaptureQuick,
         &["Ctrl+Shift+k"],
-        "audit §5.3 (US-12 W-13 recorded D-5 cost; presets.rs:776-780)",
+        "audit §5.3 (US-12 W-13 recorded D-5 cost; presets.rs:788-808)",
         "2026-11-29",
     ),
     exact(
@@ -630,7 +630,7 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
         ActionId::TaskScheduledEdit,
         ActionId::ReminderSnooze,
         &["s"],
-        "audit §5.4 (keymap-parity D-5 detail letter; presets.rs:1950-1962)",
+        "audit §5.4 (keymap-parity D-5 detail letter; presets.rs:1963-1977)",
         "2026-11-29",
     ),
     exact(
@@ -638,7 +638,7 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
         ActionId::ReminderRuleAdd,
         ActionId::ModeInsert,
         &["a"],
-        "audit §5.4 (keymap-parity D-5 detail letter; presets.rs:1950-1962)",
+        "audit §5.4 (keymap-parity D-5 detail letter; presets.rs:1963-1977)",
         "2026-11-29",
     ),
     strict_prefix(
@@ -654,7 +654,7 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
         ActionId::HabitEdit,
         ActionId::TaskEdit,
         &["Return"],
-        "audit §5.5 (D3a W-16 subject-aware Return at Today; presets.rs:225-237)",
+        "audit §5.5 (D3a W-16 subject-aware Return at Today; presets.rs:227-239)",
         "2026-11-29",
     ),
     // --- #1257 Departure axis: Alt+Left NavFocusLeft > NavFocusBoard -------
@@ -663,7 +663,7 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
         ActionId::NavFocusLeft,
         ActionId::NavFocusBoard,
         &["Alt+Left"],
-        "#1257 D3 recorded C-5/D-5 cost (Alt+1 primary stands; presets.rs:1023-1027)",
+        "#1257 D3 recorded C-5/D-5 cost (Alt+1 primary stands; presets.rs:1036-1042)",
         "2026-11-30",
     ),
     exact(
@@ -671,7 +671,7 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
         ActionId::NavFocusLeft,
         ActionId::NavFocusBoard,
         &["Alt+Left"],
-        "#1257 D3 recorded C-5/D-5 cost (C-x C-b stands; presets.rs:1023-1027; #1724)",
+        "#1257 D3 recorded C-5/D-5 cost (C-x C-b stands; presets.rs:1036-1042; #1724)",
         "2026-11-30",
     ),
     // --- Round-2 D16 / Round-3 D28: Emacs Board C-g traps Global C-g C-/ ---
@@ -680,7 +680,7 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
         ActionId::TaskMoveCancel,
         ActionId::AppRedo,
         &["Ctrl+g"],
-        "round-2 D16 / round-3 D28 (Board lone C-g cancel pin; presets.rs:548-551,1132-1141)",
+        "round-2 D16 / round-3 D28 (Board lone C-g cancel pin; presets.rs:1145-1159,1501)",
         "2026-11-12",
     ),
     // --- Round-3 D25 / Round-5 D-δ1: DatePicker head-over-view (Standard) --
@@ -1234,6 +1234,35 @@ fn oracle_rejects_stale_ledger_entry() {
     };
     assert_eq!(report.unendorsed, Vec::<String>::new());
     assert_eq!(report.stale.len(), 1);
+}
+
+#[test]
+fn oracle_rejects_duplicate_ledger_entry() {
+    let chains = all_reachable_chains();
+    let shadowed_keymap = synthetic_keymap(&[
+        (ActionId::AppExit, ContextId::Global, &["Ctrl+Shift+q"]),
+        (
+            ActionId::HabitQuotaEdit,
+            ContextId::Today,
+            &["Ctrl+Shift+q"],
+        ),
+    ]);
+    let dup = exact(
+        Preset::Standard,
+        ActionId::HabitQuotaEdit,
+        ActionId::AppExit,
+        &["Ctrl+Shift+q"],
+        "fixture duplicate entry",
+        "2026-12-01",
+    );
+    let Err(report) =
+        verify_against_ledger(Preset::Standard, &shadowed_keymap, &chains, &[dup, dup])
+    else {
+        panic!("expected duplicate ledger entry to fail the oracle");
+    };
+    assert_eq!(report.unendorsed, Vec::<String>::new());
+    assert_eq!(report.stale, Vec::<String>::new());
+    assert_eq!(report.duplicates.len(), 1);
 }
 
 /// Stroke identity pin (D-10): the oracle mirrors `stroke.rs` normalization
