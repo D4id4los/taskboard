@@ -2384,7 +2384,12 @@ pub enum TasksCmd {
         /// Informed consent for a destructive re-delete (OD-3): a redo
         /// of an undone board delete refuses typed without it (the
         /// strip's scope facts ride the refusal; nothing dispatches).
-        #[arg(long)]
+        /// Propagates downward to `redo to <id>` (`global = true`) so
+        /// both `tasks redo --confirm to <id>` and
+        /// `tasks redo to <id> --confirm` work, while `tasks undo` and
+        /// `tasks undo to <id>` reject `--confirm` at the clap boundary
+        /// (#1660).
+        #[arg(long, global = true)]
         confirm: bool,
     },
 }
@@ -2404,9 +2409,6 @@ pub enum JournalJump {
         /// The target row: full uuid | unique ≥8-char prefix over the
         /// `tasks history` windows.
         id: String,
-        /// The OD-3 consent carrier (see `TasksCmd::Redo`).
-        #[arg(long)]
-        confirm: bool,
     },
 }
 
