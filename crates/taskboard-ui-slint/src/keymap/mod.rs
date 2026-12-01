@@ -2315,5 +2315,28 @@ mod validation_tests {
                 "{preset:?}: Ctrl+Shift+q is freed from HabitQuotaEdit at Today"
             );
         }
+
+        let standard = Keymap::from_preset(Preset::Standard);
+        let detail_chain = [
+            ContextId::TaskDetail,
+            ContextId::ViNormal,
+            ContextId::Global,
+        ];
+        assert_eq!(
+            standard.resolve(
+                &detail_chain,
+                &[stroke::parse("Ctrl+Shift+x").expect("parses")]
+            ),
+            Some(ActionId::TaskEffortClear),
+            "standard TaskEffortClear resolves on Ctrl+Shift+x at TaskDetail"
+        );
+        assert_eq!(
+            standard.resolve(
+                &detail_chain,
+                &[stroke::parse("Ctrl+Shift+e").expect("parses")]
+            ),
+            Some(ActionId::AppUndoBranches),
+            "standard Global AppUndoBranches regains Ctrl+Shift+e at TaskDetail"
+        );
     }
 }

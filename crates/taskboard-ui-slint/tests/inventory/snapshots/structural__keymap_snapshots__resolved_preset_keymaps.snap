@@ -405,9 +405,6 @@ expression: rows
             - Ctrl+e
           action: task.effort-edit
         - sequence:
-            - Ctrl+Shift+e
-          action: task.effort-clear
-        - sequence:
             - Ctrl+Shift+i
           action: task.track-entries
         - sequence:
@@ -422,6 +419,9 @@ expression: rows
         - sequence:
             - Ctrl+Shift+w
           action: series.resume
+        - sequence:
+            - Ctrl+Shift+x
+          action: task.effort-clear
         - sequence:
             - Ctrl+Shift+y
           action: series.pause
