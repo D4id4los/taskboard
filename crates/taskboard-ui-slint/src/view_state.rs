@@ -10579,7 +10579,9 @@ mod edit_recur_tests {
     }
 
     /// The board ceremony strips die silently when the armed board is
-    /// foreign to the view or tombstoned (archive, reset, reconcile).
+    /// foreign to the view or tombstoned (archive, reset, reconcile);
+    /// the OD-3 redo strip disarms only on the armed board's own death
+    /// (a selection-side foreign board never disarms it).
     #[test]
     fn reconcile_ends_the_ceremony_strips_on_a_foreign_or_dead_board() {
         let (mut state, board1, _, _) = fixture();
@@ -10609,6 +10611,23 @@ mod edit_recur_tests {
             *vs.flow(),
             Flow::None,
             "the armed board's death ends the strip"
+        );
+        // The redo strip (OD-3, wave-1): a foreign board does NOT disarm
+        // it — the armed subject is the redo target, never the selection
+        // — but the armed board's own death does (the redo attempt then
+        // falls through and the engine refuses typed).
+        vs.write_flow(Flow::ConfirmBoardDeleteRedo { board: board2 });
+        vs.reconcile(&state);
+        assert!(
+            matches!(*vs.flow(), Flow::ConfirmBoardDeleteRedo { .. }),
+            "a selection-side foreign board does not disarm the redo strip"
+        );
+        vs.write_flow(Flow::ConfirmBoardDeleteRedo { board: board1 });
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "the armed redo board's death ends the strip"
         );
     }
 
