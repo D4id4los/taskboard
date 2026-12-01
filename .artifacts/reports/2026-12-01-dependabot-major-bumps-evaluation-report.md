@@ -11,7 +11,7 @@
 |---|---|---|---|---|---|---|---|
 | #1456 | `notify` | `8.2.2` → `9.0.0` | Direct prod (`taskboard-app`) | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
 | #617 | `signal-hook` | `0.3.18` → `0.4.6` | Direct dev-only (`taskboard-app`) | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
-| #736 | `skrifa` | `0.42.0` → `0.44.0` | Direct optional prod (`taskboard-app`, `pdf-export`) | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
+| #736 | `skrifa` | `0.42.0` → `0.44.0` | Direct optional prod (`taskboard-app`, `pdf-export`) | Clippy default OK; `--all-features` fails on a PRE-EXISTING `clippy::match_same_arms` (backlog `#1729`, unrelated to the bump); nextest 6276 passed + 1409 passed (`pdf-export`); deny OK | GREEN (§10, incl. the known profraw quarantine leg) | None for the bump itself | Merge as is (adaptation is none; the `--all-features` lint is pre-existing debt, `#1729`) |
 | #998 | `bencherdev/bencher` | `0.6.13` → `0.6.17` | CI workflow (`.github/workflows/benchmark.yml`) | N/A (CI-only) | N/A (CI-only) | 1–2 lines in `.github/workflows/benchmark.yml` | Merge with adaptation PR (or replace in one PR) |
 
 ---
@@ -96,3 +96,66 @@ To actually upgrade the CLI while honoring the house pin policy:
 
 - **Risk:** **Low** for the `0.6.13` → `0.6.17` CLI upgrade itself (all breaking changes target MCP, self-hosted servers, Bare Metal Runners, or `bencher project list` / `runner spec add`, none of which we use). **Medium nuisance** if `#998` is merged verbatim without updating `with.version`, because the action tag and installed CLI version silently diverge.
 - **Recommendation:** **Merge with an adaptation PR of ours** (either merge `#998` and immediately land a 1–2 line PR fixing `.github/workflows/benchmark.yml:60-61`, or close `#998` and bump both lines in a single commit). Option B (dropping `with.version` while keeping `uses: bencherdev/bencher@v0.6.17`) prevents Dependabot from creating this skew on every future Bencher release.
+
+---
+
+## PR #736 — `skrifa` `0.42.0` → `0.44.0`
+
+- **PR:** https://github.com/D4id4los/taskboard/pull/736
+- **Branch:** `dependabot/cargo/skrifa-0.44.0` (`32004601`)
+- **PR Diff:** 2 files changed (`Cargo.toml:140`: `skrifa = "=0.42.0"` → `"=0.44.0"`; `Cargo.lock`). Note the locked graph nuance below.
+
+### Upstream Changes (`0.42.0` → `0.44.0`)
+
+- **Repo:** https://github.com/googlefonts/fontations (no GitHub Releases; the version tags carry no notes)
+- **Compare:** https://github.com/googlefonts/fontations/compare/skrifa-v0.42.0...skrifa-v0.44.0
+- **crates.io:** https://crates.io/crates/skrifa (`0.42.0` → `0.42.1` (2026-04-22) → `0.43.0` (2026-06-08) → `0.43.2` (2026-06-11) → `0.44.0` (2026-07-04))
+
+Substantial but mostly additive/autohint-internal change set (221 commits between tags). The relevant pieces for this repo:
+
+- **`skrifa 0.42.1`** (2026-04-22): `read-fonts` `0.39.0` → `0.39.2` bugfix line; non-png CBDT bitmap decode (`#1839`).
+- **`skrifa 0.43.0`** (2026-06-08): `font-types` `0.11.2` → `0.12.0`, `read-fonts` `0.39` → `0.40`, `write-fonts` `0.47` → `0.48` — version-only promotions; the `OutlinePen` trait moved to `read-fonts` (`#1793`), a new PS `Transform` type (`#1774`), `postscript` module reorganization (`#1783`), and the `font-types` unified transform matrix (`#1791`) — none touch the APIs this repo uses.
+- **`skrifa 0.43.2` → `0.44.0`**: clippy-only commits (`#1940`, `#1941`) plus one behavior-relevant fix: **`[skrifa] report adjusted advances for CFF(2) fonts` (`#1915`)** — `AdjustedMetrics::advance_width` now carries the charstring width for CFF/CFF2 instead of falling back to linear metrics. The embedded fonts here are TrueType (Noto Sans `.ttf`), so this code path is not exercised. The version bump also pulls `write-fonts` `0.48.1` (dev-only upstream) and `rayon`/`criterion` `0.7` (upstream dev-deps only).
+
+The APIs this repo calls (`skrifa::raw::FontRef::new`, `skrifa::GlyphId`, `skrifa::prelude::MetadataProvider::charmap`, `skrifa::instance::{Size, LocationRef}`, `GlyphMetrics::advance_width`) are unchanged between `0.42.0` and `0.44.0` (verified by diffing `skrifa/src/{metrics,charmap}.rs` between the two tags — no diff at all).
+
+### Usage in This Repository
+
+Single consumer: `crates/taskboard-app/src/pdf/measure.rs` (behind the `pdf-export` feature, off by default):
+
+- `Cargo.toml:140` pins `skrifa = "=0.42.0"` with the comment "the exact version krilla 0.8 already resolves, so the pin adds no crate to the graph. Moves with the krilla pin."
+- `crates/taskboard-app/Cargo.toml:28`: `pdf-export = ["dep:krilla", "dep:skrifa"]`
+- `crates/taskboard-app/src/pdf/measure.rs:30-80`: `skrifa::raw::FontRef<'static>` over the `include_bytes!`-embedded Noto Sans, `charmap()` for glyph mapping, `glyph_metrics(Size::new(size_pt), LocationRef::default()).advance_width(glyph)` for advances.
+
+**Important graph nuance (why `#736` is actually a semver-major-shaped change):** on `origin/main`, `cargo tree -i skrifa` shows TWO locked versions:
+- `skrifa 0.42.0` — used by `taskboard-app` (the pin) AND `krilla 0.8.2` / `subsetter 0.2.6`
+- `skrifa 0.44.0` — pulled by the Slint stack (`i-slint-common 1.18.1`, `parley 0.11.1`, `swash 0.2.10`, `usvg 0.48.1`)
+
+Merging `#736` (verified in the scratch worktree's `Cargo.lock`) **bumps only the `taskboard-app` leg to `0.44.0`** while `krilla 0.8.2` / `subsetter 0.2.6` / `write-fonts 0.48.1` move to `skrifa 0.42.1` (the `0.42.x` line's patch release, via `read-fonts 0.39.2` / `font-types 0.11.3`). The final locked graph therefore carries **three fontations-family version pairs** (`skrifa 0.42.1` + `0.44.0`, `read-fonts 0.39.2` + `0.41.0`, `font-types 0.11.3` + `0.12.7`, `write-fonts 0.48.1` + `0.50.0` — the `0.50.0` pair pre-exists via the Slint stack). The single-version property the `Cargo.toml:137-139` pin comment advertises ("the exact version krilla 0.8 already resolves, so the pin adds no crate to the graph") is gone: `skrifa` now adds a second copy to the pdf leg's build. This is a real (if small) dual-version cost, benign for correctness but worth a comment refresh when the bump lands.
+
+### Compile / Test / Deny Results (scratch worktree `/var/tmp/dep-eval-736`, rebased merge of `origin/dependabot/cargo/skrifa-0.44.0` onto `origin/main` `a567c17d`)
+
+| Check | Result |
+|---|---|
+| `cargo clippy --workspace --all-targets -- -D warnings` (default features) | **PASS** |
+| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | **FAIL — pre-existing, unrelated to the bump**: `clippy::match_same_arms` at `crates/taskboard-app/src/ui_requests.rs:2537-2541` (`ExportPdfPath(_) => PdfPath` and `ExportSandboxedHome { .. } => PdfPath`). Reproduces identically with the bump reverted (skrifa untouched): the `pdf-export` feature-gated block was never linted because CI's `--all-targets` runs default features only. **Filed as backlog `#1729`.** The `pdf/measure.rs` code itself (the only skrifa touchpoint) compiles clean under `--all-features` up to that unrelated lint. |
+| `cargo nextest run --workspace` (default features) | **PASS: 6276 run, 6276 passed, 65 skipped** |
+| `cargo nextest run -p taskboard-app --features pdf-export` | **PASS: 1409 run, 1409 passed, 16 skipped** (exercises `pdf/measure.rs` against skrifa 0.44.0, incl. `font_metrics_measures_the_embedded_notosans` glyph-coverage pin and the proptest wrap suite) |
+| `cargo deny check` | **PASS — `advisories ok, bans ok, licenses ok, sources ok`** (skrifa `0.44.0` keeps the license set; the `write-fonts`/`font-types` co-bumps bring no new license ids) |
+
+### §10 Quality Suite
+
+**GREEN** — full sequence (`fmt`, clippy, nextest 6324 passed / 65 skipped, doc tests, deny, llvm-cov, quarantine, lcov report) through `scripts/run-quality-gates.sh`, exit 0. Notes:
+- The coverage lane hit the known corrupt-profraw class (2 torn `dep-eval-736-*.profraw` files from SIGKILLed instrumented children); `scripts/coverage-quarantine-profraw.sh` quarantined both and the merge then succeeded — exactly the designed 2026-10-13 coverage-flake posture. `lcov.info` written with 472 source files.
+- `fmt --check`, `cargo test --doc --workspace`, and `cargo deny check` all passed inside the suite.
+
+### Required Code Adaptation
+
+**None for the bump itself.** All repo-side skrifa calls compile and pass against `0.44.0` unchanged. (The `--all-features` clippy failure is pre-existing debt, tracked in `#1729`; fixing it is a 1-line pattern merge in `ui_requests.rs` — a separate housekeeping PR, not a dependency of `#736`.)
+
+### Risk Assessment & Recommendation
+
+- **Risk: Low-to-medium, mostly housekeeping-shaped.** The compile/test surface is fully green including the feature-gated consumer. Residual concerns:
+  1. `krilla 0.8.2` and `subsetter 0.2.6` end up on `skrifa 0.42.1` while `taskboard-app` uses `0.44.0` — a dual-version split the pin comment explicitly tried to avoid ("Moves with the krilla pin"). The pin comment in `Cargo.toml:137-139` becomes stale and should be updated when the bump lands.
+  2. The `pdf-export` feature is off by default and CI lints default features, so `--all-features` lint debt (`#1729`) is invisible to CI — pre-existing, but worth fixing while the area is warm.
+- **Recommendation: Merge as is** (via the dispatcher's routine-merge ruling is NOT applicable here — this is a first-nonzero-digit bump, i.e. in the "could break" class), with two follow-ups: (a) update the stale pin comment in `Cargo.toml:137-139` in the merge commit's aftermath, and (b) the `#1729` lint fix whenever convenient. Alternative: close `#736` and re-file the bump together with a `krilla` `0.9` refresh so krilla and skrifa move in lockstep again — only worth it if the dual-version split is deemed unacceptable; the evidence here says it is benign (both versions compile and pass in one graph).
