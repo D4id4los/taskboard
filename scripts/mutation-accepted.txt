@@ -167,3 +167,20 @@ crates/taskboard-domain/src/undo.rs:3664:27: replace + with * in walk_budget # e
 crates/taskboard-domain/src/undo.rs:3811:15: replace += with *= in plan_redo_to # equivalent (class b): the counter only guards a non-terminating planner stall; legitimate walks consume ≤ len - 1 steps, strictly below every mutated threshold, so the guard body is unreachable in any terminating run — issue #1604
 crates/taskboard-domain/src/undo.rs:3812:18: replace > with == in plan_redo_to # equivalent (class b): the counter only guards a non-terminating planner stall; legitimate walks consume ≤ len - 1 steps, strictly below every mutated threshold, so the guard body is unreachable in any terminating run — issue #1604
 crates/taskboard-domain/src/undo.rs:3812:18: replace > with >= in plan_redo_to # equivalent (class b): the counter only guards a non-terminating planner stall; legitimate walks consume ≤ len - 1 steps, strictly below every mutated threshold, so the guard body is unreachable in any terminating run — issue #1604
+#
+# --- 2026-11-30 wave 4: accepted additions (operator ruling 2026-11-30; source: PR #1688 "Proposed accepted lines" items 2-8, issue #1603; see the 2026-11-28 sweep report's Wave 4 section) ---
+# All seven lines measured POST-deletion of the unread RemoteIndex::board_by_ref
+# index (#1680), which removed pipeline.rs line 566 and shifted every
+# apply_sync_report line below it by -1 (1100→1099, 1114→1113, 1225→1224,
+# 1248→1247, 1319→1318). Measured on top of #1688's killing tests; the
+# names hold for main once #1688 lands. Flap note: 1224:39 (`-=`) and
+# 1318:35 (`*=`) landed TIMEOUT in the post-deletion sweep (a timeout is
+# not a kill; 1318:35 was MISSED in the pre-deletion sweeps — known
+# MISSED↔TIMEOUT flap on log-only sites).
+crates/taskboard-domain/src/pipeline.rs:1099:29: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1113:33: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1224:39: replace += with -= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1224:39: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1247:39: replace += with -= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1247:39: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1318:35: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
