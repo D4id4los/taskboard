@@ -204,6 +204,67 @@ fn us1_s1_live_rows_stay_out_of_the_roster() {
     let _ = (live_label, live_habit);
 }
 
+/// The `AppState`-shaped convenience (the engine's publish path): the
+/// routing of the app's own entity maps plus the journal into the one
+/// derivation is the wrapper's whole behavior — the sections' content
+/// semantics are `derive_parts`' own tests.
+#[test]
+fn derive_reads_the_app_state_tables_and_the_journal() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let _stack = h.stack(board);
+    let label = h.label(board, "urgent");
+    let habit = h.habit(board, "stretch");
+    h.exec(&StateCommand::DeleteLabel { id: label });
+    h.exec(&StateCommand::DeleteHabit { habit });
+    let app = AppState::from(h.disk.clone());
+    let roster = RestoreRoster::derive(&app, &h.journal);
+    assert_eq!(
+        roster.tombstoned_labels,
+        vec![RestoreRow {
+            id: label,
+            name: "urgent".into()
+        }]
+    );
+    assert_eq!(
+        roster.tombstoned_habits,
+        vec![RestoreRow {
+            id: habit,
+            name: "stretch".into()
+        }]
+    );
+}
+
+/// The sync pipelines' partial derivation: the tombstone sections
+/// derive from the given entity maps, and the deleted-entry section
+/// stays empty (the journal is out of the pipelines' reach).
+#[test]
+fn derive_tombstones_carries_only_the_tombstone_sections() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let _stack = h.stack(board);
+    let label = h.label(board, "gone");
+    h.exec(&StateCommand::DeleteLabel { id: label });
+    let habit = h.habit(board, "paused");
+    h.exec(&StateCommand::DeleteHabit { habit });
+    let roster = RestoreRoster::derive_tombstones(&h.disk.labels, &h.disk.habits);
+    assert_eq!(
+        roster.tombstoned_labels,
+        vec![RestoreRow {
+            id: label,
+            name: "gone".into()
+        }]
+    );
+    assert_eq!(
+        roster.tombstoned_habits,
+        vec![RestoreRow {
+            id: habit,
+            name: "paused".into()
+        }]
+    );
+    assert_eq!(roster.deleted_entries, Vec::new());
+}
+
 // ---- US-5/S1 (W-8): the deleted-entry section ---------------------------
 
 /// US-5/S1: a journaled `DeleteTimeEntry` whose row is absent derives a
