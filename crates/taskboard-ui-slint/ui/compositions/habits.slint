@@ -385,6 +385,9 @@ export component HabitsSection inherits Rectangle {
                     // Kiosk greys it (the editing verb's gate), never
                     // hides it (D-P13).
                     track-enabled: root.editing-enabled;
+                    track-start-label: "Track habit";
+                    track-stop-label: "Stop tracking habit";
+                    track-description: "Toggles time tracking on this habit.";
                     // slint: habits-track-asked
                     track-toggled => {
                         root.track-asked(row-index);
