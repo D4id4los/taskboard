@@ -435,3 +435,92 @@ fn the_host_layers_route_outside_clicks_and_absorb_panel_clicks() {
         assert_eq!(window.get_strip_dismiss_count(), 1);
     });
 }
+
+// ---- US-1 (#1689): ActionMenu full-bleed hit coverage & disabled hover ----
+
+/// US-1/S1 (#1689): clicking near the left/right edges of `ActionMenu` or
+/// on the seam between two adjacent rows invokes the target row with zero
+/// dead-band misses.
+#[test]
+fn us1_s1_action_menu_full_bleed_hit_coverage() {
+    run_probe(|window| {
+        let entries = slint::ModelRc::new(slint::VecModel::from(vec![
+            MenuEntryModel {
+                action: "act.first".into(),
+                label: "First row".into(),
+                description: "First".into(),
+                enabled: true,
+                hint: slint::ModelRc::default(),
+                submenu: false,
+            },
+            MenuEntryModel {
+                action: "act.second".into(),
+                label: "Second row".into(),
+                description: "Second".into(),
+                enabled: true,
+                hint: slint::ModelRc::default(),
+                submenu: false,
+            },
+        ]));
+        window.set_action_menu_entries(entries);
+        window.set_action_menu_open(true);
+        settle(window);
+
+        let mx = window.get_action_menu_x();
+        let my = window.get_action_menu_y();
+        let mw = window.get_action_menu_width();
+        let mh = window.get_action_menu_height();
+        let row_h = mh / 2.0;
+
+        // Left outer edge of row 0 (1px inside panel left border).
+        click_at(window, mx + 1.0, my + 2.0);
+        settle(window);
+        assert_eq!(window.get_action_menu_invoke_count(), 1);
+        assert_eq!(window.get_action_menu_last_invoked(), 0);
+
+        // Right outer edge of row 0 (1px inside panel right border).
+        click_at(window, mx + mw - 1.0, my + row_h - 1.0);
+        settle(window);
+        assert_eq!(window.get_action_menu_invoke_count(), 2);
+        assert_eq!(window.get_action_menu_last_invoked(), 0);
+
+        // Top edge of row 1 (immediately across the seam from row 0).
+        click_at(window, mx + 1.0, my + row_h + 1.0);
+        settle(window);
+        assert_eq!(window.get_action_menu_invoke_count(), 3);
+        assert_eq!(window.get_action_menu_last_invoked(), 1);
+
+        // Bottom-right outer edge of row 1.
+        click_at(window, mx + mw - 1.0, my + mh - 1.0);
+        settle(window);
+        assert_eq!(window.get_action_menu_invoke_count(), 4);
+        assert_eq!(window.get_action_menu_last_invoked(), 1);
+    });
+}
+
+/// US-1/S2 (#1689): hovering a disabled `MenuRow` engages `hover-now`
+/// (allowing tooltip/feedback), while clicking it is a no-op.
+#[test]
+fn us1_s2_disabled_menu_row_hover_without_invoke() {
+    run_probe(|window| {
+        settle(window);
+        let x = window.get_plain_row_x() + 8.0;
+        let y = window.get_plain_row_y() + window.get_plain_row_height() + 8.0;
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x, y),
+            });
+        advance_probe_clock(1);
+        assert!(
+            window.get_disabled_row_hoverable(),
+            "disabled MenuRow must allow hover for tooltip/feedback"
+        );
+        click_at(window, x, y);
+        assert_eq!(
+            window.get_disabled_invoked_count(),
+            0,
+            "clicking a disabled MenuRow must be a no-op"
+        );
+    });
+}

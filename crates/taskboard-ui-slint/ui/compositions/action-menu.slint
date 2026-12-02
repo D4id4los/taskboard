@@ -192,9 +192,12 @@ export component ActionMenu inherits Rectangle {
         flick := Flickable {
             // The viewport auto-tracks the content's preferred size; the
             // Flickable scrolls when the capped panel is shorter.
+            // Full-bleed space-filling hit coverage (#1689): zero outer
+            // padding and zero inter-row spacing so clicks near edges or
+            // between adjacent rows never fall into dead bands.
             content := VerticalLayout {
-                padding: Theme.space-2;
-                spacing: Theme.space-1;
+                padding: 0;
+                spacing: 0;
 
                 // The replace mode's back row (round-1 D6): chrome above
                 // the list — the cursor only ever addresses entries; the
@@ -205,6 +208,7 @@ export component ActionMenu inherits Rectangle {
                 // plain band pixel-identically; the migration would be
                 // a visible chrome change.
                 if (root.compact && root.active-group >= 0): Rectangle {
+                    min-height: Theme.space-6;
                     border-radius: Theme.radius-small;
                     background: back-hit.has-hover ? Theme.surface-hover : transparent;
                     back-row := FocusScope {
@@ -230,6 +234,7 @@ export component ActionMenu inherits Rectangle {
                 }
 
             for entry[entry-index] in root.page: Rectangle {
+                min-height: Theme.space-6;
                 border-width: root.page-cursor == entry-index ? Theme.focus-ring-width : 0;
                 border-color: Semantic.focus-ring;
                 border-radius: Theme.radius-small;
@@ -414,10 +419,12 @@ export component UndoBranchPicker inherits Rectangle {
     width: 100%;
 
     VerticalLayout {
-        spacing: Theme.space-1;
+        padding: 0;
+        spacing: 0;
 
         // The plain reflex rows first (BF-W-N2).
         MenuRow {
+            min-height: Theme.space-6;
             label: "Undo";
             description: "Undoes the last change — the unchanged v1 reflex (US-3).";
             hint-keys: [];
@@ -427,6 +434,7 @@ export component UndoBranchPicker inherits Rectangle {
             invoked => { root.undo_line_undo(); }
         }
         MenuRow {
+            min-height: Theme.space-6;
             label: "Redo";
             description: "Re-applies the last undone change — the unchanged v1 reflex (US-3).";
             hint-keys: [];
@@ -438,6 +446,10 @@ export component UndoBranchPicker inherits Rectangle {
 
         // The undo-step rows (US-2: jump several steps back).
         if (root.target-rows.length > 0): HorizontalLayout {
+            padding-left: Theme.space-2;
+            padding-right: Theme.space-2;
+            padding-top: Theme.space-1;
+            padding-bottom: Theme.space-1;
             spacing: Theme.space-2;
             RoleText {
                 role: Typography.body-emphasized;
@@ -452,6 +464,7 @@ export component UndoBranchPicker inherits Rectangle {
             }
         }
         for row[tidx] in root.target-rows: MenuRow {
+            min-height: Theme.space-6;
             label: root.row-text(row);
             description: row.undoable
                 ? "Jumps the undo line back to this point (US-2/S1)."
@@ -466,12 +479,19 @@ export component UndoBranchPicker inherits Rectangle {
 
         // The sibling branches (US-1: switch back to an abandoned
         // branch).
-        if (root.branch-rows.length > 0): RoleText {
-            role: Typography.body-emphasized;
-            text-color: Theme.text-secondary;
-            text: "Branches";
+        if (root.branch-rows.length > 0): HorizontalLayout {
+            padding-left: Theme.space-2;
+            padding-right: Theme.space-2;
+            padding-top: Theme.space-1;
+            padding-bottom: Theme.space-1;
+            RoleText {
+                role: Typography.body-emphasized;
+                text-color: Theme.text-secondary;
+                text: "Branches";
+            }
         }
         for row[bidx] in root.branch-rows: MenuRow {
+            min-height: Theme.space-6;
             label: root.row-text(row);
             description: row.needs-consent
                 ? "Redoes down this branch — asks to confirm board deletion."
