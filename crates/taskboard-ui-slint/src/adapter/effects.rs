@@ -200,6 +200,14 @@ impl Adapter {
                     let outcomes = self.view_state.close_palette();
                     self.apply_outcomes(window, &outcomes);
                     self.finish_mutation(window);
+                } else if self.shell.focus_overlay {
+                    // Emacs Ctrl+g's close (#1747): the same teardown
+                    // `ToggleFocusMode`'s close leg runs (the tooltip
+                    // dismissal, the flow close, the mutation pass).
+                    Self::dismiss_tooltip(window);
+                    let outcomes = self.view_state.close_focus_mode();
+                    self.apply_outcomes(window, &outcomes);
+                    self.finish_mutation(window);
                 } else if self.shell.habit_history {
                     // #1743: mirror `on_habit_history_close_requested`
                     // (zero state commands, clean close).
