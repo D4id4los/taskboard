@@ -21,22 +21,34 @@ mod support;
 /// platform per process; see #1016).
 pub(crate) const HEADLESS_RENDERER: bool = true;
 
+#[path = "journeys/action_roundup_and_walk_journeys.rs"]
+mod action_roundup_and_walk_journeys;
+#[path = "journeys/board_basics_and_geometry_journeys.rs"]
+mod board_basics_and_geometry_journeys;
 #[path = "journeys/board_ceremonies_journeys.rs"]
 mod board_ceremonies_journeys;
+#[path = "journeys/board_drag_and_timers_journeys.rs"]
+mod board_drag_and_timers_journeys;
 #[path = "journeys/board_move_journeys.rs"]
 mod board_move_journeys;
 #[path = "journeys/board_verb_undo_journeys.rs"]
 mod board_verb_undo_journeys;
+#[path = "journeys/core_session_and_menu_journeys.rs"]
+mod core_session_and_menu_journeys;
 #[path = "journeys/detail_focus_journeys.rs"]
 mod detail_focus_journeys;
 #[path = "journeys/detail_shortcuts_journeys.rs"]
 mod detail_shortcuts_journeys;
 #[path = "journeys/export_journeys.rs"]
 mod export_journeys;
+#[path = "journeys/files_roster_and_sync_journeys.rs"]
+mod files_roster_and_sync_journeys;
 #[path = "journeys/focus_coverage.rs"]
 mod focus_coverage;
 #[path = "journeys/focus_law_journeys.rs"]
 mod focus_law_journeys;
+#[path = "journeys/focus_restore_and_board_interaction_journeys.rs"]
+mod focus_restore_and_board_interaction_journeys;
 #[path = "journeys/golden_visuals.rs"]
 mod golden_visuals;
 #[path = "journeys/habit_family_journeys.rs"]
@@ -47,20 +59,38 @@ mod habit_surface_journeys;
 mod habit_tracking_journeys;
 #[path = "journeys/habits_journey.rs"]
 mod habits_journey;
+#[path = "journeys/journeys_support.rs"]
+mod journeys_support;
 #[path = "journeys/keymap_case_seam.rs"]
 mod keymap_case_seam;
 #[path = "journeys/keymap_consistency_wave1_journeys.rs"]
 mod keymap_consistency_wave1_journeys;
+#[path = "journeys/kiosk_and_account_cards_journeys.rs"]
+mod kiosk_and_account_cards_journeys;
+#[path = "journeys/labels_and_keymap_parity_journeys.rs"]
+mod labels_and_keymap_parity_journeys;
 #[path = "journeys/labels_palette_journeys.rs"]
 mod labels_palette_journeys;
 #[path = "journeys/misc_gated_journeys.rs"]
 mod misc_gated_journeys;
 #[path = "inventory/modal_dismiss_reachability.rs"]
 mod modal_dismiss_reachability_inventory;
+#[path = "journeys/notifications_clicks_and_review_journeys.rs"]
+mod notifications_clicks_and_review_journeys;
+#[path = "journeys/planner_and_flyouts_journeys.rs"]
+mod planner_and_flyouts_journeys;
+#[path = "journeys/reminders_menus_and_palette_journeys.rs"]
+mod reminders_menus_and_palette_journeys;
 #[path = "journeys/repeater_double_refresh_journeys.rs"]
 mod repeater_double_refresh_journeys;
+#[path = "journeys/review_walk_journeys.rs"]
+mod review_walk_journeys;
 #[path = "journeys/schedule_colour_journeys.rs"]
 mod schedule_colour_journeys;
+#[path = "journeys/settings_general_and_focus_journeys.rs"]
+mod settings_general_and_focus_journeys;
+#[path = "journeys/settings_surface_journeys.rs"]
+mod settings_surface_journeys;
 #[path = "journeys/small_gated_journeys.rs"]
 mod small_gated_journeys;
 #[path = "journeys/status_export_journeys_command_journeys.rs"]
@@ -71,6 +101,10 @@ mod status_export_journeys_preview_journeys;
 mod status_export_journeys_support;
 #[path = "journeys/status_surface_journeys.rs"]
 mod status_surface_journeys;
+#[path = "journeys/task_detail_card_and_overlay_journeys.rs"]
+mod task_detail_card_and_overlay_journeys;
+#[path = "journeys/task_editors_and_today_journeys.rs"]
+mod task_editors_and_today_journeys;
 #[path = "journeys/today_two_column_journeys.rs"]
 mod today_two_column_journeys;
 #[path = "journeys/tracker_journeys.rs"]

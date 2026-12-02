@@ -1,0 +1,727 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Shared harness, settings, review-walk, and label helpers consumed across
+//! the per-suite journey modules split out of the former `tests/journeys.rs`
+//! monolith (#1566).
+
+use std::time::Duration;
+
+use crate::support;
+
+use chrono::TimeZone as _;
+use slint::ComponentHandle as _;
+use slint::Model as _;
+use support::driver::JourneyDriver;
+use support::fixture;
+use support::harness::Harness;
+use taskboard_domain::{
+    AppState, Board, BoardClocks, BoardId, Color, Stack, StackClocks, StackId, Task, TaskId,
+};
+use taskboard_ui_slint::UiSettings;
+use taskboard_ui_slint::View;
+use taskboard_ui_slint::actions::ActionId;
+use taskboard_ui_slint::keymap::stroke::{self, parse};
+use taskboard_ui_slint::requests::ConnectorInfo;
+use taskboard_ui_slint::view_state::{KioskMode, KioskRotation};
+
+/// The test-local read seams over the shared harness.
+pub(crate) fn keyboard(harness: &Harness) -> taskboard_ui_slint::KeyboardState<'_> {
+    harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::KeyboardState>()
+}
+
+pub(crate) fn model_snapshot(harness: &Harness) -> Vec<String> {
+    let entries = keyboard(harness).get_menu_entries();
+    (0..entries.row_count())
+        .map(|i| entries.row_data(i).expect("row").action.to_string())
+        .collect()
+}
+
+pub(crate) fn tooltip_state(harness: &Harness) -> taskboard_ui_slint::TooltipState<'_> {
+    harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::TooltipState>()
+}
+
+pub(crate) fn facts(harness: &Harness) -> taskboard_ui_slint::MenuPanelFacts<'_> {
+    harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::MenuPanelFacts>()
+}
+
+/// The device-local wall-clock's UTC instant (r4 D28): the journeys'
+/// tz-invariant expectation helper — the grammar speaks the local
+/// zone, storage stays UTC instants; the journey computes the seam
+/// conversion the way the app does. Fixed dates/times only — never a
+/// DST edge.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn local_wall(
+    y: i32,
+    mo: u32,
+    d: u32,
+    h: u32,
+    mi: u32,
+) -> chrono::DateTime<chrono::Utc> {
+    chrono::Local
+        .with_ymd_and_hms(y, mo, d, h, mi, 0)
+        .single()
+        .expect("a resolvable local wall-clock")
+        .with_timezone(&chrono::Utc)
+}
+
+/// The N-4 stamping law's mint over the harness's injected day facts
+/// (00:00 start, UTC boot offset) — the instant the commit funnels
+/// produce for a bare date (US-1/D-3, task-detail-editor UX plan,
+/// 2026-11-17; superseded by #893, 2026-11-18: the mint is the
+/// **last covered instant**, `window_end − 1ms`, not the raw window
+/// end — the stamp survives the `[now, end)` today membership). The
+/// pins that predate the law assert this, not the old local midnight.
+pub(crate) fn window_end_utc(y: i32, mo: u32, d: u32) -> chrono::DateTime<chrono::Utc> {
+    taskboard_domain::days::last_covered_instant(taskboard_domain::days::day_window_end(
+        chrono::NaiveDate::from_ymd_opt(y, mo, d).expect("fixture date"),
+        chrono::NaiveTime::MIN,
+        chrono::FixedOffset::east_opt(0).expect("zero"),
+    ))
+}
+
+pub(crate) fn local_midnight(y: i32, mo: u32, d: u32) -> chrono::DateTime<chrono::Utc> {
+    local_wall(y, mo, d, 0, 0)
+}
+
+/// Presses one action through `preset`'s own binding table (the
+/// `Harness::press` pattern with a non-default keymap): resolves the
+/// chain-visible binding the same way the generated menu does and
+/// injects each stroke.
+pub(crate) fn press_preset(
+    harness: &mut Harness,
+    preset: taskboard_ui_slint::keymap::Preset,
+    action: ActionId,
+) {
+    let keymap = taskboard_ui_slint::keymap::Keymap::from_preset(preset);
+    let chain = harness.chain();
+    let hint = keymap
+        .first_binding_display(action, &chain)
+        .unwrap_or_else(|| panic!("{action:?} is bound in the visible chain {chain:?}"));
+    for spelling in &hint {
+        let stroke = stroke::parse(spelling)
+            .unwrap_or_else(|error| panic!("{action:?}'s hint {spelling:?}: {error}"));
+        let presses = harness.driver.press_stroke(stroke);
+        harness.guard.press_n(presses);
+    }
+}
+
+/// Click-focuses the element at `label`'s centre (a text input has no
+/// AT default action; the pointer press is the field's focus seam —
+/// the parse-miss journey's helper shape).
+pub(crate) fn click_field_centre(harness: &mut Harness, label: &str) {
+    let element = harness
+        .driver
+        .find_by_label(label)
+        .unwrap_or_else(|| panic!("the field {label:?} is present"));
+    let (x, y) = support::driver::centre(&element);
+    harness.driver.click_at(x, y);
+    // The focus-change notification (and so the D20 publish) rides
+    // the clock's handler pass.
+    harness.driver.advance_time(0);
+}
+
+/// The appended legs' view read (the earlier journeys' local helper
+/// duplicated once for the chunk-10 block).
+pub(crate) fn current_view(harness: &Harness) -> View {
+    harness.handle.window().get_current_view()
+}
+
+/// The secret-free connector rows the tests hand over at mount.
+pub(crate) fn connector_row(name: &str) -> ConnectorInfo {
+    ConnectorInfo {
+        name: name.to_owned(),
+        server_url: "https://c.example".into(),
+        username: "alice".into(),
+        backend: taskboard_ui_slint::requests::ConnectorBackend::Nextcloud,
+    }
+}
+
+/// Adds one board to the engine state (r4 D39: the selector projects
+/// the STATE every pass — the tests seed boards here, the install
+/// hand-over's boards half is subsumed).
+pub(crate) fn state_board(
+    state: &mut AppState,
+    id: uuid::Uuid,
+    title: &str,
+    connector: Option<&str>,
+) {
+    use taskboard_domain::{
+        Board, BoardClocks, BoardId, Color, ConnectorId, RemoteBoardBinding, RemoteBoardId,
+    };
+    state.boards.insert(
+        BoardId::from_uuid(id),
+        Board {
+            id: BoardId::from_uuid(id),
+            remote: connector.map(|c| RemoteBoardBinding {
+                board: RemoteBoardId::deck(1),
+                connector: ConnectorId::from(c),
+            }),
+            title: title.to_owned(),
+            color: Color::new(""),
+            archived: false,
+            deleted: false,
+            clocks: BoardClocks {
+                title: BoardClocks::epoch(),
+                color: BoardClocks::epoch(),
+                archived: BoardClocks::epoch(),
+                deleted: BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::BoardAuthors::default(),
+            remote_seen: None,
+        },
+    );
+}
+
+/// The files-bound fixture (round-6 D-6.8 phase 2): the binding's
+/// remote is the files id type — the lane tag is the payload (D-BF4),
+/// the connector is the synthesized `files-sync` identity.
+pub(crate) fn state_files_board(state: &mut AppState, id: uuid::Uuid, title: &str) {
+    use taskboard_domain::{
+        Board, BoardClocks, BoardId, Color, ConnectorId, RemoteBoardBinding, RemoteBoardId,
+    };
+    let id = BoardId::from_uuid(id);
+    state.boards.insert(
+        id,
+        Board {
+            id,
+            remote: Some(RemoteBoardBinding {
+                board: RemoteBoardId::files(uuid::Uuid::new_v4()),
+                connector: ConnectorId::from("files-sync"),
+            }),
+            title: title.to_owned(),
+            color: Color::new(""),
+            archived: false,
+            deleted: false,
+            clocks: BoardClocks {
+                title: BoardClocks::epoch(),
+                color: BoardClocks::epoch(),
+                archived: BoardClocks::epoch(),
+                deleted: BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::BoardAuthors::default(),
+            remote_seen: None,
+        },
+    );
+}
+
+/// The kiosk gate fixtures' habit (the lib `fixture_habit` twin — the
+/// journeys build state directly).
+pub(crate) fn state_habit(state: &mut AppState, board: taskboard_domain::BoardId) {
+    let habit = taskboard_domain::habit::Habit {
+        id: taskboard_domain::HabitId::from_uuid(uuid::Uuid::now_v7()),
+        board,
+        title: "water".into(),
+        description: String::new(),
+        target: taskboard_domain::HabitTarget::PerDay(
+            taskboard_domain::NonZeroCount::new(2).unwrap(),
+        ),
+        order: 0,
+        anchor_time: None,
+        anchor_day: None,
+        scheduled_days: None,
+        reminder: None,
+        clocks: taskboard_domain::habit::HabitClocks::all(chrono::Utc::now()),
+        continued_from: None,
+        deleted: false,
+        by: None,
+
+        paused_until: None,
+    };
+    state.habits.habits.insert(habit.id, habit);
+}
+
+/// The pushed dropdown options (the journeys' model facts).
+pub(crate) fn options(harness: &Harness) -> Vec<taskboard_ui_slint::DropdownRow> {
+    let model = harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::SettingsModel>();
+    let rows = model.get_board_options();
+    (0..rows.row_count())
+        .filter_map(|i| rows.row_data(i))
+        .collect()
+}
+
+/// The settings model global, fresh per call (the global handle ties
+/// to the window's borrow — module fns are lifetime-generic where
+/// closures are not).
+pub(crate) fn model(h: &Harness) -> taskboard_ui_slint::SettingsModel<'_> {
+    h.handle
+        .window()
+        .global::<taskboard_ui_slint::SettingsModel>()
+}
+
+/// The board selector's facts global, fresh per call.
+pub(crate) fn board_facts(h: &Harness) -> taskboard_ui_slint::SettingsBoardFacts<'_> {
+    h.handle
+        .window()
+        .global::<taskboard_ui_slint::SettingsBoardFacts>()
+}
+
+/// The board bar's facts global, fresh per call (the lifetime pattern
+/// above — the global handle ties to the window's borrow).
+pub(crate) fn bar_facts(h: &Harness) -> taskboard_ui_slint::BoardBarFacts<'_> {
+    h.handle
+        .window()
+        .global::<taskboard_ui_slint::BoardBarFacts>()
+}
+
+/// Dispatches one raw key event to the focused element (the widget
+/// ladder's ladder — the action layer never sees these strokes).
+pub(crate) fn raw_key(harness: &Harness, key: slint::platform::Key) {
+    harness
+        .handle
+        .window()
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: key.into() });
+}
+
+/// The pushed connections items (the account cards' walk-ordered
+/// projection — the journeys' model facts).
+pub(crate) fn items(harness: &Harness) -> Vec<taskboard_ui_slint::ConnectionItem> {
+    let rows = model(harness).get_connection_items();
+    (0..rows.row_count())
+        .filter_map(|i| rows.row_data(i))
+        .collect()
+}
+
+/// The index of the first item of `kind` titled `title` (data identity:
+/// titles are the fixture's keys, never presentation copy).
+pub(crate) fn item_at(
+    harness: &Harness,
+    kind: taskboard_ui_slint::ConnectionItemKind,
+    title: &str,
+) -> i32 {
+    let index = items(harness)
+        .iter()
+        .position(|item| item.kind == kind && item.title == title)
+        .unwrap_or_else(|| panic!("a {kind:?} item titled {title} renders"));
+    i32::try_from(index).expect("index fits")
+}
+
+/// The empty listing reply (the settle helper's happy-path argument).
+#[allow(clippy::unnecessary_wraps)] // the settle helper's signature twin
+pub(crate) fn no_rows() -> Result<
+    Vec<taskboard_ui_slint::requests::RemoteBoardRow>,
+    taskboard_ui_slint::requests::SettingsError,
+> {
+    Ok(Vec::new())
+}
+
+pub(crate) fn remote_row(id: u64, title: &str) -> taskboard_ui_slint::requests::RemoteBoardRow {
+    taskboard_ui_slint::requests::RemoteBoardRow {
+        remote_id: taskboard_domain::RemoteBoardId::deck(id),
+        title: title.to_owned(),
+    }
+}
+
+/// Answers the mount auto-lists (round-6 D-6.7) with `make`'s typed
+/// outcome and drains the auto lane — afterwards the request lane is
+/// clear for the test's own requests. Mount routes nothing but
+/// auto-lists, so a non-listing request in the lane is a drift, not a
+/// silent drop.
+pub(crate) fn settle_auto_lists(
+    harness: &Harness,
+    make: impl Fn() -> Result<
+        Vec<taskboard_ui_slint::requests::RemoteBoardRow>,
+        taskboard_ui_slint::requests::SettingsError,
+    >,
+) {
+    for request in harness.drain_requests() {
+        let taskboard_ui_slint::requests::UiRequest::ListRemoteBoards { reply, .. } = request
+        else {
+            panic!("the mount routed only auto-lists");
+        };
+        reply.send(make()).expect("the reply lane is alive");
+    }
+    harness.handle.drain_auto_listings();
+}
+
+/// Clicks the named connector's Refresh and answers the listing with
+/// `rows` (the fake lane's half of `ListRemoteBoards`).
+pub(crate) fn refresh_with(
+    harness: &Harness,
+    connector: &str,
+    rows: Vec<taskboard_ui_slint::requests::RemoteBoardRow>,
+) {
+    let deck = item_at(
+        harness,
+        taskboard_ui_slint::ConnectionItemKind::Deck,
+        connector,
+    );
+    harness
+        .handle
+        .window()
+        .invoke_settings_refresh_clicked(deck);
+    let mut requests = harness.drain_requests();
+    assert_eq!(requests.len(), 1, "one listing routed");
+    let taskboard_ui_slint::requests::UiRequest::ListRemoteBoards {
+        connector: listed,
+        reply,
+    } = requests.remove(0)
+    else {
+        panic!("the refresh routes ListRemoteBoards");
+    };
+    assert_eq!(
+        listed, connector,
+        "the listing addresses the row's connector"
+    );
+    reply.send(Ok(rows)).expect("the reply lane is alive");
+    harness.handle.drain_setting_replies();
+}
+
+pub(crate) fn identity_row(name: &str, server: &str, user: &str) -> ConnectorInfo {
+    ConnectorInfo {
+        name: name.into(),
+        server_url: server.into(),
+        username: user.into(),
+        backend: taskboard_ui_slint::requests::ConnectorBackend::Nextcloud,
+    }
+}
+
+pub(crate) fn standalone_row(name: &str, server: &str, user: &str) -> ConnectorInfo {
+    ConnectorInfo {
+        backend: taskboard_ui_slint::requests::ConnectorBackend::Standalone,
+        ..identity_row(name, server, user)
+    }
+}
+
+/// The two-card fixtures' settings hand-over: two Nextcloud
+/// identities (two account cards), the files lane on and anchored to
+/// card A's connector — exactly one card renders the lane On.
+pub(crate) fn two_card_settings() -> UiSettings {
+    UiSettings {
+        connectors: vec![
+            identity_row("a", "https://x.example", "alice"),
+            identity_row("b", "https://y.example", "bob"),
+        ],
+        general: taskboard_ui_slint::requests::SettingsSnapshot {
+            files_sync_enabled: true,
+            files_sync_poll_secs: None,
+            files_sync_anchor: Some("a".into()),
+            ..taskboard_ui_slint::requests::SettingsSnapshot::default()
+        },
+        ..UiSettings::default()
+    }
+}
+
+/// The roster rows' indexes: one row per board per card, so a title
+/// yields one index per card in card order (the walk's positional
+/// truth — data identity, titles are the fixture's keys).
+pub(crate) fn roster_indexes(
+    harness: &Harness,
+    kind: taskboard_ui_slint::ConnectionItemKind,
+    title: &str,
+) -> Vec<usize> {
+    items(harness)
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.kind == kind && item.title == title)
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// The K13 rotation hand-over: board ⇄ today, 30 s dwell. Built
+/// directly (the journeys bypass config; the typed surface is the
+/// same `UiSettings` field the appliance hands over).
+pub(crate) fn rotation_settings() -> UiSettings {
+    UiSettings {
+        kiosk: true,
+        kiosk_rotation: Some(
+            KioskRotation::new(
+                vec![KioskMode::Board, KioskMode::Today],
+                Duration::from_secs(30),
+            )
+            .expect("two distinct modes mint"),
+        ),
+        ..UiSettings::default()
+    }
+}
+
+/// The today sections' per-row counts (the pinned-board filter's
+/// surface witness).
+pub(crate) fn today_section_counts(harness: &Harness) -> Vec<usize> {
+    let today = harness.handle.window().get_today_model();
+    (0..today.sections.row_count())
+        .map(|section| {
+            usize::try_from(today.sections.row_data(section).expect("section").count)
+                .expect("section count fits")
+        })
+        .collect()
+}
+
+/// Drives one popover leg: opens via the header button and returns the
+/// harness. The popover's label field shares its a11y address with the
+/// inline form's (both say "Timer label" — the D33-pinned copy); the
+/// popover mounts last in the tree, so the *last* match is the
+/// popover's (the ordered-fixture discipline, asserted by the legs
+/// below behaving: text typed into the wrong field would fail the
+/// captured-command shapes).
+pub(crate) fn open_setter(harness: &mut Harness) {
+    harness.driver.click_by_label("Set a timer");
+    harness.driver.advance_time(0);
+    assert!(
+        harness.handle.window().get_timer_setter_open(),
+        "the header button opened the popover"
+    );
+}
+
+/// Tabs (raw) until the stop labelled `label` holds focus. The bound
+/// is structural (the settings stop count with headroom).
+pub(crate) fn tab_to(harness: &mut Harness, label: &str) {
+    for _ in 0..200 {
+        if harness.driver.focused_label().as_deref() == Some(label) {
+            return;
+        }
+        harness.stroke(parse("Tab").expect("tab"));
+        harness.driver.advance_time(0);
+    }
+    panic!("the walk never reached the stop {label:?}");
+}
+
+#[allow(clippy::too_many_lines)] // one fixture builder, kept flat
+/// The walk fixtures' global Inbox board plus its triage stack,
+/// inserted into `state` — the shared substrate of `walk_fixture_state`
+/// and `walk_empty_carry_state`. Returns `(board, stack)` ids.
+pub(crate) fn insert_inbox_board_and_stack(state: &mut AppState) -> (BoardId, StackId) {
+    let inbox = BoardId::from_uuid(uuid::Uuid::new_v4());
+    state.boards.insert(
+        inbox,
+        Board {
+            id: inbox,
+            remote: None,
+            title: "Inbox".to_owned(),
+            color: Color::new(""),
+            archived: false,
+            deleted: false,
+            clocks: BoardClocks {
+                title: BoardClocks::epoch(),
+                color: BoardClocks::epoch(),
+                archived: BoardClocks::epoch(),
+                deleted: BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::BoardAuthors::default(),
+            remote_seen: None,
+        },
+    );
+    let inbox_stack = StackId::from_uuid(uuid::Uuid::new_v4());
+    state.stacks.insert(
+        inbox_stack,
+        Stack {
+            id: inbox_stack,
+            remote: None,
+            board: inbox,
+            title: "Inbox".to_owned(),
+            order: 0,
+            archived: false,
+            deleted: false,
+            clocks: StackClocks {
+                title: BoardClocks::epoch(),
+                order: BoardClocks::epoch(),
+                deleted: BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::StackAuthors::default(),
+            remote_seen: None,
+        },
+    );
+    (inbox, inbox_stack)
+}
+
+/// A fresh triage row on `stack` — the shared task literal of the
+/// walk fixtures' `mk` closures.
+pub(crate) fn walk_new_task(
+    stack: StackId,
+    title: &str,
+    scheduled: Option<chrono::DateTime<chrono::Utc>>,
+) -> Task {
+    Task {
+        id: TaskId::from_uuid(uuid::Uuid::now_v7()),
+        remote: None,
+        label_memberships: std::collections::BTreeMap::new(),
+        title: title.to_owned(),
+        description: String::new(),
+        duedate: None,
+        scheduled,
+        done: None,
+        stack,
+        order: 0,
+        effort: None,
+        importance: None,
+        urgency: None,
+        recur: None,
+        kind: taskboard_domain::entities::TaskKind::Standard,
+        archived: false,
+        deleted: false,
+        clocks: taskboard_domain::TaskClocks {
+            title: BoardClocks::epoch(),
+            description: BoardClocks::epoch(),
+            duedate: BoardClocks::epoch(),
+            scheduled: BoardClocks::epoch(),
+            done: BoardClocks::epoch(),
+            position: BoardClocks::epoch(),
+            effort: BoardClocks::epoch(),
+            importance: BoardClocks::epoch(),
+            urgency: BoardClocks::epoch(),
+            recur: BoardClocks::epoch(),
+            kind: BoardClocks::epoch(),
+            archived: BoardClocks::epoch(),
+            deleted: BoardClocks::epoch(),
+        },
+        authors: taskboard_domain::entities::TaskAuthors::default(),
+        remote_seen: None,
+        remote_baseline: None,
+    }
+}
+
+/// The walk fixture: the golden state plus the global Inbox board
+/// (P1's capture home) with two triage rows, and task0 scheduled
+/// inside yesterday's window (a carry row). Returns the fixture ids
+/// and the state.
+pub(crate) fn walk_fixture_state() -> (fixture::Fixture, AppState, StackId, Vec<TaskId>) {
+    let (fixture, mut state) = fixture::golden_state();
+    // The golden state pins the review card away (wall-clock text in
+    // goldens is the forbidden class); the walk journeys need the due
+    // state — clear the pin.
+    state.reflection.entries.clear();
+    let (_inbox, inbox_stack) = insert_inbox_board_and_stack(&mut state);
+    let mut inbox_ids = Vec::new();
+    for title in ["triage-me", "triage-me-too"] {
+        let task = walk_new_task(inbox_stack, title, None);
+        inbox_ids.push(task.id);
+        state.tasks.insert(task.id, task);
+    }
+    // task0 carries a scheduled anchor inside yesterday's window (the
+    // midnight-aligned convention: the journey harness's wall-clock
+    // anchor reads the default day-start pair).
+    let day_start = (
+        taskboard_domain::SettingsSnapshot::default().day_start_time,
+        UiSettings::default().boot_offset,
+    );
+    let now = chrono::Utc::now();
+    let calendar = taskboard_domain::DayCalendar {
+        day_start_time: day_start.0,
+        offset: day_start.1,
+    };
+    let yesterday = calendar.today(now).pred_opt().expect("yesterday");
+    let carry = calendar.instant(
+        yesterday,
+        chrono::NaiveTime::from_hms_opt(9, 0, 0).expect("9:00"),
+    );
+    let mut task0 = state.tasks.get(&fixture.task0).expect("task0").clone();
+    task0.scheduled = Some(carry);
+    state.tasks.insert(fixture.task0, task0);
+    (fixture, state, inbox_stack, inbox_ids)
+}
+
+/// Opens the walk over the fixture (the card click — J1's route).
+pub(crate) fn open_walk(harness: &mut Harness) {
+    // The card lives on the Today view — mount it first (a no-op when
+    // the walk is opened from there).
+    harness.press(ActionId::ViewToday);
+    harness.driver.advance_time(0);
+    assert!(
+        harness.handle.window().get_review_card_visible(),
+        "the surfacing card is visible"
+    );
+    let label = format!(
+        "Review {}",
+        chrono::Utc::now()
+            .date_naive()
+            .pred_opt()
+            .expect("yesterday")
+    );
+    // The a11y tree exposes the freshly mounted card on a later
+    // tick (the view-mount settle; the planner pool row's retry).
+    let mut card = None;
+    for _ in 0..20 {
+        harness.driver.advance_time(0);
+        if let Some(found) = harness.driver.find_by_label(&label) {
+            card = Some(found);
+            break;
+        }
+    }
+    let card = card.unwrap_or_else(|| panic!("the surfacing card renders"));
+    card.invoke_default_action();
+    harness.driver.advance_time(0);
+}
+
+pub(crate) fn walk_open(harness: &Harness) -> bool {
+    harness.handle.window().get_walk_model().open
+}
+
+pub(crate) fn walk_stage(harness: &Harness) -> i32 {
+    harness.handle.window().get_walk_model().stage_kind
+}
+
+/// Seeds two labels on the fixture's board and assigns `green` to the
+/// subject task (US-14/US-15's vocabulary).
+pub(crate) fn label_journey_state() -> (
+    fixture::Fixture,
+    AppState,
+    taskboard_domain::LabelId,
+    taskboard_domain::LabelId,
+) {
+    let (fx, mut state) = fixture::golden_state();
+    let board = state
+        .stacks
+        .get(&state.tasks.get(&fx.task0).expect("task").stack)
+        .expect("stack")
+        .board;
+    let (green, red) = (
+        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
+        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
+    );
+    for (id, title, color) in [(green, "green", "31cc7c"), (red, "red", "3a70d6")] {
+        state.labels.insert(
+            id,
+            taskboard_domain::Label {
+                id,
+                remote: None,
+                board,
+                title: title.to_owned(),
+                color: taskboard_domain::Color::new(color),
+                deleted: false,
+                clocks: taskboard_domain::LabelClocks {
+                    title: taskboard_domain::BoardClocks::epoch(),
+                    color: taskboard_domain::BoardClocks::epoch(),
+                    deleted: taskboard_domain::BoardClocks::epoch(),
+                },
+                authors: taskboard_domain::entities::LabelAuthors::default(),
+                remote_seen: None,
+            },
+        );
+    }
+    if let Some(task) = state.tasks.get_mut(&fx.task0) {
+        task.label_memberships.insert(
+            green,
+            taskboard_domain::entities::MembershipState::Added {
+                at: taskboard_domain::BoardClocks::epoch(),
+            },
+        );
+    }
+    (fx, state, green, red)
+}
+
+/// Arms the task-detail view over the fixture's subject task.
+pub(crate) fn label_journey_mount(harness: &mut Harness) {
+    press_preset(
+        harness,
+        taskboard_ui_slint::keymap::Preset::Standard,
+        ActionId::NavFocusDown,
+    );
+    press_preset(
+        harness,
+        taskboard_ui_slint::keymap::Preset::Standard,
+        ActionId::TaskEdit,
+    );
+    harness.driver.advance_time(0);
+}
