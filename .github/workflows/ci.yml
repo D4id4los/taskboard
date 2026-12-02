@@ -149,6 +149,11 @@ jobs:
         # test that only fails on dev boxes sat unnoticed on main.
         run: bash tests/scripts/commit-clippy-mode-test.sh
 
+      - name: Lane-Watch Self-Test
+        # Pins scripts/lane-watch.sh (#1413/#1737) classification rules
+        # and the --record-verdict non-circular exit contract.
+        run: bash scripts/lane-watch.sh --self-test
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest

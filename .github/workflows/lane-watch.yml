@@ -7,14 +7,17 @@ name: Lane Watch
 # plus workflow_dispatch for testing.
 #
 # Classification lives entirely in scripts/lane-watch.sh (runnable
-# locally, --self-test over synthetic fixtures). This wrapper only
-# renders and reports:
-#   - exit 0: every lane green, nothing posted.
-#   - exit 1: at least one lane red — the workflow run FAILS (a red
-#     week is loud) AND each red lane gets a search-first comment on
-#     its open issue, else a fresh `backlog:` issue.
-#   - exit 2: gh/API failure — the run fails; "could not check" must
-#     never read green.
+# locally, --self-test over synthetic fixtures). This wrapper runs it
+# with `--record-verdict lanes.txt` (#1737):
+#   - every lane green: verdict recorded, exit 0, nothing posted.
+#   - at least one lane red: verdict recorded in lanes.txt and step
+#     summary, exit 0 (so the watcher itself stays green and does not
+#     poison next week's self-liveness check or the run-quality-gates
+#     dead-man's switch probe), AND on scheduled runs each red lane
+#     gets a search-first comment on its open issue (or a fresh
+#     `backlog:` issue).
+#   - exit 2 (or reporting failure): gh/API/classifier/issue failure —
+#     the job FAILS; "could not check" must never read green.
 #
 # Its own failure path (#1413 law — never a second silent lane):
 #   1. It watches itself: lane-watch.yml is in the script's watch list;
@@ -96,22 +99,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set +e
-          args=""
+          set -euo pipefail
+          args=(--record-verdict lanes.txt)
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            args="--dry-run"
+            args+=(--dry-run)
           fi
-          scripts/lane-watch.sh $args | tee lanes.txt
-          code=${PIPESTATUS[0]}
-          echo "exit=$code" >> "$GITHUB_OUTPUT"
+          scripts/lane-watch.sh "${args[@]}"
           grep ' red ' lanes.txt > red.txt || true
-          exit "$code"
+          if [ -s red.txt ]; then
+            echo "has_red=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_red=false" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "### Lane Watch Verdict"
+            echo ""
+            echo '```'
+            cat lanes.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report red lanes (search-first comments)
-        # Runs on BOTH the red (exit 1) and the could-not-check (exit 2)
-        # failure of the step above; only red.txt rows are commentable,
-        # an exit 2 leaves red.txt empty and just keeps the run failed.
-        if: failure()
+        # Fires only when the classify step succeeded AND recorded at
+        # least one red lane on a scheduled run (never on --dry-run
+        # workflow_dispatch). Real classifier errors fail the step above
+        # before reaching here; real gh issue failures fail this step.
+        if: steps.watch.outputs.has_red == 'true' && github.event_name != 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
