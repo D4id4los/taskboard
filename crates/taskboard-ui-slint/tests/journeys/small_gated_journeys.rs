@@ -254,19 +254,15 @@ fn us2_s3_escape_cancels_staged_draft() {
         harness.driver.advance_time(0);
         assert!(harness.handle.window().get_recur_editor_open());
 
-        // Stage a distinct valid interval, then cancel with Escape.
-        // The Escape stroke rides the action layer as `ModeNormal`
-        // (the Global/ViInsert binding the keymap snapshots pin); the
-        // journey drives the routed action because the headless
-        // backend drops raw key events when no item holds the mount's
-        // focus (the panel-scope grab is a real-focus ritual — a
-        // backend artifact, not this row's contract).
+        // Stage a distinct valid interval, then cancel with raw Escape
+        // through the window key doorway (#1742: `ContextId::RecurEditor`
+        // binds Escape -> `ActionId::ModeNormal` directly in its head).
         harness
             .handle
             .window()
             .invoke_recur_every_days_edited(slint::SharedString::from("5"));
         harness.driver.advance_time(0);
-        harness.handle.dispatch_action(ActionId::ModeNormal);
+        harness.stroke(parse("Escape").expect("parses"));
         harness.driver.advance_time(0);
 
         assert!(

@@ -60,6 +60,7 @@ impl Preset {
                 STANDARD_S4,
                 ALARM_WINDOW_ROWS,
                 NOTIFICATION_ROWS,
+                MODAL_DISMISS_ROWS,
             ]),
             Self::Emacs => chained(&[
                 EMACS_S0,
@@ -75,6 +76,8 @@ impl Preset {
                 REVIEW_WALK_STAGE_ROWS,
                 ALARM_WINDOW_ROWS,
                 NOTIFICATION_ROWS,
+                EMACS_MODAL_DISMISS_ROWS,
+                MODAL_DISMISS_ROWS,
             ]),
             Self::Vi => chained(&[
                 VI_S0,
@@ -94,6 +97,7 @@ impl Preset {
                 NOTIFICATION_ROWS,
                 VI_S6,
                 LABELS_CONTROL_WALK_ROWS,
+                MODAL_DISMISS_ROWS,
             ]),
         }
     }
@@ -416,6 +420,20 @@ const NOTIFICATION_ROWS: &[(ActionId, ContextId, &[&str])] = &[
         &["o"],
     ),
 ];
+
+/// Modal dismissal rows shared by all three presets (#1742): each masking
+/// modal binds raw `Escape` in its head context so dismissal never falls
+/// through to an unreachable masked tail.
+const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
+    // #1742: `ContextId::RecurEditor` masks `ViInsert`/`Global`, so raw
+    // Escape must be bound directly in the head context.
+    (ActionId::ModeNormal, ContextId::RecurEditor, &["Escape"]),
+];
+
+/// Emacs `Ctrl+g` modal dismissal alternates (#1742): chained ahead of
+/// `MODAL_DISMISS_ROWS` in `Preset::Emacs` (the `Menu`/`Palette` precedent).
+const EMACS_MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] =
+    &[(ActionId::ModeNormal, ContextId::RecurEditor, &["Ctrl+g"])];
 
 /// The preset chain (the parts in the resolver's row order — the
 /// chain-order contract; the shared window-local blocks sit at each
