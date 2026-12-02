@@ -468,6 +468,9 @@ export component LabelsPanel inherits Rectangle {
                     height: Theme.space-5;
                     border-radius: Theme.radius-small;
                     background: deleted-touch.has-hover ? Theme.surface-hover : Theme.surface;
+                    // Hover-only TouchArea declared first (hit-tested
+                    // last) so trailing IconButtons stay clickable (#1691).
+                    deleted-touch := TouchArea {}
                     HorizontalLayout {
                         padding-left: Theme.space-2;
                         padding-right: Theme.space-1;
@@ -490,7 +493,6 @@ export component LabelsPanel inherits Rectangle {
                             }
                         }
                     }
-                    deleted-touch := TouchArea {}
                 }
             }
             // The bulk restore's armed strip (#1245): the consequence
@@ -553,6 +555,9 @@ export component LabelsPanel inherits Rectangle {
                     height: Theme.space-5;
                     border-radius: Theme.radius-small;
                     background: row-touch.has-hover ? Theme.surface-hover : Theme.surface;
+                    // Hover-only TouchArea declared first (hit-tested
+                    // last) so the row's IconButtons stay clickable (#1691).
+                    row-touch := TouchArea {}
                     HorizontalLayout {
                         padding-left: Theme.space-2;
                         padding-right: Theme.space-1;
@@ -620,7 +625,6 @@ export component LabelsPanel inherits Rectangle {
                             }
                         }
                     }
-                    row-touch := TouchArea {}
                 }
             }
         }
