@@ -50,6 +50,15 @@ fn strip_taskboard_env(command: &mut std::process::Command) {
 /// Runs the real binary once and waits for it.
 fn run_cli(config: &Path, args: &[&str], stdin: Option<&str>, password: Option<&str>) -> Output {
     let mut cmd = binary_command();
+    // Isolate platform_dirs (data/config/documents) under the
+    // fixture's tempdir while keeping the #1554 sandbox sentinel armed:
+    // from-scratch verbs (no config file yet, e.g. J3) and engine boots
+    // (`device.json`) resolve inside the sandbox and never consult the
+    // real home (#1741).
+    cmd.env(
+        taskboard_app::config::SANDBOX_HOME_ENV,
+        config.parent().expect("config path has a parent"),
+    );
     cmd.arg("--config").arg(config).args(args);
     if let Some(password) = password {
         cmd.env("TASKBOARD_APP_PASSWORD", password);
@@ -391,8 +400,11 @@ async fn it_nextcloud_docker_cli_login_rejects_bad_token() {
 fn j3_login_rejects_bad_token(cfg: &LiveCfg) {
     let dir = tempdir();
     let config = dir.path().join("taskboard.toml");
-    write_test_config(&config, None, None).expect("write config");
-    std::fs::remove_file(&config).expect("login must create it itself");
+    // From scratch: no config file exists in the isolated tempdir yet;
+    // `run_cli` keeps the #1554 sentinel armed and points
+    // `TASKBOARD_TEST_SANDBOX_HOME` at `dir` so default db/data-dir
+    // resolution stays inside the sandbox (#1741).
+    assert!(!config.exists(), "from-scratch premise: no config yet");
 
     let output = run_cli(
         &config,
@@ -409,6 +421,32 @@ fn j3_login_rejects_bad_token(cfg: &LiveCfg) {
         !dir.path().join("taskboard.lock").exists(),
         "no instance lock sidecar: nothing booted"
     );
+}
+
+/// Regression pin for #1741: J3's exact from-scratch bad-token login
+/// choreography through the real binary with the #1554 sandbox sentinel
+/// armed and `TASKBOARD_TEST_SANDBOX_HOME` isolating platform dirs —
+/// driven against a hermetic 401 wiremock server so every PR run
+/// exercises it without Docker.
+#[tokio::test]
+async fn j3_hermetic_from_scratch_login_rejects_bad_token_under_sentinel() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path(
+            "/index.php/apps/deck/api/v1.0/boards",
+        ))
+        .respond_with(wiremock::ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+
+    let cfg = LiveCfg {
+        url: server.uri(),
+        user: "alice".to_owned(),
+        token: String::new(),
+    };
+    tokio::task::spawn_blocking(move || j3_login_rejects_bad_token(&cfg))
+        .await
+        .expect("j3 binary run finishes");
 }
 
 #[tokio::test]
