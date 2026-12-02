@@ -160,12 +160,19 @@ export component TaskCard inherits Rectangle {
     // the W-1 design — only the labels are overridable).
     in property <string> done-label: "Mark task done";
     in property <string> done-undone-label: "Mark task not done";
-    // The track control's subject-aware verb pair + description (#1701):
-    // defaults carry the task wording so every task surface stays
-    // unchanged; habit rows supply the habit wording.
+    // The done checkbox's optional tooltip description and projected
+    // shortcut keys (#1734): empty defaults leave task cards unchanged;
+    // habit rows arm the checkbox tooltip from the keymap projection.
+    in property <string> done-description: "";
+    in property <[string]> done-hint-keys: [];
+    // The track control's subject-aware verb pair + description (#1701)
+    // and projected shortcut keys (#1734): defaults carry the task
+    // wording and empty keys (never the card's edit hint); habit rows
+    // supply the habit wording and the subject-aware toggle chord.
     in property <string> track-start-label: "Track task";
     in property <string> track-stop-label: "Stop tracking task";
     in property <string> track-description: "toggles time tracking on this task";
+    in property <[string]> track-hint-keys: [];
 
     // Hover stays distinct from the emphasis ring (focus ≠ hover,
     // both may coexist — usability D2). At rest the card paints the
@@ -264,6 +271,8 @@ export component TaskCard inherits Rectangle {
             // role + label pair is what the a11y tree announces).
             checked-label: root.done-undone-label;
             unchecked-label: root.done-label;
+            description: root.done-description;
+            hint-keys: root.done-hint-keys;
             toggled => root.done-toggled();
         }
 
@@ -324,7 +333,7 @@ export component TaskCard inherits Rectangle {
                         TooltipState.hover(
                             root.track-label(),
                             root.track-description,
-                            root.hint-keys,
+                            root.track-hint-keys,
                             self.absolute-position.x,
                             self.absolute-position.y,
                             self.width,

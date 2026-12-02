@@ -282,3 +282,119 @@ fn single_physical_click_on_habit_track_button_starts_and_stops_tracking() {
         ),
     }
 }
+
+/// Applies the Today-view habit-subject action translation the adapter
+/// performs on a focused habit row (`translate_for_subject` plus the
+/// wave-1 subject-aware `TaskTrackToggle` / `TaskDelete` flips).
+fn habit_today_effective_action(resolved: ActionId) -> ActionId {
+    match resolved {
+        ActionId::TaskComplete => ActionId::HabitLog,
+        ActionId::TaskTrackToggle => ActionId::HabitTrackToggle,
+        ActionId::TaskDelete => ActionId::HabitRemove,
+        other => other,
+    }
+}
+
+/// #1734: hovering the habit row's log checkbox and track button arms
+/// tooltips whose advertised shortcut keys resolve (under the active
+/// preset's Today chain + focused-habit translation) to each control's
+/// OWN action — `HabitLog` for the checkbox and `HabitTrackToggle` for
+/// the track button (never `HabitEdit` / `Return`).
+#[test]
+fn habit_row_controls_advertise_hover_hints_that_resolve_to_their_own_actions() {
+    use taskboard_ui_slint::TooltipState;
+    use taskboard_ui_slint::actions::ContextId;
+    use taskboard_ui_slint::keymap::{Keymap, Preset, stroke};
+
+    let today_chain = [ContextId::Today, ContextId::ViNormal, ContextId::Global];
+
+    for preset in [Preset::Standard, Preset::Emacs, Preset::Vi] {
+        let (_fixture, mut state) = fixture::journey_state();
+        let board = *state.boards.keys().next().expect("fixture board");
+        state_habit(&mut state, board);
+        let keymap = Keymap::from_preset(preset);
+
+        support::driver::run(
+            support::driver::DriverOptions {
+                headless_renderer: true,
+            },
+            move |driver| {
+                let mut harness = Harness::mount_on_driver_no_escape_with_settings(
+                    std::mem::take(driver),
+                    state,
+                    taskboard_ui_slint::UiSettings {
+                        keymap: keymap.clone(),
+                        ..taskboard_ui_slint::UiSettings::default()
+                    },
+                );
+                harness.driver.set_window_size(1000, 800);
+                let _ = harness.driver.snapshot();
+                harness.driver.advance_time(0);
+
+                let log_box = harness
+                    .driver
+                    .find_by_label("Log habit +1")
+                    .expect("habit row log checkbox is mounted");
+                let (lx, ly) = support::driver::centre(&log_box);
+                let track_btn = harness
+                    .driver
+                    .find_all_by_label("Track habit")
+                    .into_iter()
+                    .find(|el| (support::driver::centre(el).1 - ly).abs() < 24.0)
+                    .expect("habit row track button is mounted");
+                let (tx, ty) = support::driver::centre(&track_btn);
+
+                let read_resolved_hint = |harness: &Harness, control: &str| -> ActionId {
+                    let tip = harness.handle.window().global::<TooltipState>();
+                    assert!(
+                        tip.get_pending(),
+                        "{preset:?}: hovering {control} must arm a tooltip"
+                    );
+                    let keys_model = tip.get_keys();
+                    let raw: Vec<String> = (0..keys_model.row_count())
+                        .filter_map(|i| keys_model.row_data(i))
+                        .map(|s| s.to_string())
+                        .collect();
+                    assert!(
+                        !raw.is_empty(),
+                        "{preset:?}: {control} tooltip must advertise a projected shortcut"
+                    );
+                    let seq: Vec<_> = raw
+                        .iter()
+                        .map(|s| {
+                            stroke::parse(s).unwrap_or_else(|e| {
+                                panic!("{preset:?}: {control} hint token {s:?} must parse: {e:?}")
+                            })
+                        })
+                        .collect();
+                    let resolved = keymap.resolve(&today_chain, &seq).unwrap_or_else(|| {
+                        panic!("{preset:?}: {control} hint {raw:?} did not resolve in Today chain")
+                    });
+                    habit_today_effective_action(resolved)
+                };
+
+                // (a) Mark-done / log checkbox hover arms tooltip resolving to HabitLog.
+                harness.driver.hover_at(lx, ly);
+                harness.driver.advance_time(0);
+                assert_eq!(
+                    read_resolved_hint(&harness, "habit log checkbox"),
+                    ActionId::HabitLog,
+                    "{preset:?}: log checkbox hint must resolve to HabitLog"
+                );
+
+                // Leave before hovering the next control so enter-edges fire cleanly.
+                harness.driver.hover_at(1.0, 1.0);
+                harness.driver.advance_time(0);
+
+                // (b) Track button hover arms tooltip resolving to HabitTrackToggle.
+                harness.driver.hover_at(tx, ty);
+                harness.driver.advance_time(0);
+                assert_eq!(
+                    read_resolved_hint(&harness, "habit track button"),
+                    ActionId::HabitTrackToggle,
+                    "{preset:?}: track button hint must resolve to HabitTrackToggle"
+                );
+            },
+        );
+    }
+}

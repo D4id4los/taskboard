@@ -1060,19 +1060,21 @@ fn push_habits(
     // gone from the habit path.
     let rows: Vec<presentation::HabitRow> = presentation::today_habit_rows(state, now, calendar);
     tables.habits = rows.iter().map(|row| row.habit).collect();
-    // #1315: the row card's tooltip hint-keys — the task-card grammar's
-    // keymap projection (the row's edit verb's first binding over the
-    // visible chain, shown only when a binding exists). One projection
-    // per pass, one shared model handle across the rows (the handle
-    // keeps the #1017 row-equality rule intact).
-    let hint_keys = string_model(
-        &keymap
-            .first_binding_display(ActionId::HabitEdit, chain)
-            .unwrap_or_default()
-            .iter()
-            .map(String::as_str)
-            .map(ToOwned::to_owned)
-            .collect::<Vec<_>>(),
+    // #1315 / #1734: the row card's per-control tooltip hint-keys —
+    // each projected from the keymap over the visible chain (edit verb
+    // for the card body, `HabitLog` for the log checkbox, and
+    // `HabitTrackToggle` falling back to the subject-aware
+    // `TaskTrackToggle` chord for the track button). One projection
+    // per pass, shared model handles across the rows (keeps #1017
+    // row-equality intact).
+    let project_hint =
+        |action: ActionId| -> Option<Vec<String>> { keymap.first_binding_display(action, chain) };
+    let hint_keys = string_model(&project_hint(ActionId::HabitEdit).unwrap_or_default());
+    let log_hint_keys = string_model(&project_hint(ActionId::HabitLog).unwrap_or_default());
+    let track_hint_keys = string_model(
+        &project_hint(ActionId::HabitTrackToggle)
+            .or_else(|| project_hint(ActionId::TaskTrackToggle))
+            .unwrap_or_default(),
     );
     let shown: Vec<HabitCardModel> = rows
         .iter()
@@ -1111,9 +1113,10 @@ fn push_habits(
                         .map_or_else(String::new, |until| until.to_string()),
                 ),
                 progress_phrase: SharedString::from(presentation::habit_progress_phrase(row)),
-                // #1315: the projected first-binding rows (the card
-                // tooltip's hint-keys; the task-card grammar).
+                // #1315 / #1734: per-control projected first-binding rows.
                 hint_keys: hint_keys.clone(),
+                log_hint_keys: log_hint_keys.clone(),
+                track_hint_keys: track_hint_keys.clone(),
             }
         })
         .collect();
