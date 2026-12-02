@@ -12862,6 +12862,35 @@ fn the_timers_form_creates_then_cancels() {
     });
 }
 
+/// #1696: the inline timer creation form renders above the Break Rules
+/// subsection (directly under the timer rows) rather than below it.
+#[test]
+fn the_timers_creation_form_renders_above_the_break_rules_subsection() {
+    let (_fixture, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.driver.set_window_size(1000, 900);
+        harness.press(ActionId::ViewToday);
+        assert_eq!(current_view(&*harness), View::Today);
+        harness.handle.window().invoke_timers_break_create_toggled();
+        harness.driver.advance_time(0);
+
+        let timer_label = harness
+            .driver
+            .find_by_label("Timer label")
+            .expect("the timer creation label field is mounted");
+        let break_label = harness
+            .driver
+            .find_by_label("Break rule label")
+            .expect("the break-rule creation label field is mounted");
+        assert!(
+            timer_label.absolute_position().y < break_label.absolute_position().y,
+            "the timer creation form (y={}) must render above the Break Rules subsection (y={})",
+            timer_label.absolute_position().y,
+            break_label.absolute_position().y,
+        );
+    });
+}
+
 /// T-43 (#826): the created timer's acknowledgement rides the
 /// status-notice lane — the create routes AND the typed created-
 /// occurrence fact (the label plus its target) arms the notice.
