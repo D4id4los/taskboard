@@ -668,6 +668,11 @@ expression: rows
         - sequence:
             - Escape
           action: task.track-entry-dismiss
+    - context: recur-editor
+      bindings:
+        - sequence:
+            - Escape
+          action: mode.normal
     - context: export-dialog
       bindings:
         - sequence:
@@ -1561,6 +1566,14 @@ expression: rows
         - sequence:
             - Ctrl+p
           action: nav.prev-control
+    - context: recur-editor
+      bindings:
+        - sequence:
+            - Escape
+          action: mode.normal
+        - sequence:
+            - Ctrl+g
+          action: mode.normal
     - context: export-dialog
       bindings:
         - sequence:
@@ -2152,6 +2165,11 @@ expression: rows
         - sequence:
             - Escape
           action: task.track-entry-dismiss
+    - context: recur-editor
+      bindings:
+        - sequence:
+            - Escape
+          action: mode.normal
     - context: export-dialog
       bindings:
         - sequence:

@@ -229,11 +229,6 @@ const SCOPE_EXEMPTIONS: &[Exemption] = &[
         reason: "needs-design (OBS-14): shell.undo_picker is read nowhere in keyscope::scope_stack; no context head is armed and Escape/C-g resolve Global::TaskMoveCancel / AppRedo prefix instead of MenuDismiss",
     },
     Exemption {
-        surface: ModalSurface::RecurEditor,
-        issue: "#1742",
-        reason: "ContextId::RecurEditor masks ViInsert and Global while presets.rs defines zero bindings in RecurEditor across all three presets, making raw Escape unreachable",
-    },
-    Exemption {
         surface: ModalSurface::HabitHistory,
         issue: "#1743",
         reason: "ModalDialogHost mount driven by ViewState::habit_history_target carries no FlowTag, KeymapShell flag, scope_stack arm, or special_scope_arms Escape intercept",
@@ -258,11 +253,6 @@ const HARNESS_EXEMPTIONS: &[Exemption] = &[
         surface: ModalSurface::UndoPicker,
         issue: "#1693",
         reason: "needs-design (OBS-14): raw Escape / Ctrl+g leaves undo_picker_open == true in Standard, Emacs, and Vi",
-    },
-    Exemption {
-        surface: ModalSurface::RecurEditor,
-        issue: "#1742",
-        reason: "raw Escape returns Resolution::Unhandled under empty masked ContextId::RecurEditor, leaving recur_editor_open == true in Standard, Emacs, and Vi",
     },
     Exemption {
         surface: ModalSurface::HabitHistory,
@@ -317,6 +307,7 @@ impl ModalSurface {
                 | Self::TrackEntryForm
                 | Self::ReviewWalk
                 | Self::ReviewPlanner
+                | Self::RecurEditor
         )
     }
 
