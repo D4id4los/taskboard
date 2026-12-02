@@ -7094,7 +7094,7 @@ dependencies = [
  "serde_json",
  "shell-words",
  "signal-hook",
- "skrifa 0.42.0",
+ "skrifa 0.44.0",
  "sqlx",
  "taskboard-domain",
  "taskboard-state",
