@@ -276,7 +276,7 @@ UI is id-less by design). -->
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | `crates/taskboard-ui-slint/ui/alarm-window.slint` | Window geometry rework: drop the fixed `width`; the VerticalLayout sizes to content; the FocusScope is re-homed (`vertical-stretch: 0`, zero layout mass, still the mount-focus keyboard surface); a row floor of `Theme.card-title-min-width` for the title elide | — | `run_alarm_pass` keeps feeding `rows` unchanged | — | — | index-keyed (unchanged) | US-1/S1-S4, US-2/S3, US-4/S1-S2 | `journeys.rs::us2_s3_alarm_rederive_keeps_the_dragged_position` |
+| W-1 | `crates/taskboard-ui-slint/ui/alarm-window.slint` | Window geometry rework: drop the fixed `width`; the VerticalLayout sizes to content; the FocusScope is re-homed (`vertical-stretch: 0`, zero layout mass, still the mount-focus keyboard surface); a row floor of `Theme.card-title-min-width` for the title elide | — | `run_alarm_pass` keeps feeding `rows` unchanged | — | — | index-keyed (unchanged) | US-1/S1-S4, US-2/S3, US-4/S1-S2 | `task_detail_card_and_overlay_journeys.rs::us2_s3_alarm_rederive_keeps_the_dragged_position` |
 | W-2 | `crates/taskboard-ui-slint/ui/alarm-window.slint` | Drag strip: a grab handle spanning the header's top edge (TouchArea `pointer-event`/`moved` → delta extraction); Wayland: the press requests the compositor interactive move via the backend seam (`drag_window()` downcast) — **amended 2026-11-24** | `drag-by` | `install_alarm_callbacks` gains the applier: accumulate deltas, `window.set_position`; Wayland arm = compositor-driven interactive move (fallback: logged no-op when the winit window is unreachable) | — | — | n/a (window-level) | US-2/S1-S2 | `crates/taskboard-ui-slint/tests/probes/alarm_window_drag_tests.rs::us2_s2_drag_by_applies_the_accumulated_delta` and `crates/taskboard-ui-slint/tests/probes/alarm_window_drag_tests.rs::us2_s2_wayland_arm_requests_the_compositor_move` (fallback: `us2_s2_wayland_arm_falls_back_to_a_noop`) |
 | W-3 | `crates/taskboard-ui-slint/ui/alarm-window.slint` | `TooltipPanel` mount inside `AlarmWindow` reading the shared `TooltipState` global (the `IconButton`s already raise it) | — | none (the global is the seam) | — | — | n/a | US-3/S1-S2 | `crates/taskboard-ui-slint/tests/inventory/alarm_window_structural.rs::us3_s1_alarm_window_mounts_its_own_tooltip_panel` |
 | W-4 | `crates/taskboard-ui-slint/ui/alarm-window.slint` | Selection-ring fix: the ring `Rectangle` is deleted from inside the row's `ListRow` and re-declared row-local (binds the row's own geometry, never `root.width/height`) | — | none | — | — | index-keyed (unchanged) | US-4/S1 | `crates/taskboard-ui-slint/tests/probes/alarm_window_ring_probe_tests.rs::us4_s1_selection_ring_is_row_local` |
@@ -321,11 +321,11 @@ bound-test: US-1/S3 -> src/router.rs::alarm_verbs_route_the_button_commands_from
 bound-test: US-1/S4 -> src/lib.rs::us6_s3_the_alarm_window_keys_snooze_and_cancel
 bound-test: US-2/S1 -> probes/alarm_window_drag_tests.rs::us2_s2_drag_by_applies_the_accumulated_delta
 bound-test: US-2/S2 -> probes/alarm_window_drag_tests.rs::us2_s2_drag_by_applies_the_accumulated_delta
-bound-test: US-2/S3 -> journeys.rs::us2_s3_alarm_rederive_keeps_the_dragged_position
+bound-test: US-2/S3 -> task_detail_card_and_overlay_journeys.rs::us2_s3_alarm_rederive_keeps_the_dragged_position
 bound-test: US-3/S1 -> structural.rs::us3_s1_alarm_window_mounts_its_own_tooltip_panel
 bound-test: US-3/S2 -> structural.rs::us3_s1_alarm_window_mounts_its_own_tooltip_panel
 bound-test: US-4/S1 -> src/lib.rs::us5_s2_the_alarm_window_keyboard_walk_selects_and_dismisses
-bound-test: US-4/S2 -> journeys.rs::us4_s2_alarm_escape_hides_committing_nothing
+bound-test: US-4/S2 -> task_detail_card_and_overlay_journeys.rs::us4_s2_alarm_escape_hides_committing_nothing
 
 - **Journey tests** (step-ID-named, root
   `crates/taskboard-ui-slint/tests/`):

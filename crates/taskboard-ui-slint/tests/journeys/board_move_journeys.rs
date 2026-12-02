@@ -76,7 +76,7 @@ fn us2_s1_the_move_survives_directional_column_hops() {
 /// column instead of settling the flow — the settle matrix never sees
 /// the stroke, the aim badge follows the hop, and the boundary stays
 /// silent. The `Flow::None` counterpart (the stack walk itself) is
-/// pinned by `journeys.rs::the_stack_walk_wraps_at_both_ends` — this
+/// pinned by `action_roundup_and_walk_journeys.rs::the_stack_walk_wraps_at_both_ends` — this
 /// journey pins only the move-flow kept arms.
 #[test]
 fn us2_s2_the_stack_chords_hop_the_drop_column_mid_move() {

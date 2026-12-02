@@ -366,16 +366,16 @@ exists (the ItemAddr kinds are Settings-slice seams). -->
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | ui/views/board-view.slint, ui/app-window.slint | per-column ghost + inline create field | — | on_board_add_task_activated (adapter.rs:8412); on_board_create_committed (adapter.rs:8452) — slint callbacks board-add-task-activated, board-create-committed | ActionId::TaskCreate | StateCommand::CreateTask | (column, row) resolved via a.tables.board_task / stack_ids; stale → None absorbed | US-1/S1-US-1/S3 | journeys.rs::one_ghost_click_opens_the_create_field_in_the_clicked_column; view_state.rs::create_flow_commits_an_appended_create_task |
-| W-2 | ui/widgets/task-card.slint, ui/views/board-view.slint, ui/views/today-view.slint, ui/views/task-view.slint | card done checkbox (view re-emits) | — | on_board_task_done_toggled (adapter.rs:8433); on_today_row_done_toggled (adapter.rs:8115); on_task_done_toggled (adapter.rs:9990) — slint callbacks board-task-done-toggled, today-row-done-toggled, task-done-toggled (the checkbox addresses an arbitrary card; the registry route is the keyboard twin, see W-3) | — | StateCommand::SetTaskDone | card/row via a.tables.board_task / today_row(section, row) | US-2/S1-US-2/S3 | journeys.rs::the_card_checkbox_toggles_the_addressed_task |
-| W-3 | src/router.rs, src/actions.rs | keyboard complete/reopen verbs | — | router.rs:585-592,928-934; enablement via adapter state | ActionId::TaskComplete | StateCommand::SetTaskDone; ActionId::TaskReopen | focused task (the registry route) | US-2/S4 | journeys.rs::the_today_view_walks_completes_and_recommits |
-| W-4 | ui/widgets/task-card.slint, ui/views/board-view.slint, ui/views/today-view.slint | card / row activation | — | on_board_task_clicked (adapter.rs:8387); on_board_task_activated (adapter.rs:8391); on_today_row_activated (adapter.rs:8106) — slint callbacks board-task-clicked, board-task-activated, today-row-activated | ActionId::TaskEdit | — | (column, row) via a.tables.board_task; today_row(section, row) | US-3/S1-US-3/S2 | journeys.rs::the_today_view_walks_completes_and_recommits |
-| W-5 | ui/views/board-view.slint (drag seams), src/view_state.rs | card drag-to-move | — | on_board_card_drag_armed (adapter.rs:7733); on_board_drag_hovered (adapter.rs:7754); on_board_card_dropped (adapter.rs:7774); on_board_card_drag_finished (adapter.rs:7808) — slint callbacks board-card-drag-armed, board-drag-hovered, board-card-dropped, board-card-drag-finished | ActionId::TaskMoveCancel | StateCommand::MoveTask | drop column via a.tables.stack_ids; stale drop settles, never guesses (adapter.rs:7787-7792) | US-4/S1-US-4/S2 | journeys.rs::the_pointer_drag_drops_the_keyboard_move_command |
+| W-1 | ui/views/board-view.slint, ui/app-window.slint | per-column ghost + inline create field | — | on_board_add_task_activated (adapter.rs:8412); on_board_create_committed (adapter.rs:8452) — slint callbacks board-add-task-activated, board-create-committed | ActionId::TaskCreate | StateCommand::CreateTask | (column, row) resolved via a.tables.board_task / stack_ids; stale → None absorbed | US-1/S1-US-1/S3 | notifications_clicks_and_review_journeys.rs::one_ghost_click_opens_the_create_field_in_the_clicked_column; view_state.rs::create_flow_commits_an_appended_create_task |
+| W-2 | ui/widgets/task-card.slint, ui/views/board-view.slint, ui/views/today-view.slint, ui/views/task-view.slint | card done checkbox (view re-emits) | — | on_board_task_done_toggled (adapter.rs:8433); on_today_row_done_toggled (adapter.rs:8115); on_task_done_toggled (adapter.rs:9990) — slint callbacks board-task-done-toggled, today-row-done-toggled, task-done-toggled (the checkbox addresses an arbitrary card; the registry route is the keyboard twin, see W-3) | — | StateCommand::SetTaskDone | card/row via a.tables.board_task / today_row(section, row) | US-2/S1-US-2/S3 | board_basics_and_geometry_journeys.rs::the_card_checkbox_toggles_the_addressed_task |
+| W-3 | src/router.rs, src/actions.rs | keyboard complete/reopen verbs | — | router.rs:585-592,928-934; enablement via adapter state | ActionId::TaskComplete | StateCommand::SetTaskDone; ActionId::TaskReopen | focused task (the registry route) | US-2/S4 | task_editors_and_today_journeys.rs::the_today_view_walks_completes_and_recommits |
+| W-4 | ui/widgets/task-card.slint, ui/views/board-view.slint, ui/views/today-view.slint | card / row activation | — | on_board_task_clicked (adapter.rs:8387); on_board_task_activated (adapter.rs:8391); on_today_row_activated (adapter.rs:8106) — slint callbacks board-task-clicked, board-task-activated, today-row-activated | ActionId::TaskEdit | — | (column, row) via a.tables.board_task; today_row(section, row) | US-3/S1-US-3/S2 | task_editors_and_today_journeys.rs::the_today_view_walks_completes_and_recommits |
+| W-5 | ui/views/board-view.slint (drag seams), src/view_state.rs | card drag-to-move | — | on_board_card_drag_armed (adapter.rs:7733); on_board_drag_hovered (adapter.rs:7754); on_board_card_dropped (adapter.rs:7774); on_board_card_drag_finished (adapter.rs:7808) — slint callbacks board-card-drag-armed, board-drag-hovered, board-card-dropped, board-card-drag-finished | ActionId::TaskMoveCancel | StateCommand::MoveTask | drop column via a.tables.stack_ids; stale drop settles, never guesses (adapter.rs:7787-7792) | US-4/S1-US-4/S2 | board_drag_and_timers_journeys.rs::the_pointer_drag_drops_the_keyboard_move_command |
 | W-6 | src/view_state.rs (flow), src/router.rs | keyboard move flow | — | UiEffect::RequestMove / CancelMove arms (router.rs:895-898; adapter effect arms) | ActionId::TaskMove | StateCommand::MoveTask; ActionId::TaskMoveCancel | focused → selected chain (view_state.rs:4798 test) | US-4/S3-US-4/S4 | view_state.rs::the_drag_drop_and_the_keyboard_confirm_produce_the_same_move_command |
-| W-7 | src/menu.rs (TASK_CONTEXT rows), src/adapter.rs | task context menu / Delete key | — | on_menu_entry_invoked (adapter.rs:7035) routes the action id; router.rs:594-598 (menu rows + keyboard; no widget callback) | ActionId::TaskDelete | StateCommand::DeleteTask | focused task (router requires Some(id), else NoTarget) | US-5/S1-US-5/S2 | journeys.rs::the_ten_step_keyboard_session |
-| W-8 | src/router.rs, src/actions.rs, src/keymap/presets.rs (today rows), src/adapter.rs (today-row context seam) | due-today re-commit (menu row, preset keys, today-row context-menu row) | — | menu invoke route → router.rs (menu-dispatched action; the preset keys resolve through the keymap; the today seam passes the today-only extension) | ActionId::TaskDueToday | StateCommand::UpdateTask | focused task + the day window (ctx) | US-6/S1 | journeys.rs::the_today_view_walks_completes_and_recommits; flow_table_tests.rs::the_today_context_menu_extends_with_due_today_and_the_card_menus_do_not |
+| W-7 | src/menu.rs (TASK_CONTEXT rows), src/adapter.rs | task context menu / Delete key | — | on_menu_entry_invoked (adapter.rs:7035) routes the action id; router.rs:594-598 (menu rows + keyboard; no widget callback) | ActionId::TaskDelete | StateCommand::DeleteTask | focused task (router requires Some(id), else NoTarget) | US-5/S1-US-5/S2 | core_session_and_menu_journeys.rs::the_ten_step_keyboard_session |
+| W-8 | src/router.rs, src/actions.rs, src/keymap/presets.rs (today rows), src/adapter.rs (today-row context seam) | due-today re-commit (menu row, preset keys, today-row context-menu row) | — | menu invoke route → router.rs (menu-dispatched action; the preset keys resolve through the keymap; the today seam passes the today-only extension) | ActionId::TaskDueToday | StateCommand::UpdateTask | focused task + the day window (ctx) | US-6/S1 | task_editors_and_today_journeys.rs::the_today_view_walks_completes_and_recommits; flow_table_tests.rs::the_today_context_menu_extends_with_due_today_and_the_card_menus_do_not |
 | W-9 | ui/widgets/task-card.slint, ui/views/today-view.slint | decoration chips, due chips, context line | — | — (display only — push-side model fields: field_decorations models.rs:2394-2440) | — | — | per-card render | US-7/S1-US-7/S2 | tests/golden_visuals.rs; tests/task_card_title_probe_tests.rs |
-| W-10 | ui/compositions/action-menu.slint, src/menu.rs | Undo/Redo menu rows (greyed from UndoView) | — | on_menu_entry_invoked (adapter.rs:7035); enablement gate adapter.rs:509-510 (can_undo/can_redo) — menu rows invoke through the generic menu seams | ActionId::AppUndo | StateCommand::Undo; StateCommand::Redo; ActionId::AppRedo | — (global verbs; no row addressing) | US-8/S1-US-8/S3 | journeys.rs::invoking_the_undo_rows_sends_the_engine_verbs |
+| W-10 | ui/compositions/action-menu.slint, src/menu.rs | Undo/Redo menu rows (greyed from UndoView) | — | on_menu_entry_invoked (adapter.rs:7035); enablement gate adapter.rs:509-510 (can_undo/can_redo) — menu rows invoke through the generic menu seams | ActionId::AppUndo | StateCommand::Undo; StateCommand::Redo; ActionId::AppRedo | — (global verbs; no row addressing) | US-8/S1-US-8/S3 | core_session_and_menu_journeys.rs::invoking_the_undo_rows_sends_the_engine_verbs |
 
 ## 7. Command-contract delta
 
@@ -409,28 +409,28 @@ journeys.
   across the merged journeys file — the retro cohort's bound-test
   grammar names the post-consolidation fn's actual location per step
   (plan-format migration; no test renamed):
-  bound-test: US-1/S1 -> journeys.rs::one_ghost_click_opens_the_create_field_in_the_clicked_column
+  bound-test: US-1/S1 -> notifications_clicks_and_review_journeys.rs::one_ghost_click_opens_the_create_field_in_the_clicked_column
   bound-test: US-1/S2 -> view_state.rs::create_flow_commits_an_appended_create_task
   bound-test: US-1/S3 -> view_state.rs::create_flow_commits_an_appended_create_task
-  bound-test: US-2/S1 -> journeys.rs::the_card_checkbox_toggles_the_addressed_task
-  bound-test: US-2/S2 -> journeys.rs::the_today_view_walks_completes_and_recommits
+  bound-test: US-2/S1 -> board_basics_and_geometry_journeys.rs::the_card_checkbox_toggles_the_addressed_task
+  bound-test: US-2/S2 -> task_editors_and_today_journeys.rs::the_today_view_walks_completes_and_recommits
   bound-test: US-2/S3 -> journeys/detail_shortcuts_journeys.rs::us4_s1_done_pair_through_the_detail_strokes
-  bound-test: US-2/S4 -> journeys.rs::the_today_view_walks_completes_and_recommits
-  bound-test: US-3/S1 -> journeys.rs::the_today_view_walks_completes_and_recommits
-  bound-test: US-3/S2 -> journeys.rs::the_today_view_walks_completes_and_recommits
-  bound-test: US-4/S1 -> journeys.rs::the_pointer_drag_drops_the_keyboard_move_command
-  bound-test: US-4/S2 -> journeys.rs::the_pointer_drag_drops_the_keyboard_move_command
+  bound-test: US-2/S4 -> task_editors_and_today_journeys.rs::the_today_view_walks_completes_and_recommits
+  bound-test: US-3/S1 -> task_editors_and_today_journeys.rs::the_today_view_walks_completes_and_recommits
+  bound-test: US-3/S2 -> task_editors_and_today_journeys.rs::the_today_view_walks_completes_and_recommits
+  bound-test: US-4/S1 -> board_drag_and_timers_journeys.rs::the_pointer_drag_drops_the_keyboard_move_command
+  bound-test: US-4/S2 -> board_drag_and_timers_journeys.rs::the_pointer_drag_drops_the_keyboard_move_command
   bound-test: US-4/S3 -> view_state.rs::the_drag_drop_and_the_keyboard_confirm_produce_the_same_move_command
   bound-test: US-4/S4 -> view_state.rs::the_drag_drop_and_the_keyboard_confirm_produce_the_same_move_command
-  bound-test: US-5/S1 -> journeys.rs::us5_s2_menu_delete_row_arms_and_confirm_click_commits
-  bound-test: US-5/S2 -> journeys.rs::us5_s2_menu_delete_row_arms_and_confirm_click_commits
-  bound-test: US-6/S1 -> journeys.rs::the_today_view_walks_completes_and_recommits
+  bound-test: US-5/S1 -> action_roundup_and_walk_journeys.rs::us5_s2_menu_delete_row_arms_and_confirm_click_commits
+  bound-test: US-5/S2 -> action_roundup_and_walk_journeys.rs::us5_s2_menu_delete_row_arms_and_confirm_click_commits
+  bound-test: US-6/S1 -> task_editors_and_today_journeys.rs::the_today_view_walks_completes_and_recommits
   bound-test: US-6/S2 -> flow_table_tests.rs::the_today_context_menu_extends_with_due_today_and_the_card_menus_do_not
   bound-test: US-7/S1 -> journeys/golden_visuals.rs::the_today_goldens_hold_across_the_scale_breakpoint_matrix
   bound-test: US-7/S2 -> journeys/golden_visuals.rs::the_today_goldens_hold_across_the_scale_breakpoint_matrix
-  bound-test: US-8/S1 -> journeys.rs::invoking_the_undo_rows_sends_the_engine_verbs
-  bound-test: US-8/S2 -> journeys.rs::invoking_the_undo_rows_sends_the_engine_verbs
-  bound-test: US-8/S3 -> journeys.rs::move_cancel_routes_through_escape_and_emacs_c_g
+  bound-test: US-8/S1 -> core_session_and_menu_journeys.rs::invoking_the_undo_rows_sends_the_engine_verbs
+  bound-test: US-8/S2 -> core_session_and_menu_journeys.rs::invoking_the_undo_rows_sends_the_engine_verbs
+  bound-test: US-8/S3 -> action_roundup_and_walk_journeys.rs::move_cancel_routes_through_escape_and_emacs_c_g
 - **Seam tests (existing)**: exact-command drains and funnel
   equivalence — `view_state.rs::the_drag_drop_and_the_keyboard_confirm_
   produce_the_same_move_command`, `journeys.rs::the_card_checkbox_

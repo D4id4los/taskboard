@@ -183,10 +183,10 @@ flowchart TD
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | crates/taskboard-ui-slint/ui/compositions/board-layout.slint (inside `columns-row := Flickable`, declared before `columns`, lowest in-viewport z) | TouchArea (`enabled: flow-open`) | `board_dead_zone_clicked` | `on_board_dead_zone_clicked` (crates/taskboard-ui-slint/src/adapter/seams/board.rs, `[try]` install, calls the one `settle_flow`) | — (pointer seam; the settle funnel is the same one the Escape resolution lands in) | — (outcomes per `settle_by_rule`, no new command) | n/a — full-dead-zone addressing, no row | US-1/S1, US-1/S2, US-1/S3, US-1/S4 | crates/taskboard-ui-slint/tests/journeys.rs::us1_s1_dead_zone_journey crates/taskboard-ui-slint/tests/journeys.rs::us1_s2_dead_zone_discard crates/taskboard-ui-slint/tests/journeys.rs::us1_s3_dead_zone_typed_commit crates/taskboard-ui-slint/tests/journeys.rs::us1_s4_dead_zone_rearm |
-| W-2 | crates/taskboard-ui-slint/ui/compositions/board-layout.slint (board level, beside the dead-zone DropArea at ~203, lowest z) | TouchArea (`enabled: flow-open`) | `board_dead_zone_clicked` | the same `on_board_dead_zone_clicked` seam as W-1 (one callback, both layers) | — | — | n/a | US-3/S1, US-2/S2 | crates/taskboard-ui-slint/tests/journeys.rs::us3_s1_board_level_click_out_settles_stack_create crates/taskboard-ui-slint/tests/journeys.rs::us2_s2_flowless_dead_zone_click_dispatches_nothing |
-| W-3 | crates/taskboard-ui-slint/src/adapter/seams/board.rs | — (seam body) | — | `on_board_dead_zone_clicked` — flowless clicks return before settling (the adapter owns the decision; the `[try]` borrow-absorb covers the settle's teardown echo) | — | — | n/a | US-2/S2 | crates/taskboard-ui-slint/tests/journeys.rs::us2_s2_flowless_dead_zone_click_dispatches_nothing |
-| W-4 | crates/taskboard-ui-slint/ui/compositions/board-layout.slint | — (z-order fact) | — | — | — | — | aimed surfaces (cards, field, chrome) hit-test above both layers; their clicks never reach the seam | US-2/S1 | crates/taskboard-ui-slint/tests/journeys.rs::us2_s1_click_on_the_field_itself_does_not_settle |
+| W-1 | crates/taskboard-ui-slint/ui/compositions/board-layout.slint (inside `columns-row := Flickable`, declared before `columns`, lowest in-viewport z) | TouchArea (`enabled: flow-open`) | `board_dead_zone_clicked` | `on_board_dead_zone_clicked` (crates/taskboard-ui-slint/src/adapter/seams/board.rs, `[try]` install, calls the one `settle_flow`) | — (pointer seam; the settle funnel is the same one the Escape resolution lands in) | — (outcomes per `settle_by_rule`, no new command) | n/a — full-dead-zone addressing, no row | US-1/S1, US-1/S2, US-1/S3, US-1/S4 | crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::us1_s1_dead_zone_journey crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::us1_s2_dead_zone_discard crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::us1_s3_dead_zone_typed_commit crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::us1_s4_dead_zone_rearm |
+| W-2 | crates/taskboard-ui-slint/ui/compositions/board-layout.slint (board level, beside the dead-zone DropArea at ~203, lowest z) | TouchArea (`enabled: flow-open`) | `board_dead_zone_clicked` | the same `on_board_dead_zone_clicked` seam as W-1 (one callback, both layers) | — | — | n/a | US-3/S1, US-2/S2 | crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::us3_s1_board_level_click_out_settles_stack_create crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::us2_s2_flowless_dead_zone_click_dispatches_nothing |
+| W-3 | crates/taskboard-ui-slint/src/adapter/seams/board.rs | — (seam body) | — | `on_board_dead_zone_clicked` — flowless clicks return before settling (the adapter owns the decision; the `[try]` borrow-absorb covers the settle's teardown echo) | — | — | n/a | US-2/S2 | crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::us2_s2_flowless_dead_zone_click_dispatches_nothing |
+| W-4 | crates/taskboard-ui-slint/ui/compositions/board-layout.slint | — (z-order fact) | — | — | — | — | aimed surfaces (cards, field, chrome) hit-test above both layers; their clicks never reach the seam | US-2/S1 | crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::us2_s1_click_on_the_field_itself_does_not_settle |
 
 ## 7. Command-contract delta
 
@@ -200,10 +200,10 @@ flowchart TD
 
 - **Journey tests** (step-ID-named):
 
-  test-alias: us1_s1_dead_zone_journey -> crates/taskboard-ui-slint/tests/journeys.rs::a_dead_zone_click_settles_the_create_flow
-  test-alias: us1_s2_dead_zone_discard -> crates/taskboard-ui-slint/tests/journeys.rs::a_dead_zone_click_settles_the_create_flow
-  test-alias: us1_s3_dead_zone_typed_commit -> crates/taskboard-ui-slint/tests/journeys.rs::a_dead_zone_click_settles_the_create_flow
-  test-alias: us1_s4_dead_zone_rearm -> crates/taskboard-ui-slint/tests/journeys.rs::a_dead_zone_click_settles_the_create_flow
+  test-alias: us1_s1_dead_zone_journey -> crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::a_dead_zone_click_settles_the_create_flow
+  test-alias: us1_s2_dead_zone_discard -> crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::a_dead_zone_click_settles_the_create_flow
+  test-alias: us1_s3_dead_zone_typed_commit -> crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::a_dead_zone_click_settles_the_create_flow
+  test-alias: us1_s4_dead_zone_rearm -> crates/taskboard-ui-slint/tests/journeys/board_drag_and_timers_journeys.rs::a_dead_zone_click_settles_the_create_flow
 
   The four aliases bind to the one pre-existing red journey
   (journeys.rs:12669) — it owns US-1's whole step set (entry, empty
