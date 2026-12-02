@@ -157,6 +157,15 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
             ContextId::Global,
         ];
     }
+    if shell.habit_quota {
+        // The habit quota popover's mask (#1744): non-flow modal mounted on
+        // `AnchoredOverlayHost` (the `export_dialog` / `habit_history` twin).
+        return vec![
+            ContextId::HabitQuota,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ];
+    }
     let mut chain = Vec::with_capacity(5);
     // D-δ2: the editor element scope rides the head (non-masking,
     // keymap-unbound — its verbs are the command tables, not rows).
@@ -927,6 +936,25 @@ mod tests {
             scope_stack(&i),
             vec![
                 ContextId::HabitHistory,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    #[test]
+    fn habit_quota_arms_its_masking_scope_head() {
+        let shell = KeymapShell {
+            habit_quota: true,
+            view: Some(ContextId::Today),
+            ..KeymapShell::default()
+        };
+        let no_flow = Flow::None;
+        let i = inputs(&shell, &no_flow, false, false);
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::HabitQuota,
                 ContextId::ViInsert,
                 ContextId::Global,
             ]

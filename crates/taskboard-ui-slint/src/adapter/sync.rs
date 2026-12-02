@@ -721,6 +721,7 @@ impl Adapter {
     pub(in crate::adapter) fn disarm_habit_quota(&mut self, window: &AppWindow) {
         window.set_habits_quota_open(false);
         self.habit_quota_draft = None;
+        self.shell.habit_quota = false;
     }
 
     pub(in crate::adapter) fn set_feedback(window: &AppWindow, feedback: KeyFeedback) {
@@ -1731,6 +1732,9 @@ impl Adapter {
             .habit_history()
             .0
             .is_some_and(|id| state.habits.habits.contains_key(&id));
+        // The habit quota popover's mirror (#1744): self-healing pull from the
+        // live window flag at every intercept and mutation.
+        self.shell.habit_quota = window.get_habits_quota_open();
         // Round 2 (D19): the reopen gate's done stamp, from the same
         // focused task — the router stays pure.
         self.shell.focused_task_done = self

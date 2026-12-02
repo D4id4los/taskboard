@@ -79,6 +79,11 @@ pub enum ContextId {
     /// target; raw Escape / Emacs `Ctrl+g` dismisses cleanly while
     /// underlying view bindings stay masked.
     HabitHistory,
+    /// The habit quota popover (#1744): a total mask like `HabitHistory` —
+    /// the modal context while `habits-quota-open` is armed on
+    /// `AnchoredOverlayHost`; raw Escape / Emacs `Ctrl+g` dismisses cleanly
+    /// while underlying Today bindings stay masked.
+    HabitQuota,
     /// The labels overlay (UX R-3 D-2, #789): a total mask like
     /// `TrackEntries` — the modal context while `Flow::Labels`
     /// holds; the form's fields ride `ViInsert` masking and the
@@ -124,6 +129,7 @@ impl ContextId {
             Self::Global => "global",
             Self::ExportDialog => "export-dialog",
             Self::HabitHistory => "habit-history",
+            Self::HabitQuota => "habit-quota",
             Self::Today => "today",
             Self::Board => "board",
             Self::StackDetail => "stack-detail",

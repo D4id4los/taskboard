@@ -683,6 +683,11 @@ expression: rows
         - sequence:
             - Escape
           action: menu.dismiss
+    - context: habit-quota
+      bindings:
+        - sequence:
+            - Escape
+          action: menu.dismiss
     - context: labels
       bindings:
         - sequence:
@@ -1592,6 +1597,14 @@ expression: rows
         - sequence:
             - Ctrl+g
           action: menu.dismiss
+    - context: habit-quota
+      bindings:
+        - sequence:
+            - Escape
+          action: menu.dismiss
+        - sequence:
+            - Ctrl+g
+          action: menu.dismiss
     - context: labels
       bindings:
         - sequence:
@@ -2189,6 +2202,11 @@ expression: rows
             - Escape
           action: app.export-dialog-close
     - context: habit-history
+      bindings:
+        - sequence:
+            - Escape
+          action: menu.dismiss
+    - context: habit-quota
       bindings:
         - sequence:
             - Escape

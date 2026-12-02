@@ -206,6 +206,10 @@ impl Adapter {
                     let outcomes = self.view_state.close_habit_history();
                     self.apply_outcomes(window, &outcomes);
                     self.finish_mutation(window);
+                } else if self.shell.habit_quota {
+                    // #1744: mirror `on_habits_quota_dismissed`
+                    // (zero state commands, clean close).
+                    self.disarm_habit_quota(window);
                 } else {
                     self.apply_close_menu(window);
                 }

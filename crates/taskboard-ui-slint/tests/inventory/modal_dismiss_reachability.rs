@@ -229,11 +229,6 @@ const SCOPE_EXEMPTIONS: &[Exemption] = &[
         reason: "needs-design (OBS-14): shell.undo_picker is read nowhere in keyscope::scope_stack; no context head is armed and Escape/C-g resolve Global::TaskMoveCancel / AppRedo prefix instead of MenuDismiss",
     },
     Exemption {
-        surface: ModalSurface::HabitQuota,
-        issue: "#1744",
-        reason: "AnchoredOverlayHost mount (habits-quota-open) carries no FlowTag, KeymapShell flag, scope_stack arm, or special_scope_arms Escape intercept (unlike its TimerSetter sibling)",
-    },
-    Exemption {
         surface: ModalSurface::BoardColorPick,
         issue: "#1745",
         reason: "FlowTag::BoardColorPick declares empty scope_head() and stays in Mode::Normal (underlying board chords remain unmasked; raw Escape dismissal still succeeds via TaskMoveCancel settle and is enforced in the harness gate)",
@@ -243,18 +238,11 @@ const SCOPE_EXEMPTIONS: &[Exemption] = &[
 /// Surfaces known to leave the overlay open on raw `Escape` in the live
 /// mounted window today. Note `BoardColorPick` is NOT listed here — its
 /// raw-stroke Escape dismissal is enforced across all three presets.
-const HARNESS_EXEMPTIONS: &[Exemption] = &[
-    Exemption {
-        surface: ModalSurface::UndoPicker,
-        issue: "#1693",
-        reason: "needs-design (OBS-14): raw Escape / Ctrl+g leaves undo_picker_open == true in Standard, Emacs, and Vi",
-    },
-    Exemption {
-        surface: ModalSurface::HabitQuota,
-        issue: "#1744",
-        reason: "raw Escape leaves habits_quota_open == true in Standard, Emacs, and Vi",
-    },
-];
+const HARNESS_EXEMPTIONS: &[Exemption] = &[Exemption {
+    surface: ModalSurface::UndoPicker,
+    issue: "#1693",
+    reason: "needs-design (OBS-14): raw Escape / Ctrl+g leaves undo_picker_open == true in Standard, Emacs, and Vi",
+}];
 
 /// Surfaces whose `Escape` dismissal passes in every preset (enforced above)
 /// but whose Emacs `Ctrl+g` head binding currently fails to close the overlay.
@@ -274,6 +262,7 @@ impl ModalSurface {
             | Self::NotificationSurface
             | Self::AlarmWindow
             | Self::HabitHistory
+            | Self::HabitQuota
             | Self::UndoPicker => &[ActionId::MenuDismiss],
             Self::FocusMode => &[ActionId::FocusModeToggle, ActionId::MenuDismiss],
             Self::TrackEntries | Self::TrackEntryForm => &[ActionId::TaskTrackEntryDismiss],
@@ -283,7 +272,7 @@ impl ModalSurface {
             Self::Capture | Self::DueEditor | Self::RecurEditor => &[ActionId::ModeNormal],
             Self::BoardColorPick => &[ActionId::TaskMoveCancel],
             // Presentation-only doorway-arm / host overlays (no ActionId).
-            Self::TimerSetter | Self::HabitQuota => &[],
+            Self::TimerSetter => &[],
         }
     }
 
@@ -301,6 +290,7 @@ impl ModalSurface {
                 | Self::ReviewPlanner
                 | Self::RecurEditor
                 | Self::HabitHistory
+                | Self::HabitQuota
         )
     }
 
@@ -380,7 +370,10 @@ impl ModalSurface {
                 shell.habit_history = true;
                 &[]
             }
-            Self::HabitQuota => &[],
+            Self::HabitQuota => {
+                shell.habit_quota = true;
+                &[]
+            }
             Self::TimerSetter | Self::AlarmWindow => unreachable!("handled above"),
         };
 
@@ -1221,6 +1214,47 @@ fn habit_history_masks_underlying_today_bindings_until_raw_escape() {
         assert!(
             !harness.handle.window().get_habit_history_open(),
             "raw Escape closes habit history dialog"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
+#[test]
+fn habit_quota_masks_underlying_today_bindings_until_raw_escape() {
+    let state = today_habit_state();
+    run_with_preset(state, Preset::Standard, false, |harness| {
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::HabitQuotaEdit);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habits_quota_open(),
+            "habit quota popover opened"
+        );
+
+        // Underlying Today and Global bindings must be masked while mounted.
+        for stroke_label in ["Ctrl+Shift+o", "Ctrl+Alt+l", "Ctrl+Shift+q"] {
+            harness.stroke(parse(stroke_label));
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_habits_quota_open(),
+                "{stroke_label} must stay masked while habit quota popover is open"
+            );
+        }
+        assert_eq!(
+            harness.handle.quit_requests(),
+            0,
+            "Global AppExit stays masked under HabitQuota"
+        );
+        harness.assert_commands(&[]);
+
+        // Raw Escape closes cleanly with zero commands.
+        harness.stroke(parse("Escape"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_quota_open(),
+            "raw Escape closes habit quota popover"
         );
         harness.assert_commands(&[]);
     });
