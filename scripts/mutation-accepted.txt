@@ -26,61 +26,61 @@ crates/taskboard-ui-slint/src/presentation.rs:110:5: replace files_sync_chip_cap
 # Class (a) — unkillable by design: display-text producers. AGENTS.md §5
 # forbids asserting user-visible string content, so an exact-string
 # mutation of these functions cannot be killed by any conforming test.
-crates/taskboard-ui-slint/src/presentation.rs:1311:5: replace rule_created_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1311:5: replace rule_created_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1341:5: replace snoozed_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1494:5: replace blank_record_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1494:5: replace blank_record_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1502:5: replace flow_replacement_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1502:5: replace flow_replacement_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1510:5: replace habit_log_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1510:5: replace habit_log_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1518:5: replace habit_skip_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1518:5: replace habit_skip_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1529:5: replace habit_pause_invalid_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1529:5: replace habit_pause_invalid_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1539:5: replace adhoc_alarm_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:1539:5: replace adhoc_alarm_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:2254:5: replace recur_field_hint -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:2254:5: replace recur_field_hint -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3000:5: replace disabled_menu_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3000:5: replace disabled_menu_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3366:43: replace == with != in review_card_body # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3452:5: replace walk_entry_intro -> &'static str with "" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3452:5: replace walk_entry_intro -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3470:42: replace == with != in walk_stage_position # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3472:9: replace + with * in walk_stage_position # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3481:5: replace walk_summary_lines -> Vec<String> with vec![] # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3481:5: replace walk_summary_lines -> Vec<String> with vec![String::new()] # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3481:5: replace walk_summary_lines -> Vec<String> with vec!["xyzzy".into()] # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3514:5: replace walk_prev_label -> &'static str with "" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3514:5: replace walk_prev_label -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3519:5: replace walk_next_label -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3524:5: replace walk_plan_label -> &'static str with "" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3524:5: replace walk_plan_label -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3529:5: replace walk_complete_label -> &'static str with "" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3529:5: replace walk_complete_label -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3634:38: replace > with < in review_window # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3634:38: replace > with == in review_window # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3634:38: replace > with >= in review_window # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3634:42: replace || with && in review_window # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1309:5: replace rule_created_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1309:5: replace rule_created_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1339:5: replace snoozed_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1492:5: replace blank_record_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1492:5: replace blank_record_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1500:5: replace flow_replacement_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1500:5: replace flow_replacement_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1508:5: replace habit_log_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1508:5: replace habit_log_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1516:5: replace habit_skip_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1516:5: replace habit_skip_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1527:5: replace habit_pause_invalid_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1527:5: replace habit_pause_invalid_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1537:5: replace adhoc_alarm_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:1537:5: replace adhoc_alarm_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:2252:5: replace recur_field_hint -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:2252:5: replace recur_field_hint -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:2998:5: replace disabled_menu_notice_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:2998:5: replace disabled_menu_notice_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3364:43: replace == with != in review_card_body # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3450:5: replace walk_entry_intro -> &'static str with "" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3450:5: replace walk_entry_intro -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3468:42: replace == with != in walk_stage_position # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3470:9: replace + with * in walk_stage_position # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3479:5: replace walk_summary_lines -> Vec<String> with vec![] # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3479:5: replace walk_summary_lines -> Vec<String> with vec![String::new()] # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3479:5: replace walk_summary_lines -> Vec<String> with vec!["xyzzy".into()] # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3512:5: replace walk_prev_label -> &'static str with "" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3512:5: replace walk_prev_label -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3517:5: replace walk_next_label -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3522:5: replace walk_plan_label -> &'static str with "" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3522:5: replace walk_plan_label -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3527:5: replace walk_complete_label -> &'static str with "" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3527:5: replace walk_complete_label -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3632:38: replace > with < in review_window # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3632:38: replace > with == in review_window # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3632:38: replace > with >= in review_window # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3632:42: replace || with && in review_window # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
 crates/taskboard-ui-slint/src/presentation.rs:443:14: replace < with <= in due_phrase # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8321:5: replace habit_target_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8321:5: replace habit_target_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8410:5: replace habit_quota_error_hint -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8855:9: delete match arm 1 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8856:9: delete match arm 2 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8857:9: delete match arm 3 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8858:9: delete match arm 4 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8859:9: delete match arm 5 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8860:9: delete match arm 6 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8861:9: delete match arm 7 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8862:9: delete match arm 8 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8863:9: delete match arm 9 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8864:9: delete match arm 10 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8865:9: delete match arm 11 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8876:5: replace habit_nudge_anchor_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8876:5: replace habit_nudge_anchor_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8319:5: replace habit_target_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8319:5: replace habit_target_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8408:5: replace habit_quota_error_hint -> &'static str with "xyzzy" # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8853:9: delete match arm 1 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8854:9: delete match arm 2 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8855:9: delete match arm 3 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8856:9: delete match arm 4 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8857:9: delete match arm 5 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8858:9: delete match arm 6 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8859:9: delete match arm 7 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8860:9: delete match arm 8 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8861:9: delete match arm 9 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8862:9: delete match arm 10 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8863:9: delete match arm 11 in habit_month_label # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8874:5: replace habit_nudge_anchor_phrase -> String with String::new() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8874:5: replace habit_nudge_anchor_phrase -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
 crates/taskboard-domain/src/recur.rs:104:9: delete match arm 1 in nth_token # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
 crates/taskboard-domain/src/recur.rs:106:9: delete match arm 3 in nth_token # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
 #
@@ -119,21 +119,21 @@ crates/taskboard-domain/src/board_move.rs:232:32: replace - with + in rewrite_uu
 #
 # Wave 2c — ui-slint pure-module survivors (PR #1653, items 21-33);
 # lines re-measured post-merge (file shifted +63/+62/+55 lines since).
-crates/taskboard-ui-slint/src/presentation.rs:2301:66: replace <= with > in recur_badge_label # text-presence only (class a): flips only which UX copy the paused chip carries (paused-through vs next-in phrase); no empty/non-empty, count, ordering, or id flip (AGENTS §5) — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3632:36: replace + with * in review_window # text-producing (class a): total feeds only the compared display string; the structural empty flag reads aggregate.compared == 0 only — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3632:68: replace + with * in review_window # text-producing (class a): total feeds only the compared display string; the structural empty flag reads aggregate.compared == 0 only — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3634:73: replace > with == in review_window # text-producing (class a): the skip-suffix write branch — text presence only, empty unaffected — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3634:73: replace > with < in review_window # text-producing (class a): the skip-suffix write branch — text presence only, empty unaffected — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:3634:73: replace > with >= in review_window # text-producing (class a): the skip-suffix write branch — text presence only, empty unaffected — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:753:18: replace > with >= in hex_to_hsl # boundary-equivalent (class b): at l == 0.5 both saturation denominators equal 1 and l == 0.5 iff max + min == 1.0 exactly; ulp differences do not survive the ×255 byte quantization (1001×1001 (s, l) grid brute-force: no discriminating output) — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:786:18: replace < with <= in hsl_to_hex # boundary-equivalent (class b): t == 0 and t == 1 both fall through to the same segment's value (p); continuity point, byte quantization shows no discriminating output (grid brute-force) — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:795:14: replace < with <= in hsl_to_hex # boundary-equivalent (class b): t == 1/6 endpoint agrees with the neighbouring arm in real arithmetic and after byte quantization (grid brute-force: no discriminating output) — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:798:14: replace > with >= in hsl_to_hex # boundary-equivalent (class b): t == 1/2 endpoint agrees with the neighbouring arm in real arithmetic and after byte quantization (grid brute-force: no discriminating output) — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:801:14: replace < with <= in hsl_to_hex # boundary-equivalent (class b): t == 2/3 endpoint agrees with the neighbouring arm in real arithmetic and after byte quantization (grid brute-force: no discriminating output) — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:2299:66: replace <= with > in recur_badge_label # text-presence only (class a): flips only which UX copy the paused chip carries (paused-through vs next-in phrase); no empty/non-empty, count, ordering, or id flip (AGENTS §5) — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3630:36: replace + with * in review_window # text-producing (class a): total feeds only the compared display string; the structural empty flag reads aggregate.compared == 0 only — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3630:68: replace + with * in review_window # text-producing (class a): total feeds only the compared display string; the structural empty flag reads aggregate.compared == 0 only — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3632:73: replace > with == in review_window # text-producing (class a): the skip-suffix write branch — text presence only, empty unaffected — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3632:73: replace > with < in review_window # text-producing (class a): the skip-suffix write branch — text presence only, empty unaffected — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:3632:73: replace > with >= in review_window # text-producing (class a): the skip-suffix write branch — text presence only, empty unaffected — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:751:18: replace > with >= in hex_to_hsl # boundary-equivalent (class b): at l == 0.5 both saturation denominators equal 1 and l == 0.5 iff max + min == 1.0 exactly; ulp differences do not survive the ×255 byte quantization (1001×1001 (s, l) grid brute-force: no discriminating output) — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:784:18: replace < with <= in hsl_to_hex # boundary-equivalent (class b): t == 0 and t == 1 both fall through to the same segment's value (p); continuity point, byte quantization shows no discriminating output (grid brute-force) — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:793:14: replace < with <= in hsl_to_hex # boundary-equivalent (class b): t == 1/6 endpoint agrees with the neighbouring arm in real arithmetic and after byte quantization (grid brute-force: no discriminating output) — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:796:14: replace > with >= in hsl_to_hex # boundary-equivalent (class b): t == 1/2 endpoint agrees with the neighbouring arm in real arithmetic and after byte quantization (grid brute-force: no discriminating output) — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:799:14: replace < with <= in hsl_to_hex # boundary-equivalent (class b): t == 2/3 endpoint agrees with the neighbouring arm in real arithmetic and after byte quantization (grid brute-force: no discriminating output) — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:801:21: replace < with <= in hsl_to_hex # boundary-equivalent (class b): t == 1 falls through to the same segment's value; continuity point, byte quantization shows no discriminating output (grid brute-force) — issue #1600
 crates/taskboard-ui-slint/src/presentation.rs:803:21: replace < with <= in hsl_to_hex # boundary-equivalent (class b): t == 1 falls through to the same segment's value; continuity point, byte quantization shows no discriminating output (grid brute-force) — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:805:21: replace < with <= in hsl_to_hex # boundary-equivalent (class b): t == 1 falls through to the same segment's value; continuity point, byte quantization shows no discriminating output (grid brute-force) — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:8889:14: replace < with <= in habit_month_flipped # equivalent (class b): delta == 0 applies zero months in either arm — identity — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:2838:42: replace < with <= in timer_chip # equivalent (class b): the (effective, id) keys are unique per iteration (distinct alarm ids, one entry each), so <= is indistinguishable from < — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:8887:14: replace < with <= in habit_month_flipped # equivalent (class b): delta == 0 applies zero months in either arm — identity — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:2836:42: replace < with <= in timer_chip # equivalent (class b): the (effective, id) keys are unique per iteration (distinct alarm ids, one entry each), so <= is indistinguishable from < — issue #1600
 #
 # Wave 2d — command.rs plan_command ResetBoard-probe equivalents
 # (PR #1656, items 34-36); re-measured post-merge at shifted lines
@@ -189,12 +189,13 @@ crates/taskboard-domain/src/pipeline.rs:1318:35: replace += with *= in apply_syn
 # --- 2026-12-01 wave 5: accepted additions (operator ruling Q20, 2026-12-01; source: scheduled weekly delta run 46445588268, 2026-11-30; see the 2026-11-28 sweep report's Wave 5 section) ---
 # The two OD-4 consent-caption survivors of PR #1661 (the armed
 # board-delete / board-archive strips). Scoped post-ruling measurement
-# (2026-12-01, ui-pure shard flags): 6 mutants, 2 missed (the two below),
-# 4 caught, 0 timeouts. The String::new() mutants are killed by the
+# (2026-12-01, ui-pure shard flags): 6 mutants, 2 missed, 4 caught,
+# 0 timeouts. The String::new() mutants are killed by the
 # actions_tests.rs presence checks; only the exact-string mutants survive
-# (AGENTS §5 forbids asserting them).
+# (AGENTS §5 forbids asserting them). The unused board_archive_caption
+# helper and its entry (613:5) were removed in #1718; only
+# board_delete_caption remains.
 crates/taskboard-ui-slint/src/presentation.rs:601:5: replace board_delete_caption -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
-crates/taskboard-ui-slint/src/presentation.rs:613:5: replace board_archive_caption -> String with "xyzzy".into() # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
 #
 # --- 2026-12-01 second complete mutation sweep (run 46679934700): baseline repair of five already-ruled survivors (no new operator ruling; see .artifacts/reports/2026-12-01-second-complete-mutation-sweep-report.md) ---
 # Four log-only helper replacements ruled accepted 2026-11-29 (PR #1651 items 1,
@@ -209,4 +210,4 @@ crates/taskboard-domain/src/pipeline.rs:596:17: replace && with || in apply_sync
 #
 # --- 2026-12-02 second complete mutation sweep: ruling Q31 — two UI-crate equivalents (operator ruling 2026-12-02; names byte-exact from sweep 2's all-missed.txt, run 46679934700, main @ 32fbb5b4; the other five UI survivors were killed by the landed UI chunk, PR #1736) ---
 crates/taskboard-ui-slint/src/view_state.rs:1905:72: replace + with - in ViewState::switch_plan_pane # equivalent (class c): operator ruling Q31 2026-12-02 — the pane index is in {0, 1} and the switch is a toggle, so + and - coincide on every reachable input (sweep line 1905; current line 1907 after PR #1736) — issue #1602
-crates/taskboard-ui-slint/src/presentation.rs:6635:30: replace > with >= in connector_row_status # equivalent (class c): operator ruling Q31 2026-12-02 — phase_rank is injective, so >= re-assigns the same variant as > on every input (sweep line 6635; current line 6647 after PR #1736/#1729 era edits) — issue #1600
+crates/taskboard-ui-slint/src/presentation.rs:6633:30: replace > with >= in connector_row_status # equivalent (class c): operator ruling Q31 2026-12-02 — phase_rank is injective, so >= re-assigns the same variant as > on every input (sweep line 6635; +12 from #1659, -14 from #1718 -> 6633) — issue #1600
