@@ -1013,6 +1013,28 @@ impl Adapter {
             };
             self.task_move = Some(task);
         }
+        // Subject-aware `Ctrl+Shift+i` on Today (#1711, #1638): Today
+        // binds `Ctrl+Shift+i` to `HabitHistory`, mirroring `TaskDetail`'s
+        // `TaskTrackEntries`. When Today's walk cursor sits on a TASK row
+        // on desktop (kiosk refuses editing/history overlays, and an
+        // explicit habit menu target stays on the habit path), flip
+        // `HabitHistory` to `TaskTrackEntries` and arm `track_target` so
+        // the task's `TrackEntriesPanel` mounts directly over Today
+        // symmetrically with `HabitHistory` for habits.
+        if self.view_state.view() == crate::view_state::ViewId::Today
+            && !self.kiosk
+            && id == ActionId::HabitHistory
+            && self.focused_habit.is_none()
+            && !matches!(
+                self.menu_row_subject,
+                Some(crate::presentation::RowSubject::Habit(_))
+            )
+            && let Some(crate::presentation::RowSubject::Task(task)) =
+                self.view_state.walk_subject()
+        {
+            id = ActionId::TaskTrackEntries;
+            self.track_target = Some(task);
+        }
         if let Some(habit) = self.effective_habit() {
             match id {
                 // The chord's subject mint (#1305, W-3/D-8): the

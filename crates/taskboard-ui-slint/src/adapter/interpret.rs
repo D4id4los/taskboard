@@ -292,13 +292,28 @@ impl Adapter {
                 }
                 Vec::new()
             }
-            (_, UiEffect::TrackEntriesOpen) => match self.view_state.subject_task() {
-                Some(task) => {
-                    Self::dismiss_tooltip(window);
-                    self.view_state.open_track_entries(task)
+            (_, UiEffect::TrackEntriesOpen) => {
+                let target = self
+                    .track_target
+                    .take()
+                    .or_else(|| self.view_state.subject_task())
+                    .or_else(|| {
+                        (self.view_state.view() == crate::view_state::ViewId::Today)
+                            .then(|| self.view_state.walk_subject())
+                            .flatten()
+                            .and_then(|subject| match subject {
+                                crate::presentation::RowSubject::Task(task) => Some(task),
+                                crate::presentation::RowSubject::Habit(_) => None,
+                            })
+                    });
+                match target {
+                    Some(task) => {
+                        Self::dismiss_tooltip(window);
+                        self.view_state.open_track_entries(task)
+                    }
+                    None => Vec::new(),
                 }
-                None => Vec::new(),
-            },
+            }
             // The recur row's intents (issue #506, plan D-8): the
             // pause open flips the adapter-owned flag over the
             // subject; the arm effects set their one-shot targets.

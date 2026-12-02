@@ -3489,6 +3489,24 @@ impl ViewState {
         vec![FlowOutcome::RefreshNow]
     }
 
+    /// The task currently hosted by an open `Flow::TrackEntries` or
+    /// `Flow::TrackEntryForm` level in the surface chain, if any
+    /// (`#1711`, `#1638`: Today mounts `TrackEntriesPanel` without a
+    /// `TaskDetail` subject, so the active flow carries the subject).
+    #[must_use]
+    pub fn track_entries_task(&self) -> Option<TaskId> {
+        self.surfaces
+            .above_levels()
+            .iter()
+            .rev()
+            .find_map(|level| match level.flow() {
+                Some(Flow::TrackEntries { task } | Flow::TrackEntryForm { task, .. }) => {
+                    Some(*task)
+                }
+                _ => None,
+            })
+    }
+
     /// Row-activate (or the add button): mounts the form as the
     /// list's CHILD (N1) — edit seeds the entry (`Some`), add does
     /// not (`None`). The structural admission rule lives here: the
@@ -5368,13 +5386,18 @@ impl ViewState {
                     _ => false,
                 };
                 // The view-leave rule, subject-affine (tag-color plan
-                // D-4): the detail mount dies when the view leaves the
-                // task detail; the roster-only board mount dies when
-                // the view leaves the board surface.
+                // D-4; #1711/#1638): the labels detail mount dies when
+                // the view leaves the task detail; the roster-only
+                // board mount dies when the view leaves the board
+                // surface; track entries may mount over either
+                // `TaskDetail` or `Today` and dies on any other view.
                 let view_left = match self.surfaces.above_levels()[*index].flow() {
                     Some(Flow::Labels {
                         subject: LabelOverlaySubject::Board(_),
                     }) => self.view() != ViewId::Board,
+                    Some(Flow::TrackEntries { .. } | Flow::TrackEntryForm { .. }) => {
+                        !matches!(self.view(), ViewId::TaskDetail | ViewId::Today)
+                    }
                     _ => self.view() != ViewId::TaskDetail,
                 };
                 dead || view_left

@@ -2811,17 +2811,17 @@ fn push_task_detail(
         .unwrap_or_default();
     let date_grid = slint::ModelRc::new(slint::VecModel::from(due_grid_rows));
 
-    // The entries overlay's pushed halves (r4 chunk 10, D-TS3): the
-    // subject's rows in the presentation's newest-first order, the
-    // total re-derived through the summary row's own helpers
-    // (reconciliation by construction), and the kiosk gate (the
-    // display-stays, action-empties posture — the total keeps
-    // showing, the affordance and the overlay hide). The overlay
-    // mounts only over the viewed task (the mount condition's
-    // subject-affine half is the flow; the model flag is the window's
-    // read of it).
-    let track_rows = vs
-        .subject_task()
+    // The entries overlay's pushed halves (r4 chunk 10, D-TS3; #1711,
+    // #1638): keyed on the active `Flow::TrackEntries` /
+    // `Flow::TrackEntryForm` task in `above_levels()` (falling back to
+    // `vs.subject_task()` when closed on `TaskDetail`), so Today can
+    // mount `TrackEntriesPanel` over a focused task row without a
+    // `TaskDetail` subject. The total re-derives through the summary
+    // row's own helpers (reconciliation by construction), and the
+    // kiosk gate keeps the overlay closed on appliances.
+    let active_track_task = vs.track_entries_task();
+    let track_subject = active_track_task.or_else(|| vs.subject_task());
+    let track_rows = track_subject
         .map(|subject| presentation::track_entry_rows(state, subject, now, &chrono::Local))
         .unwrap_or_default();
     tables.track_entries = track_rows.iter().map(|row| row.id).collect();
@@ -2869,26 +2869,17 @@ fn push_task_detail(
             running: row.running,
         })
         .collect();
-    // The overlay's open flag reads the flow (the window's mount
-    // condition) — subject-affine: a flow whose task stopped being
-    // the viewed subject renders closed (reconcile drops it anyway;
-    // this is the push-side belt). The read walks the CHAIN, not the
-    // top flow: the form's date-grid child (the overlay migration's
-    // window-level mount) sits on top while the overlay holds, and a
-    // top-only read would close the panel under its own child.
-    let track_open = vs.surfaces().above_levels().iter().any(|level| {
-        matches!(
-            level.flow(),
-            Some(Flow::TrackEntries { .. } | Flow::TrackEntryForm { .. })
-        )
-    }) && match vs.flow() {
-        Flow::TrackEntries { task } | Flow::TrackEntryForm { task, .. } => {
-            vs.subject_task() == Some(*task)
-        }
-        // A child (the date-grid picker) on top: the subject
-        // lives in the parent level below.
-        _ => true,
-    };
+    // The overlay's open flag reads the active track flow in the
+    // surface chain (walking the chain keeps the panel mounted while a
+    // date-grid child sits on top). On `TaskDetail` it remains
+    // subject-affine to `vs.subject_task()`; on `Today` (#1711/#1638)
+    // it keys on the flow's live task directly.
+    let track_open = !kiosk
+        && active_track_task.is_some_and(|task| {
+            state.tasks.get(&task).is_some_and(|t| !t.deleted)
+                && (vs.view() != crate::view_state::ViewId::TaskDetail
+                    || vs.subject_task() == Some(task))
+        });
     let presets_handle = models.task_rule_presets.handle_or_insert_with();
     let mut mutations = models.task_rule_presets.diff(&preset_rows);
     let rules_handle = models.task_rules.handle_or_insert_with();
@@ -2973,16 +2964,17 @@ fn push_task_detail(
                 })
                 .unwrap_or_default(),
         ),
-        // The entries overlay's halves (r4 chunk 10): the gate is
-        // `!kiosk && subject present`; the total is the phrase above
-        // verbatim; the rows ride the fresh-VecModel-per-pass shape.
+        // The entries overlay's halves (r4 chunk 10; #1711/#1638): the
+        // summary opener gate is `!kiosk && subject present`; the
+        // overlay total keys on `track_subject` so a Today-mounted
+        // overlay displays the task's real total verbatim.
         track_entries_visible: !kiosk && subject.is_some(),
         track_entries_open: track_open,
         track_entries_total: SharedString::from(
-            subject
-                .map(|t| {
+            track_subject
+                .map(|task| {
                     presentation::tracked_total_phrase(&presentation::tracked_total(
-                        state, t.id, now,
+                        state, task, now,
                     ))
                 })
                 .unwrap_or_default(),
