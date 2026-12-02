@@ -1723,6 +1723,14 @@ impl Adapter {
         // adapter-owned VM's truth (not a flow), synced like the
         // modal booleans above.
         self.shell.export_dialog = self.export_vm.is_some();
+        // The habit history dialog's mirror (#1743): mirrors
+        // `models.rs::push_habit_history`'s open predicate so a vanished
+        // habit can never leave a phantom mask stuck on the keyboard.
+        self.shell.habit_history = self
+            .view_state
+            .habit_history()
+            .0
+            .is_some_and(|id| state.habits.habits.contains_key(&id));
         // Round 2 (D19): the reopen gate's done stamp, from the same
         // focused task — the router stays pure.
         self.shell.focused_task_done = self

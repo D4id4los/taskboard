@@ -58,6 +58,32 @@ struct NamedChain {
     contexts: Vec<ContextId>,
 }
 
+fn shell_modal_chains() -> [(&'static str, KeymapShell); 3] {
+    [
+        (
+            "notification-surface",
+            KeymapShell {
+                notification_surface: true,
+                ..KeymapShell::default()
+            },
+        ),
+        (
+            "export-dialog",
+            KeymapShell {
+                export_dialog: true,
+                ..KeymapShell::default()
+            },
+        ),
+        (
+            "habit-history",
+            KeymapShell {
+                habit_history: true,
+                ..KeymapShell::default()
+            },
+        ),
+    ]
+}
+
 /// Enumerates every reachable context stack by driving production
 /// [`scope_stack`] across all shell/flow/mode/view/picker combinations, plus
 /// the standalone top-level `[ContextId::AlarmWindow]` chain.
@@ -99,23 +125,13 @@ fn all_reachable_chains() -> Vec<NamedChain> {
         );
     }
 
-    // 3. Engaged notification surface and export dialog (`KeymapShell` flags).
-    let notif_shell = KeymapShell {
-        notification_surface: true,
-        ..KeymapShell::default()
-    };
-    push_stack(
-        "notification-surface".to_owned(),
-        scope_stack(&base_inputs(&notif_shell, &no_flow, &[], false)),
-    );
-    let export_shell = KeymapShell {
-        export_dialog: true,
-        ..KeymapShell::default()
-    };
-    push_stack(
-        "export-dialog".to_owned(),
-        scope_stack(&base_inputs(&export_shell, &no_flow, &[], false)),
-    );
+    // 3. Non-flow modal overlays driven by `KeymapShell` flags.
+    for (label, shell) in shell_modal_chains() {
+        push_stack(
+            label.to_owned(),
+            scope_stack(&base_inputs(&shell, &no_flow, &[], false)),
+        );
+    }
 
     // 4. Standalone top-level alarm window (separate Slint window outside
     //    main-window `scope_stack`; verified in `Preset::masks()`).

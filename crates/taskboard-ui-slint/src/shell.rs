@@ -78,6 +78,11 @@ pub struct KeymapShell {
     /// makes it total. Adapter-owned VM (not a flow); synced at the
     /// open/close seams.
     pub export_dialog: bool,
+    /// The habit history dialog is open (#1743): mirrors
+    /// `ViewState::habit_history()` against live habits so the scope stack
+    /// flips to `[HabitHistory, ViInsert, Global]` and masks underlying view
+    /// bindings while the dialog is mounted.
+    pub habit_history: bool,
     /// The undo branch picker is open (UF2, #353): a desktop-only
     /// selection menu mounted off the undo affordance (R-2 — kiosk
     /// viewers keep the v1 reflex). Pure navigation: the picker

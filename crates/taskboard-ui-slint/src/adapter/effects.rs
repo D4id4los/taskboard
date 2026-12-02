@@ -145,34 +145,14 @@ impl Adapter {
                 self.sync_undo_picker_models(window);
             }
             UiEffect::MenuBack => {
-                if self.shell.undo_picker {
-                    // AC-4 (UF2): the picker's Escape closes with
-                    // nothing dispatched (it is a pure selection
-                    // menu).
-                    self.shell.undo_picker = false;
-                    self.sync_undo_picker_models(window);
-                } else if self.shell.notification_surface {
-                    // The surface's Escape (US-6/W-6, D-N1): closes
-                    // with nothing dispatched (rows keep their
-                    // delivery state) and restores per the focus
-                    // contract (the census row 12).
-                    self.notification_cursor = None;
-                    window.set_notification_selected(-1);
-                    self.sync_view_context(window);
-                    if !self.exit_focus_handoff(window) {
-                        window.invoke_refocus_view();
-                    }
-                } else if self.shell.palette {
-                    // Esc / dismiss / mouse-out all mean
-                    // close-without-effect (the discard_edit shape).
-                    let outcomes = self.view_state.close_palette();
-                    self.apply_outcomes(window, &outcomes);
-                    self.finish_mutation(window);
-                } else {
+                if self.shell.menu.open {
                     // The Escape ladder (UX-R8 chunk-5 D-5, US-2/AC-4):
                     // a task-family submenu steps down first, then a
                     // main group's page, then the close — Escape 1
                     // closes the submenu, Escape 2 the menu.
+                    // Checked first to match `scope_stack` precedence: a
+                    // hamburger menu opened over another overlay closes
+                    // before the overlay underneath.
                     let was_submenu = self.active_submenu().is_some();
                     self.shell.apply(&effect, self.root_entries.len());
                     if was_submenu {
@@ -197,6 +177,37 @@ impl Adapter {
                         // model reset → staging disarm → sync.
                         self.apply_close_menu(window);
                     }
+                } else if self.shell.undo_picker {
+                    // AC-4 (UF2): the picker's Escape closes with
+                    // nothing dispatched (it is a pure selection
+                    // menu).
+                    self.shell.undo_picker = false;
+                    self.sync_undo_picker_models(window);
+                } else if self.shell.notification_surface {
+                    // The surface's Escape (US-6/W-6, D-N1): closes
+                    // with nothing dispatched (rows keep their
+                    // delivery state) and restores per the focus
+                    // contract (the census row 12).
+                    self.notification_cursor = None;
+                    window.set_notification_selected(-1);
+                    self.sync_view_context(window);
+                    if !self.exit_focus_handoff(window) {
+                        window.invoke_refocus_view();
+                    }
+                } else if self.shell.palette {
+                    // Esc / dismiss / mouse-out all mean
+                    // close-without-effect (the discard_edit shape).
+                    let outcomes = self.view_state.close_palette();
+                    self.apply_outcomes(window, &outcomes);
+                    self.finish_mutation(window);
+                } else if self.shell.habit_history {
+                    // #1743: mirror `on_habit_history_close_requested`
+                    // (zero state commands, clean close).
+                    let outcomes = self.view_state.close_habit_history();
+                    self.apply_outcomes(window, &outcomes);
+                    self.finish_mutation(window);
+                } else {
+                    self.apply_close_menu(window);
                 }
             }
             UiEffect::NotificationVerb(verb) => {

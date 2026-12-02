@@ -1617,6 +1617,9 @@ mod tests {
                     // sibling posture — the newest modal masks like
                     // its peers).
                     ContextId::ExportDialog,
+                    // The habit history dialog (#1743): non-flow modal
+                    // masking like `ExportDialog`.
+                    ContextId::HabitHistory,
                     // The alarm window (T-22, #805): the newest modal
                     // surface masks like its peers.
                     ContextId::AlarmWindow,

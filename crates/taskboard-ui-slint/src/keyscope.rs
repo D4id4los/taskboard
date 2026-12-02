@@ -148,6 +148,15 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
             ContextId::Global,
         ];
     }
+    if shell.habit_history {
+        // The habit history dialog's mask (#1743): non-flow modal mounted on
+        // `ModalDialogHost` (the `export_dialog` precedent).
+        return vec![
+            ContextId::HabitHistory,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ];
+    }
     let mut chain = Vec::with_capacity(5);
     // D-δ2: the editor element scope rides the head (non-masking,
     // keymap-unbound — its verbs are the command tables, not rows).
@@ -901,6 +910,25 @@ mod tests {
                 ContextId::RecurEditor,
                 ContextId::ViInsert,
                 ContextId::Global
+            ]
+        );
+    }
+
+    #[test]
+    fn habit_history_arms_its_masking_scope_head() {
+        let shell = KeymapShell {
+            habit_history: true,
+            view: Some(ContextId::Today),
+            ..KeymapShell::default()
+        };
+        let no_flow = Flow::None;
+        let i = inputs(&shell, &no_flow, false, false);
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::HabitHistory,
+                ContextId::ViInsert,
+                ContextId::Global,
             ]
         );
     }
