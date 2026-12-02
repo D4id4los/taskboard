@@ -349,3 +349,81 @@ fn applied_label_chip_on_task_view_binds_the_label_title() {
         },
     );
 }
+
+/// US-5/S1 (#1445): typing a valid hex colour with < 3:1 contrast against
+/// the card surface sets `label_overlay_colour_low_contrast` and mounts
+/// `LabelsPanel::low-contrast-warning` while keeping form commit enabled
+/// (non-blocking); a high-contrast colour clears the warning.
+#[test]
+fn us5_s1_labels_low_contrast_warning_non_blocking() {
+    let (_fx, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |driver: &mut SlintDriver| {
+            let mut harness = Harness::mount_on_driver_no_escape_with_settings(
+                std::mem::take(driver),
+                state,
+                UiSettings::default(),
+            );
+            harness
+                .handle
+                .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
+            harness.driver.advance_time(0);
+            harness.handle.window().invoke_labels_manage_asked();
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .window()
+                .invoke_labels_overlay_add_requested();
+            harness.driver.advance_time(0);
+
+            // Low-contrast dark colour against #262a35 card surface (< 3:1).
+            harness
+                .handle
+                .window()
+                .invoke_labels_overlay_colour_edited("2a2e39".into());
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_label_overlay_colour_valid(),
+                "low-contrast hex is still valid (non-blocking)"
+            );
+            assert!(
+                harness
+                    .handle
+                    .window()
+                    .get_label_overlay_colour_low_contrast(),
+                "low-contrast flag must engage below 3:1"
+            );
+            assert!(
+                !harness
+                    .driver
+                    .find_all_by_id("LabelsPanel::low-contrast-warning")
+                    .is_empty(),
+                "warning caption must mount for low-contrast colour"
+            );
+
+            // High-contrast bright colour clears the warning.
+            harness
+                .handle
+                .window()
+                .invoke_labels_overlay_colour_edited("31cc7c".into());
+            harness.driver.advance_time(0);
+            assert!(
+                !harness
+                    .handle
+                    .window()
+                    .get_label_overlay_colour_low_contrast(),
+                "high-contrast colour must clear low-contrast flag"
+            );
+            assert!(
+                harness
+                    .driver
+                    .find_all_by_id("LabelsPanel::low-contrast-warning")
+                    .is_empty(),
+                "warning caption must unmount for high-contrast colour"
+            );
+        },
+    );
+}

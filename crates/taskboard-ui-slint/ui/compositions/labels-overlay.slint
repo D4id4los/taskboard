@@ -45,6 +45,10 @@ export component LabelsPanel inherits Rectangle {
     // `swatch_hex` hygiene, never re-derived).
     in property <string> form-colour: "";
     in property <bool> colour-valid: true;
+    // Non-blocking WCAG SC 1.4.11 surface-contrast warning (#1445):
+    // true when the valid draft colour has < 3:1 contrast against the
+    // card surface. Commit remains enabled.
+    in property <bool> colour-low-contrast: false;
     in property <color> colour-preview;
     in property <[color]> swatches;
     in property <int> swatch-selected: -1;
@@ -313,6 +317,11 @@ export component LabelsPanel inherits Rectangle {
                         border-width: Theme.hairline-width;
                         border-color: Theme.border;
                     }
+                }
+                if (root.colour-valid && root.colour-low-contrast): low-contrast-warning := RoleText {
+                    role: Typography.caption;
+                    text-color: Semantic.warning;
+                    text: "Low contrast against card surface (< 3:1)";
                 }
                 // The colour section (labels-palette design §3.3, the
                 // shared `ColourPickerAssembly`'s `both` posture —
