@@ -52,7 +52,14 @@ this, comparing on `file:col: text` (line numbers normalized away —
     because its local run never generated them — **restored under their
     current sweep-measured names** by this chunk (commit *chore(mutation): restore five ruled-accepted survivors under their current names (#1603)*),
     together with item 10's drifted spelling `597:17 → 596:17`);
-  - **23** genuinely new domain survivors (this chunk — §4);
+  - **23** genuinely new domain survivors (this chunk — §4) — all 23
+    resolved as of ruling Q32 (2026-12-02): 16 killable survivors killed
+    by PR #1740 and 7 equivalent/log-only survivors accepted by the
+    operator's ruling Q32 (`merge.rs` `max_ts`, `pipeline.rs`
+    `log_report_applied` and `apply_push_outcomes` `*=`/`-=`,
+    `roster.rs` `derive_tombstones` `deleted_entries` — `#1738`,
+    `recur.rs` `prev_on_or_before`, `appdata.rs` `union_habit_events`)
+    — accepted-baseline entries in §6;
   - **7** genuinely new UI survivors (6 `view_state.rs`, 1
     `presentation.rs` — `connector_row_status:6635:30 > → >=`) — all
     seven resolved as of ruling Q31 (2026-12-02): five killable
@@ -103,24 +110,25 @@ gap — killed by a typed lowest-layer test in this chunk.
 | 7 | `journal.rs:773:41 replace < with <= in evict_journal_ids` | gap | killed: `a_leaf_exactly_the_age_floor_away_is_evictable` (boundary: a leaf aged exactly `JOURNAL_AGE_FLOOR` is evictable) |
 | 8 | `merge.rs:186:33 replace != with == in diff_baseline (title)` | gap | killed: `the_changed_field_diff_flags_a_field_exactly_when_it_differs_from_the_baseline` |
 | 9 | `merge.rs:188:27 replace != with == in diff_baseline (duedate)` | gap | killed: same test (both polarities of both fields) |
-| 10 | `merge.rs:196:10 replace > with >= in max_ts` | **equivalent** | §5 — proposed accepted line, not added |
+| 10 | `merge.rs:196:10 replace > with >= in max_ts` | **equivalent** | §5, §6 — accepted under ruling Q32 (2026-12-02) |
 | 11 | `merge.rs:439:21 replace += with *= in apply_label_events` | gap | killed: `apply_label_events_reports_the_mapped_event_counts` (the documented return contract `(adds, removes)`) |
 | 12 | `pipeline.rs:1640:9 replace SectionFolds::fold_break_dismissals with ()` | gap | killed: `the_reserved_break_dismissals_entry_folds_into_state_and_batch` (reserved "break" entry → state + `RecordReminderDismissal` batch action) |
-| 13 | `pipeline.rs:1792:5 replace log_report_applied with ()` | **log-only** | §6 — proposed accepted line, not added (the body is one `tracing::debug!` event) |
-| 14 | `pipeline.rs:2446:47 replace += with *= in apply_push_outcomes` | **log-only** | §6 — proposed accepted line, not added (`cancelled_ops` feeds only the "remote missing, task tombstoned" debug field) |
-| 15 | `pipeline.rs:2446:47 replace += with -= in apply_push_outcomes` | **log-only** | §6 — proposed accepted line, not added (i32 counter: `0 - 1 = -1`, no overflow panic; consumer is the same debug field — CI ground truth: all 1710 domain tests pass under the mutant, shard `domain-data-14of18`) |
+| 13 | `pipeline.rs:1792:5 replace log_report_applied with ()` | **log-only** | §6 — accepted under ruling Q32 (2026-12-02) (the body is one `tracing::debug!` event) |
+| 14 | `pipeline.rs:2446:47 replace += with *= in apply_push_outcomes` | **log-only** | §6 — accepted under ruling Q32 (2026-12-02) (`cancelled_ops` feeds only the "remote missing, task tombstoned" debug field) |
+| 15 | `pipeline.rs:2446:47 replace += with -= in apply_push_outcomes` | **log-only** | §6 — accepted under ruling Q32 (2026-12-02) (i32 counter: `0 - 1 = -1`, no overflow panic; consumer is the same debug field — CI ground truth: all 1710 domain tests pass under the mutant, shard `domain-data-14of18`) |
 | 16 | `pipeline.rs:336:40 replace match guard b == board with true in pending_board_intent` | gap | killed: `pending_board_intent_answers_only_the_queried_board` (cross-board, window and pre-read faces) |
 | 17 | `roster.rs:161:9 replace RestoreRoster::derive -> Self with Default::default()` | gap | killed: `derive_reads_the_app_state_tables_and_the_journal` |
 | 18 | `roster.rs:175:9 replace RestoreRoster::derive_tombstones -> Self with Default::default()` | gap | killed: `derive_tombstones_carries_only_the_tombstone_sections` |
-| 19 | `roster.rs:182:13 delete field deleted_entries from struct Self expression in derive_tombstones` | **equivalent** | §6 — proposed accepted line, not added (`derive_parts` over `JournalState::default()` derives an empty `deleted_entries` — the explicit `Vec::new()` write is redundant) |
+| 19 | `roster.rs:182:13 delete field deleted_entries from struct Self expression in derive_tombstones` | **equivalent** | §6 — accepted under ruling Q32 (2026-12-02), `#1738` (`derive_parts` over `JournalState::default()` derives an empty `deleted_entries` — the explicit `Vec::new()` write is redundant) |
 | 20 | `settings.rs:389:9 replace RoamingSettingValue::decode -> Option<Self> with None` | gap | killed: `a_roam_set_name_decodes_its_body_an_off_roam_set_name_is_rejected` |
 | 21 | `settings.rs:389:12 delete ! in RoamingSettingValue::decode` | gap | killed: same test (the inverted gate rejects a roam-set name and accepts an off-roam-set body) |
-| 22 | `recur.rs:1079:43 replace - with + in prev_on_or_before` | **equivalent** | §6 — proposed accepted line, not added |
-| 23 | `appdata.rs:2042:37 replace > with >= in union_habit_events` | **equivalent** | §6 — proposed accepted line, not added |
+| 22 | `recur.rs:1079:43 replace - with + in prev_on_or_before` | **equivalent** | §6 — accepted under ruling Q32 (2026-12-02) |
+| 23 | `appdata.rs:2042:37 replace > with >= in union_habit_events` | **equivalent** | §6 — accepted under ruling Q32 (2026-12-02) |
 
-**16 killed** (one `test(<module>)` commit per file: merge, journal,
-pipeline, roster, settings), **7 proposed for acceptance** (not added —
-the operator decides; §6 has the exact lines and proof sketches).
+**16 killed** by PR #1740 (one `test(<module>)` commit per file: merge,
+journal, pipeline, roster, settings), **7 accepted under operator ruling
+Q32 (2026-12-02)** (§6 has the exact accepted lines and proof sketches;
+`roster.rs:182:13` resolves `#1738`).
 
 All kill tests obey the §5 discipline: typed outcomes only
 (`matches!`/`is_some`/`is_none`/value equality of domain state), no text
@@ -172,36 +180,51 @@ names missing from that acceptance are exactly the wave-2 generation gap
 restored the ruled ones; §6 proposes the three new log-only/equivalent
 ones for the operator's ruling.
 
-## 6. Proposed `scripts/mutation-accepted.txt` lines (operator decides — NOT added by this chunk)
+## 6. Accepted `scripts/mutation-accepted.txt` lines (accepted under operator ruling Q32, 2026-12-02)
+
+All seven proposed entries below were accepted by operator ruling Q32
+(2026-12-02) and appended to `scripts/mutation-accepted.txt` (commit
+*chore(mutation): accept the seven Q32-ruled second-sweep domain
+survivors (#1738)*). All seven coordinates match both sweep 2's
+`all-missed.txt` (`32fbb5b4`) and live `HEAD` with zero line/column
+drift; accepting `roster.rs:182:13` closes `#1738`.
 
 ```
-crates/taskboard-domain/src/merge.rs:196:10: replace > with >= in max_ts # equivalent (class c): `if a > b { a } else { b }` — at a == b both branches return equal values, no input distinguishes them; CI missed the >= spelling in both sweeps while == and < were caught (PR #1651's "killed empirically" conflated the caught siblings) — issue #1607
-crates/taskboard-domain/src/pipeline.rs:1792:5: replace log_report_applied with () # log-only (class b): the body is a single tracing::debug! closing-summary event; no test-observable behaviour — issue #1603
-crates/taskboard-domain/src/pipeline.rs:2446:47: replace += with *= in apply_push_outcomes # log-only (class b): the cancelled-sibling counter feeds only a tracing::debug! field (pipeline.rs:2453); no test-observable behaviour — issue #1603
-crates/taskboard-domain/src/pipeline.rs:2446:47: replace += with -= in apply_push_outcomes # log-only (class b): i32 counter, 0 - 1 = -1 never panics (overflow checks untriggered) and the counter feeds only a tracing::debug! field (pipeline.rs:2453); CI ground truth: all 1710 domain tests pass under the mutant (shard domain-data-14of18) — issue #1603
-crates/taskboard-domain/src/roster.rs:182:13: delete field deleted_entries from struct Self expression in RestoreRoster::derive_tombstones # equivalent (class c): derive_parts over JournalState::default() derives an empty deleted_entries (the section scans only journal DeleteTimeEntry pre-images), so the explicit Vec::new() write is redundant and `Self { ..whole }` is value-identical for every input — issue #1612
-crates/taskboard-domain/src/recur.rs:1079:43: replace - with + in prev_on_or_before # equivalent (class c): the Weekly loop descends by `step` from the too-high start; every week above `wi_today` yields only days strictly after `today` (the filter drops them), and the descent lands exactly on the original start (same residue class mod `step`), so the returned Option is identical for every input — issue #1609
-crates/taskboard-domain/src/appdata.rs:2042:37: replace > with >= in union_habit_events # equivalent (class c): the branch is gated by rows_equal_ignoring_deleted (habit/kind/at/by equal); at equal `deleted` stamps the overlay row equals the base row in every field, so the mutant's insert is a no-op on the map value — issue #1606
+crates/taskboard-domain/src/merge.rs:196:10: replace > with >= in max_ts # equivalent (class c): operator ruling Q32 2026-12-02 — `if a > b { a } else { b }`: at a == b both branches return equal values, no input distinguishes them; CI missed the >= spelling in both sweeps while == and < were caught (PR #1651's "killed empirically" conflated the caught siblings) — issue #1607
+crates/taskboard-domain/src/pipeline.rs:1792:5: replace log_report_applied with () # log-only (class b): operator ruling Q32 2026-12-02 — the body is a single tracing::debug! closing-summary event; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:2446:47: replace += with *= in apply_push_outcomes # log-only (class b): operator ruling Q32 2026-12-02 — the cancelled-sibling counter feeds only a tracing::debug! field (pipeline.rs:2453); no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:2446:47: replace += with -= in apply_push_outcomes # log-only (class b): operator ruling Q32 2026-12-02 — i32 counter, 0 - 1 = -1 never panics (overflow checks untriggered) and the counter feeds only a tracing::debug! field (pipeline.rs:2453); CI ground truth: all 1710 domain tests pass under the mutant (shard domain-data-14of18) — issue #1603
+crates/taskboard-domain/src/roster.rs:182:13: delete field deleted_entries from struct Self expression in RestoreRoster::derive_tombstones # equivalent (class c): operator ruling Q32 2026-12-02 — derive_parts over JournalState::default() derives an empty deleted_entries (the section scans only journal DeleteTimeEntry pre-images), so the explicit Vec::new() write is redundant and `Self { ..whole }` is value-identical for every input — issue #1612, #1738
+crates/taskboard-domain/src/recur.rs:1079:43: replace - with + in prev_on_or_before # equivalent (class c): operator ruling Q32 2026-12-02 — the Weekly loop descends by `step` from the too-high start; every week above `wi_today` yields only days strictly after `today` (the filter drops them), and the descent lands exactly on the original start (same residue class mod `step`), so the returned Option is identical for every input — issue #1609
+crates/taskboard-domain/src/appdata.rs:2042:37: replace > with >= in union_habit_events # equivalent (class c): operator ruling Q32 2026-12-02 — the branch is gated by rows_equal_ignoring_deleted (habit/kind/at/by equal); at equal `deleted` stamps the overlay row equals the base row in every field, so the mutant's insert is a no-op on the map value — issue #1606
 ```
 
-## 7. Remaining NEW list after this chunk
+## 7. Remaining NEW list after this chunk (and post-Q32 resolution)
 
-The accepted-check over sweep 2's `all-missed.txt` (the static sweep
-output, which predates the kills) reports NEW for the 30 survivors that
-are on no accepted line: the 23 domain survivors of §4 and the 7 UI
-survivors of §2. After this chunk's PR:
+At PR #1740 time, the accepted-check over sweep 2's `all-missed.txt`
+(the static sweep output, which predates the kills) reported NEW for
+the 30 survivors that were on no accepted line: the 23 domain survivors
+of §4 and the 7 UI survivors of §2. As of ruling Q32 (2026-12-02),
+**zero unkilled, unaccepted second-sweep survivors remain**:
 
-- **16 of the 23** are verified killed (scoped mutants evidence, §8) — a
-  future sweep will not see them;
-- **7 of the 23** await the operator's acceptance ruling (§6) — until the
-  lines are added, they stay lane-red by design (real gaps never get
-  accepted silently);
+- **16 of the 23** domain survivors were verified killed by PR #1740
+  (scoped mutants evidence, §8) — a future sweep will not see them;
+- **7 of the 23** domain survivors are now accepted under operator
+  ruling Q32 (2026-12-02, §6) — `#1738` closes with the Q32 PR;
 - **the 7 UI survivors** are fully resolved: five killed by the landed
   UI chunk (PR #1736) and two accepted under ruling Q31 — the checker's
   UI-crate remainder over the *static* sweep file is only the five
   killed `view_state.rs` entries (kills do not rewrite the sweep's
-  missed.txt; the next sweep will not see them). #1600/#1602 close with
-  this chunk's PR.
+  missed.txt; the next sweep will not see them). #1600/#1602 closed
+  with PR #1740.
+
+Against the static `/var/tmp/sweep2/all-missed.txt` (`32fbb5b4`),
+`scripts/mutation-accepted-check.sh` drops from **98** to **91**
+`NEW-SURVIVOR` entries after Q32: the 21 already-killed entries (16
+domain from PR #1740 + 5 `view_state.rs` from PR #1736) plus 70
+`presentation.rs` lines whose accepted entries were intentionally
+refreshed to `HEAD` in PR #1749 (`#1718`). Zero duplicates; zero new
+stale entries.
 
 ## 8. Verification evidence
 
@@ -248,11 +271,13 @@ also note `$`-anchored patterns miss the FnValue genre (`replace fn
 with ()` does not end with the function name) — use unanchored
 function-name patterns. Filed as a backlog issue for the lane docs.
 
-Checker evidence: `scripts/mutation-accepted-check.sh --self-test`
-exits 0; the checker over sweep 2's static `all-missed.txt` reports
-exactly 30 NEW survivors — the 23 domain survivors of §4 (16 of them
-now verified killed by this chunk's tests, 7 awaiting the operator's
-§6 ruling) plus the 7 UI survivors of §2 (sibling chunk).
+Checker evidence (pre-Q31/Q32/PR-#1749 snapshot at PR #1740 time):
+`scripts/mutation-accepted-check.sh --self-test` exited 0; the checker
+over sweep 2's static `all-missed.txt` reported 30 NEW survivors — the
+23 domain survivors of §4 (16 verified killed by PR #1740's tests, 7
+then awaiting the operator's §6 ruling) plus the 7 UI survivors of §2.
+See §7 for the post-Q32 static checker count (98 → 91 `NEW-SURVIVOR`,
+zero duplicates, zero new stale entries).
 
 ## 9. Pointers
 
