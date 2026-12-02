@@ -153,6 +153,13 @@ impl Element {
         self.handle.accessible_label().map(Into::into)
     }
 
+    /// The accessible description (e.g. live brightness on the colour
+    /// picker SV square, #1503).
+    #[must_use]
+    pub fn description(&self) -> Option<String> {
+        self.handle.accessible_description().map(Into::into)
+    }
+
     /// The element's size in logical px (the geometry oracle for the
     /// layout pins — header heights, column fills, glyph squares).
     #[must_use]

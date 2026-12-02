@@ -146,6 +146,7 @@ export component ColourPickerAssembly inherits Rectangle {
                 accessible-role: AccessibleRole.slider;
                 accessible-label: "Shade";
                 accessible-value: root.sat;
+                accessible-description: "Brightness " + Math.round(root.val * 100) + "%";
                 // The nonce seam's consuming half (see the property):
                 // a bump lands keyboard focus on this scope.
                 property <int> watch-sv-focus-nonce: root.sv-focus-nonce;

@@ -388,3 +388,33 @@ fn free_only_mode_unmounts_the_grid() {
         assert_eq!(window.global::<AssemblyProbe>().get_clicks(), 0);
     });
 }
+
+/// US-6/S1 (#1503): `sv-scope` exposes a live `accessible-description`
+/// that updates whenever `val` changes (announcing the brightness axis
+/// alongside the 1-D `accessible-value` saturation axis).
+#[test]
+fn us6_s1_sv_scope_live_accessible_description() {
+    run_probe(|window| {
+        window.global::<AssemblyProbe>().set_val(0.8);
+        advance_probe_clock(0);
+        let sv = support::driver::find_by_label_on(window, "Shade")
+            .expect("sv-scope mounts with accessible-label Shade");
+        let desc_high = sv
+            .description()
+            .expect("sv-scope exposes accessible-description");
+        assert!(
+            !desc_high.is_empty(),
+            "accessible-description must be non-empty"
+        );
+
+        window.global::<AssemblyProbe>().set_val(0.25);
+        advance_probe_clock(0);
+        let desc_low = sv
+            .description()
+            .expect("sv-scope keeps accessible-description after val update");
+        assert_ne!(
+            desc_high, desc_low,
+            "accessible-description must update live when val changes"
+        );
+    });
+}
