@@ -160,6 +160,12 @@ export component TaskCard inherits Rectangle {
     // the W-1 design — only the labels are overridable).
     in property <string> done-label: "Mark task done";
     in property <string> done-undone-label: "Mark task not done";
+    // The track control's subject-aware verb pair + description (#1701):
+    // defaults carry the task wording so every task surface stays
+    // unchanged; habit rows supply the habit wording.
+    in property <string> track-start-label: "Track task";
+    in property <string> track-stop-label: "Stop tracking task";
+    in property <string> track-description: "toggles time tracking on this task";
 
     // Hover stays distinct from the emphasis ring (focus ≠ hover,
     // both may coexist — usability D2). At rest the card paints the
@@ -228,12 +234,12 @@ export component TaskCard inherits Rectangle {
         : Theme.text-secondary
     }
 
-    // The state-aware track verb pair (#1459): single-sourced between
-    // the a11y label and the tooltip arm — the tooltip never says
-    // anything the accessible tree doesn't, in both directions.
+    // The state-aware track verb pair (#1459, #1701): single-sourced
+    // between the a11y label and the tooltip arm — the tooltip never
+    // says anything the accessible tree doesn't, in both directions.
     pure function track-label() -> string {
         return root.model.track-state == TrackCardState.running-here
-            ? "Stop tracking task" : "Track task";
+            ? root.track-stop-label : root.track-start-label;
     }
 
     HorizontalLayout {
@@ -285,6 +291,26 @@ export component TaskCard inherits Rectangle {
             }
             init => { self.publish-rect(); }
             changed width => { self.publish-rect(); }
+            background: track-hit.has-hover ? Theme.surface-hover : transparent;
+            border-radius: Theme.radius-small;
+            // F8 first-click law (#1701, matching IconButton / CheckBox /
+            // GhostOpener): FocusScope MUST precede TouchArea in sibling
+            // order so TouchArea hit-tests first; a FocusScope declared
+            // after TouchArea intercepts the first MouseEvent::Pressed
+            // via focus-on-click and swallows the click.
+            track-focus := FocusScope {
+                width: 100%;
+                height: 100%;
+                focus-on-tab-navigation: false;
+                accessible-role: AccessibleRole.button;
+                // The card-own labels (distinct from the quick bar's
+                // registry-label buttons — the a11y address must be
+                // unambiguous between the popup's bar and the cards'
+                // controls; the wording is walkthrough-graded).
+                accessible-label: root.track-label();
+                // slint: track-toggled
+                accessible-action-default => { root.track-toggled(); }
+            }
             track-hit := TouchArea {
                 // The #1459 tooltip arm (the CheckBox grammar, blanket
                 // rule a): the state-aware verb pair the a11y layer
@@ -297,7 +323,7 @@ export component TaskCard inherits Rectangle {
                     if (self.hover-guard) {
                         TooltipState.hover(
                             root.track-label(),
-                            "toggles time tracking on this task",
+                            root.track-description,
                             root.hint-keys,
                             self.absolute-position.x,
                             self.absolute-position.y,
@@ -312,21 +338,6 @@ export component TaskCard inherits Rectangle {
                     TooltipState.unhover();
                     if (root.track-enabled) { root.track-toggled(); }
                 }
-            }
-            background: track-hit.has-hover ? Theme.surface-hover : transparent;
-            border-radius: Theme.radius-small;
-            track-focus := FocusScope {
-                width: 100%;
-                height: 100%;
-                focus-on-tab-navigation: false;
-                accessible-role: AccessibleRole.button;
-                // The card-own labels (distinct from the quick bar's
-                // registry-label buttons — the a11y address must be
-                // unambiguous between the popup's bar and the cards'
-                // controls; the wording is walkthrough-graded).
-                accessible-label: root.track-label();
-                // slint: track-toggled
-                accessible-action-default => { root.track-toggled(); }
             }
             Icon {
                 width: Theme.icon-size;
