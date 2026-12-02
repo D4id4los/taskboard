@@ -92,3 +92,38 @@ fn s1_hovering_the_track_control_arms_the_state_aware_tooltip() {
         assert!(!window.get_tip_pending());
     });
 }
+
+/// US-2/S1 (#1690): `done-box` clears the anchor selection ring
+/// (`padding-left: Theme.space-2`), `track-control` is vertically centred
+/// inside `TaskCard`, and active titles (`Typography.body-emphasized`)
+/// render larger/bolder than done titles (`Typography.caption`).
+#[test]
+fn us2_s1_task_card_polish_geometry_and_typography() {
+    run_probe(|window, _driver| {
+        move_pointer(window, 1.0, 1.0);
+        // 1. Left padding clears the doubled anchor selection ring.
+        assert!(
+            window.get_theme_space_2() > window.get_anchor_border_width(),
+            "flat Theme.space-2 left padding ({}) must clear anchor ring ({})",
+            window.get_theme_space_2(),
+            window.get_anchor_border_width(),
+        );
+        // 2. track-control is vertically centred in its TaskCard row.
+        let rect = window.global::<TrackRectFacts>();
+        let card_h = window.get_tc_height();
+        let expected_offset = (card_h - rect.get_height()) / 2.0;
+        let actual_offset = rect.get_y() - window.get_tc_y();
+        assert!(
+            (actual_offset - expected_offset).abs() <= 1.0,
+            "track-control must be vertically centred: actual offset {actual_offset}, expected {expected_offset}"
+        );
+        // 3. Active title (body-emphasized) is strictly wider than done title
+        //    (caption) for identical text.
+        assert!(
+            window.get_active_title_preferred_width() > window.get_done_title_preferred_width(),
+            "active title ({}) must be emphasized over done title ({})",
+            window.get_active_title_preferred_width(),
+            window.get_done_title_preferred_width(),
+        );
+    });
+}
