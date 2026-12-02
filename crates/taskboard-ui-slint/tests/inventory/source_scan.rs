@@ -187,3 +187,260 @@ pub(crate) fn is_exported(src: &Blanked, comp: &ComponentDecl) -> bool {
         .iter()
         .any(|(_, t)| *t == "export")
 }
+
+/// A hover-only `TouchArea` declared after a sibling subtree holding
+/// an `IconButton` inside the same container (#1710, OBS-7).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct HoverTouchOrderViolation {
+    pub(crate) touch_line: usize,
+    pub(crate) icon_subtree_line: usize,
+}
+
+/// 1-based line number of a byte offset in `text`.
+fn line_of(text: &str, offset: usize) -> usize {
+    text[..offset.min(text.len())]
+        .bytes()
+        .filter(|&b| b == b'\n')
+        .count()
+        + 1
+}
+
+/// Whether the header slice immediately before a child `{` introduces
+/// a Slint element instantiation, returning its element type name.
+/// Rejects handler/function/type-definition blocks (`=>`, `->`,
+/// `function`, `callback`, `struct`, `enum`, `global`).
+fn child_element_type(src: &Blanked, header: Range<usize>) -> Option<&str> {
+    let bytes = src.text.as_bytes();
+    // Narrow to the statement tail after the last `;` or `}` in header.
+    let tail_start = (header.start..header.end)
+        .rev()
+        .find(|&i| bytes[i] == b';' || bytes[i] == b'}')
+        .map_or(header.start, |i| i + 1);
+    let tokens = src.tokens(tail_start..header.end);
+    let &(_, last) = tokens.last()?;
+    if !last.as_bytes().first().is_some_and(u8::is_ascii_uppercase) {
+        return None;
+    }
+    if tokens.iter().any(|&(_, t)| {
+        matches!(
+            t,
+            "=>" | "function" | "callback" | "struct" | "enum" | "global"
+        )
+    }) {
+        return None;
+    }
+    // `-> ReturnType {` on a function signature has `->` before the type.
+    if src.text[tail_start..header.end].contains("->") {
+        return None;
+    }
+    Some(last)
+}
+
+/// Whether a `TouchArea` body has no pointer-activation callbacks
+/// (`clicked`, `double-clicked`, `pointer-event`, `moved`,
+/// `scroll-event`) — i.e., hover-only (empty or `changed has-hover`
+/// paint/tooltip only).
+fn is_hover_only_touch_area(src: &Blanked, body: Range<usize>) -> bool {
+    const ACTIVATION_CALLBACKS: &[&str] = &[
+        "clicked",
+        "double-clicked",
+        "pointer-event",
+        "moved",
+        "scroll-event",
+    ];
+    let tokens = src.tokens(body);
+    !tokens.windows(2).any(|pair| {
+        ACTIVATION_CALLBACKS.contains(&pair[0].1) && (pair[1].1 == "=>" || pair[1].1 == "(")
+    })
+}
+
+/// Scans a single brace block's direct child elements for hover-only
+/// `TouchArea`s declared after any sibling subtree containing an
+/// `IconButton`, recursing into all child element blocks.
+fn scan_block_for_hover_touch_order(
+    src: &Blanked,
+    block_body: Range<usize>,
+    child_depth: usize,
+    out: &mut Vec<HoverTouchOrderViolation>,
+) {
+    let bytes = src.text.as_bytes();
+    let mut cursor = block_body.start;
+    let mut header_start = block_body.start;
+    let mut first_icon_subtree: Option<usize> = None;
+
+    while cursor < block_body.end {
+        if bytes[cursor] == b'{' && src.depth[cursor] == child_depth {
+            let Some(child_body) = src.body(cursor) else {
+                break;
+            };
+            let next_cursor = child_body.end + 1;
+            if let Some(ty) = child_element_type(src, header_start..cursor) {
+                if ty == "TouchArea" && is_hover_only_touch_area(src, child_body.clone()) {
+                    if let Some(icon_open) = first_icon_subtree {
+                        out.push(HoverTouchOrderViolation {
+                            touch_line: line_of(&src.text, cursor),
+                            icon_subtree_line: line_of(&src.text, icon_open),
+                        });
+                    }
+                } else {
+                    let holds_icon_button = ty == "IconButton"
+                        || src
+                            .tokens(child_body.clone())
+                            .iter()
+                            .any(|&(_, tok)| tok == "IconButton");
+                    if holds_icon_button && first_icon_subtree.is_none() {
+                        first_icon_subtree = Some(cursor);
+                    }
+                    scan_block_for_hover_touch_order(src, child_body, child_depth + 1, out);
+                }
+            }
+            cursor = next_cursor;
+            header_start = next_cursor;
+            continue;
+        }
+        cursor += 1;
+    }
+}
+
+/// Returns every violation in `source` where a hover-only `TouchArea`
+/// is declared after a sibling subtree containing an `IconButton`
+/// (#1710).
+pub(crate) fn hover_touch_order_violations(source: &str) -> Vec<HoverTouchOrderViolation> {
+    let blanked = Blanked::blank(source);
+    let mut violations = Vec::new();
+    for comp in declared_components(&blanked) {
+        scan_block_for_hover_touch_order(
+            &blanked,
+            comp.body_open + 1..comp.body_end,
+            1,
+            &mut violations,
+        );
+    }
+    violations
+}
+
+/// Collects every `.slint` file under `crates/taskboard-ui-slint/ui/`
+/// recursively, sorted deterministically.
+fn all_ui_slint_files() -> Vec<std::path::PathBuf> {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("ui dir readable") {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "slint") {
+                out.push(path);
+            }
+        }
+    }
+    let ui = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let mut files = Vec::new();
+    walk(&ui, &mut files);
+    files.sort();
+    files
+}
+
+/// #1710 gate (OBS-7): in every `.slint` file under `ui/`, any
+/// hover-only `TouchArea` inside a container that also hosts
+/// `IconButton`s must be declared BEFORE the subtree containing the
+/// `IconButton`s (Slint hit-tests later siblings first; declaring the
+/// hover-only `TouchArea` after the content swallows button clicks).
+#[test]
+fn hover_only_touch_area_must_precede_icon_button_subtrees() {
+    let ui = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let mut findings = Vec::new();
+    for path in all_ui_slint_files() {
+        let src = std::fs::read_to_string(&path).expect("slint source readable");
+        let rel = path
+            .strip_prefix(&ui)
+            .expect("path under ui/")
+            .to_string_lossy();
+        for v in hover_touch_order_violations(&src) {
+            findings.push(format!(
+                "{rel}:{} (hover-only TouchArea declared after IconButton subtree at line {})",
+                v.touch_line, v.icon_subtree_line
+            ));
+        }
+    }
+    assert!(
+        findings.is_empty(),
+        "hover-only TouchArea must precede any sibling subtree holding IconButtons (#1710):\n{}",
+        findings.join("\n")
+    );
+}
+
+#[test]
+fn hover_touch_order_scanner_flags_late_hover_touch_and_accepts_clean_patterns() {
+    let violating = r#"
+export component BadRow inherits Rectangle {
+    for row[i] in root.rows: Rectangle {
+        HorizontalLayout {
+            IconButton { label: "Edit"; }
+        }
+        row-touch := TouchArea {}
+    }
+}
+"#;
+    assert_eq!(
+        hover_touch_order_violations(violating),
+        vec![HoverTouchOrderViolation {
+            touch_line: 7,
+            icon_subtree_line: 4,
+        }]
+    );
+
+    let violating_hover_handler = r#"
+export component BadHoverRow inherits Rectangle {
+    HorizontalLayout {
+        IconButton { label: "Restore"; }
+    }
+    row-touch := TouchArea {
+        changed has-hover => { root.hovered = self.has-hover; }
+    }
+}
+"#;
+    assert_eq!(
+        hover_touch_order_violations(violating_hover_handler).len(),
+        1
+    );
+
+    let clean_before = r#"
+export component GoodRow inherits Rectangle {
+    for row[i] in root.rows: Rectangle {
+        row-touch := TouchArea {}
+        HorizontalLayout {
+            IconButton { label: "Edit"; }
+        }
+    }
+}
+"#;
+    assert_eq!(hover_touch_order_violations(clean_before), Vec::new());
+
+    let clean_separate_cell = r#"
+export component GoodCellRow inherits Rectangle {
+    HorizontalLayout {
+        VerticalLayout {
+            row-touch := TouchArea {
+                changed has-hover => {}
+            }
+        }
+        IconButton { label: "Act"; }
+    }
+}
+"#;
+    assert_eq!(
+        hover_touch_order_violations(clean_separate_cell),
+        Vec::new()
+    );
+
+    let clean_interactive = r#"
+export component InteractiveTouch inherits Rectangle {
+    HorizontalLayout {
+        IconButton { label: "Act"; }
+    }
+    row-touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+"#;
+    assert_eq!(hover_touch_order_violations(clean_interactive), Vec::new());
+}
