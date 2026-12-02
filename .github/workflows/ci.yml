@@ -105,6 +105,30 @@ jobs:
           shellcheck --version
           shellcheck -x scripts/*.sh .githooks/*
 
+      - name: Workflow & Composite-Action Lint
+        # Guards every .github/workflows/*.yml and .github/actions/*/action.yml
+        # against the #1682 dangling-step class, unknown top-level/job keys,
+        # malformed `on:` triggers, and dangling local `uses: ./…` paths (#1735).
+        # Uses only PyYAML (ubuntu-latest ships it; falls back to python3-yaml
+        # with the #1671 apt retry discipline when absent).
+        run: |
+          set -euo pipefail
+          if ! python3 -c 'import yaml' 2>/dev/null; then
+            apt_opts=(-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+            install_once() {
+              sudo apt-get "${apt_opts[@]}" update \
+                && sudo apt-get "${apt_opts[@]}" install -y --fix-missing python3-yaml \
+                && sudo apt-get "${apt_opts[@]}" install -y python3-yaml
+            }
+            if ! install_once; then
+              echo "::warning::apt-get install failed on attempt 1/2 — retrying once after 15s" >&2
+              sleep 15
+              install_once
+            fi
+          fi
+          python3 scripts/check-workflows.py --self-test
+          python3 scripts/check-workflows.py
+
       - name: Worktree Doctor Fixture Test
         # The #1185 grace window's decision rows (fresh → KEEP, aged →
         # REMOVE, unique-commit branch → KEEP) and #1654 per-branch target-dir
