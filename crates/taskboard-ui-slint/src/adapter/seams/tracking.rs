@@ -125,10 +125,9 @@ pub(in crate::adapter) fn install_tracking_seams(
         return;
     };
     let outcomes = a.view_state.open_track_entry_form(subject, None);
+    a.seed_track_form(None);
     a.apply_outcomes(&window, &outcomes);
     a.finish_mutation(&window);
-    a.seed_track_form(None);
-    a.refresh_forced(&window);
 
     });
 
@@ -155,8 +154,8 @@ pub(in crate::adapter) fn install_tracking_seams(
         return;
     }
     let outcomes = a.view_state.open_entry_date_picker();
-    a.apply_outcomes(&window, &outcomes);
-    // Seed the fresh child's picker state (the level mints clean):
+    // Seed the fresh child's picker state (the level mints clean)
+    // before `apply_outcomes` so the open lands in one pass (#1751):
     // `date_text`'s anchor — the flattened toggle's noon arithmetic
     // verbatim.
     let date_text = a
@@ -178,7 +177,7 @@ pub(in crate::adapter) fn install_tracking_seams(
             &chrono::Local,
         );
     }
-    a.refresh_forced(&window);
+    a.apply_outcomes(&window, &outcomes);
 
     });
     // The date-grid overlay's light-dismiss (the overlay migration,
@@ -194,7 +193,7 @@ pub(in crate::adapter) fn install_tracking_seams(
         a.finish_mutation(&window);
         // The drop is pure presentation (no command): the flag's
         // unmount is the forced pass's derive — the date-picker
-        // dismissal's shape.
+        // dismissal's shape (coalesced by `install_seam!` batching).
         a.refresh_forced(&window);
     }
 
@@ -436,10 +435,9 @@ pub(in crate::adapter) fn install_tracking_seams(
         return;
     };
     let outcomes = a.view_state.open_track_entry_form(subject, Some(entry));
+    a.seed_track_form(Some(entry));
     a.apply_outcomes(&window, &outcomes);
     a.finish_mutation(&window);
-    a.seed_track_form(Some(entry));
-    a.refresh_forced(&window);
 
     });
 

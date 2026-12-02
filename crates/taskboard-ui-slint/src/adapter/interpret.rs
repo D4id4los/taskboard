@@ -17,9 +17,15 @@ use crate::view_state::{Flow, FlowOutcome, FocusEdge};
 impl Adapter {
     /// The D9 interpretation table: one `match (flow, effect)` whose
     /// arms route to `view_state` methods named by what they do.
+    pub(in crate::adapter) fn interpret(&mut self, window: &AppWindow, effect: UiEffect) {
+        self.begin_refresh_batch();
+        self.interpret_inner(window, effect);
+        self.end_refresh_batch(window);
+    }
+
     #[allow(clippy::too_many_lines)] // one decision table, kept flat for review
     #[allow(clippy::match_same_arms)] // one arm per matrix decision
-    pub(in crate::adapter) fn interpret(&mut self, window: &AppWindow, effect: UiEffect) {
+    fn interpret_inner(&mut self, window: &AppWindow, effect: UiEffect) {
         let compact = Self::is_compact(window);
         let state = self.state.load();
         let mut flow = self.responding_flow();
@@ -1267,7 +1273,7 @@ impl Adapter {
             // view-state flow; the synthetic exit now tears the
             // native drag down and its `drag-finished(none)` echo is
             // absorbed by the flow-guarded seam.
-            Self::teardown_runtime_drag(window);
+            self.teardown_runtime_drag(window);
         }
         // The control walk (round-3 D25): the traversal re-injection
         // runs after the outcomes, outside the table — the walk never
@@ -1320,6 +1326,10 @@ impl Adapter {
         const FAMILY_TODAY: i32 = 2;
         const FAMILY_STACK: i32 = 3;
         const FAMILY_REVIEW: i32 = 4;
+        if self.refresh_batch_depth > 0 {
+            self.pending_scroll_page_hint = Some(down);
+            return;
+        }
         #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
         let to_hint_index = |value: usize| value as i32;
         let page = if down { 1 } else { -1 };
@@ -1440,6 +1450,10 @@ impl Adapter {
         window: &AppWindow,
         before: crate::view_state::WalkFocus,
     ) {
+        if self.refresh_batch_depth > 0 {
+            self.pending_focus_scroll_hint.get_or_insert(before);
+            return;
+        }
         // The generalized no-change guard (A5a D-2, #1302): a landing
         // whose whole subject tuple (task, habit, roster) is unchanged
         // re-arms nothing — the ends-hold law, widened from the
@@ -1630,12 +1644,23 @@ impl Adapter {
     /// and fires `drag-finished(none)` — absorbed by the flow-guarded
     /// seam: the view-state flow is already gone, and `TouchArea`'s
     /// Exit arm clears `pressed`/hover so the real release cannot
-    /// degrade into `clicked`. The one synthetic event: the runtime
-    /// exposes no other public in-flight-drag cancel.
-    pub(in crate::adapter) fn teardown_runtime_drag(window: &AppWindow) {
-        window
-            .window()
-            .dispatch_event(slint::platform::WindowEvent::PointerExited);
+    /// degrade into `clicked`. Deferred onto a zero-duration one-shot
+    /// timer (the `dispatch_traversal` precedent, #1751) so
+    /// `dispatch_event` runs outside the current `Adapter` borrow and
+    /// `ensure_tree_instantiated` can never re-enter `borrow_mut()`.
+    pub(in crate::adapter) fn teardown_runtime_drag(&self, window: &AppWindow) {
+        let weak = window.as_weak();
+        self.drag_teardown_timer.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::ZERO,
+            move || {
+                if let Some(window) = weak.upgrade() {
+                    window
+                        .window()
+                        .dispatch_event(slint::platform::WindowEvent::PointerExited);
+                }
+            },
+        );
     }
 
     /// vi's insert intent (D5): `i`/`a` open the view's editing flow
@@ -2295,7 +2320,7 @@ impl Adapter {
                 self.scale_drag = None;
                 self.apply_outcomes(window, &outcomes);
                 if was_drag {
-                    Self::teardown_runtime_drag(window);
+                    self.teardown_runtime_drag(window);
                 }
             }
             Resolve::SettleThenRun => {

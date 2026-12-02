@@ -52,20 +52,23 @@ impl Adapter {
         // UX-R8 D-4's settle arm: every foreign settle clears the
         // selection alongside the flow settle — even with no flow
         // level live (the empty-selection early return below must
-        // not skip it).
-        if !self.view_state.selection().is_empty() {
-            let outcomes = self.view_state.clear_selection();
+        // not skip it). Combine outcomes into one `apply_outcomes`
+        // call (#1751).
+        let mut outcomes = if self.view_state.selection().is_empty() {
+            Vec::new()
+        } else {
+            self.view_state.clear_selection()
+        };
+        let flow = self.view_state.flow().clone();
+        let was_drag = matches!(flow, Flow::DragMove { .. });
+        if !matches!(flow, Flow::None) {
+            outcomes.extend(self.view_state.settle_foreign(state));
+        }
+        if !outcomes.is_empty() {
             self.apply_outcomes(window, &outcomes);
         }
-        let flow = self.view_state.flow().clone();
-        if matches!(flow, Flow::None) {
-            return;
-        }
-        let was_drag = matches!(flow, Flow::DragMove { .. });
-        let outcomes = self.view_state.settle_foreign(state);
-        self.apply_outcomes(window, &outcomes);
         if was_drag {
-            Self::teardown_runtime_drag(window);
+            self.teardown_runtime_drag(window);
         }
     }
 
@@ -521,14 +524,17 @@ impl Adapter {
 
     /// The armed walk child dies with the row step (N3b): the
     /// flattened model's next-row clear — the child's Cancelled end
-    /// through the one exit seam.
-    pub(in crate::adapter) fn end_armed_walk_child(&mut self, window: &AppWindow) {
+    /// through the one exit seam. Returns whether a child was ended so
+    /// the caller emits a single `RefreshNow` (#1751).
+    pub(in crate::adapter) fn end_armed_walk_child(&mut self) -> bool {
         if self.view_state.walk_date_child() || self.view_state.walk_file_armed().is_some() {
             let state = self.state.load();
             let _ = self
                 .view_state
                 .end_top_flow_with(&state, crate::surfaces::GuestExit::Cancelled);
-            self.refresh_forced(window);
+            true
+        } else {
+            false
         }
     }
 
@@ -537,14 +543,15 @@ impl Adapter {
     /// skip law lands on the next open stage).
     pub(in crate::adapter) fn step_walk_row(
         &mut self,
-        window: &AppWindow,
+        _window: &AppWindow,
         rows: crate::view_state::WalkRows,
     ) -> Vec<FlowOutcome> {
-        self.end_armed_walk_child(window);
+        let child_ended = self.end_armed_walk_child();
         self.view_state
             .walk_tally_note(crate::view_state::WalkTallyNote::Left);
         match self.view_state.review_walk_next_row(rows) {
             WalkStep::Advanced => vec![FlowOutcome::RefreshNow],
+            _ if child_ended => vec![FlowOutcome::RefreshNow],
             _ => Vec::new(),
         }
     }
@@ -554,14 +561,18 @@ impl Adapter {
     /// pass straight through to Prompts).
     pub(in crate::adapter) fn finish_walk_row(
         &mut self,
-        window: &AppWindow,
+        _window: &AppWindow,
         rows: crate::view_state::WalkRows,
         step: Vec<FlowOutcome>,
     ) -> Vec<FlowOutcome> {
-        self.end_armed_walk_child(window);
+        let child_ended = self.end_armed_walk_child();
         let mut outcomes = step;
         match self.view_state.review_walk_next_row(rows) {
             WalkStep::Advanced => {
+                outcomes.push(FlowOutcome::RefreshNow);
+                outcomes
+            }
+            _ if child_ended => {
                 outcomes.push(FlowOutcome::RefreshNow);
                 outcomes
             }

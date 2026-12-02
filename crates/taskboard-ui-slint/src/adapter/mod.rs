@@ -748,6 +748,38 @@ pub(crate) struct Adapter {
     /// *after* the outcomes' model push (a mid-loop push would race
     /// the remounted cell's init/changed edges).
     applying_outcomes: bool,
+    /// Nesting depth of active refresh-coalescing turns (callbacks,
+    /// `intercept`, `route`, `apply_effect`, `interpret`, repaint tick).
+    /// While `> 0`, `refresh_forced` records `refresh_deferred = true`
+    /// and syncs the shell's view context without running
+    /// `models::push` (#1751).
+    refresh_batch_depth: usize,
+    refresh_deferred: bool,
+    /// Set when `apply_outcomes` observes a flow end while batched;
+    /// flushed after the single `refresh_forced` at turn exit so
+    /// `FocusFacts` and view refocus land on freshly pushed models
+    /// (#1751).
+    pending_flow_ended: bool,
+    /// Set when `apply_effect` observes a `view_identity` swap while
+    /// batched; stores `walk_carried` so the exit handoff runs after
+    /// the single `refresh_forced` rebuilds `self.tables` (#1751).
+    pending_identity_handoff: Option<bool>,
+    /// First pre-turn `WalkFocus` captured by `push_focus_scroll_hint`
+    /// while batched; flushed after `refresh_forced` rebuilds
+    /// `self.tables` (#1751).
+    pending_focus_scroll_hint: Option<crate::view_state::WalkFocus>,
+    /// Pending `ScrollUp`/`ScrollDown` direction captured while
+    /// batched; flushed after `refresh_forced` rebuilds `self.tables`
+    /// (#1751).
+    pending_scroll_page_hint: Option<bool>,
+    /// True if `sync_view_context` ran while batched and deferred
+    /// `sync_focus_origin` to turn exit (#1751).
+    pending_focus_origin_sync: bool,
+    /// Runtime single-pass witness (#1751): counts `models::push`
+    /// passes executed during the outermost batch turn; asserted `<= 1`
+    /// at exit.
+    #[cfg(any(debug_assertions, test))]
+    turn_derive_passes: usize,
     /// The quick-list digit filters' armed flags (round-5 F10,
     /// D-3.5): armed by the field's own `edited` keystroke; disarmed
     /// at every open (the quick toggles), every picker-source mirror
@@ -926,6 +958,12 @@ pub(crate) struct Adapter {
     /// so the re-injection defers to the next event-loop turn. Held
     /// because a dropped [`slint::Timer`] cancels itself.
     walk_timer: slint::Timer,
+    /// Deferred drag-teardown one-shot (#1751): fires the synthetic
+    /// `PointerExited` after the current adapter borrow releases, so
+    /// `WindowInner::ensure_tree_instantiated` never re-enters a
+    /// `view-mounted` callback (`SettingsView.init`) while `Adapter` is
+    /// mutably borrowed.
+    drag_teardown_timer: slint::Timer,
 }
 
 /// The adapter seam scaffold (chunk 4.2, plan §5): splices the
@@ -977,7 +1015,11 @@ macro_rules! install_seam {
             // interaction un-arms the pending re-grab — the echo
             // window it rode closed with the push.
             $a.refocus_create_armed.set(false);
-            $body
+            $a.begin_refresh_batch();
+            #[allow(clippy::redundant_closure_call)] // captures early `return`s so end_refresh_batch always runs
+            let seam_result = (|| $body)();
+            $a.end_refresh_batch(&$w);
+            seam_result
         });
     }};
     // the non-mut spelling of the default arm: one occupant
@@ -1017,7 +1059,11 @@ macro_rules! install_seam {
             // interaction un-arms the pending re-grab — the echo
             // window it rode closed with the push.
             $a.refocus_create_armed.set(false);
-            $body
+            $a.begin_refresh_batch();
+            #[allow(clippy::redundant_closure_call)] // captures early `return`s so end_refresh_batch always runs
+            let seam_result = (|| $body)();
+            $a.end_refresh_batch(&$w);
+            seam_result
         });
     }};
     (window: $window:ident . $on:ident, adapter: $adapter:expr; [bare_mut]
@@ -1059,7 +1105,11 @@ macro_rules! install_seam {
             let Ok(mut $a) = seam_adapter.try_borrow_mut() else {
                 return;
             };
-            $body
+            $a.begin_refresh_batch();
+            #[allow(clippy::redundant_closure_call)] // captures early `return`s so end_refresh_batch always runs
+            let seam_result = (|| $body)();
+            $a.end_refresh_batch(&$w);
+            seam_result
         });
     }};
 }
@@ -1198,6 +1248,15 @@ pub(crate) fn install(
         focus_handover: FocusHandover::None,
         focus_origin: None,
         applying_outcomes: false,
+        refresh_batch_depth: 0,
+        refresh_deferred: false,
+        pending_flow_ended: false,
+        pending_identity_handoff: None,
+        pending_focus_scroll_hint: None,
+        pending_scroll_page_hint: None,
+        pending_focus_origin_sync: false,
+        #[cfg(any(debug_assertions, test))]
+        turn_derive_passes: 0,
         preset,
         editor_clipboard: None,
         editor_mark: None,
@@ -1280,6 +1339,7 @@ pub(crate) fn install(
         habit_quota_draft: None,
         walk_reentry: Rc::clone(&walk_flag),
         walk_timer: slint::Timer::default(),
+        drag_teardown_timer: slint::Timer::default(),
         flow_open: FlowLiveness::Flowless,
         tables: IdTables::default(),
         models: crate::models::PushModels::default(),
