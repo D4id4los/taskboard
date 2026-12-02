@@ -7529,6 +7529,90 @@ mod tests {
         assert_eq!(merged.remote_seen, Some(ts(BASE + 300)));
     }
 
+    #[test]
+    fn pending_board_intent_answers_only_the_queried_board() {
+        // The board-scoped intent probe: an op counts for the queried
+        // board only when the op's own board matches AND it was queued
+        // after the cycle's read — never by op shape alone.
+        let board_a = BoardId::from_uuid(uuid::Uuid::from_u128(81));
+        let board_b = BoardId::from_uuid(uuid::Uuid::from_u128(82));
+        let outbox = [
+            PendingOp {
+                op_id: OpId(uuid::Uuid::from_u128(10)),
+                op: LocalOp::UpdateBoard(board_a),
+                queued_at: ts(BASE + 120),
+            },
+            PendingOp {
+                op_id: OpId(uuid::Uuid::from_u128(11)),
+                op: LocalOp::DeleteBoard(board_a),
+                queued_at: ts(BASE + 120),
+            },
+            // A pre-read op: outside the post-read window.
+            PendingOp {
+                op_id: OpId(uuid::Uuid::from_u128(12)),
+                op: LocalOp::UpdateBoard(board_a),
+                queued_at: ts(BASE),
+            },
+        ];
+        assert_eq!(
+            pending_board_intent(&outbox, board_a, ts(BASE + 60)),
+            (true, true),
+            "the op's own board sees both post-read intents"
+        );
+        assert_eq!(
+            pending_board_intent(&outbox, board_b, ts(BASE + 60)),
+            (false, false),
+            "another board sees none of them"
+        );
+        assert_eq!(
+            pending_board_intent(&outbox, board_a, ts(BASE + 300)),
+            (false, false),
+            "a read after every queue instant sees none"
+        );
+    }
+
+    #[test]
+    fn the_reserved_break_dismissals_entry_folds_into_state_and_batch() {
+        // The board-level reserved entry ("break") folds additively: the
+        // row lands in the fold's state copy AND the persistence batch
+        // (batch ≡ view by construction) — no rule-existence check.
+        let state = base_state(bound_task(1));
+        let rule = crate::ids::BreakRuleId::from_uuid(uuid::Uuid::from_u128(0xb0));
+        let occurrence = ts(BASE + 1_000);
+        let entry = crate::appdata::DismissalsEntry {
+            dismissals: [(
+                crate::appdata::break_dismissal_wire_key(rule, occurrence),
+                crate::appdata::DismissalEntry::Dismissed {
+                    dismissed_at: ts(BASE + 200),
+                    by: None,
+                },
+            )]
+            .into(),
+            unknown: std::collections::BTreeMap::new(),
+        };
+
+        let mut folds = SectionFolds::new(&state);
+        folds.fold_break_dismissals(Some(&entry));
+        let actions = folds.dismissal_actions.clone();
+        let folded = folds.into_folded();
+
+        let row = crate::reminders::ReminderDismissal {
+            reminder: crate::reminders::ReminderRef::Break(rule),
+            occurrence,
+            dismissed_at: ts(BASE + 200),
+        };
+        assert_eq!(
+            folded.dismissals,
+            Some(std::collections::BTreeSet::from([row])),
+            "the reserved dismissal lands in the fold's state"
+        );
+        assert_eq!(
+            actions,
+            vec![PersistenceAction::RecordReminderDismissal(row)],
+            "the same row rides the batch"
+        );
+    }
+
     // ---- F3-10: the board arms of the R9 decision table ---------------
 
     #[test]
