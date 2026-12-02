@@ -10823,4 +10823,118 @@ mod edit_recur_tests {
             "the tombstoned board ends the mount"
         );
     }
+
+    // -- 2026-12-01 complete-sweep survivor kills (#1602) ----------------
+
+    /// The shift-walk extension steps from a mid-board card: the
+    /// direction and the current reading-order index ADD, so focus
+    /// `b` (second of three) plus Right lands on `c` — a subtraction
+    /// would fall back behind the focus onto `a`.
+    #[test]
+    fn extend_selection_walk_from_the_second_card_steps_forward() {
+        let (state, _, _, [_a, b, c]) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.focused_task = Some(b);
+        vs.selection.reset(b);
+        let _ = vs.extend_selection_walk(&state, 1);
+        assert_eq!(vs.focused_task, Some(c), "the walk steps past the focus");
+        assert_eq!(
+            vs.selection.members,
+            [b, c].into_iter().collect::<BTreeSet<TaskId>>(),
+            "the stepped-to card joins; the card behind does not"
+        );
+    }
+
+    /// The multi-drag branch gates on the dragged card's membership:
+    /// a live selection that does NOT contain the dragged task must
+    /// leave it the sole mover — the membership check is `&&` with
+    /// the non-emptiness gate, so an `||` would hijack the move to
+    /// the selection's members instead.
+    #[test]
+    fn confirm_drag_move_moves_the_dragged_card_when_the_selection_excludes_it() {
+        let (state, _, [_s0, s1], [a, b, c]) = fixture();
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.selection.reset(b);
+        let _ = vs.selection_toggle(c);
+        let _ = vs.begin_drag_move(&state, a);
+        let _ = vs.drag_target(&state, s1);
+        let outcomes = vs.confirm_drag_move(&state);
+        let moved: Vec<TaskId> = outcomes
+            .iter()
+            .filter_map(|o| match o {
+                FlowOutcome::Command(StateCommand::MoveTask { id, .. }) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            moved,
+            vec![a],
+            "the dragged card moves alone; the unrelated selection rides along"
+        );
+    }
+
+    /// The entries overlay's dead-subject strand under a live detail:
+    /// the tracked task dying ends the overlay while the detail view
+    /// stays mounted over a DIFFERENT, live subject — the view-leave
+    /// strand alone cannot carry this (the view never leaves).
+    #[test]
+    fn reconcile_drops_the_entries_overlay_when_its_own_subject_dies_under_a_live_detail() {
+        let (mut state, _, _, [a, b, _c]) = fixture();
+        let mut vs = detail_root(b);
+        let _ = vs.mount_child(Flow::TrackEntries { task: a });
+        state.tasks.get_mut(&a).expect("task").deleted = true;
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "the dead tracked subject ends the overlay"
+        );
+    }
+
+    /// The labels overlay's dead-task strand under a live detail (the
+    /// entries twin): the subject enum's Task arm carries its own
+    /// liveness check — the view-leave strand cannot cover it while
+    /// the detail stays mounted over another live subject.
+    #[test]
+    fn reconcile_drops_the_task_labels_overlay_when_its_own_subject_dies_under_a_live_detail() {
+        let (mut state, _, _, [a, b, _c]) = fixture();
+        let mut vs = detail_root(b);
+        let _ = vs.mount_child(Flow::Labels {
+            subject: LabelOverlaySubject::Task(a),
+        });
+        state.tasks.get_mut(&a).expect("task").deleted = true;
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "the dead label subject ends the mount"
+        );
+    }
+
+    /// The subtree drop keeps the innocent level BELOW the outermost
+    /// matching overlay: the truncate is `index + 1` — the overlay's
+    /// own chain slot — so an editor mounted beneath the overlay
+    /// survives the dead-subject prune above it.
+    #[test]
+    fn reconcile_keeps_the_level_below_the_dropped_overlay_subtree() {
+        let (mut state, _, _, [a, b, _c]) = fixture();
+        let mut vs = detail_root(b);
+        // An innocent editor level beneath the overlay: its own live
+        // subject keeps it out of every prune arm.
+        let _ = vs.mount_child(Flow::EditTitle {
+            subject: EditSubject::Task(b),
+        });
+        let _ = vs.mount_child(Flow::TrackEntries { task: a });
+        state.tasks.get_mut(&a).expect("task").deleted = true;
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::EditTitle {
+                subject: EditSubject::Task(b)
+            },
+            "the subtree drop ends the overlay, not the editor beneath it"
+        );
+    }
 }
