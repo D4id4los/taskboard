@@ -1,0 +1,1198 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Modal-surface keymap context-head & raw-stroke dismiss reachability gate
+//! (#1709; mechanisation candidate from OBS-14 / #1693).
+//!
+//! Enforces two invariants for every modal / overlay surface in the shell
+//! across every shipped keymap preset (`Standard`, `Emacs`, `Vi`):
+//!
+//! 1. **Scope-head arming & preset dismiss binding** (keymap / `keyscope`
+//!    layer, pure — no layout): opening the surface arms a context head
+//!    distinct from the underlying view (or an explicit doorway intercept
+//!    arm), and at least one raw stroke sequence in that visible scope
+//!    resolves through [`KeymapResolver`] to one of the surface's dismiss
+//!    actions in EVERY preset.
+//! 2. **Raw-stroke dismissal through the mounted window** (harness layer,
+//!    never calling `dispatch_action(<dismiss>)`): opening each modal
+//!    surface on a real mounted [`taskboard_ui_slint::AppWindow`] under
+//!    every preset and delivering raw keystrokes via [`Harness::stroke`]
+//!    closes the surface with zero [`StateCommand`]s dispatched.
+//!
+//! Known violators are recorded in explicit, commented exemption ledgers
+//! naming their tracking issues — never silently skipped. Both ledgers are
+//! bidirectional: once a tracked violator is fixed, the gate fails loudly
+//! (`StaleExemption`) so the exemption is removed and the surface joins the
+//! enforced set.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+
+use slint::ComponentHandle as _;
+use taskboard_domain::{AppState, StateCommand};
+use taskboard_ui_slint::actions::{ActionId, ContextId};
+use taskboard_ui_slint::keymap::stroke::{self, Stroke};
+use taskboard_ui_slint::keymap::{Keymap, Preset};
+use taskboard_ui_slint::keyscope::{self, ScopeInputs, scope_stack};
+use taskboard_ui_slint::resolver::{KeymapResolver, Resolution};
+use taskboard_ui_slint::router::Mode;
+use taskboard_ui_slint::shell::{KeymapShell, MenuState};
+use taskboard_ui_slint::surfaces::FlowTag;
+use taskboard_ui_slint::view_state::Flow;
+use taskboard_ui_slint::{KeyboardState, UiSettings};
+
+use crate::habit_surface_journeys::state_habit;
+use crate::small_gated_journeys::seed_daily_recur;
+use crate::support;
+use crate::support::driver::{DriverOptions, JourneyDriver as _, SlintDriver};
+use crate::support::fixture;
+use crate::support::harness::Harness;
+use crate::walk_planner_support as planner_support;
+
+const ALL_PRESETS: [Preset; 3] = [Preset::Standard, Preset::Emacs, Preset::Vi];
+
+fn parse(spelling: &str) -> Stroke {
+    stroke::parse(spelling).unwrap_or_else(|e| panic!("{spelling:?} parses as stroke: {e}"))
+}
+
+// ---------------------------------------------------------------------------
+// 1. Exhaustive FlowTag classification (compile-time coverage guard)
+// ---------------------------------------------------------------------------
+
+/// Classification of every [`FlowTag`] variant with respect to modal overlay
+/// reachability. Adding a new `FlowTag` variant fails to compile here until
+/// classified, preventing a new modal overlay from silently escaping the gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FlowSurfaceClass {
+    /// Masking modal flow: declares a non-empty `FlowTag::scope_head()` whose
+    /// head context masks underlying view bindings.
+    MaskingModal,
+    /// Non-masking overlay flow mounted on `ModalDialogHost` or
+    /// `AnchoredOverlayHost` (`scope_head()` is empty; dismissal rides
+    /// `ViInsert` or foreign-flow settle).
+    NonMaskingOverlay,
+    /// Inline text editor, move/drag mode, inline confirm strip, child picker
+    /// riding a parent modal's mask, or `FlowTag::None`.
+    NonModalOrInline,
+}
+
+const fn classify_flow_tag(tag: FlowTag) -> FlowSurfaceClass {
+    match tag {
+        FlowTag::Palette
+        | FlowTag::FocusMode
+        | FlowTag::TrackEntries
+        | FlowTag::TrackEntryForm
+        | FlowTag::ReviewWalk
+        | FlowTag::ReviewPlanner
+        | FlowTag::Labels
+        | FlowTag::EditRecur => FlowSurfaceClass::MaskingModal,
+
+        FlowTag::Capture | FlowTag::EditDate | FlowTag::BoardColorPick => {
+            FlowSurfaceClass::NonMaskingOverlay
+        }
+
+        FlowTag::None
+        | FlowTag::Create
+        | FlowTag::CreateStack
+        | FlowTag::EditTitle
+        | FlowTag::EditDescription
+        | FlowTag::Move
+        | FlowTag::CreateBoard
+        | FlowTag::RenameStack
+        | FlowTag::RenameBoard
+        | FlowTag::MoveStack
+        | FlowTag::DragMove
+        | FlowTag::PlanPlace
+        | FlowTag::EntryDatePicker
+        | FlowTag::WalkFilePick
+        | FlowTag::WalkDatePick
+        | FlowTag::ConfirmDelete
+        | FlowTag::BoardCeremony => FlowSurfaceClass::NonModalOrInline,
+    }
+}
+
+const ALL_FLOW_TAGS: &[FlowTag] = &[
+    FlowTag::None,
+    FlowTag::Create,
+    FlowTag::CreateStack,
+    FlowTag::EditTitle,
+    FlowTag::EditDate,
+    FlowTag::EditRecur,
+    FlowTag::EditDescription,
+    FlowTag::Move,
+    FlowTag::Palette,
+    FlowTag::Capture,
+    FlowTag::FocusMode,
+    FlowTag::CreateBoard,
+    FlowTag::RenameStack,
+    FlowTag::RenameBoard,
+    FlowTag::MoveStack,
+    FlowTag::TrackEntries,
+    FlowTag::TrackEntryForm,
+    FlowTag::DragMove,
+    FlowTag::PlanPlace,
+    FlowTag::ReviewWalk,
+    FlowTag::ReviewPlanner,
+    FlowTag::EntryDatePicker,
+    FlowTag::WalkFilePick,
+    FlowTag::WalkDatePick,
+    FlowTag::ConfirmDelete,
+    FlowTag::Labels,
+    FlowTag::BoardColorPick,
+    FlowTag::BoardCeremony,
+];
+
+#[test]
+fn inventory_flow_tag_classification_matches_scope_head() {
+    for &tag in ALL_FLOW_TAGS {
+        let head = tag.scope_head();
+        match classify_flow_tag(tag) {
+            FlowSurfaceClass::MaskingModal => {
+                assert!(
+                    !head.is_empty(),
+                    "MaskingModal {tag:?} must declare a non-empty FlowTag::scope_head()"
+                );
+            }
+            FlowSurfaceClass::NonMaskingOverlay | FlowSurfaceClass::NonModalOrInline => {
+                assert!(
+                    head.is_empty(),
+                    "Non-masking {tag:?} declared a non-empty scope_head {head:?} — reclassify as MaskingModal"
+                );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Modal surface census & explicit exemption ledgers
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ModalSurface {
+    Menu,
+    Palette,
+    FocusMode,
+    TrackEntries,
+    TrackEntryForm,
+    ReviewWalk,
+    ReviewPlanner,
+    Labels,
+    ExportDialog,
+    NotificationSurface,
+    AlarmWindow,
+    Capture,
+    DueEditor,
+    TimerSetter,
+    BoardColorPick,
+    UndoPicker,
+    RecurEditor,
+    HabitHistory,
+    HabitQuota,
+}
+
+const ALL_MODAL_SURFACES: &[ModalSurface] = &[
+    ModalSurface::Menu,
+    ModalSurface::Palette,
+    ModalSurface::FocusMode,
+    ModalSurface::TrackEntries,
+    ModalSurface::TrackEntryForm,
+    ModalSurface::ReviewWalk,
+    ModalSurface::ReviewPlanner,
+    ModalSurface::Labels,
+    ModalSurface::ExportDialog,
+    ModalSurface::NotificationSurface,
+    ModalSurface::AlarmWindow,
+    ModalSurface::Capture,
+    ModalSurface::DueEditor,
+    ModalSurface::TimerSetter,
+    ModalSurface::BoardColorPick,
+    ModalSurface::UndoPicker,
+    ModalSurface::RecurEditor,
+    ModalSurface::HabitHistory,
+    ModalSurface::HabitQuota,
+];
+
+/// An explicit, issue-tracked exemption for a known modal-reachability
+/// violator. Never silently skipped: the bidirectional ledger check fails
+/// with `StaleExemption` the moment the underlying bug is fixed.
+#[derive(Debug, Clone, Copy)]
+struct Exemption {
+    surface: ModalSurface,
+    issue: &'static str,
+    reason: &'static str,
+}
+
+/// Surfaces known to violate the scope-head / preset-binding invariant today.
+const SCOPE_EXEMPTIONS: &[Exemption] = &[
+    Exemption {
+        surface: ModalSurface::UndoPicker,
+        issue: "#1693",
+        reason: "needs-design (OBS-14): shell.undo_picker is read nowhere in keyscope::scope_stack; no context head is armed and Escape/C-g resolve Global::TaskMoveCancel / AppRedo prefix instead of MenuDismiss",
+    },
+    Exemption {
+        surface: ModalSurface::RecurEditor,
+        issue: "#1742",
+        reason: "ContextId::RecurEditor masks ViInsert and Global while presets.rs defines zero bindings in RecurEditor across all three presets, making raw Escape unreachable",
+    },
+    Exemption {
+        surface: ModalSurface::HabitHistory,
+        issue: "#1743",
+        reason: "ModalDialogHost mount driven by ViewState::habit_history_target carries no FlowTag, KeymapShell flag, scope_stack arm, or special_scope_arms Escape intercept",
+    },
+    Exemption {
+        surface: ModalSurface::HabitQuota,
+        issue: "#1744",
+        reason: "AnchoredOverlayHost mount (habits-quota-open) carries no FlowTag, KeymapShell flag, scope_stack arm, or special_scope_arms Escape intercept (unlike its TimerSetter sibling)",
+    },
+    Exemption {
+        surface: ModalSurface::BoardColorPick,
+        issue: "#1745",
+        reason: "FlowTag::BoardColorPick declares empty scope_head() and stays in Mode::Normal (underlying board chords remain unmasked; raw Escape dismissal still succeeds via TaskMoveCancel settle and is enforced in the harness gate)",
+    },
+];
+
+/// Surfaces known to leave the overlay open on raw `Escape` in the live
+/// mounted window today. Note `BoardColorPick` is NOT listed here — its
+/// raw-stroke Escape dismissal is enforced across all three presets.
+const HARNESS_EXEMPTIONS: &[Exemption] = &[
+    Exemption {
+        surface: ModalSurface::UndoPicker,
+        issue: "#1693",
+        reason: "needs-design (OBS-14): raw Escape / Ctrl+g leaves undo_picker_open == true in Standard, Emacs, and Vi",
+    },
+    Exemption {
+        surface: ModalSurface::RecurEditor,
+        issue: "#1742",
+        reason: "raw Escape returns Resolution::Unhandled under empty masked ContextId::RecurEditor, leaving recur_editor_open == true in Standard, Emacs, and Vi",
+    },
+    Exemption {
+        surface: ModalSurface::HabitHistory,
+        issue: "#1743",
+        reason: "raw Escape leaves habit_history_open == true in Standard, Emacs, and Vi",
+    },
+    Exemption {
+        surface: ModalSurface::HabitQuota,
+        issue: "#1744",
+        reason: "raw Escape leaves habits_quota_open == true in Standard, Emacs, and Vi",
+    },
+];
+
+/// Surfaces whose `Escape` dismissal passes in every preset (enforced above)
+/// but whose Emacs `Ctrl+g` head binding currently fails to close the overlay.
+const EMACS_CTRL_G_EXEMPTIONS: &[Exemption] = &[Exemption {
+    surface: ModalSurface::FocusMode,
+    issue: "#1747",
+    reason: "presets.rs binds Emacs FocusMode Ctrl+g to MenuDismiss -> UiEffect::MenuBack, which never checks shell.focus_overlay (raw Escape via FocusModeToggle still passes and stays enforced across all three presets)",
+}];
+
+impl ModalSurface {
+    /// Expected dismiss action(s) that a raw stroke in this surface's scope
+    /// must resolve to.
+    fn dismiss_actions(self) -> &'static [ActionId] {
+        match self {
+            Self::Menu | Self::Palette | Self::NotificationSurface | Self::AlarmWindow => {
+                &[ActionId::MenuDismiss]
+            }
+            Self::FocusMode => &[ActionId::FocusModeToggle, ActionId::MenuDismiss],
+            Self::TrackEntries | Self::TrackEntryForm => &[ActionId::TaskTrackEntryDismiss],
+            Self::ReviewWalk | Self::ReviewPlanner => &[ActionId::ReviewWalkBack],
+            Self::Labels => &[ActionId::LabelOverlayDismiss],
+            Self::ExportDialog => &[ActionId::ExportDialogClose],
+            Self::Capture | Self::DueEditor | Self::RecurEditor => &[ActionId::ModeNormal],
+            Self::BoardColorPick => &[ActionId::TaskMoveCancel],
+            Self::UndoPicker => &[ActionId::MenuDismiss],
+            // Presentation-only doorway-arm / host overlays (no ActionId).
+            Self::TimerSetter | Self::HabitHistory | Self::HabitQuota => &[],
+        }
+    }
+
+    /// Whether the Emacs preset binds `Ctrl+g` to dismiss this surface in its
+    /// head context (tested in the live harness alongside raw `Escape`).
+    const fn emacs_has_ctrl_g_dismiss(self) -> bool {
+        matches!(
+            self,
+            Self::Menu
+                | Self::Palette
+                | Self::FocusMode
+                | Self::TrackEntries
+                | Self::TrackEntryForm
+                | Self::ReviewWalk
+                | Self::ReviewPlanner
+        )
+    }
+
+    /// Evaluates the surface's scope stack against a Board Normal-mode base.
+    /// Returns `None` only for `TimerSetter`, which uses an explicit
+    /// pre-resolver doorway intercept arm (`keyscope::timer_setter_dismisses`).
+    fn scope_stack_over_board(self) -> Option<Vec<ContextId>> {
+        if self == Self::TimerSetter {
+            return None;
+        }
+        if self == Self::AlarmWindow {
+            return Some(vec![ContextId::AlarmWindow]);
+        }
+
+        let mut shell = KeymapShell {
+            view: Some(ContextId::Board),
+            mode: Mode::Normal,
+            ..KeymapShell::default()
+        };
+        let chain: &[FlowTag] = match self {
+            Self::Menu => {
+                shell.menu = MenuState {
+                    open: true,
+                    ..MenuState::default()
+                };
+                &[]
+            }
+            Self::Palette => {
+                shell.palette = true;
+                &[FlowTag::Palette]
+            }
+            Self::FocusMode => {
+                shell.focus_overlay = true;
+                &[FlowTag::FocusMode]
+            }
+            Self::TrackEntries => {
+                shell.track_entries = true;
+                &[FlowTag::TrackEntries]
+            }
+            Self::TrackEntryForm => {
+                shell.track_entries = true;
+                &[FlowTag::TrackEntryForm, FlowTag::TrackEntries]
+            }
+            Self::ReviewWalk => {
+                shell.review_walk = true;
+                &[FlowTag::ReviewWalk]
+            }
+            Self::ReviewPlanner => {
+                shell.review_walk = true;
+                &[FlowTag::ReviewPlanner, FlowTag::ReviewWalk]
+            }
+            Self::Labels => &[FlowTag::Labels],
+            Self::ExportDialog => {
+                shell.export_dialog = true;
+                &[]
+            }
+            Self::NotificationSurface => {
+                shell.notification_surface = true;
+                &[]
+            }
+            Self::Capture => {
+                shell.mode = Mode::Insert;
+                &[FlowTag::Capture]
+            }
+            Self::DueEditor => {
+                shell.mode = Mode::Insert;
+                shell.date_picker_grid = true;
+                &[FlowTag::EditDate]
+            }
+            Self::BoardColorPick => &[FlowTag::BoardColorPick],
+            Self::UndoPicker => {
+                shell.undo_picker = true;
+                &[]
+            }
+            Self::RecurEditor => &[FlowTag::EditRecur],
+            Self::HabitHistory | Self::HabitQuota => &[],
+            Self::TimerSetter | Self::AlarmWindow => unreachable!("handled above"),
+        };
+
+        let no_flow = Flow::None;
+        Some(scope_stack(&ScopeInputs {
+            shell: &shell,
+            picker_open: false,
+            editor_focus: false,
+            flow: &no_flow,
+            chain,
+            stroke: Some(parse("Escape")),
+            at_key_doorway: true,
+        }))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Scope-head & preset keymap reachability oracle (pure, no platform init)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ScopeViolation {
+    /// Opening the surface did not change `scope_stack`'s head away from the
+    /// underlying view (`ContextId::Board`).
+    NoContextHeadArmed {
+        surface: ModalSurface,
+        head: Option<ContextId>,
+    },
+    /// In `preset`, no raw stroke sequence bound in the surface's visible
+    /// scope stack resolves through `KeymapResolver` to one of the surface's
+    /// dismiss actions.
+    NoReachableDismissBinding {
+        surface: ModalSurface,
+        preset: Preset,
+        visible_chain: Vec<ContextId>,
+    },
+}
+
+fn check_scope_and_keymap(surface: ModalSurface) -> Vec<ScopeViolation> {
+    let mut violations = Vec::new();
+
+    if surface == ModalSurface::TimerSetter {
+        if !keyscope::timer_setter_dismisses(true, parse("Escape")) {
+            violations.push(ScopeViolation::NoContextHeadArmed {
+                surface,
+                head: None,
+            });
+        }
+        return violations;
+    }
+
+    let stack = surface
+        .scope_stack_over_board()
+        .expect("all non-TimerSetter surfaces evaluate a scope stack");
+
+    if stack.first().copied() == Some(ContextId::Board) || stack.is_empty() {
+        violations.push(ScopeViolation::NoContextHeadArmed {
+            surface,
+            head: stack.first().copied(),
+        });
+    }
+
+    let expected_dismiss = surface.dismiss_actions();
+    for preset in ALL_PRESETS {
+        let keymap = Keymap::from_preset(preset);
+        let visible = keymap.visible_chain(&stack);
+        let mut reachable = false;
+        for &ctx in &visible {
+            if let Some(bindings) = keymap.bindings_in(ctx) {
+                for (seq, &action) in bindings {
+                    if !expected_dismiss.contains(&action) {
+                        continue;
+                    }
+                    let mut resolver = KeymapResolver::new();
+                    let mut last = Resolution::Unhandled;
+                    for &stroke in seq {
+                        last = resolver.feed(stroke, &stack, &keymap);
+                    }
+                    if last == Resolution::Action(action) {
+                        reachable = true;
+                        break;
+                    }
+                }
+            }
+            if reachable {
+                break;
+            }
+        }
+        if !reachable {
+            violations.push(ScopeViolation::NoReachableDismissBinding {
+                surface,
+                preset,
+                visible_chain: visible,
+            });
+        }
+    }
+
+    violations
+}
+
+#[test]
+fn inventory_modal_surfaces_arm_context_head_with_dismiss_binding() {
+    let exempt: BTreeSet<ModalSurface> = SCOPE_EXEMPTIONS.iter().map(|e| e.surface).collect();
+    assert_eq!(
+        exempt.len(),
+        SCOPE_EXEMPTIONS.len(),
+        "SCOPE_EXEMPTIONS must not contain duplicate surfaces"
+    );
+
+    let mut unexpected = Vec::new();
+    let mut stale = Vec::new();
+
+    for &surface in ALL_MODAL_SURFACES {
+        let violations = check_scope_and_keymap(surface);
+        if exempt.contains(&surface) {
+            if violations.is_empty() {
+                let entry = SCOPE_EXEMPTIONS
+                    .iter()
+                    .find(|e| e.surface == surface)
+                    .expect("exempt entry exists");
+                stale.push((surface, entry.issue, entry.reason));
+            }
+        } else if !violations.is_empty() {
+            unexpected.push((surface, violations));
+        }
+    }
+
+    assert!(
+        unexpected.is_empty(),
+        "unexempted modal surfaces failed scope-head / preset-dismiss reachability: {unexpected:#?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "stale SCOPE_EXEMPTIONS now pass — remove them so they are permanently enforced: {stale:#?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 4. Raw-stroke harness dismissal gate (live mounted AppWindow, all presets)
+// ---------------------------------------------------------------------------
+
+fn preset_settings(preset: Preset) -> UiSettings {
+    UiSettings {
+        keymap: Keymap::from_preset(preset),
+        keymap_preset: preset,
+        clock: Some(fixture::PINNED_NOW),
+        ..UiSettings::default()
+    }
+}
+
+fn run_with_preset(
+    state: AppState,
+    preset: Preset,
+    escape_board: bool,
+    body: impl FnOnce(&mut Harness) + Send + 'static,
+) {
+    let settings = preset_settings(preset);
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let mut harness = if escape_board {
+                Harness::mount_with_settings(SlintDriver::default(), state, settings)
+            } else {
+                Harness::mount_no_escape_with_settings(SlintDriver::default(), state, settings)
+            };
+            body(&mut harness);
+        },
+    );
+}
+
+fn open_task_detail(harness: &mut Harness) {
+    harness.handle.dispatch_action(ActionId::NavFocusDown);
+    harness.handle.dispatch_action(ActionId::TaskEdit);
+    harness.driver.advance_time(0);
+    assert_eq!(
+        harness.handle.window().get_current_view(),
+        taskboard_ui_slint::View::TaskDetail,
+        "fixture task owns TaskDetail"
+    );
+}
+
+fn focus_enabled_state() -> AppState {
+    let (_fx, mut state) = fixture::golden_state();
+    let timing = taskboard_domain::focus::FocusTiming::try_new(
+        chrono::TimeDelta::minutes(25),
+        chrono::TimeDelta::minutes(5),
+        chrono::TimeDelta::minutes(15),
+        4,
+    )
+    .expect("positive timings");
+    state.settings = taskboard_domain::SettingsSnapshot {
+        focus_enabled: true,
+        focus: Some(timing),
+        ..taskboard_domain::SettingsSnapshot::default()
+    };
+    state
+}
+
+fn today_habit_state() -> AppState {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    state
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum HarnessViolation {
+    StillOpen {
+        surface: ModalSurface,
+        preset: Preset,
+        stroke: &'static str,
+    },
+    UnexpectedCommands {
+        surface: ModalSurface,
+        preset: Preset,
+        stroke: &'static str,
+        commands: Vec<StateCommand>,
+    },
+}
+
+fn record_outcome(
+    slot: &Arc<Mutex<Option<HarnessViolation>>>,
+    surface: ModalSurface,
+    preset: Preset,
+    stroke_label: &'static str,
+    closed: bool,
+    drained: Vec<StateCommand>,
+) {
+    let mut guard = slot.lock().expect("result lock");
+    if !closed {
+        *guard = Some(HarnessViolation::StillOpen {
+            surface,
+            preset,
+            stroke: stroke_label,
+        });
+    } else if !drained.is_empty() {
+        *guard = Some(HarnessViolation::UnexpectedCommands {
+            surface,
+            preset,
+            stroke: stroke_label,
+            commands: drained,
+        });
+    }
+}
+
+/// Probes raw-stroke dismissal of `surface` on a live mounted `AppWindow`
+/// under `preset` with `dismiss_stroke` (`"Escape"` or `"Ctrl+g"`).
+///
+/// Dismissal ALWAYS goes through `harness.stroke(...)` (the real window key
+/// doorway) — NEVER `dispatch_action(<dismiss>)`.
+#[allow(clippy::too_many_lines)] // one arm per modal surface in ALL_MODAL_SURFACES
+fn probe_raw_stroke_once(
+    surface: ModalSurface,
+    preset: Preset,
+    stroke_label: &'static str,
+) -> Option<HarnessViolation> {
+    let stroke = parse(stroke_label);
+    let slot: Arc<Mutex<Option<HarnessViolation>>> = Arc::new(Mutex::new(None));
+    let out = Arc::clone(&slot);
+
+    match surface {
+        ModalSurface::AlarmWindow => {
+            // Standalone top-level window outside `AppWindow` (see #1360);
+            // its preset keymap reachability is verified in the pure suite.
+            return None;
+        }
+        ModalSurface::Menu => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                harness.handle.dispatch_action(ActionId::AppMenu);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness
+                        .handle
+                        .window()
+                        .global::<KeyboardState>()
+                        .get_menu_open(),
+                    "menu opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness
+                    .handle
+                    .window()
+                    .global::<KeyboardState>()
+                    .get_menu_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::Palette => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                harness.handle.dispatch_action(ActionId::PaletteSearch);
+                harness.driver.advance_time(0);
+                assert!(harness.handle.window().get_palette_open(), "palette opened");
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_palette_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::FocusMode => {
+            let state = focus_enabled_state();
+            run_with_preset(state, preset, false, move |harness| {
+                harness.handle.dispatch_action(ActionId::FocusModeToggle);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_focus_overlay_open(),
+                    "focus overlay opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_focus_overlay_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::TrackEntries => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                open_task_detail(harness);
+                harness.handle.dispatch_action(ActionId::TaskTrackEntries);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_task_model().track_entries_open,
+                    "track entries opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_task_model().track_entries_open;
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::TrackEntryForm => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                open_task_detail(harness);
+                harness.handle.dispatch_action(ActionId::TaskTrackEntries);
+                harness.driver.advance_time(0);
+                harness.handle.window().invoke_track_form_add_requested();
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_track_form_open(),
+                    "track entry form opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_track_form_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::ReviewWalk => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                harness.handle.dispatch_action(ActionId::ReviewOpen);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_walk_model().open,
+                    "review walk opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_walk_model().open;
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::ReviewPlanner => {
+            let (fx, mut state) = fixture::golden_state();
+            state.reflection.entries.clear();
+            let inbox_stack = planner_support::insert_inbox_stack(&mut state);
+            let task = planner_support::walk_new_task(inbox_stack, "triage-me");
+            state.tasks.insert(task.id, task);
+            // Anchor yesterday relative to the frozen clock `PINNED_NOW` so
+            // the walk's Carry stage is populated deterministically.
+            let calendar = fixture::harness_calendar();
+            let yesterday = calendar
+                .today(fixture::PINNED_NOW)
+                .pred_opt()
+                .expect("yesterday");
+            let carry = calendar.instant(
+                yesterday,
+                chrono::NaiveTime::from_hms_opt(9, 0, 0).expect("9:00"),
+            );
+            state
+                .tasks
+                .get_mut(&fx.task0)
+                .expect("fixture task")
+                .scheduled = Some(carry);
+            run_with_preset(state, preset, true, move |harness| {
+                harness.handle.dispatch_action(ActionId::ReviewOpen);
+                harness.driver.advance_time(0);
+                // Advance to CarryForward (stage_kind 1), then open the embedded planner (stage_kind 3).
+                for _ in 0..4 {
+                    if harness.handle.window().get_walk_model().stage_kind == 1 {
+                        break;
+                    }
+                    harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
+                    harness.driver.advance_time(0);
+                }
+                harness.handle.dispatch_action(ActionId::ReviewWalkPlanner);
+                harness.driver.advance_time(0);
+                assert_eq!(
+                    harness.handle.window().get_walk_model().stage_kind,
+                    3,
+                    "embedded review planner opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                // Backing out of the embedded planner returns to the walk stage.
+                let closed = harness.handle.window().get_walk_model().stage_kind != 3;
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::Labels => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                open_task_detail(harness);
+                harness.handle.dispatch_action(ActionId::LabelManage);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_task_model().labels_open,
+                    "labels overlay opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_task_model().labels_open;
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::ExportDialog => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                harness.handle.dispatch_action(ActionId::ExportDialogOpen);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_export_dialog_mounted(),
+                    "export dialog mounted"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_export_dialog_mounted();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::NotificationSurface => {
+            let (fx, mut state) = fixture::golden_state();
+            let due = fixture::PINNED_NOW - chrono::TimeDelta::minutes(5);
+            fixture::deliver_task_notification(&mut state, fx.task1, due);
+            run_with_preset(state, preset, true, move |harness| {
+                harness.handle.dispatch_action(ActionId::AppSettings);
+                harness.driver.advance_time(0);
+                harness.stroke(parse("Down"));
+                harness.driver.advance_time(0);
+                assert_eq!(
+                    harness.handle.window().get_notification_selected(),
+                    0,
+                    "notification surface engaged"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = harness.handle.window().get_notification_selected() == -1;
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::Capture => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                harness.handle.dispatch_action(ActionId::CaptureQuick);
+                harness.driver.advance_time(0);
+                assert!(harness.handle.window().get_capture_open(), "capture opened");
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_capture_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::DueEditor => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                open_task_detail(harness);
+                harness.handle.dispatch_action(ActionId::TaskDueEdit);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_task_model().date_picker_open,
+                    "due editor opened"
+                );
+                // DueEditor carries a 2-phase Escape ladder (field -> grid -> close).
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                if harness.handle.window().get_task_model().date_picker_open {
+                    harness.stroke(stroke);
+                    harness.driver.advance_time(0);
+                }
+                let closed = !harness.handle.window().get_task_model().date_picker_open;
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::TimerSetter => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, false, move |harness| {
+                harness.handle.window().invoke_timers_setter_opened();
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_timer_setter_open(),
+                    "timer setter opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_timer_setter_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::BoardColorPick => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                harness.handle.dispatch_action(ActionId::BoardColorEdit);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_board_color_strip_open(),
+                    "board color strip opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_board_color_strip_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::UndoPicker => {
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                harness.handle.dispatch_action(ActionId::AppUndoBranches);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness
+                        .handle
+                        .window()
+                        .global::<KeyboardState>()
+                        .get_undo_picker_open(),
+                    "undo picker opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness
+                    .handle
+                    .window()
+                    .global::<KeyboardState>()
+                    .get_undo_picker_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::RecurEditor => {
+            let (fx, mut state) = fixture::golden_state();
+            seed_daily_recur(&mut state, fx.task0);
+            run_with_preset(state, preset, true, move |harness| {
+                open_task_detail(harness);
+                harness.handle.dispatch_action(ActionId::SeriesEdit);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_recur_editor_open(),
+                    "recur editor opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_recur_editor_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::HabitHistory => {
+            let state = today_habit_state();
+            run_with_preset(state, preset, false, move |harness| {
+                harness.driver.advance_time(0);
+                harness.handle.dispatch_action(ActionId::NavLastItem);
+                harness.driver.advance_time(0);
+                harness.handle.dispatch_action(ActionId::HabitHistory);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_habit_history_open(),
+                    "habit history opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_habit_history_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::HabitQuota => {
+            let state = today_habit_state();
+            run_with_preset(state, preset, false, move |harness| {
+                harness.driver.advance_time(0);
+                harness.handle.dispatch_action(ActionId::NavLastItem);
+                harness.driver.advance_time(0);
+                harness.handle.dispatch_action(ActionId::HabitQuotaEdit);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness.handle.window().get_habits_quota_open(),
+                    "habit quota popover opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness.handle.window().get_habits_quota_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+    }
+
+    slot.lock().expect("result lock").clone()
+}
+
+fn check_harness_escape(surface: ModalSurface) -> Vec<HarnessViolation> {
+    let mut violations = Vec::new();
+    for preset in ALL_PRESETS {
+        if let Some(v) = probe_raw_stroke_once(surface, preset, "Escape") {
+            violations.push(v);
+        }
+    }
+    violations
+}
+
+#[test]
+fn inventory_modal_surfaces_dismiss_via_raw_strokes_in_every_preset() {
+    let exempt: BTreeSet<ModalSurface> = HARNESS_EXEMPTIONS.iter().map(|e| e.surface).collect();
+    assert_eq!(
+        exempt.len(),
+        HARNESS_EXEMPTIONS.len(),
+        "HARNESS_EXEMPTIONS must not contain duplicate surfaces"
+    );
+    let ctrl_g_exempt: BTreeSet<ModalSurface> =
+        EMACS_CTRL_G_EXEMPTIONS.iter().map(|e| e.surface).collect();
+    assert_eq!(
+        ctrl_g_exempt.len(),
+        EMACS_CTRL_G_EXEMPTIONS.len(),
+        "EMACS_CTRL_G_EXEMPTIONS must not contain duplicate surfaces"
+    );
+
+    let mut unexpected = Vec::new();
+    let mut stale = Vec::new();
+
+    for &surface in ALL_MODAL_SURFACES {
+        let violations = check_harness_escape(surface);
+        if exempt.contains(&surface) {
+            if violations.is_empty() {
+                let entry = HARNESS_EXEMPTIONS
+                    .iter()
+                    .find(|e| e.surface == surface)
+                    .expect("exempt entry exists");
+                stale.push((surface, "Escape", entry.issue, entry.reason));
+            }
+        } else if !violations.is_empty() {
+            unexpected.push((surface, violations));
+        }
+
+        if surface.emacs_has_ctrl_g_dismiss() {
+            let ctrl_g_violation = probe_raw_stroke_once(surface, Preset::Emacs, "Ctrl+g");
+            if ctrl_g_exempt.contains(&surface) {
+                if ctrl_g_violation.is_none() {
+                    let entry = EMACS_CTRL_G_EXEMPTIONS
+                        .iter()
+                        .find(|e| e.surface == surface)
+                        .expect("ctrl+g exempt entry exists");
+                    stale.push((surface, "Ctrl+g", entry.issue, entry.reason));
+                }
+            } else if let Some(v) = ctrl_g_violation {
+                unexpected.push((surface, vec![v]));
+            }
+        }
+    }
+
+    assert!(
+        unexpected.is_empty(),
+        "unexempted modal surfaces failed raw-stroke dismissal across presets: {unexpected:#?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "stale HARNESS/EMACS_CTRL_G exemptions now pass — remove them so they are permanently enforced: {stale:#?}"
+    );
+}
