@@ -122,6 +122,7 @@ impl Preset {
             ContextId::ExportDialog,
             ContextId::HabitHistory,
             ContextId::HabitQuota,
+            ContextId::BoardColorPick,
             // The alarm window (T-22, #805): a total mask like the
             // other modal surfaces — while the window holds, it owns
             // the keyboard exactly as a modal should (the window's
@@ -423,9 +424,9 @@ const NOTIFICATION_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     ),
 ];
 
-/// Modal dismissal rows shared by all three presets (#1742, #1743, #1744): each
-/// masking modal binds raw `Escape` in its head context so dismissal never
-/// falls through to an unreachable masked tail.
+/// Modal dismissal rows shared by all three presets (#1742, #1743, #1744,
+/// #1745): each masking modal binds raw `Escape` in its head context so
+/// dismissal never falls through to an unreachable masked tail.
 const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     // #1742: `ContextId::RecurEditor` masks `ViInsert`/`Global`, so raw
     // Escape must be bound directly in the head context.
@@ -436,15 +437,27 @@ const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     // #1744: `ContextId::HabitQuota` masks underlying Today bindings while
     // the habit quota popover is mounted.
     (ActionId::MenuDismiss, ContextId::HabitQuota, &["Escape"]),
+    // #1745: `ContextId::BoardColorPick` masks underlying Board bindings
+    // while the swatch strip is mounted.
+    (
+        ActionId::TaskMoveCancel,
+        ContextId::BoardColorPick,
+        &["Escape"],
+    ),
 ];
 
-/// Emacs `Ctrl+g` modal dismissal alternates (#1742, #1743, #1744): chained
-/// ahead of `MODAL_DISMISS_ROWS` in `Preset::Emacs` (the `Menu`/`Palette`
-/// precedent).
+/// Emacs `Ctrl+g` modal dismissal alternates (#1742, #1743, #1744, #1745):
+/// chained ahead of `MODAL_DISMISS_ROWS` in `Preset::Emacs` (the
+/// `Menu`/`Palette` precedent).
 const EMACS_MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::ModeNormal, ContextId::RecurEditor, &["Ctrl+g"]),
     (ActionId::MenuDismiss, ContextId::HabitHistory, &["Ctrl+g"]),
     (ActionId::MenuDismiss, ContextId::HabitQuota, &["Ctrl+g"]),
+    (
+        ActionId::TaskMoveCancel,
+        ContextId::BoardColorPick,
+        &["Ctrl+g"],
+    ),
 ];
 
 /// The preset chain (the parts in the resolver's row order — the

@@ -595,6 +595,13 @@ impl Adapter {
                 self.set_recur_draft_invalid(window, false);
                 self.view_state.end_edit_recur()
             }
+            // The board color picker's explicit cancel (#1745): closes the
+            // swatch strip directly as a kept arm without foreign-flow
+            // conflict re-dispatch into `(Flow::None, UiEffect::CancelMove)`
+            // so board selection underneath stays intact.
+            (Flow::BoardColorPick { .. }, UiEffect::CancelMove) => {
+                self.view_state.cancel_board_color()
+            }
             // vi's `i`/`a` open the view's editing flow rather than
             // flipping mode into the void (D5).
             (
