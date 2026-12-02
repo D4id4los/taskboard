@@ -1063,10 +1063,12 @@ impl Adapter {
         }
         // Round-3 D27c: engine syncs re-grey a live menu — the pages
         // rebuild from the fresh state while the menu holds (the
-        // cursor's length bound rides along). UX-R8 D-1 (N-11): the
-        // re-derivation is scoped to the main menu — an object menu's
-        // model is built once at open and never swapped (the repro
-        // journey pins the swap this guard forbids).
+        // cursor's length bound rides along). UX-R8 D-1 (N-11;
+        // restated #1008): the refresh-time re-derivation is scoped
+        // to the main menu — an object menu's model is built once at
+        // open and never swapped on refresh (only an adopting
+        // armed-flow flip may rebuild an open object menu, and only
+        // through `reproject_open_menu`).
         if self.shell.menu.open && self.menu_kind == MenuKind::Main {
             let flow = self.view_state.flow().clone();
             let states = self.entry_states(&state, &flow);

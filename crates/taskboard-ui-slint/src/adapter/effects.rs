@@ -841,35 +841,42 @@ impl Adapter {
         self.habit_convert_target = Some(habit);
         self.pattern_draft = Some(crate::presentation::convert_pattern_default(target));
         // The armed confirm lives INSIDE the open habit menu (O-7 Q3):
-        // the one sanctioned rebuild of the built-once menu (the D-1
-        // pin) — same anchor, same kind, the confirm flips to enabled.
-        self.reproject_habit_menu(window);
+        // routed through the named re-projection seam (#1008) — same
+        // anchor, same kind, the confirm flips to enabled.
+        self.reproject_open_menu(window);
         true
     }
 
-    /// The habit menu's ONE re-projection (H2 D4): rebuilds the page
-    /// over the open menu's subject and anchor — the arm flip
-    /// (confirm greys → enables) and the cancel step's disarm both
-    /// land here. No-op unless the open menu IS the habit menu of the
-    /// still-armed subject.
-    pub(in crate::adapter) fn reproject_habit_menu(&mut self, window: &AppWindow) {
+    /// The open menu's named re-projection seam (#1008): an armed-flow
+    /// state flip rebuilds the OPEN menu's pages in place — same anchor,
+    /// same kind; the ACTIVE page re-derives (the flip must land in the
+    /// page the user sees, never yank the menu back to its root); the
+    /// cursor clamps to the new length. No-op unless the open menu IS an
+    /// object menu whose subject adopted the seam (the D-1 built-once
+    /// pin, restated: built-once remains the default; re-derivation while
+    /// open happens only here).
+    pub(in crate::adapter) fn reproject_open_menu(&mut self, window: &AppWindow) {
+        if !self.shell.menu.open || self.menu_kind != MenuKind::Object {
+            return;
+        }
+        // The adopted quartet (H2 D4 / H4 D4). Task subjects have not
+        // adopted the seam (the M1 multi-selection bar is the named
+        // future consumer) — their built-once pin stands.
         let Some(crate::presentation::RowSubject::Habit(subject)) = self.menu_row_subject else {
             return;
         };
-        if !self.shell.menu.open {
-            return;
-        }
         let entries = self.habit_menu_entries(subject);
         self.root_entries = entries;
-        // The ACTIVE page rebuilds (the arm routes from the open
-        // submenu — the flip must land in the page the user sees,
-        // never yank the menu back to its root).
         self.menu_entries = match self.shell.menu.task_group {
             Some(family) => self.habit_submenu_page(family),
             None => self.root_entries.clone(),
         };
         self.shell.menu.len = self.menu_entries.len();
-        self.shell.menu.selected = self.shell.menu.selected.min(self.menu_entries.len());
+        self.shell.menu.selected = self
+            .shell
+            .menu
+            .selected
+            .min(self.menu_entries.len().saturating_sub(1));
         self.sync_menu_models(window);
     }
 

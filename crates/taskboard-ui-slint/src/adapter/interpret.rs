@@ -400,26 +400,26 @@ impl Adapter {
                 // The armed-confirm echo rides adapter-owned flags
                 // outside the state Arc — the unchanged-refresh guard
                 // would eat the pass (the armed-create-form
-                // precedent); the re-projection inside the arm
-                // rebuilt the open menu's page (O-7 Q3).
+                // precedent); `reproject_open_menu` inside the arm
+                // rebuilt the open menu's page (O-7 Q3, #1008).
                 self.refresh_forced(window);
                 Vec::new()
             }
             // The armed conversion's cancel step (H2 D4, O-7 Q3):
-            // disarms INSIDE the open menu — the re-projected page
-            // greys the confirm again; nothing was dispatched.
+            // disarms INSIDE the open menu via `reproject_open_menu`
+            // (#1008) — the confirm greys again; nothing was dispatched.
             (_, UiEffect::HabitConvertCancel) => {
                 self.habit_convert_armed = None;
                 self.habit_convert_target = None;
                 self.pattern_draft = None;
-                self.reproject_habit_menu(window);
+                self.reproject_open_menu(window);
                 self.refresh_forced(window);
                 Vec::new()
             }
             // The staged remove's arm (H4 D4, #944): staging touches
             // no engine state — the armed subject rides the adapter
-            // flag and the open menu's page re-projects (the confirm
-            // flips enabled). Kiosk dispatch is structurally inert
+            // flag and `reproject_open_menu` (#1008) flips the confirm
+            // to enabled in place. Kiosk dispatch is structurally inert
             // (the convert arm's exact posture).
             (_, UiEffect::HabitRemoveArm | UiEffect::HabitRemoveCancel) if self.kiosk => Vec::new(),
             (_, UiEffect::HabitRemoveArm) => {
@@ -431,7 +431,7 @@ impl Adapter {
                 let armed = match self.habit_edit_subject() {
                     Some(habit) => {
                         self.habit_remove_armed = Some(habit);
-                        self.reproject_habit_menu(window);
+                        self.reproject_open_menu(window);
                         true
                     }
                     None => false,
@@ -447,11 +447,11 @@ impl Adapter {
                 Vec::new()
             }
             // The armed remove's cancel step: disarms INSIDE the open
-            // menu — the re-projected confirm greys again; nothing
-            // was dispatched.
+            // menu via `reproject_open_menu` (#1008) — the confirm
+            // greys again; nothing was dispatched.
             (_, UiEffect::HabitRemoveCancel) => {
                 self.habit_remove_armed = None;
-                self.reproject_habit_menu(window);
+                self.reproject_open_menu(window);
                 self.refresh_forced(window);
                 Vec::new()
             }

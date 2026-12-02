@@ -558,4 +558,188 @@ mod ui_small_inventory_tests {
             );
         });
     }
+
+    // -- #1008: named menu re-projection seam ------------------------------
+
+    fn menu_snapshot(model: &slint::ModelRc<crate::MenuEntryModel>) -> Vec<(String, bool)> {
+        (0..model.row_count())
+            .filter_map(|i| model.row_data(i))
+            .map(|row| (row.action.to_string(), row.enabled))
+            .collect()
+    }
+
+    /// T1 (#1008): calling `reproject_open_menu` while no menu is open
+    /// is a pure no-op — menu models stay reset and the menu stays closed.
+    #[test]
+    fn reproject_seam_no_ops_while_the_menu_is_closed() {
+        on_slint_thread(|| {
+            let (state, _task, _habit) = fixture();
+            let rig = rig(state);
+            let kb = rig.handle.window().global::<KeyboardState>();
+            assert!(!kb.get_menu_open(), "precondition: menu starts closed");
+            rig.adapter()
+                .borrow_mut()
+                .reproject_open_menu(rig.handle.window());
+            assert!(
+                !kb.get_menu_open(),
+                "re-projection never opens a closed menu"
+            );
+            assert!(
+                rig.adapter().borrow().test_menu_models_reset(),
+                "menu models stay reset on a closed-menu no-op"
+            );
+        });
+    }
+
+    /// T2 (#1008): the D-1 built-once pin stands for non-adopting object
+    /// menus — a task-subject menu's projected `(action, enabled)` rows
+    /// are untouched by `reproject_open_menu`.
+    #[test]
+    fn reproject_seam_no_ops_on_a_task_subject_menu() {
+        on_slint_thread(|| {
+            let (state, task, _habit) = fixture();
+            let rig = rig(state);
+            let kb = rig.handle.window().global::<KeyboardState>();
+            rig.adapter().borrow_mut().open_task_context_menu(
+                rig.handle.window(),
+                300.0,
+                300.0,
+                &[],
+                Some(crate::presentation::RowSubject::Task(task)),
+            );
+            assert!(
+                kb.get_menu_open(),
+                "precondition: task context menu is open"
+            );
+            let before = menu_snapshot(&kb.get_menu_entries());
+            assert!(!before.is_empty(), "precondition: task menu has entries");
+            rig.adapter()
+                .borrow_mut()
+                .reproject_open_menu(rig.handle.window());
+            let after = menu_snapshot(&kb.get_menu_entries());
+            assert!(kb.get_menu_open(), "task context menu stays open");
+            assert_eq!(
+                after, before,
+                "non-adopting task object menu keeps its built-once projection"
+            );
+        });
+    }
+
+    /// T3 (#1008): an adopting habit armed-flow flip re-projects in
+    /// place at the kept anchor, and a second direct `reproject_open_menu`
+    /// call is idempotent.
+    #[test]
+    fn reproject_seam_flips_the_habit_page_at_the_kept_anchor() {
+        on_slint_thread(|| {
+            let (state, _task, _habit) = fixture();
+            let rig = rig(state);
+            let kb = rig.handle.window().global::<KeyboardState>();
+            rig.handle
+                .window()
+                .invoke_habits_context_requested(0, 120.0, 120.0);
+            assert!(kb.get_menu_open(), "precondition: habit menu is open");
+            let anchored = kb.get_menu_pointer_anchored();
+            let x = kb.get_menu_pointer_x();
+            let y = kb.get_menu_pointer_y();
+
+            rig.route(ActionId::HabitRemove);
+
+            assert!(kb.get_menu_open(), "armed remove keeps the habit menu open");
+            assert_eq!(
+                kb.get_menu_pointer_anchored(),
+                anchored,
+                "pointer anchor mode is preserved"
+            );
+            assert_eq!(
+                (kb.get_menu_pointer_x(), kb.get_menu_pointer_y()),
+                (x, y),
+                "pointer anchor coordinates are preserved"
+            );
+            let armed_rows = menu_snapshot(&kb.get_menu_entries());
+            assert!(
+                armed_rows
+                    .iter()
+                    .any(|(action, enabled)| action == "habit.remove-cancel" && *enabled),
+                "cancel row appears enabled on the armed page"
+            );
+            assert!(
+                armed_rows
+                    .iter()
+                    .any(|(action, enabled)| action == "habit.remove-confirm" && *enabled),
+                "confirm row flips enabled on the armed page"
+            );
+            assert!(
+                armed_rows
+                    .iter()
+                    .any(|(action, enabled)| action == "habit.remove" && !*enabled),
+                "arm row greys once armed"
+            );
+
+            rig.adapter()
+                .borrow_mut()
+                .reproject_open_menu(rig.handle.window());
+            let after = menu_snapshot(&kb.get_menu_entries());
+            assert_eq!(
+                after, armed_rows,
+                "a second re-projection is idempotent (not additive)"
+            );
+        });
+    }
+
+    /// T4 (#1008): when a 3-row armed submenu shrinks back to 2 rows on
+    /// cancel with the cursor on the last row, `reproject_open_menu`
+    /// clamps `selected` strictly below the shrunk row count.
+    #[test]
+    fn reproject_seam_clamps_the_cursor_when_the_armed_page_shrinks() {
+        on_slint_thread(|| {
+            let (state, _task, _habit) = fixture();
+            let rig = rig(state);
+            let kb = rig.handle.window().global::<KeyboardState>();
+            rig.handle
+                .window()
+                .invoke_habits_context_requested(0, 120.0, 120.0);
+            let convert_idx = rig
+                .adapter()
+                .borrow()
+                .root_entries
+                .iter()
+                .position(|entry| entry.submenu.is_some())
+                .expect("habit menu has the Convert submenu parent row");
+            for _ in 0..convert_idx {
+                rig.route(ActionId::MenuNext);
+            }
+            rig.route(ActionId::MenuInvoke);
+            rig.route(ActionId::HabitConvertArm);
+            let armed_len = kb.get_menu_submenu_entries().row_count();
+            assert!(
+                armed_len >= 2,
+                "precondition: armed Convert submenu has at least 2 rows"
+            );
+            // Step the cursor onto the last row (habit.convert-cancel).
+            let current = usize::try_from(kb.get_menu_selected_index())
+                .expect("menu selected index is non-negative");
+            for _ in current..(armed_len - 1) {
+                rig.route(ActionId::MenuNext);
+            }
+            assert_eq!(
+                usize::try_from(kb.get_menu_selected_index())
+                    .expect("menu selected index is non-negative"),
+                armed_len - 1,
+                "precondition: cursor sits on the last row of the armed submenu"
+            );
+
+            rig.route(ActionId::HabitConvertCancel);
+            let shrunk_len = kb.get_menu_submenu_entries().row_count();
+            assert!(
+                shrunk_len < armed_len,
+                "precondition: disarmed Convert submenu shrinks (armed={armed_len}, shrunk={shrunk_len})"
+            );
+            let clamped = usize::try_from(kb.get_menu_selected_index())
+                .expect("menu selected index is non-negative");
+            assert!(
+                clamped < shrunk_len,
+                "cursor must clamp strictly inside the shrunk submenu page"
+            );
+        });
+    }
 }
