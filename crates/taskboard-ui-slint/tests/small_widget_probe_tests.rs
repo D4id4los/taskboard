@@ -227,6 +227,26 @@ fn the_swatch_chip_renders_the_echo_square_and_routes_removed() {
     });
 }
 
+/// #1704: an `ActionChip` carrying a very long title bounds its text
+/// host (`Theme.menu-min-width` + elide) so the chip cannot push the
+/// enclosing row layout.
+#[test]
+fn a_long_title_action_chip_stays_width_bounded() {
+    run_probe(|window| {
+        settle();
+        let max_expected = window.get_theme_menu_min_width()
+            + window.get_theme_space_6()
+            + window.get_theme_space_3()
+            + window.get_theme_space_2()
+            + window.get_theme_space_1() * 3.0;
+        assert!(
+            window.get_long_title_chip_width() <= max_expected,
+            "long-title chip width ({}) must stay bounded by <= {max_expected}",
+            window.get_long_title_chip_width(),
+        );
+    });
+}
+
 /// The preset chip (the `ActivationStop` grammar): the token floor pin
 /// holds and the FIRST physical click invokes (the F8 hit-test law —
 /// the touch hit-tests before the scope overlay).

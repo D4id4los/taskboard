@@ -64,6 +64,11 @@ export component ActionChip inherits Rectangle {
     // aliases.)
     in property <length> chip-min-height: 0;
     in property <length> chip-min-width: 0;
+    // Optional upper width bound on the chip's text host (#1704):
+    // unbounded by default so existing chips keep their layout
+    // geometry; label chips cap at `Theme.menu-min-width` so long
+    // titles elide instead of pushing the row.
+    in property <length> text-max-width: Theme.layout-severing-max-width;
     in property <length> pad-left: Theme.space-2;
     in property <length> pad-right: Theme.space-1;
     in property <color> chip-background: transparent;
@@ -203,6 +208,10 @@ export component ActionChip inherits Rectangle {
             text: root.text;
             vertical-alignment: center;
             horizontal-alignment: root.text-halign;
+            // #1704: elide + optional width bound so an overlong chip
+            // title (e.g. an applied label name) cannot push the row.
+            overflow: elide;
+            max-width: root.text-max-width;
         }
         if (root.removable): IconButton {
             icon: IconKind.remove;
