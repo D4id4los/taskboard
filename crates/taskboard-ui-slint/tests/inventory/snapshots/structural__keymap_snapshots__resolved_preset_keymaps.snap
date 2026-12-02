@@ -61,9 +61,6 @@ expression: rows
             - Ctrl+Shift+z
           action: app.undo
         - sequence:
-            - Alt+Left
-          action: nav.focus-board
-        - sequence:
             - F1
           action: app.help
         - sequence:
@@ -877,9 +874,6 @@ expression: rows
             - Ctrl+x
             - u
           action: app.undo
-        - sequence:
-            - Alt+Left
-          action: nav.focus-board
     - context: today
       bindings:
         - sequence:

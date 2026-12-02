@@ -139,13 +139,18 @@ impl Keymap {
         false
     }
 
-    /// The first chain-visible binding of `action`, as canonical
-    /// display spellings — the kbd-hint text source (D19; menus and
-    /// hints are projections of keymap data, never hand-written).
+    /// The first chain-visible, actually-resolvable binding of `action`,
+    /// as canonical display spellings — the kbd-hint text source (D19;
+    /// menus and hints are projections of keymap data, never hand-written).
     ///
     /// An unbound context is skipped, not terminal: the shell's chain
     /// always carries the current mode context, which the standard and
-    /// emacs presets leave empty (D10/D11).
+    /// emacs presets leave empty (D10/D11). Shadow-aware (`#1724`): a
+    /// candidate shadowed by a higher-precedence context
+    /// (`resolve(chain, seq) != Some(action)`) or trapped by a strict
+    /// prefix that already resolves (`resolve(chain, &seq[..k]).is_some()`)
+    /// is skipped so menus and quick-bar hints never advertise a dead
+    /// chord.
     #[must_use]
     pub fn first_binding_display(
         &self,
@@ -158,7 +163,11 @@ impl Keymap {
             };
             if let Some(seq) = bindings
                 .iter()
-                .filter(|(_, bound)| **bound == action)
+                .filter(|(seq, bound)| {
+                    **bound == action
+                        && self.resolve(chain, seq) == Some(action)
+                        && (1..seq.len()).all(|k| self.resolve(chain, &seq[..k]).is_none())
+                })
                 .map(|(seq, _)| seq)
                 .min()
             {
@@ -1677,6 +1686,71 @@ mod tests {
         assert_eq!(
             keymap.first_binding_display(ActionId::MenuNext, &session_chain),
             None
+        );
+    }
+
+    /// `#1724`: `first_binding_display` skips candidates shadowed by a
+    /// higher-precedence context (exact match) and returns the next
+    /// unshadowed binding, or `None` when every candidate is shadowed.
+    #[test]
+    fn first_binding_display_skips_exact_shadowed_candidates() {
+        let mut raw = RawKeymap {
+            preset: Preset::Standard,
+            overrides: BTreeMap::new(),
+        };
+        // Bind `NavFocusBoard` in `Global` to `Alt+Left` (shadowed in `Board`
+        // by `NavFocusLeft`) plus `Alt+9` (unshadowed). `Alt+Left` sorts
+        // before or alongside `Alt+9`, and must be skipped in `[Board, Global]`.
+        raw.overrides.insert(
+            ActionId::NavFocusBoard.id().to_owned(),
+            vec![vec!["Alt+Left".to_owned()], vec!["Alt+9".to_owned()]],
+        );
+        let keymap = build(&raw).keymap;
+        let board_chain = [ContextId::Board, ContextId::ViNormal, ContextId::Global];
+        assert_eq!(
+            keymap.first_binding_display(ActionId::NavFocusBoard, &board_chain),
+            Some(vec!["Alt+9".to_owned()]),
+            "shadowed Alt+Left must be skipped in favor of resolvable Alt+9"
+        );
+
+        // When the ONLY binding is shadowed in the chain, `None` is returned.
+        let mut only_shadowed = RawKeymap {
+            preset: Preset::Standard,
+            overrides: BTreeMap::new(),
+        };
+        only_shadowed.overrides.insert(
+            ActionId::NavFocusBoard.id().to_owned(),
+            vec![vec!["Alt+Left".to_owned()]],
+        );
+        let shadowed_map = build(&only_shadowed).keymap;
+        assert_eq!(
+            shadowed_map.first_binding_display(ActionId::NavFocusBoard, &board_chain),
+            None,
+            "fully shadowed action must advertise no dead hint"
+        );
+    }
+
+    /// `#1724`: `first_binding_display` skips multi-stroke candidates whose
+    /// strict prefix already resolves in the active chain (exact-match-first
+    /// strict-prefix trap).
+    #[test]
+    fn first_binding_display_skips_strict_prefix_trapped_candidates() {
+        let emacs = Keymap::from_preset(Preset::Emacs);
+        // In Emacs, `Board` binds lone `Ctrl+g` -> `TaskMoveCancel`, which
+        // traps `Global`'s `Ctrl+g Ctrl+/` (`AppRedo`) via exact-match-first.
+        let board_chain = [ContextId::Board, ContextId::Global];
+        assert_eq!(
+            emacs.first_binding_display(ActionId::AppRedo, &board_chain),
+            None,
+            "strict-prefix trapped Ctrl+g Ctrl+/ must not be advertised in Board"
+        );
+        // Outside `Board` (e.g. `Today`), lone `Ctrl+g` is unbound, so
+        // `Ctrl+g Ctrl+/` is reachable and advertised.
+        let today_chain = [ContextId::Today, ContextId::Global];
+        assert_eq!(
+            emacs.first_binding_display(ActionId::AppRedo, &today_chain),
+            Some(vec!["Ctrl+g".to_owned(), "Ctrl+/".to_owned()]),
+            "untrapped Ctrl+g Ctrl+/ must still be advertised in Today"
         );
     }
     /// The task-detail verb-table fold test (J3 US-4, round 9 chunk

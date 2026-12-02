@@ -14,8 +14,9 @@ use support::harness::Harness;
 use taskboard_domain::{
     AppState, HabitId, HabitTarget, NonZeroCount, TimeEntry, TimeEntryId, TimeEntryKind,
 };
-use taskboard_ui_slint::actions::ActionId;
+use taskboard_ui_slint::actions::{ActionId, ContextId};
 use taskboard_ui_slint::keymap::stroke::{self, Stroke};
+use taskboard_ui_slint::keymap::{Keymap, Preset, RawKeymap};
 use taskboard_ui_slint::{HabitAnchorFacts, UiSettings, View};
 
 fn parse(spelling: &str) -> Stroke {
@@ -342,6 +343,97 @@ fn us2_s3_habit_reminder_edit_focuses_and_scrolls() {
             harness.handle.window().get_current_view(),
             View::Today,
             "HabitReminderEdit must be inert on kiosk"
+        );
+    });
+}
+
+/// US-3/S1 (`#1724`): `Keymap::first_binding_display` filters shadowed and
+/// strict-prefix-trapped candidates, Standard advertises `Alt+1`, Emacs
+/// advertises `Ctrl+x Ctrl+b` (dead `Alt+Left` dropped in both), and Vi
+/// keeps its unshadowed `Alt+Left`.
+#[test]
+fn us3_s1_shadow_aware_hints_and_nav_focus_board() {
+    let today_chain = [ContextId::Today, ContextId::ViNormal, ContextId::Global];
+    let board_chain = [ContextId::Board, ContextId::ViNormal, ContextId::Global];
+
+    // Standard: `Alt+1` (dead `Alt+Left` removed).
+    let standard = Keymap::from_preset(Preset::Standard);
+    assert_eq!(
+        standard.first_binding_display(ActionId::NavFocusBoard, &today_chain),
+        Some(vec!["Alt+1".to_owned()])
+    );
+    assert_eq!(
+        standard.first_binding_display(ActionId::NavFocusBoard, &board_chain),
+        Some(vec!["Alt+1".to_owned()])
+    );
+    assert_ne!(
+        standard.resolve(&board_chain, &[parse("Alt+Left")]),
+        Some(ActionId::NavFocusBoard)
+    );
+
+    // Emacs: `Ctrl+x Ctrl+b` (dead `Alt+Left` removed), and `AppRedo`'s
+    // `Ctrl+g Ctrl+/` is filtered in `Board` where lone `Ctrl+g` traps it.
+    let emacs = Keymap::from_preset(Preset::Emacs);
+    assert_eq!(
+        emacs.first_binding_display(ActionId::NavFocusBoard, &today_chain),
+        Some(vec!["Ctrl+x".to_owned(), "Ctrl+b".to_owned()])
+    );
+    assert_eq!(
+        emacs.first_binding_display(ActionId::NavFocusBoard, &board_chain),
+        Some(vec!["Ctrl+x".to_owned(), "Ctrl+b".to_owned()])
+    );
+    assert_eq!(
+        emacs.first_binding_display(ActionId::AppRedo, &board_chain),
+        None
+    );
+
+    // Vi: retains unshadowed `Alt+Left` in `Global`.
+    let vi = Keymap::from_preset(Preset::Vi);
+    assert_eq!(
+        vi.resolve(&today_chain, &[parse("Alt+Left")]),
+        Some(ActionId::NavFocusBoard)
+    );
+    assert_eq!(
+        vi.first_binding_display(
+            ActionId::NavFocusBoard,
+            &[ContextId::Today, ContextId::Global]
+        ),
+        Some(vec!["Alt+Left".to_owned()])
+    );
+
+    // User override where a lower-context binding is shadowed skips the
+    // shadowed chord and returns the resolvable fallback (or `None`).
+    let mut raw = RawKeymap {
+        preset: Preset::Standard,
+        overrides: std::collections::BTreeMap::new(),
+    };
+    raw.overrides.insert(
+        ActionId::NavFocusBoard.id().to_owned(),
+        vec![vec!["Alt+Left".to_owned()], vec!["Alt+8".to_owned()]],
+    );
+    let compiled = taskboard_ui_slint::keymap::build(&raw).keymap;
+    assert_eq!(
+        compiled.first_binding_display(ActionId::NavFocusBoard, &board_chain),
+        Some(vec!["Alt+8".to_owned()])
+    );
+
+    // Mounted `AppWindow` projects Emacs's `Ctrl+x Ctrl+b` into `nav-back-hint`.
+    let (_fx, state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    let settings = UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        keymap: emacs,
+        ..UiSettings::default()
+    };
+    support::harness::run_journey_no_escape_with_settings(state, settings, |harness| {
+        harness.driver.advance_time(0);
+        let hint = harness.handle.window().get_nav_back_hint();
+        let projected: Vec<String> = (0..hint.row_count())
+            .filter_map(|i| hint.row_data(i).map(|s| s.to_string()))
+            .collect();
+        assert_eq!(
+            projected,
+            vec!["Ctrl+x".to_owned(), "Ctrl+b".to_owned()],
+            "Emacs mounted nav-back-hint must project Ctrl+x Ctrl+b, never dead Alt+Left"
         );
     });
 }
