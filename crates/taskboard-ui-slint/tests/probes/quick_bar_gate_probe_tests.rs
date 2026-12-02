@@ -94,3 +94,68 @@ fn the_shown_click_routes_by_model_index() {
         );
     });
 }
+
+/// US-4/S1 (#971): `multi_quick_bar` includes Complete (`IconKind.check`,
+/// neutral) and trailing Delete (`IconKind.trash`, danger tone), and
+/// clicking either button in `ActionMenu`'s quick bar invokes
+/// `invoke-quick-bar` with its model index.
+#[test]
+fn us4_s1_multi_quick_bar_complete_and_delete_tone() {
+    run_probe(|window, _driver| {
+        let entries = slint::ModelRc::new(slint::VecModel::from(vec![
+            QuickBarEntryModel {
+                action: "task.complete".into(),
+                label: "Complete".into(),
+                icon: IconKind::Check,
+                tone: Tone::Neutral,
+                enabled: true,
+                visible: true,
+                hint_keys: slint::ModelRc::default(),
+            },
+            QuickBarEntryModel {
+                action: "task.delete".into(),
+                label: "Delete".into(),
+                icon: IconKind::Trash,
+                tone: Tone::Danger,
+                enabled: true,
+                visible: true,
+                hint_keys: slint::ModelRc::default(),
+            },
+        ]));
+        window.set_bar_entries(entries);
+        advance_probe_clock(0);
+
+        let mut buttons = find_all_by_id_on(window, "ActionMenu::quick-bar-button");
+        buttons.sort_by(|a, b| {
+            a.absolute_position()
+                .x
+                .partial_cmp(&b.absolute_position().x)
+                .expect("finite x")
+        });
+        assert_eq!(buttons.len(), 2, "Complete and Delete both mount");
+
+        let complete = &buttons[0];
+        let cp = complete.absolute_position();
+        let cs = complete.size();
+        support::driver::pointer_click_at(
+            window.window(),
+            cp.x + cs.width / 2.0,
+            cp.y + cs.height / 2.0,
+        );
+        assert_eq!(window.get_bar_invoked(), 0, "Complete routes index 0");
+
+        let delete = &buttons[1];
+        let dp = delete.absolute_position();
+        let ds = delete.size();
+        support::driver::pointer_click_at(
+            window.window(),
+            dp.x + ds.width / 2.0,
+            dp.y + ds.height / 2.0,
+        );
+        assert_eq!(
+            window.get_bar_invoked(),
+            1,
+            "trailing Delete routes index 1"
+        );
+    });
+}

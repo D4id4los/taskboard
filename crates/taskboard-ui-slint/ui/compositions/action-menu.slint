@@ -5,7 +5,7 @@
 // action reaches (every click affordance has an action equivalent,
 // §7.1). Layout only — no domain knowledge (Rule E).
 
-import { Theme, Semantic, Typography, RoleText } from "../theme.slint";
+import { Theme, Semantic, Typography, RoleText, Tone } from "../theme.slint";
 import { Responsive, Breakpoint } from "../responsive.slint";
 import { TooltipState } from "../widgets/tooltip.slint";
 import { MenuPanelFacts } from "../menu-facts.slint";
@@ -23,6 +23,7 @@ export struct QuickBarEntryModel {
     // The registry label — the element's address / a11y label (D16).
     label: string,
     icon: IconKind,
+    tone: Tone,
     enabled: bool,
     visible: bool,
     // The routed action's first preset binding (J5 US-4 AC-1) — the
@@ -179,6 +180,7 @@ export component ActionMenu inherits Rectangle {
                     height: 100%;
                 quick-bar-button := IconButton {
                     icon: bar-entry.icon;
+                    tone: bar-entry.tone;
                     enabled: bar-entry.enabled;
                     label: bar-entry.label;
                     hint-keys: bar-entry.hint-keys;
