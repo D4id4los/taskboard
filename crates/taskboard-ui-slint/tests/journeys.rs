@@ -2407,6 +2407,83 @@ fn the_add_task_ghost_is_the_click_equivalent_of_task_create() {
     );
 }
 
+/// #1694: clicking "Add task" on an INACTIVE stack must open the
+/// create flow on the FIRST physical click — never require a first
+/// click to activate the stack and a second click to open the field.
+#[test]
+fn clicking_add_task_on_an_inactive_stack_opens_create_on_the_first_click() {
+    let (fixture, state) = fixture::journey_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        move |driver| {
+            let mut harness = Harness::mount(std::mem::take(driver), state);
+            harness.driver.set_window_size(1000, 800);
+            let _ = harness.driver.snapshot();
+            harness.driver.advance_time(0);
+
+            // Click a task card in stack A so stack A is active and stack B
+            // is definitively inactive (matches the operator reproduction).
+            let first_title = harness
+                .handle
+                .window()
+                .get_board_model()
+                .stacks
+                .row_data(0)
+                .expect("stack A")
+                .tasks
+                .row_data(0)
+                .expect("stack A first task")
+                .title
+                .to_string();
+            let stack_a_card = harness
+                .driver
+                .find_by_label(&first_title)
+                .expect("stack A's first task card is mounted");
+            let (ax, ay) = support::driver::centre(&stack_a_card);
+            harness.driver.click_at(ax, ay);
+            let _ = harness.driver.snapshot();
+            harness.driver.advance_time(0);
+            assert_eq!(
+                harness.handle.window().get_board_model().selected_stack,
+                0,
+                "precondition: stack A is active"
+            );
+
+            // Click INACTIVE stack B's Add task ghost ONCE.
+            let ghosts = harness.driver.find_all_by_label("Add task");
+            assert_eq!(ghosts.len(), 2, "one Add task ghost per stack");
+            let (gx, gy) = support::driver::centre(&ghosts[1]);
+            harness.driver.click_at(gx, gy);
+            let _ = harness.driver.snapshot();
+            harness.driver.advance_time(10);
+            let _ = harness.driver.snapshot();
+
+            let board = harness.handle.window().get_board_model();
+            let stack_b = board.stacks.row_data(1).expect("stack B column");
+            assert_eq!(board.selected_stack, 1, "stack B selected on first click");
+            assert!(
+                stack_b.create_open,
+                "first click on inactive stack B's Add task must open the create flow"
+            );
+            assert!(
+                harness.driver.find_by_label("New task title").is_some(),
+                "New task title field must mount after the first click"
+            );
+            // The mounted create field must also be focused and ready to
+            // accept typing + Return without a second click.
+            harness.type_text("one click");
+            harness.stroke(parse("Return").expect("Return"));
+            harness.assert_commands(&[StateCommand::CreateTask {
+                title: "one click".into(),
+                stack: fixture.stack_b,
+                order: 1,
+            }]);
+        },
+    );
+}
+
 /// DDF-5 — the anchor card is hidden from the board's list surfaces:
 /// board card counts (and, on the same single pass, the stack-detail
 /// cards) exclude the exact-title anchor; a byte-level near-miss stays

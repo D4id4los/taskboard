@@ -316,14 +316,29 @@ pub(in crate::adapter) fn install_board_seams(window: &AppWindow, adapter: &Rc<R
     // route task.create — the keyboard's exact action, so click ≡ key
     // by construction (one action, one target-resolution rule).
     install_seam!(window: window.on_board_add_task_activated, adapter: adapter; // slint: board-add-task-activated
-    bind mut (a, window), args (column), {        select_column(&mut a, &window, column);
-    settle_pointer_conflict(&mut a, &window);
+    bind mut (a, window), args (column), {        settle_pointer_conflict(&mut a, &window);
     // The clicked column IS the create target (r4 D4): resolved
     // through the id tables (the D2 index-only convention — a
     // stale index yields `None`, never a wrong stack), so field
     // placement and selection can never diverge.
-    if let Ok(index) = usize::try_from(column) {
-        a.create_target = a.tables.stack_ids.get(index).copied();
+    //
+    // Update stack selection in `ViewState` without a pre-route
+    // refresh pass (#1694): a separate `select_column` refresh would
+    // call `set_board_model` with the new `selected_stack`, marking
+    // Slint's column-repeater model property dirty for the rest of
+    // the turn — and Slint 1.18.1's `RepeaterTracker::row_changed`
+    // skips immediate updates without setting `is_dirty` when its
+    // model property is dirty and the `ModelRc` handle is unchanged,
+    // stranding the subsequent `create_open = true` row update until
+    // a second click. Routing `TaskCreate` performs the single
+    // refresh pass where `models.columns.diff` fires before
+    // `set_board_model`.
+    if let Ok(index) = usize::try_from(column)
+        && let Some(stack) = a.tables.stack_ids.get(index).copied()
+    {
+        let state = a.state.load_full();
+        let _ = a.view_state.select_stack(&state, stack);
+        a.create_target = Some(stack);
     }
     a.route(&window, ActionId::TaskCreate);
 
