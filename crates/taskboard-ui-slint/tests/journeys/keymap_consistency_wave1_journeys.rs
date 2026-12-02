@@ -714,10 +714,15 @@ fn us36_s1_quit_chord_reachable_from_today() {
             0,
             "the quota opener does not trigger quit"
         );
-        // The host's dismissal funnel (the popover's own rung, us4_s3's
-        // pinned seam) closes the popover before the quit leg.
-        harness.handle.window().invoke_habits_quota_dismissed();
+        // Raw Escape through the window key doorway (#1744: the HabitQuota
+        // mask binds Escape -> MenuDismiss) closes the popover before the
+        // quit leg — the same seam us4_s3's pinned rung uses, no bypass.
+        harness.stroke(parse("Escape"));
         harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_quota_open(),
+            "raw Escape dismisses the quota popover"
+        );
 
         harness.stroke(parse("Ctrl+Shift+q"));
         harness.driver.advance_time(0);
