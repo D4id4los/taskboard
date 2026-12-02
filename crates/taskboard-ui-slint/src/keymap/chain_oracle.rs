@@ -43,13 +43,14 @@ const VIEW_CONTEXTS: [ContextId; 8] = [
 ];
 
 /// Every `FlowTag` whose `scope_head()` returns a non-empty modal chain.
-const MODAL_FLOW_TAGS: [FlowTag; 6] = [
+const MODAL_FLOW_TAGS: [FlowTag; 7] = [
     FlowTag::Palette,
     FlowTag::FocusMode,
     FlowTag::TrackEntries,
     FlowTag::ReviewWalk,
     FlowTag::Labels,
     FlowTag::EditRecur,
+    FlowTag::BoardColorPick,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

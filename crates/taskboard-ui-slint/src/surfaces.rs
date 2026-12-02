@@ -525,6 +525,11 @@ impl FlowTag {
                 ContextId::ViInsert,
                 ContextId::Global,
             ],
+            FlowTag::BoardColorPick => &[
+                ContextId::BoardColorPick,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ],
             _ => &[],
         }
     }
@@ -1107,6 +1112,14 @@ mod tests {
             FlowTag::EditRecur.scope_head(),
             &[
                 ContextId::RecurEditor,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+        assert_eq!(
+            FlowTag::BoardColorPick.scope_head(),
+            &[
+                ContextId::BoardColorPick,
                 ContextId::ViInsert,
                 ContextId::Global,
             ]

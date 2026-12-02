@@ -84,11 +84,10 @@ const fn classify_flow_tag(tag: FlowTag) -> FlowSurfaceClass {
         | FlowTag::ReviewWalk
         | FlowTag::ReviewPlanner
         | FlowTag::Labels
-        | FlowTag::EditRecur => FlowSurfaceClass::MaskingModal,
+        | FlowTag::EditRecur
+        | FlowTag::BoardColorPick => FlowSurfaceClass::MaskingModal,
 
-        FlowTag::Capture | FlowTag::EditDate | FlowTag::BoardColorPick => {
-            FlowSurfaceClass::NonMaskingOverlay
-        }
+        FlowTag::Capture | FlowTag::EditDate => FlowSurfaceClass::NonMaskingOverlay,
 
         FlowTag::None
         | FlowTag::Create
@@ -222,18 +221,11 @@ struct Exemption {
 }
 
 /// Surfaces known to violate the scope-head / preset-binding invariant today.
-const SCOPE_EXEMPTIONS: &[Exemption] = &[
-    Exemption {
-        surface: ModalSurface::UndoPicker,
-        issue: "#1693",
-        reason: "needs-design (OBS-14): shell.undo_picker is read nowhere in keyscope::scope_stack; no context head is armed and Escape/C-g resolve Global::TaskMoveCancel / AppRedo prefix instead of MenuDismiss",
-    },
-    Exemption {
-        surface: ModalSurface::BoardColorPick,
-        issue: "#1745",
-        reason: "FlowTag::BoardColorPick declares empty scope_head() and stays in Mode::Normal (underlying board chords remain unmasked; raw Escape dismissal still succeeds via TaskMoveCancel settle and is enforced in the harness gate)",
-    },
-];
+const SCOPE_EXEMPTIONS: &[Exemption] = &[Exemption {
+    surface: ModalSurface::UndoPicker,
+    issue: "#1693",
+    reason: "needs-design (OBS-14): shell.undo_picker is read nowhere in keyscope::scope_stack; no context head is armed and Escape/C-g resolve Global::TaskMoveCancel / AppRedo prefix instead of MenuDismiss",
+}];
 
 /// Surfaces known to leave the overlay open on raw `Escape` in the live
 /// mounted window today. Note `BoardColorPick` is NOT listed here — its
@@ -291,6 +283,7 @@ impl ModalSurface {
                 | Self::RecurEditor
                 | Self::HabitHistory
                 | Self::HabitQuota
+                | Self::BoardColorPick
         )
     }
 
@@ -1255,6 +1248,54 @@ fn habit_quota_masks_underlying_today_bindings_until_raw_escape() {
         assert!(
             !harness.handle.window().get_habits_quota_open(),
             "raw Escape closes habit quota popover"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
+#[test]
+fn board_color_pick_masks_underlying_board_bindings_until_raw_escape() {
+    let (_fx, state) = fixture::two_board_state();
+    run_with_preset(state, Preset::Standard, true, |harness| {
+        // Focus a task so Space would genuinely dispatch SetTaskDone if unmasked.
+        harness.handle.dispatch_action(ActionId::NavFocusDown);
+        harness.driver.advance_time(0);
+        let board_before = harness.handle.window().get_board_bar_model().selected;
+
+        harness.handle.dispatch_action(ActionId::BoardColorEdit);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_board_color_strip_open(),
+            "board color strip opened"
+        );
+
+        // Underlying Board and Global bindings must be masked while mounted.
+        for stroke_label in ["Space", "N", "b", "Ctrl+Shift+q"] {
+            harness.stroke(parse(stroke_label));
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_board_color_strip_open(),
+                "{stroke_label} must stay masked while board color strip is open"
+            );
+        }
+        assert_eq!(
+            harness.handle.window().get_board_bar_model().selected,
+            board_before,
+            "BoardNext stays masked under BoardColorPick"
+        );
+        assert_eq!(
+            harness.handle.quit_requests(),
+            0,
+            "Global AppExit stays masked under BoardColorPick"
+        );
+        harness.assert_commands(&[]);
+
+        // Raw Escape closes cleanly with zero commands.
+        harness.stroke(parse("Escape"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_board_color_strip_open(),
+            "raw Escape closes board color strip"
         );
         harness.assert_commands(&[]);
     });

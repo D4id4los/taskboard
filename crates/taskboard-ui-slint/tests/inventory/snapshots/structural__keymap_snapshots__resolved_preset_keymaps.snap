@@ -688,6 +688,11 @@ expression: rows
         - sequence:
             - Escape
           action: menu.dismiss
+    - context: board-color-pick
+      bindings:
+        - sequence:
+            - Escape
+          action: task.move.cancel
     - context: labels
       bindings:
         - sequence:
@@ -1605,6 +1610,14 @@ expression: rows
         - sequence:
             - Ctrl+g
           action: menu.dismiss
+    - context: board-color-pick
+      bindings:
+        - sequence:
+            - Escape
+          action: task.move.cancel
+        - sequence:
+            - Ctrl+g
+          action: task.move.cancel
     - context: labels
       bindings:
         - sequence:
@@ -2211,6 +2224,11 @@ expression: rows
         - sequence:
             - Escape
           action: menu.dismiss
+    - context: board-color-pick
+      bindings:
+        - sequence:
+            - Escape
+          action: task.move.cancel
     - context: labels
       bindings:
         - sequence:

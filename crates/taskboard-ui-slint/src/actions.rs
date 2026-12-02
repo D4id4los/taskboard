@@ -84,6 +84,10 @@ pub enum ContextId {
     /// `AnchoredOverlayHost`; raw Escape / Emacs `Ctrl+g` dismisses cleanly
     /// while underlying Today bindings stay masked.
     HabitQuota,
+    /// The board color picker (#1745): a total mask like `Labels` — the
+    /// modal context while `Flow::BoardColorPick` holds; raw Escape / Emacs
+    /// `Ctrl+g` dismisses cleanly while underlying Board bindings stay masked.
+    BoardColorPick,
     /// The labels overlay (UX R-3 D-2, #789): a total mask like
     /// `TrackEntries` — the modal context while `Flow::Labels`
     /// holds; the form's fields ride `ViInsert` masking and the
@@ -130,6 +134,7 @@ impl ContextId {
             Self::ExportDialog => "export-dialog",
             Self::HabitHistory => "habit-history",
             Self::HabitQuota => "habit-quota",
+            Self::BoardColorPick => "board-color-pick",
             Self::Today => "today",
             Self::Board => "board",
             Self::StackDetail => "stack-detail",
