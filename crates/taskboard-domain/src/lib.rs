@@ -30,7 +30,7 @@
 //! journal substrate ([`journal`]), the title reconcile pass
 //! ([`reconcile`]), time tracking ([`tracking`]), the undo planning
 //! layer ([`undo`]), reminders ([`reminders`]), day boundaries
-//! ([`days`]), recurring-series rules ([`recur`]), reflection entries
+//! ([`days`]), date-entry grammar ([`date_entry`]), recurring-series rules ([`recur`]), reflection entries
 //! ([`reflection`]) and their statistics ([`reflection_stats`]). The private `verify`
 //! module holds the kani bounded-model harnesses.
 
@@ -42,6 +42,7 @@ pub mod calibration;
 pub mod capabilities;
 pub mod clock;
 pub mod command;
+pub mod date_entry;
 pub mod days;
 pub mod entities;
 pub mod find;
@@ -106,6 +107,7 @@ pub use command::{
     CommandError, CommandOutcome, CommandPlan, bind_wipe_count, bind_wipe_forecast, plan_command,
     plan_day_rolls,
 };
+pub use date_entry::{DateEntry, DateEntryError, DueSpec, parse_calendar_date, resolve_local};
 pub use days::{DayCalendar, day_window, trailing_days_window, window_start};
 pub use entities::{
     Board, BoardClocks, Color, Effort, Importance, InvalidColor, Label, LabelClocks, Stack,
