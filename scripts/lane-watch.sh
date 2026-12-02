@@ -33,9 +33,13 @@
 #   reason in {fresh, stale, streak, timeout-shape}.
 #
 # Exit codes (never conflate "all green" with "could not check"):
-#   0 — every lane green
-#   1 — at least one lane red
-#   2 — tooling error (gh missing / unauthenticated / API failure)
+#   0 — every lane green (or, with --record-verdict <path>, verdict
+#       delivered cleanly — red lanes are recorded in <path> so the
+#       scheduled workflow job stays green and does not self-poison
+#       next week's liveness check, #1737)
+#   1 — at least one lane red (default CLI mode without --record-verdict)
+#   2 — tooling/classifier error (gh missing / unauthenticated / API or
+#       classifier failure — ALWAYS fails, even with --record-verdict)
 #
 # The script NEVER comments itself: the lane-watch.yml wrapper owns the
 # search-first comment step and consumes these verdict rows. --dry-run
@@ -43,10 +47,12 @@
 # no-comments banner, safe to run by hand.
 #
 # Usage:
-#   scripts/lane-watch.sh             classify the watch list (live gh)
-#   scripts/lane-watch.sh --dry-run   same, with the no-comments banner
-#   scripts/lane-watch.sh --self-test run the fixture tests, exit
-#                                     nonzero on any failure
+#   scripts/lane-watch.sh                         classify the watch list (live gh)
+#   scripts/lane-watch.sh --dry-run               same, with the no-comments banner
+#   scripts/lane-watch.sh --record-verdict <file> write verdict rows to <file>, exit 0
+#                                                 on red lanes (exit 2 on tool error)
+#   scripts/lane-watch.sh --self-test             run the fixture tests, exit nonzero
+#                                                 on any failure
 # Env seams (tests only):
 #   LANE_WATCH_NOW  epoch seconds assumed "now" (injected clock seam)
 #   GH              gh binary override (self-test uses a fake)
@@ -200,15 +206,27 @@ self_test() {
     "[{\"event\":\"schedule\",\"status\":\"in_progress\",\"conclusion\":null,\"createdAt\":\"$fresh_1d\",\"updatedAt\":\"$fresh_1d\"},$(fail_ "$mid_3d" "$fresh_1d"),$(fail_ "$old_9d" "$old_9d")]" \
     "red streak"
 
-  # 11-13. live-path exit contract through a fake gh over fixture files
+  # 11-15. live-path exit contract through a fake gh over fixture files
   # (tmp is deliberately global: the EXIT trap fires at top level, where
   # a function-local would be unbound under set -u)
   local code
-  tmp="$(mktemp -d)"
+  tmp="$(mktemp -d "${TMPDIR:-/var/tmp}/lane-watch-test.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
   cat >"$tmp/fake-gh" <<FAKE
 #!/usr/bin/env bash
 if [[ \${1:-} == auth ]]; then exit 0; fi
+wf=""
+for ((i=1; i<=\$#; i++)); do
+  if [[ \${!i} == --workflow ]]; then
+    j=\$((i + 1))
+    wf="\${!j}"
+    break
+  fi
+done
+if [[ -n \$wf && -f "$tmp/wf/\$wf.json" ]]; then
+  cat "$tmp/wf/\$wf.json"
+  exit 0
+fi
 cat "$tmp/fixture.json"
 FAKE
   chmod +x "$tmp/fake-gh"
@@ -216,8 +234,8 @@ FAKE
   echo "[$(ok "$fresh_1d" "$fresh_1d")]" >"$tmp/green.json"
   echo "[$(fail_ "$mid_3d" "$fresh_1d"),$(fail_ "$old_9d" "$old_9d")]" >"$tmp/red.json"
 
-  run_live() { # run_live -> runs this script's live path under the fake gh
-    GH="$tmp/fake-gh" LANE_WATCH_NOW="$now" "$0" 2>/dev/null
+  run_live() { # run_live [args...] -> runs this script's live path under the fake gh
+    GH="$tmp/fake-gh" LANE_WATCH_NOW="$now" "$0" "$@" 2>/dev/null
   }
 
   cp "$tmp/green.json" "$tmp/fixture.json"
@@ -236,6 +254,49 @@ FAKE
   if (( code == 2 )); then echo "self-test 13-gh-error-exit-2: PASS"; else
     echo "self-test 13-gh-error-exit-2: FAIL (exit $code, want 2)"; fails=$((fails+1)); fi
 
+  # 14. #1737: red lane => verdict written, job green (exit 0), and next
+  # week's lane-watch verdict is NOT self-stale while the red lane stays red.
+  mkdir -p "$tmp/wf"
+  cp "$tmp/green.json" "$tmp/fixture.json"
+  cp "$tmp/red.json" "$tmp/wf/nextcloud-integration.yml.json"
+  code=0; run_live --record-verdict "$tmp/verdict-w1.txt" >/dev/null || code=$?
+  local w1_ok=0
+  if (( code == 0 )) \
+    && grep -qx 'nextcloud-integration.yml red streak' "$tmp/verdict-w1.txt" \
+    && grep -qx 'lane-watch.yml green fresh' "$tmp/verdict-w1.txt"; then
+    w1_ok=1
+  fi
+  # Week 2 (+7d): week 1's green job concluded `success` at `now`; the
+  # other lanes also ran fresh, while nextcloud-integration.yml stayed red.
+  local now2=$((now + 7 * 86400))
+  local w1_ts
+  w1_ts="$(date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ)"
+  echo "[$(ok "$w1_ts" "$w1_ts")]" >"$tmp/fixture.json"
+  echo "[$(ok "$w1_ts" "$w1_ts")]" >"$tmp/wf/lane-watch.yml.json"
+  code=0; GH="$tmp/fake-gh" LANE_WATCH_NOW="$now2" "$0" --record-verdict "$tmp/verdict-w2.txt" >/dev/null 2>&1 || code=$?
+  if (( w1_ok == 1 && code == 0 )) \
+    && grep -qx 'lane-watch.yml green fresh' "$tmp/verdict-w2.txt" \
+    && grep -q '^nextcloud-integration\.yml red ' "$tmp/verdict-w2.txt"; then
+    echo "self-test 14-record-verdict-red-lane-no-self-stale: PASS"
+  else
+    echo "self-test 14-record-verdict-red-lane-no-self-stale: FAIL (w1_ok=$w1_ok w2_exit=$code)"
+    fails=$((fails + 1))
+  fi
+
+  # 15. #1737: real classifier/API errors STILL fail (exit 2) under
+  # --record-verdict and never write a partial verdict file.
+  rm -rf "$tmp/wf" "$tmp/fixture.json" "$tmp/verdict-err.txt"
+  local code_api=0 code_bad_json=0
+  run_live --record-verdict "$tmp/verdict-err.txt" >/dev/null 2>&1 || code_api=$?
+  printf '{not valid json' >"$tmp/fixture.json"
+  run_live --record-verdict "$tmp/verdict-err.txt" >/dev/null 2>&1 || code_bad_json=$?
+  if (( code_api == 2 && code_bad_json == 2 )) && [[ ! -e "$tmp/verdict-err.txt" ]]; then
+    echo "self-test 15-record-verdict-tool-error-still-fails: PASS"
+  else
+    echo "self-test 15-record-verdict-tool-error-still-fails: FAIL (api=$code_api bad_json=$code_bad_json)"
+    fails=$((fails + 1))
+  fi
+
   if (( fails == 0 )); then
     echo "lane-watch self-test: ALL PASS"
     return 0
@@ -244,10 +305,32 @@ FAKE
   return 1
 }
 
-if [[ "${1:-}" == "--self-test" ]]; then
-  self_test
-  exit $?
-fi
+dry_run=0
+record_verdict=""
+while (( $# > 0 )); do
+  case "$1" in
+    --self-test)
+      self_test
+      exit $?
+      ;;
+    --dry-run)
+      dry_run=1
+      shift
+      ;;
+    --record-verdict)
+      if (( $# < 2 )) || [[ -z "$2" ]]; then
+        echo "lane-watch: --record-verdict requires an output path" >&2
+        exit 2
+      fi
+      record_verdict="$2"
+      shift 2
+      ;;
+    *)
+      echo "lane-watch: unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+done
 
 # ---- live path ----
 command -v "${GH:-gh}" >/dev/null 2>&1 || {
@@ -259,7 +342,7 @@ if ! "${GH:-gh}" auth status >/dev/null 2>&1; then
   exit 2
 fi
 
-if [[ "${1:-}" == "--dry-run" ]]; then
+if (( dry_run )); then
   echo "lane-watch: DRY RUN — the caller must not post comments from this output"
 fi
 
@@ -273,19 +356,28 @@ for entry in "${watch_list[@]}"; do
     tool_error=1
     continue
   fi
-  read -r verdict reason < <(classify_lane "$cap" "$now" "$json")
+  if ! result="$(classify_lane "$cap" "$now" "$json")" || [[ -z $result ]]; then
+    tool_error=1
+    continue
+  fi
+  read -r verdict reason <<<"$result"
   rows+=("$wf $verdict $reason")
   [[ $verdict == red ]] && any_red=1
 done
 
 if (( tool_error )); then
-  printf '%s\n' "${rows[@]}" >&2   # report what WAS checked, then fail
-  echo "lane-watch: gh query failed — could-not-check is exit 2, never green" >&2
+  if (( ${#rows[@]} > 0 )); then
+    printf '%s\n' "${rows[@]}" >&2   # report what WAS checked, then fail
+  fi
+  echo "lane-watch: gh query or classifier failed — could-not-check is exit 2, never green" >&2
   exit 2
 fi
 
+if [[ -n $record_verdict ]]; then
+  printf '%s\n' "${rows[@]}" >"$record_verdict"
+fi
 printf '%s\n' "${rows[@]}"
-if (( any_red )); then
+if (( any_red )) && [[ -z $record_verdict ]]; then
   exit 1
 fi
 exit 0
