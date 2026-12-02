@@ -689,17 +689,29 @@ pub enum QuickBarIcon {
     Play,
     /// Stop tracking (the stop square).
     Stop,
+    /// Complete selected tasks (check mark, #971).
+    Check,
+    /// Delete selected tasks (trash bin, #971).
+    Trash,
+}
+
+/// Visual tone for a quick-bar icon button (#971).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickBarTone {
+    Neutral,
+    Danger,
 }
 
 /// One quick-bar row (UX-R8 chunk-5 D-2, US-1): the routing id (click
 /// ≡ key — the preset stroke routes the same `ActionId`), its icon,
-/// and the shown/withheld verdict. `visible: false` is the C-4
+/// tone, and the shown/withheld verdict. `visible: false` is the C-4
 /// withheld rule — the model still carries the row; the bar renders
 /// only the shown half.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuickBarEntry {
     pub action: ActionId,
     pub icon: QuickBarIcon,
+    pub tone: QuickBarTone,
     pub enabled: bool,
     pub visible: bool,
 }
@@ -721,18 +733,21 @@ pub fn task_quick_bar(
         QuickBarEntry {
             action: ActionId::TaskScheduleToday,
             icon: QuickBarIcon::Calendar,
+            tone: QuickBarTone::Neutral,
             enabled: true,
             visible: true,
         },
         QuickBarEntry {
             action: ActionId::TaskScheduleTomorrow,
             icon: QuickBarIcon::CalendarPlus,
+            tone: QuickBarTone::Neutral,
             enabled: true,
             visible: true,
         },
         QuickBarEntry {
             action: ActionId::TaskUnschedule,
             icon: QuickBarIcon::CalendarMinus,
+            tone: QuickBarTone::Neutral,
             enabled: true,
             visible: scheduled,
         },
@@ -745,6 +760,7 @@ pub fn task_quick_bar(
     bar.push(QuickBarEntry {
         action: ActionId::TaskTrackStart,
         icon: QuickBarIcon::Play,
+        tone: QuickBarTone::Neutral,
         // The singleton precondition (the origin US-1/AC-4 shown-half
         // rule): another task's open entry greys Start.
         enabled: !tracking_elsewhere,
@@ -753,6 +769,7 @@ pub fn task_quick_bar(
     bar.push(QuickBarEntry {
         action: ActionId::TaskTrackStop,
         icon: QuickBarIcon::Stop,
+        tone: QuickBarTone::Neutral,
         enabled: true,
         visible: stop_visible,
     });
@@ -760,15 +777,14 @@ pub fn task_quick_bar(
 }
 
 /// The multi-selection context menu's quick bar (J5 US-2 over R-3's
-/// multi-sensibility ruling): schedule today/tomorrow apply to every
-/// member; unschedule shows when at least one member is scheduled
-/// (the C-4 rule over aggregate facts); the tracking twin shows only
-/// on a uniform selection (`tracked_members == count` → Stop;
+/// multi-sensibility ruling, extended by #971): schedule today/tomorrow
+/// apply to every member; unschedule shows when at least one member is
+/// scheduled (the C-4 rule over aggregate facts); the tracking twin
+/// shows only on a uniform selection (`tracked_members == count` → Stop;
 /// `tracked_members == 0` → Start, greyed while another task tracks;
 /// a mixed selection withholds the twin entirely — it is not
-/// multi-sensible there). `count == 1` degenerates to the single-card
-/// rule. No Complete/Delete icons — those stay menu rows
-/// (`TASK_CONTEXT_MULTI`); the bar is quick-verbs only.
+/// multi-sensible there). Complete (`Check`, neutral) and trailing
+/// Delete (`Trash`, danger) sit at the end of the bar (#971).
 #[must_use]
 pub fn multi_quick_bar(
     count: usize,
@@ -783,18 +799,21 @@ pub fn multi_quick_bar(
         QuickBarEntry {
             action: ActionId::TaskScheduleToday,
             icon: QuickBarIcon::Calendar,
+            tone: QuickBarTone::Neutral,
             enabled: true,
             visible: true,
         },
         QuickBarEntry {
             action: ActionId::TaskScheduleTomorrow,
             icon: QuickBarIcon::CalendarPlus,
+            tone: QuickBarTone::Neutral,
             enabled: true,
             visible: true,
         },
         QuickBarEntry {
             action: ActionId::TaskUnschedule,
             icon: QuickBarIcon::CalendarMinus,
+            tone: QuickBarTone::Neutral,
             enabled: true,
             visible: any_scheduled,
         },
@@ -809,6 +828,7 @@ pub fn multi_quick_bar(
     bar.push(QuickBarEntry {
         action: ActionId::TaskTrackStart,
         icon: QuickBarIcon::Play,
+        tone: QuickBarTone::Neutral,
         // The singleton precondition rides over the aggregate: a
         // uniform-untracked selection still greys Start while another
         // task tracks.
@@ -818,8 +838,23 @@ pub fn multi_quick_bar(
     bar.push(QuickBarEntry {
         action: ActionId::TaskTrackStop,
         icon: QuickBarIcon::Stop,
+        tone: QuickBarTone::Neutral,
         enabled: true,
         visible: stop_visible,
+    });
+    bar.push(QuickBarEntry {
+        action: ActionId::TaskComplete,
+        icon: QuickBarIcon::Check,
+        tone: QuickBarTone::Neutral,
+        enabled: true,
+        visible: true,
+    });
+    bar.push(QuickBarEntry {
+        action: ActionId::TaskDelete,
+        icon: QuickBarIcon::Trash,
+        tone: QuickBarTone::Danger,
+        enabled: true,
+        visible: true,
     });
     bar
 }
@@ -1749,7 +1784,7 @@ mod tests {
         };
 
         // Two untracked, unscheduled members: the schedule pair +
-        // start, unschedule/stop withheld.
+        // start + Complete + trailing Delete, unschedule/stop withheld.
         let bar = multi_quick_bar(2, false, 0, false);
         assert_eq!(
             shown(&bar),
@@ -1757,6 +1792,8 @@ mod tests {
                 ActionId::TaskScheduleToday,
                 ActionId::TaskScheduleTomorrow,
                 ActionId::TaskTrackStart,
+                ActionId::TaskComplete,
+                ActionId::TaskDelete,
             ],
             "the plain selection's shown half"
         );
@@ -1795,7 +1832,7 @@ mod tests {
         );
 
         // `count == 1` degenerates to the single-card rule (tracked
-        // here → stop; the schedule trio unchanged).
+        // here → stop; the schedule trio + Complete/Delete).
         let single = multi_quick_bar(1, false, 1, false);
         assert_eq!(
             shown(&single),
@@ -1803,17 +1840,24 @@ mod tests {
                 ActionId::TaskScheduleToday,
                 ActionId::TaskScheduleTomorrow,
                 ActionId::TaskTrackStop,
+                ActionId::TaskComplete,
+                ActionId::TaskDelete,
             ],
             "the singleton degeneration"
         );
 
-        // The bar stays quick-verbs only: no Complete/Delete icons.
+        // #971: Complete (Check, neutral) and trailing Delete (Trash, danger).
         let bar = multi_quick_bar(2, true, 2, false);
-        assert!(
-            bar.iter()
-                .all(|e| e.action != ActionId::TaskComplete && e.action != ActionId::TaskDelete),
-            "the multi bar carries no row verbs"
-        );
+        let complete = bar
+            .iter()
+            .find(|e| e.action == ActionId::TaskComplete)
+            .expect("Complete in multi quick bar");
+        assert_eq!(complete.icon, QuickBarIcon::Check);
+        assert_eq!(complete.tone, QuickBarTone::Neutral);
+        let delete = bar.last().expect("trailing Delete in multi quick bar");
+        assert_eq!(delete.action, ActionId::TaskDelete);
+        assert_eq!(delete.icon, QuickBarIcon::Trash);
+        assert_eq!(delete.tone, QuickBarTone::Danger);
     }
 
     /// UX-R8 chunk-5 D-4 (US-2/AC-1–2) — the withheld matrix, typed

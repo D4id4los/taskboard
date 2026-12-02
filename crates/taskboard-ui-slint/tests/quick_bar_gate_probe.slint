@@ -8,24 +8,28 @@
 // (`probes/quick_bar_gate_probe_tests.rs`); the probe only carries
 // the mount.
 
-import { Theme } from "../ui/theme.slint";
-import { ActionMenu } from "../ui/compositions/action-menu.slint";
+import { Theme, Tone } from "../ui/theme.slint";
+import { ActionMenu, QuickBarEntryModel } from "../ui/compositions/action-menu.slint";
 import { IconKind } from "../ui/widgets/icon.slint";
+
+export { Tone, IconKind, QuickBarEntryModel }
 
 export component QuickBarGateProbe inherits Window {
     width: Theme.space-8 * 8;
     height: Theme.space-8 * 6;
+
+    in-out property <[QuickBarEntryModel]> bar-entries: [
+        { action: "task.a", label: "Shown one", icon: IconKind.calendar, tone: Tone.neutral, enabled: true, visible: true, hint-keys: [] },
+        { action: "task.b", label: "Withheld", icon: IconKind.stop, tone: Tone.neutral, enabled: true, visible: false, hint-keys: [] },
+        { action: "task.c", label: "Shown two", icon: IconKind.play, tone: Tone.neutral, enabled: true, visible: true, hint-keys: [] },
+    ];
 
     menu := ActionMenu {
         x: Theme.space-2;
         y: Theme.space-2;
         width: Theme.space-8 * 7;
         available-height: Theme.space-8 * 4;
-        quick-bar: [
-            { action: "task.a", label: "Shown one", icon: IconKind.calendar, enabled: true, visible: true, hint-keys: [] },
-            { action: "task.b", label: "Withheld", icon: IconKind.stop, enabled: true, visible: false, hint-keys: [] },
-            { action: "task.c", label: "Shown two", icon: IconKind.play, enabled: true, visible: true, hint-keys: [] },
-        ];
+        quick-bar: root.bar-entries;
         entries: [
             { action: "task.withheld-leaf", label: "Withheld leaf", description: "", enabled: true, hint: [], submenu: false },
         ];

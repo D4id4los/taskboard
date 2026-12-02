@@ -274,6 +274,12 @@ impl Adapter {
                             }
                             crate::menu::QuickBarIcon::Play => crate::IconKind::Play,
                             crate::menu::QuickBarIcon::Stop => crate::IconKind::Stop,
+                            crate::menu::QuickBarIcon::Check => crate::IconKind::Check,
+                            crate::menu::QuickBarIcon::Trash => crate::IconKind::Trash,
+                        },
+                        tone: match entry.tone {
+                            crate::menu::QuickBarTone::Neutral => crate::Tone::Neutral,
+                            crate::menu::QuickBarTone::Danger => crate::Tone::Danger,
                         },
                         enabled: entry.enabled,
                         visible: entry.visible,
