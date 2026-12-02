@@ -36,29 +36,20 @@
 
 use crate::presentation::DueKind;
 use chrono::{
-    DateTime, Datelike, Duration as ChronoDuration, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta,
-    Timelike, Utc,
+    DateTime, Datelike, Duration as ChronoDuration, NaiveDate, NaiveTime, TimeDelta, Timelike, Utc,
 };
-
-/// The one local→instant conversion (r4 D28): a local wall-clock
-/// resolves through the injected zone; the gap (`None`) and the
-/// fall-back overlap (`Ambiguous`) refuse — `.single()` or nothing.
-/// The tracking form's draft assembly (r4 chunk 10) reuses this one
-/// seam — the zone rule has one implementation.
-pub(crate) fn resolve_local(
-    naive: NaiveDateTime,
-    tz: &impl chrono::TimeZone,
-) -> Result<DateTime<Utc>, DueParseError> {
-    tz.from_local_datetime(&naive)
-        .single()
-        .map(|local| local.with_timezone(&Utc))
-        .ok_or(DueParseError)
-}
+use taskboard_domain::date_entry::DateEntry;
 
 /// The typed refusal (r2 D25): carries no text — the caller keeps the
-/// buffer and dispatches nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DueParseError;
+/// buffer and dispatches nothing. Re-exported from
+/// [`taskboard_domain::date_entry::DateEntryError`].
+pub use taskboard_domain::date_entry::DateEntryError as DueParseError;
+
+/// The one local→instant conversion (r4 D28): re-exported from
+/// [`taskboard_domain::date_entry::resolve_local`] so the tracking
+/// form's draft assembly and `DuePickerState::commit_instant` share the
+/// single domain seam.
+pub(crate) use taskboard_domain::date_entry::resolve_local;
 
 /// Parses one typed entry against `now` in the device-local zone
 /// (r4 D28). `Ok(None)` = clear; the picker's key vocabulary (round-3 D25): the closed enum of the
@@ -105,13 +96,9 @@ impl DatePickerKey {
 
 /// `Ok(Some(instant))` = commit; `Err` = refuse.
 ///
-/// Deliberate leniency boundary (D-4 of the cli-verb-grammar-hygiene
-/// plan): the two absolute forms (r2 D25) are accepted with
-/// non-padded day/month fields — chrono's `%Y-%m-%d` parser reads
-/// `2030-1-3` as the same [`chrono::NaiveDate`] as `2030-01-03` — and
-/// canonicalize to the padded stored form; every echo (`format`)
-/// renders padded by construction. Non-padded input is neither
-/// refused nor echoed verbatim.
+/// Delegates to [`DateEntry::parse`] and [`DateEntry::resolve`]; the
+/// D-4 deliberate non-padded-field leniency boundary lives in
+/// [`taskboard_domain::date_entry::parse_calendar_date`].
 ///
 /// # Errors
 ///
@@ -122,79 +109,14 @@ pub fn parse(
     now: DateTime<Utc>,
     tz: &impl chrono::TimeZone,
 ) -> Result<Option<DateTime<Utc>>, DueParseError> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    if let Some((date_part, time_part)) = trimmed.split_once(' ') {
-        // Exactly one space (D9): a double space is a refusal, and
-        // `NaiveTime`'s parse refuses any trailing junk — `HH:MM`
-        // only, out-of-range fields refuse rather than clamp.
-        if !time_part.starts_with(' ')
-            && let Ok(date) = NaiveDate::parse_from_str(date_part, "%Y-%m-%d")
-            && let Ok(time) = NaiveTime::parse_from_str(time_part, "%H:%M")
-        {
-            return Ok(Some(resolve_local(NaiveDateTime::new(date, time), tz)?));
-        }
-        return Err(DueParseError);
-    }
-    if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
-        let midnight = date.and_hms_opt(0, 0, 0).ok_or(DueParseError)?;
-        return Ok(Some(resolve_local(midnight, tz)?));
-    }
-    if let Some(instant) = parse_relative(trimmed, now) {
-        return Ok(Some(instant));
-    }
-    Err(DueParseError)
-}
-
-/// The relative arm: `+N<unit>`, unit ∈ `m | h | d | w` — one
-/// component, digits then one unit letter (the single-component shape
-/// of the domain offset grammar, plus weeks).
-fn parse_relative(text: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    let body = text.strip_prefix('+')?;
-    let digits = body.len() - body.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    if digits == 0 || digits == body.len() {
-        return None;
-    }
-    let (value, unit) = body.split_at(digits);
-    let value = value.parse::<u64>().ok()?;
-    let delta = match unit {
-        "m" => ChronoDuration::try_minutes(i64::try_from(value).ok()?)?,
-        "h" => ChronoDuration::try_hours(i64::try_from(value).ok()?)?,
-        "d" => ChronoDuration::try_days(i64::try_from(value).ok()?)?,
-        "w" => ChronoDuration::try_weeks(i64::try_from(value).ok()?)?,
-        _ => return None,
-    };
-    now.checked_add_signed(delta)
+    DateEntry::parse(text)?.resolve(now, tz)
 }
 
 /// The due/scheduled **stamp** parse (the N-4 law, task-detail-editor
 /// UX plan US-1/D-3; #893 supersedes the mint, not the law):
-/// [`parse`]'s grammar with the date-only branch stamped at the named
-/// date's **last covered instant**
-/// ([`taskboard_domain::days::DayCalendar::day_last_instant`]) — a
-/// date-only entry means "that whole day counts", so the stamp must
-/// survive the `[now, end)` today membership the raw window end does
-/// not. Consequence: a bare-day stamp carries wall time `23:59`
-/// (local), so the due phrase renders `· 23:59` where a midnight
-/// stamp suppressed the suffix — honest output. Explicit-time and
-/// relative forms pass through unchanged (the law is date-only; the
-/// `+Nd` relative form names an offset from `now`, not a date — the
-/// plan D-4 ruling keeps its duration semantics). The recur Until
-/// bound does NOT ride this — a bound is a calendar date, not a stamp
-/// (the grammar's `parse` stays the bound's source).
-///
-/// The day facts arrive as data (`day` — the injected
-/// [`taskboard_domain::days::DayCalendar`]): no environment read, the
-/// D-F6 consumers contract.
-///
-/// Deliberate leniency boundary (D-4 of the cli-verb-grammar-hygiene
-/// plan): as [`parse`]'s documented leniency — non-padded day/month
-/// fields parse and canonicalize. `NaiveDate::FromStr` (the bare-date
-/// re-check below) carries the same non-padded leniency, so a
-/// non-padded date-only entry commits the day-window end of its
-/// canonical date — the full date-only stamp semantics, canonicalized.
+/// delegates to [`DateEntry::parse`] and [`DateEntry::resolve_stamp`],
+/// stamping bare dates at
+/// [`taskboard_domain::days::DayCalendar::day_last_instant`].
 ///
 /// # Errors
 ///
@@ -205,15 +127,7 @@ pub fn parse_stamp(
     now: DateTime<Utc>,
     day: &taskboard_domain::days::DayCalendar,
 ) -> Result<Option<DateTime<Utc>>, DueParseError> {
-    let instant = parse(text, now, &day.offset)?;
-    // The law's exact scope: a bare `YYYY-MM-DD` — the only form that
-    // names a day without naming a time (chrono's strptime leniency
-    // `2030-01-3` included — it is the same bare-date form).
-    let bare = text.trim().parse::<chrono::NaiveDate>().ok(); // ISO %Y-%m-%d via FromStr: exactly the bare form
-    Ok(match (instant, bare) {
-        (Some(_), Some(date)) => Some(day.day_last_instant(date)),
-        (other, _) => other,
-    })
+    DateEntry::parse(text)?.resolve_stamp(now, day)
 }
 
 /// The live echo under the field (r2 D25): the due phrase of the
@@ -721,26 +635,25 @@ pub fn sync_buffer_picker(
             });
             Some((text, None))
         }
-        SyncSource::Buffer => match parse(buffer, now, tz) {
-            Ok(Some(instant)) => {
-                let time = buffer
-                    .trim()
-                    .split_once(' ')
-                    .and_then(|(_, time_part)| NaiveTime::parse_from_str(time_part, "%H:%M").ok());
-                Some((
-                    buffer.to_owned(),
-                    // The picker state's cursor is the **local** date
-                    // (r4 D28's convention) — the instant's UTC date
-                    // would rewind a `00:30` typed in a +02:00 zone to
-                    // the previous day.
-                    Some(DuePickerState::from_parts(
-                        instant.with_timezone(tz).date_naive(),
-                        time,
-                    )),
-                ))
-            }
-            Ok(None) | Err(DueParseError) => None,
-        },
+        SyncSource::Buffer => {
+            let entry = DateEntry::parse(buffer).ok()?;
+            let instant = entry.resolve(now, tz).ok()??;
+            let time = match entry {
+                DateEntry::DateTime(_, t) => Some(t),
+                DateEntry::Clear | DateEntry::Date(_) | DateEntry::Relative(_) => None,
+            };
+            Some((
+                buffer.to_owned(),
+                // The picker state's cursor is the **local** date
+                // (r4 D28's convention) — the instant's UTC date
+                // would rewind a `00:30` typed in a +02:00 zone to
+                // the previous day.
+                Some(DuePickerState::from_parts(
+                    instant.with_timezone(tz).date_naive(),
+                    time,
+                )),
+            ))
+        }
     }
 }
 
@@ -748,58 +661,12 @@ pub fn sync_buffer_picker(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Timelike};
+    use chrono::{NaiveDateTime, TimeZone, Timelike};
     use proptest::prelude::*;
 
     fn now() -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2030, 1, 31, 12, 34, 56).unwrap()
     }
-
-    #[test]
-    fn iso_parses_to_midnight_utc() {
-        let parsed = parse("2030-02-28", now(), &chrono::Utc).expect("valid ISO");
-        assert_eq!(
-            parsed,
-            Some(Utc.with_ymd_and_hms(2030, 2, 28, 0, 0, 0).unwrap())
-        );
-    }
-
-    #[test]
-    fn non_padded_dates_parse_and_canonicalize() {
-        // The D-4 matrix (cli-verb-grammar-hygiene plan): non-padded
-        // day/month fields parse as the canonical padded date; every
-        // commit is the canonical `NaiveDate`'s midnight (UTC).
-        let midnight = |d: u32| Some(Utc.with_ymd_and_hms(2030, 1, d, 0, 0, 0).unwrap());
-        let canonical = NaiveDate::from_ymd_opt(2030, 1, 3).unwrap();
-        for text in ["2030-01-3", "2030-1-03", "2030-1-3", "2030-01-03"] {
-            assert_eq!(
-                parse(text, now(), &chrono::Utc).expect(text),
-                midnight(3),
-                "{text} canonicalizes to {canonical}"
-            );
-        }
-        // The partial prefix stays junk.
-        assert!(parse("2030-01-", now(), &chrono::Utc).is_err());
-        // Through `parse_stamp`: `NaiveDate::FromStr` carries the same
-        // non-padded leniency (verified, not assumed — the initial
-        // padded-only expectation failed against the pinned chrono),
-        // so the non-padded date-only entry commits the last covered
-        // instant of its canonical date — full date-only stamp
-        // semantics (#893, 2026-11-19: the mint is the last covered
-        // instant; the raw-window-end oracle predates the rebased-in
-        // leniency test's awareness of the superseded mint).
-        let day = calendar(0);
-        let date = NaiveDate::from_ymd_opt(2030, 1, 3).unwrap();
-        assert_eq!(
-            parse_stamp("2030-1-3", now(), &day).expect("non-padded bare date"),
-            Some(taskboard_domain::days::last_covered_instant(
-                taskboard_domain::days::day_window_end(date, day.day_start_time, day.offset)
-            ))
-        );
-    }
-
-    // ---- parse_stamp (the N-4 stamping law, task-detail-editor UX
-    // ---- plan US-1/D-3) ---------------------------------------------
 
     fn calendar(offset_hours: i32) -> taskboard_domain::days::DayCalendar {
         taskboard_domain::days::DayCalendar {
@@ -809,95 +676,41 @@ mod tests {
     }
 
     #[test]
-    fn parse_stamp_bare_date_hits_the_last_covered_instant() {
-        let day = calendar(2);
-        let date = NaiveDate::from_ymd_opt(2030, 2, 28).unwrap();
-        let expected = day.day_last_instant(date);
-        assert_eq!(
-            parse_stamp("2030-02-28", now(), &day).expect("valid bare date"),
-            Some(expected)
-        );
-        // Not the grammar's midnight: the whole day counts.
-        assert_ne!(
-            parse_stamp("2030-02-28", now(), &day).expect("valid bare date"),
-            Some(Utc.with_ymd_and_hms(2030, 2, 28, 0, 0, 0).unwrap())
-        );
-        // #893: not the raw window end either — the stamp survives the
-        // `[now, end)` membership that end closes.
-        assert_ne!(
-            parse_stamp("2030-02-28", now(), &day).expect("valid bare date"),
-            Some(taskboard_domain::days::day_window_end(
-                date,
-                day.day_start_time,
-                day.offset
-            ))
-        );
-    }
-
-    #[test]
-    fn parse_stamp_explicit_time_commits_the_typed_time() {
-        let day = calendar(2);
-        assert_eq!(
-            parse_stamp("2030-02-28 14:30", now(), &day).expect("valid time form"),
-            Some(day.instant(
-                NaiveDate::from_ymd_opt(2030, 2, 28).unwrap(),
-                NaiveTime::from_hms_opt(14, 30, 0).unwrap()
-            ))
-        );
-    }
-
-    #[test]
-    fn parse_stamp_relative_keeps_duration_semantics() {
-        // Plan D-4: `+Nd` names an offset from `now`, not a date — the
-        // law does not re-base it onto day ends.
-        let day = calendar(0);
-        assert_eq!(
-            parse_stamp("+2d", now(), &day).expect("valid relative"),
-            Some(now() + ChronoDuration::try_days(2).unwrap())
-        );
-    }
-
-    #[test]
-    fn parse_stamp_clear_and_refusal_match_the_grammar() {
-        let day = calendar(0);
-        assert_eq!(parse_stamp("", now(), &day), Ok(None));
-        assert_eq!(parse_stamp("   ", now(), &day), Ok(None));
-        assert_eq!(parse_stamp("soon", now(), &day), Err(DueParseError));
-        assert_eq!(parse_stamp("2030-13-01", now(), &day), Err(DueParseError));
-    }
-
-    #[test]
     fn empty_means_clear() {
         assert_eq!(parse("", now(), &chrono::Utc), Ok(None));
         assert_eq!(parse("   ", now(), &chrono::Utc), Ok(None));
     }
 
     #[test]
-    fn relative_units_hit_now_plus_n() {
-        for (text, delta) in [
-            ("+0m", ChronoDuration::zero()),
-            ("+2m", ChronoDuration::try_minutes(2).unwrap()),
-            ("+3h", ChronoDuration::try_hours(3).unwrap()),
-            ("+2d", ChronoDuration::try_days(2).unwrap()),
-            ("+2w", ChronoDuration::try_weeks(2).unwrap()),
-        ] {
-            assert_eq!(
-                parse(text, now(), &chrono::Utc).expect("valid relative"),
-                Some(now() + delta),
-                "{text}"
-            );
-        }
+    fn parse_delegates_to_domain_date_entry() {
+        assert_eq!(
+            parse("2030-02-28", now(), &chrono::Utc),
+            Ok(Some(Utc.with_ymd_and_hms(2030, 2, 28, 0, 0, 0).unwrap()))
+        );
+        assert_eq!(
+            parse("2030-01-31 14:30", now(), &chrono::Utc),
+            Ok(Some(Utc.with_ymd_and_hms(2030, 1, 31, 14, 30, 0).unwrap()))
+        );
+        assert_eq!(parse("soon", now(), &chrono::Utc), Err(DueParseError));
     }
 
     #[test]
-    fn junk_refuses() {
-        for text in ["soon", "2030-13-01", "next friday", "+", "+2x", "2d", "-2d"] {
-            assert_eq!(
-                parse(text, now(), &chrono::Utc),
-                Err(DueParseError),
-                "{text}"
-            );
-        }
+    fn parse_stamp_delegates_to_domain_date_entry() {
+        let day = calendar(2);
+        let date = NaiveDate::from_ymd_opt(2030, 2, 28).unwrap();
+        assert_eq!(parse_stamp("", now(), &day), Ok(None));
+        assert_eq!(
+            parse_stamp("2030-02-28", now(), &day),
+            Ok(Some(day.day_last_instant(date)))
+        );
+        assert_eq!(
+            parse_stamp("2030-02-28 14:30", now(), &day),
+            Ok(Some(day.instant(
+                date,
+                NaiveTime::from_hms_opt(14, 30, 0).unwrap()
+            )))
+        );
+        assert_eq!(parse_stamp("soon", now(), &day), Err(DueParseError));
     }
 
     #[test]
@@ -905,33 +718,6 @@ mod tests {
         assert_eq!(echo("", now(), &chrono::Utc), "clears the due date");
         assert_eq!(echo("2030-02-28", now(), &chrono::Utc), "sets 2030-02-28");
         assert_eq!(echo("junk", now(), &chrono::Utc), "");
-    }
-
-    #[test]
-    fn date_time_parses_to_the_utc_wall_clock() {
-        let parsed = parse("2030-01-31 14:30", now(), &chrono::Utc).expect("valid time form");
-        assert_eq!(
-            parsed,
-            Some(Utc.with_ymd_and_hms(2030, 1, 31, 14, 30, 0).unwrap())
-        );
-    }
-
-    #[test]
-    fn time_form_edges_refuse() {
-        for text in [
-            "2030-01-31 24:00",
-            "2030-01-31 12:60",
-            "2030-01-31  14:30",   // double space
-            "2030-01-3114:30",     // no space
-            "+2d 14:30",           // no time suffix on the relative form
-            "2030-01-31 14:30:15", // seconds are not the grammar
-        ] {
-            assert_eq!(
-                parse(text, now(), &chrono::Utc),
-                Err(DueParseError),
-                "{text}"
-            );
-        }
     }
 
     #[test]
@@ -1350,10 +1136,11 @@ mod tests {
         );
         // Recorded (rewritten per D-4 of the cli-verb-grammar-hygiene
         // plan, superseding the old "pre-existing leniency" note):
-        // chrono's strptime accepts non-padded fields, so `2030-01-3`
-        // parses (as day 3) — this is the grammar's documented
-        // leniency (D-4): non-padded fields parse and canonicalize;
-        // the seed then matches what a Return would commit.
+        // `taskboard_domain::date_entry::parse_calendar_date` accepts
+        // non-padded fields, so `2030-01-3` parses (as day 3) — this is
+        // the grammar's documented leniency (D-4): non-padded fields
+        // parse and canonicalize; the seed then matches what a Return
+        // would commit.
     }
 
     #[test]
@@ -1555,44 +1342,6 @@ mod tests {
             let text = format_entry(Some(instant), &chrono::Utc);
             let parsed = parse(&text, now, &chrono::Utc).expect("formatted entries parse");
             assert_eq!(parsed, Some(instant), "{text}");
-        }
-
-        /// ISO round-trips: every date within ±10 y parses to its own
-        /// midnight.
-        #[test]
-        fn iso_round_trips(days in -3650i64..=3650) {
-            let now = now();
-            let date = (now + ChronoDuration::try_days(days).unwrap()).date_naive();
-            let text = date.format("%Y-%m-%d").to_string();
-            let parsed = parse(&text, now, &chrono::Utc).expect("formatted dates parse");
-            let midnight = date.and_hms_opt(0, 0, 0).unwrap().and_utc();
-            assert_eq!(parsed, Some(midnight));
-        }
-
-        /// Relative parses are total on well-formed input and hit
-        /// now + N·unit; saturating magnitudes refuse rather than
-        /// wrap.
-        #[test]
-        fn relative_is_now_plus_n(value in 0i64..1_000_000, unit in 0..4u8) {
-            let unit = ["m", "h", "d", "w"][unit as usize];
-            let text = format!("+{value}{unit}");
-            match parse(&text, now(), &chrono::Utc) {
-                Ok(Some(instant)) => {
-                    let delta = ChronoDuration::try_minutes(value * match unit {
-                        "m" => 1,
-                        "h" => 60,
-                        "d" => 60 * 24,
-                        _ => 60 * 24 * 7,
-                    })
-                    .unwrap_or(ChronoDuration::zero());
-                    assert_eq!(instant, now() + delta, "{text}");
-                }
-                // Only astronomic magnitudes may refuse; they never
-                // wrap to a wrong instant.
-                Ok(None) | Err(DueParseError) => {
-                    prop_assert!(value > 100_000, "{text} should parse");
-                }
-            }
         }
 
         /// Arbitrary junk is a refusal or a valid instant — never a
