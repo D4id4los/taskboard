@@ -121,7 +121,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     if picker_was_open {
         a.refresh_forced(&window);
     } else {
-        a.open_due_picker(&window, false);
+        let _ = a.seed_due_picker(false);
         a.focus_handover = FocusHandover::Field;
         a.refresh_forced(&window);
     }
@@ -352,12 +352,13 @@ impl Adapter {
             editor.buffer = crate::due_edit::format_entry(value, &chrono::Local);
             editor.echo = crate::due_edit::echo(&editor.buffer, chrono::Utc::now(), &chrono::Local);
         }
-        self.apply_outcomes(window, &outcomes);
         // The picker is default-open on edit entry (round-3 D10) —
         // visible, click-armed, and idle: the text field keeps focus
-        // (typing-first preserved). Inert when the begin refused (the
-        // flow never armed).
-        self.open_due_picker(window, false);
+        // (typing-first preserved). Seed before `apply_outcomes` so the
+        // begin lands in a single derive pass (#1751); inert when the
+        // begin refused (the flow never armed).
+        let _ = self.seed_due_picker(false);
+        self.apply_outcomes(window, &outcomes);
     }
 
     /// The description editor's begin funnel (round-3 D15; keymap-parity
@@ -446,11 +447,14 @@ impl Adapter {
 /// `focus-on-mount` flag: `false` keeps the text field focused
 /// (typing-first), `true` hands focus to the grid.
 impl Adapter {
-    pub(in crate::adapter) fn open_due_picker(&mut self, window: &AppWindow, focus_grid: bool) {
+    /// Seeds the armed date editor's picker state without triggering a
+    /// refresh pass (#1751). Returns `true` when an `EditDate` flow was
+    /// active and seeded.
+    pub(in crate::adapter) fn seed_due_picker(&mut self, focus_grid: bool) -> bool {
         let state = self.state.load_full();
         let field = match self.view_state.flow() {
             Flow::EditDate { field, .. } => *field,
-            _ => return,
+            _ => return false,
         };
         let anchor = self
             .view_state
@@ -466,7 +470,7 @@ impl Adapter {
             FocusHandover::None
         };
         let Some(editor) = self.view_state.date_editor_mut() else {
-            return;
+            return false;
         };
         editor.picker = Some(crate::due_edit::DuePickerState::open(
             chrono::Local::now().date_naive(),
@@ -485,7 +489,13 @@ impl Adapter {
         // the value mirror is the filter's input, but only a typed
         // keystroke arms it.
         editor.time_filter_armed = false;
-        self.refresh_forced(window);
+        true
+    }
+
+    pub(in crate::adapter) fn open_due_picker(&mut self, window: &AppWindow, focus_grid: bool) {
+        if self.seed_due_picker(focus_grid) {
+            self.refresh_forced(window);
+        }
     }
 }
 

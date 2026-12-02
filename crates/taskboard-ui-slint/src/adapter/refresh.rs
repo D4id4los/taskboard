@@ -30,12 +30,101 @@ impl Adapter {
         self.apply_outcomes(window, outcomes);
     }
 
+    /// Starts a refresh-coalescing turn (#1751): nested calls increment
+    /// `refresh_batch_depth` and defer `models::push` until the outermost
+    /// [`Self::end_refresh_batch`] runs, guaranteeing at most one
+    /// `models::push` pass per callback turn (preventing Slint 1.18.1's
+    /// `RepeaterTracker::row_changed` drop after a dirty struct scalar).
+    pub(crate) fn begin_refresh_batch(&mut self) {
+        if self.refresh_batch_depth == 0 {
+            #[cfg(any(debug_assertions, test))]
+            {
+                self.turn_derive_passes = 0;
+            }
+        }
+        self.refresh_batch_depth += 1;
+    }
+
+    /// Exits a refresh-coalescing turn (#1751). At outermost exit
+    /// (`refresh_batch_depth == 0`), flushes any deferred `refresh_forced`
+    /// once, then runs deferred post-refresh focus handoffs, focus-origin
+    /// sync, and scroll hints over the freshly pushed models and tables.
+    pub(crate) fn end_refresh_batch(&mut self, window: &AppWindow) {
+        debug_assert!(
+            self.refresh_batch_depth > 0,
+            "end_refresh_batch called without matching begin_refresh_batch"
+        );
+        self.refresh_batch_depth -= 1;
+        if self.refresh_batch_depth > 0 {
+            return;
+        }
+        let deferred = std::mem::take(&mut self.refresh_deferred);
+        let flow_ended = std::mem::take(&mut self.pending_flow_ended);
+        let identity_handoff = self.pending_identity_handoff.take();
+        let focus_origin_sync = std::mem::take(&mut self.pending_focus_origin_sync);
+        let scroll_hint = self.pending_focus_scroll_hint.take();
+        let page_hint = self.pending_scroll_page_hint.take();
+
+        if deferred {
+            // Preserve `apply_outcomes`'s D-F1 ordering law: hold
+            // `applying_outcomes = true` across the single `refresh_forced`
+            // so its internal `sync_focus_origin` does not consume
+            // `focus_origin` ahead of `exit_focus_handoff`.
+            if flow_ended || identity_handoff.is_some() {
+                self.applying_outcomes = true;
+            }
+            self.refresh_forced(window);
+        }
+
+        let walk_carried = identity_handoff == Some(true);
+        let mut element_restored = false;
+        if flow_ended {
+            Self::reset_editing_facts(window);
+            if matches!(self.view_state.flow(), Flow::None) {
+                if self.exit_focus_handoff(window) {
+                    element_restored = true;
+                } else if !walk_carried {
+                    window.invoke_refocus_view();
+                }
+            }
+        }
+        if let Some(carried) = identity_handoff
+            && !element_restored
+            && !self.exit_focus_handoff(window)
+            && !carried
+        {
+            window.invoke_refocus_view();
+        }
+        if flow_ended || identity_handoff.is_some() {
+            self.applying_outcomes = false;
+        }
+
+        if flow_ended || identity_handoff.is_some() || (focus_origin_sync && !deferred) {
+            self.sync_focus_origin(window);
+        }
+        if let Some(before) = scroll_hint {
+            self.push_focus_scroll_hint(window, before);
+        }
+        if let Some(down) = page_hint {
+            self.push_scroll_page_hint(window, down);
+        }
+
+        #[cfg(any(debug_assertions, test))]
+        debug_assert!(
+            self.turn_derive_passes <= 1,
+            "single callback turn executed {} refresh_forced passes \
+             (Slint 1.18.1 RepeaterTracker::row_changed hazard, #1751)",
+            self.turn_derive_passes,
+        );
+    }
+
     pub(in crate::adapter) fn apply_outcomes(
         &mut self,
         window: &AppWindow,
         outcomes: &[FlowOutcome],
     ) {
         let mut mode_changed = false;
+        let mut needs_refresh = false;
         self.applying_outcomes = true;
         // The clip-focus law's echo window for the OUTCOME pushes
         // (#1419 option A): applying outcomes writes the slint models
@@ -89,7 +178,9 @@ impl Adapter {
                 }
                 // The view machine's re-derive verdict: forced — the
                 // derive inputs are adapter-side, the pointer is not.
-                FlowOutcome::RefreshNow => self.refresh_forced(window),
+                // Coalesced across the slice so multi-RefreshNow outcome
+                // batches derive once (#1751).
+                FlowOutcome::RefreshNow => needs_refresh = true,
                 FlowOutcome::StackWidthsChanged => {
                     // The persist-now signal (round-1 D21): the full
                     // per-board snapshot over the request lane,
@@ -107,6 +198,9 @@ impl Adapter {
                 }
             }
         }
+        if needs_refresh {
+            self.refresh_forced(window);
+        }
         if mode_changed {
             self.sync(window);
         }
@@ -119,17 +213,21 @@ impl Adapter {
             FlowLiveness::Open
         };
         if flow_ended {
-            // The D20 reset seam 1 (flow ends): the funnel that drives
-            // `refocus_view` is where a focused field unmounts — the
-            // runtime never fires its loss event, so the counts would
-            // stick and mask the shell forever.
-            Self::reset_editing_facts(window);
-            // The focus-origin restore first (US-1/W-1, D-F1's
-            // ordering law): the view-scope refocus only fires when
-            // the origin resolved to the view — an element-level
-            // restore lands on the origin, not the window top.
-            if !self.exit_focus_handoff(window) {
-                window.invoke_refocus_view();
+            if self.refresh_batch_depth > 0 {
+                self.pending_flow_ended = true;
+            } else {
+                // The D20 reset seam 1 (flow ends): the funnel that drives
+                // `refocus_view` is where a focused field unmounts — the
+                // runtime never fires its loss event, so the counts would
+                // stick and mask the shell forever.
+                Self::reset_editing_facts(window);
+                // The focus-origin restore first (US-1/W-1, D-F1's
+                // ordering law): the view-scope refocus only fires when
+                // the origin resolved to the view — an element-level
+                // restore lands on the origin, not the window top.
+                if !self.exit_focus_handoff(window) {
+                    window.invoke_refocus_view();
+                }
             }
         }
         // The remount re-grab arm's outcome-pass twin (#1490): the
@@ -437,6 +535,15 @@ impl Adapter {
     /// calls this directly (the plan §5 audit's forced set).
     #[allow(clippy::too_many_lines)] // the pass is one linear pipeline
     pub(crate) fn refresh_forced(&mut self, window: &AppWindow) {
+        if self.refresh_batch_depth > 0 {
+            self.refresh_deferred = true;
+            self.refresh_push_in_progress.set(true);
+            // Keep `shell.view`/`focused_task`/`focused_stack`/modal flags
+            // live for any subsequent `route()` / `dispatch_ctx()` in the
+            // same turn without running `models::push` (#1751).
+            self.sync_view_context(window);
+            return;
+        }
         // The clip-focus law's absorb seam arm (#1419, operator
         // ruling 2026-11-25, issue comment 7172599685): the pass
         // below re-derives and pushes the slint models, and a model
@@ -460,12 +567,11 @@ impl Adapter {
         // The push-side kiosk belt (W-15, #1049): the reconcile's
         // dead-subject arm's twin — a habit-variant mount that slipped
         // past the dispatch gates steps back on the same pass, before
-        // any model reads the posture.
-        {
-            let outcomes = self.view_state.kiosk_habit_belt(self.kiosk);
-            if !outcomes.is_empty() {
-                self.apply_outcomes(window, &outcomes);
-            }
+        // any model reads the posture. Avoid recursing through
+        // `apply_outcomes` (`kiosk_habit_belt` returns only `RefreshNow`,
+        // #1751).
+        if !self.view_state.kiosk_habit_belt(self.kiosk).is_empty() {
+            self.sync_view_context(window);
         }
         // The pinned object menu's disarm (J5 US-4 AC-2, #927): the
         // built-once model's subject died while the menu held — close
@@ -566,6 +672,10 @@ impl Adapter {
         };
         // The focus hand-over is one-shot: consumed by this push.
         self.focus_handover = FocusHandover::None;
+        #[cfg(any(debug_assertions, test))]
+        {
+            self.turn_derive_passes += 1;
+        }
         #[cfg(test)]
         {
             self.derive_passes += 1;

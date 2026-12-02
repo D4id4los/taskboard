@@ -641,22 +641,24 @@ pub(in crate::adapter) fn install_habit_editor_seams(
                 armed && a.view_state.buffer().trim() != current.trim()
             });
             if draft.can_save(&stored) || text_edit {
-                let state = a.state.load();
-                for outcome in a.view_state.settle_flow(&state) {
-                    a.apply_outcomes(&window, std::slice::from_ref(&outcome));
-                }
+                let mut outcomes = {
+                    let state = a.state.load();
+                    a.view_state.settle_flow(&state)
+                };
                 let changes = draft.changes(&stored);
                 if changes != taskboard_domain::HabitChanges::default() {
-                    a.send(taskboard_domain::StateCommand::UpdateHabit {
-                        habit: draft.habit,
-                        changes,
-                    });
+                    outcomes.push(crate::view_state::FlowOutcome::Command(
+                        taskboard_domain::StateCommand::UpdateHabit {
+                            habit: draft.habit,
+                            changes,
+                        },
+                    ));
                 }
                 a.habit_edit_draft = None;
                 // The origin return (#1303): the recorded entry
                 // snapshot restores — never the `NavFocusBoard`
                 // hard-route (Today stays Today, Board stays Board).
-                let outcomes = a.view_state.close_habit_editor();
+                outcomes.extend(a.view_state.close_habit_editor());
                 a.apply_outcomes(&window, &outcomes);
                 a.finish_mutation(&window);
             }

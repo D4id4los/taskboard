@@ -14,8 +14,14 @@ use crate::router::UiEffect;
 use crate::view_state::Flow;
 
 impl Adapter {
-    #[allow(clippy::too_many_lines)] // the effect application switch, kept flat
     pub(in crate::adapter) fn apply_effect(&mut self, window: &AppWindow, effect: UiEffect) {
+        self.begin_refresh_batch();
+        self.apply_effect_inner(window, effect);
+        self.end_refresh_batch(window);
+    }
+
+    #[allow(clippy::too_many_lines)] // the effect application switch, kept flat
+    fn apply_effect_inner(&mut self, window: &AppWindow, effect: UiEffect) {
         // The total-dismiss seam (r4 chunk 4, D14): an anchor that
         // unmounts while hovered never fires `unhover` — the callback
         // dies with the element. So the dismiss stops being a per-arm
@@ -468,7 +474,9 @@ impl Adapter {
             // row is the #670 fix). A retreat to the switcher
             // (Some → None) and every other identity change keep it.
             let walk_carried = focus_walk && self.view_state.focused_task().is_some();
-            if !self.exit_focus_handoff(window) && !walk_carried {
+            if self.refresh_batch_depth > 0 {
+                self.pending_identity_handoff = Some(walk_carried);
+            } else if !self.exit_focus_handoff(window) && !walk_carried {
                 window.invoke_refocus_view();
             }
         }

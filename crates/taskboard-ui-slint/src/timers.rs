@@ -194,6 +194,10 @@ pub(crate) fn start_repaint_driver(
         std::time::Duration::from_millis(adapter::REPAINT_CADENCE_MS),
         move || {
             let Some(window) = weak.upgrade() else { return };
+            // Coalesce all reply drains, fold callbacks, and the
+            // trailing signal/time refresh into at most one
+            // `models::push` pass per cadence tick (#1751).
+            adapter.borrow_mut().begin_refresh_batch();
             // The signal half of the old single `dirty` (r4 decision
             // 5's restructure): receiver drains + delivery health.
             // The time boundaries live separately so the per-second
@@ -327,6 +331,7 @@ pub(crate) fn start_repaint_driver(
                     adapter.borrow_mut().refresh(&window);
                 }
             }
+            adapter.borrow_mut().end_refresh_batch(&window);
             // The alarm pass (D-I9.2) rides the driver's two existing
             // wake branches: a state change (signal_dirty) or the
             // wall-minute boundary (time passage for the elapsed

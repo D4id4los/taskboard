@@ -328,8 +328,20 @@ impl Adapter {
     /// the grid; flipping Normal there would hand Escape to vi's
     /// move-cancel instead of the clean close). The engage pull's
     /// idempotence against the flow outcomes is the convergence.
-    #[allow(clippy::too_many_lines)] // the resolver's dispatch arm + the scope arms, kept flat
     pub(in crate::adapter) fn intercept(
+        &mut self,
+        window: &AppWindow,
+        text: &SharedString,
+        modifiers: KeyboardModifiers,
+    ) -> bool {
+        self.begin_refresh_batch();
+        let handled = self.intercept_inner(window, text, modifiers);
+        self.end_refresh_batch(window);
+        handled
+    }
+
+    #[allow(clippy::too_many_lines)] // the resolver's dispatch arm + the scope arms, kept flat
+    fn intercept_inner(
         &mut self,
         window: &AppWindow,
         text: &SharedString,
@@ -840,8 +852,14 @@ impl Adapter {
     }
 
     /// One action through the router (design §5 pipeline's last hop).
-    #[allow(clippy::too_many_lines)] // the per-bit consumption table reads flat
     pub(crate) fn route(&mut self, window: &AppWindow, id: ActionId) {
+        self.begin_refresh_batch();
+        self.route_inner(window, id);
+        self.end_refresh_batch(window);
+    }
+
+    #[allow(clippy::too_many_lines)] // the per-bit consumption table reads flat
+    fn route_inner(&mut self, window: &AppWindow, id: ActionId) {
         // The focused-subject key translation (chunk 8 D3, #934): a
         // task-row verb resolved under a habit-focused walk routes
         // its habit twin — one stroke, one binding per context (the
@@ -1597,7 +1615,10 @@ impl Adapter {
     /// flow to end and no identity to swap; today's behavior for them
     /// was "nothing", and the element restore is the whole delta.
     pub(in crate::adapter) fn sync_focus_origin(&mut self, window: &AppWindow) {
-        if self.applying_outcomes {
+        if self.applying_outcomes || self.refresh_batch_depth > 0 {
+            if self.refresh_batch_depth > 0 {
+                self.pending_focus_origin_sync = true;
+            }
             return;
         }
         // The walk clamp's armed push (US-2/W-2): the flag is the site

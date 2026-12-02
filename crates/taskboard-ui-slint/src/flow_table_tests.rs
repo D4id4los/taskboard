@@ -5963,3 +5963,157 @@ fn a_stale_delete_index_dispatches_nothing() {
         assert_eq!(rig.handle.window().get_label_overlay_armed_index(), -1);
     });
 }
+
+// -- single-pass refresh coalescing (#1751) ------------------------------
+
+/// L1 unit pin (#1751): `Resolve::SettleThenRun` (`Flow::CreateStack` +
+/// `UiEffect::BeginCreate`) settles the open stack-create flow and arms
+/// the task-create flow in exactly one `models::push` derive pass.
+#[test]
+fn settle_then_run_coalesces_to_a_single_derive_pass() {
+    on_slint_thread(|| {
+        let (state, _fx) = fixture();
+        let rig = rig(state);
+        let adapter = rig.adapter();
+        adapter
+            .borrow_mut()
+            .interpret_for_test(rig.handle.window(), UiEffect::FocusBoard);
+        adapter
+            .borrow_mut()
+            .interpret_for_test(rig.handle.window(), UiEffect::BeginCreateStack);
+        assert!(matches!(
+            adapter.borrow().view_state.flow(),
+            Flow::CreateStack
+        ));
+        let before = adapter.borrow().derive_passes;
+        adapter
+            .borrow_mut()
+            .interpret_for_test(rig.handle.window(), UiEffect::BeginCreate { target: None });
+        assert_eq!(
+            adapter.borrow().derive_passes,
+            before + 1,
+            "SettleThenRun must coalesce into a single derive pass"
+        );
+        assert!(matches!(
+            adapter.borrow().view_state.flow(),
+            Flow::Create { .. }
+        ));
+    });
+}
+
+/// L2 unit pin (#1751): leaving `Flow::CreateStack` via `BoardNext`
+/// settles the flow and switches boards in exactly one `models::push`
+/// derive pass.
+#[test]
+fn leaving_settle_coalesces_to_a_single_derive_pass() {
+    on_slint_thread(|| {
+        let (mut state, _fx) = fixture();
+        let second_board = BoardId::from_uuid(uuid::Uuid::from_u128(0xFFFF_FFFF_0000_0002));
+        let mut cloned = state.boards.values().next().expect("fixture board").clone();
+        cloned.id = second_board;
+        cloned.title = "second".to_owned();
+        state.boards.insert(second_board, cloned);
+        let rig = rig(state);
+        let adapter = rig.adapter();
+        adapter
+            .borrow_mut()
+            .interpret_for_test(rig.handle.window(), UiEffect::BeginCreateStack);
+        let before = adapter.borrow().derive_passes;
+        adapter
+            .borrow_mut()
+            .interpret_for_test(rig.handle.window(), UiEffect::BoardNext);
+        assert_eq!(
+            adapter.borrow().derive_passes,
+            before + 1,
+            "leaving settle + BoardNext must coalesce into a single derive pass"
+        );
+        assert_eq!(adapter.borrow().view_state.flow(), &Flow::None);
+    });
+}
+
+/// L5 unit pin (#1751): settling a live board multi-selection alongside
+/// an open flow (`settle_flow`) and running a follow-up effect coalesces
+/// into a single derive pass.
+#[test]
+fn settle_flow_with_selection_and_flow_coalesces_to_one_pass() {
+    on_slint_thread(|| {
+        let (state, _fx) = fixture();
+        let rig = rig(state);
+        let adapter = rig.adapter();
+        adapter
+            .borrow_mut()
+            .interpret_for_test(rig.handle.window(), UiEffect::FocusBoard);
+        rig.handle
+            .window()
+            .invoke_board_task_clicked_modifiers(0, 0, true, false);
+        adapter.borrow_mut().view_state.arm_flow(Flow::CreateStack);
+        assert!(
+            !adapter.borrow().view_state.selection().is_empty()
+                && matches!(adapter.borrow().view_state.flow(), Flow::CreateStack),
+            "both selection and Flow::CreateStack are active before SettleThenRun"
+        );
+        let before = adapter.borrow().derive_passes;
+        adapter
+            .borrow_mut()
+            .interpret_for_test(rig.handle.window(), UiEffect::BeginCreate { target: None });
+        assert_eq!(
+            adapter.borrow().derive_passes,
+            before + 1,
+            "selection clear + flow settle + BeginCreate must coalesce to one pass"
+        );
+        assert!(adapter.borrow().view_state.selection().is_empty());
+    });
+}
+
+/// B1 & B3 unit pin (#1751): multi-`RefreshNow` `apply_outcomes` slices
+/// (e.g. drag drops) and date-edit entry/picker toggle each derive in
+/// exactly one pass.
+#[test]
+fn drag_drop_and_date_edit_coalesce_to_one_pass() {
+    on_slint_thread(|| {
+        let (state, fx) = fixture();
+        let [a_id, _b, _c] = fx.tasks;
+        let [s0, _s1] = fx.stacks;
+        let rig = rig(state);
+        let adapter = rig.adapter();
+
+        // B1: duplicate RefreshNow outcomes coalesce inside apply_outcomes.
+        let before_outcomes = adapter.borrow().derive_passes;
+        adapter.borrow_mut().apply_outcomes_for_test(
+            rig.handle.window(),
+            &[
+                crate::view_state::FlowOutcome::RefreshNow,
+                crate::view_state::FlowOutcome::RefreshNow,
+            ],
+        );
+        assert_eq!(
+            adapter.borrow().derive_passes,
+            before_outcomes + 1,
+            "duplicate RefreshNow outcomes must coalesce to one derive pass"
+        );
+
+        // B3: begin_date_edit + picker toggles each derive once.
+        mount_task_detail(&rig, &adapter, a_id, s0);
+        let before_begin = adapter.borrow().derive_passes;
+        rig.handle.window().invoke_task_due_edit_opened();
+        assert_eq!(
+            adapter.borrow().derive_passes,
+            before_begin + 1,
+            "begin_date_edit must seed the picker and derive once"
+        );
+        let before_close = adapter.borrow().derive_passes;
+        rig.handle.window().invoke_task_date_picker_toggled();
+        assert_eq!(
+            adapter.borrow().derive_passes,
+            before_close + 1,
+            "closing the date picker must derive once"
+        );
+        let before_reopen = adapter.borrow().derive_passes;
+        rig.handle.window().invoke_task_date_picker_toggled();
+        assert_eq!(
+            adapter.borrow().derive_passes,
+            before_reopen + 1,
+            "re-opening the date picker must derive once"
+        );
+    });
+}
