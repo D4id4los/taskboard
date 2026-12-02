@@ -67,6 +67,11 @@ export struct HabitCardModel {
     // binding over the visible chain; shown only when a binding
     // exists).
     hint-keys: [string],
+    // #1734: per-control projected shortcut hints for the habit row's
+    // log checkbox (`HabitLog`) and track toggle (`HabitTrackToggle` /
+    // subject-aware `TaskTrackToggle`).
+    log-hint-keys: [string],
+    track-hint-keys: [string],
 }
 
 export component HabitsSection inherits Rectangle {
@@ -388,17 +393,19 @@ export component HabitsSection inherits Rectangle {
                     track-start-label: "Track habit";
                     track-stop-label: "Stop tracking habit";
                     track-description: "Toggles time tracking on this habit.";
+                    track-hint-keys: row.track-hint-keys;
                     // slint: habits-track-asked
                     track-toggled => {
                         root.track-asked(row-index);
                     }
                     // The done slot labels the habit's own verb
-                    // (#1286): it routes the +1 log, never the task
-                    // done flip — the a11y pair names the log both
-                    // ways (surplus is first-class; the slot never
-                    // disables, W-2).
+                    // (#1286, #1734): it routes the +1 log, never the
+                    // task done flip — the a11y pair and tooltip arm
+                    // name the log both ways with its projected chord.
                     done-label: "Log habit +1";
                     done-undone-label: "Log habit +1";
+                    done-description: "Logs +1 for this habit.";
+                    done-hint-keys: row.log-hint-keys;
                     activated => {
                         root.edit-asked(row-index);
                     }

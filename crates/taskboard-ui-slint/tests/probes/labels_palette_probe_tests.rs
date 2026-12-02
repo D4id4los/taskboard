@@ -187,6 +187,37 @@ fn us40_s4_grid_and_picker_fill_the_dialog_body() {
     );
 }
 
+/// Inserts a label fixture on `board` (live or tombstoned) for the
+/// labels-overlay and task-view probes.
+fn seed_label(
+    state: &mut taskboard_domain::AppState,
+    board: taskboard_domain::BoardId,
+    title: &str,
+    deleted: bool,
+) -> taskboard_domain::LabelId {
+    let id = taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7());
+    let epoch = taskboard_domain::BoardClocks::epoch();
+    state.labels.insert(
+        id,
+        taskboard_domain::Label {
+            id,
+            remote: None,
+            board,
+            title: title.into(),
+            color: taskboard_domain::Color::new("31cc7c"),
+            deleted,
+            clocks: taskboard_domain::LabelClocks {
+                title: epoch,
+                color: epoch,
+                deleted: epoch,
+            },
+            authors: taskboard_domain::entities::LabelAuthors::default(),
+            remote_seen: None,
+        },
+    );
+    id
+}
+
 /// #1691: hover-only row `TouchArea`s must sit before the content
 /// layout holding `IconButton`s so a physical click at a button's
 /// center reaches the button instead of being swallowed by the row
@@ -196,44 +227,8 @@ fn us40_s4_grid_and_picker_fill_the_dialog_body() {
 fn hover_row_touch_area_does_not_swallow_roster_and_restore_button_clicks() {
     let (_fx, mut state) = fixture::golden_state();
     let board = *state.boards.keys().next().expect("fixture board");
-    let live_id = taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7());
-    state.labels.insert(
-        live_id,
-        taskboard_domain::Label {
-            id: live_id,
-            remote: None,
-            board,
-            title: "urgent".into(),
-            color: taskboard_domain::Color::new("31cc7c"),
-            deleted: false,
-            clocks: taskboard_domain::LabelClocks {
-                title: taskboard_domain::BoardClocks::epoch(),
-                color: taskboard_domain::BoardClocks::epoch(),
-                deleted: taskboard_domain::BoardClocks::epoch(),
-            },
-            authors: taskboard_domain::entities::LabelAuthors::default(),
-            remote_seen: None,
-        },
-    );
-    let buried_id = taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7());
-    state.labels.insert(
-        buried_id,
-        taskboard_domain::Label {
-            id: buried_id,
-            remote: None,
-            board,
-            title: "buried".into(),
-            color: taskboard_domain::Color::new("31cc7c"),
-            deleted: true,
-            clocks: taskboard_domain::LabelClocks {
-                title: taskboard_domain::BoardClocks::epoch(),
-                color: taskboard_domain::BoardClocks::epoch(),
-                deleted: taskboard_domain::BoardClocks::epoch(),
-            },
-            authors: taskboard_domain::entities::LabelAuthors::default(),
-            remote_seen: None,
-        },
-    );
+    let _live_id = seed_label(&mut state, board, "urgent", false);
+    let buried_id = seed_label(&mut state, board, "buried", true);
     state.roster.tombstoned_labels = vec![taskboard_domain::RestoreRow {
         id: buried_id,
         name: "buried".into(),
@@ -307,25 +302,7 @@ fn hover_row_touch_area_does_not_swallow_roster_and_restore_button_clicks() {
 fn applied_label_chip_on_task_view_binds_the_label_title() {
     let (fx, mut state) = fixture::golden_state();
     let board = *state.boards.keys().next().expect("fixture board");
-    let label_id = taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7());
-    state.labels.insert(
-        label_id,
-        taskboard_domain::Label {
-            id: label_id,
-            remote: None,
-            board,
-            title: "production".into(),
-            color: taskboard_domain::Color::new("31cc7c"),
-            deleted: false,
-            clocks: taskboard_domain::LabelClocks {
-                title: taskboard_domain::BoardClocks::epoch(),
-                color: taskboard_domain::BoardClocks::epoch(),
-                deleted: taskboard_domain::BoardClocks::epoch(),
-            },
-            authors: taskboard_domain::entities::LabelAuthors::default(),
-            remote_seen: None,
-        },
-    );
+    let label_id = seed_label(&mut state, board, "production", false);
     let task_id = fx.task0;
     let task = state.tasks.get_mut(&task_id).expect("task present");
     task.label_memberships.insert(

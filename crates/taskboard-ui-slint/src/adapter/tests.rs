@@ -460,6 +460,33 @@ mod ui_small_inventory_tests {
                 rendered, projected,
                 "#1315: the habit card's hint-keys are the keymap projection"
             );
+
+            // #1734: every per-control hint slot on `HabitCardModel`
+            // resolves in the visible Today chain (with focused-habit
+            // translation) to that control's OWN action.
+            let check_slot = |model: &slint::ModelRc<slint::SharedString>, expected: ActionId| {
+                let strokes: Vec<crate::keymap::Stroke> = (0..model.row_count())
+                    .filter_map(|i| model.row_data(i))
+                    .map(|s| crate::keymap::stroke::parse(s.as_str()).expect("valid stroke"))
+                    .collect();
+                assert!(
+                    !strokes.is_empty(),
+                    "#1734: {expected:?} hint slot must be non-empty"
+                );
+                let resolved = keymap.resolve(&chain, &strokes).map(|id| match id {
+                    ActionId::TaskComplete => ActionId::HabitLog,
+                    ActionId::TaskTrackToggle => ActionId::HabitTrackToggle,
+                    other => other,
+                });
+                assert_eq!(
+                    resolved,
+                    Some(expected),
+                    "#1734: projected hint must resolve to {expected:?}"
+                );
+            };
+            check_slot(&row.hint_keys, ActionId::HabitEdit);
+            check_slot(&row.log_hint_keys, ActionId::HabitLog);
+            check_slot(&row.track_hint_keys, ActionId::HabitTrackToggle);
         });
     }
 

@@ -1456,6 +1456,86 @@ mod tests {
         }
     }
 
+    /// D21 / #1734 projection-truth contract: for every preset and every
+    /// projected control hint over its view chain, the advertised stroke
+    /// sequence must parse cleanly and resolve in that exact chain (with
+    /// the Today focused-habit translation for habit-row controls) to the
+    /// control's OWN action — a hint may never name a stroke that invokes
+    /// a different action (such as advertising `Return` / `HabitEdit` on
+    /// the habit track toggle).
+    #[test]
+    fn projected_control_hints_always_resolve_to_their_own_action() {
+        let board_chain = [ContextId::Board, ContextId::ViNormal, ContextId::Global];
+        let today_chain = [ContextId::Today, ContextId::ViNormal, ContextId::Global];
+        let detail_chain = [
+            ContextId::TaskDetail,
+            ContextId::ViNormal,
+            ContextId::Global,
+        ];
+
+        let direct_controls: &[(&[ContextId], ActionId)] = &[
+            (&board_chain, ActionId::AppMenu),
+            (&board_chain, ActionId::NavFocusBoard),
+            (&board_chain, ActionId::BoardSelect),
+            (&board_chain, ActionId::TaskEdit),
+            (&board_chain, ActionId::TaskCreate),
+            (&board_chain, ActionId::StackCreate),
+            (&board_chain, ActionId::StackWider),
+            (&today_chain, ActionId::HabitEdit),
+            (&today_chain, ActionId::HabitLog),
+            (&detail_chain, ActionId::TaskComplete),
+            (&detail_chain, ActionId::TaskReopen),
+            (&detail_chain, ActionId::TaskTrackToggle),
+            (&detail_chain, ActionId::TaskTrackEntries),
+        ];
+
+        for preset in [Preset::Standard, Preset::Emacs, Preset::Vi] {
+            let keymap = Keymap::from_preset(preset);
+            for &(chain, action) in direct_controls {
+                let Some(display) = keymap.first_binding_display(action, chain) else {
+                    continue;
+                };
+                let seq: Vec<Stroke> = display
+                    .iter()
+                    .map(|s| {
+                        stroke::parse(s).unwrap_or_else(|e| {
+                            panic!("{preset:?} {action:?} hint {s:?} must parse: {e:?}")
+                        })
+                    })
+                    .collect();
+                assert_eq!(
+                    keymap.resolve(chain, &seq),
+                    Some(action),
+                    "{preset:?}: projected hint {display:?} for {action:?} in {chain:?} must resolve to {action:?}"
+                );
+            }
+
+            // Habit row's subject-aware track toggle on Today (#1734):
+            // projects `HabitTrackToggle` falling back to `TaskTrackToggle`,
+            // and must resolve to `HabitTrackToggle` after focused-habit
+            // translation (never `HabitEdit`).
+            let track_display = keymap
+                .first_binding_display(ActionId::HabitTrackToggle, &today_chain)
+                .or_else(|| keymap.first_binding_display(ActionId::TaskTrackToggle, &today_chain))
+                .unwrap_or_else(|| {
+                    panic!("{preset:?}: habit track toggle must project a chord in Today")
+                });
+            let track_seq: Vec<Stroke> = track_display
+                .iter()
+                .map(|s| stroke::parse(s).expect("valid stroke"))
+                .collect();
+            let resolved = keymap.resolve(&today_chain, &track_seq).map(|id| match id {
+                ActionId::TaskTrackToggle => ActionId::HabitTrackToggle,
+                other => other,
+            });
+            assert_eq!(
+                resolved,
+                Some(ActionId::HabitTrackToggle),
+                "{preset:?}: habit track hint {track_display:?} must resolve to HabitTrackToggle"
+            );
+        }
+    }
+
     /// The vi model (D8/D10): `ViNormal` carries everything, Global
     /// stays near-empty, `ViInsert` binds only the return-to-normal
     /// flip. (Chunk 10 D11 put the one-stroke today jump on Global in
