@@ -39,6 +39,10 @@ slint::slint! {
     export struct ProbeBoard {
         columns: [ProbeColumn],
     }
+    export struct ProbeScalarBoard {
+        selected: int,
+        columns: [ProbeColumn],
+    }
     export component ProbeWindow inherits Window {
         width: 200px;
         height: 200px;
@@ -55,6 +59,18 @@ slint::slint! {
         // field rebinds through an intermediate property.
         in property <ProbeBoard> board;
         in property <[ProbeColumn]> mirror: root.board.columns;
+        // The #1751 canary wiring: a struct holding BOTH a scalar
+        // field and a persistent model handle (the exact BoardModel /
+        // BoardBarModel / TaskDetailModel / PlanModel / TodayModel
+        // shape).
+        in property <ProbeScalarBoard> scalar-board;
+        scalar-board-repeater := VerticalLayout {
+            for c in root.scalar-board.columns: VerticalLayout {
+                if (c.open): ProbeCondRow {
+                    text: "scalar-cond";
+                }
+            }
+        }
         board-mirror := VerticalLayout {
             for c in mirror: VerticalLayout {
                 if (c.open): ProbeRow {
@@ -334,6 +350,62 @@ fn an_outer_row_update_keeping_the_inner_handle_churns_nothing_inner() {
                 rows: ModelRc::new(VecModel::from(strings(&["x", "y"]))),
             },
             "a fresh inner handle makes the struct unequal"
+        );
+    });
+}
+
+/// Self-firing upstream canary (#1751, Slint 1.18.1): pins the
+/// `RepeaterTracker::row_changed` bug in `i-slint-core-1.18.1` where
+/// dirtying an enclosing struct's scalar field (same `ModelRc` handle)
+/// followed by an in-place `set_row_data` before the next frame's
+/// `ensure_updated` drops the row update (`c.0 = Dirty` without
+/// `is_dirty.set(true)`, and `old_model == m` skips `is_dirty.set(true)`
+/// on `ensure_updated`).
+///
+/// When Slint is upgraded past 1.18.1 to a release that fixes this
+/// upstream bug, this test fails with `1 != 0` as an automatic signal to
+/// re-verify #1751 and flip the canary to assert the fixed behavior.
+#[test]
+fn currently_pins_slint_1_18_1_repeater_drops_row_changed_after_dirty_struct_scalar() {
+    on_slint_thread(|| {
+        let window = mounted();
+        let columns = Rc::new(VecModel::from(vec![
+            ProbeColumn {
+                open: false,
+                cards: ModelRc::default(),
+            },
+            ProbeColumn {
+                open: false,
+                cards: ModelRc::default(),
+            },
+        ]));
+        window.set_scalar_board(ProbeScalarBoard {
+            selected: 0,
+            columns: ModelRc::from(columns.clone()),
+        });
+        let (_, cond) = settle_with_parts(&window);
+        assert_eq!(cond, 0, "initial mount has no open conditional");
+
+        // Pass 1: dirty the outer struct scalar while keeping the same
+        // persistent `ModelRc` handle.
+        window.set_scalar_board(ProbeScalarBoard {
+            selected: 1,
+            columns: ModelRc::from(columns.clone()),
+        });
+        // Pass 2 (same frame, before `ensure_updated`): mutate row 1
+        // in-place via `set_row_data`.
+        columns.set_row_data(
+            1,
+            ProbeColumn {
+                open: true,
+                cards: ModelRc::default(),
+            },
+        );
+        let (_, cond) = settle_with_parts(&window);
+        assert_eq!(
+            cond, 0,
+            "Slint 1.18.1 drops row_changed after a dirty struct scalar; \
+             if this fails with 1 != 0 after a Slint upgrade, re-verify #1751"
         );
     });
 }

@@ -24,6 +24,8 @@ mod icon_mapping;
 mod inventory_common;
 #[path = "inventory/keymap_snapshots.rs"]
 mod keymap_snapshots;
+#[path = "inventory/repeater_refresh_guard.rs"]
+mod repeater_refresh_guard;
 #[path = "inventory/seam_inventory.rs"]
 mod seam_inventory;
 #[path = "inventory/severing_census.rs"]

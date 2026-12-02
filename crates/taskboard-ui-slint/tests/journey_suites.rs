@@ -57,6 +57,8 @@ mod labels_palette_journeys;
 mod misc_gated_journeys;
 #[path = "inventory/modal_dismiss_reachability.rs"]
 mod modal_dismiss_reachability_inventory;
+#[path = "journeys/repeater_double_refresh_journeys.rs"]
+mod repeater_double_refresh_journeys;
 #[path = "journeys/schedule_colour_journeys.rs"]
 mod schedule_colour_journeys;
 #[path = "journeys/small_gated_journeys.rs"]
