@@ -514,7 +514,7 @@ plus the per-family probes:
   =tests/small_widget_probe_tests.rs= (StatusNotice shapes,
   ConfirmStrip tones, ActionChip swatch/removal, SectionHeader
   seams, GhostOpener orientations).
-- Journey routing pair — =tests/journeys.rs= =us1_s3=, =us2_s1=
+- Journey routing pair — =tests/journeys/task_detail_card_and_overlay_journeys.rs= =us1_s3=, =us2_s1=
   (real mounts; one behavior, one test, lowest layer). Converted
   surfaces are proven behavior-preserving by the existing
   journeys/goldens re-passing unchanged (dispatch plan §14's bar).

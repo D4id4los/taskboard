@@ -127,12 +127,12 @@ flowchart LR
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
 | W-1 | action-menu.slint | quick-bar row mount | menu_quick_bar_invoked | task_quick_bar seam (menu.rs:559; the on_menu_quick_bar_invoked install) | ActionId::TaskScheduleToday | StateCommand::UpdateTask; StateCommand::StartTracking | — | US-1/S1 | crates/taskboard-ui-slint/tests/probes/action_menu_bar_probe_tests.rs::us1_s1 |
-| W-2 | adapter.rs | multi-path bar | — | open_context_menu multi arm (multi_quick_bar builder) | — | — | — | US-2 | journeys.rs::us2_s1_the_multi_bar_routes_per_member |
+| W-2 | adapter.rs | multi-path bar | — | open_context_menu multi arm (multi_quick_bar builder) | — | — | — | US-2 | task_detail_card_and_overlay_journeys.rs::us2_s1_the_multi_bar_routes_per_member |
 | W-3 | action-menu.slint | chevron in row renderer | — | — | — | — | — | US-3/S1 | crates/taskboard-ui-slint/tests/probes/action_menu_bar_probe_tests.rs::us3_s1 |
 | W-4 | action-menu.slint | hint-keys on bar buttons | — | preset stroke lookup | — | — | — | US-4 | fold test |
-| W-5 | adapter.rs | reconcile disarm | — | MenuKind pin reconcile | — | — | — | US-4 | journeys.rs::us4_s2 |
+| W-5 | adapter.rs | reconcile disarm | — | MenuKind pin reconcile | — | — | — | US-4 | task_detail_card_and_overlay_journeys.rs::us4_s2 |
 | W-6 | dropdown.slint | the de-sited facts mount (DropdownConsumer + the ONE generic AnchoredOverlayHost flyout mount in app-window.slint) | — | — | — | — | — | addendum §10 structural probes; no command variants by design | probes/dropdown_probe_tests.rs (addendum §10) |
-| W-7 | task-view.slint | the two embedded Dropdown fields in the LabeledValueRow content slots (addendum §10, D-4; the adapter seams on_task_importance_edit_asked / on_task_urgency_edit_asked / on_priority_slot_clicked / on_priority_dismiss_requested route D-9-identical; the urgency twin routes ActionId::TaskUrgencyEdit) | — | TaskImportanceEdit / TaskUrgencyEdit routes + the slot-commit seam | ActionId::TaskImportanceEdit | StateCommand::UpdateTask | vocabulary index (unset + 5 levels) | US-6/S1–S4 (addendum §10) | journeys.rs::us6_s1..s4 |
+| W-7 | task-view.slint | the two embedded Dropdown fields in the LabeledValueRow content slots (addendum §10, D-4; the adapter seams on_task_importance_edit_asked / on_task_urgency_edit_asked / on_priority_slot_clicked / on_priority_dismiss_requested route D-9-identical; the urgency twin routes ActionId::TaskUrgencyEdit) | — | TaskImportanceEdit / TaskUrgencyEdit routes + the slot-commit seam | ActionId::TaskImportanceEdit | StateCommand::UpdateTask | vocabulary index (unset + 5 levels) | US-6/S1–S4 (addendum §10) | labels_and_keymap_parity_journeys.rs::us6_s1..s4 |
 
 ## 7. Command-contract delta
 
@@ -151,7 +151,7 @@ Harness) and the structural probe in
 already covered by the UX-R8 chunk-5 escape-ladder journey, so the step
 binds there rather than duplicating it (#768's retro map):
 
-bound-test: US-3/S2 -> crates/taskboard-ui-slint/tests/journeys.rs::us2_ac4_escape_ladder_steps_submenu_then_menu
+bound-test: US-3/S2 -> crates/taskboard-ui-slint/tests/journeys/task_detail_card_and_overlay_journeys.rs::us2_ac4_escape_ladder_steps_submenu_then_menu
 
 - **Journey tests**: us1_s1, us2_s1, us3_s1, us4_s2 (§6 Test column
   names the files).

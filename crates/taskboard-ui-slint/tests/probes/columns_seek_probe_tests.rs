@@ -8,7 +8,7 @@
 //! viewport, and a landing in the fitting regime moves nothing (no
 //! dead scroll range). Typed length assertions only — no pixel, text
 //! or image oracles. The adapter-side landing resolution is already
-//! pinned (`journeys.rs`, the board hint arms); this suite is the
+//! pinned (`reminders_menus_and_palette_journeys.rs`, the board hint arms); this suite is the
 //! consumption half — one behavior, one test, lowest layer per
 //! surface.
 

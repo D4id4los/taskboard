@@ -280,7 +280,7 @@ flowchart LR
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | crates/taskboard-ui-slint/ui/views/settings-view.slint | SegmentedControl (options Dark, Light; group-label Theme) | settings_theme_picked | crates/taskboard-ui-slint/src/adapter/settings.rs settings_theme_picked | — | UiRequest::SetTheme | The pick's index: 0 = Dark, 1 = Light — the `ThemeName::from_index`/`index` contract (the `preset-index` twin); the env-locked posture rides `SettingsModel.theme-env-locked` (#1512) | US-1/S1, US-1/S2, US-1/S3, US-2/S1, US-2/S2, US-3/S1, US-3/S2, US-3/S4, US-6/S1, US-6/S2 | crates/taskboard-ui-slint/tests/journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette; crates/taskboard-ui-slint/tests/journeys.rs::us3_s4_a_send_rejected_theme_pick_reverts_the_palette_and_reports_failed; crates/taskboard-ui-slint/tests/journeys.rs::us6_s1_an_env_locked_theme_row_renders_the_locked_posture; crates/taskboard-ui-slint/src/palette.rs::index_name_and_palette_agree_per_choice |
+| W-1 | crates/taskboard-ui-slint/ui/views/settings-view.slint | SegmentedControl (options Dark, Light; group-label Theme) | settings_theme_picked | crates/taskboard-ui-slint/src/adapter/settings.rs settings_theme_picked | — | UiRequest::SetTheme | The pick's index: 0 = Dark, 1 = Light — the `ThemeName::from_index`/`index` contract (the `preset-index` twin); the env-locked posture rides `SettingsModel.theme-env-locked` (#1512) | US-1/S1, US-1/S2, US-1/S3, US-2/S1, US-2/S2, US-3/S1, US-3/S2, US-3/S4, US-6/S1, US-6/S2 | crates/taskboard-ui-slint/tests/journeys/settings_surface_journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette; crates/taskboard-ui-slint/tests/journeys/settings_surface_journeys.rs::us3_s4_a_send_rejected_theme_pick_reverts_the_palette_and_reports_failed; crates/taskboard-ui-slint/tests/journeys/settings_general_and_focus_journeys.rs::us6_s1_an_env_locked_theme_row_renders_the_locked_posture; crates/taskboard-ui-slint/src/palette.rs::index_name_and_palette_agree_per_choice |
 | W-2 | crates/taskboard-ui-slint/src/lib.rs (mount) + src/palette.rs | — (the `Theme`/`Semantic` globals' construction push; no widget) | — (construction push, not a callback) | crates/taskboard-ui-slint/src/palette.rs apply | — | — | The boot push is per-window construction state, the `base-scale` push's twin — no user addressing | US-4/S2, US-5/S1 | crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs::the_board_light_golden_holds |
 | W-3 | crates/taskboard-app/src/connections.rs + src/ui_requests.rs | — (headless writeback lane) | — (no UI surface on this row's seam) | crates/taskboard-app/src/connections.rs overlay_set_ui_theme | — | UiRequest::SetTheme | The lane addresses the config file's `[ui] theme` key only; no widget | US-1/S4, US-2/S2, US-3/S1, US-5/S3 | crates/taskboard-app/tests/services/ui_settings.rs::the_theme_flow_persists_the_word_immediately; crates/taskboard-app/src/connections.rs::overlay_set_ui_theme_preserves_comments_and_unrelated_tables |
 
@@ -303,18 +303,18 @@ in `connections.rs` (both landed with the chunk).
   `crates/taskboard-ui-slint/tests/journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette`.
   Step-token bindings (retro cohort, #768 — the landed tests use
   descriptive names):
-bound-test: US-1/S1 -> crates/taskboard-ui-slint/tests/journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
-bound-test: US-1/S2 -> crates/taskboard-ui-slint/tests/journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
-bound-test: US-1/S3 -> crates/taskboard-ui-slint/tests/journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
+bound-test: US-1/S1 -> crates/taskboard-ui-slint/tests/journeys/settings_surface_journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
+bound-test: US-1/S2 -> crates/taskboard-ui-slint/tests/journeys/settings_surface_journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
+bound-test: US-1/S3 -> crates/taskboard-ui-slint/tests/journeys/settings_surface_journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
 bound-test: US-1/S4 -> crates/taskboard-app/tests/services/ui_settings.rs::the_theme_flow_persists_the_word_immediately
-bound-test: US-2/S1 -> crates/taskboard-ui-slint/tests/journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
-bound-test: US-2/S2 -> crates/taskboard-ui-slint/tests/journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
-bound-test: US-3/S1 -> crates/taskboard-ui-slint/tests/journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
+bound-test: US-2/S1 -> crates/taskboard-ui-slint/tests/journeys/settings_surface_journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
+bound-test: US-2/S2 -> crates/taskboard-ui-slint/tests/journeys/settings_surface_journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
+bound-test: US-3/S1 -> crates/taskboard-ui-slint/tests/journeys/settings_surface_journeys.rs::a_theme_pick_routes_one_set_theme_and_an_err_reply_reverts_the_palette
 bound-test: US-3/S2 -> crates/taskboard-ui-slint/src/palette.rs::index_name_and_palette_agree_per_choice
 bound-test: US-3/S3 -> crates/taskboard-app/tests/core/config.rs::ui_theme_rejects_unknown_words_as_the_typed_variant
-bound-test: US-3/S4 -> crates/taskboard-ui-slint/tests/journeys.rs::us3_s4_a_send_rejected_theme_pick_reverts_the_palette_and_reports_failed
-bound-test: US-6/S1 -> crates/taskboard-ui-slint/tests/journeys.rs::us6_s1_an_env_locked_theme_row_renders_the_locked_posture
-bound-test: US-6/S2 -> crates/taskboard-ui-slint/tests/journeys.rs::us6_s1_an_env_locked_theme_row_renders_the_locked_posture
+bound-test: US-3/S4 -> crates/taskboard-ui-slint/tests/journeys/settings_surface_journeys.rs::us3_s4_a_send_rejected_theme_pick_reverts_the_palette_and_reports_failed
+bound-test: US-6/S1 -> crates/taskboard-ui-slint/tests/journeys/settings_general_and_focus_journeys.rs::us6_s1_an_env_locked_theme_row_renders_the_locked_posture
+bound-test: US-6/S2 -> crates/taskboard-ui-slint/tests/journeys/settings_general_and_focus_journeys.rs::us6_s1_an_env_locked_theme_row_renders_the_locked_posture
 bound-test: US-4/S1 -> crates/taskboard-app/tests/core/config.rs::ui_theme_defaults_to_dark_and_round_trips
 bound-test: US-4/S2 -> crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs::the_board_light_golden_holds
 bound-test: US-5/S1 -> crates/taskboard-app/tests/core/config.rs::ui_theme_defaults_to_dark_and_round_trips

@@ -12,7 +12,7 @@
 //!
 //! The hint is driven through the `FocusScrollHint` global directly
 //! (the adapter-side landing resolution is pinned separately in
-//! `journeys.rs::planner_walk_landings_arm_the_hint`; this suite is
+//! `reminders_menus_and_palette_journeys.rs::planner_walk_landings_arm_the_hint`; this suite is
 //! the consumption half — one behavior, one test, lowest layer per
 //! surface).
 

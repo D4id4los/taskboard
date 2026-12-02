@@ -399,7 +399,7 @@ Commands column carries the request-lane tokens the gate checks. -->
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
 | W-1 | ui/views/settings-view.slint (form 653) | connections form commit | — | on_settings_form_committed (adapter.rs:10294-10300); op settings_save (adapter.rs:5700-5720) | — | UiRequest::SaveConnection | the connections lane (one pending at a time) | US-1/S1-US-1/S2 | — |
-| W-2a (UX R-2 D-4, 2026-11-15) | ui/views/settings-view.slint (the three armed strips) | strip Confirm/Cancel buttons | — | on_settings_remove_confirmed / on_settings_remove_cancelled / on_settings_files_action_confirmed / on_settings_files_action_cancelled (adapter.rs, `settings_remove_confirmed` / `settings_disarm_item` / `settings_files_action_confirmed`) | — | UiRequest::RemoveConnection; UiRequest::DetachConnector; UiRequest::StopBoardFilesSync | armed identity `SettingsVm.armed_item: Option<ItemAddr>` (the armed address types the verb; the confirm clears the flag BEFORE the send); stale index disarms; busy lane disarms; one armed item surface-wide | US-2/S1, US-2/S2, US-5/S1 | journeys.rs::us2_s1_remove_arms_then_confirm_sends_exact_request_once; us2_s2_stop_sync_confirm_dispatches_once; cancel_rearm_and_snapshot_refresh_disarm_without_dispatch; settings_armed_item_renders_strip_flag_only |
+| W-2a (UX R-2 D-4, 2026-11-15) | ui/views/settings-view.slint (the three armed strips) | strip Confirm/Cancel buttons | — | on_settings_remove_confirmed / on_settings_remove_cancelled / on_settings_files_action_confirmed / on_settings_files_action_cancelled (adapter.rs, `settings_remove_confirmed` / `settings_disarm_item` / `settings_files_action_confirmed`) | — | UiRequest::RemoveConnection; UiRequest::DetachConnector; UiRequest::StopBoardFilesSync | armed identity `SettingsVm.armed_item: Option<ItemAddr>` (the armed address types the verb; the confirm clears the flag BEFORE the send); stale index disarms; busy lane disarms; one armed item surface-wide | US-2/S1, US-2/S2, US-5/S1 | files_roster_and_sync_journeys.rs::us2_s1_remove_arms_then_confirm_sends_exact_request_once; us2_s2_stop_sync_confirm_dispatches_once; cancel_rearm_and_snapshot_refresh_disarm_without_dispatch; settings_armed_item_renders_strip_flag_only |
 | W-2 | ui/views/settings-view.slint (cards 657-666) | connection card actions (remove / refresh / attach / create-local / detach / publish) | — | on_settings_remove_connection (adapter.rs:10301-10309); op settings_remote_boards (adapter.rs:5820); op settings_remote_bind (adapter.rs:5944); op settings_create_local_board (adapter.rs:5984); op settings_detach (adapter.rs:6016); op settings_publish (adapter.rs:5853) | — | UiRequest::RemoveConnection; UiRequest::ListRemoteBoards; UiRequest::AttachConnector; UiRequest::CreateLocalBoard; UiRequest::DetachConnector; UiRequest::PublishBoard | the connection card's account target | US-2/S1, US-3/S1-US-3/S2, US-4/S1, US-5/S1-US-5/S2 | — |
 | W-3 | ui/views/settings-view.slint (roster rows, the pilot's journeys) | roster row actions (Stop Sync / switch / publish-to-files) | — | on_settings_files_board_action_clicked (adapter.rs); op handlers adapter.rs:5892+ | — | UiRequest::StopBoardFilesSync; UiRequest::MoveBoardToFiles; UiRequest::PublishBoardToFiles | the roster row's board target | US-2/S2, US-3/S3 | ui_requests.rs::stop_board_files_sync_sends_exact_unbind_command; ui_requests.rs::publish_board_to_files_sends_exact_files_bind_command |
 | W-4 | ui/views/settings-view.slint (connector card) | Files pick (sync enable + re-anchor) | — | op settings_files_picked (adapter.rs:6052-6110, request at 6085) | — | UiRequest::SetFilesSyncEnabled | the connector card's account target | US-6/S1-US-6/S2 | — |
@@ -439,22 +439,22 @@ for greppability (chunk-2 plan D-1):
   across the merged journeys file — the retro cohort's bound-test
   grammar names the post-consolidation fn's actual location per step
   (plan-format migration; no test renamed):
-  bound-test: US-1/S1 -> journeys.rs::the_settings_form_routes_the_save_ceremony
-  bound-test: US-1/S2 -> journeys.rs::the_busy_gate_holds_one_op_and_the_reply_clears_the_row_marker
-  bound-test: US-2/S1 -> journeys.rs::us2_s1_remove_arms_then_confirm_sends_exact_request_once
-  bound-test: US-2/S2 -> journeys.rs::us2_s2_stop_sync_confirm_dispatches_once
-  bound-test: US-3/S1 -> journeys.rs::a_refresh_lists_remotes_and_a_pick_binds_explicitly
-  bound-test: US-3/S2 -> journeys.rs::a_refresh_lists_remotes_and_a_pick_binds_explicitly
-  bound-test: US-3/S3 -> journeys.rs::us3_s1_switch_action_dispatches_move_board_to_files
-  bound-test: US-4/S1 -> journeys.rs::create_local_board_routes_and_the_row_renders_bound
-  bound-test: US-5/S1 -> journeys.rs::disconnect_routes_detach_from_the_bound_remote_row
-  bound-test: US-5/S2 -> journeys.rs::a_deck_publish_pick_routes_publish_board
-  bound-test: US-6/S1 -> journeys.rs::the_files_pick_reanchors_only_when_turning_on_a_non_anchor_card
-  bound-test: US-6/S2 -> journeys.rs::the_files_toggle_commits_on_pick_and_echoes_the_reply
-  bound-test: US-7/S1 -> journeys.rs::the_preset_pick_routes_and_the_reply_swaps_the_keymap_live
-  bound-test: US-7/S2 -> journeys.rs::the_settings_form_routes_the_save_ceremony
-  bound-test: US-8/S1 -> journeys.rs::the_apply_badges_follow_the_registry_verdicts
-  bound-test: US-9/S1 -> journeys.rs::us1_s2_roster_badges_sort_and_tones
+  bound-test: US-1/S1 -> settings_surface_journeys.rs::the_settings_form_routes_the_save_ceremony
+  bound-test: US-1/S2 -> files_roster_and_sync_journeys.rs::the_busy_gate_holds_one_op_and_the_reply_clears_the_row_marker
+  bound-test: US-2/S1 -> files_roster_and_sync_journeys.rs::us2_s1_remove_arms_then_confirm_sends_exact_request_once
+  bound-test: US-2/S2 -> files_roster_and_sync_journeys.rs::us2_s2_stop_sync_confirm_dispatches_once
+  bound-test: US-3/S1 -> kiosk_and_account_cards_journeys.rs::a_refresh_lists_remotes_and_a_pick_binds_explicitly
+  bound-test: US-3/S2 -> kiosk_and_account_cards_journeys.rs::a_refresh_lists_remotes_and_a_pick_binds_explicitly
+  bound-test: US-3/S3 -> files_roster_and_sync_journeys.rs::us3_s1_switch_action_dispatches_move_board_to_files
+  bound-test: US-4/S1 -> files_roster_and_sync_journeys.rs::create_local_board_routes_and_the_row_renders_bound
+  bound-test: US-5/S1 -> files_roster_and_sync_journeys.rs::disconnect_routes_detach_from_the_bound_remote_row
+  bound-test: US-5/S2 -> kiosk_and_account_cards_journeys.rs::a_deck_publish_pick_routes_publish_board
+  bound-test: US-6/S1 -> files_roster_and_sync_journeys.rs::the_files_pick_reanchors_only_when_turning_on_a_non_anchor_card
+  bound-test: US-6/S2 -> files_roster_and_sync_journeys.rs::the_files_toggle_commits_on_pick_and_echoes_the_reply
+  bound-test: US-7/S1 -> settings_surface_journeys.rs::the_preset_pick_routes_and_the_reply_swaps_the_keymap_live
+  bound-test: US-7/S2 -> settings_surface_journeys.rs::the_settings_form_routes_the_save_ceremony
+  bound-test: US-8/S1 -> settings_general_and_focus_journeys.rs::the_apply_badges_follow_the_registry_verdicts
+  bound-test: US-9/S1 -> files_roster_and_sync_journeys.rs::us1_s2_roster_badges_sort_and_tones
   bound-test: US-10/S1 -> config.rs::us2_s3_config_set_writes_the_toml_layer_and_reports_next_start
   bound-test: US-10/S2 -> config.rs::us10_s2_config_unset_removes_the_key
 - **Seam tests (existing, cited per row)**: the pilot's

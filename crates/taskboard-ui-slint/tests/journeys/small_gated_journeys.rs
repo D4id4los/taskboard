@@ -1160,7 +1160,7 @@ fn us9_s3_roster_row_verb_uses_own_seam() {
 
 // -- US-13: File-to candidate activation (#1030, W-14) -------------------
 
-/// The File-to journeys' fixture (the `journeys.rs` walk fixture's
+/// The File-to journeys' fixture (the `review_walk_journeys.rs` walk fixture's
 /// shape, inlined): the golden state plus an inbox board/stack with two
 /// triage rows, and task0 scheduled inside yesterday's window so the
 /// Day walk has a carry row.
