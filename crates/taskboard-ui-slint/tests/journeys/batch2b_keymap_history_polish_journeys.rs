@@ -6,15 +6,17 @@
 
 use crate::support;
 
-use slint::Model as _;
+use slint::{ComponentHandle as _, Model as _};
 use support::driver::JourneyDriver as _;
 use support::fixture;
 use support::harness::Harness;
 
-use taskboard_domain::{AppState, TimeEntry, TimeEntryId, TimeEntryKind};
+use taskboard_domain::{
+    AppState, HabitId, HabitTarget, NonZeroCount, TimeEntry, TimeEntryId, TimeEntryKind,
+};
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::keymap::stroke::{self, Stroke};
-use taskboard_ui_slint::{UiSettings, View};
+use taskboard_ui_slint::{HabitAnchorFacts, UiSettings, View};
 
 fn parse(spelling: &str) -> Stroke {
     stroke::parse(spelling).unwrap_or_else(|e| panic!("{spelling} parses: {e}"))
@@ -65,7 +67,7 @@ fn today_task_journey(kiosk: bool, verify: impl FnOnce(&mut Harness, usize) + Se
     support::harness::run_journey_no_escape_with_settings(state, settings, move |harness| {
         harness.driver.advance_time(0);
         if harness.handle.window().get_current_view() != View::Today {
-            harness.handle.dispatch_action(ActionId::NavNextView);
+            harness.handle.dispatch_action(ActionId::ViewToday);
             harness.driver.advance_time(0);
         }
         // Move the Today walk cursor onto the first item (the overdue task row).
@@ -147,6 +149,199 @@ fn us1_s2_today_task_history_dismisses() {
         assert!(
             !window.get_task_model().track_entries_open,
             "Escape dismisses the TrackEntries modal over Today"
+        );
+    });
+}
+
+fn seed_habit_with_target(state: &mut AppState, target: HabitTarget) {
+    let board = *state.boards.keys().next().expect("fixture board");
+    let habit = taskboard_domain::habit::Habit {
+        id: HabitId::from_uuid(uuid::Uuid::from_u128(0xB2B0_1712)),
+        board,
+        title: "Stretch".into(),
+        description: String::new(),
+        target,
+        order: 0,
+        anchor_time: None,
+        anchor_day: None,
+        scheduled_days: None,
+        reminder: None,
+        clocks: taskboard_domain::habit::HabitClocks::all(fixture::PINNED_NOW),
+        continued_from: None,
+        deleted: false,
+        by: None,
+        paused_until: None,
+    };
+    state.habits.habits.insert(habit.id, habit);
+}
+
+fn today_habit_anchor_journey(
+    target: HabitTarget,
+    kiosk: bool,
+    tight_viewport: bool,
+    verify: impl FnOnce(&mut Harness) + Send + 'static,
+) {
+    let (_fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    seed_habit_with_target(&mut state, target);
+    let settings = UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        kiosk,
+        ..UiSettings::default()
+    };
+    support::harness::run_journey_no_escape_with_settings(state, settings, move |harness| {
+        if tight_viewport {
+            harness
+                .handle
+                .window()
+                .window()
+                .set_size(slint::LogicalSize::new(480.0, 400.0));
+        }
+        harness.driver.advance_time(0);
+        if harness.handle.window().get_current_view() != View::Today {
+            harness.handle.dispatch_action(ActionId::ViewToday);
+            harness.driver.advance_time(0);
+        }
+        harness.handle.dispatch_action(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        verify(harness);
+    });
+}
+
+/// US-2/S1 (`#1712`): `HabitEdit` (`Return`) opens the habit editor with
+/// keyboard focus on Title (`0`), never `Snooze` (`5`), and `page` at top.
+#[test]
+fn us2_s1_habit_edit_focuses_title() {
+    let per_week = HabitTarget::PerWeek(NonZeroCount::new(3).expect("non-zero"));
+    today_habit_anchor_journey(per_week, false, true, |harness| {
+        harness.stroke(parse("Return"));
+        harness.driver.advance_time(0);
+
+        let window = harness.handle.window();
+        assert_eq!(window.get_current_view(), View::TaskDetail);
+        assert!(window.get_task_model().is_habit);
+
+        let facts = window.global::<HabitAnchorFacts>();
+        assert_eq!(
+            facts.get_focused_control(),
+            0,
+            "HabitEdit must focus the Title field (0), never Snooze (5)"
+        );
+        assert!(
+            facts.get_page_viewport_y().abs() < 0.5,
+            "HabitEdit Default must keep page scrolled to top, got {}",
+            facts.get_page_viewport_y()
+        );
+
+        // Cancel returns cleanly to Today.
+        window.invoke_habit_editor_cancelled();
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_current_view(), View::Today);
+    });
+}
+
+/// US-2/S2 (`#1712`): `HabitScheduleEdit` (`Ctrl+Alt+d`) opens the habit
+/// editor focused on and scrolled to the Schedule section:
+/// - `PerWeek` -> `weekday-strip` (1)
+/// - `PerMonth` -> `Anchor day of month` (2)
+/// - `PerDay` -> `Anchor time` fallback (3)
+///
+/// On kiosk it stays inert.
+#[test]
+fn us2_s2_habit_schedule_edit_focuses_and_scrolls() {
+    let cases = [
+        (
+            HabitTarget::PerWeek(NonZeroCount::new(3).expect("non-zero")),
+            1,
+            "PerWeek schedule edit must focus weekday-strip (1)",
+        ),
+        (
+            HabitTarget::PerMonth(NonZeroCount::new(2).expect("non-zero")),
+            2,
+            "PerMonth schedule edit must focus Anchor day of month (2)",
+        ),
+        (
+            HabitTarget::PerDay(NonZeroCount::new(2).expect("non-zero")),
+            3,
+            "PerDay schedule edit must fall back to Anchor time (3)",
+        ),
+    ];
+
+    for (target, expected_control, msg) in cases {
+        today_habit_anchor_journey(target, false, true, move |harness| {
+            harness.stroke(parse("Ctrl+Alt+d"));
+            harness.driver.advance_time(0);
+
+            let window = harness.handle.window();
+            assert_eq!(window.get_current_view(), View::TaskDetail);
+            assert!(window.get_task_model().is_habit);
+
+            let facts = window.global::<HabitAnchorFacts>();
+            assert_eq!(facts.get_focused_control(), expected_control, "{msg}");
+            assert!(
+                facts.get_page_viewport_y() < 0.0,
+                "Schedule edit at tight 480x400 viewport must scroll page down, got {}",
+                facts.get_page_viewport_y()
+            );
+
+            window.invoke_habit_editor_cancelled();
+            harness.driver.advance_time(0);
+            assert_eq!(harness.handle.window().get_current_view(), View::Today);
+        });
+    }
+
+    // Kiosk gate (US-2 AC-4): inert on kiosk.
+    let per_week = HabitTarget::PerWeek(NonZeroCount::new(3).expect("non-zero"));
+    today_habit_anchor_journey(per_week, true, false, |harness| {
+        harness.stroke(parse("Ctrl+Alt+d"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            View::Today,
+            "HabitScheduleEdit must be inert on kiosk"
+        );
+    });
+}
+
+/// US-2/S3 (`#1712`): `HabitReminderEdit` (`Ctrl+Alt+e`) opens the habit
+/// editor focused on `mode-strip` (`4`) and scrolled to the Reminder
+/// section. On kiosk it stays inert.
+#[test]
+fn us2_s3_habit_reminder_edit_focuses_and_scrolls() {
+    let per_week = HabitTarget::PerWeek(NonZeroCount::new(3).expect("non-zero"));
+    today_habit_anchor_journey(per_week, false, true, |harness| {
+        harness.stroke(parse("Ctrl+Alt+e"));
+        harness.driver.advance_time(0);
+
+        let window = harness.handle.window();
+        assert_eq!(window.get_current_view(), View::TaskDetail);
+        assert!(window.get_task_model().is_habit);
+
+        let facts = window.global::<HabitAnchorFacts>();
+        assert_eq!(
+            facts.get_focused_control(),
+            4,
+            "HabitReminderEdit must focus reminder mode-strip (4)"
+        );
+        assert!(
+            facts.get_page_viewport_y() < 0.0,
+            "Reminder edit at tight 480x400 viewport must scroll page down, got {}",
+            facts.get_page_viewport_y()
+        );
+
+        window.invoke_habit_editor_cancelled();
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_current_view(), View::Today);
+    });
+
+    // Kiosk gate (US-2 AC-4): inert on kiosk.
+    let per_week = HabitTarget::PerWeek(NonZeroCount::new(3).expect("non-zero"));
+    today_habit_anchor_journey(per_week, true, false, |harness| {
+        harness.stroke(parse("Ctrl+Alt+e"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            View::Today,
+            "HabitReminderEdit must be inert on kiosk"
         );
     });
 }

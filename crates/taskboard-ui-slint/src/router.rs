@@ -168,10 +168,10 @@ pub enum UiEffect {
     /// adapter disarms the armed habit subject and re-projects the
     /// open menu (the confirm greys again); nothing dispatched.
     HabitConvertCancel,
-    /// The habit editor's opener (H4 D1, US-5): the adapter opens
-    /// the shared task-detail surface over the resolved habit
-    /// subject — the `Activate` shape with a habit one-shot.
-    HabitEdit,
+    /// The habit editor's opener (H4 D1, US-5; `#1712`): the adapter opens
+    /// the shared task-detail surface over the resolved habit subject and
+    /// focuses/scrolls the requested section anchor.
+    HabitEdit(HabitEditAnchor),
     /// The habit history dialog's opener (HF3 W-8, US-7/S1): the
     /// adapter opens the read-role month-grid projection over the
     /// resolved habit subject; refuses on kiosk (R-3 — the dialog is
@@ -503,6 +503,30 @@ pub enum EffectClass {
     ReviewWalk,
 }
 
+/// Which section of the habit editor receives initial keyboard focus and
+/// scroll-into-view when opened (`#1712`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HabitEditAnchor {
+    /// Title field at top of the editor (`ActionId::HabitEdit`, `Return`).
+    Default,
+    /// Schedule section (`ActionId::HabitScheduleEdit`, `Ctrl+Alt+d`).
+    Schedule,
+    /// Reminder override section (`ActionId::HabitReminderEdit`, `Ctrl+Alt+e`).
+    Reminder,
+}
+
+impl HabitEditAnchor {
+    /// Numeric code forwarded to `AppWindow::focus-habit-section(anchor: int)`.
+    #[must_use]
+    pub const fn as_slint_code(self) -> i32 {
+        match self {
+            Self::Default => 0,
+            Self::Schedule => 1,
+            Self::Reminder => 2,
+        }
+    }
+}
+
 impl UiEffect {
     /// The matrix class of this effect (audit §6).
     #[must_use]
@@ -554,7 +578,7 @@ impl UiEffect {
             // The H4 editor opener joins the view-intent bucket (the
             // settle-then-open cell: a foreign flow settles first,
             // then the surface opens over the resolved subject).
-            | Self::HabitEdit
+            | Self::HabitEdit(_)
             // The HF3 history opener rides the same view-intent
             // bucket (the read-role dialog's mount is a flag flip —
             // no flow moves, no command routes).
@@ -1815,13 +1839,18 @@ impl ActionRouter {
             // resolves the one-shot habit subject and opens the
             // shared surface (subjectless dispatch is the adapter's
             // typed refusal).
-            // HF4 (W-11): the schedule/override rows are the editor
-            // opener's anchors — the sections live inside the editor
-            // surface, so the key opens it (the click ≡ key law).
-            ActionId::HabitScheduleEdit | ActionId::HabitReminderEdit => {
-                DispatchOutcome::UiEffect(UiEffect::HabitEdit)
+            // HF4 (W-11; #1712): the schedule/override rows open the
+            // editor anchored to their respective sections (focus +
+            // scroll), while `HabitEdit` lands on the Title field.
+            ActionId::HabitScheduleEdit => {
+                DispatchOutcome::UiEffect(UiEffect::HabitEdit(HabitEditAnchor::Schedule))
             }
-            ActionId::HabitEdit => DispatchOutcome::UiEffect(UiEffect::HabitEdit),
+            ActionId::HabitReminderEdit => {
+                DispatchOutcome::UiEffect(UiEffect::HabitEdit(HabitEditAnchor::Reminder))
+            }
+            ActionId::HabitEdit => {
+                DispatchOutcome::UiEffect(UiEffect::HabitEdit(HabitEditAnchor::Default))
+            }
             // The inline quota edit (W-5, #961): the opener is a view
             // intent (the adapter arms over the resolved subject); the
             // commit routes the domain verb from the one-shot draft

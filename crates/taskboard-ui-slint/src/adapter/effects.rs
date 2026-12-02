@@ -407,7 +407,7 @@ impl Adapter {
             | UiEffect::SeriesConvertArm
             // The H4 editor opener interprets like every view intent
             // (the kiosk/subject refusals live in the arm).
-            | UiEffect::HabitEdit
+            | UiEffect::HabitEdit(_)
             | UiEffect::HabitQuotaEdit
             // The HF3 history opener interprets like every view
             // intent (the kiosk/subject refusals live in the arm).

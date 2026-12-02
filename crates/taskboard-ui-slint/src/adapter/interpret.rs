@@ -680,8 +680,8 @@ impl Adapter {
             // is structurally inert (D7: the editor is unmountable; a
             // subjectless dispatch surfaces the typed refusal on the
             // notice lane — the T-19 twin).
-            (_, UiEffect::HabitEdit) if self.kiosk => Vec::new(),
-            (Flow::None, UiEffect::HabitEdit) => {
+            (_, UiEffect::HabitEdit(_)) if self.kiosk => Vec::new(),
+            (Flow::None, UiEffect::HabitEdit(anchor)) => {
                 // The subject resolution (#1303): the menu rows'
                 // close-leg mint (the one-shot `habit_target` — the
                 // row's own subject captured BEFORE the disarm law
@@ -723,14 +723,19 @@ impl Adapter {
                     let outcomes = self.view_state.open_habit_editor(habit);
                     self.apply_outcomes(window, &outcomes);
                     self.finish_mutation(window);
+                    let facts = window.global::<crate::HabitAnchorFacts>();
+                    facts.set_anchor(anchor.as_slint_code());
+                    facts.set_focused_control(-1);
+                    facts.set_pending(true);
+                    facts.set_nonce(facts.get_nonce().wrapping_add(1));
                 } else if
-                // Only a SUBJECTLESS dispatch falls through to the
-                // walk cursor's task landing. A resolved-but-unseedable
-                // subject is unrepresentable — the liveness filter and
-                // the seed read the same state load — and must not
-                // reach the task landing either, so the guard excludes
-                // it (a silent no-op, never the task editor).
-                subject.is_none()
+                // Only a SUBJECTLESS `Default` (`Return`) dispatch falls
+                // through to the walk cursor's task landing. Section-anchored
+                // habit verbs (`HabitScheduleEdit`, `HabitReminderEdit`)
+                // refuse cleanly on non-habit landings instead of opening a
+                // task detail view.
+                anchor == crate::router::HabitEditAnchor::Default
+                    && subject.is_none()
                     && !self.kiosk
                     && self.view_state.focused_task().is_some()
                 {
@@ -744,7 +749,12 @@ impl Adapter {
                     let outcomes = self.interpret_begin(UiEffect::Activate, &state);
                     self.apply_outcomes(window, &outcomes);
                 } else {
-                    self.arm_no_target_notice(ActionId::HabitEdit);
+                    let notice_action = match anchor {
+                        crate::router::HabitEditAnchor::Default => ActionId::HabitEdit,
+                        crate::router::HabitEditAnchor::Schedule => ActionId::HabitScheduleEdit,
+                        crate::router::HabitEditAnchor::Reminder => ActionId::HabitReminderEdit,
+                    };
+                    self.arm_no_target_notice(notice_action);
                     self.push_notice(window);
                 }
                 Vec::new()

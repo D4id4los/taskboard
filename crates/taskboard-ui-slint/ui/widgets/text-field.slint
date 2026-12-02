@@ -77,6 +77,8 @@ export component TextField inherits Rectangle {
     // click never moves focus (the recorded negative), so the L2
     // seam-settle carries those paths.
     callback focus-lost();
+    // Observation seam for parent focus tracking (#1712).
+    out property <bool> focused: input.has-focus;
     property <bool> input-has-focus: input.has-focus;
     // The D20 publish's per-widget latch: the count must reflect each
     // field's *net* contribution, and a field that mounts already
