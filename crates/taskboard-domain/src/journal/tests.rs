@@ -169,6 +169,26 @@ fn the_age_floor_wins_over_the_cap() {
 }
 
 #[test]
+fn a_leaf_exactly_the_age_floor_away_is_evictable() {
+    // The floor is a floor, not a shell: the sweep breaks on a leaf
+    // *younger than* `JOURNAL_AGE_FLOOR`, so a leaf whose age is
+    // exactly the floor is old enough to evict — the boundary the
+    // cap's overflow relies on (judged against the lean shape, D11).
+    let ids = CountingIds::new();
+    let at = ts(100);
+    let line: Vec<(JournalId, Option<JournalId>, DateTime<Utc>)> = (0..=JOURNAL_CAP)
+        .map(|_| (ids.new_journal_id(), None, at))
+        .collect();
+    let incoming = at + JOURNAL_AGE_FLOOR;
+    // Overflow 1, every leaf exactly at the floor: the oldest leaf (the
+    // tie-break's id order under the equal stamps) evicts.
+    let mut id_order: Vec<JournalId> = line.iter().map(|(id, _, _)| *id).collect();
+    id_order.sort();
+    let evicted = evict_journal_ids(&line, incoming);
+    assert_eq!(evicted, vec![id_order[0]]);
+}
+
+#[test]
 fn the_apply_arm_prunes_the_oldest_leaf_and_keeps_the_head() {
     let ids = CountingIds::new();
     let mut state = crate::persistence::PersistedState::default();
@@ -474,6 +494,103 @@ fn us1_s3_command_label_arms_present() {
             "a rule-verb head projects a label: {command:?}"
         );
     }
+}
+
+// ---- #1226 D-3: the payload context's subject-carrying arms --------------
+// Each arm whose journaled payload carries a natural subject reports it
+// as `Some(_)`; the text itself is presentation and never asserted (the
+// journeys-suite law) — the typed presence is the contract. A deleted
+// arm falls to the catch-all `None`, which is exactly the regression
+// these pins catch.
+
+#[test]
+fn sparse_edit_arms_report_the_edited_title_as_the_payload() {
+    let commands = [
+        crate::messages::StateCommand::UpdateTask {
+            id: crate::ids::TaskId::from_uuid(uuid::Uuid::from_u128(1)),
+            changes: crate::messages::TaskChanges {
+                title: Some("t".into()),
+                ..Default::default()
+            },
+        },
+        crate::messages::StateCommand::UpdateLabel {
+            id: crate::ids::LabelId::from_uuid(uuid::Uuid::from_u128(2)),
+            changes: crate::messages::LabelChanges {
+                title: Some("l".into()),
+                ..Default::default()
+            },
+        },
+        crate::messages::StateCommand::UpdateHabit {
+            habit: crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(3)),
+            changes: crate::messages::HabitChanges {
+                title: Some("h".into()),
+                ..Default::default()
+            },
+        },
+    ];
+    for command in commands {
+        assert!(
+            command_payload(&command).is_some(),
+            "a title edit carries its subject: {command:?}"
+        );
+    }
+}
+
+#[test]
+fn an_edit_without_a_subject_carries_no_payload() {
+    // The `None` face of the contract: a sparse edit that touches no
+    // subject field (here: flags/clocks only) projects no payload.
+    let update = crate::messages::StateCommand::UpdateTask {
+        id: crate::ids::TaskId::from_uuid(uuid::Uuid::from_u128(1)),
+        changes: crate::messages::TaskChanges::default(),
+    };
+    assert!(command_payload(&update).is_none());
+}
+
+#[test]
+fn rename_stack_reports_its_new_title_as_the_payload() {
+    let rename = crate::messages::StateCommand::RenameStack {
+        id: crate::ids::StackId::from_uuid(uuid::Uuid::from_u128(4)),
+        new_title: "s".into(),
+    };
+    assert!(command_payload(&rename).is_some());
+}
+
+#[test]
+fn alarm_and_break_rule_arms_report_their_label_as_the_payload() {
+    let commands = [
+        crate::messages::StateCommand::CreateAdhocAlarm {
+            label: "a".into(),
+            when: crate::reminders::AdhocWhen::At(ts(100)),
+            insistence: crate::reminders::Insistence::Normal,
+        },
+        crate::messages::StateCommand::CreateBreakRule {
+            board: None,
+            label: "b".into(),
+            threshold: crate::tracking::WorkThreshold::try_new(chrono::TimeDelta::seconds(60))
+                .expect("valid threshold"),
+            insistence: crate::reminders::Insistence::Normal,
+        },
+    ];
+    for command in commands {
+        assert!(
+            command_payload(&command).is_some(),
+            "an alarm-shaped command carries its label: {command:?}"
+        );
+    }
+}
+
+#[test]
+fn update_reflection_reports_its_new_text_as_the_payload() {
+    let update = crate::messages::StateCommand::UpdateReflection {
+        id: crate::ids::ReflectionId::from_uuid(uuid::Uuid::from_u128(5)),
+        text: Some("r".into()),
+        mood: None,
+        energy: None,
+        flags_add: std::collections::BTreeSet::new(),
+        flags_remove: std::collections::BTreeSet::new(),
+    };
+    assert!(command_payload(&update).is_some());
 }
 
 #[test]
