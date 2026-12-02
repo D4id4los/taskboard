@@ -2111,16 +2111,8 @@ fn task_changes(
     taskboard_domain::TaskChanges {
         title: title.clone(),
         description: description.clone(),
-        duedate: due.clone().map(|spec| match spec {
-            crate::cli::DueSpec::Set(dt) => Some(dt),
-            crate::cli::DueSpec::Date(date) => Some(day.day_last_instant(date)),
-            crate::cli::DueSpec::Clear => None,
-        }),
-        scheduled: scheduled.clone().map(|spec| match spec {
-            crate::cli::DueSpec::Set(dt) => Some(dt),
-            crate::cli::DueSpec::Date(date) => Some(day.day_last_instant(date)),
-            crate::cli::DueSpec::Clear => None,
-        }),
+        duedate: due.map(|spec| spec.resolve_stamp(day)),
+        scheduled: scheduled.map(|spec| spec.resolve_stamp(day)),
         // The spec enums share `DueSpec`'s shape: `Clear` becomes
         // `Some(None)` (clear-and-stamp), `Set` becomes `Some(Some(_))`
         // (set-and-stamp), an absent flag stays `None` (untouched).
