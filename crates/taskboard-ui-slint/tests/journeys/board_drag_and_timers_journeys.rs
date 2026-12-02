@@ -860,6 +860,71 @@ fn us3_s1_board_level_click_out_settles_stack_create() {
     });
 }
 
+/// #1546 (UX plan W-2 full-stack routing): on the empty board (W-1
+/// unmounted, W-2 sole dead-zone layer), arming a non-text board flow
+/// (`ActionId::BoardDelete` → `Flow::ConfirmDelete`) mounts no
+/// `TextField`, so `text-flow-focus-lost` cannot fire. Clicking empty
+/// board space settles the flow strictly through the W-2 route
+/// (`BoardLayout::dead-zone-click-out` → `BoardView` → `AppWindow` →
+/// `Adapter::on_board_dead_zone_clicked` → `settle_flow`).
+#[test]
+fn w2_board_level_click_out_settles_non_text_board_flow() {
+    let state = fixture::empty_board_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.driver.set_window_size(1000, 900);
+        harness.handle.dispatch_action(ActionId::BoardDelete);
+        harness.driver.advance_time(0);
+
+        assert!(
+            harness.handle.window().get_board_delete_armed(),
+            "board delete confirmation flow is armed"
+        );
+        assert!(
+            harness.handle.window().get_board_flow_open(),
+            "board-flow-open is pushed for non-text flows"
+        );
+        assert!(
+            harness.driver.find_by_label("New stack name").is_none(),
+            "no text field is mounted during the non-text board flow"
+        );
+
+        let w2 = harness
+            .driver
+            .find_all_by_id("BoardLayout::dead-zone-click-out");
+        assert_eq!(w2.len(), 1, "W-2 mounts exactly once on the empty board");
+        let w1 = harness
+            .driver
+            .find_all_by_id("BoardLayout::dead-zone-click-out-viewport");
+        assert!(
+            w1.is_empty(),
+            "W-1 stays unmounted when the board has no stacks"
+        );
+
+        let pos = w2[0].absolute_position();
+        let size = w2[0].size();
+        assert!(
+            size.width > 20.0 && size.height > 20.0,
+            "W-2 must have non-trivial geometry ({}x{})",
+            size.width,
+            size.height
+        );
+        harness
+            .driver
+            .click_at(pos.x + 10.0, pos.y + size.height - 10.0);
+        harness.driver.advance_time(0);
+
+        assert!(
+            !harness.handle.window().get_board_delete_armed(),
+            "W-2 click-out settles the armed non-text board flow"
+        );
+        assert!(
+            !harness.handle.window().get_board_flow_open(),
+            "board-flow-open clears after W-2 click-out"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
 /// DR-3/3 J-T1 — the desktop create→row→cancel loop: the form's
 /// commit dispatches the exact `CreateAdhocAlarm`, the settle makes
 /// the row render in the section (the chip lights up with it), and
