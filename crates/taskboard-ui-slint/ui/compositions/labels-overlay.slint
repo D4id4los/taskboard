@@ -317,11 +317,12 @@ export component LabelsPanel inherits Rectangle {
                         border-width: Theme.hairline-width;
                         border-color: Theme.border;
                     }
-                }
-                if (root.colour-valid && root.colour-low-contrast): low-contrast-warning := RoleText {
-                    role: Typography.caption;
-                    text-color: Semantic.warning;
-                    text: "Low contrast against card surface (< 3:1)";
+                    if (root.colour-valid && root.colour-low-contrast): low-contrast-warning := RoleText {
+                        role: Typography.caption;
+                        text-color: Semantic.warning;
+                        text: "Low contrast (< 3:1)";
+                        vertical-alignment: center;
+                    }
                 }
                 // The colour section (labels-palette design §3.3, the
                 // shared `ColourPickerAssembly`'s `both` posture —
