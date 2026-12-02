@@ -623,49 +623,19 @@ fn parse_color_maps_the_domain_mint_onto_usage_errors() {
     assert!(parse_color("#fff").is_err());
 }
 
-/// `--due` grammar: set (RFC-3339 with an explicit offset, normalized
-/// to UTC), a bare `YYYY-MM-DD` (minted at the execution seam — see
-/// [`DueSpec::Date`]), or clear (`none`). Due dates are stored and
-/// displayed in UTC only; offset-less timestamps are refused.
-#[derive(Debug, Clone, PartialEq)]
-pub enum DueSpec {
-    /// Set the due date (an explicit-offset instant, normalized to UTC).
-    Set(chrono::DateTime<chrono::Utc>),
-    /// A bare `YYYY-MM-DD` date — the date-only form of the N-4
-    /// stamping law (task-detail-editor UX plan US-1/D-5; #893
-    /// supersedes the mint). clap's value parser is pure (no config
-    /// access), so the *mint* happens at the `tasks edit` execution
-    /// seam: `day.day_last_instant(date)` over
-    /// `AppConfig::resolved_day_calendar()` — the identical instant
-    /// the GUI funnel's `parse_stamp` produces (one law, two fronts).
-    Date(chrono::NaiveDate),
-    /// Clear the due date.
-    Clear,
-}
+pub use taskboard_domain::date_entry::DueSpec;
 
-/// Parses the `--due` value: RFC-3339 with an explicit offset
-/// (normalized to UTC), a bare `YYYY-MM-DD` (midnight UTC), or the
-/// literal `none`. Due dates are stored and displayed in UTC only;
-/// offset-less timestamps are refused. A malformed value is a clap
-/// usage error (exit 2).
+/// Parses the `--due` / `--scheduled` value via
+/// [`DueSpec::parse`](taskboard_domain::date_entry::DueSpec::parse):
+/// RFC-3339 with an explicit offset (normalized to UTC), a bare
+/// `YYYY-MM-DD` (minted at the execution seam via
+/// `DayCalendar::day_last_instant`), or the literal `none`. A malformed
+/// value is a clap usage error (exit 2).
 ///
-/// Deliberate leniency boundary: chrono's `%Y-%m-%d` parser accepts
-/// non-padded day/month fields, so `2026-2-3` parses as the same
-/// [`chrono::NaiveDate`] as `2026-02-03` — the bare date is committed
-/// in its canonical padded form. Non-padded input is neither refused
-/// nor echoed verbatim (the D-4 decision of the cli-verb-grammar-hygiene
-/// plan; the same documented leniency as the GUI `due_edit` grammar).
+/// The D-4 deliberate non-padded-field leniency boundary lives in
+/// [`taskboard_domain::date_entry::parse_calendar_date`].
 fn parse_due(raw: &str) -> Result<DueSpec, String> {
-    if raw == "none" {
-        return Ok(DueSpec::Clear);
-    }
-    chrono::DateTime::parse_from_rfc3339(raw)
-        .map(|dt| DueSpec::Set(dt.with_timezone(&chrono::Utc)))
-        .or_else(|_| {
-            // The bare date is minted at the execution seam
-            // (`DueSpec::Date`'s doc) — the value parser stays pure.
-            chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d").map(DueSpec::Date)
-        })
+    DueSpec::parse(raw)
         .map_err(|_| "expected RFC-3339 (2026-10-24T09:00:00Z), YYYY-MM-DD, or 'none'".to_owned())
 }
 
