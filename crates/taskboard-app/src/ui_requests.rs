@@ -2534,11 +2534,11 @@ fn refusal_kind(err: &crate::commands::CommandError) -> ExportRefusal {
             ExportRefusal::OptionsNotApplicable
         }
         crate::commands::CommandError::UnknownPdfLayout => ExportRefusal::UnknownPdfLayout,
-        crate::commands::CommandError::ExportPdfPath(_) => ExportRefusal::PdfPath,
         // The #1560 sandbox guard's path refusal folds onto the pdf
         // leg's path-refusal kind (the dialog renders the kind, not
         // the resolved path).
-        crate::commands::CommandError::ExportSandboxedHome { .. } => ExportRefusal::PdfPath,
+        crate::commands::CommandError::ExportPdfPath(_)
+        | crate::commands::CommandError::ExportSandboxedHome { .. } => ExportRefusal::PdfPath,
         crate::commands::CommandError::ExportPdfRender => ExportRefusal::PdfRender,
         err => refusal_of_data(err),
     };
