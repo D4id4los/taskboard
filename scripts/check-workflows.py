@@ -1,0 +1,865 @@
+#!/usr/bin/env python3
+"""Static linter for GitHub Actions workflow and composite-action YAML files (#1735).
+
+Guards every ``.github/workflows/*.yml`` (and ``.yaml``) and every
+``.github/actions/*/action.yml`` (and ``.yaml``) against structural defects
+that GitHub Actions rejects only when a workflow triggers — in particular
+the #1682 dangling-step defect (a step object carrying neither ``uses`` nor
+``run``).
+
+Checks enforced:
+- Valid YAML with a mapping root and no duplicate keys at the same level.
+- Workflow top-level keys belong to the official GitHub Actions schema.
+- ``on:`` trigger is present and is a known event string, a non-empty list of
+  known events, or a non-empty mapping of known events (with ``schedule``
+  items carrying a non-empty ``cron`` string). Handles PyYAML's YAML 1.1
+  coercion of unquoted ``on:`` to ``True``.
+- ``jobs:`` is a non-empty mapping; every job carries only known GitHub
+  Actions job keys, either calls a reusable workflow (``uses:``, without
+  ``runs-on``/``steps``) or specifies ``runs-on`` + a non-empty ``steps``
+  list.
+- Every workflow step carries only known step keys and has exactly one of
+  non-empty ``uses`` or non-empty ``run``.
+- Every composite-action step carries only known composite step keys, has
+  exactly one of non-empty ``uses`` or non-empty ``run``, and requires a
+  non-empty ``shell`` whenever ``run`` is present.
+- Every local ``uses: ./…`` reference (workflow step, reusable-workflow job,
+  or composite-action step) resolves inside the repository root to either a
+  file or a directory containing ``action.yml``, ``action.yaml``, or
+  ``Dockerfile``.
+
+Usage:
+  python3 scripts/check-workflows.py              # lint this repository
+  python3 scripts/check-workflows.py --self-test  # run synthetic fixtures
+
+Exit codes: 0 = clean / all self-tests pass, 1 = violations or failure.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+WORKFLOW_TOP_LEVEL_KEYS: frozenset[Any] = frozenset(
+    {
+        "name",
+        "run-name",
+        "on",
+        True,  # PyYAML 1.1 parses bare `on:` as boolean True
+        "permissions",
+        "env",
+        "defaults",
+        "concurrency",
+        "jobs",
+    }
+)
+
+KNOWN_EVENTS: frozenset[str] = frozenset(
+    {
+        "branch_protection_rule",
+        "check_run",
+        "check_suite",
+        "create",
+        "delete",
+        "deployment",
+        "deployment_status",
+        "discussion",
+        "discussion_comment",
+        "fork",
+        "gollum",
+        "issue_comment",
+        "issues",
+        "label",
+        "merge_group",
+        "milestone",
+        "page_build",
+        "public",
+        "pull_request",
+        "pull_request_comment",
+        "pull_request_review",
+        "pull_request_review_comment",
+        "pull_request_target",
+        "push",
+        "registry_package",
+        "release",
+        "repository_dispatch",
+        "schedule",
+        "status",
+        "watch",
+        "workflow_call",
+        "workflow_dispatch",
+        "workflow_run",
+    }
+)
+
+JOB_KEYS: frozenset[str] = frozenset(
+    {
+        "name",
+        "permissions",
+        "needs",
+        "if",
+        "runs-on",
+        "environment",
+        "concurrency",
+        "outputs",
+        "env",
+        "defaults",
+        "steps",
+        "timeout-minutes",
+        "strategy",
+        "continue-on-error",
+        "container",
+        "services",
+        "uses",
+        "with",
+        "secrets",
+        "snapshot",
+    }
+)
+
+WORKFLOW_STEP_KEYS: frozenset[str] = frozenset(
+    {
+        "id",
+        "if",
+        "name",
+        "uses",
+        "run",
+        "working-directory",
+        "shell",
+        "with",
+        "env",
+        "continue-on-error",
+        "timeout-minutes",
+    }
+)
+
+ACTION_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
+    {
+        "name",
+        "author",
+        "description",
+        "inputs",
+        "outputs",
+        "runs",
+        "branding",
+    }
+)
+
+COMPOSITE_STEP_KEYS: frozenset[str] = frozenset(
+    {
+        "id",
+        "if",
+        "name",
+        "uses",
+        "run",
+        "working-directory",
+        "shell",
+        "with",
+        "env",
+        "continue-on-error",
+    }
+)
+
+
+@dataclass(frozen=True)
+class Violation:
+    path: str
+    code: str
+    detail: str
+
+    def format(self) -> str:
+        return f"{self.path} [{self.code}]: {self.detail}"
+
+
+class _DuplicateKeyError(yaml.YAMLError):
+    def __init__(self, key: Any) -> None:
+        super().__init__(f"duplicate mapping key {key!r}")
+        self.key = key
+
+
+class _UniqueKeySafeLoader(yaml.SafeLoader):
+    """SafeLoader that rejects duplicate keys within the same YAML mapping."""
+
+
+def _construct_unique_mapping(
+    loader: _UniqueKeySafeLoader, node: yaml.MappingNode, deep: bool = False
+) -> dict[Any, Any]:
+    mapping: dict[Any, Any] = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        # Distinguish bool True from int 1 while catching exact duplicate keys.
+        norm_key = (type(key), key)
+        if any((type(k), k) == norm_key for k in mapping):
+            raise _DuplicateKeyError(key)
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+_UniqueKeySafeLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_unique_mapping,
+)
+
+
+def _load_yaml_mapping(
+    file_path: Path, rel: str, violations: list[Violation]
+) -> dict[Any, Any] | None:
+    try:
+        text = file_path.read_text(encoding="utf-8")
+        doc = yaml.load(text, Loader=_UniqueKeySafeLoader)
+    except _DuplicateKeyError as exc:
+        violations.append(Violation(rel, "duplicate-key", str(exc)))
+        return None
+    except yaml.YAMLError as exc:
+        violations.append(Violation(rel, "yaml-error", str(exc).splitlines()[0]))
+        return None
+    if not isinstance(doc, dict):
+        violations.append(
+            Violation(
+                rel,
+                "root-not-mapping",
+                f"expected YAML mapping at root, got {type(doc).__name__}",
+            )
+        )
+        return None
+    return doc
+
+
+def _is_non_empty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _check_local_uses(
+    repo_root: Path, rel: str, location: str, uses_value: str, violations: list[Violation]
+) -> None:
+    if not uses_value.startswith("./"):
+        return
+    # Strip any @ref suffix if a caller accidentally appends one; local uses
+    # paths never take @ref, and resolving the literal path will catch it too.
+    rel_target = uses_value[2:]
+    if not rel_target:
+        violations.append(
+            Violation(rel, "missing-local-uses", f"{location}: empty local uses path {uses_value!r}")
+        )
+        return
+    root_resolved = repo_root.resolve()
+    target = (root_resolved / rel_target).resolve()
+    try:
+        target.relative_to(root_resolved)
+    except ValueError:
+        violations.append(
+            Violation(
+                rel,
+                "missing-local-uses",
+                f"{location}: local uses path escapes repository root: {uses_value!r}",
+            )
+        )
+        return
+    if target.is_dir():
+        has_manifest = any(
+            (target / name).is_file() for name in ("action.yml", "action.yaml", "Dockerfile")
+        )
+        if not has_manifest:
+            violations.append(
+                Violation(
+                    rel,
+                    "missing-local-uses",
+                    f"{location}: local action directory lacks action.yml/action.yaml/Dockerfile: {uses_value!r}",
+                )
+            )
+        return
+    if not target.is_file():
+        violations.append(
+            Violation(
+                rel,
+                "missing-local-uses",
+                f"{location}: local uses target does not exist: {uses_value!r}",
+            )
+        )
+
+
+def _check_on_trigger(doc: dict[Any, Any], rel: str, violations: list[Violation]) -> None:
+    has_str_on = "on" in doc
+    has_bool_on = any(type(k) is bool and k is True for k in doc)
+    if has_str_on and has_bool_on:
+        violations.append(Violation(rel, "duplicate-on", "both 'on' and unquoted on: present"))
+        return
+    if not has_str_on and not has_bool_on:
+        violations.append(Violation(rel, "missing-on", "workflow is missing top-level 'on:' trigger"))
+        return
+
+    on_val = doc["on"] if has_str_on else doc[True]
+    if isinstance(on_val, str):
+        if on_val not in KNOWN_EVENTS:
+            violations.append(
+                Violation(rel, "unknown-on-event", f"unknown event in 'on:': {on_val!r}")
+            )
+        return
+    if isinstance(on_val, list):
+        if not on_val:
+            violations.append(Violation(rel, "invalid-on", "'on:' event list must not be empty"))
+            return
+        for item in on_val:
+            if not isinstance(item, str) or item not in KNOWN_EVENTS:
+                violations.append(
+                    Violation(rel, "unknown-on-event", f"unknown event in 'on:' list: {item!r}")
+                )
+        return
+    if isinstance(on_val, dict):
+        if not on_val:
+            violations.append(Violation(rel, "invalid-on", "'on:' mapping must not be empty"))
+            return
+        for event, cfg in on_val.items():
+            if not isinstance(event, str) or event not in KNOWN_EVENTS:
+                violations.append(
+                    Violation(rel, "unknown-on-event", f"unknown event in 'on:' mapping: {event!r}")
+                )
+                continue
+            if event == "schedule":
+                if not isinstance(cfg, list) or not cfg:
+                    violations.append(
+                        Violation(
+                            rel,
+                            "invalid-schedule",
+                            "'on.schedule' must be a non-empty list of cron entries",
+                        )
+                    )
+                    continue
+                for idx, entry in enumerate(cfg):
+                    if not isinstance(entry, dict) or not _is_non_empty_str(entry.get("cron")):
+                        violations.append(
+                            Violation(
+                                rel,
+                                "invalid-schedule",
+                                f"'on.schedule[{idx}]' must be a mapping with a non-empty 'cron' string",
+                            )
+                        )
+            elif cfg is not None and not isinstance(cfg, dict):
+                violations.append(
+                    Violation(
+                        rel,
+                        "invalid-on",
+                        f"'on.{event}' must be null or a mapping, got {type(cfg).__name__}",
+                    )
+                )
+        return
+
+    violations.append(
+        Violation(
+            rel,
+            "invalid-on",
+            f"'on:' must be an event name, list, or mapping, got {type(on_val).__name__}",
+        )
+    )
+
+
+def _check_steps(
+    repo_root: Path,
+    rel: str,
+    owner: str,
+    steps: Any,
+    *,
+    composite: bool,
+    violations: list[Violation],
+) -> None:
+    if not isinstance(steps, list) or not steps:
+        violations.append(
+            Violation(rel, "invalid-steps", f"{owner}: 'steps' must be a non-empty list")
+        )
+        return
+    allowed_keys = COMPOSITE_STEP_KEYS if composite else WORKFLOW_STEP_KEYS
+    unknown_code = "unknown-composite-step-key" if composite else "unknown-step-key"
+    for idx, step in enumerate(steps):
+        loc = f"{owner}.steps[{idx}]"
+        if not isinstance(step, dict):
+            violations.append(
+                Violation(
+                    rel,
+                    "step-not-mapping",
+                    f"{loc}: step must be a mapping, got {type(step).__name__}",
+                )
+            )
+            continue
+        for key in step:
+            if not isinstance(key, str) or key not in allowed_keys:
+                violations.append(
+                    Violation(rel, unknown_code, f"{loc}: unknown step key {key!r}")
+                )
+        has_uses = "uses" in step
+        has_run = "run" in step
+        if not has_uses and not has_run:
+            violations.append(
+                Violation(
+                    rel,
+                    "step-missing-uses-or-run",
+                    f"{loc}: step carries neither 'uses' nor 'run' (dangling step)",
+                )
+            )
+            continue
+        if has_uses and has_run:
+            violations.append(
+                Violation(
+                    rel,
+                    "step-both-uses-and-run",
+                    f"{loc}: step carries both 'uses' and 'run'",
+                )
+            )
+            continue
+        if has_uses:
+            if not _is_non_empty_str(step["uses"]):
+                violations.append(
+                    Violation(
+                        rel,
+                        "step-missing-uses-or-run",
+                        f"{loc}: 'uses' must be a non-empty string",
+                    )
+                )
+            else:
+                _check_local_uses(repo_root, rel, loc, step["uses"], violations)
+        if has_run:
+            if not _is_non_empty_str(step["run"]):
+                violations.append(
+                    Violation(
+                        rel,
+                        "step-missing-uses-or-run",
+                        f"{loc}: 'run' must be a non-empty string",
+                    )
+                )
+            if composite and not _is_non_empty_str(step.get("shell")):
+                violations.append(
+                    Violation(
+                        rel,
+                        "composite-run-missing-shell",
+                        f"{loc}: composite action 'run' step requires a non-empty 'shell'",
+                    )
+                )
+
+
+def lint_workflow(repo_root: Path, file_path: Path) -> list[Violation]:
+    rel = file_path.relative_to(repo_root).as_posix()
+    violations: list[Violation] = []
+    doc = _load_yaml_mapping(file_path, rel, violations)
+    if doc is None:
+        return violations
+
+    for key in doc:
+        is_valid_bool_on = type(key) is bool and key is True
+        if not is_valid_bool_on and (not isinstance(key, str) or key not in WORKFLOW_TOP_LEVEL_KEYS):
+            violations.append(
+                Violation(rel, "unknown-top-level-key", f"unknown workflow key {key!r}")
+            )
+
+    _check_on_trigger(doc, rel, violations)
+
+    jobs = doc.get("jobs")
+    if jobs is None:
+        violations.append(Violation(rel, "missing-jobs", "workflow is missing top-level 'jobs:'"))
+        return violations
+    if not isinstance(jobs, dict) or not jobs:
+        violations.append(
+            Violation(rel, "invalid-jobs", "'jobs:' must be a non-empty mapping")
+        )
+        return violations
+
+    for job_id, job in jobs.items():
+        owner = f"jobs.{job_id}"
+        if not isinstance(job, dict):
+            violations.append(
+                Violation(
+                    rel,
+                    "job-not-mapping",
+                    f"{owner}: job must be a mapping, got {type(job).__name__}",
+                )
+            )
+            continue
+        for key in job:
+            if not isinstance(key, str) or key not in JOB_KEYS:
+                violations.append(
+                    Violation(rel, "unknown-job-key", f"{owner}: unknown job key {key!r}")
+                )
+        if "uses" in job:
+            if not _is_non_empty_str(job["uses"]):
+                violations.append(
+                    Violation(rel, "invalid-job-uses", f"{owner}: 'uses' must be a non-empty string")
+                )
+            else:
+                _check_local_uses(repo_root, rel, owner, job["uses"], violations)
+            if "steps" in job or "runs-on" in job:
+                violations.append(
+                    Violation(
+                        rel,
+                        "job-uses-and-steps",
+                        f"{owner}: reusable workflow call ('uses:') must not also specify 'runs-on' or 'steps'",
+                    )
+                )
+            continue
+        if "runs-on" not in job:
+            violations.append(
+                Violation(rel, "missing-runs-on", f"{owner}: job is missing 'runs-on'")
+            )
+        if "steps" not in job:
+            violations.append(
+                Violation(rel, "missing-steps", f"{owner}: job is missing 'steps'")
+            )
+        else:
+            _check_steps(repo_root, rel, owner, job["steps"], composite=False, violations=violations)
+
+    return violations
+
+
+def lint_action(repo_root: Path, file_path: Path) -> list[Violation]:
+    rel = file_path.relative_to(repo_root).as_posix()
+    violations: list[Violation] = []
+    doc = _load_yaml_mapping(file_path, rel, violations)
+    if doc is None:
+        return violations
+
+    for key in doc:
+        if not isinstance(key, str) or key not in ACTION_TOP_LEVEL_KEYS:
+            violations.append(
+                Violation(rel, "unknown-action-top-level-key", f"unknown action key {key!r}")
+            )
+
+    runs = doc.get("runs")
+    if not isinstance(runs, dict):
+        violations.append(
+            Violation(rel, "invalid-action-runs", "action is missing a 'runs:' mapping")
+        )
+        return violations
+
+    if runs.get("using") == "composite":
+        if "steps" not in runs:
+            violations.append(
+                Violation(rel, "missing-steps", "composite action 'runs:' is missing 'steps'")
+            )
+        else:
+            _check_steps(
+                repo_root, rel, "runs", runs["steps"], composite=True, violations=violations
+            )
+
+    return violations
+
+
+def lint_repo(repo_root: Path) -> tuple[int, int, list[Violation]]:
+    workflows = sorted(
+        list((repo_root / ".github" / "workflows").glob("*.yml"))
+        + list((repo_root / ".github" / "workflows").glob("*.yaml"))
+    )
+    actions = sorted(
+        list((repo_root / ".github" / "actions").glob("*/action.yml"))
+        + list((repo_root / ".github" / "actions").glob("*/action.yaml"))
+    )
+    violations: list[Violation] = []
+    if not workflows:
+        violations.append(
+            Violation(".github/workflows", "no-workflows", "no workflow files found to lint")
+        )
+    for wf in workflows:
+        violations.extend(lint_workflow(repo_root, wf))
+    for act in actions:
+        violations.extend(lint_action(repo_root, act))
+    return len(workflows), len(actions), violations
+
+
+def _self_test() -> int:
+    base_tmp = "/var/tmp" if os.path.isdir("/var/tmp") and os.access("/var/tmp", os.W_OK) else None
+    failures: list[str] = []
+
+    def run_case(
+        name: str,
+        files: dict[str, str],
+        expected_codes: list[tuple[str, str]],
+    ) -> None:
+        with tempfile.TemporaryDirectory(prefix="check-workflows-test-", dir=base_tmp) as tmp:
+            root = Path(tmp)
+            (root / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
+            (root / ".github" / "actions").mkdir(parents=True, exist_ok=True)
+            for rel, content in files.items():
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            _, _, got = lint_repo(root)
+            got_counts = Counter((v.path, v.code) for v in got)
+            exp_counts = Counter(expected_codes)
+            if got_counts != exp_counts:
+                failures.append(
+                    f"{name}: expected {sorted(exp_counts.items())}, got {sorted(got_counts.items())} "
+                    f"(details: {[v.format() for v in got]})"
+                )
+
+    valid_action = """\
+name: Setup
+description: Local composite action
+runs:
+  using: composite
+  steps:
+    - name: Greet
+      shell: bash
+      run: echo hi
+    - uses: actions/checkout@v7
+"""
+    valid_wf = """\
+name: CI
+on:
+  push:
+    branches: ["main"]
+  schedule:
+    - cron: "0 4 * * 3"
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Test
+        run: echo ok
+"""
+    # 1. Valid workflow + valid composite action.
+    run_case(
+        "1-valid-workflow-and-action",
+        {
+            ".github/actions/setup/action.yml": valid_action,
+            ".github/workflows/ci.yml": valid_wf,
+        },
+        [],
+    )
+
+    # 2. Exact #1682 dangling-step defect: name-only step with neither uses nor run.
+    run_case(
+        "2-dangling-step-neither-uses-nor-run",
+        {
+            ".github/workflows/broken.yml": """\
+name: Broken
+on: workflow_dispatch
+jobs:
+  it:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Leftover comment-only step
+        # uses was accidentally stripped
+      - run: echo still here
+""",
+        },
+        [(".github/workflows/broken.yml", "step-missing-uses-or-run")],
+    )
+
+    # 3. Step carrying both uses and run.
+    run_case(
+        "3-step-both-uses-and-run",
+        {
+            ".github/workflows/both.yml": """\
+name: Both
+on: [push, pull_request]
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        run: echo nope
+""",
+        },
+        [(".github/workflows/both.yml", "step-both-uses-and-run")],
+    )
+
+    # 4. Composite action run step missing shell + dangling composite step.
+    run_case(
+        "4-composite-missing-shell-and-dangling-step",
+        {
+            ".github/workflows/ok.yml": """\
+name: Ok
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/bad
+""",
+            ".github/actions/bad/action.yml": """\
+name: Bad
+description: Missing shell
+runs:
+  using: composite
+  steps:
+    - name: Run without shell
+      run: echo oops
+    - name: Dangling step
+""",
+        },
+        [
+            (".github/actions/bad/action.yml", "composite-run-missing-shell"),
+            (".github/actions/bad/action.yml", "step-missing-uses-or-run"),
+        ],
+    )
+
+    # 5. Unknown top-level workflow key and unknown job-level key.
+    run_case(
+        "5-unknown-top-level-and-job-keys",
+        {
+            ".github/workflows/keys.yml": """\
+name: Keys
+on: push
+bogus-top: true
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    bogus-job: 42
+    steps:
+      - run: echo hi
+""",
+        },
+        [
+            (".github/workflows/keys.yml", "unknown-top-level-key"),
+            (".github/workflows/keys.yml", "unknown-job-key"),
+        ],
+    )
+
+    # 6. Invalid `on:` forms: unknown event, non-mapping/list scalar, missing `on:`.
+    run_case(
+        "6-invalid-on-triggers",
+        {
+            ".github/workflows/unknown-event.yml": """\
+name: BadEvent
+on:
+  not_a_real_event:
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+            ".github/workflows/scalar-on.yml": """\
+name: ScalarOn
+on: 123
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+            ".github/workflows/missing-on.yml": """\
+name: MissingOn
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+        },
+        [
+            (".github/workflows/unknown-event.yml", "unknown-on-event"),
+            (".github/workflows/scalar-on.yml", "invalid-on"),
+            (".github/workflows/missing-on.yml", "missing-on"),
+        ],
+    )
+
+    # 7. Missing local `uses: ./…` path, directory without action manifest, and missing reusable workflow.
+    run_case(
+        "7-missing-local-uses",
+        {
+            ".github/actions/empty/README.txt": "not an action",
+            ".github/workflows/uses.yml": """\
+name: LocalUses
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/does-not-exist
+      - uses: ./.github/actions/empty
+  reusable:
+    uses: ./.github/workflows/missing-reusable.yml
+""",
+        },
+        [
+            (".github/workflows/uses.yml", "missing-local-uses"),
+            (".github/workflows/uses.yml", "missing-local-uses"),
+            (".github/workflows/uses.yml", "missing-local-uses"),
+        ],
+    )
+
+    # 8. Quoted "on":, list on:, single-string on:, and reusable local workflow that exists.
+    run_case(
+        "8-quoted-on-and-valid-reusable",
+        {
+            ".github/workflows/called.yml": """\
+name: Called
+"on":
+  workflow_call:
+jobs:
+  inner:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+""",
+            ".github/workflows/caller.yml": """\
+name: Caller
+on: [push, workflow_dispatch]
+jobs:
+  call:
+    uses: ./.github/workflows/called.yml
+""",
+        },
+        [],
+    )
+
+    # 9. Malformed YAML and duplicate keys.
+    run_case(
+        "9-yaml-error-and-duplicate-key",
+        {
+            ".github/workflows/syntax.yml": "name: [unterminated\n",
+            ".github/workflows/dup.yml": """\
+name: Dup
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hi
+""",
+        },
+        [
+            (".github/workflows/syntax.yml", "yaml-error"),
+            (".github/workflows/dup.yml", "duplicate-key"),
+        ],
+    )
+
+    if failures:
+        for failure in failures:
+            print(f"check-workflows self-test FAIL: {failure}", file=sys.stderr)
+        return 1
+    print("check-workflows self-test: ALL PASS (9 fixture suites)")
+    return 0
+
+
+def main() -> int:
+    if "--self-test" in sys.argv[1:]:
+        return _self_test()
+    wf_count, act_count, violations = lint_repo(REPO_ROOT)
+    if violations:
+        print(
+            f"workflow lint: {len(violations)} violation(s) across "
+            f"{wf_count} workflow(s) and {act_count} composite action(s):",
+            file=sys.stderr,
+        )
+        for v in violations:
+            print(f"  {v.format()}", file=sys.stderr)
+        return 1
+    print(
+        f"workflow lint: clean ({wf_count} workflow(s), {act_count} composite action(s))"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
