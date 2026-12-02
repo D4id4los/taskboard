@@ -21,6 +21,12 @@
 # Usage:
 #   scripts/mutants-gate.sh <cargo-mutants args…>
 #     e.g. scripts/mutants-gate.sh --jobs 4 --timeout 7200 -p taskboard-domain
+#     e.g. scripts/mutants-gate.sh -p taskboard-domain \
+#            --file crates/taskboard-domain/src/merge.rs --re 'diff_baseline'
+#
+# Scoped runs (cargo-mutants 27.1.0, #1739; docs/testing_strategy.org §13):
+#   pair `--file <path>` with an unanchored `--re '<pattern>'` — bare `--re`
+#   does not exclude StructField mutants, and `$`-anchored ones miss FnValue.
 set -euo pipefail
 
 usage() {

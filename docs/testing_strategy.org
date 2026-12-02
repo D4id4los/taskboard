@@ -712,6 +712,24 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
   =taskboard-domain= and =taskboard-state=. Surviving mutants are
   retained as CI artifacts of the =mutation-testing.yml= runs (weekly +
   manual dispatch); no report file is committed under =.artifacts/=.
+  - *Scoped local runs (#1739):* always invoke through the sanctioned
+    wrapper =scripts/mutants-gate.sh= (=AGENTS.md= §10) and pair
+    =--file <path>= with an unanchored =--re '<pattern>'= (or =-F=):
+    #+begin_src sh
+    scripts/mutants-gate.sh -p taskboard-domain \
+      --file crates/taskboard-domain/src/merge.rs --re 'diff_baseline'
+    #+end_src
+    Two =cargo-mutants= 27.1.0 filter caveats require this spelling
+    (evidence:
+    =.artifacts/reports/2026-12-01-second-complete-mutation-sweep-report.md=
+    §8): (1) bare =--re= (or =-F=) cannot exclude =StructField=-genre
+    mutants (=delete field … from struct …=), so omitting =--file=
+    silently widens scope to unrelated struct-field mutants across the
+    crate and can burn hours — =--file= is not bypassed (upstream fixed
+    this under =Unreleased=, not yet shipped in a release as of
+    2026-12-02); (2) =$=-anchored =--re= patterns miss =FnValue=-genre
+    mutants (=replace fn_name with ()= does not end with the function
+    name), so keep function-name patterns unanchored.
 - *Benchmarks:* =criterion= tracks hot paths (currently the storage hot
   path, the sync mapping planner, and the UI refresh/draw — see the
   crates' =benches/=) in the =benchmark.yml= lane — every =main= push plus a weekly
