@@ -250,6 +250,7 @@ export component TaskCard inherits Rectangle {
     }
 
     HorizontalLayout {
+        padding-left: Theme.space-2;
         spacing: Theme.space-1;
 
         // The done checkbox (r3 D6): a state-less box that renders
@@ -288,6 +289,7 @@ export component TaskCard inherits Rectangle {
         if (root.model.can-done): track-control := Rectangle {
             width: Theme.space-6;
             height: Theme.space-6;
+            y: (parent.height - self.height) / 2;
             // The #1459 observation seam (see the global): publish the
             // realized rect at mount and whenever the layout settles
             // (the AnchorMirror discipline — the initial assignment is
@@ -376,7 +378,7 @@ export component TaskCard inherits Rectangle {
             spacing: Theme.space-1;
 
             title-text := RoleText {
-                role: root.model.done ? Typography.caption : Typography.body;
+                role: root.model.done ? Typography.caption : Typography.body-emphasized;
                 text-color: root.model.done ? Theme.text-secondary : Theme.text-primary;
                 text: root.model.title;
                 overflow: elide;
