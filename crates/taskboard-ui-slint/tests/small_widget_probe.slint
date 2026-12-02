@@ -65,6 +65,7 @@ export component SmallWidgetProbe inherits Window {
     out property <length> theme-space-3: Theme.space-3;
     out property <length> theme-space-5: Theme.space-5;
     out property <length> theme-space-6: Theme.space-6;
+    out property <length> theme-menu-min-width: Theme.menu-min-width;
 
     // ---- T2: StatusNotice --------------------------------------------
     // The boxed shape (the ErrorLine grammar): raised box, border,
@@ -123,6 +124,7 @@ export component SmallWidgetProbe inherits Window {
     out property <length> passive-chip-y: passive-chip.absolute-position.y;
     out property <length> passive-chip-width: passive-chip.width;
     out property <length> passive-chip-height: passive-chip.height;
+    out property <length> long-title-chip-width: long-title-chip.width;
 
     // ---- T5: SectionHeader -------------------------------------------
     // The anatomy-order evidence reads the children's realized x
@@ -248,6 +250,23 @@ export component SmallWidgetProbe inherits Window {
             chip-background: Theme.surface;
             pad-right: Theme.space-2;
             text: "paused";
+        }
+        // #1704: a removable swatch chip with an overlong title stays
+        // width-bounded and elides rather than pushing the row layout.
+        HorizontalLayout {
+            alignment: start;
+            long-title-chip := ActionChip {
+                interactive: false;
+                tone: Tone.info;
+                text: "an-exceedingly-long-label-name-that-must-elide-and-never-push-the-task-detail-labels-row-off-the-window-edge";
+                value-role: Typography.caption;
+                text-max-width: Theme.menu-min-width;
+                chip-background: Theme.surface;
+                has-swatch: true;
+                swatch: Semantic.sync-active;
+                removable: true;
+                remove-label: "Remove long label";
+            }
         }
 
         // The header fixture (the timers grammar): title + count +

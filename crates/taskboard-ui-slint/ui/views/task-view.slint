@@ -1268,13 +1268,16 @@ export component TaskView inherits FocusScope {
                     vertical-alignment: center;
                 }
                 for chip[index] in root.task.labels: ActionChip {
-                    // The label chip's identity (UX R-3 D-2, #789):
-                    // the swatch echo, the surface posture, and the
-                    // trailing remove affordance; the body carries no
-                    // activation (passive posture), the index closes
-                    // over in the delegate (R-2).
+                    // The label chip's identity (UX R-3 D-2, #789;
+                    // #1704): the swatch echo, title caption, surface
+                    // posture, and trailing remove affordance; the body
+                    // carries no activation (passive posture), the
+                    // index closes over in the delegate (R-2).
                     interactive: false;
                     tone: Tone.info;
+                    text: chip.title;
+                    value-role: Typography.caption;
+                    text-max-width: Theme.menu-min-width;
                     chip-background: Theme.surface;
                     has-swatch: true;
                     swatch: chip.color;

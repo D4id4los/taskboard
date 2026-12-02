@@ -300,3 +300,75 @@ fn hover_row_touch_area_does_not_swallow_roster_and_restore_button_clicks() {
         },
     );
 }
+
+/// #1704: applied-label chips on the task detail view must bind
+/// `text: chip.title` (not render swatch-only with empty text).
+#[test]
+fn applied_label_chip_on_task_view_binds_the_label_title() {
+    let (fx, mut state) = fixture::golden_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    let label_id = taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7());
+    state.labels.insert(
+        label_id,
+        taskboard_domain::Label {
+            id: label_id,
+            remote: None,
+            board,
+            title: "production".into(),
+            color: taskboard_domain::Color::new("31cc7c"),
+            deleted: false,
+            clocks: taskboard_domain::LabelClocks {
+                title: taskboard_domain::BoardClocks::epoch(),
+                color: taskboard_domain::BoardClocks::epoch(),
+                deleted: taskboard_domain::BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::LabelAuthors::default(),
+            remote_seen: None,
+        },
+    );
+    let task_id = fx.task0;
+    let task = state.tasks.get_mut(&task_id).expect("task present");
+    task.label_memberships.insert(
+        label_id,
+        taskboard_domain::entities::MembershipState::Added {
+            at: taskboard_domain::BoardClocks::epoch(),
+        },
+    );
+
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |driver: &mut SlintDriver| {
+            let mut harness = Harness::mount_on_driver_no_escape_with_settings(
+                std::mem::take(driver),
+                state,
+                UiSettings::default(),
+            );
+            harness
+                .handle
+                .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .dispatch_action(taskboard_ui_slint::actions::ActionId::NavNextItem);
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .dispatch_action(taskboard_ui_slint::actions::ActionId::TaskEdit);
+            harness.driver.advance_time(0);
+            assert_eq!(
+                harness.handle.window().get_current_view(),
+                taskboard_ui_slint::View::TaskDetail,
+                "precondition: TaskDetail view is mounted"
+            );
+            harness.driver.set_window_size(1000, 800);
+            harness.driver.advance_time(0);
+
+            assert!(
+                harness.driver.find_by_label("production").is_some(),
+                "the applied-label chip on TaskView must bind text: chip.title"
+            );
+        },
+    );
+}
