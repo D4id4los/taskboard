@@ -623,6 +623,30 @@ mod roaming_tests {
         );
     }
 
+    /// The accept face of the same gate: a name on the roam set decodes
+    /// the body's own tagged shape; a name off it is a typed rejection
+    /// even when the body itself would decode (the name gates roam-set
+    /// membership, never a second mapping — and the body alone must not
+    /// invent a row).
+    #[test]
+    fn a_roam_set_name_decodes_its_body_an_off_roam_set_name_is_rejected() {
+        let value =
+            RoamingSettingValue::DayStartTime(chrono::NaiveTime::from_hms_opt(5, 30, 0).unwrap());
+        let raw = serde_json::to_value(value).unwrap();
+        assert_eq!(
+            RoamingSettingValue::decode("day_start_time", &raw),
+            Some(RoamingSettingValue::DayStartTime(
+                chrono::NaiveTime::from_hms_opt(5, 30, 0).unwrap()
+            )),
+            "a roam-set name decodes its own tagged body"
+        );
+        assert_eq!(
+            RoamingSettingValue::decode("not_a_setting", &raw),
+            None,
+            "an off-roam-set name is rejected even with a decodable body"
+        );
+    }
+
     #[test]
     fn a_fresh_row_inserts_and_emits_its_action() {
         let mut home = RoamingSettings::default();
