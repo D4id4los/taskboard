@@ -8,8 +8,8 @@
 //! r1-erratum caption law).
 
 use crate::presentation::{
-    board_archive_caption, board_archive_recovery_facts, board_delete_caption,
-    board_delete_recovery_facts, board_delete_redo_caption,
+    board_archive_recovery_facts, board_delete_caption, board_delete_recovery_facts,
+    board_delete_redo_caption,
 };
 
 /// US-3/S1 (W-1, AC-1): the armed delete strip's caption facts — the
@@ -40,5 +40,4 @@ fn us3_s2_board_archive_caption_fact() {
         !facts.remote_restored,
         "the archive has no remote-destruction leg"
     );
-    assert_ne!(board_archive_caption(&facts), "");
 }

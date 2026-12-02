@@ -606,20 +606,6 @@ pub fn board_delete_caption(facts: &RecoveryFacts) -> String {
     format!("Deletes this board and all its stacks, tasks, and labels. {undo_line}")
 }
 
-/// The armed board-archive strip's caption (the OD-4 phrase table):
-/// the roster-restore escape plus the undoability fact. Render output.
-#[must_use]
-pub fn board_archive_caption(facts: &RecoveryFacts) -> String {
-    let undo_line = if facts.undoable {
-        "Undo reverts it within the undo history's retention window."
-    } else {
-        "This verb has no undo."
-    };
-    format!(
-        "Archives this board. The archived-boards roster's restore row brings it back. {undo_line}"
-    )
-}
-
 /// The armed board-delete redo strip's caption (#1659): binds the
 /// armed subject's title into the caption so a redo armed while
 /// viewing a different board names the board it will delete instead of
