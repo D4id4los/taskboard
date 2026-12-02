@@ -9,7 +9,7 @@
 
 | PR | Dependency | Bump | Usage Scope | Compile / Nextest / Deny | §10 Full Suite | Adaptation Needed | Recommendation |
 |---|---|---|---|---|---|---|---|
-| #1456 | `notify` | `8.2.2` → `9.0.0` | Direct prod (`taskboard-app`) | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
+| #1456 | `notify` | `8.2.2` → `9.0.0` | Direct prod (`taskboard-app`) | Clippy OK; nextest 6301 passed; deny OK | GREEN (§10, incl. the known profraw quarantine leg) | None | Merge as is |
 | #617 | `signal-hook` | `0.3.18` → `0.4.6` | Direct dev-only (`taskboard-app`) | Clippy OK; nextest 6286 passed; deny OK | GREEN (§10, incl. the known profraw quarantine leg) | None | Merge as is |
 | #736 | `skrifa` | `0.42.0` → `0.44.0` | Direct optional prod (`taskboard-app`, `pdf-export`) | Clippy default OK; `--all-features` fails on a PRE-EXISTING `clippy::match_same_arms` (backlog `#1729`, unrelated to the bump); nextest 6276 passed + 1409 passed (`pdf-export`); deny OK | GREEN (§10, incl. the known profraw quarantine leg) | None for the bump itself | Merge as is (adaptation is none; the `--all-features` lint is pre-existing debt, `#1729`) |
 | #998 | `bencherdev/bencher` | `0.6.13` → `0.6.17` | CI workflow (`.github/workflows/benchmark.yml`) | N/A (CI-only) | N/A (CI-only) | 1–2 lines in `.github/workflows/benchmark.yml` | Merge with adaptation PR (or replace in one PR) |
@@ -208,4 +208,64 @@ Dev-only: workspace `Cargo.toml:101` (comment: "The masked-read unit tier's safe
 ### Risk Assessment & Recommendation
 
 - **Risk: Low.** Dev-only dependency with a single test call site; the only upstream breaking change (`low_level::pipe` → `OwnedFd`) targets an API this repo never uses; the 0.4.x fixes (double-close on pipe unregister, close-on-exec in `pipe::register_raw`) are pure hardening. MSRV 1.66 is far below the workspace's 1.96.
+- **Recommendation: Merge as is.**
+
+---
+
+## PR #1456 — `notify` `8.2.2` → `9.0.0`
+
+- **PR:** https://github.com/D4id4los/taskboard/pull/1456
+- **Branch:** `dependabot/cargo/notify-9.0.0`
+- **PR Diff:** 2 files changed (`Cargo.toml:170`: `notify = "8"` → `"9"`; `Cargo.lock`). See the lock nuance below.
+
+### Upstream Changes (`8.2.2` → `9.0.0`)
+
+- **Changelog:** https://github.com/notify-rs/notify/blob/main/notify/CHANGELOG.md (no `9.0.0` release-notes tag on GitHub; the changelog is authoritative)
+- **crates.io:** https://crates.io/crates/notify — `9.0.0` (2026-11-21) after three un-yanked RCs (`rc.7` 2026-10-27, `rc.8` 2026-11-09, `rc.9` 2026-11-15); **MSRV raised to Rust 1.91**, edition 2024 (below the workspace's 1.96). License field `CC0-1.0` (same as the 8.x line already in the tree).
+
+**API breaking changes (9.0.0):**
+- `Watcher::paths_mut` removed — replaced by batched `Watcher::update_paths`; `watched_paths` now lists `WatchedPath` values instead of `Vec<(PathBuf, RecursiveMode)>`.
+- `Config` no longer implements `Copy`.
+- `Error` gains a private field; `ErrorKind` and `UpdatePathsError` are now `#[non_exhaustive]`; `PathOp` too.
+- New `Watcher::watch_with` / `WatchPathConfig::with_user_data` / `with_dereference_symlinks`, `Config::with_event_kinds` (additive).
+- Windows-only undocumented `windows::MetaEvent` and `ReadDirectoryChangesWatcher::create` removed.
+
+**Behavior changes:** event paths preserve the registered watch path across backends; poll backend reclassifies writes as `Modify(Data(Any))` and create/remove as `File`/`Folder`/`Other`; macOS FSEvents errors surface as `ErrorKind::WatchStartFailed`; default event kinds exclude `ACCESS_CLOSE_NOWRITE`; inotify recursive watches are never silently abandoned (unwatchable subtrees reported), `unwatch` removes only explicit watches and preserves ancestor recursive coverage, renames report `MODIFY_NAME` alone, directories moved out of roots stop being watched, and unwatch/path-removal costs scale with subtree size.
+
+**No changes to the `EventKind`/`ModifyKind`/`CreateKind`/`DataChange`/`RenameMode`/`RemoveKind` enum definitions themselves.** Dependency deltas: `notify-types` 2.3.1, `inotify` 0.11.4, macOS backend on `objc2-core-foundation`/`objc2-core-services` instead of `fsevent-sys`, and a new transitive dependency **`xxhash-rust 0.8.21`** (accepted by `cargo deny` — licenses/bans/sources all ok).
+
+### Usage in This Repository
+
+Single consumer: `crates/taskboard-app/src/config_watcher.rs` (the D-SELFWRITE config-reload watcher; `Cargo.toml:167-170` — direct prod dependency, taskboard-app only, exact version committed via Cargo.lock):
+
+- `notify::recommended_watcher(...)` with a closure forwarding `Ok(event)` into an `mpsc::unbounded_channel` (the crate's own thread; no blocking bridge).
+- `watcher.watch(parent, notify::RecursiveMode::NonRecursive)` — the config file's parent directory, non-recursive, Linux inotify.
+- The event filter `path_matches` (`config_watcher.rs:47`) is **kind-agnostic**: it inspects only `event.paths` against the watched path, so every rename/`MODIFY_NAME`-composition change above is absorbed by design (rename storms arm and reset the same trailing-edge 300 ms debounce window; US-1 AC-2 stays one reload).
+- `notify::Error` is only `Display`-formatted into `tracing::warn!` (`%err`) — never matched structurally, so the `#[non_exhaustive]`/private-field changes are invisible here.
+- Tests construct synthetic events (`Event::new(kind)`, `EventKind::{Create, Modify, Other}`, `ModifyKind::{Data(DataChange::Any), Name(RenameMode::Both)}`, `CreateKind::File`, `RemoveKind`) — all enum definitions unchanged in 9.0.
+- Not used anywhere: `paths_mut`/`update_paths`, `Config`, `PathOp`, `watch_with`, `ErrorKind`, debouncer crates.
+
+**Lock nuance:** the PR's `Cargo.lock` diff additionally carries the same windows-sys `0.61.2` unification + `getrandom 0.4.3` regeneration noise as #617's lock. A clean evaluation on `origin/main` `2b8fd1f9` (manifest edit + `cargo update -p notify --precise 9.0.0` through the memory gate) reproduces the bump with a **two-package lock delta**: `notify 8.2.2 → 9.0.0` plus the new `xxhash-rust 0.8.21`.
+
+### Compile / Test / Deny Results (scratch worktree `/var/tmp/dep-eval-1456`, detached at `origin/main` `2b8fd1f9` — note `origin/main` moved past the `7e7f9618` base of the #617 section, adding 15 tests to the suite)
+
+| Check | Result |
+|---|---|
+| `cargo clippy --workspace --all-targets -- -D warnings` | **PASS** (cold, 6m07s) |
+| `cargo nextest run --workspace` | **PASS: 6301 run, 6301 passed, 65 skipped** |
+| `cargo deny check` | **PASS — `advisories ok, bans ok, licenses ok, sources ok`** (incl. the new `xxhash-rust 0.8.21`) |
+
+### §10 Quality Suite
+
+**GREEN** — full sequence (`fmt`, clippy, nextest 6301 passed / 65 skipped, doc tests, deny, llvm-cov, quarantine, lcov report) through `scripts/run-quality-gates.sh`, exit 0. Notes:
+- The coverage lane hit the known corrupt-profraw class once (1 torn `dep-eval-1456-*.profraw` file from a SIGKILLed instrumented child); `scripts/coverage-quarantine-profraw.sh` quarantined it and the merge then succeeded — exactly the designed 2026-10-13 coverage-flake posture, same as the #736/#617 runs. `lcov.info` written.
+- Coverage lane (`--all-features`): 6349 run, 6349 passed, 65 skipped.
+
+### Required Code Adaptation
+
+**None.** The bump compiles and passes the whole ladder unmodified — the 9.0 API breakage surface (`paths_mut`, `Config: Copy`, structural `ErrorKind` matches) is entirely outside this repo's usage.
+
+### Risk Assessment & Recommendation
+
+- **Risk: Low.** The consumer is one module with the simplest possible watch shape (single non-recursive directory watch on inotify) and a kind-agnostic event filter; none of the 9.0 breaking API changes or inotify behavior changes touch that shape. MSRV 1.91 < workspace 1.96. The only new transitive dependency (`xxhash-rust`) passes the deny gates. Residual note: the inotify event-composition changes (renames as `MODIFY_NAME` alone) are covered only indirectly — through the synthetic-event tests plus the debounce design, which is insensitive to event-kind composition by construction.
 - **Recommendation: Merge as is.**
