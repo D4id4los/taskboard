@@ -1566,6 +1566,7 @@ impl crate::UiHandle {
                 | ContextId::TrackEntries
                 | ContextId::ReviewWalk
                 | ContextId::RecurEditor
+                | ContextId::HabitHistory
                 | ContextId::AlarmWindow
                 | ContextId::NotificationSurface
                 | ContextId::ViNormal

@@ -120,6 +120,7 @@ impl Preset {
             ContextId::ReviewWalk,
             ContextId::RecurEditor,
             ContextId::ExportDialog,
+            ContextId::HabitHistory,
             // The alarm window (T-22, #805): a total mask like the
             // other modal surfaces — while the window holds, it owns
             // the keyboard exactly as a modal should (the window's
@@ -421,19 +422,24 @@ const NOTIFICATION_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     ),
 ];
 
-/// Modal dismissal rows shared by all three presets (#1742): each masking
-/// modal binds raw `Escape` in its head context so dismissal never falls
-/// through to an unreachable masked tail.
+/// Modal dismissal rows shared by all three presets (#1742, #1743): each
+/// masking modal binds raw `Escape` in its head context so dismissal never
+/// falls through to an unreachable masked tail.
 const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     // #1742: `ContextId::RecurEditor` masks `ViInsert`/`Global`, so raw
     // Escape must be bound directly in the head context.
     (ActionId::ModeNormal, ContextId::RecurEditor, &["Escape"]),
+    // #1743: `ContextId::HabitHistory` masks underlying views while the
+    // habit history dialog is mounted.
+    (ActionId::MenuDismiss, ContextId::HabitHistory, &["Escape"]),
 ];
 
-/// Emacs `Ctrl+g` modal dismissal alternates (#1742): chained ahead of
-/// `MODAL_DISMISS_ROWS` in `Preset::Emacs` (the `Menu`/`Palette` precedent).
-const EMACS_MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] =
-    &[(ActionId::ModeNormal, ContextId::RecurEditor, &["Ctrl+g"])];
+/// Emacs `Ctrl+g` modal dismissal alternates (#1742, #1743): chained ahead
+/// of `MODAL_DISMISS_ROWS` in `Preset::Emacs` (the `Menu`/`Palette` precedent).
+const EMACS_MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
+    (ActionId::ModeNormal, ContextId::RecurEditor, &["Ctrl+g"]),
+    (ActionId::MenuDismiss, ContextId::HabitHistory, &["Ctrl+g"]),
+];
 
 /// The preset chain (the parts in the resolver's row order — the
 /// chain-order contract; the shared window-local blocks sit at each

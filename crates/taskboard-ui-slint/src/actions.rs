@@ -74,6 +74,11 @@ pub enum ContextId {
     /// VM holds; the dialog's fields ride `ViInsert` masking and the
     /// dialog's own verb (the Escape close) lives here.
     ExportDialog,
+    /// The habit history dialog (#1743): a total mask like `ExportDialog` —
+    /// the modal context while `ViewState::habit_history` holds an open
+    /// target; raw Escape / Emacs `Ctrl+g` dismisses cleanly while
+    /// underlying view bindings stay masked.
+    HabitHistory,
     /// The labels overlay (UX R-3 D-2, #789): a total mask like
     /// `TrackEntries` — the modal context while `Flow::Labels`
     /// holds; the form's fields ride `ViInsert` masking and the
@@ -118,6 +123,7 @@ impl ContextId {
         match self {
             Self::Global => "global",
             Self::ExportDialog => "export-dialog",
+            Self::HabitHistory => "habit-history",
             Self::Today => "today",
             Self::Board => "board",
             Self::StackDetail => "stack-detail",
