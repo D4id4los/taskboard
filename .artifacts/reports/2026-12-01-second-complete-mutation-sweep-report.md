@@ -50,12 +50,19 @@ this, comparing on `file:col: text` (line numbers normalized away —
   - **4** previously-ruled `pipeline.rs` helpers (2026-11-29 operator
     ruling, PR #1651 items 1/3/5/7) that wave 2 (#1662) had dropped
     because its local run never generated them — **restored under their
-    current sweep-measured names** by this chunk (commit `c5a2fb84`,
+    current sweep-measured names** by this chunk (commit *chore(mutation): restore five ruled-accepted survivors under their current names (#1603)*),
     together with item 10's drifted spelling `597:17 → 596:17`);
   - **23** genuinely new domain survivors (this chunk — §4);
   - **7** genuinely new UI survivors (6 `view_state.rs`, 1
-    `presentation.rs` — `connector_row_status:6635:30 > → >=`) — the
-    sibling UI chunk's scope.
+    `presentation.rs` — `connector_row_status:6635:30 > → >=`) — all
+    seven resolved as of ruling Q31 (2026-12-02): five killable
+    `view_state.rs` survivors killed by the landed UI chunk (PR #1736,
+    commit *test(ui): kill the 2026-12-01 sweep's five killable
+    view_state.rs survivors*), and the two equivalents accepted by the
+    operator's ruling Q31 (`switch_plan_pane` + → −, pane index ∈ {0,1}
+    so the toggle operators coincide; `connector_row_status` > → >=,
+    `phase_rank` injective so `>=` re-assigns the same variant) —
+    accepted-baseline entries below.
 
 After both baseline repairs (below) all 126 accepted entries match a
 survivor byte-exactly; the accepted-check over `all-missed.txt` reports
@@ -63,13 +70,13 @@ NEW survivors only for the 30 not-yet-accepted ones (23 domain + 7 UI).
 
 ## 3. Baseline repairs (this chunk)
 
-- **Repair A** (commit `c5a2fb84`): restore the five ruled-accepted
+- **Repair A** (commit *chore(mutation): restore five ruled-accepted survivors under their current names (#1603)*): restore the five ruled-accepted
   `pipeline.rs` survivors under their current names — `op_task_id` 56:5,
   `op_stack_id` 66:5, `op_label_id` 76:5, `op_board_id` 83:5 (`-> None`),
   each verified to feed only a `tracing::debug!` field
   (pipeline.rs:2344/2365/2393/2412, no other call sites), and
   `apply_sync_report` 596:17 (`&& → ||`, item 10, shifted −1 by #1680).
-- **Repair B** (commit `08b7f4c6`): refresh the line numbers of 57
+- **Repair B** (*chore(mutation): refresh the line numbers of 58 accepted survivors (2026-12-01 sweep)*): refresh the line numbers of 57
   accepted entries (54 presentation.rs +63, 3 command.rs +41 — the 58th,
   pipeline.rs −1, was already handled by repair A). The line numbers
   refer to the sweep-measured tree, `origin/main` @ `32fbb5b4` — the tree
@@ -189,8 +196,12 @@ survivors of §2. After this chunk's PR:
 - **7 of the 23** await the operator's acceptance ruling (§6) — until the
   lines are added, they stay lane-red by design (real gaps never get
   accepted silently);
-- **the 7 UI survivors** are the sibling chunk's scope
-  (`test/sweep-2026-12-01-ui-survivors`, #1600/#1602).
+- **the 7 UI survivors** are fully resolved: five killed by the landed
+  UI chunk (PR #1736) and two accepted under ruling Q31 — the checker's
+  UI-crate remainder over the *static* sweep file is only the five
+  killed `view_state.rs` entries (kills do not rewrite the sweep's
+  missed.txt; the next sweep will not see them). #1600/#1602 close with
+  this chunk's PR.
 
 ## 8. Verification evidence
 
