@@ -20,10 +20,12 @@
 #     descriptively-named tests with `bound-test:` lines (#768). A plan
 #     whose §6 Test column nominates an invented evidence name binds it
 #     to the differently-named behavior-bearing test with a
-#     `test-alias: <nom-name> -> <file>.rs::<existing-fn>` line
-#     (#1285) — the alias is checked with the same fn-boundary match as
-#     an exact-name nomination and reads BOUND with the *target's*
-#     evidence; a dead target is a lie (MISSING, never a pass).
+#     `test-alias: <nom-name> -> <file>.rs[::mod]::<existing-fn>` line
+#     (#1285; both `bound-test:` and `test-alias:` accept optional
+#     intermediate `::<mod>` segments, #1727) — the alias is checked
+#     with the same fn-boundary match as an exact-name nomination and
+#     reads BOUND with the *target's* evidence; a dead target is a lie
+#     (MISSING, never a pass).
 #   - capability-matrix cells citing a story: that story's §4 table
 #     exists and every one of its steps is covered;
 #   - rulings: every ruling row carries a non-empty reason.
@@ -1170,6 +1172,99 @@ self_test() {
     rc=1
   fi
 
+  # 38. #1727 module-qualified bound-test targets: both single-module
+  #     (`file.rs::mod::fn`) and multi-module (`file.rs::a::b::fn`)
+  #     targets parse and resolve BOUND (exit 0), keeping single-`::`
+  #     spellings valid (covered by self-test 1).
+  local mq_bt1 mq_bt2
+  sed 's#bound-test: US-1/S2 -> fixture_journeys.rs::us1_s2_toast_shown#bound-test: US-1/S2 -> fixture_journeys.rs::suite::us1_s2_toast_shown#' \
+    "$fx/plan.md" >"$tmp/mq-bt1.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/mq-bt1.md" --gate --root "$fx/tree" \
+    >"$tmp/mqbt1.out" 2>&1 && code=0 || code=$?
+  b=$(grep -c ' BOUND (' "$tmp/mqbt1.out" || true)
+  m=$(grep -c 'MISSING$' "$tmp/mqbt1.out" || true)
+  if [[ $code -eq 0 && $b -eq 1 && $m -eq 0 ]]; then mq_bt1=ok; else mq_bt1=bad; fi
+
+  sed 's#bound-test: US-1/S2 -> fixture_journeys.rs::us1_s2_toast_shown#bound-test: US-1/S2 -> fixture_journeys.rs::suite::habits::us1_s2_toast_shown#' \
+    "$fx/plan.md" >"$tmp/mq-bt2.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/mq-bt2.md" --gate --root "$fx/tree" \
+    >"$tmp/mqbt2.out" 2>&1 && code=0 || code=$?
+  b=$(grep -c ' BOUND (' "$tmp/mqbt2.out" || true)
+  m=$(grep -c 'MISSING$' "$tmp/mqbt2.out" || true)
+  if [[ $code -eq 0 && $b -eq 1 && $m -eq 0 ]]; then mq_bt2=ok; else mq_bt2=bad; fi
+
+  if [[ $mq_bt1 == ok && $mq_bt2 == ok ]]; then
+    echo "self-test 38 (#1727 module-qualified bound-test targets resolve BOUND, exit 0): PASS"
+  else
+    echo "self-test 38 (#1727 module-qualified bound-test targets resolve BOUND, exit 0): FAIL (one-mod=$mq_bt1 two-mod=$mq_bt2)"
+    sed 's/^/    /' "$tmp/mqbt1.out" "$tmp/mqbt2.out"
+    rc=1
+  fi
+
+  # 39. #1727 module-qualified test-alias targets: single- and
+  #     multi-module targets parse and resolve BOUND with the target
+  #     fn's evidence (exit 0).
+  local mq_al1 mq_al2
+  sed 's#test-alias: us1_s1_alias_create -> fixture_journeys.rs::us1_s1_fixture_create#test-alias: us1_s1_alias_create -> fixture_journeys.rs::suite::us1_s1_fixture_create#' \
+    "$fx/plan-alias.md" >"$tmp/mq-al1.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/mq-al1.md" --gate --root "$fx/tree" \
+    >"$tmp/mqal1.out" 2>&1 && code=0 || code=$?
+  b=$(grep -c ' BOUND (' "$tmp/mqal1.out" || true)
+  n=$(grep -c ' BOUND (.*fixture_journeys.rs:' "$tmp/mqal1.out" || true)
+  if [[ $code -eq 0 && $b -eq 2 && $n -ge 1 ]]; then mq_al1=ok; else mq_al1=bad; fi
+
+  sed 's#test-alias: us1_s1_alias_create -> fixture_journeys.rs::us1_s1_fixture_create#test-alias: us1_s1_alias_create -> fixture_journeys.rs::suite::habits::us1_s1_fixture_create#' \
+    "$fx/plan-alias.md" >"$tmp/mq-al2.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/mq-al2.md" --gate --root "$fx/tree" \
+    >"$tmp/mqal2.out" 2>&1 && code=0 || code=$?
+  b=$(grep -c ' BOUND (' "$tmp/mqal2.out" || true)
+  n=$(grep -c ' BOUND (.*fixture_journeys.rs:' "$tmp/mqal2.out" || true)
+  if [[ $code -eq 0 && $b -eq 2 && $n -ge 1 ]]; then mq_al2=ok; else mq_al2=bad; fi
+
+  if [[ $mq_al1 == ok && $mq_al2 == ok ]]; then
+    echo "self-test 39 (#1727 module-qualified test-alias targets resolve BOUND, exit 0): PASS"
+  else
+    echo "self-test 39 (#1727 module-qualified test-alias targets resolve BOUND, exit 0): FAIL (one-mod=$mq_al1 two-mod=$mq_al2)"
+    sed 's/^/    /' "$tmp/mqal1.out" "$tmp/mqal2.out"
+    rc=1
+  fi
+
+  # 40. #1727 malformed module-qualified targets still exit 2 (empty
+  #     module segment `::::` and trailing `::` with no leaf fn on both
+  #     bound-test: and test-alias:).
+  local mq_bad1 mq_bad2 mq_bad3 mq_bad4
+  sed 's#bound-test: US-1/S2 -> fixture_journeys.rs::us1_s2_toast_shown#bound-test: US-1/S2 -> fixture_journeys.rs::::us1_s2_toast_shown#' \
+    "$fx/plan.md" >"$tmp/mq-bad1.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/mq-bad1.md" --gate --root "$fx/tree" \
+    >"$tmp/mqbad1.out" 2>&1 && code=0 || code=$?
+  if [[ $code -eq 2 ]]; then mq_bad1=ok; else mq_bad1=bad; fi
+
+  sed 's#bound-test: US-1/S2 -> fixture_journeys.rs::us1_s2_toast_shown#bound-test: US-1/S2 -> fixture_journeys.rs::suite::#' \
+    "$fx/plan.md" >"$tmp/mq-bad2.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/mq-bad2.md" --gate --root "$fx/tree" \
+    >"$tmp/mqbad2.out" 2>&1 && code=0 || code=$?
+  if [[ $code -eq 2 ]]; then mq_bad2=ok; else mq_bad2=bad; fi
+
+  sed 's#test-alias: us1_s1_alias_create -> fixture_journeys.rs::us1_s1_fixture_create#test-alias: us1_s1_alias_create -> fixture_journeys.rs::::us1_s1_fixture_create#' \
+    "$fx/plan-alias.md" >"$tmp/mq-bad3.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/mq-bad3.md" --gate --root "$fx/tree" \
+    >"$tmp/mqbad3.out" 2>&1 && code=0 || code=$?
+  if [[ $code -eq 2 ]]; then mq_bad3=ok; else mq_bad3=bad; fi
+
+  sed 's#test-alias: us1_s1_alias_create -> fixture_journeys.rs::us1_s1_fixture_create#test-alias: us1_s1_alias_create -> fixture_journeys.rs::suite::#' \
+    "$fx/plan-alias.md" >"$tmp/mq-bad4.md"
+  bash "${BASH_SOURCE[0]}" "$tmp/mq-bad4.md" --gate --root "$fx/tree" \
+    >"$tmp/mqbad4.out" 2>&1 && code=0 || code=$?
+  if [[ $code -eq 2 ]]; then mq_bad4=ok; else mq_bad4=bad; fi
+
+  if [[ $mq_bad1 == ok && $mq_bad2 == ok && $mq_bad3 == ok && $mq_bad4 == ok ]]; then
+    echo "self-test 40 (#1727 malformed module-qualified targets exit 2): PASS"
+  else
+    echo "self-test 40 (#1727 malformed module-qualified targets exit 2): FAIL (bt-empty=$mq_bad1 bt-trail=$mq_bad2 al-empty=$mq_bad3 al-trail=$mq_bad4)"
+    sed 's/^/    /' "$tmp/mqbad1.out" "$tmp/mqbad2.out" "$tmp/mqbad3.out" "$tmp/mqbad4.out"
+    rc=1
+  fi
+
   rm -rf "$tmp"
   return $rc
 }
@@ -1331,10 +1426,13 @@ main() {
     done < <(grep -oE '[A-Za-z0-9_/.-]+\.rs::[A-Za-z0-9_]+' <<<"${w_test:-}" || true)
   done
 
-  # --- Bound-test mapping (#768, plan §3 D4). Retro plans carry
-  #     `bound-test: US-<n>/S<k> -> <file>.rs::<fn_name>` lines anywhere
-  #     in the body. A line naming a step the plan does not declare in
-  #     §4 is a hard parse error — fail loudly, never silently ignore.
+  # --- Bound-test mapping (#768, plan §3 D4; #1727 module-qualified
+  #     targets). Retro plans carry
+  #     `bound-test: US-<n>/S<k> -> <file>.rs[::mod]::<fn_name>` lines
+  #     anywhere in the body (optional intermediate `::<mod>` segments
+  #     tolerated; resolution is a workspace-wide `fn <leaf>` boundary
+  #     grep). A line naming a step the plan does not declare in §4 is a
+  #     hard parse error — fail loudly, never silently ignore.
   local -A bound_nom=() declared_steps=()
   local idx step step_id
   for idx in "${!jrn_rows[@]}"; do
@@ -1350,12 +1448,12 @@ main() {
   while IFS= read -r b_line; do
     # shellcheck disable=SC2001 # trimming every leading-space char class; a ${var//} replacement cannot express a class
     b_line=$(sed 's/^[[:space:]]*//' <<<"$b_line")
-    [[ $b_line =~ ^bound-test:[[:space:]]*(\`?US-[0-9]+/S-?[0-9]+\`?)[[:space:]]*-\>[[:space:]]*([A-Za-z0-9_/.-]+\.rs)::([A-Za-z0-9_]+)[[:space:]]*$ ]] || {
+    [[ $b_line =~ ^bound-test:[[:space:]]*(\`?US-[0-9]+/S-?[0-9]+\`?)[[:space:]]*-\>[[:space:]]*([A-Za-z0-9_/.-]+\.rs)(::[A-Za-z0-9_]+)*::([A-Za-z0-9_]+)[[:space:]]*$ ]] || {
       echo "PARSE-ERROR: bound-tests: malformed line: $b_line" >&2
       exit 2
     }
     b_step=${BASH_REMATCH[1]}
-    b_name=${BASH_REMATCH[3]}
+    b_name=${BASH_REMATCH[4]}
     b_step=${b_step//\`/} # (#1181) an inline code span around the step id
     b_step=${b_step/\/S-/\/S}
     if [[ -z ${declared_steps[$b_step]:-} ]]; then
@@ -1367,29 +1465,31 @@ main() {
   # bullet in §8; the grammar binds the line shape, not its margin)
   done < <(grep -E '^[[:space:]]*bound-test:' "$plan" || true)
 
-  # --- Test-alias mapping (#1285). A plan's §6 Test column may nominate
-  #     a plan-invented evidence name that no real fn bears; a
-  #     `test-alias: <nom-name> -> <file>.rs::<existing-fn>` line binds
-  #     it to the differently-named behavior-bearing test. Grammar
-  #     mirrors bound-test (same margin tolerance, same PARSE-ERROR
-  #     discipline); the target must be a full fn name (a bare/scoped
-  #     token would collide with scoped_nom semantics). A dead target is
-  #     a lie: the nominating step reads MISSING, never a pass (#768
-  #     precedent). Priority is unchanged (§resolve_step): an existing
-  #     exact-name fn beats an alias for the same token — aliasing never
-  #     shadows a real test.
+  # --- Test-alias mapping (#1285; #1727 module-qualified targets). A
+  #     plan's §6 Test column may nominate a plan-invented evidence name
+  #     that no real fn bears; a
+  #     `test-alias: <nom-name> -> <file>.rs[::mod]::<existing-fn>` line
+  #     binds it to the differently-named behavior-bearing test. Grammar
+  #     mirrors bound-test (same margin tolerance, same optional
+  #     intermediate `::<mod>` segments, same PARSE-ERROR discipline);
+  #     the target must be a full fn name (a bare/scoped token would
+  #     collide with scoped_nom semantics). A dead target is a lie: the
+  #     nominating step reads MISSING, never a pass (#768 precedent).
+  #     Priority is unchanged (§resolve_step): an existing exact-name fn
+  #     beats an alias for the same token — aliasing never shadows a
+  #     real test.
   local -A alias_target=()
   local a_line a_name a_fn
   while IFS= read -r a_line; do
     # shellcheck disable=SC2001 # trimming every leading-space char class; a ${var//} replacement cannot express a class
     a_line=$(sed 's/^[[:space:]]*//' <<<"$a_line")
-    [[ $a_line =~ ^test-alias:[[:space:]]*(\`?[A-Za-z0-9_]+\`?)[[:space:]]*-\>[[:space:]]*([A-Za-z0-9_/.-]+\.rs)::([A-Za-z0-9_]+)[[:space:]]*$ ]] || {
+    [[ $a_line =~ ^test-alias:[[:space:]]*(\`?[A-Za-z0-9_]+\`?)[[:space:]]*-\>[[:space:]]*([A-Za-z0-9_/.-]+\.rs)(::[A-Za-z0-9_]+)*::([A-Za-z0-9_]+)[[:space:]]*$ ]] || {
       echo "PARSE-ERROR: test-alias: malformed line: $a_line" >&2
       exit 2
     }
     a_name=${BASH_REMATCH[1]}
     a_name=${a_name//\`/} # (#1181) an inline code span around the name
-    a_fn=${BASH_REMATCH[3]}
+    a_fn=${BASH_REMATCH[4]}
     alias_target[$a_name]=$a_fn
   # (leading indentation tolerated — plans list mappings under a
   # bullet in §8; the grammar binds the line shape, not its margin)

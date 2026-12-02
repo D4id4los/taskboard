@@ -202,14 +202,19 @@ on_*= handler in =adapter.rs=); each command / =ActionId= token must
   2. *File-scoped token nomination*: the =Test= cell names
      =<file>.rs::us<n>_s<k>=; the gate boundary-matches
   =fn us<n>_s<k>_= / =fn us<n>_s<k>(= restricted to that file.
-  3. *Bound-test mapping (retro cohort only, #768)*: a plan-body line
-     =bound-test: US-<n>/S<k> -> <file>.rs::<fn_name>= binds a
-     pre-existing descriptively-named test (src unit-test modules
-     included); the gate greps =fn <fn_name>= workspace-wide. A
-     =bound-test:= line naming a step the plan does not declare in §4
-     is a hard parse error. Framework-era plans may not use
-     =bound-test:= to swap the token law out — the r3 D-9 posture
-     stands.
+  3. *Bound-test mapping (retro cohort only, #768; #1727)*: a
+     plan-body line =bound-test: US-<n>/S<k> -> <file>.rs::<fn_name>=
+     (or module-qualified =<file>.rs::<mod>::…::<fn_name>=, e.g.
+     =state_features.rs::habits::us6_s1_…= alongside the physical-file
+     spelling) binds a pre-existing descriptively-named test (src
+     unit-test modules included); the gate greps =fn <fn_name>=
+     workspace-wide (the path prefix and any intermediate module
+     segments are descriptive). The same optional intermediate
+     =::<mod>= grammar applies to =test-alias: <nom-name> ->
+     <file>.rs[::mod]::<existing-fn>= (#1285, #1727). A =bound-test:=
+     line naming a step the plan does not declare in §4 is a hard
+     parse error. Framework-era plans may not use =bound-test:= to
+     swap the token law out — the r3 D-9 posture stands.
   4. *No nomination*: any boundary hit in the shared Test-root is
      =AMBIGUOUS= — a bare token in a tree shared by many plans cannot
      be attributed to this one, and that attribution failure is
