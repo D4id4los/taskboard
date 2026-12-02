@@ -576,12 +576,9 @@ static STANDARD_S0: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::PlanRemoveBox, ContextId::PlanNextDay, &["Delete"]),
     (ActionId::NavNextView, ContextId::Global, &["Ctrl+PageDown"]),
     (ActionId::NavPrevView, ContextId::Global, &["Ctrl+PageUp"]),
+    // Primary board-return chord (#1724: dead `Alt+Left` dropped — shadowed
+    // by `NavFocusLeft` in every view context).
     (ActionId::NavFocusBoard, ContextId::Global, &["Alt+1"]),
-    // The board-return's alternate (J3 US-4, round 9 chunk 11 — the
-    // D-table's Back ruling): Alt+Left, the shell's back convention —
-    // the nav-back verb's second spelling (D7 alternates shape; the
-    // primary stays Alt+1 here).
-    (ActionId::NavFocusBoard, ContextId::Global, &["Alt+Left"]),
     // Round 3 (D29, #231): the banner verbs' preset bindings —
     // snooze/bell (Ctrl+Shift+U avoided: the IBus unicode composer);
     // key-reachable exactly when a banner target is armed, NoTarget
@@ -1180,12 +1177,9 @@ static EMACS_S0: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::ViewInbox, ContextId::Global, &["Ctrl+c", "v"]),
     (ActionId::NavNextView, ContextId::Global, &["Ctrl+x", "]"]),
     (ActionId::NavPrevView, ContextId::Global, &["Ctrl+x", "["]),
-    // The board-return (J3 US-4, round 9 chunk 11 — the D-table's
-    // Back ruling): Alt+Left is this preset's PRIMARY (the D-table's
-    // gap fix — emacs bound no board-return row a detail hint could
-    // surface before; the C-x C-b row below is the alternate, the D7
-    // alternates shape).
-    (ActionId::NavFocusBoard, ContextId::Global, &["Alt+Left"]),
+    // The board-return chord (#1724): `Ctrl+x Ctrl+b` is Emacs's primary
+    // (dead `Alt+Left` dropped — shadowed by `NavFocusLeft` in every view
+    // context).
     (
         ActionId::NavFocusBoard,
         ContextId::Global,

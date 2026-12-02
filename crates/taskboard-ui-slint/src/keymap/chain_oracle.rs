@@ -502,8 +502,6 @@ fn verify_against_ledger(
 //         detectable at table level (oracle checks within each preset).
 //
 // Post-audit / pre-existing documented intentional shadows also ledgered:
-//   - #1257 Alt+Left departure axis (NavFocusLeft > NavFocusBoard; Standard,
-//     Emacs; presets.rs:1023-1027; hint/comment follow-up filed as #1724).
 //   - Round-2 D16 / Round-3 D28 Emacs Board Ctrl+g strict-prefix trap over
 //     Global AppRedo Ctrl+g Ctrl+/ (presets.rs:548-551,1132-1141).
 //   - Round-3 D25 / Round-5 D-δ1 non-masking DatePicker head-over-view
@@ -687,23 +685,6 @@ const ENDORSED_SHADOWS: &[EndorsedShadow] = &[
         &["Return"],
         "audit §5.5 (D3a W-16 subject-aware Return at Today; presets.rs:227-239)",
         "2026-11-29",
-    ),
-    // --- #1257 Departure axis: Alt+Left NavFocusLeft > NavFocusBoard -------
-    exact(
-        Preset::Standard,
-        ActionId::NavFocusLeft,
-        ActionId::NavFocusBoard,
-        &["Alt+Left"],
-        "#1257 D3 recorded C-5/D-5 cost (Alt+1 primary stands; presets.rs:1036-1042)",
-        "2026-11-30",
-    ),
-    exact(
-        Preset::Emacs,
-        ActionId::NavFocusLeft,
-        ActionId::NavFocusBoard,
-        &["Alt+Left"],
-        "#1257 D3 recorded C-5/D-5 cost (C-x C-b stands; presets.rs:1036-1042; #1724)",
-        "2026-11-30",
     ),
     // --- Round-2 D16 / Round-3 D28: Emacs Board C-g traps Global C-g C-/ ---
     strict_prefix(
