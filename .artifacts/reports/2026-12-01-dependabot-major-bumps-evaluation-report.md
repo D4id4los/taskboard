@@ -10,7 +10,7 @@
 | PR | Dependency | Bump | Usage Scope | Compile / Nextest / Deny | §10 Full Suite | Adaptation Needed | Recommendation |
 |---|---|---|---|---|---|---|---|
 | #1456 | `notify` | `8.2.2` → `9.0.0` | Direct prod (`taskboard-app`) | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
-| #617 | `signal-hook` | `0.3.18` → `0.4.6` | Direct dev-only (`taskboard-app`) | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
+| #617 | `signal-hook` | `0.3.18` → `0.4.6` | Direct dev-only (`taskboard-app`) | Clippy OK; nextest 6286 passed; deny OK | GREEN (§10, incl. the known profraw quarantine leg) | None | Merge as is |
 | #736 | `skrifa` | `0.42.0` → `0.44.0` | Direct optional prod (`taskboard-app`, `pdf-export`) | Clippy default OK; `--all-features` fails on a PRE-EXISTING `clippy::match_same_arms` (backlog `#1729`, unrelated to the bump); nextest 6276 passed + 1409 passed (`pdf-export`); deny OK | GREEN (§10, incl. the known profraw quarantine leg) | None for the bump itself | Merge as is (adaptation is none; the `--all-features` lint is pre-existing debt, `#1729`) |
 | #998 | `bencherdev/bencher` | `0.6.13` → `0.6.17` | CI workflow (`.github/workflows/benchmark.yml`) | N/A (CI-only) | N/A (CI-only) | 1–2 lines in `.github/workflows/benchmark.yml` | Merge with adaptation PR (or replace in one PR) |
 
@@ -159,3 +159,53 @@ Merging `#736` (verified in the scratch worktree's `Cargo.lock`) **bumps only th
   1. `krilla 0.8.2` and `subsetter 0.2.6` end up on `skrifa 0.42.1` while `taskboard-app` uses `0.44.0` — a dual-version split the pin comment explicitly tried to avoid ("Moves with the krilla pin"). The pin comment in `Cargo.toml:137-139` becomes stale and should be updated when the bump lands.
   2. The `pdf-export` feature is off by default and CI lints default features, so `--all-features` lint debt (`#1729`) is invisible to CI — pre-existing, but worth fixing while the area is warm.
 - **Recommendation: Merge as is** (via the dispatcher's routine-merge ruling is NOT applicable here — this is a first-nonzero-digit bump, i.e. in the "could break" class), with two follow-ups: (a) update the stale pin comment in `Cargo.toml:137-139` in the merge commit's aftermath, and (b) the `#1729` lint fix whenever convenient. Alternative: close `#736` and re-file the bump together with a `krilla` `0.9` refresh so krilla and skrifa move in lockstep again — only worth it if the dual-version split is deemed unacceptable; the evidence here says it is benign (both versions compile and pass in one graph).
+
+---
+
+## PR #617 — `signal-hook` `0.3.18` → `0.4.6`
+
+- **PR:** https://github.com/D4id4los/taskboard/pull/617
+- **Branch:** `dependabot/cargo/signal-hook-0.4.6`
+- **PR Diff:** 2 files changed (`Cargo.toml:101`: `signal-hook = "0.3"` → `"0.4"`; `Cargo.lock`). See the lock nuance below.
+
+### Upstream Changes (`0.3.18` → `0.4.6`)
+
+- **Changelog:** https://github.com/vorner/signal-hook/blob/master/CHANGELOG.md
+- **crates.io:** https://crates.io/crates/signal-hook — `0.4.0` (2025-12-26), `0.4.1` (2025-12-26), `0.4.2` (2026-01-24), `0.4.3` (2026-01-24), `0.4.4` (2026-04-04), `0.4.5` (2026-10-04), `0.4.6` (2026-10-31). MSRV `1.66`; license `MIT OR Apache-2.0` (unchanged).
+
+- **`0.4.0` — the only breaking change in the 0.4 line:** `low_level::pipe` moved to `OwnedFd` instead of `IntoRawFd` (#196), to enforce ownership of the file descriptor. This repo never touches `low_level::pipe`.
+- `0.4.1`: fixed accidental dependency version pinning. `0.4.2`: fixed a double-close on pipe unregister; packaging cleanup. `0.4.3`: packaging only (ship `.c` files). `0.4.4`: docs only (SIGBUS documentation).
+- **`0.4.5`:** removed the 32-bit Android `sigemptyset`/`sigaddset` fallback — "Android below API 21 is no longer supported" (Android is not a target platform of this repo; x86_64 Linux/Windows first-class, 64-bit macOS/ARM Linux second). Also fixed `pipe::register_raw` to actually set close-on-exec — pure hardening.
+- **`0.4.6`:** additive — "Allow registering `'static` flags in addition to Arc ones" (#215, #180); backwards-compatible.
+- The two items this repo touches — `signal_hook::flag::register` and `signal_hook::consts::SIGINT` — have unchanged signatures across the whole line.
+
+### Usage in This Repository
+
+Dev-only: workspace `Cargo.toml:101` (comment: "The masked-read unit tier's safe SIGINT observer (dev-only)"), consumed under `[dev-dependencies]` of `taskboard-app` (`crates/taskboard-app/Cargo.toml:140-142`). Single call site, inside a `#[test]`:
+
+- `crates/taskboard-app/src/masked_read.rs:656` (`ctrl_c_is_typed_interrupted_and_raises_sigint`): `signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&raised))` — the `^C` raise is observed for real through a safe handler (the crate forbids unsafe, so no raw sigaction).
+
+**Lock nuance:** the PR's `Cargo.lock` diff carries additional churn — windows-sys `0.60.2`/`0.59.0`/`0.52.0`/`0.48.0` legs unified to `0.61.2` and `getrandom 0.3.4` → `0.4.3` (Dependabot lock-regeneration noise; the identical churn also appears in #1456's lock). A clean evaluation on `origin/main` `7e7f9618` (manifest edit + `cargo update -p signal-hook --precise 0.4.6` through the memory gate) reproduces the bump with a **one-package lock delta**: `signal-hook 0.3.18 → 0.4.6`, `signal-hook-registry` stays `1.4.8`.
+
+### Compile / Test / Deny Results (scratch worktree `/var/tmp/dep-eval-617`, detached at `origin/main` `7e7f9618`, bump applied)
+
+| Check | Result |
+|---|---|
+| `cargo clippy --workspace --all-targets -- -D warnings` | **PASS** |
+| `cargo nextest run --workspace` | **PASS: 6286 run, 6286 passed, 65 skipped** |
+| `cargo deny check` | **PASS — `advisories ok, bans ok, licenses ok, sources ok`** |
+
+### §10 Quality Suite
+
+**GREEN** — full sequence (`fmt`, clippy, nextest 6286 passed / 65 skipped, doc tests, deny, llvm-cov, quarantine, lcov report) through `scripts/run-quality-gates.sh`, exit 0. Notes:
+- The coverage lane hit the known corrupt-profraw class (2 torn `dep-eval-617-*.profraw` files from SIGKILLed instrumented children); `scripts/coverage-quarantine-profraw.sh` quarantined both and the merge then succeeded — exactly the designed 2026-10-13 coverage-flake posture, same as the #736 run. `lcov.info` written.
+- Coverage lane (`--all-features`): 6334 run, 6334 passed, 65 skipped.
+
+### Required Code Adaptation
+
+**None.** The bump compiles and passes the whole ladder unmodified.
+
+### Risk Assessment & Recommendation
+
+- **Risk: Low.** Dev-only dependency with a single test call site; the only upstream breaking change (`low_level::pipe` → `OwnedFd`) targets an API this repo never uses; the 0.4.x fixes (double-close on pipe unregister, close-on-exec in `pipe::register_raw`) are pure hardening. MSRV 1.66 is far below the workspace's 1.96.
+- **Recommendation: Merge as is.**
