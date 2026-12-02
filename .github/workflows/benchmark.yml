@@ -50,15 +50,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Install Bencher CLI
-        # Pinned deliberately (house pin policy, cf. the coverage lane):
-        # the CLI's flags and API are this workflow's contract, and an
-        # unpinned tool once broke a workflow silently (F1-03 class).
-        # Bencher Cloud occasionally ships server changes needing a
-        # newer CLI — a skew fails this step loudly, which is the
-        # designed posture; bump on purpose.
-        uses: bencherdev/bencher@v0.6.13
-        with:
-          version: 0.6.13
+        # Pinned deliberately via the action tag alone (house pin policy,
+        # cf. the coverage lane; operator ruling Q29, 2026-12-02): when
+        # `with.version` is omitted, `bencherdev/bencher`'s action wrapper
+        # installs the exact CLI version bundled in its `openapi.json`
+        # (`0.6.17` for `@v0.6.17`), so a single tag pin avoids silent
+        # action-vs-CLI skew on future Dependabot bumps while keeping the
+        # CLI's flags and API pinned (F1-03 class). Bencher Cloud
+        # occasionally ships server changes needing a newer CLI — a skew
+        # fails this step loudly, which is the designed posture; bump on
+        # purpose.
+        uses: bencherdev/bencher@v0.6.17
 
       - name: Verify Bencher CLI
         # PR-visible proof the CLI exists on PATH — the exact failure
