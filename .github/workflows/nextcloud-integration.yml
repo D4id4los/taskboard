@@ -63,7 +63,7 @@ jobs:
         # journey binary), whose Slint tree needs the same six GUI
         # packages ci.yml installs — without them
         # yeslogic-fontconfig-sys panics at pkg-config fontconfig.
-      - uses: ./.github/actions/install-build-deps
+        uses: ./.github/actions/install-build-deps
         if: runner.os == 'Linux'
 
       - uses: ./.github/actions/setup-rust
