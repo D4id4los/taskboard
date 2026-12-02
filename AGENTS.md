@@ -452,6 +452,10 @@ shard never holds the gate lock) and audits `/tmp` for leftover
 `cargo-mutants-*.tmp` scratch afterwards. `scripts/run-quality-gates.sh`
 also redirects TMPDIR since #1650, but it is not the mutants spelling —
 its flock would serialize a multi-hour shard against the full suite.
+For scoped local runs on `cargo-mutants` 27.1.0, always pair
+`--file <path>` with an unanchored `--re '<pattern>'` (bare `--re`
+cannot exclude `StructField` mutants and `$`-anchored patterns miss
+`FnValue`; see `docs/testing_strategy.org` §13, #1739).
 
 The coverage gate is the CI-identical three-command sequence (not the
 monolithic `cargo llvm-cov --workspace`): the quarantine step drops torn
