@@ -408,7 +408,7 @@ fn key_of(effect: &UiEffect) -> EK {
         // intent — the Nav class cells, no pair overrides.
         // The HF3 history opener shares the editor opener's matrix
         // key (the same settle-then-open view-intent class).
-        UiEffect::HabitEdit | UiEffect::HabitHistoryOpen => EK::HabitEditorOpen,
+        UiEffect::HabitEdit(_) | UiEffect::HabitHistoryOpen => EK::HabitEditorOpen,
         // The recur editor's intents (round-7 D-7.1): the opener and
         // the detach strip's symmetric flag flips.
         UiEffect::SeriesEditorOpen => EK::SeriesEditOpen,
@@ -1782,7 +1782,9 @@ fn all_effects(fx: &Fixture) -> Vec<UiEffect> {
         UiEffect::HabitConvertArm,
         UiEffect::HabitRemoveArm,
         UiEffect::HabitRemoveCancel,
-        UiEffect::HabitEdit,
+        UiEffect::HabitEdit(crate::router::HabitEditAnchor::Default),
+        UiEffect::HabitEdit(crate::router::HabitEditAnchor::Schedule),
+        UiEffect::HabitEdit(crate::router::HabitEditAnchor::Reminder),
         // The HF3 history opener: the same view-intent class as the
         // editor opener (the read-role dialog's flag flip).
         UiEffect::HabitHistoryOpen,
@@ -3140,7 +3142,7 @@ fn dismiss_class(effect: &UiEffect) -> DismissClass {
             // The H4 editor opener: the settle-then-open view intent
             // (the Nav family's class) — no modal takeover beyond the
             // settle.
-            | UiEffect::HabitEdit
+            | UiEffect::HabitEdit(_)
             | UiEffect::HabitHistoryOpen
             | UiEffect::HabitCreateToggle
             | UiEffect::HabitQuotaEdit

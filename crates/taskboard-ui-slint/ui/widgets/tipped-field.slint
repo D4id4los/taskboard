@@ -45,6 +45,8 @@ export component TippedField inherits HorizontalLayout {
     callback edited(string);
     callback accepted(string);
     callback focus-lost();
+    // Observation seam for parent focus tracking (#1712).
+    out property <bool> focused: field.focused;
     // The focus hand-over seam (the editor's focus-on-mount and the
     // picker's Enter hand-over call through).
     public function grab-focus() {

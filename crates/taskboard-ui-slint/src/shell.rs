@@ -399,7 +399,7 @@ impl KeymapShell {
             | UiEffect::HabitConvertCancel
             | UiEffect::HabitRemoveArm
             | UiEffect::HabitRemoveCancel
-            | UiEffect::HabitEdit
+            | UiEffect::HabitEdit(_)
             | UiEffect::HabitHistoryOpen
             | UiEffect::HabitCreateToggle
             | UiEffect::HabitQuotaEdit
