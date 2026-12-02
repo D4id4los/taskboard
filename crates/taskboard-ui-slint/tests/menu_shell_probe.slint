@@ -7,11 +7,13 @@
 // Every intent lands in a counter. No text assertions, no clocks.
 
 import { Theme, Semantic, TextRole, Typography } from "../ui/theme.slint";
+import { ActionMenu, MenuEntryModel } from "../ui/compositions/action-menu.slint";
+import { MenuPanelFacts } from "../ui/menu-facts.slint";
 import { MenuRow } from "../ui/widgets/menu-row.slint";
 import { MenuShell } from "../ui/widgets/menu-shell.slint";
 import { AnchorMirror, AnchoredOverlayHost, OverlayPlacement } from "../ui/widgets/anchored-overlay.slint";
 
-export { OverlayPlacement }
+export { OverlayPlacement, MenuEntryModel }
 import { IconKind } from "../ui/widgets/icon.slint";
 import { DropdownTone } from "../ui/widgets/dropdown.slint";
 
@@ -268,6 +270,29 @@ export component MenuShellProbe inherits Window {
         dismissed => { root.strip-dismiss-count += 1; }
         Rectangle {
             height: Theme.space-5;
+        }
+    }
+
+    // ---- T5: ActionMenu full-bleed hit coverage (#1689) ------------------
+    in-out property <bool> action-menu-open: false;
+    in-out property <[MenuEntryModel]> action-menu-entries: [];
+    in-out property <int> action-menu-last-invoked: -1;
+    in-out property <int> action-menu-invoke-count: 0;
+    out property <length> action-menu-x: MenuPanelFacts.x;
+    out property <length> action-menu-y: MenuPanelFacts.y;
+    out property <length> action-menu-width: MenuPanelFacts.width;
+    out property <length> action-menu-height: MenuPanelFacts.height;
+
+    if (root.action-menu-open): probe-action-menu := ActionMenu {
+        x: Theme.space-15;
+        y: Theme.space-15;
+        width: Theme.space-15 * 4;
+        available-height: Theme.space-15 * 5;
+        entries: root.action-menu-entries;
+        selected-index: 0;
+        invoke-entry(idx) => {
+            root.action-menu-last-invoked = idx;
+            root.action-menu-invoke-count += 1;
         }
     }
 }
