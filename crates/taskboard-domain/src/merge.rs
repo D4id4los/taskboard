@@ -2959,6 +2959,92 @@ mod tests {
     }
 
     #[test]
+    fn the_changed_field_diff_flags_a_field_exactly_when_it_differs_from_the_baseline() {
+        // The diff predicate itself (ADR 0004's remote baseline, #128):
+        // one bool per covered field, true iff the incoming snapshot's
+        // value differs from the last observed one — in both directions,
+        // because an inverted bool breaks the gate on either side.
+        let previous = remote_task(1, 1, BASE + 180);
+        let mut changed = remote_task(1, 1, BASE + 360);
+        changed.title = "renamed remotely".into();
+        changed.duedate = Some(ts(BASE + 240));
+
+        let diff = diff_baseline(&baseline_of(&previous), &changed);
+        assert!(diff.title, "a renamed title differs from the baseline");
+        assert!(
+            diff.duedate,
+            "a newly set due date differs from the baseline"
+        );
+        // The untouched fields stay false: only the delta is flagged.
+        assert!(!diff.description);
+        assert!(!diff.scheduled);
+        assert!(!diff.done);
+        assert!(!diff.position);
+        assert!(!diff.labels);
+        assert!(!diff.archived);
+
+        // The same snapshot as the baseline flags nothing at all.
+        let unchanged = diff_baseline(&baseline_of(&previous), &previous);
+        assert!(!unchanged.title);
+        assert!(!unchanged.description);
+        assert!(!unchanged.duedate);
+        assert!(!unchanged.scheduled);
+        assert!(!unchanged.done);
+        assert!(!unchanged.position);
+        assert!(!unchanged.labels);
+        assert!(!unchanged.archived);
+    }
+
+    #[test]
+    fn apply_label_events_reports_the_mapped_event_counts() {
+        // The documented return contract (the R4 verdict log's inputs):
+        // one mapped add and one mapped removal report (1, 1) — the
+        // counts count the events that resolved to a local label.
+        let local_add = LabelId::from(uuid::Uuid::from_u128(500));
+        let local_removed = LabelId::from(uuid::Uuid::from_u128(501));
+        let rl_add = RemoteLabelId::deck(11);
+        let rl_removed = RemoteLabelId::deck(12);
+        let mut ctx = RemoteIndex::default();
+        for (rl, local) in [(rl_add, local_add), (rl_removed, local_removed)] {
+            ctx.label_by_ref.insert(
+                crate::ids::RemoteLabelRef {
+                    board: board(REMOTE_BOARD_NUM),
+                    label: rl,
+                },
+                local,
+            );
+        }
+
+        // The observed snapshot carried `rl_removed`; the incoming one
+        // replaced it with `rl_add`.
+        let mut previous = remote_task(1, 1, BASE + 180);
+        previous.labels = BTreeSet::from([rl_removed]);
+        let mut remote = remote_task(1, 1, BASE + 360);
+        remote.labels = BTreeSet::from([rl_add]);
+
+        let mut merged = with_baseline(bound_task(1), &previous);
+        let baseline = merged.remote_baseline.clone();
+        let (adds, removes) = apply_label_events(
+            &mut merged,
+            baseline.as_ref(),
+            &remote,
+            &ctx,
+            ts(BASE + 360),
+        );
+        assert_eq!(adds, 1, "the one mapped add is counted");
+        assert_eq!(removes, 1, "the one mapped removal is counted");
+        // The memberships themselves went through the outcome table.
+        assert_eq!(
+            merged.label_memberships.get(&local_add),
+            Some(&MembershipState::Added { at: ts(BASE + 360) })
+        );
+        assert_eq!(
+            merged.label_memberships.get(&local_removed),
+            Some(&MembershipState::Removed { at: ts(BASE + 360) })
+        );
+    }
+
+    #[test]
     fn adopt_remote_task_establishes_the_baseline() {
         let mut remote = remote_task(1, 1, BASE + 60);
         remote.labels = BTreeSet::from([RemoteLabelId::deck(7)]);
