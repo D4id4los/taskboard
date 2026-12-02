@@ -210,7 +210,7 @@ export component ActionMenu inherits Rectangle {
                 // plain band pixel-identically; the migration would be
                 // a visible chrome change.
                 if (root.compact && root.active-group >= 0): Rectangle {
-                    min-height: Theme.space-6;
+                    min-height: Theme.space-5;
                     border-radius: Theme.radius-small;
                     background: back-hit.has-hover ? Theme.surface-hover : transparent;
                     back-row := FocusScope {
@@ -236,7 +236,6 @@ export component ActionMenu inherits Rectangle {
                 }
 
             for entry[entry-index] in root.page: Rectangle {
-                min-height: Theme.space-6;
                 border-width: root.page-cursor == entry-index ? Theme.focus-ring-width : 0;
                 border-color: Semantic.focus-ring;
                 border-radius: Theme.radius-small;
@@ -426,7 +425,7 @@ export component UndoBranchPicker inherits Rectangle {
 
         // The plain reflex rows first (BF-W-N2).
         MenuRow {
-            min-height: Theme.space-6;
+            min-height: Theme.space-5;
             label: "Undo";
             description: "Undoes the last change — the unchanged v1 reflex (US-3).";
             hint-keys: [];
@@ -436,7 +435,7 @@ export component UndoBranchPicker inherits Rectangle {
             invoked => { root.undo_line_undo(); }
         }
         MenuRow {
-            min-height: Theme.space-6;
+            min-height: Theme.space-5;
             label: "Redo";
             description: "Re-applies the last undone change — the unchanged v1 reflex (US-3).";
             hint-keys: [];
@@ -466,7 +465,7 @@ export component UndoBranchPicker inherits Rectangle {
             }
         }
         for row[tidx] in root.target-rows: MenuRow {
-            min-height: Theme.space-6;
+            min-height: Theme.space-5;
             label: root.row-text(row);
             description: row.undoable
                 ? "Jumps the undo line back to this point (US-2/S1)."
@@ -493,7 +492,7 @@ export component UndoBranchPicker inherits Rectangle {
             }
         }
         for row[bidx] in root.branch-rows: MenuRow {
-            min-height: Theme.space-6;
+            min-height: Theme.space-5;
             label: root.row-text(row);
             description: row.needs-consent
                 ? "Redoes down this branch — asks to confirm board deletion."
