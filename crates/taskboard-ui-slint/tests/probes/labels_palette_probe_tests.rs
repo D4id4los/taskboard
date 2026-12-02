@@ -186,3 +186,117 @@ fn us40_s4_grid_and_picker_fill_the_dialog_body() {
         },
     );
 }
+
+/// #1691: hover-only row `TouchArea`s must sit before the content
+/// layout holding `IconButton`s so a physical click at a button's
+/// center reaches the button instead of being swallowed by the row
+/// hover area. Exercises both the live roster row (edit button) and
+/// the deleted-label row (restore button).
+#[test]
+fn hover_row_touch_area_does_not_swallow_roster_and_restore_button_clicks() {
+    let (_fx, mut state) = fixture::golden_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    let live_id = taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7());
+    state.labels.insert(
+        live_id,
+        taskboard_domain::Label {
+            id: live_id,
+            remote: None,
+            board,
+            title: "urgent".into(),
+            color: taskboard_domain::Color::new("31cc7c"),
+            deleted: false,
+            clocks: taskboard_domain::LabelClocks {
+                title: taskboard_domain::BoardClocks::epoch(),
+                color: taskboard_domain::BoardClocks::epoch(),
+                deleted: taskboard_domain::BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::LabelAuthors::default(),
+            remote_seen: None,
+        },
+    );
+    let buried_id = taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7());
+    state.labels.insert(
+        buried_id,
+        taskboard_domain::Label {
+            id: buried_id,
+            remote: None,
+            board,
+            title: "buried".into(),
+            color: taskboard_domain::Color::new("31cc7c"),
+            deleted: true,
+            clocks: taskboard_domain::LabelClocks {
+                title: taskboard_domain::BoardClocks::epoch(),
+                color: taskboard_domain::BoardClocks::epoch(),
+                deleted: taskboard_domain::BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::LabelAuthors::default(),
+            remote_seen: None,
+        },
+    );
+    state.roster.tombstoned_labels = vec![taskboard_domain::RestoreRow {
+        id: buried_id,
+        name: "buried".into(),
+    }];
+
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |driver: &mut SlintDriver| {
+            let mut harness = Harness::mount_on_driver_no_escape_with_settings(
+                std::mem::take(driver),
+                state,
+                UiSettings::default(),
+            );
+            harness
+                .handle
+                .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
+            harness.driver.advance_time(0);
+            harness.driver.set_window_size(1024, 800);
+            harness.driver.advance_time(0);
+            harness.handle.window().invoke_labels_manage_asked();
+            harness.driver.advance_time(0);
+
+            // Roster row edit button: physical click at its center
+            // opens the edit form rather than being swallowed by
+            // `row-touch`.
+            let edit_btn = harness
+                .driver
+                .find_by_label("Edit label urgent")
+                .expect("the roster edit button is mounted");
+            let (ex, ey) = support::driver::centre(&edit_btn);
+            harness.driver.click_at(ex, ey);
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_label_overlay_form_open(),
+                "clicking the center of the roster edit button must open the edit form"
+            );
+            harness
+                .handle
+                .window()
+                .invoke_labels_overlay_form_cancelled();
+            harness.driver.advance_time(0);
+            assert!(!harness.handle.window().get_label_overlay_form_open());
+
+            // Deleted-label row restore button: physical click at its
+            // center arms the restore strip rather than being
+            // swallowed by `deleted-touch`.
+            let restore_btn = harness
+                .driver
+                .find_by_label("Restore label buried")
+                .expect("the deleted-label restore button is mounted");
+            let (rx, ry) = support::driver::centre(&restore_btn);
+            harness.driver.click_at(rx, ry);
+            harness.driver.advance_time(0);
+            assert_eq!(
+                harness
+                    .handle
+                    .window()
+                    .get_label_overlay_restore_armed_index(),
+                0,
+                "clicking the center of the deleted-label restore button must arm restore"
+            );
+        },
+    );
+}

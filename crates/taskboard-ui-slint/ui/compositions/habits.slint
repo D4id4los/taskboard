@@ -611,6 +611,9 @@ export component HabitsSection inherits Rectangle {
                 height: Theme.space-5;
                 border-radius: Theme.radius-small;
                 background: deleted-touch.has-hover ? Theme.surface-hover : Theme.surface;
+                // Hover-only TouchArea declared first (hit-tested last)
+                // so the restore IconButton stays clickable (#1691).
+                deleted-touch := TouchArea {}
                 HorizontalLayout {
                     padding-left: Theme.space-2;
                     padding-right: Theme.space-1;
@@ -633,7 +636,6 @@ export component HabitsSection inherits Rectangle {
                         }
                     }
                 }
-                deleted-touch := TouchArea {}
             }
             // The bulk row (#1245, N2's answer): last in the section,
             // its own armed confirm — the same ceremony grammar, never

@@ -540,6 +540,9 @@ export component TrackEntriesPanel inherits Rectangle {
                         height: Theme.space-5;
                         border-radius: Theme.radius-small;
                         background: deleted-touch.has-hover ? Theme.surface-hover : Theme.surface;
+                        // Hover-only TouchArea declared first (hit-tested
+                        // last) so the restore IconButton stays clickable (#1691).
+                        deleted-touch := TouchArea {}
                         HorizontalLayout {
                             padding-left: Theme.space-2;
                             padding-right: Theme.space-1;
@@ -562,7 +565,6 @@ export component TrackEntriesPanel inherits Rectangle {
                                 }
                             }
                         }
-                        deleted-touch := TouchArea {}
                     }
                 }
             }
