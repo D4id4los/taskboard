@@ -238,11 +238,7 @@ const HARNESS_EXEMPTIONS: &[Exemption] = &[Exemption {
 
 /// Surfaces whose `Escape` dismissal passes in every preset (enforced above)
 /// but whose Emacs `Ctrl+g` head binding currently fails to close the overlay.
-const EMACS_CTRL_G_EXEMPTIONS: &[Exemption] = &[Exemption {
-    surface: ModalSurface::FocusMode,
-    issue: "#1747",
-    reason: "presets.rs binds Emacs FocusMode Ctrl+g to MenuDismiss -> UiEffect::MenuBack, which never checks shell.focus_overlay (raw Escape via FocusModeToggle still passes and stays enforced across all three presets)",
-}];
+const EMACS_CTRL_G_EXEMPTIONS: &[Exemption] = &[];
 
 impl ModalSurface {
     /// Expected dismiss action(s) that a raw stroke in this surface's scope
