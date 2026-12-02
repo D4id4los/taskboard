@@ -121,7 +121,11 @@ pub(in crate::adapter) fn install_tracking_seams(
     // The add seam (D-TS4): opens the unseeded form over the subject;
     // the seeding lands in the same window as row-activation's.
     install_seam!(window: window.on_track_form_add_requested, adapter: adapter; // slint: track-form-add-requested
-    bind mut (a, window), args (), {        let Some(subject) = a.view_state.subject_task() else {
+    bind mut (a, window), args (), {        let Some(subject) = a
+        .view_state
+        .track_entries_task()
+        .or_else(|| a.view_state.subject_task())
+    else {
         return;
     };
     let outcomes = a.view_state.open_track_entry_form(subject, None);
@@ -423,7 +427,11 @@ pub(in crate::adapter) fn install_tracking_seams(
     // (the commit funnel owns its Return); the seed resolves
     // through the id table (never a viewport offset).
     install_seam!(window: window.on_track_entry_row_activated, adapter: adapter; // slint: track-entry-row-activated
-    bind mut (a, window), args (index), {        let Some(subject) = a.view_state.subject_task() else {
+    bind mut (a, window), args (index), {        let Some(subject) = a
+        .view_state
+        .track_entries_task()
+        .or_else(|| a.view_state.subject_task())
+    else {
         return;
     };
     let Some(entry) = a

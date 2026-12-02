@@ -1384,6 +1384,67 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Centered modal mount for TrackEntries outside TaskDetail (#1711,
+    // #1638): when `Ctrl+Shift+i` opens a task's time-entries history
+    // directly over Today, there is no TaskDetail summary row anchor
+    // (`TrackPanelFacts`), so `ModalDialogHost` centers the panel
+    // symmetrically with `HabitHistoryView` and closes back to Today.
+    if (root.current-view != View.task-detail
+            && root.task-model.track-entries-open): track-entries-modal-host := ModalDialogHost {
+        open: true;
+        title: "Time entries";
+        kind: DialogKind.confirm;
+        body-preferred-width: Theme.dialog-max-width;
+        walk-stops: root.track-form-open
+            ? 1
+            : root.task-model.track-entries.length + 1;
+        viewport-floor: status.y;
+        dismissed => root.track-entries-dismiss-requested();
+        TrackEntriesPanel {
+            rows: root.task-model.track-entries;
+            total: root.task-model.track-entries-total;
+            form-open: root.track-form-open;
+            form-date-text: root.track-form-date-text;
+            form-date-validity: root.track-form-date-validity;
+            form-date-hint: root.track-form-date-hint;
+            form-grid-open: root.track-form-grid-open;
+            form-grid: root.track-form-grid;
+            form-grid-focus: root.track-form-grid-focus;
+            form-start-text: root.track-form-start-text;
+            form-start-validity: root.track-form-start-validity;
+            form-start-hint: root.track-form-start-hint;
+            form-start-slots: root.track-form-start-slots;
+            form-start-nearest-row: root.track-form-start-nearest-row;
+            form-end-text: root.track-form-end-text;
+            form-end-validity: root.track-form-end-validity;
+            form-end-hint: root.track-form-end-hint;
+            form-end-slots: root.track-form-end-slots;
+            form-end-nearest-row: root.track-form-end-nearest-row;
+            row-activated(index) => root.track-entry-row-activated(index);
+            delete-clicked(index) => root.track-entry-delete-clicked(index);
+            armed-index: root.track-armed-index;
+            has-deleted-entries: root.track-has-deleted;
+            deleted-entry-rows: root.track-deleted-rows;
+            restore-armed-index: root.track-restore-armed-index;
+            entry-restore-requested(index) => root.entry-restore-requested(index);
+            entry-restore-cancelled() => root.entry-restore-cancelled();
+            add-requested() => root.track-form-add-requested();
+            date-edited(t) => root.track-form-date-edited(t);
+            date-grid-toggled() => root.track-form-grid-toggled();
+            date-grid-key(k) => root.track-form-grid-key(k);
+            date-day-clicked(c) => root.track-form-day-clicked(c);
+            start-quick-toggled() => root.track-form-start-quick-toggled();
+            end-quick-toggled() => root.track-form-end-quick-toggled();
+            start-edited(t) => root.track-form-start-edited(t);
+            start-stepped(n) => root.track-form-start-stepped(n);
+            start-picked(m) => root.track-form-start-picked(m);
+            end-edited(t) => root.track-form-end-edited(t);
+            end-stepped(n) => root.track-form-end-stepped(n);
+            end-picked(m) => root.track-form-end-picked(m);
+            commit-requested() => root.track-form-commit-requested();
+        }
+    }
+
         // M4 (overlay migration): the track form's date grid as a
         // window-level overlay on the host — the panel-embedded grid
         // mount is dead (it grew the form's layout on open, the
@@ -1393,8 +1454,7 @@ export component AppWindow inherits Window {
         // grid only — the form and its mirrors stay. Mounted AFTER
         // the track-entries panel, so the grid's underlay receives
         // exactly the clicks the grid panel does not absorb.
-        if (root.current-view == View.task-detail
-                && root.task-model.track-entries-open
+        if (root.task-model.track-entries-open
                 && root.track-form-grid-open): track-grid-host := AnchoredOverlayHost {
             open: true;
             anchor-x: TrackPanelFacts.form-grid-anchor-x;
