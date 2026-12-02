@@ -58,8 +58,9 @@ impl Adapter {
         self.root_entries = menu::object_entries(&self.keymap, &self.menu_chain, ids, states);
         self.menu_entries = self.root_entries.clone();
         // The quick bar (UX-R8 chunk-5 D-2): built once at open —
-        // the D-1 pin covers it; every other menu consumer passes
-        // [] (an empty model renders nothing).
+        // the D-1 pin covers it (id-list menus do not adopt
+        // `reproject_open_menu`, #1008); every other menu consumer
+        // passes [] (an empty model renders nothing).
         self.quick_bar_entries = bar;
         self.shell.menu = crate::shell::MenuState {
             open: true,
@@ -211,8 +212,9 @@ impl Adapter {
         self.root_entries = entries;
         self.menu_entries = self.root_entries.clone();
         // The quick bar (UX-R8 chunk-5 D-2): built once at open —
-        // the D-1 pin covers it; every other menu consumer passes
-        // [] (an empty model renders nothing).
+        // the D-1 pin covers it (only adopting armed-flow flips
+        // re-project via `reproject_open_menu`, #1008); every other
+        // menu consumer passes [] (an empty model renders nothing).
         self.quick_bar_entries = bar;
         self.shell.menu = crate::shell::MenuState {
             open: true,

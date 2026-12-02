@@ -82,12 +82,16 @@ pub(crate) enum MenuAnchor {
     Pointer(f32, f32),
 }
 
-/// The open menu's kind (UX-R8 chunk-5 D-1, N-11): the main menu's
-/// pages re-derive on every refresh pass (round-3 D27c's re-grey),
-/// an object/context menu's model is built once at open and nothing
-/// re-derives it while open — the popup the user reads is the popup
-/// that fires. A typed discriminator, never an anchor proxy: an
-/// anchor shape would not survive future anchored main-menu variants.
+/// The open menu's kind (UX-R8 chunk-5 D-1, N-11; restated #1008):
+/// the main menu's pages re-derive on every refresh pass (round-3
+/// D27c's re-grey). An object/context menu's model is built once at
+/// open and never re-derived while open — except through the one
+/// named re-projection seam (`reproject_open_menu`), which only an
+/// armed-flow flip of a subject that adopted the seam may invoke;
+/// every other subject (task menus, id-list/stack/board menus) keeps
+/// the built-once pin, and the seam no-ops for them. A typed
+/// discriminator, never an anchor proxy: an anchor shape would not
+/// survive future anchored main-menu variants.
 /// The create-focus handoff's one-shot arm (UX-R8 chunk-5 D-7, US-5):
 /// the created id is engine-minted, so the target derives from the
 /// post-apply state diff — the subject stack's live ids at commit
@@ -453,8 +457,11 @@ pub(crate) struct Adapter {
     menu_chain: Vec<ContextId>,
     /// The open menu's anchor (round-1 D13).
     menu_anchor: MenuAnchor,
-    /// The open menu's kind (UX-R8 D-1): the refresh-time re-derivation
-    /// guard scopes itself to `Main`; reset to `Main` at every close.
+    /// The open menu's kind (UX-R8 D-1; restated #1008): the
+    /// refresh-time re-derivation guard scopes itself to `Main`, and
+    /// `reproject_open_menu` scopes itself to `Object` (no-oping for
+    /// subjects that have not adopted the seam); reset to `Main` at
+    /// every close.
     menu_kind: MenuKind,
     /// The open object menu's subject (J5 US-4 AC-2, #927): recorded
     /// at open, read by the disarm reconcile on every state pass.
