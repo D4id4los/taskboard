@@ -40,6 +40,11 @@ async fn l9_explicit_standalone_refuses_login_before_prompting() {
 
     let dir = tempdir();
     let config_path = dir.path().join("taskboard.toml");
+    let db_path = dir.path().join("taskboard.db");
+    let _db_var = common::EnvOverride::set(
+        "TASKBOARD_STORAGE__DB_PATH",
+        db_path.to_str().expect("utf8"),
+    );
     std::fs::write(&config_path, "[sync]\nbackend = 'standalone'\n").expect("write toml");
     let store: Arc<dyn CredentialStore> = Arc::new(FakeCredentialStore::default());
     let mut err = Vec::new();
@@ -106,6 +111,7 @@ async fn l10_login_with_no_config_anywhere_writes_the_xdg_candidate() {
         let _env = common::taskboard_env_lock();
         let _xdg_var =
             common::EnvOverride::set("XDG_CONFIG_HOME", xdg_root.to_str().expect("utf8"));
+        let _data_var = common::EnvOverride::set("XDG_DATA_HOME", xdg_root.to_str().expect("utf8"));
         let _store_var = common::EnvOverride::set("TASKBOARD_NEXTCLOUD__CREDENTIAL_STORE", "env");
         common::remove_env("TASKBOARD_CONFIG");
         dispatch(
@@ -165,6 +171,7 @@ async fn l11_login_honors_a_missing_taskboard_config_target() {
         let _env = common::taskboard_env_lock();
         let _xdg_var =
             common::EnvOverride::set("XDG_CONFIG_HOME", xdg_root.to_str().expect("utf8"));
+        let _data_var = common::EnvOverride::set("XDG_DATA_HOME", xdg_root.to_str().expect("utf8"));
         let _store_var = common::EnvOverride::set("TASKBOARD_NEXTCLOUD__CREDENTIAL_STORE", "env");
         let _cfg_var =
             common::EnvOverride::set("TASKBOARD_CONFIG", env_config.to_str().expect("utf8"));
@@ -224,6 +231,7 @@ async fn l12_login_overlays_an_existing_xdg_config() {
         let _env = common::taskboard_env_lock();
         let _xdg_var =
             common::EnvOverride::set("XDG_CONFIG_HOME", xdg_root.to_str().expect("utf8"));
+        let _data_var = common::EnvOverride::set("XDG_DATA_HOME", xdg_root.to_str().expect("utf8"));
         let _store_var = common::EnvOverride::set("TASKBOARD_NEXTCLOUD__CREDENTIAL_STORE", "env");
         common::remove_env("TASKBOARD_CONFIG");
         let code = dispatch(
@@ -279,6 +287,11 @@ async fn l9b_connect_under_explicit_standalone_refuses_at_the_dispatch_tier() {
 
     let dir = tempdir();
     let config_path = dir.path().join("taskboard.toml");
+    let db_path = dir.path().join("taskboard.db");
+    let _db_var = common::EnvOverride::set(
+        "TASKBOARD_STORAGE__DB_PATH",
+        db_path.to_str().expect("utf8"),
+    );
     std::fs::write(&config_path, "[sync]\nbackend = 'standalone'\n").expect("write toml");
     let store: Arc<dyn CredentialStore> = Arc::new(FakeCredentialStore::default());
     let mut err = Vec::new();
@@ -334,40 +347,54 @@ async fn l13_alias_happy_path_writes_stderr_connect_keeps_it_empty() {
     common::remove_env("TASKBOARD_CONFIG");
 
     let mut alias_err = Vec::new();
-    let alias_code = dispatch(
-        Command::Login {
-            server: Some(server.uri()),
-            user: Some("alice".to_owned()),
-        },
-        CommandCtx {
-            config_path: Some(alias_dir.path().join("taskboard.toml")),
-            io: CommandIo {
-                out: &mut Vec::new(),
-                err: &mut alias_err,
-                json: true,
+    let alias_code = {
+        let alias_db = alias_dir.path().join("taskboard.db");
+        let _db_var = common::EnvOverride::set(
+            "TASKBOARD_STORAGE__DB_PATH",
+            alias_db.to_str().expect("utf8"),
+        );
+        dispatch(
+            Command::Login {
+                server: Some(server.uri()),
+                user: Some("alice".to_owned()),
             },
-        },
-    )
-    .await;
+            CommandCtx {
+                config_path: Some(alias_dir.path().join("taskboard.toml")),
+                io: CommandIo {
+                    out: &mut Vec::new(),
+                    err: &mut alias_err,
+                    json: true,
+                },
+            },
+        )
+        .await
+    };
 
     let mut connect_err = Vec::new();
-    let connect_code = dispatch(
-        Command::Connect {
-            server: Some(server.uri()),
-            user: Some("alice".to_owned()),
-            switch_backend: false,
-            force: false,
-        },
-        CommandCtx {
-            config_path: Some(connect_dir.path().join("taskboard.toml")),
-            io: CommandIo {
-                out: &mut Vec::new(),
-                err: &mut connect_err,
-                json: true,
+    let connect_code = {
+        let connect_db = connect_dir.path().join("taskboard.db");
+        let _db_var = common::EnvOverride::set(
+            "TASKBOARD_STORAGE__DB_PATH",
+            connect_db.to_str().expect("utf8"),
+        );
+        dispatch(
+            Command::Connect {
+                server: Some(server.uri()),
+                user: Some("alice".to_owned()),
+                switch_backend: false,
+                force: false,
             },
-        },
-    )
-    .await;
+            CommandCtx {
+                config_path: Some(connect_dir.path().join("taskboard.toml")),
+                io: CommandIo {
+                    out: &mut Vec::new(),
+                    err: &mut connect_err,
+                    json: true,
+                },
+            },
+        )
+        .await
+    };
 
     assert_eq!(alias_code, 0);
     assert_eq!(connect_code, 0);

@@ -42,6 +42,13 @@ pub const ENV_PREFIX: &str = "TASKBOARD_";
 /// appliances, and deploys never set it.
 pub const SANDBOX_SENTINEL_ENV: &str = "TASKBOARD_TEST_SANDBOX";
 
+/// The test-sandbox home override (#1561): consulted only when
+/// [`SANDBOX_SENTINEL_ENV`] is armed, redirecting platform directory
+/// reads (`data_dir`, `config_dir`, `document_dir`) under an isolated
+/// absolute path on every platform so from-scratch binary tests keep
+/// the guard armed without consulting the real home.
+pub const SANDBOX_HOME_ENV: &str = crate::platform_dirs::SANDBOX_HOME_ENV;
+
 /// `[sync] poll_interval_secs`: idle wait between cycles after a success.
 pub const DEFAULT_POLL_INTERVAL_SECS: u64 = 30;
 /// `[sync] backoff_initial_secs`: first failure backoff.
