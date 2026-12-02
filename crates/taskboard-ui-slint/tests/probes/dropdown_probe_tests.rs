@@ -298,9 +298,10 @@ fn the_flyout_selected_row_renders_the_check_glyph() {
 #[test]
 fn the_indicator_and_tone_mappings_are_totals() {
     run_probe(|window| {
-        assert_eq!(window.get_mapped_none(), IconKind::Warn);
+        assert_eq!(window.get_mapped_none(), IconKind::None);
         assert_eq!(window.get_mapped_link(), IconKind::Link);
         assert_eq!(window.get_mapped_link_off(), IconKind::LinkOff);
+        assert_eq!(window.get_mapped_dot(), IconKind::Dot);
         // Tone → colour: distinct arms, neutral = text-secondary.
         let colors = [
             window.get_tone_neutral(),
@@ -314,6 +315,16 @@ fn the_indicator_and_tone_mappings_are_totals() {
                 assert_ne!(a, b, "tone arms {i} map to distinct colours");
             }
         }
+    });
+}
+
+/// US-3/S1 (#1692): `DropdownIndicator.none` maps to `IconKind.none`
+/// (not `IconKind.warn`) and `DropdownIndicator.dot` maps to `IconKind.dot`.
+#[test]
+fn us3_s1_dropdown_none_and_dot_indicator_mapping() {
+    run_probe(|window| {
+        assert_eq!(window.get_mapped_none(), IconKind::None);
+        assert_eq!(window.get_mapped_dot(), IconKind::Dot);
     });
 }
 

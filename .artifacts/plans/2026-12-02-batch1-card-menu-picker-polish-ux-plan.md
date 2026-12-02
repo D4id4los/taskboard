@@ -277,13 +277,13 @@ flowchart LR
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | `ui/compositions/action-menu.slint` | `ActionMenu` / `MenuRow` | — | — | — | — | index | US-1/S1, US-1/S2 | `probes/menu_shell_probe_tests.rs::us1_s1_action_menu_full_bleed_hit_coverage`, `probes/menu_shell_probe_tests.rs::us1_s2_disabled_menu_row_hover_without_invoke` |
-| W-2 | `ui/widgets/task-card.slint` | `TaskCard` | — | — | — | — | — | US-2/S1 | `probes/task_card_hover_probe_tests.rs::us2_s1_task_card_polish_geometry_and_typography` |
-| W-3 | `ui/widgets/dropdown.slint` | `Dropdown` / `DropdownFacts` | — | — | — | — | index | US-3/S1 | `probes/dropdown_probe_tests.rs::us3_s1_dropdown_none_and_dot_indicator_mapping` |
-| W-4a | `ui/compositions/action-menu.slint` | `ActionMenu` (`quick-bar-row`) | — | — | `ActionId::TaskComplete` | — | index | US-4/S1 | `probes/quick_bar_gate_probe_tests.rs::us4_s1_multi_quick_bar_complete_and_delete_tone` |
-| W-4b | `ui/compositions/action-menu.slint` | `ActionMenu` (`quick-bar-row`) | — | — | `ActionId::TaskDelete` | — | index | US-4/S1 | `probes/quick_bar_gate_probe_tests.rs::us4_s1_multi_quick_bar_complete_and_delete_tone` |
-| W-5 | `ui/compositions/labels-overlay.slint` | `LabelsPanel` | — | — | — | — | — | US-5/S1 | `probes/labels_palette_probe_tests.rs::us5_s1_labels_low_contrast_warning_non_blocking` |
-| W-6 | `ui/widgets/colour-pickers.slint` | `ColourPickerAssembly` (`sv-scope`) | — | — | — | — | — | US-6/S1 | `probes/colour_picker_assembly_probe_tests.rs::us6_s1_sv_scope_live_accessible_description` |
+| W-1 | `ui/compositions/action-menu.slint` | `ActionMenu` / `MenuRow` | — | — | — | — | index | US-1/S1, US-1/S2 | `menu_shell_probe_tests.rs::us1_s1_action_menu_full_bleed_hit_coverage`, `menu_shell_probe_tests.rs::us1_s2_disabled_menu_row_hover_without_invoke` |
+| W-2 | `ui/widgets/task-card.slint` | `TaskCard` | — | — | — | — | — | US-2/S1 | `task_card_hover_probe_tests.rs::us2_s1_task_card_polish_geometry_and_typography` |
+| W-3 | `ui/widgets/dropdown.slint` | `Dropdown` / `DropdownFacts` | — | — | — | — | index | US-3/S1 | `dropdown_probe_tests.rs::us3_s1_dropdown_none_and_dot_indicator_mapping` |
+| W-4a | `ui/compositions/action-menu.slint` | `ActionMenu` (`quick-bar-row`) | — | — | `ActionId::TaskComplete` | — | index | US-4/S1 | `quick_bar_gate_probe_tests.rs::us4_s1_multi_quick_bar_complete_and_delete_tone` |
+| W-4b | `ui/compositions/action-menu.slint` | `ActionMenu` (`quick-bar-row`) | — | — | `ActionId::TaskDelete` | — | index | US-4/S1 | `quick_bar_gate_probe_tests.rs::us4_s1_multi_quick_bar_complete_and_delete_tone` |
+| W-5 | `ui/compositions/labels-overlay.slint` | `LabelsPanel` | — | — | — | — | — | US-5/S1 | `labels_palette_probe_tests.rs::us5_s1_labels_low_contrast_warning_non_blocking` |
+| W-6 | `ui/widgets/colour-pickers.slint` | `ColourPickerAssembly` (`sv-scope`) | — | — | — | — | — | US-6/S1 | `colour_picker_assembly_probe_tests.rs::us6_s1_sv_scope_live_accessible_description` |
 
 ## 7. Command-contract delta
 

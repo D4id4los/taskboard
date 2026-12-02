@@ -3299,6 +3299,11 @@ fn push_task_detail(
             .as_ref()
             .is_some_and(|f| taskboard_domain::Color::parse(&f.color).is_ok()),
     );
+    window.set_label_overlay_colour_low_contrast(
+        label_form
+            .as_ref()
+            .is_some_and(|f| presentation::label_surface_contrast_low(&f.color)),
+    );
     window.set_label_overlay_colour_preview(
         label_form
             .as_ref()
@@ -3369,18 +3374,24 @@ fn dropdown_vocabulary_rows(current: Option<usize>) -> Vec<crate::DropdownRow> {
         selected: unset_selected,
         busy: false,
     });
-    let levels: [&str; 5] = [
-        Importance::VeryLow.text_form(),
-        Importance::Low.text_form(),
-        Importance::Normal.text_form(),
-        Importance::High.text_form(),
-        Importance::VeryHigh.text_form(),
+    let levels: [(&str, crate::DropdownTone); 5] = [
+        (
+            Importance::VeryLow.text_form(),
+            crate::DropdownTone::Neutral,
+        ),
+        (Importance::Low.text_form(), crate::DropdownTone::Accent),
+        (Importance::Normal.text_form(), crate::DropdownTone::Success),
+        (Importance::High.text_form(), crate::DropdownTone::Warning),
+        (
+            Importance::VeryHigh.text_form(),
+            crate::DropdownTone::Danger,
+        ),
     ];
-    for (index, label) in levels.iter().enumerate() {
+    for (index, (label, tone)) in levels.iter().enumerate() {
         rows.push(crate::DropdownRow {
             label: SharedString::from(*label),
-            indicator: crate::DropdownIndicator::None,
-            tone: crate::DropdownTone::Neutral,
+            indicator: crate::DropdownIndicator::Dot,
+            tone: *tone,
             selected: current == Some(index + 1),
             busy: false,
         });
@@ -5063,6 +5074,19 @@ mod tests {
         assert_eq!(unset.len(), 6, "unset + the five domain levels");
         assert!(unset[0].selected, "no level = the unset slot pre-marked");
         assert!(!unset.iter().skip(1).any(|slot| slot.selected));
+        assert_eq!(unset[0].indicator, crate::DropdownIndicator::None);
+        assert_eq!(unset[0].tone, crate::DropdownTone::Neutral);
+        let expected_tones = [
+            crate::DropdownTone::Neutral,
+            crate::DropdownTone::Accent,
+            crate::DropdownTone::Success,
+            crate::DropdownTone::Warning,
+            crate::DropdownTone::Danger,
+        ];
+        for (slot, expected_tone) in unset.iter().skip(1).zip(expected_tones) {
+            assert_eq!(slot.indicator, crate::DropdownIndicator::Dot);
+            assert_eq!(slot.tone, expected_tone);
+        }
         // High rides vocabulary index 4 (unset + VeryLow..VeryHigh).
         let marked = dropdown_vocabulary_rows(Some(4));
         assert_eq!(

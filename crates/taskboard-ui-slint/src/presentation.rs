@@ -972,7 +972,7 @@ pub(crate) fn relative_luminance(hex: &str) -> f64 {
 /// [`relative_luminance`]). Currently a test-suite consumer only (the
 /// token pins and the chip-ink contrast pins), hence `#[cfg(test)]` —
 /// the definition stays next to the luminance core it divides.
-#[cfg(test)]
+// Ungated for runtime label surface-contrast check (#1445).
 pub(crate) fn contrast_ratio(a: &str, b: &str) -> f64 {
     let (la, lb) = (relative_luminance(a), relative_luminance(b));
     let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
@@ -8941,6 +8941,23 @@ pub fn undo_picker_window_caption(shown: usize, total: usize) -> String {
     }
 }
 
+/// Dark-theme card surface (`Theme.surface-raised` = `#262a35`), against
+/// which label chips are painted on `TaskCard` and `LabelsPanel`.
+const CARD_SURFACE_HEX: &str = "262a35";
+
+/// Non-blocking WCAG SC 1.4.11 surface-contrast check (#1445): returns
+/// `true` when `hex` is a valid 6-hex-digit colour whose contrast ratio
+/// against the card surface (`#262a35`) is below 3.0:1. Invalid hex
+/// strings return `false` (validity is reported separately).
+#[must_use]
+pub(crate) fn label_surface_contrast_low(hex: &str) -> bool {
+    let trimmed = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
+    if trimmed.len() != 6 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    contrast_ratio(trimmed, CARD_SURFACE_HEX) < 3.0
+}
+
 #[cfg(test)]
 mod habit_history_tests {
     use super::*;
@@ -12328,5 +12345,25 @@ mod chip_ink_tests {
             })
         );
         assert_eq!(tracking_open_task(&state), None);
+    }
+
+    #[test]
+    fn label_surface_contrast_low_flags_below_three_to_one() {
+        assert!(
+            label_surface_contrast_low("2a2e39"),
+            "near-surface dark colour must trigger low-contrast warning"
+        );
+        assert!(
+            label_surface_contrast_low("#262a35"),
+            "exact surface colour with leading # must trigger low-contrast warning"
+        );
+        assert!(
+            !label_surface_contrast_low("31cc7c"),
+            "high-contrast green must not trigger low-contrast warning"
+        );
+        assert!(
+            !label_surface_contrast_low("not-hex"),
+            "invalid hex must not trigger low-contrast warning"
+        );
     }
 }

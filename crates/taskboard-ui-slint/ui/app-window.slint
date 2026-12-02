@@ -1458,6 +1458,7 @@ export component AppWindow inherits Window {
                 form-title: root.label-overlay-form-title;
                 form-colour: root.label-overlay-form-colour;
                 colour-valid: root.label-overlay-colour-valid;
+                colour-low-contrast: root.label-overlay-colour-low-contrast;
                 colour-preview: root.label-overlay-colour-preview;
                 swatches: root.label-overlay-swatches;
                 swatch-selected: root.label-overlay-swatch-selected;
@@ -1518,6 +1519,7 @@ export component AppWindow inherits Window {
                 form-title: root.label-overlay-form-title;
                 form-colour: root.label-overlay-form-colour;
                 colour-valid: root.label-overlay-colour-valid;
+                colour-low-contrast: root.label-overlay-colour-low-contrast;
                 colour-preview: root.label-overlay-colour-preview;
                 swatches: root.label-overlay-swatches;
                 swatch-selected: root.label-overlay-swatch-selected;
@@ -2830,6 +2832,7 @@ export component AppWindow inherits Window {
     // The colour field's pushed halves (tag-color UX plan D-5, #839).
     in property <string> label-overlay-form-colour;
     in property <bool> label-overlay-colour-valid;
+    in property <bool> label-overlay-colour-low-contrast;
     in property <color> label-overlay-colour-preview;
     in property <[color]> label-overlay-swatches;
     in property <int> label-overlay-swatch-selected;

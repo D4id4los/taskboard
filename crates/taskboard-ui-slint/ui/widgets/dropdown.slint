@@ -38,6 +38,7 @@ export enum DropdownIndicator {
     none,
     link,
     link-off,
+    dot,
 }
 
 // The tone vocabulary mirrors the RowDot colour language (success /
@@ -126,8 +127,10 @@ export global DropdownFacts {
     // slot; the terminal else is the loud warn fallback, the
     // icon.slint convention).
     public pure function indicator-kind(indicator: DropdownIndicator) -> IconKind {
-        return indicator == DropdownIndicator.link ? IconKind.link
+        return indicator == DropdownIndicator.none ? IconKind.none
+            : indicator == DropdownIndicator.link ? IconKind.link
             : indicator == DropdownIndicator.link-off ? IconKind.link-off
+            : indicator == DropdownIndicator.dot ? IconKind.dot
             : IconKind.warn;
     }
 

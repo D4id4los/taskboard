@@ -82,6 +82,9 @@ export enum IconKind {
     // The period-start affordance (#1430, US-12/S3): the alarm clock —
     // the period's start-of-day fire semantics (the alarm family).
     alarm-clock,
+    // The priority/level indicator dot (#1692): a filled circle tinted
+    // via DropdownTone in importance/urgency dropdown rows.
+    dot,
     // The slot-collapse sentinel (round-9 W6): no asset of its own —
     // MenuRow's leading-glyph `none` collapses its slot before any
     // Icon mounts; the mapping arm pins the loud warn asset so the
@@ -129,6 +132,7 @@ export component Icon inherits Image {
         : kind == IconKind.archive              ? @image-url("../assets/icons/archive.svg")
         : kind == IconKind.calendar-days        ? @image-url("../assets/icons/calendar-days.svg")
         : kind == IconKind.alarm-clock          ? @image-url("../assets/icons/alarm-clock.svg")
+        : kind == IconKind.dot                  ? @image-url("../assets/icons/dot.svg")
         // The `none` sentinel's loud arm: never mounted by MenuRow
         // (the slot collapses), so a hit here is a caller bug — shout.
         : kind == IconKind.none                 ? @image-url("../assets/icons/triangle-alert.svg")
