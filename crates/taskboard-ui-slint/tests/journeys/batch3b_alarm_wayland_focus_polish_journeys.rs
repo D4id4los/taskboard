@@ -16,22 +16,25 @@
 //!   through the counter mirror — the open edge fires, a pick
 //!   commits and closes.
 //!
-//! (US-57's journeys live in `settings_surface_journeys.rs`; US-55's
-//! and US-56's in `tests/probes/alarm_window_{drag,placement}_tests.rs`.)
+//! (US-55's and US-56's live in
+//! `tests/probes/alarm_window_{drag,placement}_tests.rs`.)
 
 include!(concat!(env!("OUT_DIR"), "/focus_overlay_host_probe.rs"));
 
 use slint::Model as _;
 
 use crate::habit_surface_journeys::state_habit;
+use crate::journeys_support::{no_rows, settle_auto_lists};
 use crate::support;
 use support::driver::{DriverOptions, JourneyDriver as _};
 use support::fixture;
 use support::harness::Harness;
 use taskboard_domain::StateCommand;
+use taskboard_ui_slint::UiSettings;
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::keymap::stroke::parse;
 use taskboard_ui_slint::keymap::{Keymap, Preset};
+use taskboard_ui_slint::requests::{ApplySemantics, SettingsSnapshot};
 
 // -- US-59: the overlay speaks the dialog grammar (#1406) -------------
 
@@ -495,4 +498,198 @@ fn us61_s2_pick_commits_and_closes() {
             "the pick commits the importance command: {drained:?}"
         );
     });
+}
+
+// -- US-57: the OnRestart knob commit marks the outcome (#819) -------
+
+/// The journey hand-over's general snapshot: the editable lattice's
+/// fixture values with `reminders.sink`/`reminders.tick_secs` in the
+/// applies map (`reminders.sink` `OnRestart` — the registry's real
+/// verdict; `reminders.tick_secs` Live).
+fn restart_marker_snapshot() -> SettingsSnapshot {
+    let mut snapshot = SettingsSnapshot::default();
+    snapshot.applies.insert(
+        "reminders.sink".to_owned(),
+        ApplySemantics::on_restart("fixture"),
+    );
+    snapshot
+        .applies
+        .insert("reminders.tick_secs".to_owned(), ApplySemantics::live());
+    snapshot
+}
+
+/// US-57/S1 (#819): committing a knob sends the typed intent and arms
+/// the busy strip — the marker lane stays unset while the reply is
+/// in flight (the busy outcome, not a premature restart fact).
+#[test]
+fn us57_s1_commit_sends_and_arms_the_busy_strip() {
+    let (_fixture, state) = fixture::golden_state();
+    support::harness::run_journey_with_settings(
+        state,
+        UiSettings {
+            general: restart_marker_snapshot(),
+            ..UiSettings::default()
+        },
+        move |harness| {
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&*harness, no_rows);
+            let window = harness.handle.window();
+            let model = || window.global::<taskboard_ui_slint::SettingsModel>();
+
+            window.invoke_settings_sink_picked(2);
+            assert_eq!(
+                model().get_last_outcome(),
+                taskboard_ui_slint::SettingsOutcome::Busy,
+                "the send arms the busy strip"
+            );
+            assert!(
+                !model().get_restart_pending(),
+                "the marker stays unset while the reply is in flight"
+            );
+            let mut requests = harness.drain_requests();
+            assert_eq!(requests.len(), 1, "exactly one typed intent");
+            assert!(matches!(
+                requests.remove(0),
+                taskboard_ui_slint::requests::UiRequest::SetReminderSink { .. }
+            ));
+        },
+    );
+}
+
+/// US-57/S2 (#819 AC-1 + AC-2): the write reply's settle stamps the
+/// committed key's registry verdict — an `OnRestart` key renders the
+/// marker beside the Ok outcome; a Live key never does.
+#[test]
+fn us57_s2_on_restart_commit_marks_the_outcome() {
+    let (_fixture, state) = fixture::golden_state();
+    support::harness::run_journey_with_settings(
+        state,
+        UiSettings {
+            general: restart_marker_snapshot(),
+            ..UiSettings::default()
+        },
+        move |harness| {
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&*harness, no_rows);
+            let window = harness.handle.window();
+            let model = || window.global::<taskboard_ui_slint::SettingsModel>();
+
+            // The OnRestart knob: the sink pick commits through the
+            // segment seam; the reply carries the fresh snapshot whose
+            // applies map is the verdict authority.
+            window.invoke_settings_sink_picked(2);
+            let mut requests = harness.drain_requests();
+            let taskboard_ui_slint::requests::UiRequest::SetReminderSink { sink, reply } =
+                requests.remove(0)
+            else {
+                panic!("the sink intent routed");
+            };
+            assert_eq!(sink, taskboard_ui_slint::requests::ReminderSink::Desktop);
+            let mut fresh = restart_marker_snapshot();
+            fresh.reminder_sink = taskboard_ui_slint::requests::ReminderSink::Desktop;
+            reply.send(Ok(fresh)).expect("the reply lane is alive");
+            harness.handle.drain_setting_replies();
+            assert_eq!(
+                model().get_last_outcome(),
+                taskboard_ui_slint::SettingsOutcome::Ok
+            );
+            assert!(
+                model().get_restart_pending(),
+                "an OnRestart key marks the outcome"
+            );
+
+            // The Live knob: the tick field commits; the reply's own
+            // verdict renders no marker.
+            window.invoke_settings_field_edited(6, "45".into());
+            window.invoke_settings_general_committed(6, "45".into());
+            let mut requests = harness.drain_requests();
+            let taskboard_ui_slint::requests::UiRequest::SetReminderTick { secs, reply } =
+                requests.remove(0)
+            else {
+                panic!("the tick intent routed");
+            };
+            assert_eq!(secs, 45);
+            let fresh = restart_marker_snapshot();
+            reply.send(Ok(fresh)).expect("the reply lane is alive");
+            harness.handle.drain_setting_replies();
+            assert_eq!(
+                model().get_last_outcome(),
+                taskboard_ui_slint::SettingsOutcome::Ok
+            );
+            assert!(
+                !model().get_restart_pending(),
+                "a Live key never marks the outcome"
+            );
+        },
+    );
+}
+
+/// US-57/S3 (#819 AC-3): the next commit's send clears the marker
+/// (one outstanding edit's fact, never a stale banner); a refused
+/// commit renders the typed refusal and never arms the marker.
+#[test]
+fn us57_s3_next_send_clears_the_marker() {
+    let (_fixture, state) = fixture::golden_state();
+    support::harness::run_journey_with_settings(
+        state,
+        UiSettings {
+            general: restart_marker_snapshot(),
+            ..UiSettings::default()
+        },
+        move |harness| {
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&*harness, no_rows);
+            let window = harness.handle.window();
+            let model = || window.global::<taskboard_ui_slint::SettingsModel>();
+
+            // Arm the marker with an OnRestart commit (the S2 leg,
+            // compressed to its reply).
+            window.invoke_settings_sink_picked(2);
+            let mut requests = harness.drain_requests();
+            let taskboard_ui_slint::requests::UiRequest::SetReminderSink { reply, .. } =
+                requests.remove(0)
+            else {
+                panic!("the sink intent routed");
+            };
+            reply
+                .send(Ok(restart_marker_snapshot()))
+                .expect("the reply lane is alive");
+            harness.handle.drain_setting_replies();
+            assert!(model().get_restart_pending(), "the marker armed");
+
+            // The next send clears it with the send itself — before
+            // any reply lands.
+            window.invoke_settings_reminders_picked(1);
+            assert!(
+                !model().get_restart_pending(),
+                "the next send clears the marker"
+            );
+            let mut requests = harness.drain_requests();
+            let taskboard_ui_slint::requests::UiRequest::SetRemindersEnabled { reply, .. } =
+                requests.remove(0)
+            else {
+                panic!("the toggle intent routed");
+            };
+            reply.send(Ok(restart_marker_snapshot())).expect("alive");
+            harness.handle.drain_setting_replies();
+            assert!(!model().get_restart_pending(), "the Live key stays clear");
+
+            // A refused commit never arms: the unparseable tick
+            // refuses at the seam (no lane traffic).
+            window.invoke_settings_field_edited(6, "abc".into());
+            window.invoke_settings_general_committed(6, "abc".into());
+            assert!(
+                harness.drain_requests().is_empty(),
+                "a refusal routes nothing"
+            );
+            assert_eq!(
+                model().get_last_outcome(),
+                taskboard_ui_slint::SettingsOutcome::Rejected
+            );
+            assert!(
+                !model().get_restart_pending(),
+                "a non-Ok fold never arms the marker"
+            );
+        },
+    );
 }
