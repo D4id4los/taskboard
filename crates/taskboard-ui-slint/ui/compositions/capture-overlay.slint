@@ -1,26 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The quick-capture overlay (L2 composition, chunk 10 D8, #347): one
-// text field plus a hint line — nothing else (no navigation, no
-// fields; at-create scheduling is ruled out). Return commits via
-// `accepted`; Escape rides the action layer (ModeNormal). Typing is
+// The quick-capture overlay (L2 composition, chunk 10 D8, #347, #813):
+// one text field, an inline target-board picker (defaulting to Inbox
+// with zero extra keystrokes), and a dynamic hint line. Return commits
+// via `accepted`; Escape rides the action layer (ModeNormal). Typing is
 // `ViInsert`, exactly the create row's discipline.
 
 import { Theme, Typography, RoleText } from "../theme.slint";
 import { TextField } from "../widgets/text-field.slint";
+import { Dropdown, DropdownConsumer, DropdownRow } from "../widgets/dropdown.slint";
 import { MaskWalkFacts } from "../mask-walk-facts.slint";
 
 export component CaptureOverlay inherits Rectangle {
     // The buffer mirror seeds the field at init (the rename-field
     // rule); commits route through `accepted`.
     in property <string> initial-text;
+    in property <[DropdownRow]> target-rows: [];
+    in property <int> target-index: 0;
+    in property <string> target-label: "Inbox (global)";
+    in property <bool> target-is-inbox: true;
     callback capture-edited(string);
     callback capture_accepted();
-    // The focus-loss settle (round-3 L1).
-    callback text-flow-focus-lost();
+    callback capture-target-picked(int);
 
     // The panel anatomy (background, scrim, border radius) is the
     // ModalDialogHost's since round-9 W1 — the composition renders
-    // only its body (the field and the hint line).
+    // only its body (the field, target picker, and the hint line).
     // The walk clamp's consumption half (the extent/cursor seeding
     // moved to the host): the field grab stays this panel's own.
     property <int> watch-mask-nonce: MaskWalkFacts.nonce;
@@ -32,7 +36,7 @@ export component CaptureOverlay inherits Rectangle {
 
     VerticalLayout {
         padding: Theme.space-2;
-        spacing: Theme.space-1;
+        spacing: Theme.space-2;
 
         capture-field := TextField {
             placeholder: "Capture a thought…";
@@ -40,13 +44,36 @@ export component CaptureOverlay inherits Rectangle {
             text: root.initial-text;
             edited(text) => root.capture-edited(text);
             accepted() => root.capture_accepted();
-            focus-lost() => root.text-flow-focus-lost();
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-2;
+
+            RoleText {
+                role: Typography.caption;
+                text-color: Theme.text-secondary;
+                text: "Target";
+                vertical-alignment: center;
+            }
+
+            Dropdown {
+                horizontal-stretch: 1;
+                rows: root.target-rows;
+                selected-index: root.target-index;
+                field-text: root.target-label;
+                field-label: "Capture target";
+                field-description: "Board or inbox receiving captured tasks.";
+                consumer: DropdownConsumer.capture-target;
+                row-activated(i) => { root.capture-target-picked(i); }
+            }
         }
 
         RoleText {
             role: Typography.caption;
             text-color: Theme.text-secondary;
-            text: "Return commits into the inbox and stays open · Escape closes";
+            text: root.target-is-inbox
+                ? "Return commits into the inbox and stays open · Escape closes"
+                : "Return commits into " + root.target-label + " and stays open · Escape closes";
         }
     }
 }

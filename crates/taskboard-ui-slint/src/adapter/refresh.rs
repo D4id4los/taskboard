@@ -1126,6 +1126,7 @@ impl Adapter {
             crate::presentation::QuotaValidity::Invalid => crate::FieldValidity::Invalid,
         });
         window.set_habits_quota_error_hint(SharedString::from(quota_hint));
+        self.push_capture_target(window, &state);
         // The pass materialized: close the cache only now — a
         // re-entrant pass before this line would see the stale cache
         // and derive again, never skip a needed pass.
@@ -1145,6 +1146,53 @@ impl Adapter {
         // own focus move can be mis-absorbed.
         // The remount re-grab arm (#1490): see [`Self::arm_create_refocus`].
         self.arm_create_refocus();
+    }
+
+    /// Projects and pushes the capture overlay's target-board picker (#813).
+    /// Resets `capture_target` to `None` whenever `Flow::Capture` is closed
+    /// or when the previously picked board is deleted/archived.
+    fn push_capture_target(&mut self, window: &AppWindow, state: &taskboard_domain::AppState) {
+        if !matches!(self.view_state.flow(), Flow::Capture) {
+            self.capture_target = None;
+            let facts = window.global::<crate::DropdownFacts>();
+            if facts.get_open() && facts.get_consumer() == crate::DropdownConsumer::CaptureTarget {
+                facts.set_open(false);
+            }
+        }
+        let (options, selected_index, active_label) =
+            crate::presentation::target_board_options(state, self.capture_target, true);
+        if self.capture_target.is_some() && selected_index == 0 {
+            self.capture_target = None;
+        }
+        let rows: Vec<crate::DropdownRow> = options
+            .iter()
+            .map(|opt| crate::DropdownRow {
+                label: SharedString::from(opt.label.clone()),
+                indicator: crate::DropdownIndicator::None,
+                tone: crate::DropdownTone::Neutral,
+                selected: opt.selected,
+                busy: false,
+            })
+            .collect();
+        self.tables.capture_targets = options.into_iter().map(|opt| opt.board).collect();
+        window.set_capture_target_rows(ModelRc::new(slint::VecModel::from(rows)));
+        window.set_capture_target_index(i32::try_from(selected_index).unwrap_or(0));
+        window.set_capture_target_label(SharedString::from(active_label));
+        window.set_capture_target_is_inbox(selected_index == 0);
+    }
+
+    /// Commits the capture overlay's buffer to the active target board (#813),
+    /// re-validating against fresh `live_boards(&state)` so a vanished board
+    /// falls back cleanly to Inbox (`None`).
+    pub(in crate::adapter) fn commit_capture(&mut self) -> Vec<crate::view_state::FlowOutcome> {
+        if let Some(target) = self.capture_target {
+            let state = self.state.load();
+            let live = taskboard_domain::order::live_boards(&state);
+            if !live.iter().any(|b| b.id == target) {
+                self.capture_target = None;
+            }
+        }
+        self.view_state.commit_capture_to(self.capture_target)
     }
 
     /// Arms the remount re-grab when this pass could have rebuilt an

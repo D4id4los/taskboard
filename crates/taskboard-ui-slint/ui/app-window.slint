@@ -81,7 +81,7 @@ import { TextField, FieldValidity } from "widgets/text-field.slint";
 export { FieldValidity }
 import { MenuPanelFacts, DatePickerFacts, HabitPauseFacts, HabitQuotaFacts } from "menu-facts.slint";
 import { SettingsScrollFacts, SettingsBoardFacts } from "settings-facts.slint";
-import { DropdownConsumer, DropdownFacts, DropdownLadder } from "widgets/dropdown.slint";
+import { DropdownConsumer, DropdownFacts, DropdownLadder, DropdownRow } from "widgets/dropdown.slint";
 import { DropdownFlyout } from "widgets/dropdown-flyout.slint";
 import { TimeFieldFacts } from "widgets/time-field.slint";
 import { QuickListFlyout } from "widgets/quick-list-flyout.slint";
@@ -445,8 +445,12 @@ export component AppWindow inherits Window {
     // The jump-to search palette (#348): the model rows arrive ranked,
     // anchor-filtered, and capped from the Rust pass.
     in-out property <bool> palette-open: false;
-    // The quick-capture overlay (chunk 10 D8).
+    // The quick-capture overlay (chunk 10 D8, #813 target-board picker).
     in-out property <bool> capture-open: false;
+    in-out property <[DropdownRow]> capture-target-rows: [];
+    in-out property <int> capture-target-index: 0;
+    in-out property <string> capture-target-label: "Inbox (global)";
+    in-out property <bool> capture-target-is-inbox: true;
     // The habit history dialog's mount bit + pushed model (HF3 W-8,
     // US-7/S1): read role, desktop-only (R-3 — the kiosk never arms
     // the mount); pure projection, zero commands.
@@ -1638,112 +1642,10 @@ export component AppWindow inherits Window {
     // exactly the outside clicks. The groups sit above the
     // date-picker/timer-setter/track-entries overlays (a click
     // anywhere dismisses only the flyout first — the standard
-    // stacked-overlay behavior) and below the menu group (the menu is
-    // a modal takeover no flyout can be open under). The panel
-    // geometry is the date-picker mount's exact expression shape:
-    // below the anchor when it fits between the anchor and the status
-    // bar, else flipped above, both clamped into the window margins.
-    // The ONE generic dropdown flyout mount (round-9 chunk 15, D-1's
-    // de-sited grammar via the recorded D-fallback): the class facts
-    // global carries the open instance's consumer kind, its pushed
-    // rows, and the anchor geometry; this mount rides chunk 3's
-    // `AnchoredOverlayHost` (the last hand clamp/flip family dies —
-    // chunk 17's #954 absorption map loses this family), and
-    // dispatches the flyout's intents on the consumer kind. New
-    // dropdown consumers add one `DropdownConsumer` arm and zero
-    // app-window mount edits.
-    if (DropdownFacts.open): dropdown-host := AnchoredOverlayHost {
-        open: true;
-        anchor-x: DropdownFacts.anchor-x;
-        anchor-y: DropdownFacts.anchor-y;
-        anchor-width: DropdownFacts.anchor-width;
-        anchor-height: DropdownFacts.anchor-height;
-        viewport-width: root.width;
-        viewport-floor: status.y;
-        // The R-6 menu-width law (#978): the flyout is at least the
-        // readable-row floor, clamped to the viewport band, and
-        // otherwise as wide as its closed field (the panel's explicit
-        // width below pins the layout child; the host's floor keeps
-        // the minimum).
-        panel-preferred-width: OverlayMenuWidth.menu-width(DropdownFacts.anchor-width, root.width);
-        walk-stops: 1;
-        // The dismissal layer's routing (D-6): the priority consumers
-        // own their close (the adapter's origin restore); the legacy
-        // sites close through the fact write alone.
-        dismissed => {
-            if (DropdownFacts.consumer == DropdownConsumer.task-importance
-                    || DropdownFacts.consumer == DropdownConsumer.task-urgency) {
-                // The priority consumers own their close (the adapter's
-                // origin restore; D-6).
-                root.priority-dismiss-requested();
-            } else {
-                // The legacy sites close through the fact write — the
-                // retired backdrop's exact grammar (the widget's
-                // external-close hook lands as the field-refocusing
-                // close).
-                DropdownFacts.open = false;
-            }
-        }
-        changed panel-x => { DropdownFacts.panel-x = self.panel-x; }
-        changed panel-y => { DropdownFacts.panel-y = self.panel-y; }
-        init => {
-            // The mount-time seed (a `changed` hook alone misses the
-            // initial placement — the flyout's old `init` idiom,
-            // moved to the mount with the host).
-            DropdownFacts.panel-x = self.panel-x;
-            DropdownFacts.panel-y = self.panel-y;
-        }
-        DropdownFlyout {
-            rows: DropdownFacts.rows;
-            width: OverlayMenuWidth.menu-width(DropdownFacts.anchor-width, root.width);
-            row-activated(index) => {
-                if (DropdownFacts.consumer == DropdownConsumer.settings-remote) {
-                    root.settings-remote-bind-picked(SettingsBoardFacts.active-item, index);
-                } else if (DropdownFacts.consumer == DropdownConsumer.settings-publish) {
-                    root.settings-publish-picked(SettingsBoardFacts.active-item, index);
-                } else if (DropdownFacts.consumer == DropdownConsumer.board-switcher) {
-                    root.board-bar-segment-activated(index);
-                } else if (DropdownFacts.consumer == DropdownConsumer.board-archived) {
-                    root.board-bar-archived-activated(index);
-                } else {
-                    // The task detail's pickers (D-9): the slot index
-                    // routes verbatim; the adapter resolves the field
-                    // from `priority_open`.
-                    root.priority-slot-clicked(index);
-                }
-            }
-            row-hovered(index, x, y, w, h) => {
-                if (DropdownFacts.consumer == DropdownConsumer.settings-remote) {
-                    TooltipState.hover(
-                        SettingsModel.board-options[index].label,
-                        SettingsBoardCopy.row-description,
-                        [],
-                        x, y, w, h);
-                } else if (DropdownFacts.consumer == DropdownConsumer.settings-publish) {
-                    TooltipState.hover(
-                        SettingsModel.board-options[index].label,
-                        SettingsPublishCopy.row-description,
-                        [],
-                        x, y, w, h);
-                } else if (DropdownFacts.consumer == DropdownConsumer.board-switcher) {
-                    TooltipState.hover(
-                        root.board-bar-model.rows[index].label,
-                        "Switches to this board.",
-                        root.board-segment-hint,
-                        x, y, w, h);
-                } else if (DropdownFacts.consumer == DropdownConsumer.board-archived) {
-                    TooltipState.hover(
-                        root.board-bar-model.archived-rows[index].label,
-                        "Restores this archived board to the bar.",
-                        [],
-                        x, y, w, h);
-                }
-            }
-            row-unhovered() => {
-                TooltipState.unhover();
-            }
-        }
-    }
+    // Note: `dropdown-host` (AnchoredOverlayHost) is mounted after all
+    // `ModalDialogHost` / `FocusOverlay` mounts below (#813) so dropdown
+    // flyouts hosted inside modal dialogs paint and hit-test above the
+    // modal scrim.
     // The board color strip (UX R-4 D-1, #791): the dismissal
     // underlay first, the swatch panel after — the dropdown group's
     // sibling rule (the later sibling absorbs its own clicks, the
@@ -1984,14 +1886,6 @@ export component AppWindow inherits Window {
             }
         }
 
-        // The tooltip host (usability D3, round-1 D9/D10): mounted
-        // while content exists so the size hand-off can measure it;
-        // opacity-0 until the Rust placement lands (`placed`), then
-        // shown at the computed top-left.
-        if (TooltipState.pending || TooltipState.visible): TooltipPanel {
-            window-width: root.width;
-        }
-
         // M7 (overlay migration): the search palette on the
         // ModalDialogHost base (J2 R-5's focus-trapped modal) — the
         // hand backdrop/centering are the host's; the walk-mask
@@ -2014,7 +1908,7 @@ export component AppWindow inherits Window {
             title: "Capture";
             kind: DialogKind.edit;
             body-preferred-width: Theme.dialog-max-width;
-            walk-stops: 1;
+            walk-stops: 2;
             viewport-floor: status.y;
             dismissed => root.capture_dismiss_requested();
             // US-1/AC-1: the outside click commits AND closes — the
@@ -2030,9 +1924,13 @@ export component AppWindow inherits Window {
             }
             CaptureOverlay {
                 initial-text: root.capture-initial-text;
+                target-rows: root.capture-target-rows;
+                target-index: root.capture-target-index;
+                target-label: root.capture-target-label;
+                target-is-inbox: root.capture-target-is-inbox;
                 capture-edited(text) => root.capture-text-edited(text);
                 capture_accepted() => root.capture_accepted();
-                text-flow-focus-lost() => root.text-flow-focus-lost();
+                capture-target-picked(i) => root.capture-target-picked(i);
             }
         }
         // M5 (overlay migration): the recurrence editor on the
@@ -2301,6 +2199,92 @@ export component AppWindow inherits Window {
             switcher-activated(index) => root.focus-switcher-invoked(index);
             stop-clicked() => root.focus-stop-clicked();
         }
+        // The ONE generic dropdown flyout mount (round-9 chunk 15,
+        // lifted above all ModalDialogHost / FocusOverlay mounts in
+        // #813 so dropdowns inside modals paint and hit-test above the
+        // modal scrim). ActionMenu modal-takeover closes DropdownFacts
+        // explicitly in Rust (`effects.rs` / `seams/context.rs`).
+        if (DropdownFacts.open): dropdown-host := AnchoredOverlayHost {
+            open: true;
+            anchor-x: DropdownFacts.anchor-x;
+            anchor-y: DropdownFacts.anchor-y;
+            anchor-width: DropdownFacts.anchor-width;
+            anchor-height: DropdownFacts.anchor-height;
+            viewport-width: root.width;
+            viewport-floor: status.y;
+            panel-preferred-width: OverlayMenuWidth.menu-width(DropdownFacts.anchor-width, root.width);
+            walk-stops: 1;
+            dismissed => {
+                if (DropdownFacts.consumer == DropdownConsumer.task-importance
+                        || DropdownFacts.consumer == DropdownConsumer.task-urgency) {
+                    root.priority-dismiss-requested();
+                } else {
+                    DropdownFacts.open = false;
+                }
+            }
+            changed panel-x => { DropdownFacts.panel-x = self.panel-x; }
+            changed panel-y => { DropdownFacts.panel-y = self.panel-y; }
+            init => {
+                DropdownFacts.panel-x = self.panel-x;
+                DropdownFacts.panel-y = self.panel-y;
+            }
+            DropdownFlyout {
+                rows: DropdownFacts.rows;
+                width: OverlayMenuWidth.menu-width(DropdownFacts.anchor-width, root.width);
+                row-activated(index) => {
+                    if (DropdownFacts.consumer == DropdownConsumer.settings-remote) {
+                        root.settings-remote-bind-picked(SettingsBoardFacts.active-item, index);
+                    } else if (DropdownFacts.consumer == DropdownConsumer.settings-publish) {
+                        root.settings-publish-picked(SettingsBoardFacts.active-item, index);
+                    } else if (DropdownFacts.consumer == DropdownConsumer.board-switcher) {
+                        root.board-bar-segment-activated(index);
+                    } else if (DropdownFacts.consumer == DropdownConsumer.board-archived) {
+                        root.board-bar-archived-activated(index);
+                    } else if (DropdownFacts.consumer == DropdownConsumer.capture-target) {
+                        root.capture-target-picked(index);
+                    } else {
+                        root.priority-slot-clicked(index);
+                    }
+                }
+                row-hovered(index, x, y, w, h) => {
+                    if (DropdownFacts.consumer == DropdownConsumer.settings-remote) {
+                        TooltipState.hover(
+                            SettingsModel.board-options[index].label,
+                            SettingsBoardCopy.row-description,
+                            [],
+                            x, y, w, h);
+                    } else if (DropdownFacts.consumer == DropdownConsumer.settings-publish) {
+                        TooltipState.hover(
+                            SettingsModel.board-options[index].label,
+                            SettingsPublishCopy.row-description,
+                            [],
+                            x, y, w, h);
+                    } else if (DropdownFacts.consumer == DropdownConsumer.board-switcher) {
+                        TooltipState.hover(
+                            root.board-bar-model.rows[index].label,
+                            "Switches to this board.",
+                            root.board-segment-hint,
+                            x, y, w, h);
+                    } else if (DropdownFacts.consumer == DropdownConsumer.board-archived) {
+                        TooltipState.hover(
+                            root.board-bar-model.archived-rows[index].label,
+                            "Restores this archived board to the bar.",
+                            [],
+                            x, y, w, h);
+                    }
+                }
+                row-unhovered() => {
+                    TooltipState.unhover();
+                }
+            }
+        }
+        // The tooltip host (usability D3, round-1 D9/D10; lifted after
+        // dropdown-host in #813 so flyout row tooltips paint above the
+        // flyout): mounted while content exists; no TouchArea so clicks
+        // pass through.
+        if (TooltipState.pending || TooltipState.visible): TooltipPanel {
+            window-width: root.width;
+        }
         if (root.board-drag-open): Rectangle {
             width: 100%;
             height: 100%;
@@ -2459,6 +2443,7 @@ export component AppWindow inherits Window {
     pure callback capture_dismiss_requested();
     pure callback capture-text-edited(string);
     pure callback capture_accepted();
+    pure callback capture-target-picked(int);
     // The concentration overlay's seams (#496): scrim close, note
     // commit (the capture commit funnel), the switcher's start, and
     // the session stop.

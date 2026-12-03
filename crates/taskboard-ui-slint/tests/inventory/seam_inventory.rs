@@ -227,6 +227,7 @@ const SEAM_INVENTORY: &[&str] = &[
     // The slint twin is the ModalDialogHost mount's scrim dismissal
     // seam (round-9 W1): callback "capture-dismiss-requested".
     "capture_dismiss_requested",
+    "capture_target_picked",
     "capture_text_edited",
     "date_editor_focus_lost",
     "date_picker_dismiss_requested",

@@ -3373,12 +3373,12 @@ impl ViewState {
         outcomes
     }
 
-    /// Return on the capture buffer (chunk 10 D8): a non-empty
-    /// (trimmed) thought dispatches `CaptureTask { board: None }` —
-    /// always the global Inbox, never a focused board — clears the
-    /// buffer, and KEEPS the flow + Insert mode (commits-and-continues).
-    /// An empty buffer closes instead.
-    pub fn commit_capture(&mut self) -> Vec<FlowOutcome> {
+    /// Return on the capture buffer (chunk 10 D8, #813): a non-empty
+    /// (trimmed) thought dispatches `CaptureTask { title, board }` —
+    /// `None` for the global Inbox or `Some(board)` for a live target
+    /// board — clears the buffer, and KEEPS the flow + Insert mode
+    /// (commits-and-continues). An empty buffer closes instead.
+    pub fn commit_capture_to(&mut self, board: Option<BoardId>) -> Vec<FlowOutcome> {
         if *self.flow() != Flow::Capture {
             return Vec::new();
         }
@@ -3390,10 +3390,16 @@ impl ViewState {
         vec![
             FlowOutcome::Command(StateCommand::CaptureTask {
                 title: thought,
-                board: None,
+                board,
             }),
             FlowOutcome::RefreshNow,
         ]
+    }
+
+    /// Return on the capture buffer defaulting to the global Inbox
+    /// (`board: None`).
+    pub fn commit_capture(&mut self) -> Vec<FlowOutcome> {
+        self.commit_capture_to(None)
     }
 
     /// Escape out of capture (chunk 10 D8): discard-and-close (the
@@ -11012,5 +11018,24 @@ mod edit_recur_tests {
             },
             "the subtree drop ends the overlay, not the editor beneath it"
         );
+    }
+
+    #[test]
+    fn commit_capture_to_routes_target_board_and_keeps_capture_open() {
+        let mut vs = ViewState::default();
+        let state = AppState::default();
+        let board = BoardId::from_uuid(uuid::Uuid::from_u128(1));
+        vs.begin_capture(&state);
+        vs.set_buffer("  ship picker  ".to_owned());
+        let outcomes = vs.commit_capture_to(Some(board));
+        assert_eq!(*vs.flow(), Flow::Capture);
+        assert_eq!(vs.buffer(), "");
+        assert!(matches!(
+            outcomes.first(),
+            Some(FlowOutcome::Command(StateCommand::CaptureTask {
+                title,
+                board: Some(target),
+            })) if title == "ship picker" && *target == board
+        ));
     }
 }
