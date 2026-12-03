@@ -513,6 +513,24 @@ impl Adapter {
         self.refresh_forced(window);
     }
 
+    /// The close counter's bump (`#1397`): the priority-picker close
+    /// edge's ONE delivery channel (the pushed struct-field mirror it
+    /// retires never delivered headless; the view's watches invoke
+    /// the field's own close arms). Every close site bumps through
+    /// here — and only on an actual edge: the "was a picker open?"
+    /// guard is the caller's `priority_open.take().is_some()`, so a
+    /// plain pass never moves the counter (every board/Today tick
+    /// would otherwise fire the close watches for nothing; the
+    /// Stage-3 review's guard). An associated function on purpose:
+    /// it borrows nothing, so it composes with the refresh pass's
+    /// live `date_editor` borrow and the seam handlers' `RefCell`
+    /// borrows alike. Order-free against the flag push — the
+    /// Slint-side guard reads the field's own open state.
+    pub(in crate::adapter) fn bump_priority_close_nonce(window: &AppWindow) {
+        let facts = window.global::<crate::PriorityPickerFacts>();
+        facts.set_close_nonce(facts.get_close_nonce() + 1);
+    }
+
     /// The date combobox's filtered quick-list rows (r4 D26): the
     /// armed gate (round-5 F10) — disarmed = the full 96-slot grid
     /// (empty digits match everything); the first keystroke re-arms
@@ -765,12 +783,13 @@ impl Adapter {
         // The priority pickers' flag (UX R-3 D-1): it never outlives
         // its subject (the recur flags' rule) — a dead/switched
         // subject clears it on the pass. The close counter's shot
-        // (#1397): the delivery rides the counter (the guard reads
-        // the field's own open state — the flag push follows below).
-        if self.view_state.subject_task().is_none() {
-            self.priority_open = None;
-            let facts = window.global::<crate::PriorityPickerFacts>();
-            facts.set_close_nonce(facts.get_close_nonce() + 1);
+        // (#1397): the delivery rides the counter, and it moves ONLY
+        // when a picker was actually open — a plain board/Today tick
+        // (subject none, no picker) never fires the close watches
+        // (the Stage-3 review's guard). The flag push follows below
+        // (the pass's own push; order-free per the helper's doc).
+        if self.view_state.subject_task().is_none() && self.priority_open.take().is_some() {
+            Self::bump_priority_close_nonce(window);
         }
         // The labels form dies with its overlay (the same rule): any
         // pass that reads a non-Labels flow clears the draft.

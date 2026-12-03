@@ -408,6 +408,7 @@ render display-only on kiosk exactly as the existing facts rows do.
 | US-61/S1 | Task-detail importance row (production: click; harness: the staging route) | Open the picker | the adapter's open gate (exclusivity/kiosk, unchanged) arms the open and bumps the open counter | The flyout opens (production unchanged; headless the counter-mirror delivers the edge the broken `changed` mirror missed) | Kiosk or no subject → the open refuses (the standing gate, unchanged) |
 | US-61/S2 | The flyout's rows | Pick a level | the commit seam (unchanged command) | The commit dispatches; the close counter delivers the close edge; the echo re-renders from the reply | `Escape` (`CancelMove` routing) closes the open picker first (the standing arm, unchanged) |
 | US-61/S3 | The R2b record | (documentation) | — | `golden_visuals.rs`'s R2b doc names the `SegmentedControl` fact and the stageable flyout; the recorded substitute golden stands | — (a record correction; no runtime surface) |
+| US-61/S4 | The staging counters' close lane (the Stage-3 review's pin) | Leave the view by walk while a picker is open (`NavFocusBoard`) | no dispatch (the leaving settle closes the flag) | The leaving settle bumps the close counter — the flyout closes headless (the bare flag clear never reached Slint: the pushed-field mirror it retires was never delivered); a plain pass with no picker open (subject none, no picker) never moves the counter — the counter is an edge channel, not a tick mirror | — (the view leave is itself the dismissal) |
 
 ## 5. Interaction flows
 
@@ -485,6 +486,7 @@ flowchart TD
 | W-21 | crates/taskboard-ui-slint/ui/views/task-view.slint | the importance Dropdown | — | the adapter's open gate arms the open and bumps the staging counter; the counter mirror invokes the field's open-requested arms (the DropdownLadder counter idiom) | — | — | — | US-61/S1 | batch3b_alarm_wayland_focus_polish_journeys.rs::us61_s1_staged_open_opens_the_flyout_headless |
 | W-22 | crates/taskboard-ui-slint/ui/views/task-view.slint | the priority flyout rows | priority-slot-clicked | the standing commit seam; the close counter delivers the close edge | — | — | — | US-61/S2 | batch3b_alarm_wayland_focus_polish_journeys.rs::us61_s2_pick_commits_and_closes |
 | W-23 | crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs | the R2b doc record | — | — (documentation only: the record names the SegmentedControl fact and the stageable flyout) | — | — | — | US-61/S3 | — |
+| W-24 | crates/taskboard-ui-slint/src/adapter/walk.rs | the leaving settle's close shot | — | `settle_flows_on_leaving` bumps the close counter through the shared bump helper when a picker was actually open; the refresh pass's subject-death guard and the labels-open arm take-and-guard the same edge (a plain pass never moves the counter) | — | — | — | US-61/S4 | batch3b_alarm_wayland_focus_polish_journeys.rs::us61_s4_leaving_the_view_closes_through_the_counter_and_plain_passes_stay_silent |
 
 Steps W-12 (US-58/S2) and W-23 (US-61/S3) are display-only /
 documentation steps carrying no runtime surface:
@@ -531,7 +533,8 @@ rows' exact twins) update
   `us60_s3_chevron_click_escape_and_ctrl_g_share_one_funnel`,
   `us60_s3_back_chevron_hint_advertises_the_dismiss_binding`,
   `us61_s1_staged_open_opens_the_flyout_headless`,
-  `us61_s2_pick_commits_and_closes`.
+  `us61_s2_pick_commits_and_closes`,
+  `us61_s4_leaving_the_view_closes_through_the_counter_and_plain_passes_stay_silent`.
 - **Seam / probe tests** (existing homes extended):
   `crates/taskboard-ui-slint/tests/probes/alarm_window_drag_tests.rs`
   (US-55's three arms + the teardown + click-through + the placement

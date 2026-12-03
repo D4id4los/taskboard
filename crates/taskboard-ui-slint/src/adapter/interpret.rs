@@ -75,14 +75,13 @@ impl Adapter {
             // nothing dispatches (the cancel is the whole effect);
             // outside click rides the view's own dismissal seam.
             (_, UiEffect::CancelMove) if self.priority_open.is_some() => {
+                // The flag clear precedes the push (the refresh reads
+                // the closed flag); the counter's shot (#1397, US-61)
+                // delivers the Escape close (the pushed-field mirror
+                // it retires was never delivered headless).
                 self.priority_open = None;
                 self.refresh_forced(window);
-                // The close counter's shot (#1397, US-61): the Escape
-                // close delivers through the staging counter (the
-                // pushed-field mirror it retires was never delivered
-                // headless).
-                let facts = window.global::<crate::PriorityPickerFacts>();
-                facts.set_close_nonce(facts.get_close_nonce() + 1);
+                Self::bump_priority_close_nonce(window);
                 Vec::new()
             }
             // The openers: flow-free flag flips over the viewed
@@ -292,13 +291,15 @@ impl Adapter {
                 // in the arm, the arm doc's own precedent).
                 if let Some(task) = self.view_state.subject_task() {
                     Self::dismiss_tooltip(window);
-                    self.priority_open = None;
                     // The close counter's shot (#1397): opening the
                     // labels overlay closes an open picker, and the
-                    // delivery rides the counter (the guard reads the
-                    // field's own open state — order-free).
-                    let facts = window.global::<crate::PriorityPickerFacts>();
-                    facts.set_close_nonce(facts.get_close_nonce() + 1);
+                    // delivery rides the counter — bumping ONLY when
+                    // a picker was actually open (the labels-open
+                    // with no picker never moves it; the Stage-3
+                    // review's guard).
+                    if self.priority_open.take().is_some() {
+                        Self::bump_priority_close_nonce(window);
+                    }
                     let outcomes = self
                         .view_state
                         .open_labels(crate::view_state::LabelOverlaySubject::Task(task));
