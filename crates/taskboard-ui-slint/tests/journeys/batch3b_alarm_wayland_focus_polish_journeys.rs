@@ -32,7 +32,7 @@ use support::fixture;
 use support::harness::Harness;
 use taskboard_domain::StateCommand;
 use taskboard_ui_slint::UiSettings;
-use taskboard_ui_slint::actions::ActionId;
+use taskboard_ui_slint::actions::{ActionId, ContextId};
 use taskboard_ui_slint::keymap::stroke::parse;
 use taskboard_ui_slint::keymap::{Keymap, Preset};
 use taskboard_ui_slint::requests::{ApplySemantics, SettingsSnapshot};
@@ -369,12 +369,24 @@ fn us60_s3_back_chevron_hint_advertises_the_dismiss_binding() {
         );
 
         open_habit_editor(&mut *harness);
-        // The MenuDismiss projection inside the editor: the Escape
-        // keycap's text form (the #1724 shadow-aware projection).
+        // The MenuDismiss projection inside the editor: the keymap's
+        // OWN projection (the #1724 shadow-aware display over the
+        // editor's mask chain) — typed keymap data, never a keycap
+        // literal.
         let dismiss_keys = nav_back_keys(harness);
+        let expected = Keymap::from_preset(Preset::Emacs)
+            .first_binding_display(
+                ActionId::MenuDismiss,
+                &[
+                    ContextId::HabitEditor,
+                    ContextId::ViInsert,
+                    ContextId::Global,
+                ],
+            )
+            .unwrap_or_default();
         assert_eq!(
             dismiss_keys.as_slice(),
-            ["Escape"],
+            expected.as_slice(),
             "the editor's chevron advertises the dismiss binding"
         );
         assert_ne!(
