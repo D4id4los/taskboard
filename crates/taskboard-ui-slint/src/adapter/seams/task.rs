@@ -166,9 +166,9 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
         a.refresh_forced(&window);
         // The close counter's shot (#1397, US-61/S2): the commit's
         // model flip delivered through the staging counter (bumped
-        // after the push so the flags are current).
-        let facts = window.global::<crate::PriorityPickerFacts>();
-        facts.set_close_nonce(facts.get_close_nonce() + 1);
+        // after the push so the flags are current) — the shared
+        // bump helper (the close edges' one delivery spelling).
+        Adapter::bump_priority_close_nonce(&window);
 
     });
     // The labels section/overlay seams (UX R-3 D-2, #789): the add

@@ -603,9 +603,14 @@ impl Adapter {
         self.settle_flow(window, state);
         // The priority pickers are flow-free (UX R-3 D-1): the same
         // leaving rule closes them — a view switch never strands an
-        // open quick-list (the recur flags' outlive rule).
+        // open quick-list (the recur flags' outlive rule). The close
+        // rides the counter (#1397, the Stage-3 review's regression):
+        // the bare flag clear never reached Slint — without the bump
+        // the retired mirror's quick-list stayed open across the view
+        // switch (journey `us61_s4_leaving_the_view_closes_through_…`).
         if self.priority_open.take().is_some() {
             self.refresh_forced(window);
+            Self::bump_priority_close_nonce(window);
         }
     }
 

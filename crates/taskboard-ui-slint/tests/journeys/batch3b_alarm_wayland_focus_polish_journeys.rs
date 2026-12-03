@@ -14,7 +14,8 @@
 //!
 //! - US-61 (#1397, ruling 28a): the priority flyout stages headlessly
 //!   through the counter mirror — the open edge fires, a pick
-//!   commits and closes.
+//!   commits and closes, a view leave closes through the counter
+//!   (and a plain pass with no picker open never moves it).
 //!
 //! (US-55's and US-56's live in
 //! `tests/probes/alarm_window_{drag,placement}_tests.rs`.)
@@ -496,6 +497,78 @@ fn us61_s2_pick_commits_and_closes() {
                     if changes.importance.is_some()
             ),
             "the pick commits the importance command: {drained:?}"
+        );
+    });
+}
+
+/// US-61/S4 (the Stage-3 review's close-lane pin, #1397): leaving the
+/// view with a picker open delivers the close edge through the
+/// counter (the leaving settle bumps it — the bare flag clear never
+/// reaches Slint headless), and a plain pass with no picker open
+/// never moves it (the counter is an edge channel, not a tick
+/// mirror — every board/Today pass would otherwise fire the close
+/// watches for nothing).
+#[test]
+fn us61_s4_leaving_the_view_closes_through_the_counter_and_plain_passes_stay_silent() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        fn close_nonce(harness: &Harness) -> i32 {
+            let facts = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::PriorityPickerFacts>();
+            facts.get_close_nonce()
+        }
+
+        harness.handle.dispatch_action(ActionId::NavFocusDown);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::TaskImportanceEdit);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().importance_open,
+            "the picker is open"
+        );
+        let opened_close_nonce = close_nonce(harness);
+
+        // Leave the view by walk (NavFocusBoard's FocusBoard is a
+        // leaving effect): the settle closes the picker THROUGH the
+        // counter — the flyout actually closes headless.
+        harness.handle.dispatch_action(ActionId::NavFocusBoard);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Board,
+            "the walk left the detail view"
+        );
+        {
+            let facts = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::DropdownFacts>();
+            assert!(
+                !facts.get_open(),
+                "the leaving close delivered: the flyout closed"
+            );
+        }
+        assert_eq!(
+            close_nonce(harness),
+            opened_close_nonce + 1,
+            "the leaving close bumped the counter exactly once"
+        );
+
+        // A plain pass with no picker open (the board's focus moves —
+        // the subjectless ticks) never moves the counter.
+        let settled_nonce = close_nonce(harness);
+        harness.handle.dispatch_action(ActionId::NavFocusDown);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::NavFocusDown);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            close_nonce(harness),
+            settled_nonce,
+            "a plain pass with no picker open never bumps the counter"
         );
     });
 }
