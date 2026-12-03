@@ -3299,10 +3299,17 @@ fn push_task_detail(
             .as_ref()
             .is_some_and(|f| taskboard_domain::Color::parse(&f.color).is_ok()),
     );
+    let surface_raised = window.global::<crate::Theme>().get_surface_raised();
+    let surface_hex = format!(
+        "{:02x}{:02x}{:02x}",
+        surface_raised.red(),
+        surface_raised.green(),
+        surface_raised.blue()
+    );
     window.set_label_overlay_colour_low_contrast(
         label_form
             .as_ref()
-            .is_some_and(|f| presentation::label_surface_contrast_low(&f.color)),
+            .is_some_and(|f| presentation::label_surface_contrast_low(&f.color, &surface_hex)),
     );
     window.set_label_overlay_colour_preview(
         label_form
