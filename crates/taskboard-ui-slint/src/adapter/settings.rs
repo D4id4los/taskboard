@@ -833,34 +833,7 @@ impl Adapter {
         window.set_reflection_editor_text_echo(SharedString::from(
             self.reflection_text_draft.clone(),
         ));
-        window.set_reflection_editor_mood_echo(SharedString::from(
-            self.reflection_mood_draft.clone(),
-        ));
-        window.set_reflection_editor_energy_echo(SharedString::from(
-            self.reflection_energy_draft.clone(),
-        ));
-        let rating_validity = |draft: &str| {
-            if draft.is_empty() {
-                crate::FieldValidity::Neutral
-            } else if taskboard_domain::reflection::Rating::try_new(
-                draft.parse::<u8>().unwrap_or(0),
-            )
-            .is_ok()
-            {
-                crate::FieldValidity::Valid
-            } else {
-                crate::FieldValidity::Invalid
-            }
-        };
-        window.set_reflection_editor_mood_validity(rating_validity(&self.reflection_mood_draft));
-        window
-            .set_reflection_editor_energy_validity(rating_validity(&self.reflection_energy_draft));
-        window.set_reflection_editor_mood_value(crate::presentation::rating_draft_value(
-            &self.reflection_mood_draft,
-        ));
-        window.set_reflection_editor_energy_value(crate::presentation::rating_draft_value(
-            &self.reflection_energy_draft,
-        ));
+        self.sync_reflection_editor_ratings(window);
         // The walk's rating drafts (#1431, #1765): mirrored via the
         // dedicated `sync_walk_ratings` helper so interactive clicks/keys
         // can push them without triggering a full walk-model re-mount.
@@ -931,24 +904,48 @@ impl Adapter {
         self.push_general_settings(&global);
     }
 
+    /// Maps a rating text draft onto the form validity flavour (#1431, #1765).
+    fn rating_validity(draft: &str) -> crate::FieldValidity {
+        if draft.is_empty() {
+            crate::FieldValidity::Neutral
+        } else if taskboard_domain::reflection::Rating::try_new(draft.parse::<u8>().unwrap_or(0))
+            .is_ok()
+        {
+            crate::FieldValidity::Valid
+        } else {
+            crate::FieldValidity::Invalid
+        }
+    }
+
+    /// Mirrors the Review view T-15 inline reflection editor's Mood and
+    /// Energy rating drafts onto `AppWindow` without a full refresh pass,
+    /// keeping keyboard focus on the active `RatingScale` widget (#1765).
+    pub(in crate::adapter) fn sync_reflection_editor_ratings(&self, window: &AppWindow) {
+        window.set_reflection_editor_mood_echo(SharedString::from(
+            self.reflection_mood_draft.clone(),
+        ));
+        window.set_reflection_editor_energy_echo(SharedString::from(
+            self.reflection_energy_draft.clone(),
+        ));
+        window.set_reflection_editor_mood_validity(Self::rating_validity(
+            &self.reflection_mood_draft,
+        ));
+        window.set_reflection_editor_energy_validity(Self::rating_validity(
+            &self.reflection_energy_draft,
+        ));
+        window.set_reflection_editor_mood_value(crate::presentation::rating_draft_value(
+            &self.reflection_mood_draft,
+        ));
+        window.set_reflection_editor_energy_value(crate::presentation::rating_draft_value(
+            &self.reflection_energy_draft,
+        ));
+    }
+
     /// Mirrors the active Day Review walk's Mood and Energy rating drafts
     /// onto `AppWindow` without re-pushing `ReviewWalkModel` (avoiding
     /// `ModalDialogHost` button-row re-instantiation and focus steal while
     /// the user interacts with `RatingScale`; #1765).
     pub(in crate::adapter) fn sync_walk_ratings(&self, window: &AppWindow) {
-        let rating_validity = |draft: &str| {
-            if draft.is_empty() {
-                crate::FieldValidity::Neutral
-            } else if taskboard_domain::reflection::Rating::try_new(
-                draft.parse::<u8>().unwrap_or(0),
-            )
-            .is_ok()
-            {
-                crate::FieldValidity::Valid
-            } else {
-                crate::FieldValidity::Invalid
-            }
-        };
         let (mood_text, energy_text) = self
             .view_state
             .walk()
@@ -957,8 +954,8 @@ impl Adapter {
             });
         window.set_walk_mood_seed(SharedString::from(mood_text.clone()));
         window.set_walk_energy_seed(SharedString::from(energy_text.clone()));
-        window.set_walk_mood_validity(rating_validity(&mood_text));
-        window.set_walk_energy_validity(rating_validity(&energy_text));
+        window.set_walk_mood_validity(Self::rating_validity(&mood_text));
+        window.set_walk_energy_validity(Self::rating_validity(&energy_text));
         window.set_walk_mood_value(crate::presentation::rating_draft_value(&mood_text));
         window.set_walk_energy_value(crate::presentation::rating_draft_value(&energy_text));
     }

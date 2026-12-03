@@ -2174,6 +2174,45 @@ fn us2_s1_s2_today_review_card_shows_done_state_desktop_and_kiosk() {
     );
 }
 
+fn open_walk_at_prompts(harness: &mut Harness) {
+    open_walk(harness);
+    for _ in 0..3 {
+        harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
+        harness.driver.advance_time(0);
+    }
+    harness.stroke(parse("Escape").expect("Escape"));
+    harness.driver.advance_time(0);
+    assert_eq!(walk_stage(harness), 2, "at Prompts stage");
+}
+
+fn click_rating_scale_circle1(harness: &mut Harness, label: &str) {
+    let el = support::driver::find_all_by_label_on(harness.handle.window(), label)
+        .into_iter()
+        .find(support::driver::Element::is_slider)
+        .unwrap_or_else(|| panic!("{label} RatingScale slider mounted"));
+    let pos = el.absolute_position();
+    let size = el.size();
+    support::driver::pointer_click_at(
+        harness.handle.window().window(),
+        pos.x + 18.0,
+        pos.y + size.height / 2.0,
+    );
+    harness.driver.advance_time(0);
+}
+
+fn scroll_review_editor_into_view(harness: &mut Harness) {
+    for _ in 0..20 {
+        harness.handle.window().window().dispatch_event(
+            slint::platform::WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(240.0, 300.0),
+                delta_x: 0.0,
+                delta_y: -80.0,
+            },
+        );
+        harness.driver.advance_time(16);
+    }
+}
+
 /// Batch 3a-2 US-3/S1 (#1765, ruling Q40a): Mood and Energy `RatingScale`
 /// widgets handle mouse click-to-select/click-active-to-clear AND full
 /// keyboard parity (Left/Right/1..5/Backspace/Delete), mirroring into
@@ -2185,14 +2224,7 @@ fn us3_s1_walk_rating_scale_select_toggle_and_record() {
     support::harness::run_journey(state, move |harness| {
         harness.press(ActionId::ViewToday);
         harness.driver.advance_time(0);
-        open_walk(&mut *harness);
-        for _ in 0..3 {
-            harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
-            harness.driver.advance_time(0);
-        }
-        harness.stroke(parse("Escape").expect("Escape"));
-        harness.driver.advance_time(0);
-        assert_eq!(walk_stage(&*harness), 2, "at Prompts stage");
+        open_walk_at_prompts(&mut *harness);
 
         assert_eq!(
             harness.handle.window().get_walk_mood_value(),
@@ -2206,16 +2238,7 @@ fn us3_s1_walk_rating_scale_select_toggle_and_record() {
         );
 
         // Locate the live Mood RatingScale widget and click circle 1 to focus + rate.
-        let mood_el = harness
-            .driver
-            .find_by_label("Mood")
-            .expect("Mood RatingScale is accessible by caption");
-        let pos = mood_el.absolute_position();
-        let size = mood_el.size();
-        let circle1_x = pos.x + 18.0;
-        let circle1_y = pos.y + size.height / 2.0;
-        support::driver::pointer_click_at(harness.handle.window().window(), circle1_x, circle1_y);
-        harness.driver.advance_time(0);
+        click_rating_scale_circle1(&mut *harness, "Mood");
         assert_eq!(
             harness.handle.window().get_walk_mood_value(),
             1,
@@ -2223,8 +2246,7 @@ fn us3_s1_walk_rating_scale_select_toggle_and_record() {
         );
 
         // Clicking active circle 1 again clears back to unrated (0).
-        support::driver::pointer_click_at(harness.handle.window().window(), circle1_x, circle1_y);
-        harness.driver.advance_time(0);
+        click_rating_scale_circle1(&mut *harness, "Mood");
         assert_eq!(
             harness.handle.window().get_walk_mood_value(),
             0,
@@ -2300,14 +2322,7 @@ fn us3_s2_walk_notes_editor_folds_into_reflection_text() {
         // 1. Blank prompts + whitespace-only notes -> gentle end, zero commands.
         harness.press(ActionId::ViewToday);
         harness.driver.advance_time(0);
-        open_walk(&mut *harness);
-        for _ in 0..3 {
-            harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
-            harness.driver.advance_time(0);
-        }
-        harness.stroke(parse("Escape").expect("Escape"));
-        harness.driver.advance_time(0);
-        assert_eq!(walk_stage(&*harness), 2);
+        open_walk_at_prompts(&mut *harness);
         harness
             .handle
             .window()
@@ -2324,13 +2339,7 @@ fn us3_s2_walk_notes_editor_folds_into_reflection_text() {
         harness.driver.advance_time(0);
 
         // 2. Notes only (no prompt answers) -> records folded Notes section.
-        open_walk(&mut *harness);
-        for _ in 0..3 {
-            harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
-            harness.driver.advance_time(0);
-        }
-        harness.stroke(parse("Escape").expect("Escape"));
-        harness.driver.advance_time(0);
+        open_walk_at_prompts(&mut *harness);
         harness
             .handle
             .window()
@@ -2348,13 +2357,7 @@ fn us3_s2_walk_notes_editor_folds_into_reflection_text() {
         harness.driver.advance_time(0);
 
         // 3. Curated prompt answer + free-form notes -> folds both sections.
-        open_walk(&mut *harness);
-        for _ in 0..3 {
-            harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
-            harness.driver.advance_time(0);
-        }
-        harness.stroke(parse("Escape").expect("Escape"));
-        harness.driver.advance_time(0);
+        open_walk_at_prompts(&mut *harness);
         harness
             .handle
             .window()
@@ -2377,8 +2380,9 @@ fn us3_s2_walk_notes_editor_folds_into_reflection_text() {
 
 /// Batch 3a-2 US-3/S3 (#1765, ruling Q40a): Review view's T-15 inline
 /// reflection editor mounts `RatingScale` values (`0..=5`) for Mood and
-/// Energy, updates them live on edits, dispatches the exact `Option<u8>`
-/// change mask on Commit, and closes cleanly on Cancel without dispatching.
+/// Energy, supports mouse click + keyboard parity while preserving focus
+/// across edits, dispatches the exact `Option<u8>` change mask on Commit,
+/// and closes cleanly on Cancel without dispatching.
 #[test]
 fn us3_s3_review_inline_editor_rating_scale_updates_entry() {
     let mut state = AppState::default();
@@ -2397,21 +2401,62 @@ fn us3_s3_review_inline_editor_rating_scale_updates_entry() {
         harness.driver.advance_time(0);
         assert_eq!(harness.handle.window().get_current_view(), View::Review);
 
-        let window = harness.handle.window();
-        window.invoke_reflection_row_activated(0);
+        harness.handle.window().invoke_reflection_row_activated(0);
         harness.driver.advance_time(0);
-        assert!(window.get_reflection_editor_open());
-        assert_eq!(window.get_reflection_editor_mood_value(), 3);
-        assert_eq!(window.get_reflection_editor_energy_value(), 0);
+        assert!(harness.handle.window().get_reflection_editor_open());
+        assert_eq!(
+            harness.handle.window().get_reflection_editor_mood_value(),
+            3
+        );
+        assert_eq!(
+            harness.handle.window().get_reflection_editor_energy_value(),
+            0
+        );
 
-        // Clear mood (3 -> unrated) and set energy (unrated -> 5).
-        window.invoke_reflection_editor_mood_edited("".into());
-        window.invoke_reflection_editor_energy_edited("5".into());
+        scroll_review_editor_into_view(&mut *harness);
+
+        // Click Mood RatingScale circle 1 to focus + set 1, then exercise keyboard
+        // parity (Right -> 2, Left -> 1, Backspace -> 0) verifying focus stays on
+        // RatingScale across live edits.
+        click_rating_scale_circle1(&mut *harness, "Mood");
+        assert_eq!(
+            harness.handle.window().get_reflection_editor_mood_value(),
+            1
+        );
+        raw_key(&*harness, slint::platform::Key::RightArrow);
         harness.driver.advance_time(0);
-        assert_eq!(window.get_reflection_editor_mood_value(), 0);
-        assert_eq!(window.get_reflection_editor_energy_value(), 5);
+        assert_eq!(
+            harness.handle.window().get_reflection_editor_mood_value(),
+            2,
+            "focus stays on Review inline RatingScale after edit"
+        );
+        raw_key(&*harness, slint::platform::Key::LeftArrow);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_reflection_editor_mood_value(),
+            1
+        );
+        raw_key(&*harness, slint::platform::Key::Backspace);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_reflection_editor_mood_value(),
+            0
+        );
 
-        window.invoke_reflection_editor_committed();
+        // Focus Energy RatingScale via click and press '5' to rate 5.
+        click_rating_scale_circle1(&mut *harness, "Energy");
+        assert_eq!(
+            harness.handle.window().get_reflection_editor_energy_value(),
+            1
+        );
+        harness.stroke(parse("5").expect("5"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_reflection_editor_energy_value(),
+            5
+        );
+
+        harness.handle.window().invoke_reflection_editor_committed();
         harness.driver.advance_time(0);
         match harness.engine.drain().as_slice() {
             [
@@ -2433,14 +2478,17 @@ fn us3_s3_review_inline_editor_rating_scale_updates_entry() {
         }
 
         // Cancel escape closes editor without dispatching.
-        window.invoke_reflection_row_activated(0);
+        harness.handle.window().invoke_reflection_row_activated(0);
         harness.driver.advance_time(0);
-        assert!(window.get_reflection_editor_open());
-        window.invoke_reflection_editor_mood_edited("1".into());
+        assert!(harness.handle.window().get_reflection_editor_open());
+        harness
+            .handle
+            .window()
+            .invoke_reflection_editor_mood_edited("1".into());
         harness.driver.advance_time(0);
-        window.invoke_reflection_editor_cancelled();
+        harness.handle.window().invoke_reflection_editor_cancelled();
         harness.driver.advance_time(0);
-        assert!(!window.get_reflection_editor_open());
+        assert!(!harness.handle.window().get_reflection_editor_open());
         assert!(
             harness.engine.drain().is_empty(),
             "cancel closes editor without dispatching"
