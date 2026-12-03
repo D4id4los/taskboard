@@ -155,6 +155,21 @@ export global DropdownLadder {
     in-out property <int> moves: 0;
 }
 
+// The priority pickers' staging counters (#1397, US-61): the open and
+// close edges' one delivery channel — the counter idiom (the
+// `DropdownLadder` shape): a global counter survives the backend's
+// unreliable `changed` mirroring on pushed struct fields (the
+// golden_visuals R2b record). The adapter bumps `open-nonce` after
+// the model push when arming and `close-nonce` when closing; the
+// view's watches invoke the field's own open/close arms. Production
+// behavior is unchanged: the flags stay authoritative (the guards
+// read them) — the counters are a delivery channel, never a second
+// truth.
+export global PriorityPickerFacts {
+    in-out property <int> open-nonce: 0;
+    in-out property <int> close-nonce: 0;
+}
+
 export component Dropdown inherits Rectangle {
     // The pushed rows and the closed field's rendering (the selected
     // row's label, or the caller's empty-state placeholder).
