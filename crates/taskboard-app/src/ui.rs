@@ -678,6 +678,21 @@ fn settings_facts(
                 .map_or_else(|| "derived".to_owned(), |secs| secs.to_string()),
             Apply::OnRestart,
         ),
+        // The resolution-deadline family groups together (#1553): the
+        // two file/env-only HTTP timeout keys render as read-only
+        // facts with the boot-arc semantics ("a client is built once
+        // at boot"), no editable row (an editable path needs its own
+        // UX journey plan — the issue's body law).
+        fact(
+            "sync.http_connect_timeout_secs",
+            config.sync.http_connect_timeout_secs.to_string(),
+            Apply::OnRestart,
+        ),
+        fact(
+            "sync.http_read_timeout_secs",
+            config.sync.http_read_timeout_secs.to_string(),
+            Apply::OnRestart,
+        ),
         // The three pomodoro-era focus facts left the list when they
         // became editable rows (the focus settings editor, #625): a key
         // renders exactly once, never both editable and read-only.
@@ -1666,6 +1681,46 @@ mod keymap_resolution_tests {
             chrono::FixedOffset::east_opt(0).expect("zero"),
         );
         assert_eq!(settings.alarm_window_placement, None);
+    }
+
+    /// US-58/S1 (#1553, ruling 27a): the resolved config hand-over's
+    /// facts inventory carries the two file/env-only sync HTTP
+    /// timeout keys with their resolved values and the `OnRestart`
+    /// fact — read-only rows, never editable from the surface (the
+    /// R-5 ruling; the row's display-only posture is US-58/S2's
+    /// evidence).
+    #[test]
+    fn us58_s1_settings_facts_lists_the_sync_http_timeouts() {
+        let mut config = crate::config::AppConfig::default();
+        config.sync.http_connect_timeout_secs = 21;
+        config.sync.http_read_timeout_secs = 240;
+        config.storage.db_path = Some(std::path::PathBuf::from("/tmp/x.db"));
+        config.validate().expect("the tuned config validates");
+        let snapshot = resolve_settings_snapshot(
+            &config,
+            &std::env::temp_dir().join("taskboard-us58-s1.toml"),
+        );
+        let find = |key: &str| {
+            snapshot
+                .facts
+                .iter()
+                .find(|fact| fact.key == key)
+                .unwrap_or_else(|| panic!("{key} is in the facts"))
+                .clone()
+        };
+        let connect = find("sync.http_connect_timeout_secs");
+        let read = find("sync.http_read_timeout_secs");
+        assert_eq!(
+            connect.apply,
+            taskboard_ui_slint::requests::SectionApply::OnRestart,
+            "a client is built once at boot"
+        );
+        assert_eq!(
+            read.apply,
+            taskboard_ui_slint::requests::SectionApply::OnRestart
+        );
+        assert_eq!(connect.value, "21", "the resolved value renders");
+        assert_eq!(read.value, "240", "the resolved value renders");
     }
 
     /// A1 (r2 D32) — the board-selector resolution over a hand-built
