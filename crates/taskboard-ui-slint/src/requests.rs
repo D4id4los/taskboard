@@ -215,6 +215,15 @@ pub enum Field {
     BackoffInitial,
     BackoffMax,
     DueSoonDays,
+    // The #1697/#1698 time-constant rows (M1a): one variant per
+    // promoted field, the same per-field lattice.
+    UpcomingDays,
+    ReviewWindowShortDays,
+    ReviewWindowLongDays,
+    SnoozePostponeMins,
+    SnoozeSpansMins,
+    AlarmWindowSnoozeMins,
+    TimerPresetMins,
     // The `[focus]` section's editor rows (the focus settings editor
     // chunk, #625): one variant per knob, the same per-field lattice.
     FocusEnabled,
@@ -270,6 +279,26 @@ pub struct SettingsSnapshot {
     pub backoff_initial_secs: u64,
     pub backoff_max_secs: u64,
     pub due_soon_days: u32,
+    /// `[ui] upcoming_days` (#1697): the Today Upcoming horizon; `0`
+    /// disables the section.
+    pub upcoming_days: u32,
+    /// `[ui] review_window_short_days` / `[ui]
+    /// review_window_long_days` (#1698): the Review surface's two
+    /// trailing windows.
+    pub review_window_short_days: u32,
+    pub review_window_long_days: u32,
+    /// `[reminders] snooze_postpone_mins` (#1698): the keyboard
+    /// snooze verb's hop.
+    pub snooze_postpone_mins: u32,
+    /// `[reminders] snooze_spans_mins` (#1698): the snooze choice
+    /// flyout's ladder, in the user's order.
+    pub snooze_spans_mins: Vec<u32>,
+    /// `[reminders] alarm_window_snooze_mins` (#1698): the alarm
+    /// window's Snooze verb's hop.
+    pub alarm_window_snooze_mins: u32,
+    /// `[ui] timer_preset_mins` (#1698): the timer setter's quick
+    /// preset ladder, in the user's order.
+    pub timer_preset_mins: Vec<u32>,
     /// The `[focus]` section's typed values (the focus settings
     /// editor, #625): the seven knobs the editor renders rows for.
     pub focus_enabled: bool,
@@ -958,6 +987,43 @@ pub enum UiRequest {
     /// Persists `[ui] due_soon_days` (0 legal — an empty soon set).
     SetDueSoonDays {
         days: u32,
+        reply: oneshot::Sender<Result<SettingsSnapshot, SettingsError>>,
+    },
+    /// Persists `[ui] upcoming_days` (0 legal — the section off).
+    SetUpcomingDays {
+        days: u32,
+        reply: oneshot::Sender<Result<SettingsSnapshot, SettingsError>>,
+    },
+    /// Persists `[ui] review_window_short_days` (`1..=365`).
+    SetReviewWindowShortDays {
+        days: u32,
+        reply: oneshot::Sender<Result<SettingsSnapshot, SettingsError>>,
+    },
+    /// Persists `[ui] review_window_long_days` (`1..=365`).
+    SetReviewWindowLongDays {
+        days: u32,
+        reply: oneshot::Sender<Result<SettingsSnapshot, SettingsError>>,
+    },
+    /// Persists `[reminders] snooze_postpone_mins` (`1..=10080`).
+    SetSnoozePostponeMins {
+        mins: u32,
+        reply: oneshot::Sender<Result<SettingsSnapshot, SettingsError>>,
+    },
+    /// Persists `[reminders] snooze_spans_mins` (1..=6 entries, each
+    /// `1..=43200`, in the user's order).
+    SetSnoozeSpansMins {
+        mins: Vec<u32>,
+        reply: oneshot::Sender<Result<SettingsSnapshot, SettingsError>>,
+    },
+    /// Persists `[reminders] alarm_window_snooze_mins` (`1..=1440`).
+    SetAlarmWindowSnoozeMins {
+        mins: u32,
+        reply: oneshot::Sender<Result<SettingsSnapshot, SettingsError>>,
+    },
+    /// Persists `[ui] timer_preset_mins` (1..=6 entries, each
+    /// `1..=1440`, in the user's order).
+    SetTimerPresetMins {
+        mins: Vec<u32>,
         reply: oneshot::Sender<Result<SettingsSnapshot, SettingsError>>,
     },
     // -- the `[focus]` section's commits (the focus settings editor,

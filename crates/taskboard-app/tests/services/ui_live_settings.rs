@@ -135,3 +135,52 @@ async fn a_write_beside_an_env_pin_keeps_the_pin_in_the_engine() {
         "the env pin survived the write"
     );
 }
+
+/// The #1698 family's live lane: a `SetUpcomingDays` write mints the
+/// engine's snapshot with the configured horizon (the reply echoes
+/// the engine — the Today fold reads it at the next refresh), and a
+/// `SetTimerPresetMins` ladder round-trips in order.
+#[tokio::test]
+async fn the_time_constants_apply_live_through_the_lane() {
+    let _env = common::taskboard_env_lock();
+    let dir = tempdir();
+    let path = dir.path().join("taskboard.toml");
+    std::fs::write(&path, "[ui]\nupcoming_days = 7\n").expect("seed");
+    let (requests, engine, _app, _db) = forwarder(path.clone()).await;
+
+    let (reply, reply_rx) = tokio::sync::oneshot::channel();
+    requests
+        .send(UiRequest::SetUpcomingDays { days: 14, reply })
+        .await
+        .expect("forwarder alive");
+    let snapshot = reply_rx
+        .await
+        .expect("reply lane alive")
+        .expect("the unlocked write lands");
+    assert_eq!(snapshot.upcoming_days, 14);
+    assert_eq!(
+        engine.shared_state().load().settings.upcoming_days.get(),
+        14,
+        "the engine publishes the configured horizon"
+    );
+
+    let (reply, reply_rx) = tokio::sync::oneshot::channel();
+    requests
+        .send(UiRequest::SetTimerPresetMins {
+            mins: vec![2, 5, 15, 30],
+            reply,
+        })
+        .await
+        .expect("forwarder alive");
+    let snapshot = reply_rx
+        .await
+        .expect("reply lane alive")
+        .expect("the ladder write lands");
+    assert_eq!(snapshot.timer_preset_mins, vec![2, 5, 15, 30]);
+    let settings = engine.shared_state().load().settings.clone();
+    assert_eq!(
+        settings.timer_preset_mins.get(),
+        &[2, 5, 15, 30],
+        "the ladder publishes in the user's order"
+    );
+}

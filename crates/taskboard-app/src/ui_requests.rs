@@ -724,6 +724,62 @@ pub async fn handle_settings(request: UiRequest, workspace: &ConnectionWorkspace
                 .await,
             );
         }
+        UiRequest::SetUpcomingDays { days, reply } => {
+            let _ = reply.send(
+                run_editor_write(workspace, Field::UpcomingDays, |path| {
+                    crate::settings_overlay::set_upcoming_days(path, days)
+                })
+                .await,
+            );
+        }
+        UiRequest::SetReviewWindowShortDays { days, reply } => {
+            let _ = reply.send(
+                run_editor_write(workspace, Field::ReviewWindowShortDays, |path| {
+                    crate::settings_overlay::set_review_window_short_days(path, days)
+                })
+                .await,
+            );
+        }
+        UiRequest::SetReviewWindowLongDays { days, reply } => {
+            let _ = reply.send(
+                run_editor_write(workspace, Field::ReviewWindowLongDays, |path| {
+                    crate::settings_overlay::set_review_window_long_days(path, days)
+                })
+                .await,
+            );
+        }
+        UiRequest::SetSnoozePostponeMins { mins, reply } => {
+            let _ = reply.send(
+                run_editor_write(workspace, Field::SnoozePostponeMins, |path| {
+                    crate::settings_overlay::set_snooze_postpone_mins(path, mins)
+                })
+                .await,
+            );
+        }
+        UiRequest::SetSnoozeSpansMins { mins, reply } => {
+            let _ = reply.send(
+                run_editor_write(workspace, Field::SnoozeSpansMins, |path| {
+                    crate::settings_overlay::set_snooze_spans_mins(path, &mins)
+                })
+                .await,
+            );
+        }
+        UiRequest::SetAlarmWindowSnoozeMins { mins, reply } => {
+            let _ = reply.send(
+                run_editor_write(workspace, Field::AlarmWindowSnoozeMins, |path| {
+                    crate::settings_overlay::set_alarm_window_snooze_mins(path, mins)
+                })
+                .await,
+            );
+        }
+        UiRequest::SetTimerPresetMins { mins, reply } => {
+            let _ = reply.send(
+                run_editor_write(workspace, Field::TimerPresetMins, |path| {
+                    crate::settings_overlay::set_timer_preset_mins(path, &mins)
+                })
+                .await,
+            );
+        }
         UiRequest::SetFocusEnabled { enabled, reply } => {
             let _ = reply.send(
                 run_editor_write(workspace, Field::FocusEnabled, |path| {
@@ -1026,6 +1082,13 @@ fn editor_guard_keys(field: Field) -> &'static [&'static str] {
         Field::BackoffInitial => &["sync.backoff_initial_secs"],
         Field::BackoffMax => &["sync.backoff_max_secs"],
         Field::DueSoonDays => &["ui.due_soon_days"],
+        Field::UpcomingDays => &["ui.upcoming_days"],
+        Field::ReviewWindowShortDays => &["ui.review_window_short_days"],
+        Field::ReviewWindowLongDays => &["ui.review_window_long_days"],
+        Field::SnoozePostponeMins => &["reminders.snooze_postpone_mins"],
+        Field::SnoozeSpansMins => &["reminders.snooze_spans_mins"],
+        Field::AlarmWindowSnoozeMins => &["reminders.alarm_window_snooze_mins"],
+        Field::TimerPresetMins => &["ui.timer_preset_mins"],
         Field::FocusEnabled => &["focus.enabled"],
         Field::FocusWorkMins => &["focus.work_mins"],
         Field::FocusBreakMins => &["focus.break_mins"],
@@ -1049,6 +1112,13 @@ fn editor_field_key(field: Field) -> &'static str {
         Field::BackoffInitial => "sync.backoff_initial_secs",
         Field::BackoffMax => "sync.backoff_max_secs",
         Field::DueSoonDays => "ui.due_soon_days",
+        Field::UpcomingDays => "ui.upcoming_days",
+        Field::ReviewWindowShortDays => "ui.review_window_short_days",
+        Field::ReviewWindowLongDays => "ui.review_window_long_days",
+        Field::SnoozePostponeMins => "reminders.snooze_postpone_mins",
+        Field::SnoozeSpansMins => "reminders.snooze_spans_mins",
+        Field::AlarmWindowSnoozeMins => "reminders.alarm_window_snooze_mins",
+        Field::TimerPresetMins => "ui.timer_preset_mins",
         // The `[focus]` rows (the focus settings editor, #625). The
         // three bool arms exist for the same-section blame comparison
         // only — a typed boolean cannot carry an invalidity.
@@ -1072,7 +1142,7 @@ fn editor_field_key(field: Field) -> &'static str {
 /// registry test cannot silently drift from the editor.
 #[cfg(test)]
 pub(crate) fn editor_field_keys() -> std::collections::BTreeSet<&'static str> {
-    const ALL: [Field; 23] = [
+    const ALL: [Field; 30] = [
         Field::Name,
         Field::ServerUrl,
         Field::Username,
@@ -1087,6 +1157,13 @@ pub(crate) fn editor_field_keys() -> std::collections::BTreeSet<&'static str> {
         Field::BackoffInitial,
         Field::BackoffMax,
         Field::DueSoonDays,
+        Field::UpcomingDays,
+        Field::ReviewWindowShortDays,
+        Field::ReviewWindowLongDays,
+        Field::SnoozePostponeMins,
+        Field::SnoozeSpansMins,
+        Field::AlarmWindowSnoozeMins,
+        Field::TimerPresetMins,
         Field::FocusEnabled,
         Field::FocusWorkMins,
         Field::FocusBreakMins,
@@ -1115,6 +1192,13 @@ pub(crate) fn editor_field_keys() -> std::collections::BTreeSet<&'static str> {
             | Field::BackoffInitial
             | Field::BackoffMax
             | Field::DueSoonDays
+            | Field::UpcomingDays
+            | Field::ReviewWindowShortDays
+            | Field::ReviewWindowLongDays
+            | Field::SnoozePostponeMins
+            | Field::SnoozeSpansMins
+            | Field::AlarmWindowSnoozeMins
+            | Field::TimerPresetMins
             | Field::FocusEnabled
             | Field::FocusWorkMins
             | Field::FocusBreakMins
@@ -3901,9 +3985,10 @@ mod tests {
         );
         assert_eq!(
             snapshot.applies.len(),
-            19,
+            26,
             "the reply carries the apply map (size tracks the registry — \
-             #1051 added files_sync.poll_secs)"
+             #1051 added files_sync.poll_secs, #1698 added the seven \
+             M1a time-constant rows)"
         );
         assert!(
             snapshot.env_overridden.is_empty(),

@@ -633,6 +633,21 @@ pub struct RemindersSection {
     /// Which notifier delivers fired reminders (D-R13).
     #[serde(default)]
     pub sink: SinkChoice,
+    /// How far the keyboard snooze verb pushes one occurrence, in
+    /// minutes (#1698, 1..=10080); anything else is the typed
+    /// [`ConfigError::InvalidSnoozePostponeMins`].
+    #[serde(default = "default_snooze_postpone_mins")]
+    pub snooze_postpone_mins: u32,
+    /// The snooze choice flyout's span ladder in minutes (#1698, 1–6
+    /// entries each 1..=43200); any other shape is the typed
+    /// [`ConfigError::InvalidSnoozeSpans`].
+    #[serde(default = "default_snooze_spans_mins")]
+    pub snooze_spans_mins: Vec<u32>,
+    /// How far the alarm window's Snooze verb pushes one fired
+    /// occurrence, in minutes (#1698, 1..=1440); anything else is the
+    /// typed [`ConfigError::InvalidAlarmWindowSnooze`].
+    #[serde(default = "default_alarm_window_snooze_mins")]
+    pub alarm_window_snooze_mins: u32,
 }
 
 impl Default for RemindersSection {
@@ -642,6 +657,9 @@ impl Default for RemindersSection {
             tick_secs: default_reminder_tick(),
             default_before: default_reminder_before(),
             sink: SinkChoice::default(),
+            snooze_postpone_mins: default_snooze_postpone_mins(),
+            snooze_spans_mins: default_snooze_spans_mins(),
+            alarm_window_snooze_mins: default_alarm_window_snooze_mins(),
         }
     }
 }
@@ -656,6 +674,18 @@ fn default_reminder_tick() -> u64 {
 
 fn default_reminder_before() -> String {
     DEFAULT_REMINDER_BEFORE.to_owned()
+}
+
+fn default_snooze_postpone_mins() -> u32 {
+    60
+}
+
+fn default_snooze_spans_mins() -> Vec<u32> {
+    vec![60, 240, 1440, 4320]
+}
+
+fn default_alarm_window_snooze_mins() -> u32 {
+    10
 }
 
 /// `[preferences]` table: device-local user preferences. Like
@@ -725,6 +755,26 @@ pub struct UiSection {
     /// clamp.
     #[serde(default = "default_due_soon_days")]
     pub due_soon_days: u32,
+    /// The today view's Upcoming horizon in whole days (#1697): `0`
+    /// disables the section; anything above ten years is the typed
+    /// [`ConfigError::InvalidUpcomingDays`] — never a silent clamp.
+    #[serde(default = "default_upcoming_days")]
+    pub upcoming_days: u32,
+    /// The Review surface's short trailing window in days (#1698,
+    /// default 7); `0` or above a year is the typed
+    /// [`ConfigError::InvalidReviewWindowDays`].
+    #[serde(default = "default_review_window_short_days")]
+    pub review_window_short_days: u32,
+    /// The Review surface's long trailing window in days (#1698,
+    /// default 30); `0` or above a year is the typed
+    /// [`ConfigError::InvalidReviewWindowDays`].
+    #[serde(default = "default_review_window_long_days")]
+    pub review_window_long_days: u32,
+    /// The timer setter's quick-preset ladder in minutes (#1698, 1–6
+    /// entries each 1..=1440); any other shape is the typed
+    /// [`ConfigError::InvalidTimerPresets`].
+    #[serde(default = "default_timer_preset_mins")]
+    pub timer_preset_mins: Vec<u32>,
     /// The device-local main-window geometry (#412): the last normal
     /// (non-maximized, non-fullscreen) window rect in physical pixels,
     /// restored at mount. Written only by the UI request forwarder
@@ -762,6 +812,10 @@ impl Default for UiSection {
             keymap: KeymapSection::default(),
             stack_widths: BTreeMap::new(),
             due_soon_days: default_due_soon_days(),
+            upcoming_days: default_upcoming_days(),
+            review_window_short_days: default_review_window_short_days(),
+            review_window_long_days: default_review_window_long_days(),
+            timer_preset_mins: default_timer_preset_mins(),
             window_geometry: None,
         }
     }
@@ -769,6 +823,22 @@ impl Default for UiSection {
 
 fn default_due_soon_days() -> u32 {
     1
+}
+
+fn default_upcoming_days() -> u32 {
+    7
+}
+
+fn default_review_window_short_days() -> u32 {
+    7
+}
+
+fn default_review_window_long_days() -> u32 {
+    30
+}
+
+fn default_timer_preset_mins() -> Vec<u32> {
+    vec![1, 5, 10, 25, 60]
 }
 
 fn default_ui_scale() -> f64 {
@@ -1056,6 +1126,22 @@ pub fn parse_before(raw: &str) -> Option<chrono::TimeDelta> {
     taskboard_domain::ReminderOffset::parse_text_form(raw).map(|offset| -offset.as_duration())
 }
 
+/// The `[reminders] snooze_spans_mins` shape (#1698): 1..=6 entries,
+/// each `1..=43200`. One definition site — `validate` and the CLI
+/// `parse_value` share it (the due-soon ceiling's shared-predicate
+/// rule).
+#[must_use]
+pub fn snooze_spans_valid(mins: &[u32]) -> bool {
+    (1..=6).contains(&mins.len()) && mins.iter().all(|m| (1..=43200).contains(m))
+}
+
+/// The `[ui] timer_preset_mins` shape (#1698): 1..=6 entries, each
+/// `1..=1440`. Same shared-predicate rule as [`snooze_spans_valid`].
+#[must_use]
+pub fn timer_presets_valid(mins: &[u32]) -> bool {
+    (1..=6).contains(&mins.len()) && mins.iter().all(|m| (1..=1440).contains(m))
+}
+
 /// The XDG read-path candidate, pure over an injected base dir:
 /// `<config-dir>/taskboard/taskboard.toml` (`$XDG_CONFIG_HOME/taskboard/…`
 /// on Linux, platform-appropriate elsewhere).
@@ -1229,6 +1315,48 @@ pub enum ConfigError {
         /// The dotted config key that is invalid.
         field: &'static str,
     },
+    /// `[ui] upcoming_days` exceeds the ten-year horizon ceiling
+    /// (#1697).
+    #[error("upcoming days invalid")]
+    InvalidUpcomingDays {
+        /// The dotted config key that is invalid.
+        field: &'static str,
+    },
+    /// A `[ui] review_window_*_days` value falls outside `1..=365`
+    /// (#1698).
+    #[error("review window days invalid")]
+    InvalidReviewWindowDays {
+        /// The dotted config key that is invalid.
+        field: &'static str,
+    },
+    /// `[reminders] snooze_postpone_mins` falls outside `1..=10080`
+    /// (#1698).
+    #[error("snooze postpone invalid")]
+    InvalidSnoozePostponeMins {
+        /// The dotted config key that is invalid.
+        field: &'static str,
+    },
+    /// `[reminders] snooze_spans_mins` is empty, over six entries, or
+    /// carries an entry outside `1..=43200` (#1698).
+    #[error("snooze spans invalid")]
+    InvalidSnoozeSpans {
+        /// The dotted config key that is invalid.
+        field: &'static str,
+    },
+    /// `[reminders] alarm_window_snooze_mins` falls outside
+    /// `1..=1440` (#1698).
+    #[error("alarm window snooze invalid")]
+    InvalidAlarmWindowSnooze {
+        /// The dotted config key that is invalid.
+        field: &'static str,
+    },
+    /// `[ui] timer_preset_mins` is empty, over six entries, or carries
+    /// an entry outside `1..=1440` (#1698).
+    #[error("timer presets invalid")]
+    InvalidTimerPresets {
+        /// The dotted config key that is invalid.
+        field: &'static str,
+    },
     /// A `[focus]` timing is unusable: a minute count of `0` or above
     /// the [`FOCUS_MINS_MAX`] bound. The payload names the field.
     #[error("focus timing invalid")]
@@ -1293,6 +1421,12 @@ impl ConfigError {
             | Self::InvalidWebConfig { field }
             | Self::InvalidDayStartTime { field }
             | Self::InvalidDueSoonDays { field }
+            | Self::InvalidUpcomingDays { field }
+            | Self::InvalidReviewWindowDays { field }
+            | Self::InvalidSnoozePostponeMins { field }
+            | Self::InvalidSnoozeSpans { field }
+            | Self::InvalidAlarmWindowSnooze { field }
+            | Self::InvalidTimerPresets { field }
             | Self::InvalidFocusTiming { field }
             | Self::FilesSyncWithoutNextcloud { field }
             | Self::FilesSyncAnchorUnknown { field, .. } => Some(field),
@@ -1331,6 +1465,12 @@ impl ConfigError {
             Self::InvalidWebConfig { .. } => "invalid-web-config",
             Self::InvalidDayStartTime { .. } => "invalid-day-start-time",
             Self::InvalidDueSoonDays { .. } => "invalid-due-soon-days",
+            Self::InvalidUpcomingDays { .. } => "invalid-upcoming-days",
+            Self::InvalidReviewWindowDays { .. } => "invalid-review-window-days",
+            Self::InvalidSnoozePostponeMins { .. } => "invalid-snooze-postpone",
+            Self::InvalidSnoozeSpans { .. } => "invalid-snooze-spans",
+            Self::InvalidAlarmWindowSnooze { .. } => "invalid-alarm-window-snooze",
+            Self::InvalidTimerPresets { .. } => "invalid-timer-presets",
             Self::InvalidFocusTiming { .. } => "invalid-focus-timing",
             Self::FilesSyncWithoutNextcloud { .. } => "files-sync-without-nextcloud",
             Self::FilesSyncAnchorUnknown { .. } => "files-sync-anchor-unknown",
@@ -1756,6 +1896,57 @@ impl AppConfig {
                 field: "ui.due_soon_days",
             });
         }
+        // `[ui] upcoming_days` (#1697): the same shape as the
+        // due-soon horizon — 0 legal, ten years the ceiling.
+        if self.ui.upcoming_days > 3652 {
+            return Err(ConfigError::InvalidUpcomingDays {
+                field: "ui.upcoming_days",
+            });
+        }
+        // `[ui] review_window_*_days` (#1698): 1..=365 — a zero-day
+        // window is not a window; a year is the typo ceiling.
+        for (field, days) in [
+            (
+                "ui.review_window_short_days",
+                self.ui.review_window_short_days,
+            ),
+            (
+                "ui.review_window_long_days",
+                self.ui.review_window_long_days,
+            ),
+        ] {
+            if days == 0 || days > 365 {
+                return Err(ConfigError::InvalidReviewWindowDays { field });
+            }
+        }
+        // `[ui] timer_preset_mins` (#1698): 1..=6 entries each
+        // 1..=1440.
+        if !timer_presets_valid(&self.ui.timer_preset_mins) {
+            return Err(ConfigError::InvalidTimerPresets {
+                field: "ui.timer_preset_mins",
+            });
+        }
+        // `[reminders] snooze_postpone_mins` (#1698): 1..=10080.
+        if self.reminders.snooze_postpone_mins == 0 || self.reminders.snooze_postpone_mins > 10080 {
+            return Err(ConfigError::InvalidSnoozePostponeMins {
+                field: "reminders.snooze_postpone_mins",
+            });
+        }
+        // `[reminders] snooze_spans_mins` (#1698): 1..=6 entries each
+        // 1..=43200.
+        if !snooze_spans_valid(&self.reminders.snooze_spans_mins) {
+            return Err(ConfigError::InvalidSnoozeSpans {
+                field: "reminders.snooze_spans_mins",
+            });
+        }
+        // `[reminders] alarm_window_snooze_mins` (#1698): 1..=1440.
+        if self.reminders.alarm_window_snooze_mins == 0
+            || self.reminders.alarm_window_snooze_mins > 1440
+        {
+            return Err(ConfigError::InvalidAlarmWindowSnooze {
+                field: "reminders.alarm_window_snooze_mins",
+            });
+        }
         // `[web]`: the decoded (or default) table validates always —
         // the absent table's placeholder carries valid defaults, so the
         // floor and the parse refusal only ever fire on real values.
@@ -1939,7 +2130,10 @@ impl AppConfig {
     /// [`AppConfig::validate`] rule).
     #[must_use]
     pub fn settings_snapshot(&self) -> taskboard_domain::SettingsSnapshot {
-        use taskboard_domain::{DueSoonDays, ReminderSinkChoice, SettingsSnapshot, TickSecs};
+        use taskboard_domain::{
+            AlarmSnoozeMinutes, DueSoonDays, ReminderSinkChoice, ReviewWindowDays,
+            SettingsSnapshot, SnoozeMinutes, SnoozeSpans, TickSecs, TimerPresets, UpcomingDays,
+        };
         let parsed =
             parse_before(&self.reminders.default_before).expect("default_before validated");
         let reminder_before = if parsed.is_zero() {
@@ -1975,6 +2169,22 @@ impl AppConfig {
                 .map(|secs| TickSecs::new(secs).expect("poll_secs validated")),
             due_soon_days: DueSoonDays::new(self.ui.due_soon_days)
                 .expect("due_soon_days validated"),
+            upcoming_days: UpcomingDays::new(self.ui.upcoming_days)
+                .expect("upcoming_days validated"),
+            review_window_short_days: ReviewWindowDays::new(self.ui.review_window_short_days)
+                .expect("review_window_short_days validated"),
+            review_window_long_days: ReviewWindowDays::new(self.ui.review_window_long_days)
+                .expect("review_window_long_days validated"),
+            snooze_postpone_mins: SnoozeMinutes::new(self.reminders.snooze_postpone_mins)
+                .expect("snooze_postpone_mins validated"),
+            snooze_spans_mins: SnoozeSpans::new(self.reminders.snooze_spans_mins.clone())
+                .expect("snooze_spans_mins validated"),
+            alarm_window_snooze_mins: AlarmSnoozeMinutes::new(
+                self.reminders.alarm_window_snooze_mins,
+            )
+            .expect("alarm_window_snooze_mins validated"),
+            timer_preset_mins: TimerPresets::new(self.ui.timer_preset_mins.clone())
+                .expect("timer_preset_mins validated"),
             focus_enabled: self.focus.enabled,
             focus,
             focus_chain: self.focus.chain,
@@ -2877,6 +3087,131 @@ mod tests {
         ));
     }
 
+    /// The #1697/#1698 time constants: defaults, TOML round-trips
+    /// (including the comma-separated ladder grammar), and the typed
+    /// range rejections at every bound.
+    #[test]
+    fn the_time_constants_default_and_round_trip_through_toml() {
+        let round: AppConfig = Figment::from(Serialized::defaults(AppConfig::default()))
+            .extract()
+            .expect("defaults extract");
+        assert_eq!(round.ui.upcoming_days, 7, "absent decodes to the default");
+        assert_eq!(round.ui.review_window_short_days, 7);
+        assert_eq!(round.ui.review_window_long_days, 30);
+        assert_eq!(round.ui.timer_preset_mins, vec![1, 5, 10, 25, 60]);
+        assert_eq!(round.reminders.snooze_postpone_mins, 60);
+        assert_eq!(round.reminders.snooze_spans_mins, vec![60, 240, 1440, 4320]);
+        assert_eq!(round.reminders.alarm_window_snooze_mins, 10);
+        let round: AppConfig = Figment::from(Serialized::defaults(AppConfig::default()))
+            .merge(Toml::string(
+                "[ui]\nupcoming_days = 14\nreview_window_short_days = 7\n\
+                 review_window_long_days = 60\ntimer_preset_mins = [2, 5, 15, 30]\n\
+                 \n[reminders]\nsnooze_postpone_mins = 30\nsnooze_spans_mins = [30, 120, 1440]\n\
+                 alarm_window_snooze_mins = 15\n",
+            ))
+            .extract()
+            .expect("the new keys decode");
+        assert_eq!(round.ui.upcoming_days, 14);
+        assert_eq!(round.ui.review_window_long_days, 60);
+        assert_eq!(round.ui.timer_preset_mins, vec![2, 5, 15, 30]);
+        assert_eq!(round.reminders.snooze_postpone_mins, 30);
+        assert_eq!(round.reminders.snooze_spans_mins, vec![30, 120, 1440]);
+        assert_eq!(round.reminders.alarm_window_snooze_mins, 15);
+    }
+
+    /// The typed validation ladder for every new scalar: one step past
+    /// each bound is the variant naming the dotted key.
+    #[test]
+    fn the_time_constants_reject_out_of_range_as_the_typed_variants() {
+        let mut c = valid();
+        c.ui.upcoming_days = 4000;
+        assert!(matches!(
+            c.validate(),
+            Err(ConfigError::InvalidUpcomingDays {
+                field: "ui.upcoming_days"
+            })
+        ));
+        let mut c = valid();
+        c.ui.review_window_short_days = 0;
+        assert!(matches!(
+            c.validate(),
+            Err(ConfigError::InvalidReviewWindowDays {
+                field: "ui.review_window_short_days"
+            })
+        ));
+        let mut c = valid();
+        c.ui.review_window_long_days = 366;
+        assert!(matches!(
+            c.validate(),
+            Err(ConfigError::InvalidReviewWindowDays {
+                field: "ui.review_window_long_days"
+            })
+        ));
+        let mut c = valid();
+        c.reminders.snooze_postpone_mins = 10081;
+        assert!(matches!(
+            c.validate(),
+            Err(ConfigError::InvalidSnoozePostponeMins {
+                field: "reminders.snooze_postpone_mins"
+            })
+        ));
+        let mut c = valid();
+        c.reminders.alarm_window_snooze_mins = 0;
+        assert!(matches!(
+            c.validate(),
+            Err(ConfigError::InvalidAlarmWindowSnooze {
+                field: "reminders.alarm_window_snooze_mins"
+            })
+        ));
+        // The bounds themselves are legal.
+        let mut c = valid();
+        c.ui.upcoming_days = 0;
+        c.ui.review_window_short_days = 1;
+        c.ui.review_window_long_days = 365;
+        c.ui.timer_preset_mins = vec![1, 1440];
+        c.reminders.snooze_postpone_mins = 10080;
+        c.reminders.snooze_spans_mins = vec![1, 43200];
+        c.reminders.alarm_window_snooze_mins = 1440;
+        c.validate().expect("every documented bound validates");
+    }
+
+    /// The ladder shapes: empty, over-six, and out-of-range entries
+    /// reject as the ladder's own variant.
+    #[test]
+    fn the_ladders_reject_bad_shapes_as_the_typed_variants() {
+        for spans in [Vec::new(), vec![0], vec![43201], vec![1; 7]] {
+            let mut c = valid();
+            c.reminders.snooze_spans_mins = spans;
+            assert!(
+                matches!(
+                    c.validate(),
+                    Err(ConfigError::InvalidSnoozeSpans {
+                        field: "reminders.snooze_spans_mins"
+                    })
+                ),
+                "the bad spans shape must be rejected as InvalidSnoozeSpans"
+            );
+        }
+        for presets in [Vec::new(), vec![0], vec![1441], vec![1; 7]] {
+            let mut c = valid();
+            c.ui.timer_preset_mins = presets;
+            assert!(
+                matches!(
+                    c.validate(),
+                    Err(ConfigError::InvalidTimerPresets {
+                        field: "ui.timer_preset_mins"
+                    })
+                ),
+                "the bad presets shape must be rejected as InvalidTimerPresets"
+            );
+        }
+        // Six entries is the ceiling — legal on both ladders.
+        let mut c = valid();
+        c.ui.timer_preset_mins = vec![1, 2, 3, 4, 5, 6];
+        c.reminders.snooze_spans_mins = vec![1, 2, 3, 4, 5, 6];
+        c.validate().expect("six entries validate");
+    }
+
     #[test]
     fn ui_scale_rejects_out_of_range_and_non_finite() {
         for scale in [0.49, 3.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
@@ -3168,6 +3503,13 @@ mod tests {
         c.sync.backoff_initial_secs = 2;
         c.sync.backoff_max_secs = 40;
         c.ui.due_soon_days = 3;
+        c.ui.upcoming_days = 14;
+        c.ui.review_window_short_days = 7;
+        c.ui.review_window_long_days = 60;
+        c.ui.timer_preset_mins = vec![2, 5, 15, 30];
+        c.reminders.snooze_postpone_mins = 30;
+        c.reminders.snooze_spans_mins = vec![30, 120, 1440];
+        c.reminders.alarm_window_snooze_mins = 15;
         c.focus.enabled = true;
         c.focus.work_mins = 50;
         c.focus.break_mins = 10;
@@ -3189,6 +3531,13 @@ mod tests {
         assert_eq!(snapshot.backoff_initial_secs.get(), 2);
         assert_eq!(snapshot.backoff_max_secs.get(), 40);
         assert_eq!(snapshot.due_soon_days.get(), 3);
+        assert_eq!(snapshot.upcoming_days.get(), 14);
+        assert_eq!(snapshot.review_window_short_days.get(), 7);
+        assert_eq!(snapshot.review_window_long_days.get(), 60);
+        assert_eq!(snapshot.snooze_postpone_mins.get(), 30);
+        assert_eq!(snapshot.snooze_spans_mins.get(), &[30, 120, 1440]);
+        assert_eq!(snapshot.alarm_window_snooze_mins.get(), 15);
+        assert_eq!(snapshot.timer_preset_mins.get(), &[2, 5, 15, 30]);
         assert!(snapshot.focus_enabled);
         assert!(snapshot.focus_chain);
         assert!(snapshot.focus_notify);
