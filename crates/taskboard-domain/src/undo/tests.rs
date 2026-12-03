@@ -8453,3 +8453,56 @@ fn redo_to_pinned_consent_permits_only_named_delete_entry() {
     assert_eq!(outcome, CommandOutcome::Redone { entry: delete_a });
     assert!(h.disk.boards[&board_a].deleted);
 }
+
+#[test]
+fn log_habit_undo_restores_event_without_reopening_closed_habit_time_entry() {
+    // #1700 (Batch 2a ruling 12a): LogHabit closes that habit's open time
+    // entry at `now`, and Undo restores only the completion event without
+    // re-opening the closed habit time entry.
+    let mut h = Harness::new();
+    let board = h.board();
+    let CommandOutcome::HabitCreated(habit) = h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "Stretch".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("habit created")
+    else {
+        panic!("expected HabitCreated");
+    };
+    let CommandOutcome::HabitTrackingStarted { entry, .. } = h
+        .exec(&StateCommand::StartHabitTracking { habit })
+        .expect("habit tracking started")
+    else {
+        panic!("expected HabitTrackingStarted");
+    };
+    assert!(h.disk.habits.time_log[&entry.id].end.is_none());
+
+    let CommandOutcome::HabitLogged {
+        event,
+        closed_entries,
+        ..
+    } = h.exec(&StateCommand::LogHabit { habit }).expect("logged")
+    else {
+        panic!("expected HabitLogged");
+    };
+    let minted = event.expect("completion event minted");
+    assert_eq!(closed_entries, vec![entry.id]);
+    let closed_end = h.disk.habits.time_log[&entry.id]
+        .end
+        .expect("time entry closed on LogHabit");
+
+    h.exec(&StateCommand::Undo).expect("LogHabit undone");
+    assert!(
+        h.disk.habits.events[&minted].deleted.is_some(),
+        "completion event tombstoned by undo"
+    );
+    assert_eq!(
+        h.disk.habits.time_log[&entry.id].end,
+        Some(closed_end),
+        "closed habit time entry remains closed after undoing LogHabit"
+    );
+}

@@ -234,7 +234,7 @@ pub async fn start_on(
 pub async fn stop_on(app: &crate::App) -> Result<TrackStopReceipt, CommandError> {
     let now = Utc::now();
     match app.engine.execute(StateCommand::StopTracking).await? {
-        CommandOutcome::TrackingStopped { entries } => Ok(TrackStopReceipt {
+        CommandOutcome::TrackingStopped { entries, .. } => Ok(TrackStopReceipt {
             stopped: true,
             entries: entries.iter().map(|entry| entry_row(entry, now)).collect(),
         }),

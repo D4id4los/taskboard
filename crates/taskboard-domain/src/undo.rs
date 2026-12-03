@@ -823,6 +823,13 @@ fn record_entry(
             // Per-increment undoability: one `LogHabit` is one journal
             // entry; a same-second burst pops one event per undo (the
             // ids are distinct facts, the (at, id) order is stable).
+            //
+            // Undo-inverse ruling (#1700, Batch 2a ruling 12a): `LogHabit`
+            // also closes that habit's open time entries at `now` (D-T6
+            // parity), but undoing `LogHabit` restores ONLY the habit
+            // completion event — it never re-opens the closed habit time
+            // entry (`UpsertHabitTimeEntry` is intentionally omitted from
+            // pre-images and watermarks, matching `SetTaskDone`).
             journaled_habit_event_images(app, command, actions, day)
         }
         StateCommand::SkipHabit { .. } | StateCommand::UnskipHabit { .. } => {

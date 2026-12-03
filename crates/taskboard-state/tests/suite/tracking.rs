@@ -188,7 +188,7 @@ async fn t2_stop_stamps_and_publishes() {
         .execute(StateCommand::StopTracking)
         .await
         .expect("accepted");
-    let CommandOutcome::TrackingStopped { entries } = outcome else {
+    let CommandOutcome::TrackingStopped { entries, .. } = outcome else {
         panic!("wrong receipt");
     };
     assert_eq!(entries.len(), 1);
@@ -254,7 +254,7 @@ async fn t3_fresh_engine_over_the_same_repo_sees_the_running_entry() {
         chrono::TimeDelta::try_seconds(3_600).unwrap()
     );
 
-    let CommandOutcome::TrackingStopped { entries } = engine2
+    let CommandOutcome::TrackingStopped { entries, .. } = engine2
         .handle
         .execute(StateCommand::StopTracking)
         .await
