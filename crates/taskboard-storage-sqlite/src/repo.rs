@@ -2561,7 +2561,7 @@ async fn execute_batch(
                 reflection_upserts.push(entry);
             }
             PersistenceAction::UpsertRoamingSetting(name, setting) => {
-                roaming_upserts.push((name.clone(), *setting));
+                roaming_upserts.push((name.clone(), setting.clone()));
             }
             PersistenceAction::RecordJournal(entry) => journal_appends.push(entry),
             PersistenceAction::MarkJournalPushed(id) => journal_pushed.push(*id),
