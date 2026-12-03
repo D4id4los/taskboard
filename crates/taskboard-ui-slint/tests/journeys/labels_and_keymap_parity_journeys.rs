@@ -848,7 +848,7 @@ fn us6_s2_today_row_menu_and_preset_key_recommit() {
             harness.press(ActionId::ViewToday);
             assert_eq!(
                 today_section_counts(&*harness),
-                vec![2, 0, 0, 0],
+                vec![2, 0, 0, 0, 0],
                 "the two overdue control rows open the matrix"
             );
             // Focus a today row (the click seam: click ≡ key's focus
@@ -883,7 +883,7 @@ fn us6_s2_today_row_menu_and_preset_key_recommit() {
             harness.engine.settle(&harness.handle);
             assert_eq!(
                 today_section_counts(&*harness),
-                vec![1, 0, 1, 0],
+                vec![1, 0, 1, 0, 0],
                 "the re-committed row moved within Today, the control stayed overdue"
             );
             // The today-row context menu carries the re-commit row at
@@ -971,7 +971,7 @@ fn us6_s2_recommit_keeps_the_row_in_today() {
             harness.press(ActionId::ViewToday);
             assert_eq!(
                 today_section_counts(&*harness),
-                vec![1, 0, 0, 0],
+                vec![1, 0, 0, 0, 0],
                 "the fixture's single overdue row opens the matrix"
             );
             // Focus the overdue row (section 0, row 0) and re-commit.
@@ -1003,7 +1003,7 @@ fn us6_s2_recommit_keeps_the_row_in_today() {
             harness.engine.settle(&harness.handle);
             assert_eq!(
                 today_section_counts(&*harness),
-                vec![0, 0, 1, 0],
+                vec![0, 0, 1, 0, 0],
                 "the row moved within Today (overdue 0, due-today 1), not out of it"
             );
         },

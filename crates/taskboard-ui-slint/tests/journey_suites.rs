@@ -97,6 +97,8 @@ mod schedule_colour_journeys;
 mod settings_general_and_focus_journeys;
 #[path = "journeys/settings_surface_journeys.rs"]
 mod settings_surface_journeys;
+#[path = "journeys/settings_time_constants_journeys.rs"]
+mod settings_time_constants_journeys;
 #[path = "journeys/small_gated_journeys.rs"]
 mod small_gated_journeys;
 #[path = "journeys/status_export_journeys_command_journeys.rs"]
@@ -113,6 +115,8 @@ mod task_detail_card_and_overlay_journeys;
 mod task_editors_and_today_journeys;
 #[path = "journeys/today_two_column_journeys.rs"]
 mod today_two_column_journeys;
+#[path = "journeys/today_upcoming_and_collapsible_journeys.rs"]
+mod today_upcoming_and_collapsible_journeys;
 #[path = "journeys/tracker_journeys.rs"]
 mod tracker_journeys;
 #[path = "journeys/undo_family_browse_parity_journeys.rs"]

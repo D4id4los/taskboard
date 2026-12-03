@@ -557,7 +557,10 @@ fn mount_alarm_window(
         })
         .collect();
     let shared_rows = std::rc::Rc::new(std::cell::RefCell::new(rows));
-    taskboard_ui_slint::install_alarm_callbacks(&window, &tx, &shared_rows, keymap);
+    let snooze_lane = std::rc::Rc::new(std::cell::Cell::new(
+        taskboard_ui_slint::presentation::ALARM_WINDOW_SNOOZE,
+    ));
+    taskboard_ui_slint::install_alarm_callbacks(&window, &tx, &shared_rows, keymap, &snooze_lane);
     window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
     window.show().expect("show");
     support::driver::advance_probe_clock(0);

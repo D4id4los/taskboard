@@ -905,7 +905,8 @@ fn habit_and_roster_landings_arm_the_hint() {
             "the task landing keeps the (section, row) convention"
         );
 
-        // Onto the habit row: the habits section's synthetic slot 4.
+        // Onto the habit row: the habits section's synthetic slot 5
+        // (the five task sections 0..=4 since #1697).
         let after_task = hint!().get_nonce();
         harness.press(ActionId::NavFocusDown);
         assert!(
@@ -914,11 +915,11 @@ fn habit_and_roster_landings_arm_the_hint() {
         );
         assert_eq!(
             (hint!().get_target_a(), hint!().get_target_b()),
-            (4, 0),
+            (5, 0),
             "the habit landing targets the habits page slot"
         );
 
-        // Onto the roster row: the roster's synthetic slot 5.
+        // Onto the roster row: the roster's synthetic slot 6.
         let after_habit = hint!().get_nonce();
         harness.press(ActionId::NavFocusDown);
         assert!(
@@ -927,7 +928,7 @@ fn habit_and_roster_landings_arm_the_hint() {
         );
         assert_eq!(
             (hint!().get_target_a(), hint!().get_target_b()),
-            (5, 0),
+            (6, 0),
             "the roster landing targets the roster page slot"
         );
     });

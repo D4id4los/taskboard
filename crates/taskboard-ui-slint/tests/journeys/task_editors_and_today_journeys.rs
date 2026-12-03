@@ -1281,7 +1281,9 @@ fn the_today_view_walks_completes_and_recommits() {
             // (the ten-step's apply discipline).
             harness.engine.settle(&harness.handle);
             let today = harness.handle.window().get_today_model();
-            let done_section = today.sections.row_data(3).expect("done section");
+            // The Done section is display slot 4 (the #1697 five-section
+            // arity: Upcoming occupies slot 3).
+            let done_section = today.sections.row_data(4).expect("done section");
             assert_eq!(done_section.count, 1, "done-placement");
 
             // The re-commit verb (UX R-4 D-8, #796: the round-10
