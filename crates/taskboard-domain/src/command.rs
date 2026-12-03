@@ -404,8 +404,12 @@ pub enum CommandOutcome {
     },
     /// The command closed these entries, post-stamp (entry-id ascending).
     TrackingStopped {
-        /// The stamped rows.
+        /// The stamped task time entries.
         entries: Vec<crate::tracking::TimeEntry>,
+        /// The stamped habit time entries (#1379, Batch 2a ruling 11a:
+        /// `StopTracking` is truly global across tasks and habits).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        habit_entries: Vec<crate::habit_time::HabitTimeEntry>,
     },
     /// The command opened the habit entry and closed the named ones
     /// (#1305, journey plan D-1/D-3; ids ascending per family).
@@ -458,6 +462,10 @@ pub enum CommandOutcome {
         /// The freshly minted completion event (the undo target).
         #[serde(default)]
         event: Option<crate::habit_event::HabitEventId>,
+        /// The same habit's open time entries closed at `now` by this log
+        /// (#1700, Batch 2a ruling 12a — D-T6 parity, narrow close).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        closed_entries: Vec<crate::ids::HabitTimeEntryId>,
     },
     /// The skip mark landed on this window (the current canonical
     /// window, R-4) — user-visible feedback naming where. `event` is
@@ -2928,24 +2936,45 @@ pub fn plan_command(
             })
         }
         StateCommand::StopTracking => {
-            if app
+            let any_task_open = app
                 .tracking
                 .entries
                 .values()
-                .all(|entry| entry.end.is_some())
-            {
+                .any(|entry| entry.end.is_none());
+            let any_habit_open = app
+                .habits
+                .time_log
+                .values()
+                .any(|entry| entry.end.is_none());
+            if !any_task_open && !any_habit_open {
                 return Ok(no_op());
             }
             let (closed_rows, touched_tasks) = close_all_open(app, now);
+            let closed_habit_rows = close_all_open_habits(app, now);
             let mut actions: Vec<PersistenceAction> = closed_rows
                 .iter()
                 .map(|row| PersistenceAction::UpsertTimeEntry(row.clone()))
                 .collect();
+            actions.extend(
+                closed_habit_rows
+                    .iter()
+                    .map(|row| PersistenceAction::UpsertHabitTimeEntry(row.clone())),
+            );
             actions.extend(flush_ops(&touched_tasks, ids, now));
+            let touched_boards: std::collections::BTreeSet<BoardId> = closed_habit_rows
+                .iter()
+                .filter_map(|row| app.habits.habits.get(&row.habit).map(|h| h.board))
+                .collect();
+            actions.extend(
+                touched_boards
+                    .into_iter()
+                    .map(|board| board_flush(board, ids, now)),
+            );
             Ok(CommandPlan {
                 actions,
                 outcome: CommandOutcome::TrackingStopped {
                     entries: closed_rows,
+                    habit_entries: closed_habit_rows,
                 },
             })
         }
@@ -3394,10 +3423,31 @@ pub fn plan_command(
                 .copied()
                 .unwrap_or(0);
             let event_id = event.id;
-            let actions = vec![
-                PersistenceAction::UpsertHabitEvent(event),
-                board_flush(habit.board, ids, now),
-            ];
+            // Narrow close (#1700, Batch 2a ruling 12a — D-T6 parity):
+            // logging a habit closes that habit's own open time entries
+            // at `now`; other habits' entries and running task entries
+            // stay open. `SkipHabit`/`UnskipHabit` do not close.
+            let closed_habit_rows: Vec<crate::habit_time::HabitTimeEntry> = app
+                .habits
+                .time_log
+                .values()
+                .filter(|entry| entry.habit == *id && entry.end.is_none())
+                .map(|entry| {
+                    let mut stamped = entry.clone();
+                    stamped.end = Some(now);
+                    stamped.updated_at = now;
+                    stamped
+                })
+                .collect();
+            let closed_entries: Vec<crate::ids::HabitTimeEntryId> =
+                closed_habit_rows.iter().map(|row| row.id).collect();
+            let mut actions = vec![PersistenceAction::UpsertHabitEvent(event)];
+            actions.extend(
+                closed_habit_rows
+                    .into_iter()
+                    .map(PersistenceAction::UpsertHabitTimeEntry),
+            );
+            actions.push(board_flush(habit.board, ids, now));
             Ok(CommandPlan {
                 actions,
                 outcome: CommandOutcome::HabitLogged {
@@ -3405,6 +3455,7 @@ pub fn plan_command(
                     window,
                     count,
                     event: Some(event_id),
+                    closed_entries,
                 },
             })
         }
@@ -10651,7 +10702,7 @@ mod tests {
         let foreign = tracked_entry(1, task_b(), T0 - 300, None);
         let app = with_entry(with_entry(app, foreign.clone()), mine.clone());
         let plan = run(&app, &outbox, &StateCommand::StopTracking).unwrap();
-        let CommandOutcome::TrackingStopped { entries } = &plan.outcome else {
+        let CommandOutcome::TrackingStopped { entries, .. } = &plan.outcome else {
             panic!("wrong receipt");
         };
         assert_eq!(
@@ -11121,6 +11172,7 @@ mod tests {
             },
             CommandOutcome::TrackingStopped {
                 entries: vec![entry.clone()],
+                habit_entries: vec![],
             },
             CommandOutcome::HabitTrackingStarted {
                 entry: habit_time_entry(raw_id(7_013)),
@@ -11145,6 +11197,7 @@ mod tests {
                 ),
                 count: 3,
                 event: Some(raw_id(7_014)),
+                closed_entries: vec![],
             },
             CommandOutcome::HabitSkipped {
                 habit: habit_id(),
@@ -13070,7 +13123,7 @@ mod tests {
                 tracked_entry(9, task_id(), T0 - 60, None),
             );
             let plan = run(&with_running, &outbox, &StateCommand::StopTracking).unwrap();
-            let CommandOutcome::TrackingStopped { entries } = &plan.outcome else {
+            let CommandOutcome::TrackingStopped { entries, .. } = &plan.outcome else {
                 panic!("wrong receipt");
             };
             assert_eq!(entries.len(), 1);
@@ -14489,6 +14542,144 @@ mod tests {
                 .count(),
             1,
             "the task entry is the one running timer"
+        );
+    }
+
+    #[test]
+    fn stop_tracking_closes_open_habit_entries_alone_and_with_tasks() {
+        // #1379 (Batch 2a ruling 11a): StopTracking is truly global —
+        // closes open habit time entries alone and alongside open task entries.
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let h_entry = habit_time_entry(1, habit_id(), T0 - 300, None);
+        app = with_habit_entry(app, h_entry.clone());
+
+        // Habit-only open -> closes habit entry, emits UpsertHabitTimeEntry + board flush.
+        let plan = run(&app, &outbox, &StateCommand::StopTracking).unwrap();
+        let CommandOutcome::TrackingStopped {
+            entries,
+            habit_entries,
+        } = &plan.outcome
+        else {
+            panic!("expected TrackingStopped, got {:?}", plan.outcome);
+        };
+        assert_eq!(entries.as_slice(), []);
+        assert_eq!(habit_entries.len(), 1);
+        assert_eq!(habit_entries[0].id, h_entry.id);
+        assert_eq!(habit_entries[0].end, Some(now()));
+        assert_eq!(habit_entries[0].updated_at, now());
+        assert!(plan.actions.iter().any(|a| matches!(
+            a,
+            PersistenceAction::UpsertHabitTimeEntry(row) if row.id == h_entry.id && row.end == Some(now())
+        )));
+        assert!(plan.actions.iter().any(|a| matches!(
+            a,
+            PersistenceAction::EnqueueOp(op) if matches!(op.op, LocalOp::FlushBoardAppData(_))
+        )));
+
+        // Both task and habit open -> closes both at `now`.
+        let stack = crate::ids::StackId::from(uuid::Uuid::from_u128(u128::from(STACK)));
+        app.tasks.insert(task_id(), task(11, stack, true));
+        let t_entry = tracked_entry(2, task_id(), T0 - 120, None);
+        app = with_entry(app, t_entry.clone());
+        let plan_both = run(&app, &outbox, &StateCommand::StopTracking).unwrap();
+        let CommandOutcome::TrackingStopped {
+            entries,
+            habit_entries,
+        } = &plan_both.outcome
+        else {
+            panic!("expected TrackingStopped, got {:?}", plan_both.outcome);
+        };
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, t_entry.id);
+        assert_eq!(entries[0].end, Some(now()));
+        assert_eq!(habit_entries.len(), 1);
+        assert_eq!(habit_entries[0].id, h_entry.id);
+        assert_eq!(habit_entries[0].end, Some(now()));
+    }
+
+    #[test]
+    fn log_habit_closes_own_open_time_entries_only() {
+        // #1700 (Batch 2a ruling 12a): LogHabit closes only that habit's
+        // open time entries at `now`; another habit's open entry and a
+        // running task entry stay open; SkipHabit/UnskipHabit do not close.
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let habit_a = habit_id();
+        let habit_b = crate::ids::HabitId::from(uuid::Uuid::from_u128(4_242_002));
+        let mut h_b = app.habits.habits[&habit_a].clone();
+        h_b.id = habit_b;
+        h_b.title = "Other habit".into();
+        app.habits.habits.insert(habit_b, h_b);
+
+        let stack = crate::ids::StackId::from(uuid::Uuid::from_u128(u128::from(STACK)));
+        app.tasks.insert(task_id(), task(11, stack, true));
+
+        let open_a = habit_time_entry(1, habit_a, T0 - 300, None);
+        let open_b = habit_time_entry(2, habit_b, T0 - 200, None);
+        let open_task = tracked_entry(3, task_id(), T0 - 100, None);
+        app = with_habit_entry(app, open_a.clone());
+        app = with_habit_entry(app, open_b.clone());
+        app = with_entry(app, open_task.clone());
+
+        // SkipHabit does NOT close open_a.
+        let skip_plan = run(&app, &outbox, &StateCommand::SkipHabit { habit: habit_a }).unwrap();
+        assert!(
+            !skip_plan
+                .actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::UpsertHabitTimeEntry(_)))
+        );
+
+        // UnskipHabit (after applying skip) does NOT close open_a.
+        let mut skipped_disk = crate::persistence::PersistedState {
+            boards: app.boards.clone(),
+            stacks: app.stacks.clone(),
+            tasks: app.tasks.clone(),
+            tracking: app.tracking.clone(),
+            habits: app.habits.clone(),
+            ..crate::persistence::PersistedState::default()
+        };
+        crate::persistence::apply_actions(&mut skipped_disk, &skip_plan.actions);
+        let mut skipped_app = app.clone();
+        skipped_app.habits = skipped_disk.habits;
+        let unskip_plan = run(
+            &skipped_app,
+            &outbox,
+            &StateCommand::UnskipHabit { habit: habit_a },
+        )
+        .unwrap();
+        assert!(
+            !unskip_plan
+                .actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::UpsertHabitTimeEntry(_)))
+        );
+
+        // LogHabit closes open_a ONLY; open_b and open_task stay open.
+        let log_plan = run(&app, &outbox, &StateCommand::LogHabit { habit: habit_a }).unwrap();
+        let CommandOutcome::HabitLogged { closed_entries, .. } = &log_plan.outcome else {
+            panic!("expected HabitLogged, got {:?}", log_plan.outcome);
+        };
+        assert_eq!(closed_entries, &vec![open_a.id]);
+        let closed_ids: Vec<_> = log_plan
+            .actions
+            .iter()
+            .filter_map(|a| match a {
+                PersistenceAction::UpsertHabitTimeEntry(row) if row.end == Some(now()) => {
+                    Some(row.id)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(closed_ids, vec![open_a.id]);
+        assert!(
+            !log_plan
+                .actions
+                .iter()
+                .any(|a| matches!(a, PersistenceAction::UpsertTimeEntry(_)))
         );
     }
     // ---- #1601 survivor kills (2026-11-29 mutation chunk) ------------

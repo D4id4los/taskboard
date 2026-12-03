@@ -988,14 +988,84 @@ impl FakeEngine {
                 }
                 StateCommand::StopTracking => {
                     let now = chrono::Utc::now();
-                    let newest = state
-                        .tracking
-                        .newest_open()
-                        .map(|entry| entry.id)
-                        .expect("an open entry to close");
-                    if let Some(entry) = state.tracking.entries.get_mut(&newest) {
-                        entry.end = Some(now);
-                        entry.updated_at = now;
+                    for entry in state.tracking.entries.values_mut() {
+                        if entry.end.is_none() {
+                            entry.end = Some(now);
+                            entry.updated_at = now;
+                        }
+                    }
+                    for entry in state.habits.time_log.values_mut() {
+                        if entry.end.is_none() {
+                            entry.end = Some(now);
+                            entry.updated_at = now;
+                        }
+                    }
+                }
+                StateCommand::StartHabitTracking { habit } => {
+                    let now = chrono::Utc::now();
+                    for entry in state.tracking.entries.values_mut() {
+                        if entry.end.is_none() {
+                            entry.end = Some(now);
+                            entry.updated_at = now;
+                        }
+                    }
+                    for entry in state.habits.time_log.values_mut() {
+                        if entry.end.is_none() {
+                            entry.end = Some(now);
+                            entry.updated_at = now;
+                        }
+                    }
+                    if let Some(h) = state.habits.habits.get(&habit) {
+                        let id = taskboard_domain::ids::HabitTimeEntryId::from(
+                            uuid::Uuid::from_u128(0x9000 + state.habits.time_log.len() as u128 + 1),
+                        );
+                        state.habits.time_log.insert(
+                            id,
+                            taskboard_domain::habit_time::HabitTimeEntry {
+                                id,
+                                habit,
+                                habit_title: h.title.clone(),
+                                start: now,
+                                end: None,
+                                created_at: now,
+                                updated_at: now,
+                                by: None,
+                            },
+                        );
+                    }
+                }
+                StateCommand::StopHabitTracking { habit } => {
+                    let now = chrono::Utc::now();
+                    for entry in state.habits.time_log.values_mut() {
+                        if entry.habit == habit && entry.end.is_none() {
+                            entry.end = Some(now);
+                            entry.updated_at = now;
+                        }
+                    }
+                }
+                StateCommand::LogHabit { habit } => {
+                    let now = chrono::Utc::now();
+                    if state.habits.habits.contains_key(&habit) {
+                        let id = taskboard_domain::habit_event::HabitEventId::from(
+                            uuid::Uuid::from_u128(0xa000 + state.habits.events.len() as u128 + 1),
+                        );
+                        state.habits.events.insert(
+                            id,
+                            taskboard_domain::habit_event::HabitEvent {
+                                id,
+                                habit,
+                                kind: taskboard_domain::habit_event::HabitEventKind::Completion,
+                                at: now,
+                                by: None,
+                                deleted: None,
+                            },
+                        );
+                        for entry in state.habits.time_log.values_mut() {
+                            if entry.habit == habit && entry.end.is_none() {
+                                entry.end = Some(now);
+                                entry.updated_at = now;
+                            }
+                        }
                     }
                 }
                 // The restore verbs' continuity (the undo-family
