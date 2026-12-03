@@ -35,6 +35,7 @@ use slint::ComponentHandle as _;
 use slint::Model as _;
 use taskboard_domain::{AppState, StateCommand};
 use taskboard_ui_slint::actions::ActionId;
+use taskboard_ui_slint::keymap::stroke::parse;
 use taskboard_ui_slint::{KeyboardState, UiSettings, View};
 
 fn keyboard(harness: &Harness) -> KeyboardState<'_> {
@@ -1211,14 +1212,19 @@ fn us5_s4_escape_cancels_the_editor() {
         harness.handle.dispatch_action(ActionId::HabitEdit);
         harness.driver.advance_time(0);
         assert_eq!(harness.handle.window().get_current_view(), View::TaskDetail);
-        // Stage a field edit, then Escape through the shared nav-back
-        // grammar.
+        // Stage a field edit, then the editor's own dismiss binding
+        // (BATCH 3b AMENDED 2026-12-03, #1780: the `HabitEditor` mask
+        // arms while the variant mounts — the editor owns raw Escape
+        // and every underlying binding, the `Ctrl+PageUp` nav chord
+        // the old shared nav-back grammar retired the editor with, is
+        // deliberately masked like the `HabitHistory` dialog's; the
+        // cancel still stages nothing).
         harness
             .handle
             .window()
             .invoke_habit_time_edited("07:30".into());
         harness.driver.advance_time(0);
-        harness.press(ActionId::NavPrevView);
+        harness.stroke(parse("Escape").expect("Escape parses"));
         harness.driver.advance_time(0);
         assert_ne!(
             harness.handle.window().get_current_view(),

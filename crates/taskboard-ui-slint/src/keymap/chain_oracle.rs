@@ -59,7 +59,7 @@ struct NamedChain {
     contexts: Vec<ContextId>,
 }
 
-fn shell_modal_chains() -> [(&'static str, KeymapShell); 5] {
+fn shell_modal_chains() -> [(&'static str, KeymapShell); 6] {
     [
         (
             "notification-surface",
@@ -86,6 +86,14 @@ fn shell_modal_chains() -> [(&'static str, KeymapShell); 5] {
             "habit-quota",
             KeymapShell {
                 habit_quota: true,
+                ..KeymapShell::default()
+            },
+        ),
+        (
+            "habit-editor",
+            KeymapShell {
+                habit_editor: true,
+                view: Some(ContextId::TaskDetail),
                 ..KeymapShell::default()
             },
         ),

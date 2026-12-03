@@ -14,6 +14,25 @@ use crate::router::UiEffect;
 use crate::view_state::Flow;
 
 impl Adapter {
+    /// The habit editor's cancel funnel (#1780): the ONE body both
+    /// the `habit-editor-cancelled` seam (the chevron/Cancel clicks)
+    /// and the `MenuBack` ladder's `HabitEditor` arm (Escape /
+    /// `Ctrl+g`) run — the click ≡ key law by construction. Draft
+    /// clear → the armed shared flow discards → the origin return →
+    /// the mutation pass. Zero state commands, always.
+    pub(in crate::adapter) fn cancel_habit_editor(&mut self, window: &AppWindow) {
+        self.habit_edit_draft = None;
+        // US-10: an armed shared flow stages nothing on cancel (the
+        // landed staging law) — the buffer dies with the flow.
+        self.view_state.discard_edit();
+        // The origin return (#1303): the recorded entry snapshot
+        // restores — never the `NavFocusBoard` hard-route (Today
+        // stays Today, Board stays Board).
+        let outcomes = self.view_state.close_habit_editor();
+        self.apply_outcomes(window, &outcomes);
+        self.finish_mutation(window);
+    }
+
     pub(in crate::adapter) fn apply_effect(&mut self, window: &AppWindow, effect: UiEffect) {
         self.begin_refresh_batch();
         self.apply_effect_inner(window, effect);
@@ -225,6 +244,12 @@ impl Adapter {
                     // #1744: mirror `on_habits_quota_dismissed`
                     // (zero state commands, clean close).
                     self.disarm_habit_quota(window);
+                } else if self.shell.habit_editor {
+                    // #1780: the editor's own dismiss binding heads
+                    // the ladder while the variant mounts — the SAME
+                    // funnel the chevron click runs (click ≡ key by
+                    // construction).
+                    self.cancel_habit_editor(window);
                 } else {
                     self.apply_close_menu(window);
                 }

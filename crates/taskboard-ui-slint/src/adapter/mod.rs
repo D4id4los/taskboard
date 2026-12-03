@@ -1678,6 +1678,7 @@ impl crate::UiHandle {
                 | ContextId::RecurEditor
                 | ContextId::HabitHistory
                 | ContextId::HabitQuota
+                | ContextId::HabitEditor
                 | ContextId::BoardColorPick
                 | ContextId::UndoPicker
                 | ContextId::AlarmWindow

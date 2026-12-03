@@ -685,6 +685,11 @@ expression: rows
         - sequence:
             - Escape
           action: menu.dismiss
+    - context: habit-editor
+      bindings:
+        - sequence:
+            - Escape
+          action: menu.dismiss
     - context: board-color-pick
       bindings:
         - sequence:
@@ -1618,6 +1623,14 @@ expression: rows
         - sequence:
             - Ctrl+g
           action: menu.dismiss
+    - context: habit-editor
+      bindings:
+        - sequence:
+            - Escape
+          action: menu.dismiss
+        - sequence:
+            - Ctrl+g
+          action: menu.dismiss
     - context: board-color-pick
       bindings:
         - sequence:
@@ -2245,6 +2258,11 @@ expression: rows
             - Escape
           action: menu.dismiss
     - context: habit-quota
+      bindings:
+        - sequence:
+            - Escape
+          action: menu.dismiss
+    - context: habit-editor
       bindings:
         - sequence:
             - Escape

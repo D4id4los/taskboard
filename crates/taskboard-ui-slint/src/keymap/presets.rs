@@ -122,6 +122,11 @@ impl Preset {
             ContextId::ExportDialog,
             ContextId::HabitHistory,
             ContextId::HabitQuota,
+            // The full habit editor (#1780): a total mask like
+            // `HabitHistory` — while the variant mounts as the
+            // TaskDetail root, the editor's own dismiss binding heads
+            // the ladder (the fields' `ViInsert` masked).
+            ContextId::HabitEditor,
             ContextId::BoardColorPick,
             ContextId::UndoPicker,
             // The alarm window (T-22, #805): a total mask like the
@@ -438,6 +443,10 @@ const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     // #1744: `ContextId::HabitQuota` masks underlying Today bindings while
     // the habit quota popover is mounted.
     (ActionId::MenuDismiss, ContextId::HabitQuota, &["Escape"]),
+    // #1780: `ContextId::HabitEditor` masks the mounted editor's fields'
+    // `ViInsert` while the full habit editor mounts as the TaskDetail
+    // root.
+    (ActionId::MenuDismiss, ContextId::HabitEditor, &["Escape"]),
     // #1745: `ContextId::BoardColorPick` masks underlying Board bindings
     // while the swatch strip is mounted.
     (
@@ -454,6 +463,7 @@ const EMACS_MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::ModeNormal, ContextId::RecurEditor, &["Ctrl+g"]),
     (ActionId::MenuDismiss, ContextId::HabitHistory, &["Ctrl+g"]),
     (ActionId::MenuDismiss, ContextId::HabitQuota, &["Ctrl+g"]),
+    (ActionId::MenuDismiss, ContextId::HabitEditor, &["Ctrl+g"]),
     (
         ActionId::TaskMoveCancel,
         ContextId::BoardColorPick,
