@@ -2286,6 +2286,24 @@ impl ActionRouter {
                 }),
                 _ => DispatchOutcome::NoTarget,
             },
+            // The start-only twin (#1448, ruling 23a): stamps the
+            // scheduled START to today's day-window start and leaves any
+            // existing due date untouched (the sparse mask's `duedate`
+            // arm stays `None`). Menu-only (R-5).
+            ActionId::TaskStartToday => {
+                match (ctx.focused_task, ctx.day_window, ctx.today_first_instant) {
+                    (Some(id), Some(_), Some(first)) => {
+                        DispatchOutcome::Command(StateCommand::UpdateTask {
+                            id,
+                            changes: taskboard_domain::TaskChanges {
+                                scheduled: Some(Some(first)),
+                                ..taskboard_domain::TaskChanges::default()
+                            },
+                        })
+                    }
+                    _ => DispatchOutcome::NoTarget,
+                }
+            }
             // The effort row's keyboard pair (J3 US-4, round 9 chunk
             // 11): edit is a *focus* verb — it arms nothing and
             // commits nothing (the M9 commit-on-focus-loss law; the
@@ -2703,6 +2721,46 @@ mod tests {
             ActionRouter::dispatch(ActionId::TaskScheduleTomorrow, &tomorrowless),
             DispatchOutcome::NoTarget,
             "tomorrow without its pair facts is NoTarget"
+        );
+    }
+
+    /// #1448 (ruling 23a, US-54/S1): the start-only `TaskStartToday`
+    /// verb routes the exact sparse START mask — `scheduled` = today's
+    /// window start, the `duedate` arm stays `None` (an existing due
+    /// date is never overwritten) — and refuses typed (`NoTarget`)
+    /// without a focused task or without the window-start fact.
+    #[test]
+    fn task_start_today_routes_the_start_only_mask_and_refuses_unfocused() {
+        let first = chrono::Utc::now();
+        let mut scheduled = ctx(true);
+        scheduled.day_window = Some((first, first));
+        scheduled.today_first_instant = Some(first);
+        let id = scheduled.focused_task.expect("focused");
+        assert_eq!(
+            ActionRouter::dispatch(ActionId::TaskStartToday, &scheduled),
+            DispatchOutcome::Command(StateCommand::UpdateTask {
+                id,
+                changes: taskboard_domain::TaskChanges {
+                    scheduled: Some(Some(first)),
+                    ..taskboard_domain::TaskChanges::default()
+                },
+            }),
+            "start-today commits the start-only sparse mask"
+        );
+
+        // Unfocused refuses.
+        assert_eq!(
+            ActionRouter::dispatch(ActionId::TaskStartToday, &ctx(false)),
+            DispatchOutcome::NoTarget,
+            "start-today without a focused task is NoTarget"
+        );
+        // A window without the start fact refuses.
+        let mut windowless = ctx(true);
+        windowless.day_window = Some((first, first));
+        assert_eq!(
+            ActionRouter::dispatch(ActionId::TaskStartToday, &windowless),
+            DispatchOutcome::NoTarget,
+            "start-today without the window-start fact is NoTarget"
         );
     }
 

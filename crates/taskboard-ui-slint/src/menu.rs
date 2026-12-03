@@ -244,6 +244,7 @@ const TASK_CURATED_CORE: &[ActionId] = &[
     ActionId::TaskScheduleToday,
     ActionId::TaskScheduleTomorrow,
     ActionId::TaskUnschedule,
+    ActionId::TaskStartToday,
     ActionId::TaskTrackStart,
     ActionId::TaskTrackStop,
     ActionId::TaskToggleTracker,
@@ -438,14 +439,19 @@ pub fn context_entries(keymap: &Keymap, chain: &[ContextId]) -> Vec<MenuEntry> {
 }
 
 /// The multi-selection menu's row set (UX-R8 D-6, US-4/S3, W-5): the
-/// multi-sensible verbs only — complete then delete (the BF-W-N2
-/// destructive-last rule is the row order). Single-target-only rows
-/// (tracking arms, series/habit verbs, open/entries, and chunk 5's
-/// quick schedule family) are **withheld, not greyed** (C-4). Chunk 5
-/// builds the menu grammar (the applicable-row filter + submenus);
-/// this named const is the row set the selection branch hands it —
-/// the named-const-slice pattern, never a re-pasted row block.
-pub const TASK_CONTEXT_MULTI: &[ActionId] = &[ActionId::TaskComplete, ActionId::TaskDelete];
+/// multi-sensible verbs only — complete, the start-only schedule twin
+/// (#1448, ruling 23a), then delete (the BF-W-N2 destructive-last rule
+/// is the row order). Single-target-only rows (tracking arms,
+/// series/habit verbs, open/entries, and chunk 5's quick schedule
+/// family) are **withheld, not greyed** (C-4). Chunk 5 builds the
+/// menu grammar (the applicable-row filter + submenus); this named
+/// const is the row set the selection branch hands it — the
+/// named-const-slice pattern, never a re-pasted row block.
+pub const TASK_CONTEXT_MULTI: &[ActionId] = &[
+    ActionId::TaskComplete,
+    ActionId::TaskStartToday,
+    ActionId::TaskDelete,
+];
 
 /// The habit row context menu's curated core (H2 D4): the top-level
 /// rows in declared order — log, undo, the make-up valve, the
@@ -600,6 +606,7 @@ pub const TASK_CONTEXT: &[ActionId] = &[
     ActionId::TaskScheduleToday,
     ActionId::TaskScheduleTomorrow,
     ActionId::TaskUnschedule,
+    ActionId::TaskStartToday,
     ActionId::ReminderSnooze,
     ActionId::ReminderMute,
     ActionId::ReminderUnmute,
@@ -1248,6 +1255,9 @@ mod tests {
             ActionId::TaskScheduleToday,
             ActionId::TaskScheduleTomorrow,
             ActionId::TaskUnschedule,
+            // #1448: the start-only twin joins at rank 106, directly
+            // after Unschedule (103) and ahead of ReminderSnooze (110).
+            ActionId::TaskStartToday,
             ActionId::ReminderSnooze,
             ActionId::ReminderMute,
             ActionId::ReminderUnmute,
@@ -2269,6 +2279,63 @@ mod tests {
                     "the unbound row invents no hint: {row:?}"
                 ),
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod task_start_today_menu_tests {
+    use super::*;
+
+    /// #1448 (ruling 23a, US-54/S2/S3): `TaskStartToday` sits in
+    /// `TASK_CONTEXT_MULTI` ahead of the destructive `TaskDelete`
+    /// (BF-W-N2), renders on the single-select task context and the
+    /// Task group page, and stays OUT of both quick bars (menu-only,
+    /// R-5 — the 4-icon bars stay at their uncluttered set).
+    #[test]
+    fn task_start_today_is_menu_only_and_multi_ordered_before_delete() {
+        // Multi-select grammar: complete, start-today, delete (destructive last).
+        let multi = TASK_CONTEXT_MULTI;
+        let delete_pos = multi
+            .iter()
+            .position(|id| *id == ActionId::TaskDelete)
+            .expect("delete in the multi set");
+        let start_pos = multi
+            .iter()
+            .position(|id| *id == ActionId::TaskStartToday)
+            .expect("start-today in the multi set");
+        assert!(
+            start_pos < delete_pos,
+            "start-today renders ahead of the destructive delete (BF-W-N2)"
+        );
+        assert!(TASK_CONTEXT.contains(&ActionId::TaskStartToday));
+        assert!(TASK_CURATED_CORE.contains(&ActionId::TaskStartToday));
+
+        // Menu-only: absent from both quick bars.
+        let single_shown = |bar: &[QuickBarEntry]| -> Vec<ActionId> {
+            bar.iter().filter(|e| e.visible).map(|e| e.action).collect()
+        };
+        for (sched, tracked, other) in [
+            (false, false, false),
+            (false, false, true),
+            (true, true, false),
+        ] {
+            let bar = task_quick_bar(sched, tracked, other);
+            assert!(
+                !single_shown(&bar).contains(&ActionId::TaskStartToday),
+                "the single quick bar excludes start-today"
+            );
+        }
+        for (count, any_sched, tracked, other) in [
+            (2, false, 0, false),
+            (3, true, 1, false),
+            (1, false, 0, true),
+        ] {
+            let bar = multi_quick_bar(count, any_sched, tracked, other);
+            assert!(
+                !single_shown(&bar).contains(&ActionId::TaskStartToday),
+                "the multi quick bar excludes start-today"
+            );
         }
     }
 }
