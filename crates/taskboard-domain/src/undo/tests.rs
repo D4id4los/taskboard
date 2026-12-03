@@ -1794,6 +1794,164 @@ fn undo_of_task_reorder_restores_the_whole_stack() {
 }
 
 #[test]
+fn us73_s1_move_tasks_to_gap_undo_restores_the_pre_move_arrangement() {
+    // Ruling 39a (2026-12-03, #1695 + #1355): the unified mint rides
+    // the reorder inverse class — one undo restores every touched
+    // row's (stack, order): the cross-stack mover AND the target
+    // stack's renumbered neighbours (the source stack's remaining rows
+    // are untouched — sparse orders are the canonical sort's input,
+    // never renumbered across stacks), each guarded by its position
+    // watermark. The restore leg and the refusal leg need separate
+    // journal lines (an undo followed by a new edit forks the line),
+    // so each runs on its own fixture.
+    let canonical = |h: &Harness| -> Vec<_> {
+        let mut rows: Vec<(crate::ids::StackId, i64, _)> = h
+            .disk
+            .tasks
+            .values()
+            .map(|t| (t.stack, t.order, t.id))
+            .collect();
+        rows.sort();
+        rows.into_iter().map(|(stack, _, id)| (stack, id)).collect()
+    };
+    // The restore leg: move → undo restores the whole arrangement.
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack_a = h.stack(board);
+    let stack_b = h.stack(board);
+    let a = h.task(stack_a, "a");
+    let b = h.task(stack_a, "b");
+    let c = h.task(stack_b, "c");
+    let before = canonical(&h);
+    h.exec(&StateCommand::MoveTasksToGap {
+        tasks: vec![b],
+        stack: stack_b,
+        gap: 0,
+    })
+    .expect("moved");
+    assert_eq!(
+        canonical(&h),
+        vec![(stack_a, a), (stack_b, b), (stack_b, c)],
+        "the mover joined stack b's top; the target stack renumbered dense"
+    );
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert_eq!(
+        canonical(&h),
+        before,
+        "every touched row's (stack, order) restored in one step"
+    );
+
+    // The refusal leg (its own line): an interleaved position-stamping
+    // write on a watermarked row (the mover — the aim's untouched rows
+    // carry no pre-image) diverges the entry's recorded stamps once
+    // its own undo consumed the head — the move's undo then refuses
+    // typed, never a partial restore.
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack_a = h.stack(board);
+    let stack_b = h.stack(board);
+    let b = h.task(stack_a, "b");
+    h.task(stack_b, "c");
+    let post_move = {
+        h.exec(&StateCommand::MoveTasksToGap {
+            tasks: vec![b],
+            stack: stack_b,
+            gap: 0,
+        })
+        .expect("moved");
+        canonical(&h)
+    };
+    h.exec(&StateCommand::MoveTask {
+        id: b,
+        stack: stack_a,
+        order: 5,
+    })
+    .expect("interleaved write");
+    h.exec(&StateCommand::Undo)
+        .expect("the interleaved write undoes first");
+    let refused = h.exec(&StateCommand::Undo);
+    assert!(
+        matches!(refused, Err(CommandError::TargetNoLongerInvertible { .. })),
+        "the interleaved write refuses the move's undo"
+    );
+    assert_eq!(
+        canonical(&h),
+        post_move,
+        "the refusal landed no partial restore"
+    );
+}
+
+#[test]
+fn move_tasks_to_gap_redo_replays_the_same_aim() {
+    // Redo determinism (US-73/AC-3): the resolution is a pure function
+    // of apply-time state, so redo re-applies the same splice — the
+    // post sequence again.
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack_a = h.stack(board);
+    let stack_b = h.stack(board);
+    let a = h.task(stack_a, "a");
+    let b = h.task(stack_a, "b");
+    let c = h.task(stack_b, "c");
+    let canonical = |h: &Harness| -> Vec<_> {
+        let mut rows: Vec<(crate::ids::StackId, i64, _)> = h
+            .disk
+            .tasks
+            .values()
+            .map(|t| (t.stack, t.order, t.id))
+            .collect();
+        rows.sort();
+        rows.into_iter().map(|(stack, _, id)| (stack, id)).collect()
+    };
+    h.exec(&StateCommand::MoveTasksToGap {
+        tasks: vec![b],
+        stack: stack_b,
+        gap: 0,
+    })
+    .expect("moved");
+    let post = canonical(&h);
+    assert_eq!(post, vec![(stack_a, a), (stack_b, b), (stack_b, c)]);
+    h.exec(&StateCommand::Undo).expect("undone");
+    h.exec(&StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .expect("redone");
+    assert_eq!(canonical(&h), post, "redo replays the same aim");
+    let _ = c;
+}
+
+#[test]
+fn move_tasks_to_gap_labels_the_head_entry() {
+    // The journal entry exists with a label arm (presence, never the
+    // phrase — the journeys-suite law): the head entry's command is
+    // the move, the derived view projects a non-empty label.
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack_a = h.stack(board);
+    let stack_b = h.stack(board);
+    let b = h.task(stack_a, "b");
+    h.task(stack_b, "c");
+    h.exec(&StateCommand::MoveTasksToGap {
+        tasks: vec![b],
+        stack: stack_b,
+        gap: 0,
+    })
+    .expect("moved");
+    let head_id = h.journal.head.expect("the move journaled a head");
+    let entry = h.journal.entry(head_id).expect("the head entry resolves");
+    assert!(
+        matches!(entry.command, StateCommand::MoveTasksToGap { .. }),
+        "the head entry carries the move"
+    );
+    assert!(
+        !crate::journal::command_label(&entry.command).is_empty(),
+        "the arm carries a label"
+    );
+    let view = crate::journal::UndoView::derive(&h.journal);
+    assert!(view.head_label.is_some(), "the head projects a label");
+}
+
+#[test]
 fn undo_of_rename_stack_restores_the_title() {
     let mut h = Harness::new();
     let board = h.board();
@@ -2484,6 +2642,14 @@ fn every_arm_journals_entry_or_nothing() {
             id: task,
             stack,
             order: 3,
+        },
+        // The unified move mint (ruling 39a): a real crossing (the task
+        // is not already at the aimed slot) — one journaled entry like
+        // its TaskReorder/MoveTask siblings.
+        StateCommand::MoveTasksToGap {
+            tasks: vec![task],
+            stack,
+            gap: 3,
         },
         StateCommand::DeleteTask { id: task },
         StateCommand::CreateStack {

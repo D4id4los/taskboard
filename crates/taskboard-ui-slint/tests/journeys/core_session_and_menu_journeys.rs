@@ -205,10 +205,10 @@ fn the_ten_step_keyboard_session() {
             !harness.handle.window().get_flow_hint_model().visible,
             "the confirm ends the flow hint"
         );
-        harness.assert_commands(&[StateCommand::MoveTask {
-            id: created,
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![created],
             stack: fixture.stack_b,
-            order: 1,
+            gap: 1,
         }]);
         harness.engine.settle(&harness.handle);
         assert_eq!(

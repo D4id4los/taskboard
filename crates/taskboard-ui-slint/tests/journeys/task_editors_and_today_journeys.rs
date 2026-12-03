@@ -1366,10 +1366,10 @@ fn the_inbox_triage_moves_across_the_board_edge() {
         harness
             .handle
             .dispatch_action(taskboard_ui_slint::actions::ActionId::TaskEdit);
-        harness.assert_commands(&[StateCommand::MoveTask {
-            id: caught,
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![caught],
             stack: fixture.stack_c,
-            order: 1,
+            gap: 1,
         }]);
 
         // The fake engine applies the move on settle; the chip

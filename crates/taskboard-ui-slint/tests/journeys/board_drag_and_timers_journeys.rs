@@ -51,9 +51,10 @@ fn drag_surface(harness: &Harness) -> (bool, String, i32) {
 
 /// The D-F acceptance (b): press-hold-drag past the slop lifts the
 /// ghost (the source card dims), moving over another column
-/// highlights it, and the release dispatches **the same `MoveTask`**
-/// the keyboard flow confirms — two mounts, one fixture shape, one
-/// literal expected command.
+/// highlights it, and the release dispatches **the same
+/// `MoveTasksToGap`** the keyboard flow confirms — two mounts, one
+/// fixture shape, one literal expected command (ruling 39a's command
+/// shape; the landing is byte-identical to the retired append mint).
 #[test]
 fn the_pointer_drag_drops_the_keyboard_move_command() {
     let (fixture, state) = fixture::golden_state();
@@ -63,10 +64,10 @@ fn the_pointer_drag_drops_the_keyboard_move_command() {
         .find(|task| task.title == "task-0")
         .map(|task| task.id)
         .expect("the fixture's first task");
-    let expected = StateCommand::MoveTask {
-        id: task0,
+    let expected = StateCommand::MoveTasksToGap {
+        tasks: vec![task0],
         stack: fixture.stack_b,
-        order: 1,
+        gap: 1,
     };
 
     // The drag path.
@@ -246,10 +247,14 @@ fn the_drag_surface_survives_interleaved_refreshes() {
         assert_eq!(target, 1, "the highlight re-derives");
         harness.driver.release_at(hx, hy);
         harness.driver.advance_time(0);
-        harness.assert_commands(&[StateCommand::MoveTask {
-            id: task0,
+        // The column-level release is the append aim: the mid-drag
+        // insert left stack b holding two rows, so the append gap is 2
+        // (the retired mint's absolute order read 1 — the same
+        // canonical landing, the removed collision-by-tie luck).
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![task0],
             stack: fixture.stack_b,
-            order: 1,
+            gap: 2,
         }]);
     });
 }

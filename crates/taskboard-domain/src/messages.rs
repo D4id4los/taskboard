@@ -106,6 +106,33 @@ pub enum StateCommand {
         /// Gap index into the stack's current live sequence.
         target: usize,
     },
+    /// Move one or more tasks to a (stack, gap) aim — the ONE move
+    /// mint (ruling 39a, 2026-12-03, #1695 + #1355): the UI's pointer
+    /// drop, the keyboard confirm and the multi-selection drop all
+    /// build this command (`order.rs::move_aim_command` /
+    /// `order.rs::move_set_aim_command`), so command equivalence is by
+    /// construction and every aim — same-stack, cross-stack, interior,
+    /// gap 0, dense — is expressible. The engine resolves the gap over
+    /// the target stack's canonical `(order, id)` live rows EXCLUDING
+    /// the moved set, splices the set at the clamped gap in payload
+    /// order, and renumbers dense. Deliberate leniencies, documented
+    /// here and pinned in the tests: dead members are absorbed
+    /// (dropped, the rest land), an all-dead `tasks` is the accepted
+    /// no-op, `gap` past the end clamps to the append slot, duplicate
+    /// members collapse to their first occurrence. `MoveTask` stays
+    /// the CLI's absolute verb and the undo inverse's payload;
+    /// `TaskReorder` stays as a legacy alias whose arm delegates here
+    /// (journal decode compatibility).
+    MoveTasksToGap {
+        /// The moved tasks in the caller's anchor order (single move =
+        /// one member).
+        tasks: Vec<TaskId>,
+        /// The target stack (same-stack aims included).
+        stack: StackId,
+        /// Gap index into the target stack's live sequence excluding
+        /// the moved set.
+        gap: usize,
+    },
     /// Delete (tombstone) a task.
     DeleteTask {
         /// Task to delete.

@@ -317,7 +317,9 @@ fn apply_compact_move(state: &mut AppState, id: taskboard_domain::TaskId, up: bo
 /// The same-stack task reorder's fake-side resolution (B3, 2026-11-24
 /// #1247 — the engine's `task_reorder_plan` mirrored verbatim): the
 /// canonical `(order, id)` row source, the clamped gap, the in-place
-/// no-op and the dense renumber — fake ≡ engine by construction.
+/// no-op and the dense renumber — fake ≡ engine by construction. The
+/// Today compact-move pair's helper (ruling 39a retired the
+/// `TaskReorder` arm; the pair still resolves through this shape).
 fn apply_task_reorder(state: &mut AppState, id: taskboard_domain::TaskId, target: usize) {
     let Some(subject) = state.tasks.get(&id).cloned() else {
         return;
@@ -344,6 +346,69 @@ fn apply_task_reorder(state: &mut AppState, id: taskboard_domain::TaskId, target
     };
     rows.insert(insert_at, moved);
     for (index, mut row) in rows.into_iter().enumerate() {
+        row.order = i64::try_from(index).expect("stack length fits i64");
+        if let Some(stored) = state.tasks.get_mut(&row.id) {
+            *stored = row;
+        }
+    }
+}
+
+/// The unified move mint's fake-side resolution (ruling 39a, #1695 +
+/// #1355 — the engine's `move_tasks_to_gap_plan` mirrored): the
+/// canonical `(order, id)` remaining rows minus the live members, the
+/// clamped gap, the identity no-op, the splice in payload order and
+/// the dense renumber — no ledger face, matching the reorder's
+/// posture (the undo watermark does not ride the fake).
+fn apply_move_tasks_to_gap(
+    state: &mut AppState,
+    tasks: &[taskboard_domain::TaskId],
+    stack: taskboard_domain::StackId,
+    gap: usize,
+) {
+    let mut members: Vec<taskboard_domain::TaskId> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for id in tasks {
+        if seen.insert(*id)
+            && state
+                .tasks
+                .get(id)
+                .is_some_and(taskboard_domain::Task::is_live)
+        {
+            members.push(*id);
+        }
+    }
+    if members.is_empty() {
+        return;
+    }
+    let set: std::collections::BTreeSet<taskboard_domain::TaskId> =
+        members.iter().copied().collect();
+    let mut remaining: Vec<taskboard_domain::entities::Task> = state
+        .tasks
+        .values()
+        .filter(|t| t.is_live() && t.stack == stack && !set.contains(&t.id))
+        .cloned()
+        .collect();
+    remaining.sort_by_key(|t| (t.order, t.id));
+    let gap = gap.min(remaining.len());
+    let mut post: Vec<taskboard_domain::entities::Task> = remaining[..gap].to_vec();
+    post.extend(members.iter().filter_map(|id| state.tasks.get(id).cloned()));
+    post.extend(remaining[gap..].iter().cloned());
+    let mut current: Vec<taskboard_domain::TaskId> = state
+        .tasks
+        .values()
+        .filter(|t| t.is_live() && t.stack == stack)
+        .map(|t| t.id)
+        .collect();
+    current.sort_by_key(|id| {
+        let t = &state.tasks[id];
+        (t.order, t.id)
+    });
+    let post_ids: Vec<taskboard_domain::TaskId> = post.iter().map(|t| t.id).collect();
+    if post_ids == current {
+        return;
+    }
+    for (index, mut row) in post.into_iter().enumerate() {
+        row.stack = stack;
         row.order = i64::try_from(index).expect("stack length fits i64");
         if let Some(stored) = state.tasks.get_mut(&row.id) {
             *stored = row;
@@ -674,12 +739,15 @@ impl FakeEngine {
                 StateCommand::TaskMoveDown { id } => {
                     apply_compact_move(&mut state, id, false);
                 }
-                // The same-stack reorder's continuity half (B3,
-                // 2026-11-24 #1247): the engine's `task_reorder_plan`
-                // mirrored — the canonical row source, the clamped
-                // gap, the dense renumber.
-                StateCommand::TaskReorder { id, target } => {
-                    apply_task_reorder(&mut state, id, target);
+                // The unified move mint's continuity half (ruling 39a,
+                // #1695 + #1355): the engine's `move_tasks_to_gap_plan`
+                // mirrored — the remaining-minus-members row source,
+                // the clamped gap, the splice in payload order, the
+                // dense renumber. No UI path mints the legacy
+                // `TaskReorder` any more, so the fake carries no arm
+                // for it.
+                StateCommand::MoveTasksToGap { tasks, stack, gap } => {
+                    apply_move_tasks_to_gap(&mut state, &tasks, stack, gap);
                 }
                 // The habit reorder's continuity half (#1198 chunk
                 // A1 D1): the engine's resolution mirrored (the

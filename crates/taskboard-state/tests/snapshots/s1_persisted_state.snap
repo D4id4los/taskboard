@@ -65,8 +65,8 @@ tasks:
     duedate: "1970-01-02T10:00:00Z"
     scheduled: ~
     done: "1970-01-01T10:04:00Z"
-    stack: 00000000-0000-0000-0000-000000000010
-    order: 9
+    stack: 00000000-0000-0000-0000-000000000001
+    order: 0
     label_memberships:
       00000000-0000-0000-0000-00000000000b:
         Added:
@@ -84,14 +84,14 @@ tasks:
       duedate: "1970-01-01T10:03:00Z"
       scheduled: "1970-01-01T10:02:00Z"
       done: "1970-01-01T10:04:00Z"
-      position: "1970-01-01T10:08:00Z"
+      position: "1970-01-01T10:09:00Z"
       effort: "1970-01-01T10:02:00Z"
       importance: "1970-01-01T10:02:00Z"
       urgency: "1970-01-01T10:02:00Z"
       recur: "1970-01-01T10:02:00Z"
       kind: "1970-01-01T10:02:00Z"
       archived: "1970-01-01T10:02:00Z"
-      deleted: "1970-01-01T10:09:00Z"
+      deleted: "1970-01-01T10:10:00Z"
     authors:
       title: ~
       description: ~
@@ -138,12 +138,16 @@ outbox:
     op:
       CreateStack: 00000000-0000-0000-0000-000000000010
     queued_at: "1970-01-01T10:07:00Z"
+  - op_id: 00000000-0000-0000-0000-000000000016
+    op:
+      FlushBoardAppData: 00000000-0000-0000-0000-000000000001
+    queued_at: "1970-01-01T10:09:00Z"
 validators: {}
 sync:
   00000000-0000-0000-0000-000000000001:
     phase: Idle
     last_success: ~
-    pending_ops: 3
+    pending_ops: 4
     counters:
       cycles: 0
       pushes: 0
@@ -623,11 +627,14 @@ journal:
       pushed: false
       board: 00000000-0000-0000-0000-000000000001
       created_at: "1970-01-01T10:08:00Z"
-    - id: 00000000-0000-0000-0000-000000000015
+    - id: 00000000-0000-0000-0000-000000000017
       parent: 00000000-0000-0000-0000-000000000014
       command:
-        DeleteTask:
-          id: 00000000-0000-0000-0000-000000000004
+        MoveTasksToGap:
+          tasks:
+            - 00000000-0000-0000-0000-000000000004
+          stack: 00000000-0000-0000-0000-000000000001
+          gap: 0
       facts:
         PreImages:
           images:
@@ -693,14 +700,102 @@ journal:
                     duedate: "1970-01-01T10:03:00Z"
                     scheduled: "1970-01-01T10:02:00Z"
                     done: "1970-01-01T10:04:00Z"
-                    position: "1970-01-01T10:08:00Z"
+                    position: "1970-01-01T10:09:00Z"
                     effort: "1970-01-01T10:02:00Z"
                     importance: "1970-01-01T10:02:00Z"
                     urgency: "1970-01-01T10:02:00Z"
                     recur: "1970-01-01T10:02:00Z"
                     kind: "1970-01-01T10:02:00Z"
                     archived: "1970-01-01T10:02:00Z"
-                    deleted: "1970-01-01T10:09:00Z"
+                    deleted: "1970-01-01T10:02:00Z"
+                  memberships:
+                    00000000-0000-0000-0000-00000000000b:
+                      Added:
+                        at: "1970-01-01T10:06:00Z"
+      ops:
+        - 00000000-0000-0000-0000-000000000015
+        - 00000000-0000-0000-0000-000000000016
+      pushed: false
+      board: 00000000-0000-0000-0000-000000000001
+      created_at: "1970-01-01T10:09:00Z"
+    - id: 00000000-0000-0000-0000-000000000018
+      parent: 00000000-0000-0000-0000-000000000017
+      command:
+        DeleteTask:
+          id: 00000000-0000-0000-0000-000000000004
+      facts:
+        PreImages:
+          images:
+            - Task:
+                id: 00000000-0000-0000-0000-000000000004
+                before:
+                  id: 00000000-0000-0000-0000-000000000004
+                  remote: ~
+                  title: write report
+                  description: draft the Q4 report
+                  duedate: "1970-01-02T10:00:00Z"
+                  scheduled: ~
+                  done: "1970-01-01T10:04:00Z"
+                  stack: 00000000-0000-0000-0000-000000000001
+                  order: 0
+                  label_memberships:
+                    00000000-0000-0000-0000-00000000000b:
+                      Added:
+                        at: "1970-01-01T10:06:00Z"
+                  effort: ~
+                  importance: ~
+                  urgency: ~
+                  recur: ~
+                  kind: standard
+                  archived: false
+                  deleted: false
+                  clocks:
+                    title: "1970-01-01T10:02:00Z"
+                    description: "1970-01-01T10:03:00Z"
+                    duedate: "1970-01-01T10:03:00Z"
+                    scheduled: "1970-01-01T10:02:00Z"
+                    done: "1970-01-01T10:04:00Z"
+                    position: "1970-01-01T10:09:00Z"
+                    effort: "1970-01-01T10:02:00Z"
+                    importance: "1970-01-01T10:02:00Z"
+                    urgency: "1970-01-01T10:02:00Z"
+                    recur: "1970-01-01T10:02:00Z"
+                    kind: "1970-01-01T10:02:00Z"
+                    archived: "1970-01-01T10:02:00Z"
+                    deleted: "1970-01-01T10:02:00Z"
+                  authors:
+                    title: ~
+                    description: ~
+                    duedate: ~
+                    scheduled: ~
+                    done: ~
+                    position: ~
+                    effort: ~
+                    importance: ~
+                    urgency: ~
+                    recur: ~
+                    kind: ~
+                    archived: ~
+                    deleted: ~
+                  remote_seen: ~
+                  remote_baseline: ~
+          watermark:
+            - - Task: 00000000-0000-0000-0000-000000000004
+              - Task:
+                  clocks:
+                    title: "1970-01-01T10:02:00Z"
+                    description: "1970-01-01T10:03:00Z"
+                    duedate: "1970-01-01T10:03:00Z"
+                    scheduled: "1970-01-01T10:02:00Z"
+                    done: "1970-01-01T10:04:00Z"
+                    position: "1970-01-01T10:09:00Z"
+                    effort: "1970-01-01T10:02:00Z"
+                    importance: "1970-01-01T10:02:00Z"
+                    urgency: "1970-01-01T10:02:00Z"
+                    recur: "1970-01-01T10:02:00Z"
+                    kind: "1970-01-01T10:02:00Z"
+                    archived: "1970-01-01T10:02:00Z"
+                    deleted: "1970-01-01T10:10:00Z"
                   memberships:
                     00000000-0000-0000-0000-00000000000b:
                       Added:
@@ -708,5 +803,5 @@ journal:
       ops: []
       pushed: false
       board: 00000000-0000-0000-0000-000000000001
-      created_at: "1970-01-01T10:09:00Z"
-  head: 00000000-0000-0000-0000-000000000015
+      created_at: "1970-01-01T10:10:00Z"
+  head: 00000000-0000-0000-0000-000000000018

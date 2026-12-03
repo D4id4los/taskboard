@@ -22,7 +22,7 @@ use taskboard_domain::{
 use crate::actions::ContextId;
 use crate::presentation::live_board;
 use crate::router::Mode;
-use taskboard_domain::order::{live_boards, move_ring, move_slots, stacks_in_board};
+use taskboard_domain::order::{live_boards, move_slots, stacks_in_board};
 
 /// One row of the today walk's domain (chunk 8 D2, #934): the walk
 /// widens from tasks-only to the task sections **then** the active
@@ -899,11 +899,13 @@ static FLOW_NONE: Flow = Flow::None;
 // The order-key minting family lives in the domain now (#1351's re-home,
 // round 7 chunk B3): the ONE home for "where does an inserted row land"
 // is `taskboard_domain::order`, pure over `AppState`. The UI re-exports
-// it so the adapter/actions/router call sites read unchanged; the
-// multi-move's caller-supplied move ring comes from the domain's
-// `move_ring` (#1399's re-home).
+// it so the adapter/actions/router call sites read unchanged. Ruling 39a
+// (2026-12-03, #1695 + #1355): every aim — same-stack, cross-stack,
+// interior, gap 0, dense, multi-member — mints the ONE
+// `MoveTasksToGap` command (the split TaskReorder/MoveTask grammar is
+// retired from every UI path).
 pub use taskboard_domain::order::{
-    append_order, append_stack_order, move_aim_command, multi_move_commands, slot_order,
+    append_order, append_stack_order, move_aim_command, move_set_aim_command,
 };
 
 /// The review-walk's file verb (r2 chunk-8 D-F): a bare append into
@@ -4283,14 +4285,13 @@ impl ViewState {
     }
 
     /// `Activate` during a move flow: confirm (UX-R8 D-1, re-signed
-    /// B3 2026-11-24 #1247). A SAME-stack aim mints the engine-side
-    /// gap-index reorder — `StateCommand::TaskReorder` at the aimed
-    /// gap (the engine's in-place gaps are the accepted no-op the
+    /// ruling 39a 2026-12-03 #1695 + #1355). Every aim — same-stack,
+    /// cross-stack, interior, gap 0 — mints the ONE
+    /// `StateCommand::MoveTasksToGap` at the aimed gap (the mint
+    /// translates the painted slot into the moved-set-excluded grammar;
+    /// the engine's in-place splices are the accepted no-op the
     /// walked-back slot dispatches into; typed, no presentation-side
-    /// special case). A cross-stack aim keeps `MoveTask`: gap `0` is
-    /// the first-position mint (`slot_order`'s surviving end arm),
-    /// anything else appends (interior cross-stack insertion is out of
-    /// the reorder law — D-2). The one mint this flow speaks.
+    /// special case). The one mint this flow speaks.
     pub fn confirm_move(&mut self, state: &AppState) -> Vec<FlowOutcome> {
         let Flow::Move { task, target, slot } = self.flow().clone() else {
             return Vec::new();
@@ -4365,12 +4366,13 @@ impl ViewState {
         vec![FlowOutcome::RefreshNow]
     }
 
-    /// The drop (r2 D-F; re-signed B3 2026-11-24 #1247): the same
-    /// command the keyboard flow confirms — both funnel through
-    /// [`move_aim_command`], the one construction site (equivalence by
-    /// construction; the pin test compares the commands). A same-stack
-    /// drop mints the engine-side `TaskReorder` gap; cross-stack keeps
-    /// `MoveTask` (D-2). The *in-place* confirm — the confirmed gap on
+    /// The drop (r2 D-F; re-signed ruling 39a 2026-12-03 #1695 +
+    /// #1355): the same command the keyboard flow confirms — both
+    /// funnel through the domain's gap mints, the one construction
+    /// site (equivalence by construction; the pin test compares the
+    /// commands). Every aim — same-stack, cross-stack, single member or
+    /// a multi-selection block — mints ONE `MoveTasksToGap` at the
+    /// translated gap. The *in-place* confirm — the confirmed gap on
     /// the dragged card's own position (gap `idx` or `idx + 1` of its
     /// own stack) — dispatches nothing and ends the flow (US-2/AC-2;
     /// the gesture is silent too, so a release back on the card lands
@@ -4387,29 +4389,18 @@ impl ViewState {
             self.write_flow(Flow::None);
             return vec![FlowOutcome::RefreshNow];
         }
-        // The multi-drag branch (UX-R8 D-6, US-4/AC-1): a drag armed
-        // from any selected member moves the set — one `MoveTask` per
-        // member in anchor order, relative order preserved. A
-        // single-task selection behaves exactly as today.
+        // The multi-drag branch (UX-R8 D-6, US-4/AC-1; ruling 39a): a
+        // drag armed from any selected member moves the set — ONE
+        // command for the whole block, anchor order as the payload
+        // order. A single-task selection behaves exactly as today.
         let members: Vec<TaskId> = if !self.selection.is_empty() && self.selection.contains(&task) {
             self.selection_anchor_order(state)
         } else {
             vec![task]
         };
-        let commands: Vec<FlowOutcome> = if members.len() > 1 {
-            multi_move_commands(state, &members, target, gap, &move_ring(state))
-                .into_iter()
-                .map(FlowOutcome::Command)
-                .collect()
-        } else {
-            vec![FlowOutcome::Command(move_aim_command(
-                state, task, target, gap,
-            ))]
-        };
+        let command = FlowOutcome::Command(move_set_aim_command(state, &members, target, gap));
         self.write_flow(Flow::None);
-        let mut outcomes = commands;
-        outcomes.push(FlowOutcome::RefreshNow);
-        outcomes
+        vec![command, FlowOutcome::RefreshNow]
     }
 
     /// `RequestMove` during a move flow: cancel, nothing dispatched.
@@ -5631,10 +5622,10 @@ mod tests {
         let outcomes = vs.confirm_move(&state);
         assert_eq!(
             outcomes[..1],
-            [FlowOutcome::Command(StateCommand::MoveTask {
-                id: a,
+            [FlowOutcome::Command(StateCommand::MoveTasksToGap {
+                tasks: vec![a],
                 stack: t0,
-                order: 0,
+                gap: 0,
             })],
             "an empty target stack's only slot is the canonical 0"
         );
@@ -7318,10 +7309,10 @@ mod tests {
         let outcomes = vs.confirm_move(&state);
         assert_eq!(
             outcomes[..1],
-            [FlowOutcome::Command(StateCommand::MoveTask {
-                id: a,
+            [FlowOutcome::Command(StateCommand::MoveTasksToGap {
+                tasks: vec![a],
                 stack: s1,
-                order: 1, // gap after c(0): last.order + 1
+                gap: 1, // the append gap: after c(0)
             })][..]
         );
         assert_eq!(*vs.flow(), Flow::None);
@@ -7334,9 +7325,8 @@ mod tests {
         vs.reconcile(&state);
         vs.activate_card(a, s0);
         vs.start_move(&state);
-        // Walk to s1's gap 0 (before the only task c(0)): the slot
-        // order is first.order - 1 — the between/ends grammar of
-        // `slot_order`, not the append.
+        // Walk to s1's gap 0 (before the only task c(0)): the aim is
+        // the gap itself — the engine splices before the first row.
         vs.cycle_move_target(&state, 1);
         vs.cycle_move_target(&state, 1);
         assert_eq!(
@@ -7350,41 +7340,44 @@ mod tests {
         let outcomes = vs.confirm_move(&state);
         assert_eq!(
             outcomes[..1],
-            [FlowOutcome::Command(StateCommand::MoveTask {
-                id: a,
+            [FlowOutcome::Command(StateCommand::MoveTasksToGap {
+                tasks: vec![a],
                 stack: s1,
-                order: -1,
+                gap: 0,
             })][..]
         );
         assert_eq!(*vs.flow(), Flow::None);
     }
 
-    // -- the same-stack reorder mint (B3, 2026-11-24, #1247) ---------------
+    // -- the same-stack gap mint (ruling 39a, 2026-12-03) ------------------
 
     #[test]
     fn move_flow_same_stack_confirm_mints_the_engine_side_gap_reorder() {
-        // U1: a same-stack aim mints `TaskReorder` at the aimed gap —
-        // never a `MoveTask` order value (the midpoint mint is retired
-        // from every move path). The walked-back in-place slot still
-        // dispatches; the engine's in-place gaps absorb it as the
-        // accepted no-op.
+        // U1: a same-stack aim mints `MoveTasksToGap` at the translated
+        // gap — never an absolute order value (the midpoint mint is
+        // retired from every move path). The walked-back in-place slot
+        // still dispatches; the engine's identity splices absorb it as
+        // the accepted no-op.
         let (state, _, [s0, _], [a, ..]) = fixture();
         let mut vs = ViewState::new();
         vs.reconcile(&state);
         vs.activate_card(a, s0);
         vs.start_move(&state);
         // The flow arms at a's own gap + 1 (the in-place bottom edge):
-        // the confirm dispatches `TaskReorder` there and the engine
-        // no-ops it.
+        // the confirm dispatches the gap command there — translated to
+        // a's own exclusion slot — and the engine no-ops it.
         let outcomes = vs.confirm_move(&state);
         assert_eq!(
             outcomes[..1],
-            [FlowOutcome::Command(StateCommand::TaskReorder {
-                id: a,
-                target: 1,
+            [FlowOutcome::Command(StateCommand::MoveTasksToGap {
+                tasks: vec![a],
+                stack: s0,
+                gap: 0,
             })][..]
         );
-        // Gap 0 (above the first row) mints the crossing gap.
+        // Gap 0 (above the first row) mints the same exclusion slot
+        // for a (it is the first row) — the identity the engine
+        // absorbs.
         let mut vs = ViewState::new();
         vs.reconcile(&state);
         vs.activate_card(a, s0);
@@ -7393,9 +7386,10 @@ mod tests {
         let outcomes = vs.confirm_move(&state);
         assert_eq!(
             outcomes[..1],
-            [FlowOutcome::Command(StateCommand::TaskReorder {
-                id: a,
-                target: 0,
+            [FlowOutcome::Command(StateCommand::MoveTasksToGap {
+                tasks: vec![a],
+                stack: s0,
+                gap: 0,
             })][..]
         );
     }
@@ -7404,9 +7398,9 @@ mod tests {
     fn pointer_drop_on_an_adjacent_pair_mints_the_crossing_gap() {
         // U2, #1247's user-visible symptom pinned at the flow level:
         // dragging a card to the gap beyond its adjacent neighbour
-        // mints the engine-side reorder that swaps them — the old
-        // midpoint mint landed on an occupied order and resolved the
-        // tie by mint-order luck (the silent above/below lottery).
+        // mints the gap command that swaps them — the old midpoint
+        // mint landed on an occupied order and resolved the tie by
+        // mint-order luck (the silent above/below lottery).
         let (state, _, [s0, _], [_a, b, ..]) = fixture();
         let mut vs = ViewState::new();
         vs.reconcile(&state);
@@ -7415,18 +7409,19 @@ mod tests {
         let outcomes = vs.confirm_drag_move(&state);
         assert_eq!(
             outcomes[..1],
-            [FlowOutcome::Command(StateCommand::TaskReorder {
-                id: b,
-                target: 0,
+            [FlowOutcome::Command(StateCommand::MoveTasksToGap {
+                tasks: vec![b],
+                stack: s0,
+                gap: 0,
             })][..]
         );
     }
 
     #[test]
     fn keyboard_confirm_and_pointer_drop_mint_equal_same_stack_reorders() {
-        // U3, the one-construction-site law carried onto the reorder
+        // U3, the one-construction-site law carried onto the gap
         // grammar: the same (task, same-stack gap) builds ONE command
-        // shape through `move_aim_command` — the pins compare the
+        // shape through the domain mints — the pins compare the
         // commands, whatever surface produced them.
         let (state, _, [s0, _], [_, b, ..]) = fixture();
         // b is s0's second row: gap 0 is a crossing gap for it (a's
@@ -7449,14 +7444,16 @@ mod tests {
         };
         let pick = |outcomes: &[FlowOutcome]| {
             outcomes.iter().find_map(|o| match o {
-                FlowOutcome::Command(cmd @ StateCommand::TaskReorder { .. }) => Some(cmd.clone()),
+                FlowOutcome::Command(cmd @ StateCommand::MoveTasksToGap { .. }) => {
+                    Some(cmd.clone())
+                }
                 _ => None,
             })
         };
-        assert_eq!(pick(&keyboard), pick(&drag), "one reorder mint");
+        assert_eq!(pick(&keyboard), pick(&drag), "one gap mint");
         assert!(
             pick(&keyboard).is_some(),
-            "the same-stack legs mint the reorder verb, not MoveTask"
+            "the same-stack legs mint the gap command, not MoveTask"
         );
     }
 
@@ -10943,16 +10940,18 @@ mod edit_recur_tests {
         let _ = vs.begin_drag_move(&state, a);
         let _ = vs.drag_target(&state, s1);
         let outcomes = vs.confirm_drag_move(&state);
-        let moved: Vec<TaskId> = outcomes
+        let moved: Vec<&[TaskId]> = outcomes
             .iter()
             .filter_map(|o| match o {
-                FlowOutcome::Command(StateCommand::MoveTask { id, .. }) => Some(*id),
+                FlowOutcome::Command(StateCommand::MoveTasksToGap { tasks, .. }) => {
+                    Some(tasks.as_slice())
+                }
                 _ => None,
             })
             .collect();
         assert_eq!(
             moved,
-            vec![a],
+            vec![&[a][..]],
             "the dragged card moves alone; the unrelated selection rides along"
         );
     }

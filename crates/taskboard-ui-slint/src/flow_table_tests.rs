@@ -2230,7 +2230,7 @@ fn a_live_on_tables_drop_still_confirms_with_one_move() {
         assert_eq!(flow, Flow::None, "the confirm ends the flow");
         let drained: Vec<_> = std::iter::from_fn(|| rig.commands_rx.try_recv().ok()).collect();
         assert!(
-            matches!(drained.as_slice(), [StateCommand::MoveTask { .. }]),
+            matches!(drained.as_slice(), [StateCommand::MoveTasksToGap { .. }]),
             "the on-tables drop dispatches exactly the move, got {drained:?}"
         );
     });

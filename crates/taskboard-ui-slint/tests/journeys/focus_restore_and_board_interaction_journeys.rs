@@ -827,8 +827,8 @@ fn us1_s5_quick_set_forms_follow_the_law() {
 
 /// US-1/S1–S3 — the keyboard reorder commits the exact slot move:
 /// arm (M), walk to a same-stack slot, confirm → exactly one
-/// engine-side gap reorder `TaskReorder { id, target }` (B3
-/// 2026-11-24 #1247 — the slot mint is a gap index, never an order
+/// `MoveTasksToGap { tasks, stack, gap }` (ruling 39a, 2026-12-03,
+/// #1695 + #1355 — the slot mint is a gap index, never an order
 /// value); the flow ends.
 #[test]
 fn us1_s3_keyboard_reorder_commits_the_exact_move() {
@@ -847,9 +847,10 @@ fn us1_s3_keyboard_reorder_commits_the_exact_move() {
         // Walk back one slot: (stack a, gap 0) — before the first.
         harness.stroke(parse("Up").expect("Up"));
         harness.stroke(parse("Return").expect("Return"));
-        harness.assert_commands(&[StateCommand::TaskReorder {
-            id: fixture.task0,
-            target: 0,
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![fixture.task0],
+            stack: fixture.stack_a,
+            gap: 0,
         }]);
         assert_eq!(
             harness.handle.window().get_board_model().move_target,
@@ -888,37 +889,56 @@ fn us1_s2_flow_escape_dispatches_nothing() {
     });
 }
 
-/// US-2/S1–S2 — the gap drop commits the aimed move: drag armed, gap
-/// hover, gap drop → one same-stack `TaskReorder` at the aimed gap
-/// (B3 2026-11-24 #1247 — the before-first drop mints gap 0, the
-/// engine resolves the swap; the midpoint order mint is retired); the
+/// US-2/S1–S2 (the US-71/S3 alias host) — the gap drop commits the
+/// aimed move: drag armed, gap hover, gap drop → one
+/// `MoveTasksToGap` at the aimed gap (ruling 39a, 2026-12-03, #1695 +
+/// #1355 — same-stack and cross-stack alike mint the gap command; the
+/// B3 TaskReorder/MoveTask split is retired from every UI path); the
 /// in-place release dispatches nothing (AC-2); a stale (column, gap)
-/// drop settles (the F8 twin).
+/// drop settles (the F8 twin). EXTENDED (US-71/S3 + US-71/S1's
+/// landing half): the cross-stack gap 0 aim lands before the target's
+/// first row, and the interior cross-stack aim lands AT the gap — the
+/// settled board reads back the spliced order.
 #[test]
 fn us2_s2_gap_drop_commits_the_insertion_order() {
-    let (_fixture, state) = fixture::golden_state();
+    let (fixture, mut state) = fixture::golden_state();
     let task1 = state
         .tasks
         .values()
         .find(|task| task.title == "task-1")
         .map(|task| task.id)
         .expect("the fixture's second task");
+    // Distinct-titled rows on both stacks: the interior legs move a
+    // uniquely-titled card, so the settled board's title sequence
+    // names the exact landing (the fixture titles derive from the
+    // order, so stack a's task-0 and stack b's task-2 share a title).
+    let _third = fixture::add_open_task(&mut state, fixture.stack_a, "task-8", 2);
+    let _tail = fixture::add_open_task(&mut state, fixture.stack_b, "task-9", 1);
+    let task8 = state
+        .tasks
+        .values()
+        .find(|task| task.title == "task-8")
+        .map(|task| task.id)
+        .expect("the seeded stack-a third row");
+    let stack_a = fixture.stack_a;
+    let stack_b = fixture.stack_b;
     support::harness::run_journey(state, move |harness| {
         // The commit leg: arm the drag on task1 (column 0, row 1),
         // aim the gap before task0 (column 0, gap 0), release.
         harness.handle.window().invoke_board_card_drag_armed(0, 1);
         harness.handle.window().invoke_board_gap_hovered(0, 0);
         harness.handle.window().invoke_board_gap_dropped(0, 0);
-        harness.assert_commands(&[StateCommand::TaskReorder {
-            id: task1,
-            target: 0,
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![task1],
+            stack: stack_a,
+            gap: 0,
         }]);
         harness.engine.settle(&harness.handle);
 
-        // The in-place release (AC-2): re-arm task1, release back
-        // on its own gap (its occupied position) — dispatches
-        // nothing, the flow ends.
-        harness.handle.window().invoke_board_card_drag_armed(0, 1);
+        // The in-place release (AC-2): re-arm task1 (now column 0's
+        // first row), release back on its own gap (its occupied
+        // position) — dispatches nothing, the flow ends.
+        harness.handle.window().invoke_board_card_drag_armed(0, 0);
         harness.handle.window().invoke_board_gap_hovered(0, 1);
         harness.handle.window().invoke_board_gap_dropped(0, 1);
         harness.assert_commands(&[]);
@@ -938,6 +958,140 @@ fn us2_s2_gap_drop_commits_the_insertion_order() {
         assert!(
             !harness.handle.window().get_board_drag_open(),
             "the stale drop settles the drag"
+        );
+
+        // US-71/S3 — the cross-stack gap 0 aim: task1 drops above
+        // stack b's first row (the old first-position end arm, now the
+        // same command shape).
+        harness.handle.window().invoke_board_card_drag_armed(0, 0);
+        harness.handle.window().invoke_board_gap_hovered(1, 0);
+        harness.handle.window().invoke_board_gap_dropped(1, 0);
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![task1],
+            stack: stack_b,
+            gap: 0,
+        }]);
+        harness.engine.settle(&harness.handle);
+        assert_eq!(
+            harness.board_shape(),
+            vec![2, 3],
+            "task1 joined stack b's top"
+        );
+
+        // US-71/S1's landing half — the interior cross-stack aim:
+        // task8 (stack a's remaining row 1) drops at stack b's gap 1,
+        // BETWEEN its two live rows, and the settled board reads back
+        // the spliced order (the #1695 defect's user-visible face).
+        harness.handle.window().invoke_board_card_drag_armed(0, 1);
+        harness.handle.window().invoke_board_gap_hovered(1, 1);
+        harness.handle.window().invoke_board_gap_dropped(1, 1);
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![task8],
+            stack: stack_b,
+            gap: 1,
+        }]);
+        harness.engine.settle(&harness.handle);
+        assert_eq!(harness.board_shape(), vec![1, 4], "task-8 joined stack b");
+        let column = harness.handle.window().get_board_model().stacks;
+        let b = column.row_data(1).expect("stack b");
+        let titles: Vec<String> = (0..b.tasks.row_count())
+            .map(|row| b.tasks.row_data(row).expect("card").title.to_string())
+            .collect();
+        assert_eq!(
+            titles,
+            vec!["task-1", "task-8", "task-0", "task-9"],
+            "the interior aim lands between the bracketing rows"
+        );
+    });
+}
+
+/// US-71/S1 — a single cross-stack move lands at the aimed interior
+/// gap (ruling 39a, #1695): the drop the UI paints is the landing the
+/// engine splices, on a two-row target stack. The mover is the
+/// uniquely-titled stack-a second row (the fixture titles derive from
+/// the order, so the reads never collide).
+#[test]
+fn us71_s1_cross_stack_interior_gap_drop_lands_at_the_gap() {
+    let (fixture, mut state) = fixture::golden_state();
+    let task1 = state
+        .tasks
+        .values()
+        .find(|task| task.title == "task-1")
+        .map(|task| task.id)
+        .expect("the fixture's second task");
+    let _tail = fixture::add_open_task(&mut state, fixture.stack_b, "task-9", 1);
+    let stack_b = fixture.stack_b;
+    support::harness::run_journey(state, move |harness| {
+        harness.handle.window().invoke_board_card_drag_armed(0, 1);
+        harness.handle.window().invoke_board_gap_hovered(1, 1);
+        harness.handle.window().invoke_board_gap_dropped(1, 1);
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![task1],
+            stack: stack_b,
+            gap: 1,
+        }]);
+        harness.engine.settle(&harness.handle);
+        assert_eq!(harness.board_shape(), vec![1, 3], "the mover left stack a");
+        let column = harness.handle.window().get_board_model().stacks;
+        let b = column.row_data(1).expect("stack b");
+        let titles: Vec<String> = (0..b.tasks.row_count())
+            .map(|row| b.tasks.row_data(row).expect("card").title.to_string())
+            .collect();
+        assert_eq!(
+            titles,
+            vec!["task-0", "task-1", "task-9"],
+            "the mover landed between the bracketing rows"
+        );
+    });
+}
+
+/// US-72/S2 — the ruling 39a regression's journey half (#1695 +
+/// #1355): a 2-of-3 selection dropped at its OWN stack's gap 0 above
+/// the remaining neighbour lands the block on top — the pre-fix
+/// multi-move arithmetic panicked here (`remaining[gap - 1]` under
+/// `gap == 0`).
+#[test]
+fn us72_s2_selection_drop_at_gap_zero_lands_the_block_at_the_top() {
+    let (fixture, mut state) = fixture::golden_state();
+    let task1 = state
+        .tasks
+        .values()
+        .find(|task| task.title == "task-1")
+        .map(|task| task.id)
+        .expect("the fixture's second task");
+    let third = fixture::add_open_task(&mut state, fixture.stack_a, "task-9", 2);
+    let stack_a = fixture.stack_a;
+    support::harness::run_journey(state, move |harness| {
+        // Build the pair: shift+click rows 1 and 2 (anchor task1).
+        harness
+            .handle
+            .window()
+            .invoke_board_task_clicked_modifiers(0, 1, true, false);
+        harness
+            .handle
+            .window()
+            .invoke_board_task_clicked_modifiers(0, 2, true, false);
+
+        // Arm from the anchor, aim the stack's own gap 0 (above the
+        // remaining task0), release: ONE command for the block.
+        harness.handle.window().invoke_board_card_drag_armed(0, 1);
+        harness.handle.window().invoke_board_gap_hovered(0, 0);
+        harness.handle.window().invoke_board_gap_dropped(0, 0);
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![task1, third],
+            stack: stack_a,
+            gap: 0,
+        }]);
+        harness.engine.settle(&harness.handle);
+        let column = harness.handle.window().get_board_model().stacks;
+        let a = column.row_data(0).expect("stack a");
+        let titles: Vec<String> = (0..a.tasks.row_count())
+            .map(|row| a.tasks.row_data(row).expect("card").title.to_string())
+            .collect();
+        assert_eq!(
+            titles,
+            vec!["task-1", "task-9", "task-0"],
+            "the block landed above the remaining row, anchor order"
         );
     });
 }
@@ -1019,10 +1173,10 @@ fn us3_s2_compact_segment_drop_moves_the_card() {
             .handle
             .window()
             .invoke_board_switcher_card_dropped(1);
-        harness.assert_commands(&[StateCommand::MoveTask {
-            id: task0,
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![task0],
             stack: fixture.stack_b,
-            order: 1,
+            gap: 1,
         }]);
         harness.engine.settle(&harness.handle);
 
@@ -1167,9 +1321,11 @@ fn us4_s4_escape_clears_the_selection_without_dispatch() {
     });
 }
 
-/// US-4/S2 — the selection drag moves all in anchor order: N≥2
-/// selection, gap drop → one `MoveTask` per member, anchor order,
-/// relative order kept.
+/// US-4/S2 (the US-72/S1 alias host) — the selection drag moves all
+/// in anchor order: N≥2 selection, gap drop → ONE `MoveTasksToGap`
+/// for the whole block (ruling 39a — today's per-member sequence
+/// collapsed), anchor order as the payload order, relative order
+/// kept.
 #[test]
 fn us4_s2_selection_drag_moves_all_in_anchor_order() {
     let (fixture, state) = fixture::golden_state();
@@ -1196,23 +1352,16 @@ fn us4_s2_selection_drag_moves_all_in_anchor_order() {
             .window()
             .invoke_board_task_clicked_modifiers(0, 1, true, false);
 
-        // Drag from a member to stack b's gap 0: the cross-stack
-        // append sequence (append_order + i per member).
+        // Drag from a member to stack b's gap 0: ONE command for the
+        // set, the members in anchor order.
         harness.handle.window().invoke_board_card_drag_armed(0, 0);
         harness.handle.window().invoke_board_gap_hovered(1, 0);
         harness.handle.window().invoke_board_gap_dropped(1, 0);
-        harness.assert_commands(&[
-            StateCommand::MoveTask {
-                id: task0,
-                stack: fixture.stack_b,
-                order: 1,
-            },
-            StateCommand::MoveTask {
-                id: task1,
-                stack: fixture.stack_b,
-                order: 2,
-            },
-        ]);
+        harness.assert_commands(&[StateCommand::MoveTasksToGap {
+            tasks: vec![task0, task1],
+            stack: fixture.stack_b,
+            gap: 0,
+        }]);
         harness.engine.settle(&harness.handle);
         assert_eq!(
             harness.board_shape(),
