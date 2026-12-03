@@ -270,10 +270,11 @@ pub fn resolve_ui_settings(
         }),
         // The alarm window's placement restore (#1321): the raw
         // table's two-f64 cells mint here (the geometry hand-over's
-        // twin) — `f32::try_from` refuses non-finite/overflowing f64
-        // cells and the UI crate's `AlarmPlacement::try_new` refuses
-        // the rest (a value beyond any real desktop span is a corrupt
-        // table, not a position); a refused value hands `None` (the
+        // twin) — the `as f32` narrowing documented at the closure
+        // below feeds the UI crate's `AlarmPlacement::try_new`, whose
+        // non-finite/`MAX_SPAN` refusals own the honesty (a value
+        // beyond any real desktop span is a corrupt table, not a
+        // position); a refused value hands `None` (the
         // compositor-default placement) and never blocks UI start.
         alarm_window_placement: ui.alarm_window_placement.and_then(|raw| {
             // The f64→f32 narrowing (the cells' display type vs the
