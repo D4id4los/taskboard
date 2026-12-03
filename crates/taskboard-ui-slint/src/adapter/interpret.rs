@@ -77,6 +77,12 @@ impl Adapter {
             (_, UiEffect::CancelMove) if self.priority_open.is_some() => {
                 self.priority_open = None;
                 self.refresh_forced(window);
+                // The close counter's shot (#1397, US-61): the Escape
+                // close delivers through the staging counter (the
+                // pushed-field mirror it retires was never delivered
+                // headless).
+                let facts = window.global::<crate::PriorityPickerFacts>();
+                facts.set_close_nonce(facts.get_close_nonce() + 1);
                 Vec::new()
             }
             // The openers: flow-free flag flips over the viewed
@@ -95,6 +101,13 @@ impl Adapter {
                     self.view_state.clear_rule_cursor();
                     self.priority_open = Some(field);
                     self.refresh_forced(window);
+                    // The staging counter's shot (#1397, US-61/S1):
+                    // bumped AFTER the model push so the flags are
+                    // already current when the `changed` fires (the
+                    // delivery the pushed-field mirror's headless
+                    // pass never gave).
+                    let facts = window.global::<crate::PriorityPickerFacts>();
+                    facts.set_open_nonce(facts.get_open_nonce() + 1);
                     Vec::new()
                 }
             }
@@ -280,6 +293,12 @@ impl Adapter {
                 if let Some(task) = self.view_state.subject_task() {
                     Self::dismiss_tooltip(window);
                     self.priority_open = None;
+                    // The close counter's shot (#1397): opening the
+                    // labels overlay closes an open picker, and the
+                    // delivery rides the counter (the guard reads the
+                    // field's own open state — order-free).
+                    let facts = window.global::<crate::PriorityPickerFacts>();
+                    facts.set_close_nonce(facts.get_close_nonce() + 1);
                     let outcomes = self
                         .view_state
                         .open_labels(crate::view_state::LabelOverlaySubject::Task(task));

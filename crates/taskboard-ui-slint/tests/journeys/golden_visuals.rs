@@ -3180,12 +3180,14 @@ fn the_recur_editor_modal_golden_holds() {
 /// Recorded substitution (the plan §4 convention, twice over): the
 /// review report's "frequency dropdown flyout" does not exist — the
 /// recur editor's pattern picker is a `SegmentedControl`, and the
-/// window-level dropdown flyout's task-detail consumers are not
-/// reachable in the headless harness (the pushed flag's changed
-/// mirror is not delivered there — the unreliable-mirroring record;
-/// both the dispatch route and the field's own open arms leave the
-/// facts closed). The invariant "a consequence strip anchored over
-/// its modal" is captured on the detach arm instead.
+/// recorded substitute golden stands. AMENDED 2026-12-03 (Batch 3b
+/// #1397, ruling 28a): the task-detail consumers ARE stageable now —
+/// the open edge rides the `PriorityPickerFacts` staging counters
+/// (the counter idiom replacing the pushed flag's changed mirror this
+/// record documented as headless-unreachable; the dispatch route and
+/// the field's own open arms are unchanged). The invariant "a
+/// consequence strip anchored over its modal" is captured on the
+/// detach arm instead.
 #[test]
 fn the_recur_detach_strip_golden_holds() {
     pin_utc_zone();

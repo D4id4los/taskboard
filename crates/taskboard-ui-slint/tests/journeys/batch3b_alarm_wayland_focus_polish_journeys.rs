@@ -12,9 +12,12 @@
 //!   the `Back` chevron advertises the dismiss binding (never the
 //!   shadowed `NavFocusBoard` family).
 //!
+//! - US-61 (#1397, ruling 28a): the priority flyout stages headlessly
+//!   through the counter mirror — the open edge fires, a pick
+//!   commits and closes.
+//!
 //! (US-57's journeys live in `settings_surface_journeys.rs`; US-55's
-//! and US-56's in `tests/probes/alarm_window_{drag,placement}_tests.rs`;
-//! US-61's joins this file with its commit.)
+//! and US-56's in `tests/probes/alarm_window_{drag,placement}_tests.rs`.)
 
 include!(concat!(env!("OUT_DIR"), "/focus_overlay_host_probe.rs"));
 
@@ -402,5 +405,94 @@ fn us60_s4_save_path_unregressed() {
             [StateCommand::UpdateHabit { habit: edited, .. }] => assert_eq!(*edited, habit),
             other => panic!("the save commits the sparse update, got {other:?}"),
         }
+    });
+}
+// -- US-61: the priority flyout stages headlessly (#1397) -------------
+
+/// US-61/S1 (#1397 AC-1): the adapter armed the importance open (the
+/// existing `TaskImportanceEdit` route); the headless harness
+/// advances and the counter mirror delivers the edge — the flyout is
+/// open (the staging the old struct-field mirror could never
+/// deliver).
+#[test]
+fn us61_s1_staged_open_opens_the_flyout_headless() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.handle.dispatch_action(ActionId::NavFocusDown);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::TaskDetail,
+            "fixture task owns TaskDetail"
+        );
+
+        harness.handle.dispatch_action(ActionId::TaskImportanceEdit);
+        harness.driver.advance_time(0);
+        // The delivery fact: the flyout's window-level mount reads
+        // open with the task-importance consumer (the model flag
+        // alone flips regardless — the edge delivery is the fact).
+        {
+            let facts = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::DropdownFacts>();
+            assert!(
+                facts.get_open(),
+                "the staged open delivered: the flyout is open headless"
+            );
+            assert!(
+                matches!(
+                    facts.get_consumer(),
+                    taskboard_ui_slint::DropdownConsumer::TaskImportance
+                ),
+                "the importance flyout is the open instance"
+            );
+        }
+    });
+}
+
+/// US-61/S2 (#1397 AC-2): a row pick commits the same command as
+/// today and closes the flyout via the close counter.
+#[test]
+fn us61_s2_pick_commits_and_closes() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.handle.dispatch_action(ActionId::NavFocusDown);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::TaskImportanceEdit);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_task_model().importance_open);
+
+        // The pick: slot 3 (the third importance level) through the
+        // standing commit seam.
+        harness.handle.window().invoke_priority_slot_clicked(3);
+        harness.driver.advance_time(0);
+        {
+            let facts = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::DropdownFacts>();
+            assert!(
+                !facts.get_open(),
+                "the close counter delivered the close edge"
+            );
+        }
+        assert!(
+            !harness.handle.window().get_task_model().importance_open,
+            "the model flag closed with the pick"
+        );
+        let drained = harness.engine.drain();
+        assert!(
+            matches!(
+                drained.as_slice(),
+                [StateCommand::UpdateTask { changes, .. }]
+                    if changes.importance.is_some()
+            ),
+            "the pick commits the importance command: {drained:?}"
+        );
     });
 }

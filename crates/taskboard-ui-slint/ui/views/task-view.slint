@@ -6,7 +6,7 @@
 // handlers here.
 
 import { CheckBox } from "../widgets/check-box.slint";
-import { Dropdown, DropdownConsumer, DropdownRow } from "../widgets/dropdown.slint";
+import { Dropdown, DropdownConsumer, DropdownRow, PriorityPickerFacts } from "../widgets/dropdown.slint";
 import { AnchorMirror } from "../widgets/anchored-overlay.slint";
 import { Theme, Typography, Semantic, RoleText, Tone, DueKind } from "../theme.slint";
 import { IconButton, IconKind } from "../widgets/icon-button.slint";
@@ -1307,24 +1307,37 @@ export component TaskView inherits FocusScope {
                         }
                     }
                 }
-                // The adapter-driven open edge (the #794 request-mirror
-                // idiom): the pushed flag's false->true invokes the
-                // field's open arms; the false edge closes a still-open
-                // field (the commit's model flip; the flyout's own
-                // close paths land first, so this is the safety net).
-                property <bool> imp-open-mirror: root.task.importance-open;
-                changed imp-open-mirror => {
-                    if (self.imp-open-mirror) {
+                // The adapter-driven open/close edges (#1397, US-61):
+                // the staging counters' `changed` watches invoke the
+                // fields' own arms — the counter idiom (the
+                // `DropdownLadder` precedent): a global counter
+                // survives the backend's unreliable `changed`
+                // mirroring on pushed struct fields (the
+                // golden_visuals R2b record). The flags stay
+                // authoritative (the guards read them); the retired
+                // struct-field mirrors were the two-truths duplication
+                // the widget policy bans.
+                property <int> imp-open-watch: PriorityPickerFacts.open-nonce;
+                changed imp-open-watch => {
+                    if (root.task.importance-open) {
                         importance-dd.open-requested();
-                    } else if (importance-dd.open) {
+                    }
+                }
+                property <int> imp-close-watch: PriorityPickerFacts.close-nonce;
+                changed imp-close-watch => {
+                    if (importance-dd.open) {
                         importance-dd.close-settling();
                     }
                 }
-                property <bool> urg-open-mirror: root.task.urgency-open;
-                changed urg-open-mirror => {
-                    if (self.urg-open-mirror) {
+                property <int> urg-open-watch: PriorityPickerFacts.open-nonce;
+                changed urg-open-watch => {
+                    if (root.task.urgency-open) {
                         urgency-dd.open-requested();
-                    } else if (urgency-dd.open) {
+                    }
+                }
+                property <int> urg-close-watch: PriorityPickerFacts.close-nonce;
+                changed urg-close-watch => {
+                    if (urgency-dd.open) {
                         urgency-dd.close-settling();
                     }
                 }

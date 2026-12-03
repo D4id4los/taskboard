@@ -764,9 +764,13 @@ impl Adapter {
         };
         // The priority pickers' flag (UX R-3 D-1): it never outlives
         // its subject (the recur flags' rule) — a dead/switched
-        // subject clears it on the pass.
+        // subject clears it on the pass. The close counter's shot
+        // (#1397): the delivery rides the counter (the guard reads
+        // the field's own open state — the flag push follows below).
         if self.view_state.subject_task().is_none() {
             self.priority_open = None;
+            let facts = window.global::<crate::PriorityPickerFacts>();
+            facts.set_close_nonce(facts.get_close_nonce() + 1);
         }
         // The labels form dies with its overlay (the same rule): any
         // pass that reads a non-Labels flow clears the draft.

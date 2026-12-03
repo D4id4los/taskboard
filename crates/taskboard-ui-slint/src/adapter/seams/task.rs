@@ -164,6 +164,11 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
             tracing::warn!("priority slot commit dropped: command channel full or closed");
         }
         a.refresh_forced(&window);
+        // The close counter's shot (#1397, US-61/S2): the commit's
+        // model flip delivered through the staging counter (bumped
+        // after the push so the flags are current).
+        let facts = window.global::<crate::PriorityPickerFacts>();
+        facts.set_close_nonce(facts.get_close_nonce() + 1);
 
     });
     // The labels section/overlay seams (UX R-3 D-2, #789): the add
