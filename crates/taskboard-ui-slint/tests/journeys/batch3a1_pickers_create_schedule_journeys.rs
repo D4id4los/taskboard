@@ -345,3 +345,112 @@ fn us52_s3_habit_create_escape_and_vanished_board_revalidate() {
         assert_eq!(h.engine.drain(), [] as [taskboard_domain::StateCommand; 0]);
     });
 }
+
+fn settings_with_one_connector() -> UiSettings {
+    UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        connectors: vec![crate::journeys_support::connector_row("work")],
+        ..UiSettings::default()
+    }
+}
+
+fn seed_unbound_remote(h: &mut support::harness::Harness, remote_id: u64, title: &str) -> i32 {
+    use crate::journeys_support::{item_at, no_rows, refresh_with, remote_row, settle_auto_lists};
+    use taskboard_ui_slint::ConnectionItemKind;
+
+    h.press(ActionId::AppSettings);
+    settle_auto_lists(&*h, no_rows);
+    refresh_with(&*h, "work", vec![remote_row(remote_id, title)]);
+    item_at(&*h, ConnectionItemKind::Remote, title)
+}
+
+fn armed_row(h: &support::harness::Harness, row: i32) -> taskboard_ui_slint::ConnectionItem {
+    let items = crate::journeys_support::items(h);
+    items[usize::try_from(row).expect("non-negative")].clone()
+}
+
+#[test]
+fn us53_s1_settings_create_local_copy_arms_strip_without_dispatching() {
+    support::harness::run_journey_with_settings(
+        AppState::default(),
+        settings_with_one_connector(),
+        |h| {
+            let row = seed_unbound_remote(h, 7, "Team Shared");
+            let win = h.handle.window();
+            win.invoke_settings_create_clicked(row);
+            h.driver.advance_time(0);
+
+            assert_eq!(h.drain_requests().len(), 0);
+            assert!(
+                armed_row(h, row).armed,
+                "first click must arm the 1-step confirm strip"
+            );
+        },
+    );
+}
+
+#[test]
+fn us53_s2_settings_create_confirm_dispatches_create_local_board() {
+    use taskboard_ui_slint::requests::UiRequest;
+
+    support::harness::run_journey_with_settings(
+        AppState::default(),
+        settings_with_one_connector(),
+        |h| {
+            let row = seed_unbound_remote(h, 9, "Release Board");
+            let win = h.handle.window();
+            win.invoke_settings_create_clicked(row);
+            h.driver.advance_time(0);
+            assert_eq!(h.drain_requests().len(), 0);
+
+            win.invoke_settings_remove_confirmed(row);
+            h.driver.advance_time(0);
+            let mut reqs = h.drain_requests();
+            assert_eq!(reqs.len(), 1);
+            let UiRequest::CreateLocalBoard {
+                connector,
+                remote,
+                reply,
+            } = reqs.remove(0)
+            else {
+                panic!("confirm must dispatch CreateLocalBoard");
+            };
+            assert_eq!(connector, "work");
+            assert_eq!(remote, taskboard_domain::RemoteBoardId::deck(9));
+            drop(reply);
+
+            assert!(
+                !armed_row(h, row).armed,
+                "armed flag clears before dispatch"
+            );
+        },
+    );
+}
+
+#[test]
+fn us53_s3_settings_create_cancel_and_displacement_disarm_cleanly() {
+    support::harness::run_journey_with_settings(
+        AppState::default(),
+        settings_with_one_connector(),
+        |h| {
+            let row = seed_unbound_remote(h, 11, "Ops");
+            let win = h.handle.window();
+            win.invoke_settings_create_clicked(row);
+            h.driver.advance_time(0);
+
+            win.invoke_settings_remove_cancelled();
+            h.driver.advance_time(0);
+            h.handle.drain_setting_replies();
+            assert_eq!(h.drain_requests().len(), 0);
+            assert!(!armed_row(h, row).armed, "Cancel must disarm cleanly");
+
+            // Stale confirm index disarms with zero requests.
+            win.invoke_settings_create_clicked(row);
+            win.invoke_settings_remove_confirmed(99);
+            h.driver.advance_time(0);
+            h.handle.drain_setting_replies();
+            assert_eq!(h.drain_requests().len(), 0);
+            assert!(!armed_row(h, row).armed);
+        },
+    );
+}

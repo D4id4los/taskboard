@@ -1258,51 +1258,99 @@ export component SettingsView inherits FocusScope {
                         text-color: Theme.text-secondary;
                     }
                 }
-                if item.kind == ConnectionItemKind.remote: HorizontalLayout {
-                    spacing: Theme.space-2;
-                    VerticalLayout {
-                        alignment: center;
-                        if item.busy: StatusDot {
-                            busy: true;
-                            height: Theme.space-2;
+                if item.kind == ConnectionItemKind.remote: VerticalLayout {
+                    spacing: Theme.space-1;
+                    HorizontalLayout {
+                        spacing: Theme.space-2;
+                        VerticalLayout {
+                            alignment: center;
+                            if item.busy: StatusDot {
+                                busy: true;
+                                height: Theme.space-2;
+                            }
+                        }
+                        RoleText {
+                            role: Typography.body;
+                            text: item.title;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            min-width: Theme.space-8;
+                        }
+                        if item.bound: RoleText {
+                            role: Typography.body;
+                            text: item.detail;
+                            text-color: Theme.text-secondary;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if item.bound: TextButton {
+                            label: "Disconnect";
+                            enabled: !SettingsModel.busy;
+                            clicked => {
+                                root.disconnect-clicked(index);
+                            }
+                        }
+                        // The armed disconnect strip (UX R-2 D-4): the
+                        // binding severs; the board stays local.
+                        if item.armed && item.kind == ConnectionItemKind.remote && item.bound: HorizontalLayout {
+                            spacing: Theme.space-2;
+                            RoleText {
+                                role: Typography.caption;
+                                text-color: Theme.text-secondary;
+                                text: "Detaches this board from the connection; the board stays local.";
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            TextButton {
+                                label: "Confirm disconnect";
+                                enabled: !SettingsModel.busy;
+                                clicked => { root.remove-confirmed(index); }
+                            }
+                            TextButton {
+                                label: "Cancel";
+                                enabled: true;
+                                clicked => { root.remove-cancelled(); }
+                            }
+                        }
+                        if !item.bound: remote-picker := SettingsPicker {
+                            horizontal-stretch: 1;
+                            item-index: index;
+                            field-busy: item.busy;
+                            picker-consumer: DropdownConsumer.settings-remote;
+                            placeholder: SettingsBoardCopy.placeholder;
+                            copy-label: SettingsBoardCopy.label;
+                            copy-description: SettingsBoardCopy.description;
+                            row-description: SettingsBoardCopy.row-description;
+                            copy-empty-hint: SettingsBoardCopy.empty-hint;
+                            picked(item-index, option) => {
+                                root.remote-bind-picked(item-index, option);
+                            }
+                        }
+                        if !item.bound: TextButton {
+                            label: "Create & bind local copy";
+                            enabled: !SettingsModel.busy;
+                            clicked => {
+                                root.create-clicked(index);
+                            }
                         }
                     }
-                    RoleText {
-                        role: Typography.body;
-                        text: item.title;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        min-width: Theme.space-8;
-                    }
-                    if item.bound: RoleText {
-                        role: Typography.body;
-                        text: item.detail;
-                        text-color: Theme.text-secondary;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
-                    }
-                    if item.bound: TextButton {
-                        label: "Disconnect";
-                        enabled: !SettingsModel.busy;
-                        clicked => {
-                            root.disconnect-clicked(index);
-                        }
-                    }
-                    // The armed disconnect strip (UX R-2 D-4): the
-                    // binding severs; the board stays local.
-                    if item.armed && item.kind == ConnectionItemKind.remote && item.bound: HorizontalLayout {
+                    // The armed create-and-bind strip (#820, US-53/S1):
+                    // previews the mirrored remote board name before
+                    // creating and binding a local copy.
+                    if item.armed && item.kind == ConnectionItemKind.remote && !item.bound: HorizontalLayout {
                         spacing: Theme.space-2;
                         RoleText {
                             role: Typography.caption;
                             text-color: Theme.text-secondary;
-                            text: "Detaches this board from the connection; the board stays local.";
+                            text: "Creates local board \"" + item.title + "\" bound to this remote.";
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                             overflow: elide;
                         }
                         TextButton {
-                            label: "Confirm disconnect";
+                            label: "Confirm create";
                             enabled: !SettingsModel.busy;
                             clicked => { root.remove-confirmed(index); }
                         }
@@ -1310,27 +1358,6 @@ export component SettingsView inherits FocusScope {
                             label: "Cancel";
                             enabled: true;
                             clicked => { root.remove-cancelled(); }
-                        }
-                    }
-                    if !item.bound: remote-picker := SettingsPicker {
-                        horizontal-stretch: 1;
-                        item-index: index;
-                        field-busy: item.busy;
-                        picker-consumer: DropdownConsumer.settings-remote;
-                        placeholder: SettingsBoardCopy.placeholder;
-                        copy-label: SettingsBoardCopy.label;
-                        copy-description: SettingsBoardCopy.description;
-                        row-description: SettingsBoardCopy.row-description;
-                        copy-empty-hint: SettingsBoardCopy.empty-hint;
-                        picked(item-index, option) => {
-                            root.remote-bind-picked(item-index, option);
-                        }
-                    }
-                    if !item.bound: TextButton {
-                        label: "Create local board";
-                        enabled: !SettingsModel.busy;
-                        clicked => {
-                            root.create-clicked(index);
                         }
                     }
                 }
