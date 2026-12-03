@@ -61,8 +61,11 @@ export component SectionHeader inherits Rectangle {
 
     header-row := HorizontalLayout {
         spacing: Theme.space-2;
-        if (root.collapsible): disclosure-chevron := Icon {
-            kind: root.collapsed ? IconKind.chevron-up : IconKind.chevron-down;
+        if (root.collapsible): VerticalLayout {
+            alignment: center;
+            disclosure-chevron := Icon {
+                kind: root.collapsed ? IconKind.chevron-up : IconKind.chevron-down;
+            }
         }
         title-role := RoleText {
             role: Typography.caption;
@@ -101,7 +104,9 @@ export component SectionHeader inherits Rectangle {
         x: 0;
         y: 0;
         height: 100%;
-        width: count-role.x + count-role.width;
+        width: count-role.visible
+            ? count-role.x + count-role.width
+            : title-role.x + title-role.width;
         clicked => {
             root.toggled();
         }

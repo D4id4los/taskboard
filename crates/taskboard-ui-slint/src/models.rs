@@ -1848,8 +1848,6 @@ fn rows_of_past_entries(
     (rows, ids)
 }
 
-/// The review windows' fixed sizes (D-4): the smallest defensible
-/// pair — a config knob is a v2 decision.
 /// Installs the ledger handle into the model struct and pushes the
 /// whole `ReviewModel` (the board-bar's struct+handle pattern).
 fn push_review_model(

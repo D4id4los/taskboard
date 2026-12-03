@@ -521,15 +521,26 @@ fn us2_s4_the_alarm_window_snooze_honors_the_published_setting() {
         let window = lanes.window.borrow();
         let window = window.as_ref().expect("the window built");
         window.invoke_snooze(window.get_selected_row());
-        let drained = vec![rx.try_recv().expect("the command arrived")];
+        let expected = taskboard_domain::StateCommand::SnoozeReminder {
+            reminder: rows[0].reminder,
+            occurrence: rows[0].occurrence,
+            postpone: chrono::TimeDelta::try_minutes(15).unwrap(),
+        };
         assert_eq!(
-            drained.as_slice(),
-            [taskboard_domain::StateCommand::SnoozeReminder {
-                reminder: rows[0].reminder,
-                occurrence: rows[0].occurrence,
-                postpone: chrono::TimeDelta::try_minutes(15).unwrap(),
-            }],
-            "the snooze verb routes the published setting's hop"
+            rx.try_recv().expect("the click command arrived"),
+            expected,
+            "the snooze button routes the published setting's hop"
+        );
+        // Click ≡ key: the standard preset's `s` chord routes the exact
+        // same configured postpone.
+        assert!(
+            window.invoke_intercept_key("s".into(), slint::language::KeyboardModifiers::default()),
+            "the snooze key is consumed on the alarm window"
+        );
+        assert_eq!(
+            rx.try_recv().expect("the key command arrived"),
+            expected,
+            "the snooze key routes the published setting's hop"
         );
     });
 }

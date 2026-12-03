@@ -1329,6 +1329,32 @@ Origin: =.artifacts/plans/2026-12-02-batch3a1-pickers-create-schedule-ux-plan.md
 | R-3 | Two deliberately distinct board-create grammars: Board composes a blank local board by typed name; Settings mirrors & binds an already-named remote board behind a 1-step confirm strip (="Create & bind local copy"= → =Confirm create= / =Cancel=) | 2026-12-02 operator ruling 20a | #820 |
 | R-5 | =ActionId::TaskStartToday= is menu-only: excluded from the 4-icon quick bar and without dedicated preset chords (keyboard-first law §2.7 rare-verb exception; reachable via =AppMenu= / =RowMenuRequested= + menu walk) | 2026-12-02 operator ruling 23a | #1448 |
 
+* Medium Batch M1a (2026-12-03) — Today Upcoming section, collapsible Today sections & promoted time settings (+ alarm snooze)
+
+Origin: =.artifacts/plans/2026-12-03-m1a-today-upcoming-collapsible-and-alarm-snooze-ux-plan.md=
+(operator rulings 33a/#1697, 34a/#1698 + alarm snooze, 35a/#1699).
+
+| Capability | Board | TaskDetail | Today | Review | Settings | Capture | CLI |
+|---|---|---|---|---|---|---|---|
+| today.upcoming.view | — | — | D (US-1) | — | — | — | — |
+| today.section.toggle_collapse | — | — | E (desktop) (US-3) | — | — | — | — |
+| setting.upcoming_days.edit | — | — | D (US-1) | — | E (desktop) (US-2) | — | E (US-2) |
+| setting.review_windows.edit | — | — | — | D (US-2) | E (desktop) (US-2) | — | E (US-2) |
+| setting.snooze_postpone.edit | — | — | D (US-2) | — | E (desktop) (US-2) | — | E (US-2) |
+| setting.snooze_spans.edit | — | — | D (US-2) | — | E (desktop) (US-2) | — | E (US-2) |
+| setting.alarm_window_snooze.edit | — | — | — | — | E (desktop) (US-2) | — | E (US-2) |
+| setting.timer_presets.edit | — | — | D (US-2) | — | E (desktop) (US-2) | — | E (US-2) |
+
+** Rulings (Medium Batch M1a)
+
+| ID | Ruling | Authority | Home |
+|---|---|---|---|
+| R-1 | =today.upcoming.view= absent outside Today (Board already shows all cards; PlanNextDay covers tomorrow specifically) | 2026-12-03 operator ruling 33a | #1697 |
+| R-2 | =today.section.toggle_collapse= absent on kiosk (all non-empty sections stay expanded; kiosk toggle is a typed no-op) | 2026-12-03 operator ruling 35a | #1699 |
+| R-3 | Settings editing absent on kiosk / non-Settings views (CLI =config set= covers headless editing) | 2026-12-03 operator ruling 34a | #1698 |
+| R-4 | =delivery_prune_age= not promoted (gated on deployment table-size evidence) | 2026-12-03 operator ruling 34a | #201 |
+| R-5 | Per-habit snooze spans not promoted (deferred to per-habit reminder configuration) | 2026-12-03 operator ruling 34a | #959 |
+
 * Appendix: diff against the phase-2 seed
 
 The phase-2 seed (`docs/ux-surface-census.org` at =fb5863ed=, with

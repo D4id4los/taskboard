@@ -398,10 +398,6 @@ export component HabitsSection inherits Rectangle {
         // card's trailing slot (the mount block above) and the
         // keyboard verbs keep their chords (US-3). The row keeps the
         // task row's entry height (the card's own min-height governs).
-        // The §5 mount law (#1699): a collapsed section's rows
-        // `if`-unmount inside a spacing-identical wrapper — the
-        // mounted layout matches the pre-collapse shape exactly,
-        // the collapsed one contributes zero height and zero gap.
         // The §5 mount law (#1699): the collapse gate lives in the
         // repeater's MODEL expression — an empty model mounts zero
         // delegates (zero height, zero layout gap) without adding a

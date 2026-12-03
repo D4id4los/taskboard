@@ -80,60 +80,51 @@ fn today_fixture() -> (taskboard_domain::AppState, taskboard_domain::TaskId) {
         archived: now,
         deleted: now,
     };
+    let make_task = |id, title: &str, duedate, scheduled, order| taskboard_domain::Task {
+        id,
+        remote: None,
+        title: title.to_owned(),
+        description: String::new(),
+        duedate,
+        scheduled,
+        done: None,
+        stack: stack_a,
+        order,
+        label_memberships: BTreeMap::new(),
+        effort: None,
+        importance: None,
+        urgency: None,
+        recur: None,
+        kind: taskboard_domain::entities::TaskKind::Standard,
+        archived: false,
+        deleted: false,
+        clocks: clocks(fixed),
+        authors: taskboard_domain::entities::TaskAuthors::default(),
+        remote_seen: None,
+        remote_baseline: None,
+    };
     // The Scheduled row: inside the day window (tomorrow is NOT it).
     let scheduled_id = taskboard_domain::TaskId::from_uuid(uuid::Uuid::now_v7());
     state.tasks.insert(
         scheduled_id,
-        taskboard_domain::Task {
-            id: scheduled_id,
-            remote: None,
-            title: "scheduled today".to_owned(),
-            description: String::new(),
-            duedate: None,
-            scheduled: Some(day_start + chrono::TimeDelta::hours(2)),
-            done: None,
-            stack: stack_a,
-            order: 1,
-            label_memberships: BTreeMap::new(),
-            effort: None,
-            importance: None,
-            urgency: None,
-            recur: None,
-            kind: taskboard_domain::entities::TaskKind::Standard,
-            archived: false,
-            deleted: false,
-            clocks: clocks(fixed),
-            authors: taskboard_domain::entities::TaskAuthors::default(),
-            remote_seen: None,
-            remote_baseline: None,
-        },
+        make_task(
+            scheduled_id,
+            "scheduled today",
+            None,
+            Some(day_start + chrono::TimeDelta::hours(2)),
+            1,
+        ),
     );
     // The Upcoming row: the band's interior, just past the window end.
     state.tasks.insert(
         upcoming_id,
-        taskboard_domain::Task {
-            id: upcoming_id,
-            remote: None,
-            title: "upcoming".to_owned(),
-            description: String::new(),
-            duedate: Some(day_end + chrono::TimeDelta::hours(2)),
-            scheduled: None,
-            done: None,
-            stack: stack_a,
-            order: 2,
-            label_memberships: BTreeMap::new(),
-            effort: None,
-            importance: None,
-            urgency: None,
-            recur: None,
-            kind: taskboard_domain::entities::TaskKind::Standard,
-            archived: false,
-            deleted: false,
-            clocks: clocks(fixed),
-            authors: taskboard_domain::entities::TaskAuthors::default(),
-            remote_seen: None,
-            remote_baseline: None,
-        },
+        make_task(
+            upcoming_id,
+            "upcoming",
+            Some(day_end + chrono::TimeDelta::hours(2)),
+            None,
+            2,
+        ),
     );
     (state, upcoming_id)
 }
@@ -245,28 +236,35 @@ fn us1_s1_zero_horizon_disables_the_upcoming_section() {
     });
 }
 
-/// US-1/S1 (AC-2, the mount half): an unpopulated horizon leaves the
-/// upcoming section's row set empty (the view's `count` gate
-/// unmounts it — the model arity stays fixed, the rows stay empty).
-#[test]
-fn us1_s1_an_empty_upcoming_band_pushes_zero_rows() {
-    let (state, _upcoming_id) = today_fixture();
-    support::harness::run_journey_no_escape(state, |mounted| {
-        mounted.driver.advance_time(0);
-        // This fixture HAS an upcoming member; the section's row set
-        // is exactly that member — the empty-band shape is the zero
-        // horizon journey above. Here the pin is the populated face's
-        // complement: only the upcoming slot may differ from empty by
-        // its own member.
-        let facts = section_facts(mounted);
-        for (index, (count, _collapsed, rows)) in facts.iter().enumerate() {
-            if index != 3 {
-                assert!(
-                    rows.len() == usize::try_from(*count).unwrap_or(usize::MAX),
-                    "section {index}'s rows match its count badge"
-                );
+/// The task row id carrying the walk's emphasis ring, if any.
+fn emphasized_task_id(mounted: &Harness) -> Option<String> {
+    let model = mounted.handle.window().get_today_model();
+    for section in model.sections.iter() {
+        for row in section.rows.iter() {
+            if row.card.emphasis {
+                return Some(row.id.to_string());
             }
         }
+    }
+    None
+}
+
+/// US-1/S1 (AC-2, the mount half): an unpopulated horizon leaves the
+/// upcoming section's count zero and row set empty (the view's `count`
+/// gate unmounts it — the model arity stays fixed, the rows stay empty).
+#[test]
+fn us1_s1_an_empty_upcoming_band_pushes_zero_rows() {
+    let (mut state, upcoming_id) = today_fixture();
+    state.tasks.remove(&upcoming_id);
+    support::harness::run_journey_no_escape(state, |mounted| {
+        mounted.driver.advance_time(0);
+        let facts = section_facts(mounted);
+        assert_eq!(facts.len(), 5);
+        assert_eq!(
+            facts[3],
+            (0, false, Vec::new()),
+            "an empty upcoming band pushes count 0 and zero rows"
+        );
     });
 }
 
@@ -314,50 +312,54 @@ fn us3_s1_today_section_collapses_and_reexpands() {
 }
 
 /// US-3/S2 (AC-3): with a section collapsed the walk skips its rows —
-/// the emphasized landing is always a row of a still-expanded section
-/// (typed: the emphasized flat index never sits in the collapsed
-/// section's row range).
+/// every emphasized landing belongs to an expanded section, every
+/// expanded task row is visited, and the collapsed section's rows are
+/// never landed on.
 #[test]
 fn us3_s2_the_walk_skips_the_collapsed_section() {
     let (state, _upcoming_id) = today_fixture();
     support::harness::run_journey_no_escape(state, move |mounted| {
         mounted.driver.advance_time(0);
+        let before = section_facts(mounted);
+        let collapsed_ids: std::collections::BTreeSet<String> =
+            before[1].2.iter().cloned().collect();
+        assert!(
+            !collapsed_ids.is_empty(),
+            "precondition: Scheduled carries at least one row to skip"
+        );
         mounted.handle.window().invoke_today_section_toggled(1);
         mounted.driver.advance_time(0);
-        let facts = section_facts(mounted);
-        let expanded_rows = facts
+        let after = section_facts(mounted);
+        let expected_expanded: std::collections::BTreeSet<String> = after
             .iter()
             .enumerate()
             .filter(|(index, _)| *index != 1)
-            .map(|(_, (_, _, rows))| rows.len())
-            .sum::<usize>();
-        // Walk the whole expanded domain twice over: the emphasis
-        // lands only on expanded rows (the collapsed section carries
-        // no rows at all — the structural skip).
-        for _ in 0..(expanded_rows + 2) {
+            .flat_map(|(_, (_, _, rows))| rows.iter().cloned())
+            .collect();
+        assert!(
+            !expected_expanded.is_empty(),
+            "precondition: expanded sections still carry task rows"
+        );
+        let mut visited = std::collections::BTreeSet::new();
+        for _ in 0..(expected_expanded.len() + 2) {
             mounted.handle.dispatch_action(ActionId::NavNextItem);
             mounted.driver.advance_time(0);
-            if let Some(flat) = emphasized_task_row(mounted) {
-                let collapsed_start = facts[..1]
-                    .iter()
-                    .map(|(_, _, rows)| rows.len())
-                    .sum::<usize>();
-                let expanded_total = facts[..1]
-                    .iter()
-                    .map(|(_, _, rows)| rows.len())
-                    .sum::<usize>()
-                    + facts
-                        .iter()
-                        .enumerate()
-                        .filter(|(index, _)| *index != 1)
-                        .map(|(_, (_, _, rows))| rows.len())
-                        .sum::<usize>();
+            if let Some(id) = emphasized_task_id(mounted) {
                 assert!(
-                    flat < collapsed_start + (expanded_total - collapsed_start),
-                    "the emphasis stays inside the expanded rows"
+                    !collapsed_ids.contains(&id),
+                    "the walk must never land on a collapsed section's row"
                 );
+                assert!(
+                    expected_expanded.contains(&id),
+                    "every emphasized row belongs to an expanded section"
+                );
+                visited.insert(id);
             }
         }
+        assert_eq!(
+            visited, expected_expanded,
+            "the walk visits every remaining expanded task row"
+        );
     });
 }
 
