@@ -68,16 +68,16 @@ pub(in crate::adapter) fn install_review_ledger_seams(
     });
     install_seam!(window: window.on_reflection_editor_mood_edited, adapter: adapter; // slint: reflection-editor-mood-edited
     bind mut (a, window), args (text), {        a.reflection_mood_draft = text.to_string();
-    // #1495: force the pass so the validity flavour renders on THIS
-    // edit (the push path owns the flavour; see on_walk_rating_edited).
-    a.refresh_forced(&window);
+    // #1495 / #1765: push rating echoes, values, and validity flavours
+    // synchronously without a full refresh pass, keeping focus on `RatingScale`.
+    a.sync_reflection_editor_ratings(&window);
 
     });
     install_seam!(window: window.on_reflection_editor_energy_edited, adapter: adapter; // slint: reflection-editor-energy-edited
     bind mut (a, window), args (text), {        a.reflection_energy_draft = text.to_string();
-    // #1495: force the pass so the validity flavour renders on THIS
-    // edit (the push path owns the flavour; see on_walk_rating_edited).
-    a.refresh_forced(&window);
+    // #1495 / #1765: push rating echoes, values, and validity flavours
+    // synchronously without a full refresh pass, keeping focus on `RatingScale`.
+    a.sync_reflection_editor_ratings(&window);
 
     });
     install_seam!(window: window.on_reflection_editor_flag_toggled, adapter: adapter; // slint: reflection-editor-flag-toggled

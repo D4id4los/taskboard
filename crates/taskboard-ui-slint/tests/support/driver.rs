@@ -204,6 +204,14 @@ impl Element {
         self.handle.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::RadioButton)
     }
 
+    /// Whether the element is an accessible slider — disambiguates
+    /// `RatingScale` widgets from static stat labels sharing the same
+    /// caption ("Mood" / "Energy"; #1765).
+    #[must_use]
+    pub fn is_slider(&self) -> bool {
+        self.handle.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Slider)
+    }
+
     /// The element's accessible-checked bit (the radio stop's typed
     /// selected fact). The r2-era note that `accessible-checked` had
     /// no backend read is stale: backend-testing 1.18 exposes
