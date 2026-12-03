@@ -21,7 +21,7 @@ pub use scale::{UiScale, UiScaleError};
 
 pub use alarms::{
     AlarmPlacementSink, CompositorMoveUnsupported, DragApplier, DragApply, DragArm,
-    install_alarm_callbacks,
+    install_alarm_callbacks, install_alarm_callbacks_with_sink,
 };
 pub use timers::TOOLTIP_DELAY_MS;
 
