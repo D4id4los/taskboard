@@ -1297,14 +1297,36 @@ pub struct TrackStartReceipt {
     pub closed: Vec<String>,
 }
 
+/// One habit time-entry projection returned by global `track stop` when
+/// open habit timers were closed (#1379, Batch 2a ruling 11a).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TrackHabitEntryRow {
+    /// Local habit time-entry uuid.
+    pub entry_id: String,
+    /// Tracked habit's local uuid.
+    pub habit_id: String,
+    /// The habit's title, snapshotted immutably at start.
+    pub habit_title: String,
+    /// Span start.
+    pub start: DateTime<Utc>,
+    /// Span end; `None` = open.
+    pub end: Option<DateTime<Utc>>,
+    /// Derived at projection time (clamped ≥ 0).
+    pub duration_seconds: u64,
+}
+
 /// The `track stop` receipt. `stopped: false` is the nothing-open
 /// no-op with no rows.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct TrackStopReceipt {
     /// `false` = nothing was open, nothing changed.
     pub stopped: bool,
-    /// The closed rows, post-stamp.
+    /// The closed task time-entry rows, post-stamp.
     pub entries: Vec<TrackEntryRow>,
+    /// The closed habit time-entry rows, post-stamp (#1379, Batch 2a
+    /// ruling 11a; omitted from JSON when empty for byte-compatibility).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub habit_entries: Vec<TrackHabitEntryRow>,
 }
 
 /// The `track log` receipt: the freshly minted closed entry.

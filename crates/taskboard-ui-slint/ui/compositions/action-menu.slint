@@ -12,7 +12,6 @@ import { MenuPanelFacts } from "../menu-facts.slint";
 import { IconKind } from "../widgets/icon.slint";
 import { IconButton } from "../widgets/icon-button.slint";
 import { MenuRow } from "../widgets/menu-row.slint";
-import { MenuShell } from "../widgets/menu-shell.slint";
 
 // The quick-bar row (UX-R8 chunk-5 D-2, US-1): the routing id (the
 // Rust vec is the resolver), the icon, and the shown/withheld verdict.
@@ -406,82 +405,85 @@ export component UndoBranchPicker inherits Rectangle {
         return row.payload == "" ? row.label : row.label + " — " + row.payload;
     }
 
+    // Panel chrome (surface, border, shadow, padding, viewport height cap)
+    // is owned by `ModalDialogHost` (#1693 / #1406) — this composition
+    // renders only its body, matching `CaptureOverlay`.
     background: transparent;
     init => { root.undo_branches_open(); }
 
     width: 100%;
 
-    MenuShell {
-        row-count: root.target-rows.length + root.branch-rows.length + 4;
-        VerticalLayout {
-            padding: Theme.space-2;
-            spacing: Theme.space-1;
+    VerticalLayout {
+        spacing: Theme.space-1;
 
-            // The plain reflex rows first (BF-W-N2).
-            MenuRow {
-                label: "Undo";
-                description: "Undoes the last change — the unchanged v1 reflex (US-3).";
-                hint-keys: [];
-                highlighted: self.hover-now || root.cursor == 0;
-                accessible-role: AccessibleRole.button;
-                accessible-label: "Undo";
-                invoked => { root.undo_line_undo(); }
-            }
-            MenuRow {
-                label: "Redo";
-                description: "Re-applies the last undone change — the unchanged v1 reflex (US-3).";
-                hint-keys: [];
-                highlighted: self.hover-now || root.cursor == 1;
-                accessible-role: AccessibleRole.button;
-                accessible-label: "Redo";
-                invoked => { root.undo_line_redo(); }
-            }
+        // The plain reflex rows first (BF-W-N2).
+        MenuRow {
+            label: "Undo";
+            description: "Undoes the last change — the unchanged v1 reflex (US-3).";
+            hint-keys: [];
+            highlighted: self.hover-now || root.cursor == 0;
+            accessible-role: AccessibleRole.button;
+            accessible-label: "Undo";
+            invoked => { root.undo_line_undo(); }
+        }
+        MenuRow {
+            label: "Redo";
+            description: "Re-applies the last undone change — the unchanged v1 reflex (US-3).";
+            hint-keys: [];
+            highlighted: self.hover-now || root.cursor == 1;
+            accessible-role: AccessibleRole.button;
+            accessible-label: "Redo";
+            invoked => { root.undo_line_redo(); }
+        }
 
-            // The undo-step rows (US-2: jump several steps back).
-            if (root.target-rows.length > 0): HorizontalLayout {
-                spacing: Theme.space-2;
-                RoleText {
-                    role: Typography.body-emphasized;
-                    text-color: Theme.text-secondary;
-                    text: "Undo steps";
-                    horizontal-stretch: 1;
-                }
-                if (root.window-caption != ""): RoleText {
-                    role: Typography.caption;
-                    text-color: Theme.text-secondary;
-                    text: root.window-caption;
-                }
-            }
-            for row[tidx] in root.target-rows: MenuRow {
-                label: root.row-text(row);
-                description: "Jumps the undo line back to this point (US-2/S1).";
-                enabled: row.undoable;
-                hint-keys: [];
-                highlighted: (row.undoable && self.hover-now) || root.cursor == 2 + tidx;
-                accessible-role: AccessibleRole.button;
-                accessible-label: root.row-text(row);
-                invoked => { root.undo_target_picked(row.id); }
-            }
-
-            // The sibling branches (US-1: switch back to an abandoned
-            // branch).
-            if (root.branch-rows.length > 0): RoleText {
+        // The undo-step rows (US-2: jump several steps back).
+        if (root.target-rows.length > 0): HorizontalLayout {
+            spacing: Theme.space-2;
+            RoleText {
                 role: Typography.body-emphasized;
                 text-color: Theme.text-secondary;
-                text: "Branches";
+                text: "Undo steps";
+                horizontal-stretch: 1;
             }
-            for row[bidx] in root.branch-rows: MenuRow {
-                label: root.row-text(row);
-                description: "Redoes down this abandoned branch (US-1/S2).";
-                hint-keys: [];
-                highlighted: self.hover-now || root.cursor == 2 + root.target-rows.length + bidx;
-                accessible-role: AccessibleRole.button;
-                accessible-label: root.row-text(row);
-                invoked => { root.undo_branch_picked(row.id); }
+            if (root.window-caption != ""): RoleText {
+                role: Typography.caption;
+                text-color: Theme.text-secondary;
+                text: root.window-caption;
             }
-
-            // AC-3: no abandoned branch — the section renders absent
-            // (the `if` above), the undo-step rows still mount.
         }
+        for row[tidx] in root.target-rows: MenuRow {
+            label: root.row-text(row);
+            description: row.undoable
+                ? "Jumps the undo line back to this point (US-2/S1)."
+                : "Cannot be undone.";
+            enabled: row.undoable;
+            hint-keys: [];
+            highlighted: (row.undoable && self.hover-now) || root.cursor == 2 + tidx;
+            accessible-role: AccessibleRole.button;
+            accessible-label: root.row-text(row);
+            invoked => { root.undo_target_picked(row.id); }
+        }
+
+        // The sibling branches (US-1: switch back to an abandoned
+        // branch).
+        if (root.branch-rows.length > 0): RoleText {
+            role: Typography.body-emphasized;
+            text-color: Theme.text-secondary;
+            text: "Branches";
+        }
+        for row[bidx] in root.branch-rows: MenuRow {
+            label: root.row-text(row);
+            description: row.needs-consent
+                ? "Redoes down this branch — asks to confirm board deletion."
+                : "Redoes down this abandoned branch (US-1/S2).";
+            hint-keys: [];
+            highlighted: self.hover-now || root.cursor == 2 + root.target-rows.length + bidx;
+            accessible-role: AccessibleRole.button;
+            accessible-label: root.row-text(row);
+            invoked => { root.undo_branch_picked(row.id); }
+        }
+
+        // AC-3: no abandoned branch — the section renders absent
+        // (the `if` above), the undo-step rows still mount.
     }
 }

@@ -22,8 +22,8 @@ use taskboard_domain::{
 
 use crate::cli::{ExportFormat, ExportWhat, TrackCmd};
 use crate::commands::output::{
-    ExportRow, TrackAdjustReceipt, TrackDeleteReceipt, TrackEntryRow, TrackListView,
-    TrackLogReceipt, TrackStartReceipt, TrackStatusView, TrackStopReceipt,
+    ExportRow, TrackAdjustReceipt, TrackDeleteReceipt, TrackEntryRow, TrackHabitEntryRow,
+    TrackListView, TrackLogReceipt, TrackStartReceipt, TrackStatusView, TrackStopReceipt,
 };
 use crate::commands::{CommandError, outcome_mismatch};
 use crate::config::AppConfig;
@@ -234,13 +234,21 @@ pub async fn start_on(
 pub async fn stop_on(app: &crate::App) -> Result<TrackStopReceipt, CommandError> {
     let now = Utc::now();
     match app.engine.execute(StateCommand::StopTracking).await? {
-        CommandOutcome::TrackingStopped { entries, .. } => Ok(TrackStopReceipt {
+        CommandOutcome::TrackingStopped {
+            entries,
+            habit_entries,
+        } => Ok(TrackStopReceipt {
             stopped: true,
             entries: entries.iter().map(|entry| entry_row(entry, now)).collect(),
+            habit_entries: habit_entries
+                .iter()
+                .map(|entry| habit_entry_row(entry, now))
+                .collect(),
         }),
         CommandOutcome::NoOp => Ok(TrackStopReceipt {
             stopped: false,
             entries: Vec::new(),
+            habit_entries: Vec::new(),
         }),
         _ => Err(outcome_mismatch()),
     }
@@ -1349,6 +1357,21 @@ fn entry_row(entry: &taskboard_domain::TimeEntry, now: DateTime<Utc>) -> TrackEn
     }
 }
 
+/// Projects one habit time entry onto its CLI receipt row (#1379).
+fn habit_entry_row(
+    entry: &taskboard_domain::HabitTimeEntry,
+    now: DateTime<Utc>,
+) -> TrackHabitEntryRow {
+    TrackHabitEntryRow {
+        entry_id: entry.id.as_uuid().to_string(),
+        habit_id: entry.habit.as_uuid().to_string(),
+        habit_title: entry.habit_title.clone(),
+        start: entry.start,
+        end: entry.end,
+        duration_seconds: u64::try_from(entry.duration(now).num_seconds()).unwrap_or(0),
+    }
+}
+
 /// The human-readable `status` render: open rows (title, elapsed
 /// phrase, entry id) and the tracked-today total in phrase and
 /// whole-seconds forms — state truth read back, never an input echo.
@@ -1446,7 +1469,7 @@ pub fn render_text_stop(receipt: &TrackStopReceipt) -> String {
     if !receipt.stopped {
         return "nothing was running".to_owned();
     }
-    receipt
+    let mut lines: Vec<String> = receipt
         .entries
         .iter()
         .map(|row| {
@@ -1459,8 +1482,18 @@ pub fn render_text_stop(receipt: &TrackStopReceipt) -> String {
                 row.task_title, phrase, row.entry_id
             )
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect();
+    lines.extend(receipt.habit_entries.iter().map(|row| {
+        let phrase = duration_phrase(
+            TimeDelta::try_seconds(i64::try_from(row.duration_seconds).unwrap_or(i64::MAX))
+                .unwrap_or_default(),
+        );
+        format!(
+            "closed \"{}\" ({} elapsed, entry {})",
+            row.habit_title, phrase, row.entry_id
+        )
+    }));
+    lines.join("\n")
 }
 
 /// The human-readable `log` receipt.
