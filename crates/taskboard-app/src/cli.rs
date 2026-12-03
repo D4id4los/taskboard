@@ -934,46 +934,26 @@ pub struct RepeatArgs {
 
 /// The `timers add --at` flag (D-R9's host-local ruling, applied at the
 /// CLI edge — this is the only place the app reads `chrono::Local`).
-/// Accepted, in order: (1) full RFC-3339 with offset → absolute instant;
-/// (2) `YYYY-MM-DD` → that date's midnight **host-local**, resolved to
-/// UTC (deliberately diverging from `parse_due`'s UTC bare-date reading:
-/// a wake-up alarm is a wall-clock promise); (3) `HH:MM[:SS]` → today
-/// host-local at that time, rolled to **tomorrow** when already past (a
-/// "09:30" set at 22:00 means tomorrow 09:30). DST-ambiguous local
-/// times resolve to one offset (chrono's local resolution); the alarm
-/// is absolute thereafter. Anything else is a clap usage error
-/// (exit 2), the `parse_due` failure shape.
+/// Delegates to [`taskboard_domain::date_entry::AtSpec`] with a single
+/// `Utc::now()` capture (`docs/coding_guidelines.org` §2.2, #1761):
+/// (1) full RFC-3339 with offset → absolute instant; (2) `YYYY-MM-DD`
+/// → that date's midnight **host-local**, resolved to UTC; (3)
+/// `HH:MM[:SS]` → today host-local at that time, rolled to **tomorrow**
+/// when `<= now`. DST gaps/overlaps refuse (`.single()` or nothing);
+/// anything else is a clap usage error (exit 2), the `parse_due`
+/// failure shape.
 fn parse_at_flag(raw: &str) -> Result<chrono::DateTime<chrono::Utc>, String> {
-    use chrono::TimeZone as _;
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(raw) {
-        return Ok(dt.with_timezone(&chrono::Utc));
-    }
-    if let Ok(date) = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-        let midnight = date.and_hms_opt(0, 0, 0).expect("midnight is valid");
-        return chrono::Local
-            .from_local_datetime(&midnight)
-            .single()
-            .map(|local| local.with_timezone(&chrono::Utc))
-            .ok_or_else(|| "that local midnight does not resolve to one instant".to_owned());
-    }
-    let time = chrono::NaiveTime::parse_from_str(raw, "%H:%M")
-        .or_else(|_| chrono::NaiveTime::parse_from_str(raw, "%H:%M:%S"));
-    if let Ok(time) = time {
-        let today = chrono::Local::now().date_naive();
-        let mut local = chrono::Local
-            .from_local_datetime(&today.and_time(time))
-            .single()
-            .ok_or_else(|| "that local time does not resolve to one instant".to_owned())?;
-        if local <= chrono::Local::now() {
-            let tomorrow = today.succ_opt().expect("tomorrow exists");
-            local = chrono::Local
-                .from_local_datetime(&tomorrow.and_time(time))
-                .single()
-                .ok_or_else(|| "that local time does not resolve to one instant".to_owned())?;
+    use taskboard_domain::date_entry::AtSpec;
+    let spec = AtSpec::parse(raw).map_err(|_| {
+        "expected RFC-3339 (2026-10-24T09:00:00Z), YYYY-MM-DD, or HH:MM[:SS]".to_owned()
+    })?;
+    let now = chrono::Utc::now();
+    spec.resolve(now, &chrono::Local).map_err(|_| match spec {
+        AtSpec::Date(_) => "that local midnight does not resolve to one instant".to_owned(),
+        AtSpec::Instant(_) | AtSpec::Time(_) => {
+            "that local time does not resolve to one instant".to_owned()
         }
-        return Ok(local.with_timezone(&chrono::Utc));
-    }
-    Err("expected RFC-3339 (2026-10-24T09:00:00Z), YYYY-MM-DD, or HH:MM[:SS]".to_owned())
+    })
 }
 
 /// `timers` subcommands: the standalone alarm family (D-R9).
@@ -2477,6 +2457,63 @@ mod tests {
             DueSpec::Date(chrono::NaiveDate::from_ymd_opt(2026, 10, 24).expect("valid date"))
         );
         assert_eq!(parse_due("none"), Ok(DueSpec::Clear));
+    }
+
+    #[test]
+    fn parse_at_flag_maps_domain_spec_onto_usage_errors() {
+        use chrono::{NaiveDate, NaiveTime, TimeZone as _};
+
+        // RFC-3339 verbatim.
+        let rfc = parse_at_flag("2026-10-24T11:00:00+02:00").expect("rfc3339");
+        assert_eq!(
+            rfc,
+            chrono::Utc
+                .with_ymd_and_hms(2026, 10, 24, 9, 0, 0)
+                .single()
+                .expect("valid utc")
+        );
+
+        // Bare date resolves to host-local midnight.
+        let date_instant = parse_at_flag("2030-03-01").expect("bare date");
+        let local_date: chrono::DateTime<chrono::Local> = date_instant.into();
+        assert_eq!(
+            local_date.date_naive(),
+            NaiveDate::from_ymd_opt(2030, 3, 1).expect("valid date")
+        );
+        assert_eq!(local_date.time(), NaiveTime::MIN);
+
+        // HH:MM and HH:MM:SS resolve to requested local time on today or tomorrow
+        // relative to a pre-parse capture.
+        let before = chrono::Local::now().date_naive();
+        let after_day = before.succ_opt().expect("successor date");
+        for (raw, expected_time) in [
+            ("09:30", NaiveTime::from_hms_opt(9, 30, 0).expect("09:30")),
+            (
+                "09:30:45",
+                NaiveTime::from_hms_opt(9, 30, 45).expect("09:30:45"),
+            ),
+        ] {
+            let instant = parse_at_flag(raw).expect(raw);
+            let local: chrono::DateTime<chrono::Local> = instant.into();
+            assert_eq!(local.time(), expected_time, "{raw}");
+            assert!(
+                local.date_naive() == before || local.date_naive() == after_day,
+                "{raw} resolved to unexpected day"
+            );
+        }
+
+        // Untrimmed whitespace and malformed inputs refuse as clap usage errors.
+        for bad in [
+            " 09:30 ",
+            " 2030-03-01 ",
+            " 2026-10-24T09:00:00Z ",
+            "",
+            "soon",
+            "25:00",
+            "2030-02-29",
+        ] {
+            assert!(parse_at_flag(bad).is_err(), "{bad} must be a usage error");
+        }
     }
 
     #[test]
