@@ -60,6 +60,11 @@ export component AlarmWindow inherits Window {
     callback cancel(int);
     // The Escape arm: the window-local close, committing nothing.
     callback escape-requested();
+    // Single-source-of-truth keyboard interception (#1360): delegates
+    // every keystroke to Rust's `Keymap::resolve(&[ContextId::AlarmWindow], &[stroke])`
+    // so preset tables and user `taskboard.toml` overrides govern the
+    // alarm window without hardcoded key branches in Slint.
+    pure callback intercept-key(string, KeyboardModifiers) -> bool;
     // The drag strip's window-local seams (W-2, US-2/S1–S2):
     // `drag-start` arms the Rust-side applier on the strip press
     // (the platform arm is decided there — compositor-driven
@@ -78,7 +83,7 @@ export component AlarmWindow inherits Window {
     // inside every row) cannot produce this mirror.
     out property <length> selected-row-width: 0;
 
-    function select(delta: int) {
+    public function select(delta: int) {
         if (delta < 0 && root.selected-row > 0) {
             root.selected-row += delta;
         }
@@ -142,44 +147,20 @@ export component AlarmWindow inherits Window {
             }
         }
 
-        // The keyboard surface (T-22, #805): the window-local grammar
-        // — Up/Down walk the selection, d/s/c fire the three verbs
-        // over the selected row (the same callbacks the buttons
-        // invoke: click ≡ key), Escape closes committing nothing. The
-        // preset-bound `AlarmWindow` ids carry the same grammar in the
-        // keymap registry (the contract suite's totality oracle); the
-        // window holds slint focus at mount. Re-homed (W-1, #1308):
-        // zero layout mass — `vertical-stretch: 0` plus the explicit
-        // `height: 0` binding — so the scope stops absorbing leftover
-        // height (a zero-size focusable element still receives keys
-        // while focused).
+        // The keyboard surface (T-22, #805; unified via #1360): every
+        // keystroke delegates through `root.intercept-key` into
+        // `Keymap::resolve(&[ContextId::AlarmWindow], &[stroke])` — no
+        // duplicated key branches in Slint; preset bindings and user
+        // `taskboard.toml` overrides flow through the one keymap table.
+        // Re-homed (W-1, #1308): zero layout mass — `vertical-stretch: 0`
+        // plus `height: 0` — so the scope never absorbs leftover height.
         FocusScope {
             horizontal-stretch: 1;
             vertical-stretch: 0;
             height: 0;
             init => { self.focus(); }
             key-pressed(e) => {
-                if (e.text == Key.UpArrow) {
-                    root.select(-1);
-                    accept
-                } else if (e.text == Key.DownArrow) {
-                    root.select(1);
-                    accept
-                } else if (e.text == "d") {
-                    root.dismiss(root.selected-row);
-                    accept
-                } else if (e.text == "s") {
-                    root.snooze(root.selected-row);
-                    accept
-                } else if (e.text == "c") {
-                    root.cancel(root.selected-row);
-                    accept
-                } else if (e.text == Key.Escape) {
-                    root.escape-requested();
-                    accept
-                } else {
-                    reject
-                }
+                root.intercept-key(e.text, e.modifiers) ? accept : reject
             }
         }
 

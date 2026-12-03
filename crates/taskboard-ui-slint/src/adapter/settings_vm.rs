@@ -420,7 +420,7 @@ pub(in crate::adapter) fn map_form_kind(kind: settings_form::InvalidKind) -> Inv
 /// (D18): `None` for anything that is not exactly one bindable key —
 /// modifier-only/control events are rejected outright so text input
 /// and traversal keep flowing.
-pub(in crate::adapter) fn to_stroke(
+pub(crate) fn to_stroke(
     text: &SharedString,
     modifiers: KeyboardModifiers,
 ) -> Option<crate::keymap::Stroke> {

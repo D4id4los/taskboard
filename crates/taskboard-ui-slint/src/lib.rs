@@ -277,6 +277,9 @@ struct AlarmLanes {
     /// derivation defaults and the day convention are read from the
     /// published `AppState::settings` at every pass (round-5 chunk 5).
     boot_offset: chrono::FixedOffset,
+    /// The effective keymap (preset ⊕ user overrides) used by the alarm
+    /// window's `intercept-key` handler (`#1360`).
+    keymap: keymap::Keymap,
 }
 
 // -- test seams (the lib flow/buffer harnesses; never shipped) ------
@@ -376,6 +379,7 @@ pub fn mount(
         Some(std::rc::Rc::new(install_alarm_lanes(
             commands,
             settings.boot_offset,
+            settings.keymap.clone(),
         )))
     };
     let status_timer = std::rc::Rc::new(slint::Timer::default());
@@ -457,12 +461,14 @@ pub fn mount(
 fn install_alarm_lanes(
     commands: mpsc::Sender<StateCommand>,
     boot_offset: chrono::FixedOffset,
+    keymap: keymap::Keymap,
 ) -> AlarmLanes {
     AlarmLanes {
         window: std::cell::RefCell::new(None),
         commands,
         rows: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
         boot_offset,
+        keymap,
     }
 }
 

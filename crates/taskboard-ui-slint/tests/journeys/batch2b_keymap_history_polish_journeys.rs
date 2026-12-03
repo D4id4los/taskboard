@@ -437,3 +437,204 @@ fn us3_s1_shadow_aware_hints_and_nav_focus_board() {
         );
     });
 }
+
+fn alarm_test_rows() -> Vec<taskboard_ui_slint::presentation::AlarmRow> {
+    use taskboard_domain::{AdhocAlarmId, ReminderRef};
+    use taskboard_ui_slint::presentation::AlarmRow;
+
+    let a0 = AdhocAlarmId::from_uuid(uuid::Uuid::from_u128(0x1360_0001));
+    let a1 = AdhocAlarmId::from_uuid(uuid::Uuid::from_u128(0x1360_0002));
+    vec![
+        AlarmRow {
+            alarm: a0,
+            reminder: ReminderRef::Adhoc(a0),
+            occurrence: fixture::PINNED_NOW,
+            title: "first".into(),
+        },
+        AlarmRow {
+            alarm: a1,
+            reminder: ReminderRef::Adhoc(a1),
+            occurrence: fixture::PINNED_NOW,
+            title: "second".into(),
+        },
+    ]
+}
+
+fn mount_alarm_window(
+    rows: Vec<taskboard_ui_slint::presentation::AlarmRow>,
+    keymap: &Keymap,
+) -> (
+    taskboard_ui_slint::AlarmWindow,
+    tokio::sync::mpsc::Receiver<taskboard_domain::StateCommand>,
+) {
+    let window = taskboard_ui_slint::AlarmWindow::new().expect("AlarmWindow instantiates");
+    let (tx, rx) = tokio::sync::mpsc::channel::<taskboard_domain::StateCommand>(16);
+    let model: Vec<taskboard_ui_slint::AlarmRowModel> = rows
+        .iter()
+        .map(|row| taskboard_ui_slint::AlarmRowModel {
+            title: row.title.clone().into(),
+            phrase: "now".into(),
+        })
+        .collect();
+    let shared_rows = std::rc::Rc::new(std::cell::RefCell::new(rows));
+    taskboard_ui_slint::install_alarm_callbacks(&window, &tx, &shared_rows, keymap);
+    window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
+    window.show().expect("show");
+    support::driver::advance_probe_clock(0);
+    (window, rx)
+}
+
+fn run_alarm_window_default_leg() {
+    use slint::platform::{Key, WindowEvent};
+    use taskboard_domain::{ReminderRef, StateCommand};
+
+    let default_rows = alarm_test_rows();
+    let expected_a0 = default_rows[0].alarm;
+    let expected_a1 = default_rows[1].alarm;
+    support::driver::run(
+        support::driver::DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let (window, mut rx) =
+                mount_alarm_window(default_rows, &Keymap::from_preset(Preset::Standard));
+            assert_eq!(window.get_selected_row(), 0);
+
+            window.window().dispatch_event(WindowEvent::KeyPressed {
+                text: Key::DownArrow.into(),
+            });
+            assert_eq!(window.get_selected_row(), 1, "DownArrow advances selection");
+
+            window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: "d".into() });
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(StateCommand::DismissReminder {
+                    reminder: ReminderRef::Adhoc(id),
+                    ..
+                }) if id == expected_a1
+            ));
+
+            window.window().dispatch_event(WindowEvent::KeyPressed {
+                text: Key::UpArrow.into(),
+            });
+            assert_eq!(window.get_selected_row(), 0, "UpArrow moves selection up");
+
+            window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: "s".into() });
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(StateCommand::SnoozeReminder {
+                    reminder: ReminderRef::Adhoc(id),
+                    ..
+                }) if id == expected_a0
+            ));
+
+            window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: "c".into() });
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(StateCommand::CancelAdhocAlarm { alarm }) if alarm == expected_a0
+            ));
+
+            window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+            assert!(rx.try_recv().is_err(), "unbound key must emit no command");
+
+            window.window().dispatch_event(WindowEvent::KeyPressed {
+                text: Key::Escape.into(),
+            });
+            support::driver::advance_probe_clock(0);
+            assert!(!window.window().is_visible(), "Escape hides AlarmWindow");
+            assert!(rx.try_recv().is_err(), "Escape commits nothing");
+        },
+    );
+}
+
+fn run_alarm_window_custom_override_leg() {
+    use slint::platform::WindowEvent;
+    use taskboard_domain::{ReminderRef, StateCommand};
+
+    let custom_rows = alarm_test_rows();
+    let expected_a0 = custom_rows[0].alarm;
+    let mut raw = RawKeymap {
+        preset: Preset::Standard,
+        overrides: std::collections::BTreeMap::new(),
+    };
+    raw.overrides.insert(
+        ActionId::AlarmDismiss.id().to_owned(),
+        vec![vec!["x".to_owned()]],
+    );
+    raw.overrides.insert(
+        ActionId::AlarmSnooze.id().to_owned(),
+        vec![vec!["z".to_owned()]],
+    );
+    raw.overrides.insert(
+        ActionId::AlarmCancel.id().to_owned(),
+        vec![vec!["q".to_owned()]],
+    );
+    let custom_keymap = taskboard_ui_slint::keymap::build(&raw).keymap;
+
+    support::driver::run(
+        support::driver::DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let (window, mut rx) = mount_alarm_window(custom_rows, &custom_keymap);
+
+            for old in ["d", "s", "c"] {
+                window
+                    .window()
+                    .dispatch_event(WindowEvent::KeyPressed { text: old.into() });
+                assert!(
+                    rx.try_recv().is_err(),
+                    "replaced default key {old} must not fire under custom override"
+                );
+            }
+
+            window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(StateCommand::DismissReminder {
+                    reminder: ReminderRef::Adhoc(id),
+                    ..
+                }) if id == expected_a0
+            ));
+
+            window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: "z".into() });
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(StateCommand::SnoozeReminder {
+                    reminder: ReminderRef::Adhoc(id),
+                    ..
+                }) if id == expected_a0
+            ));
+
+            window
+                .window()
+                .dispatch_event(WindowEvent::KeyPressed { text: "q".into() });
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(StateCommand::CancelAdhocAlarm { alarm }) if alarm == expected_a0
+            ));
+        },
+    );
+}
+
+/// `#1360`: `AlarmWindow` routes every keystroke through `intercept-key` into
+/// `Keymap::resolve(&[ContextId::AlarmWindow], &[stroke])`, preserving the
+/// default `Up`/`Down`/`d`/`s`/`c`/`Escape` ladder while honoring custom
+/// `taskboard.toml` overrides for alarm verbs.
+#[test]
+fn alarm_window_intercept_key_dispatches_default_and_custom_keymap_overrides() {
+    run_alarm_window_default_leg();
+    run_alarm_window_custom_override_leg();
+}
