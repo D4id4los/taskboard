@@ -107,7 +107,9 @@ pub use command::{
     CommandError, CommandOutcome, CommandPlan, bind_wipe_count, bind_wipe_forecast, plan_command,
     plan_day_rolls,
 };
-pub use date_entry::{DateEntry, DateEntryError, DueSpec, parse_calendar_date, resolve_local};
+pub use date_entry::{
+    BareDateStamp, DateEntry, DateEntryError, DueSpec, parse_calendar_date, resolve_local,
+};
 pub use days::{DayCalendar, day_window, trailing_days_window, window_start};
 pub use entities::{
     Board, BoardClocks, Color, Effort, Importance, InvalidColor, Label, LabelClocks, Stack,

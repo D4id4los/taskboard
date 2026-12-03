@@ -40,6 +40,11 @@ use chrono::{
 };
 use taskboard_domain::date_entry::DateEntry;
 
+/// Which boundary of a local day window a bare `YYYY-MM-DD` entry
+/// stamps (issues #893, #1428, #1764). Re-exported from
+/// [`taskboard_domain::date_entry::BareDateStamp`].
+pub use taskboard_domain::date_entry::BareDateStamp;
+
 /// The typed refusal (r2 D25): carries no text — the caller keeps the
 /// buffer and dispatches nothing. Re-exported from
 /// [`taskboard_domain::date_entry::DateEntryError`].
@@ -113,10 +118,10 @@ pub fn parse(
 }
 
 /// The due/scheduled **stamp** parse (the N-4 law, task-detail-editor
-/// UX plan US-1/D-3; #893 supersedes the mint, not the law):
-/// delegates to [`DateEntry::parse`] and [`DateEntry::resolve_stamp`],
-/// stamping bare dates at
-/// [`taskboard_domain::days::DayCalendar::day_last_instant`].
+/// UX plan US-1/D-3; #893/#1764): delegates to [`DateEntry::parse`] and
+/// [`DateEntry::resolve_stamp`], stamping bare dates at the chosen
+/// boundary ([`BareDateStamp::DayStart`] for start / scheduled,
+/// [`BareDateStamp::DayEnd`] for due).
 ///
 /// # Errors
 ///
@@ -126,8 +131,9 @@ pub fn parse_stamp(
     text: &str,
     now: DateTime<Utc>,
     day: &taskboard_domain::days::DayCalendar,
+    bare: BareDateStamp,
 ) -> Result<Option<DateTime<Utc>>, DueParseError> {
-    DateEntry::parse(text)?.resolve_stamp(now, day)
+    DateEntry::parse(text)?.resolve_stamp(now, day, bare)
 }
 
 /// The live echo under the field (r2 D25): the due phrase of the
@@ -698,19 +704,38 @@ mod tests {
     fn parse_stamp_delegates_to_domain_date_entry() {
         let day = calendar(2);
         let date = NaiveDate::from_ymd_opt(2030, 2, 28).unwrap();
-        assert_eq!(parse_stamp("", now(), &day), Ok(None));
         assert_eq!(
-            parse_stamp("2030-02-28", now(), &day),
-            Ok(Some(day.day_last_instant(date)))
+            parse_stamp("", now(), &day, BareDateStamp::DayEnd),
+            Ok(None)
         );
         assert_eq!(
-            parse_stamp("2030-02-28 14:30", now(), &day),
-            Ok(Some(day.instant(
-                date,
-                NaiveTime::from_hms_opt(14, 30, 0).unwrap()
-            )))
+            parse_stamp("", now(), &day, BareDateStamp::DayStart),
+            Ok(None)
         );
-        assert_eq!(parse_stamp("soon", now(), &day), Err(DueParseError));
+        let start = parse_stamp("2030-02-28", now(), &day, BareDateStamp::DayStart);
+        let end = parse_stamp("2030-02-28", now(), &day, BareDateStamp::DayEnd);
+        assert_eq!(start, Ok(Some(day.day_first_instant(date))));
+        assert_eq!(end, Ok(Some(day.day_last_instant(date))));
+        assert_ne!(start, end);
+        let timed_expected = Ok(Some(
+            day.instant(date, NaiveTime::from_hms_opt(14, 30, 0).unwrap()),
+        ));
+        assert_eq!(
+            parse_stamp("2030-02-28 14:30", now(), &day, BareDateStamp::DayStart),
+            timed_expected
+        );
+        assert_eq!(
+            parse_stamp("2030-02-28 14:30", now(), &day, BareDateStamp::DayEnd),
+            timed_expected
+        );
+        assert_eq!(
+            parse_stamp("soon", now(), &day, BareDateStamp::DayStart),
+            Err(DueParseError)
+        );
+        assert_eq!(
+            parse_stamp("soon", now(), &day, BareDateStamp::DayEnd),
+            Err(DueParseError)
+        );
     }
 
     #[test]

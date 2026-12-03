@@ -629,8 +629,10 @@ pub use taskboard_domain::date_entry::DueSpec;
 /// [`DueSpec::parse`](taskboard_domain::date_entry::DueSpec::parse):
 /// RFC-3339 with an explicit offset (normalized to UTC), a bare
 /// `YYYY-MM-DD` (minted at the execution seam via
-/// `DayCalendar::day_last_instant`), or the literal `none`. A malformed
-/// value is a clap usage error (exit 2).
+/// `BareDateStamp::DayEnd` / `DayCalendar::day_last_instant` for
+/// `--due`, and `BareDateStamp::DayStart` /
+/// `DayCalendar::day_first_instant` for `--scheduled`), or the literal
+/// `none`. A malformed value is a clap usage error (exit 2).
 ///
 /// The D-4 deliberate non-padded-field leniency boundary lives in
 /// [`taskboard_domain::date_entry::parse_calendar_date`].
@@ -2141,13 +2143,14 @@ pub struct TaskEditFlags {
     #[arg(long)]
     pub description: Option<String>,
     /// RFC-3339 with an explicit offset (normalized to UTC),
-    /// YYYY-MM-DD (midnight UTC), or `none` (clears). Due dates
-    /// are stored and displayed in UTC only; offset-less
+    /// YYYY-MM-DD (end of that local day window), or `none` (clears).
+    /// Due dates are stored and displayed in UTC only; offset-less
     /// timestamps are refused.
     #[arg(long, value_parser = parse_due)]
     pub due: Option<DueSpec>,
-    /// Scheduled start — the `--due` vocabulary (RFC-3339,
-    /// YYYY-MM-DD, or `none` clears). One parser, two flags.
+    /// Scheduled start — RFC-3339 with an explicit offset (normalized
+    /// to UTC), YYYY-MM-DD (start of that local day window), or `none`
+    /// (clears).
     #[arg(long, value_parser = parse_due)]
     pub scheduled: Option<DueSpec>,
     /// Effort estimate — bare digits = minutes, `s`/`m`/`h`
