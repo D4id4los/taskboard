@@ -1597,6 +1597,46 @@ fn enter_review(handle: &taskboard_ui_slint::UiHandle) {
     handle.dispatch_action(taskboard_ui_slint::actions::ActionId::NavPrevView);
 }
 
+// -- #1365 (M2a, W-16): the board horizontal-overflow scrollbar golden ----
+
+/// The board view in the horizontal-overflow regime (6 stacks at regular
+/// 1000px width, scale 1.0): commits the paint-only horizontal scrollbar
+/// strip's pixels so W-16 has a dedicated regression baseline.
+#[test]
+fn the_board_overflow_scrollbar_golden_holds() {
+    pin_utc_zone();
+    let regen = regen_requested();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        move |driver: &mut SlintDriver| {
+            let (_stacks, state) = fixture::golden_state_with_stacks(8);
+            let state = Arc::new(ArcSwap::from_pointee(state));
+            capture_golden(
+                driver,
+                state,
+                scale_settings(1.0),
+                |_driver, handle| {
+                    handle.dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
+                },
+                &GoldenMeta {
+                    fixture: "golden_state_with_stacks(8)",
+                    state: "board view; 8 stacks overflowing horizontally at 1000px, horizontal scrollbar strip visible (#1365, W-16)",
+                    scale: 1.0,
+                },
+                1000,
+                &PathBuf::from(format!(
+                    "{}/tests/goldens/board-overflow-1.0-1000.png",
+                    env!("CARGO_MANIFEST_DIR")
+                )),
+                regen,
+            );
+        },
+    );
+    assert_regen_marker();
+}
+
 /// The empty-review golden (D-9 tier 1): the whole-view collapse over
 /// the clean board fixture — no completed tasks anywhere, the ledger
 /// and both sections folded into the `EmptyState`.
