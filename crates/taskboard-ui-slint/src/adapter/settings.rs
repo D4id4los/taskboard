@@ -1411,12 +1411,14 @@ impl Adapter {
     pub(crate) fn settings_remove_confirmed(&mut self, window: &AppWindow, item: usize) {
         let Some(addr) = self.settings.items.get(item).cloned() else {
             self.settings_disarm_item();
+            self.push_settings(window);
             return;
         };
         let Some(armed) = self.settings.armed_item.take() else {
             return;
         };
         if armed != addr {
+            self.push_settings(window);
             return; // a stale confirm: already disarmed, nothing dispatches
         }
         match armed {
@@ -1426,6 +1428,11 @@ impl Adapter {
                 remote,
                 bound: Some(board),
             } => self.settings_send_detach(window, &connector, remote, board),
+            ItemAddr::Remote {
+                connector,
+                remote,
+                bound: None,
+            } => self.settings_send_create(window, &connector, remote),
             _ => {}
         }
     }
@@ -1756,23 +1763,36 @@ impl Adapter {
     }
 
     /// The remote row's Create seam (round-5 chunk 8, D-8.5): a new
-    /// local board from the remote's title, bound to it. A stale index
-    /// or a bound row is absorbed silently.
+    /// The unbound remote row's "Create & bind local copy" seam (#820,
+    /// US-53/S1): the first click ARMS the 1-step confirm strip — zero
+    /// requests dispatch until `settings_remove_confirmed`. A stale index,
+    /// bound row, or busy state is absorbed silently.
     pub(crate) fn settings_create_item(&mut self, window: &AppWindow, item: usize) {
-        let Some(ItemAddr::Remote {
-            connector,
-            remote,
-            bound: None,
-        }) = self.settings.items.get(item).cloned()
-        else {
+        if !matches!(
+            self.settings.items.get(item),
+            Some(ItemAddr::Remote { bound: None, .. })
+        ) || self.settings.pending.is_some()
+        {
             return;
-        };
+        }
+        self.settings_arm_item(item);
+        self.push_settings(window);
+    }
+
+    /// Dispatches `UiRequest::CreateLocalBoard` after the user confirms the
+    /// armed unbound remote row (#820, US-53/S2).
+    fn settings_send_create(
+        &mut self,
+        window: &AppWindow,
+        connector: &str,
+        remote: taskboard_domain::RemoteBoardId,
+    ) {
         if self.settings.pending.is_some() {
             return;
         }
         let (reply, reply_rx) = oneshot::channel();
         let request = UiRequest::CreateLocalBoard {
-            connector: connector.clone(),
+            connector: connector.to_owned(),
             remote,
             reply,
         };
@@ -1781,7 +1801,7 @@ impl Adapter {
             request,
             reply_rx,
             PendingKind::CreateBind,
-            &connector,
+            connector,
             Some(remote),
         );
     }

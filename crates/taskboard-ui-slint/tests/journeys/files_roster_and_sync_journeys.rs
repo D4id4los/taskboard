@@ -1200,6 +1200,11 @@ fn create_local_board_routes_and_the_row_renders_bound() {
         refresh_with(&*harness, "work", vec![remote_row(1, "shared")]);
         let row = item_at(&*harness, K::Remote, "shared");
         window.invoke_settings_create_clicked(row);
+        assert!(
+            harness.drain_requests().is_empty(),
+            "first click arms the 1-step confirm strip without dispatching (#820)"
+        );
+        window.invoke_settings_remove_confirmed(row);
         let mut requests = harness.drain_requests();
         assert_eq!(requests.len(), 1);
         let taskboard_ui_slint::requests::UiRequest::CreateLocalBoard {
