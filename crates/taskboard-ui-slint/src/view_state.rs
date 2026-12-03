@@ -74,6 +74,34 @@ pub struct DayCtx {
     /// today walk's habit rows read the window date through it;
     /// round-6 A1 D-2, 2026-11-24).
     pub calendar: taskboard_domain::DayCalendar,
+    /// The today view's Upcoming horizon (#1697): the live
+    /// `[ui] upcoming_days` delta, carried per pass like the window
+    /// itself — zero disables the Upcoming section at the fold.
+    pub upcoming_horizon: chrono::TimeDelta,
+}
+
+/// The today view's collapsible sections (#1699): one key per
+/// header-toggled section — the five task sections in display order,
+/// then the two meta sections. Per-session display state (the
+/// `ViewState`'s adapter-owned fields; never synced, never journaled);
+/// all-expanded by construction (an empty set).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TodaySectionKey {
+    /// The Overdue task section (display slot 0).
+    Overdue,
+    /// The Scheduled task section (display slot 1).
+    Scheduled,
+    /// The Due-today task section (display slot 2).
+    DueToday,
+    /// The Upcoming task section (display slot 3, #1697).
+    Upcoming,
+    /// The Done task section (display slot 4).
+    Done,
+    /// The habits section (the page's synthetic habits slot, 5).
+    Habits,
+    /// The timers/break-rules section (the page's synthetic roster
+    /// slot, 6).
+    Timers,
 }
 
 /// The v0.1.0 views (D7): one tree, one cycle
@@ -890,6 +918,13 @@ pub struct ViewState {
     /// exit, the global cancel, and the refresh clamp (a dead id or
     /// a pane that no longer holds it — the clamp law).
     plan_cursor: Option<TaskId>,
+    /// The today view's collapsed sections (#1699): per-session
+    /// display state keyed by [`TodaySectionKey`] — every section
+    /// starts expanded (an empty set), a toggle flips membership,
+    /// and the today walk plus the today pass read the set so the
+    /// walk and the rendered rows agree. Never synced, never
+    /// journaled; kiosk never toggles (the R-2 ruling).
+    collapsed_today_sections: BTreeSet<TodaySectionKey>,
 }
 
 /// The `Flow` the flow accessors return when no flow level is live —
@@ -964,6 +999,7 @@ impl ViewState {
             pending_board_select: None,
             plan_focus_pane: 0,
             plan_cursor: None,
+            collapsed_today_sections: BTreeSet::new(),
         }
     }
 
@@ -2497,13 +2533,108 @@ impl ViewState {
         }
     }
 
-    /// The today walk's domain (chunk 10 D7): the four filtered
+    /// Whether one today section is collapsed (#1699): the display
+    /// predicate the walk and the pass share. Kiosk always reads
+    /// expanded (the set can never grow there — [`Self::
+    /// toggle_today_section`] refuses — but the read-side guard keeps
+    /// the display law structural).
+    #[must_use]
+    pub fn today_section_collapsed(&self, key: TodaySectionKey, kiosk: bool) -> bool {
+        !kiosk && self.collapsed_today_sections.contains(&key)
+    }
+
+    /// A today section header's disclosure toggle (#1699): flips the
+    /// key's membership (pure display state), retargets focus when the
+    /// walk's landing row just collapsed, and refreshes so the pass
+    /// re-derives the section models. A kiosk toggle is the typed
+    /// no-op (R-2 — the appliance never hides tasks).
+    pub fn toggle_today_section(
+        &mut self,
+        key: TodaySectionKey,
+        state: &AppState,
+        kiosk: bool,
+        day: &DayCtx,
+    ) -> Vec<FlowOutcome> {
+        if kiosk {
+            return Vec::new();
+        }
+        // The pre-toggle reading order (every visible row, the
+        // landing's position base).
+        let previous_rows = self.today_rows(state, kiosk, day);
+        let landing = self.walk_focus();
+        // Flip: an absent key collapses (insert returns true), a
+        // present one expands (remove returns true).
+        let collapsed = !self.collapsed_today_sections.remove(&key);
+        if collapsed {
+            self.collapsed_today_sections.insert(key);
+        } else {
+            return vec![FlowOutcome::RefreshNow];
+        }
+        // The landing retarget: a focused row inside the newly
+        // collapsed section must land on a still-visible row (or
+        // clear) — the walk's cursor never points at an unmounted row.
+        let focused_rows = self.today_rows(state, kiosk, day);
+        let previous_position = previous_rows
+            .iter()
+            .position(|row| Self::row_carries(row, &landing));
+        let stranded = previous_position.is_some()
+            && !focused_rows
+                .iter()
+                .any(|row| Self::row_carries(row, &landing));
+        if stranded {
+            // The nearest remaining visible row at the previous
+            // position, else a clean clear (US-3/S2's escape: no
+            // panic, no stranded cursor).
+            match focused_rows.get(
+                previous_position
+                    .unwrap_or(0)
+                    .min(focused_rows.len().saturating_sub(1)),
+            ) {
+                Some(row) => self.focus_today_row(*row),
+                None => self.clear_today_walk(),
+            }
+        }
+        vec![FlowOutcome::RefreshNow]
+    }
+
+    /// Whether `row` is the row the landing tuple addresses (the
+    /// toggle's retarget comparison).
+    fn row_carries(row: &TodayRow, landing: &WalkFocus) -> bool {
+        match (row, landing) {
+            (TodayRow::Task(task), WalkFocus { task: Some(t), .. }) => t == task,
+            (TodayRow::Habit(habit), WalkFocus { habit: Some(h), .. }) => h == habit,
+            (
+                TodayRow::BreakRule(rule),
+                WalkFocus {
+                    roster: Some(r), ..
+                },
+            ) => r == rule,
+            _ => false,
+        }
+    }
+
+    /// Clears the today walk's cursor (the three exclusive arms) —
+    /// the all-collapsed escape's landing (US-3/S2).
+    fn clear_today_walk(&mut self) {
+        self.focused_task = None;
+        self.focused_habit = None;
+        self.break_rule_cursor = None;
+    }
+
+    /// The today walk's domain (chunk 10 D7): the filtered task
     /// sections concatenated in display order — the same filters
     /// `push_today` applies (anchor rows out; on kiosk the focused
-    /// board's subset), derived here from `(state, DayCtx)`.
+    /// board's subset; #1697 the Upcoming section between Due today
+    /// and Done; #1699 collapsed sections skipped, kiosk always
+    /// expanded), derived here from `(state, DayCtx)`.
     #[must_use]
     pub fn today_domain(&self, state: &AppState, kiosk: bool, day: &DayCtx) -> Vec<TaskId> {
-        let sections = taskboard_domain::days::today_sections(&state.tasks, day.now, day.window);
+        let sections = taskboard_domain::days::today_sections_with_horizon(
+            &state.tasks,
+            day.now,
+            day.window,
+            day.upcoming_horizon,
+        );
         let focused_board = self.board;
         let keep = |task: &taskboard_domain::entities::Task| {
             !crate::presentation::is_anchor_task(task)
@@ -2513,16 +2644,22 @@ impl ViewState {
                         .get(&task.stack)
                         .is_some_and(|s| focused_board.is_some_and(|b| s.board == b)))
         };
+        let skip = [
+            (TodaySectionKey::Overdue, &sections.overdue),
+            (TodaySectionKey::Scheduled, &sections.scheduled),
+            (TodaySectionKey::DueToday, &sections.due_today),
+            (TodaySectionKey::Upcoming, &sections.upcoming),
+            (TodaySectionKey::Done, &sections.done_today),
+        ];
         let mut out = Vec::new();
-        for id in sections
-            .overdue
-            .iter()
-            .chain(&sections.scheduled)
-            .chain(&sections.due_today)
-            .chain(&sections.done_today)
-        {
-            if state.tasks.get(id).is_some_and(keep) {
-                out.push(*id);
+        for (key, ids) in skip {
+            if self.today_section_collapsed(key, kiosk) {
+                continue;
+            }
+            for id in ids {
+                if state.tasks.get(id).is_some_and(keep) {
+                    out.push(*id);
+                }
             }
         }
         out
@@ -2537,7 +2674,9 @@ impl ViewState {
     /// None)`, D-3) — the section model's own derivations, so the
     /// walk's landing and the rendered rows agree by construction.
     /// Zero live boards carry no habit rows (the section renders
-    /// empty with them).
+    /// empty with them). #1699: a collapsed Habits/Timers section's
+    /// rows are skipped (kiosk always expanded — the display law's
+    /// read-side guard).
     #[must_use]
     pub fn today_rows(&self, state: &AppState, kiosk: bool, day: &DayCtx) -> Vec<TodayRow> {
         let mut rows: Vec<TodayRow> = self
@@ -2545,18 +2684,21 @@ impl ViewState {
             .into_iter()
             .map(TodayRow::Task)
             .collect();
-        rows.extend(
-            crate::presentation::today_habit_rows(state, day.now, day.calendar)
-                .into_iter()
-                .map(|row| TodayRow::Habit(row.habit)),
-        );
+        if !self.today_section_collapsed(TodaySectionKey::Habits, kiosk) {
+            rows.extend(
+                crate::presentation::today_habit_rows(state, day.now, day.calendar)
+                    .into_iter()
+                    .map(|row| TodayRow::Habit(row.habit)),
+            );
+        }
         // The break-rules roster's rows (US-9, W-10, #1066's roster
         // half): after the habit section, in the same canonical order
         // the section's model speaks (`break_rule_rows` — the walk's
         // landing and the rendered rows agree by construction).
         // Desktop-only (the section's kiosk absence); the roster
-        // aggregates over all boards (round-6 A1 D-3).
-        if !kiosk {
+        // aggregates over all boards (round-6 A1 D-3). #1699: the
+        // Timers key collapses it too.
+        if !kiosk && !self.today_section_collapsed(TodaySectionKey::Timers, kiosk) {
             rows.extend(
                 crate::presentation::break_rule_rows(state, None)
                     .into_iter()
@@ -5498,6 +5640,7 @@ mod tests {
                 day_start_time: chrono::NaiveTime::MIN,
                 offset: chrono::FixedOffset::east_opt(0).expect("utc offset"),
             },
+            upcoming_horizon: chrono::TimeDelta::zero(),
         }
     }
 
@@ -9542,6 +9685,7 @@ mod edit_recur_tests {
                 day_start_time: chrono::NaiveTime::MIN,
                 offset: chrono::FixedOffset::east_opt(0).expect("utc offset"),
             },
+            upcoming_horizon: chrono::TimeDelta::zero(),
         }
     }
 
@@ -9671,6 +9815,130 @@ mod edit_recur_tests {
             !walked.contains(&dead_habit),
             "the archived board's habits never render"
         );
+    }
+
+    // ---- the upcoming horizon (#1697) ---------------------------------
+
+    /// The today domain carries the horizon: a task scheduled beyond
+    /// the day window rides `day.upcoming_horizon` into the domain
+    /// between Due today and Done; a zero horizon leaves it out (the
+    /// section-off value) and the default fixture (horizon zero)
+    /// behaves exactly as the pre-#1697 shape.
+    #[test]
+    fn us1_s1_today_domain_carries_the_upcoming_horizon() {
+        use chrono::TimeZone as _;
+        let (mut state, board, [a, b], _) = today_fixture();
+        // `a` stays scheduled today; `b` moves beyond the window.
+        let window_start = Utc.timestamp_opt(1_781_481_600, 0).unwrap();
+        let tomorrow = window_start + chrono::TimeDelta::try_hours(30).unwrap();
+        state.tasks.get_mut(&b).expect("fixture task").scheduled = Some(tomorrow);
+        let vs = today_walk(&state, board);
+        let mut day = day();
+        day.upcoming_horizon = chrono::TimeDelta::try_days(2).unwrap();
+        assert_eq!(
+            vs.today_domain(&state, false, &day),
+            vec![a, b],
+            "the beyond-window task rides the horizon into the domain"
+        );
+        day.upcoming_horizon = chrono::TimeDelta::zero();
+        assert_eq!(
+            vs.today_domain(&state, false, &day),
+            vec![a],
+            "zero horizon is the section-off value"
+        );
+    }
+
+    // ---- the collapsible sections (#1699) -----------------------------
+
+    #[test]
+    fn us3_s1_s2_today_section_collapses_and_walk_skips() {
+        let (state, board, [a, b], [h0, h1, h2]) = today_fixture();
+        let mut vs = today_walk(&state, board);
+        // The walk lands on `b` (the second scheduled row).
+        vs.advance_focus(&state, false, false, &day());
+        vs.advance_focus(&state, false, false, &day());
+        assert_eq!(vs.focused_task(), Some(b));
+        // Collapse the Scheduled section: its rows leave the walk's
+        // domain AND the rows list, the landing retargets to the
+        // nearest remaining row (the first habit — the previous
+        // position's neighbour).
+        let outcomes = vs.toggle_today_section(TodaySectionKey::Scheduled, &state, false, &day());
+        assert_eq!(outcomes, vec![FlowOutcome::RefreshNow]);
+        let rows = vs.today_rows(&state, false, &day());
+        assert!(
+            !rows.contains(&TodayRow::Task(a)),
+            "the section's rows skip"
+        );
+        assert!(!rows.contains(&TodayRow::Task(b)));
+        assert_eq!(
+            vs.walk_focus().task,
+            None,
+            "the stranded task cursor cleared"
+        );
+        assert_eq!(
+            vs.walk_focus().habit,
+            Some(h1),
+            "the landing retargets to the previous position's visible row"
+        );
+        // Re-expand: the rows remount in order.
+        vs.toggle_today_section(TodaySectionKey::Scheduled, &state, false, &day());
+        assert_eq!(
+            vs.today_rows(&state, false, &day()),
+            vec![
+                TodayRow::Task(a),
+                TodayRow::Task(b),
+                TodayRow::Habit(h0),
+                TodayRow::Habit(h1),
+                TodayRow::Habit(h2),
+            ],
+            "the re-expanded section remounts its rows"
+        );
+    }
+
+    #[test]
+    fn us3_s2_the_walk_skips_a_collapsed_section_in_order() {
+        let (state, board, [a, b], [h0, _, _]) = today_fixture();
+        let mut vs = today_walk(&state, board);
+        vs.toggle_today_section(TodaySectionKey::Scheduled, &state, false, &day());
+        // The Scheduled section is the fixture's only task section, so
+        // the collapsed walk's task domain is empty; the forward walk
+        // SKIPS it and lands straight on the habits section's first
+        // row (the walk's widened domain — the collapsed section
+        // contributes no rows to cross).
+        vs.focused_task = None;
+        vs.advance_focus(&state, false, false, &day());
+        assert_eq!(
+            vs.walk_focus().habit,
+            Some(h0),
+            "the collapsed task section is skipped, the walk lands on habits"
+        );
+        assert_eq!(vs.walk_focus().task, None);
+        let _ = (a, b);
+    }
+
+    /// The kiosk gate (R-2): a kiosk toggle is the typed no-op — no
+    /// set membership, no landing retarget, no outcomes.
+    #[test]
+    fn us3_s4_kiosk_never_toggles() {
+        let (state, board, [a, b], _) = today_fixture();
+        let mut vs = today_walk(&state, board);
+        let outcomes = vs.toggle_today_section(TodaySectionKey::Scheduled, &state, true, &day());
+        assert!(outcomes.is_empty(), "the kiosk toggle is the typed no-op");
+        let [_, _, habits] = match &vs.today_rows(&state, true, &day())[..] {
+            [
+                TodayRow::Task(a2),
+                TodayRow::Task(b2),
+                TodayRow::Habit(h0),
+                TodayRow::Habit(h1),
+                TodayRow::Habit(h2),
+            ] => {
+                assert_eq!(a, *a2);
+                assert_eq!(b, *b2);
+                [*h0, *h1, *h2]
+            }
+            other => panic!("the kiosk walk always reads expanded, got {other:?}"),
+        };
+        let _ = habits;
     }
 
     #[test]

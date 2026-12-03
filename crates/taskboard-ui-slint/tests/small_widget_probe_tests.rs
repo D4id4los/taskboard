@@ -324,6 +324,37 @@ fn the_header_row_orders_title_count_badge_actions_and_hides_empties() {
     });
 }
 
+// ---- T5b: SectionHeader disclosure (#1699) ---------------------------
+
+/// The disclosure anatomy: a collapsible header shows the chevron (its
+/// face reads the collapsed flag), a non-collapsible one shows none.
+/// (The toggle ROUTING is the wired seams' journey; the probe carries
+/// no drive seam for the widget-level callback.)
+#[test]
+fn the_section_header_disclosure_shows_the_chevron_face() {
+    run_probe(|window| {
+        settle();
+        // The chevron's presence/face (typed witness properties): the
+        // expanded-collapsible fixture shows the chevron with the
+        // expanded (down) face; the bare header mounts none. (The
+        // toggle ROUTING is the wired seams' journey — the probe
+        // carries no drive seam for the widget-level callback.)
+        assert!(window.get_disclosure_chevron_shown());
+        assert!(window.get_expanded_chevron_shown());
+        assert!(!window.get_disclosure_chevron_collapsed());
+        assert!(!window.get_expanded_chevron_collapsed());
+        assert!(
+            !window.get_bare_chevron_shown(),
+            "a non-collapsible header mounts no chevron"
+        );
+        window.set_disclosure_collapsed(true);
+        assert!(
+            window.get_disclosure_chevron_collapsed(),
+            "the collapsed face reads the flipped flag"
+        );
+    });
+}
+
 // ---- T6: GhostOpener -------------------------------------------------
 
 /// The ghost fixtures' orientation geometry (§2.6): the row band is

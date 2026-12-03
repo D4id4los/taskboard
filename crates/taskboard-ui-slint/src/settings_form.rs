@@ -264,6 +264,114 @@ pub fn due_soon_invalid_kind(text: &str) -> Option<InvalidKind> {
     }
 }
 
+/// The upcoming-days field (#1697): parity with the config's ceiling
+/// rule — 0 is legal (the section off), above the ten-year horizon
+/// refuses.
+#[must_use]
+pub fn upcoming_days_invalid_kind(text: &str) -> Option<InvalidKind> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    match text.trim().parse::<u32>() {
+        Err(_) => Some(InvalidKind::NotKebab),
+        Ok(days) if days > 3652 => Some(InvalidKind::OutOfRange),
+        Ok(_) => None,
+    }
+}
+
+/// The review-window fields (#1698): parity with the config's
+/// `1..=365` rule — zero and over-ceiling refuse.
+#[must_use]
+pub fn review_window_invalid_kind(text: &str) -> Option<InvalidKind> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    match text.trim().parse::<u32>() {
+        Err(_) => Some(InvalidKind::NotKebab),
+        Ok(days) if days == 0 || days > 365 => Some(InvalidKind::OutOfRange),
+        Ok(_) => None,
+    }
+}
+
+/// The snooze-postpone field (#1698): parity with the config's
+/// `1..=10080` rule.
+#[must_use]
+pub fn snooze_postpone_invalid_kind(text: &str) -> Option<InvalidKind> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    match text.trim().parse::<u32>() {
+        Err(_) => Some(InvalidKind::NotKebab),
+        Ok(mins) if mins == 0 || mins > 10080 => Some(InvalidKind::OutOfRange),
+        Ok(_) => None,
+    }
+}
+
+/// The alarm-window snooze field (#1698): parity with the config's
+/// `1..=1440` rule.
+#[must_use]
+pub fn alarm_window_snooze_invalid_kind(text: &str) -> Option<InvalidKind> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    match text.trim().parse::<u32>() {
+        Err(_) => Some(InvalidKind::NotKebab),
+        Ok(mins) if mins == 0 || mins > 1440 => Some(InvalidKind::OutOfRange),
+        Ok(_) => None,
+    }
+}
+
+/// The ladder fields (#1698): comma-separated whole minutes, 1..=6
+/// entries, each in `1..=entry_max` — the config's shape rule, the
+/// journey's own `30, 120, 1440` grammar. Any malformed entry, an
+/// empty list, or an out-of-shape list refuses; trimmed-empty is
+/// Neutral.
+#[must_use]
+pub fn minutes_ladder_invalid_kind(text: &str, entry_max: u32) -> Option<InvalidKind> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    let parse = |entry: &str| -> Option<u32> {
+        if entry.is_empty() {
+            return None;
+        }
+        match entry.parse::<u32>() {
+            Ok(mins) if (1..=entry_max).contains(&mins) => Some(mins),
+            _ => None,
+        }
+    };
+    let Some(entries) = text
+        .trim()
+        .split(',')
+        .map(|entry| parse(entry.trim()))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Some(InvalidKind::NotKebab);
+    };
+    if (1..=6).contains(&entries.len()) {
+        None
+    } else {
+        Some(InvalidKind::OutOfRange)
+    }
+}
+
+/// The ladder fields' parse (#1698): the mirror grammar's parse half —
+/// comma-separated whole minutes, in order. `None` on any malformed
+/// entry (the commit seam never mints a refused text: the mirror
+/// refuses first, so the expect-shape holds).
+#[must_use]
+pub fn parse_minutes_ladder(text: &str) -> Option<Vec<u32>> {
+    let entries = text
+        .trim()
+        .split(',')
+        .map(|entry| entry.trim().parse::<u32>().ok())
+        .collect::<Option<Vec<_>>>()?;
+    if entries.contains(&0) {
+        return None;
+    }
+    Some(entries)
+}
+
 /// The bound-checked core shared by the focus minute mirrors: parse
 /// failure → the reserved parse arm; `0` or above `max` →
 /// `OutOfRange` (the config ladder's strictly-positive minute rule);
@@ -632,6 +740,86 @@ mod tests {
         assert_eq!(due_soon_invalid_kind("3653"), Some(InvalidKind::OutOfRange));
         assert_eq!(due_soon_invalid_kind("abc"), Some(InvalidKind::NotKebab));
         assert_eq!(due_soon_invalid_kind(""), None);
+    }
+
+    /// The #1697/#1698 mirror predicates: the same bounds the config
+    /// validate ladder carries, mirrored per field (the commit seam
+    /// and the flavour render share the one function).
+    #[test]
+    fn the_time_constant_mirrors_carry_the_config_bounds() {
+        assert_eq!(upcoming_days_invalid_kind("0"), None, "0 is legal");
+        assert_eq!(upcoming_days_invalid_kind("3652"), None);
+        assert_eq!(
+            upcoming_days_invalid_kind("3653"),
+            Some(InvalidKind::OutOfRange)
+        );
+        assert_eq!(review_window_invalid_kind("1"), None);
+        assert_eq!(review_window_invalid_kind("365"), None);
+        assert_eq!(
+            review_window_invalid_kind("0"),
+            Some(InvalidKind::OutOfRange)
+        );
+        assert_eq!(
+            review_window_invalid_kind("366"),
+            Some(InvalidKind::OutOfRange)
+        );
+        assert_eq!(snooze_postpone_invalid_kind("1"), None);
+        assert_eq!(snooze_postpone_invalid_kind("10080"), None);
+        assert_eq!(
+            snooze_postpone_invalid_kind("10081"),
+            Some(InvalidKind::OutOfRange)
+        );
+        assert_eq!(alarm_window_snooze_invalid_kind("1"), None);
+        assert_eq!(alarm_window_snooze_invalid_kind("1440"), None);
+        assert_eq!(
+            alarm_window_snooze_invalid_kind("1441"),
+            Some(InvalidKind::OutOfRange)
+        );
+        // The ladders: the journey's own comma grammar; shape bounds
+        // mirrored; malformed entries take the parse arm.
+        assert_eq!(minutes_ladder_invalid_kind("30, 120, 1440", 43200), None);
+        assert_eq!(minutes_ladder_invalid_kind("2,5,15,30", 1440), None);
+        assert_eq!(
+            minutes_ladder_invalid_kind("", 1440),
+            None,
+            "trimmed-empty is Neutral"
+        );
+        assert_eq!(
+            minutes_ladder_invalid_kind("0, 60", 43200),
+            Some(InvalidKind::NotKebab),
+            "a zero entry is out of every ladder's range → parse arm"
+        );
+        assert_eq!(
+            minutes_ladder_invalid_kind("43201", 43200),
+            Some(InvalidKind::NotKebab)
+        );
+        assert_eq!(
+            minutes_ladder_invalid_kind("1441", 1440),
+            Some(InvalidKind::NotKebab)
+        );
+        assert_eq!(
+            minutes_ladder_invalid_kind("1; 2", 1440),
+            Some(InvalidKind::NotKebab)
+        );
+        assert_eq!(
+            minutes_ladder_invalid_kind("1, 2, 3, 4, 5, 6, 7", 43200),
+            Some(InvalidKind::OutOfRange),
+            "seven entries refuse"
+        );
+        assert_eq!(
+            minutes_ladder_invalid_kind("1, 2, 3, 4, 5, 6", 1440),
+            None,
+            "six entries is the ceiling — legal"
+        );
+        // The parse half: the commit seam mints only what the mirror
+        // accepted.
+        assert_eq!(
+            parse_minutes_ladder("30, 120, 1440"),
+            Some(vec![30, 120, 1440])
+        );
+        assert_eq!(parse_minutes_ladder("2,5"), Some(vec![2, 5]));
+        assert_eq!(parse_minutes_ladder("1; 2"), None);
+        assert_eq!(parse_minutes_ladder("0, 60"), None);
     }
 
     /// The focus minute fields (`work_mins`/`break_mins`/

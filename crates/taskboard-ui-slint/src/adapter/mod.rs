@@ -362,6 +362,27 @@ pub(crate) struct Adapter {
     /// `settings.due_soon_days`, re-derived per refresh — one horizon
     /// for the sets and the grid tint.
     pub(crate) due_soon_horizon: chrono::TimeDelta,
+    /// The today view's Upcoming horizon (#1697): the live
+    /// `settings.upcoming_days`, re-derived per refresh — `day_ctx`
+    /// carries it into the today fold.
+    pub(crate) upcoming_horizon: chrono::TimeDelta,
+    /// The alarm window's Snooze hop (#1698): the live
+    /// `settings.alarm_window_snooze_mins`, re-derived per refresh —
+    /// the alarm verbs route through it (the retired
+    /// `ALARM_WINDOW_SNOOZE` constant's configured successor).
+    pub(crate) alarm_window_snooze: chrono::TimeDelta,
+    /// The keyboard snooze verb's hop (#1698): the live
+    /// `settings.snooze_postpone_mins`, re-derived per refresh (the
+    /// retired `SNOOZE_POSTPONE` constant's configured successor).
+    pub(crate) snooze_postpone: chrono::TimeDelta,
+    /// The snooze flyout's ladder (#1698): the live
+    /// `settings.snooze_spans_mins`, re-derived per refresh (the
+    /// retired `SNOOZE_SPANS` constant's configured successor).
+    pub(crate) snooze_spans: Vec<chrono::TimeDelta>,
+    /// The timer setter's quick-preset ladder (#1698): the live
+    /// `settings.timer_preset_mins`, re-derived per refresh (the
+    /// retired `TIMER_PRESETS_MIN` constant's configured successor).
+    pub(crate) timer_presets: Vec<u32>,
     /// The run mode's one UI bit (Q8): on kiosk the today pass filters
     /// to the focused board's subset; the desktop is cross-board.
     kiosk: bool,
@@ -1231,6 +1252,11 @@ pub(crate) fn install(
         boot_offset,
         day_start: (boot_settings.day_start_time, boot_offset),
         due_soon_horizon: boot_settings.due_soon_days.horizon(),
+        upcoming_horizon: boot_settings.upcoming_days.horizon(),
+        alarm_window_snooze: boot_settings.alarm_window_snooze_mins.delta(),
+        snooze_postpone: boot_settings.snooze_postpone_mins.delta(),
+        snooze_spans: boot_settings.snooze_spans_mins.deltas(),
+        timer_presets: boot_settings.timer_preset_mins.get().to_vec(),
         kiosk,
         frozen_now,
         reminder_defaults: boot_settings.reminder_defaults(),
@@ -1475,6 +1501,12 @@ pub(crate) fn install(
         global.set_help_poll(status::HELP_POLL.into());
         global.set_help_backoff(status::HELP_BACKOFF.into());
         global.set_help_due_soon(status::HELP_DUE_SOON.into());
+        global.set_help_upcoming_days(status::HELP_UPCOMING_DAYS.into());
+        global.set_help_review_windows(status::HELP_REVIEW_WINDOWS.into());
+        global.set_help_snooze_postpone(status::HELP_SNOOZE_POSTPONE.into());
+        global.set_help_snooze_spans(status::HELP_SNOOZE_SPANS.into());
+        global.set_help_alarm_snooze(status::HELP_ALARM_WINDOW_SNOOZE.into());
+        global.set_help_timer_presets(status::HELP_TIMER_PRESETS.into());
         global.set_help_reminders(status::HELP_REMINDERS.into());
         global.set_help_sink(status::HELP_SINK.into());
         global.set_help_focus_enabled(status::HELP_FOCUS_ENABLED.into());

@@ -60,6 +60,17 @@ export component TimerSetter inherits Rectangle {
     in property <int> day-index: 0;
     in property <int> insist-index: 0;
     in-out property <int> preset-index: 0;
+    // The quick-preset ladder (#1698): PUSHED from the live
+    // `[ui] timer_preset_mins` (the adapter renders each configured
+    // preset through the ladder's own grammar); the default covers a
+    // first frame ahead of the push — never a semantic value.
+    in property <[string]> preset-labels: [
+        "1m",
+        "5m",
+        "10m",
+        "25m",
+        "1h",
+    ];
     in property <int> focus-nonce: 0;
     changed focus-nonce => { setter-scope.focus(); }
 
@@ -114,10 +125,12 @@ export component TimerSetter inherits Rectangle {
             setter-layout := VerticalLayout {
                 padding: Theme.space-3;
                 spacing: Theme.space-2;
-                // The quick presets (D33's pinned ladder): the order
-                // maps to `presentation::TIMER_PRESETS_MIN`.
+                // The quick presets (#1698): the pushed
+                // `[ui] timer_preset_mins` ladder, in the user's
+                // order; the pick's index maps through the adapter's
+                // held minutes list.
                 SegmentedControl {
-                    options: ["1m", "5m", "10m", "25m", "1h"];
+                    options: root.preset-labels;
                     selected-index: root.preset-index;
                     group-label: "Quick presets";
                     picked(index) => {

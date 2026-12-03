@@ -114,10 +114,10 @@ pub struct IdTables {
     /// sections concatenated in display order — the focus walk's
     /// domain and the row-activation seam's resolution base.
     pub today_tasks: Vec<TaskId>,
-    /// Per today section, the filtered row count (chunk 10 D7): the
-    /// `(section, row)` seams resolve their flat index against these
-    /// prefix sums over `today_tasks`.
-    pub today_section_rows: [usize; 4],
+    /// Per today section, the filtered row count (chunk 10 D7; five
+    /// sections since #1697): the `(section, row)` seams resolve their
+    /// flat index against these prefix sums over `today_tasks`.
+    pub today_section_rows: [usize; 5],
     /// The entries overlay's rows in display order (r4 chunk 10,
     /// D-TS3): index-aligned with the pushed `track-entries` model —
     /// row-activate, the edit seed, and the armed-delete resolve
@@ -154,14 +154,15 @@ pub struct IdTables {
 }
 
 impl IdTables {
-    /// The today page's synthetic hint slots (A5a D-2, #1302): the
-    /// habits section (4) and the break-rules roster (5) live on the
-    /// page above/outside the four task sections (`0..=3`), so no
-    /// inner section `ListView`'s `target-a == sindex` filter can
-    /// consume their hints — only the page seek does. Mirrors the
-    /// convention comment in ui/focus-scroll.slint.
-    pub const TODAY_HABIT_SLOT: usize = 4;
-    pub const TODAY_ROSTER_SLOT: usize = 5;
+    /// The today page's synthetic hint slots (A5a D-2, #1302; #1697
+    /// widened the task sections to five): the habits section (5) and
+    /// the break-rules roster (6) live on the page above/outside the
+    /// five task sections (`0..=4`), so no inner section `ListView`'s
+    /// `target-a == sindex` filter can consume their hints — only the
+    /// page seek does. Mirrors the convention comment in
+    /// ui/focus-scroll.slint.
+    pub const TODAY_HABIT_SLOT: usize = 5;
+    pub const TODAY_ROSTER_SLOT: usize = 6;
 
     /// The board task at (column, row), if the tables know it.
     #[must_use]
@@ -380,9 +381,9 @@ pub struct PushModels {
     /// the pass; the model mirror mounts the nested confirm host.
     pub(crate) walk_abort_armed: bool,
     /// The today view's per-section row handles (chunk 10 D7): fixed
-    /// to the four display sections — a rollover refresh must not
-    /// re-instantiate the cards (the r2 D9 discipline).
-    today_sections: [MirroredRows<TodayRowModel>; 4],
+    /// to the five display sections (#1697) — a rollover refresh must
+    /// not re-instantiate the cards (the r2 D9 discipline).
+    today_sections: [MirroredRows<TodayRowModel>; 5],
     today: MirroredRows<TodaySectionModel>,
     /// The today rows' observed extents (#592, the C-2 height cache):
     /// task-id keyed rendered heights, reported by the live delegates
@@ -396,10 +397,10 @@ pub struct PushModels {
     /// one-pass lag here left the clip smaller than its rows for a
     /// pass, and the virtualizer's placement math scrolled the
     /// content by the difference).
-    pub(crate) today_section_row_ids: [Vec<SharedString>; 4],
+    pub(crate) today_section_row_ids: [Vec<SharedString>; 5],
     /// The per-section content-extent sums the seam keeps incremental
     /// (`push_today` re-derives them wholesale each pass).
-    pub(crate) today_section_extents: [f32; 4],
+    pub(crate) today_section_extents: [f32; 5],
     /// The plan-next-day surface's pane row handles (#622): the same
     /// diff pattern — stable identity across refreshes.
     plan_boxes: MirroredRows<PlanRowModel>,
@@ -868,6 +869,18 @@ fn push_timers(
     tables: &mut IdTables,
     models: &mut PushModels,
 ) -> usize {
+    // The configured preset ladder (#1698): the setter's quick
+    // buttons ride the live `[ui] timer_preset_mins`, in the user's
+    // order (a whole-struct set; never row-diffed).
+    window.set_timer_preset_labels(ModelRc::new(slint::VecModel::from(
+        state
+            .settings
+            .timer_preset_mins
+            .get()
+            .iter()
+            .map(|mins| SharedString::from(presentation::timer_preset_phrase(*mins)))
+            .collect::<Vec<_>>(),
+    )));
     let rows: Vec<presentation::TimerRow> = if kiosk {
         Vec::new()
     } else {
@@ -1165,6 +1178,19 @@ fn push_notifications(
     tables: &mut IdTables,
     models: &mut PushModels,
 ) -> usize {
+    // The configured snooze ladder (#1698): the flyout's labels ride
+    // the live `settings.snooze_spans_mins`, in the user's order — a
+    // committed setting is visible at the next pass (the whole-struct
+    // set; never row-diffed).
+    window.set_notification_snooze_spans(ModelRc::new(slint::VecModel::from(
+        state
+            .settings
+            .snooze_spans_mins
+            .get()
+            .iter()
+            .map(|mins| SharedString::from(presentation::snooze_span_phrase(*mins)))
+            .collect::<Vec<_>>(),
+    )));
     let rows: Vec<presentation::NotificationRow> = if kiosk {
         Vec::new()
     } else {
@@ -1601,8 +1627,11 @@ fn push_review(
     let (reflection_active, reflection_armed) = reflection_focus;
     // The bounds are derived per pass and passed into `calibrate` as
     // data (constraint 2: the projection never reads a clock).
+    // #1698: the two windows ride the live `[ui] review_window_*_days`
+    // settings (the retired constant's configured successor).
     let now = day.now;
-    let [week_days, month_days] = REVIEW_WINDOW_DAYS;
+    let week_days = state.settings.review_window_short_days.get();
+    let month_days = state.settings.review_window_long_days.get();
     let week_window = taskboard_domain::trailing_days_window(
         now,
         calendar.day_start_time,
@@ -1821,8 +1850,6 @@ fn rows_of_past_entries(
 
 /// The review windows' fixed sizes (D-4): the smallest defensible
 /// pair — a config knob is a v2 decision.
-const REVIEW_WINDOW_DAYS: [u32; 2] = [7, 30];
-
 /// Installs the ledger handle into the model struct and pushes the
 /// whole `ReviewModel` (the board-bar's struct+handle pattern).
 fn push_review_model(
@@ -3822,7 +3849,22 @@ fn push_today(
     tables: &mut IdTables,
     models: &mut PushModels,
 ) -> usize {
-    let sections = taskboard_domain::days::today_sections(&state.tasks, day.now, day.window);
+    // The disclosure state (#1699): the kiosk gate (R-2) and the two
+    // meta sections' per-session collapse state ride the model push —
+    // the task sections' state rides their own section models.
+    window.set_today_collapsible(!kiosk);
+    window.set_today_habits_collapsed(
+        vs.today_section_collapsed(crate::view_state::TodaySectionKey::Habits, kiosk),
+    );
+    window.set_today_timers_collapsed(
+        vs.today_section_collapsed(crate::view_state::TodaySectionKey::Timers, kiosk),
+    );
+    let sections = taskboard_domain::days::today_sections_with_horizon(
+        &state.tasks,
+        day.now,
+        day.window,
+        day.upcoming_horizon,
+    );
     let multi_board = taskboard_domain::order::live_boards(state).len() > 1;
     let tracked_task = presentation::tracking_open_task(state);
     // The "Tracked" day summary (r4 chunk 10, D-TS7; re-recorded
@@ -3851,25 +3893,62 @@ fn push_today(
         })
         .collect();
     tables.tracked_today = tracked_today.iter().map(|(task, _)| *task).collect();
-    // (ids, section) in display order, filtered before anything
-    // derived — rows, `today_tasks`, and the counts all follow.
-    let display: [(&[taskboard_domain::TaskId], &str); 4] = [
-        (&sections.overdue, "Overdue"),
-        (&sections.scheduled, "Scheduled"),
-        (&sections.due_today, "Due today"),
-        (&sections.done_today, "Done"),
+    // (key, ids, label) in display order, filtered before anything
+    // derived — rows, `today_tasks`, and the counts all follow. The
+    // collapse predicate (#1699) reads the view state per section;
+    // kiosk always reads expanded (the display law's read side).
+    let display: [(
+        &crate::view_state::TodaySectionKey,
+        &[taskboard_domain::TaskId],
+        &str,
+    ); 5] = [
+        (
+            &crate::view_state::TodaySectionKey::Overdue,
+            &sections.overdue,
+            "Overdue",
+        ),
+        (
+            &crate::view_state::TodaySectionKey::Scheduled,
+            &sections.scheduled,
+            "Scheduled",
+        ),
+        (
+            &crate::view_state::TodaySectionKey::DueToday,
+            &sections.due_today,
+            "Due today",
+        ),
+        (
+            &crate::view_state::TodaySectionKey::Upcoming,
+            &sections.upcoming,
+            "Upcoming",
+        ),
+        (
+            &crate::view_state::TodaySectionKey::Done,
+            &sections.done_today,
+            "Done",
+        ),
     ];
     let mut mutations = 0;
-    let mut section_models: Vec<TodaySectionModel> = Vec::with_capacity(4);
+    let mut section_models: Vec<TodaySectionModel> = Vec::with_capacity(5);
     let mut today_tasks: Vec<taskboard_domain::TaskId> = Vec::new();
     let mut section_rows = tables.today_section_rows;
     // #592: one anchor slot per section (default = nothing to
     // compensate), written to the facts global after the diffs.
-    let mut section_anchors = vec![SectionAnchor::default(); 4];
-    for (index, (ids, label)) in display.iter().enumerate() {
+    let mut section_anchors = vec![SectionAnchor::default(); 5];
+    for (index, (key, ids, label)) in display.iter().enumerate() {
+        // The collapsed section (#1699): the header + count badge
+        // stay, the body unmounts — zero rows pushed, zero extent,
+        // and the walk domain skips it (the view state's own law).
+        let collapsed = vs.today_section_collapsed(**key, kiosk);
         let handle = models.today_sections[index].handle_or_insert_with();
         let mut rows: Vec<TodayRowModel> = Vec::with_capacity(ids.len());
         let mut filtered: Vec<taskboard_domain::TaskId> = Vec::with_capacity(ids.len());
+        // The count badge (#1699) counts the FILTERED rows even while
+        // the body is collapsed — the badge is the collapsed section's
+        // whole content.
+        let count_of = |rows_out: &[taskboard_domain::TaskId]| {
+            i32::try_from(rows_out.len()).unwrap_or(i32::MAX)
+        };
         for id in *ids {
             let Some(task) = state.tasks.get(id) else {
                 continue;
@@ -3886,6 +3965,9 @@ fn push_today(
                 continue;
             }
             filtered.push(*id);
+            if collapsed {
+                continue;
+            }
             today_tasks.push(*id);
             rows.push(TodayRowModel {
                 id: SharedString::from(task.id.as_uuid().to_string()),
@@ -3966,14 +4048,20 @@ fn push_today(
         // converges from the first materialization onward — the
         // no-refire trap of the retired `changed`-assigned shape
         // cannot recur.
+        // A collapsed section reports zero extent: the `if`-gated body
+        // contributes no height (the §5 mount law's data half).
         let row_ids: Vec<SharedString> = filtered
             .iter()
             .map(|id| SharedString::from(id.as_uuid().to_string()))
             .collect();
-        let content_extent: f32 = row_ids
-            .iter()
-            .map(|id| models.today_row_extents.get(id).copied().unwrap_or(0.0))
-            .sum();
+        let content_extent: f32 = if collapsed {
+            0.0
+        } else {
+            row_ids
+                .iter()
+                .map(|id| models.today_row_extents.get(id).copied().unwrap_or(0.0))
+                .sum()
+        };
         models.today_section_row_ids[index] = row_ids;
         models.today_section_extents[index] = content_extent;
         {
@@ -3982,13 +4070,21 @@ fn push_today(
                 0 => facts.set_e0(content_extent),
                 1 => facts.set_e1(content_extent),
                 2 => facts.set_e2(content_extent),
-                _ => facts.set_e3(content_extent),
+                3 => facts.set_e3(content_extent),
+                _ => facts.set_e4(content_extent),
             }
         }
         section_models.push(TodaySectionModel {
             label: SharedString::from(*label),
-            count: i32::try_from(filtered.len()).unwrap_or(i32::MAX),
+            count: count_of(&filtered),
             rows: ModelRc::from(handle.clone()),
+            collapsed,
+            section_key: {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+                {
+                    index as i32
+                }
+            },
         });
     }
     // Prune the handles of sections that vanished (none can — fixed
@@ -4763,7 +4859,7 @@ mod tests {
             board_tasks: vec![vec![a, b], vec![]],
             stack_tasks: vec![c],
             today_tasks: vec![b, c],
-            today_section_rows: [1, 0, 1, 0],
+            today_section_rows: [1, 0, 1, 0, 0],
             ..IdTables::default()
         };
 
@@ -5671,6 +5767,7 @@ mod tests {
                     day_start_time: chrono::NaiveTime::MIN,
                     offset: chrono::FixedOffset::east_opt(0).expect("utc offset"),
                 },
+                upcoming_horizon: chrono::TimeDelta::zero(),
             }
         }
 
@@ -6316,14 +6413,16 @@ mod tests {
                 let tables = push_pass(&window, &state, &vs, day(31_563_600), false, &mut models);
 
                 // Display order: overdue (B), scheduled (A), due-today
-                // (A), done (B) — the anchor never appears.
+                // (A), done (B) — the anchor never appears. The #1697
+                // five-section arity: the Upcoming slot (3) stays empty
+                // (the fixture has no beyond-window task).
                 assert_eq!(
                     tables.today_tasks,
                     vec![ids[0], ids[1], ids[2], ids[4]],
                     "overdue, scheduled, due, done — anchor filtered"
                 );
                 let today = window.get_today_model();
-                assert_eq!(today.sections.row_count(), 4);
+                assert_eq!(today.sections.row_count(), 5);
                 assert!(!today.empty);
                 // The `(section, row)` seam resolution round-trips
                 // through the per-section prefix sums (flat-index
@@ -6331,9 +6430,9 @@ mod tests {
                 assert_eq!(tables.today_row(0, 0), Some(ids[0]), "overdue row");
                 assert_eq!(tables.today_row(1, 0), Some(ids[1]), "scheduled row");
                 assert_eq!(tables.today_row(2, 0), Some(ids[2]), "due row");
-                assert_eq!(tables.today_row(3, 0), Some(ids[4]), "done row");
+                assert_eq!(tables.today_row(4, 0), Some(ids[4]), "done row");
                 assert_eq!(tables.today_row(3, 1), None, "past the table's end");
-                assert_eq!(tables.today_row(4, 0), None, "past the last section");
+                assert_eq!(tables.today_row(5, 0), None, "past the last section");
                 // Row contexts carry the board badge on a multi-board
                 // desktop (D-V3).
                 let overdue_section = today.sections.row_data(0).expect("section");

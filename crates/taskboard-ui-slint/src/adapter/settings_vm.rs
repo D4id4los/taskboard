@@ -148,6 +148,15 @@ pub(in crate::adapter) struct SettingsVm {
     /// The Files row's poll cadence field's staged buffer (#1083, W-6):
     /// the general fields' grammar verbatim.
     pub(in crate::adapter) files_poll_secs_draft: Option<String>,
+    /// The #1698 time-constant rows' staged buffers (the general
+    /// fields' grammar verbatim).
+    pub(in crate::adapter) upcoming_days_draft: Option<String>,
+    pub(in crate::adapter) review_short_draft: Option<String>,
+    pub(in crate::adapter) review_long_draft: Option<String>,
+    pub(in crate::adapter) snooze_postpone_draft: Option<String>,
+    pub(in crate::adapter) snooze_spans_draft: Option<String>,
+    pub(in crate::adapter) alarm_snooze_draft: Option<String>,
+    pub(in crate::adapter) timer_presets_draft: Option<String>,
 }
 
 impl SettingsVm {
@@ -238,6 +247,13 @@ pub(in crate::adapter) enum GeneralField {
     BackoffInitial,
     BackoffMax,
     DueSoonDays,
+    UpcomingDays,
+    ReviewWindowShortDays,
+    ReviewWindowLongDays,
+    SnoozePostponeMins,
+    SnoozeSpansMins,
+    AlarmWindowSnoozeMins,
+    TimerPresetMins,
     FocusWorkMins,
     FocusBreakMins,
     FocusLongBreakMins,
@@ -256,6 +272,16 @@ impl GeneralField {
     /// fields' index contract (the focus minutes' 12–15 block's next
     /// slot).
     pub(in crate::adapter) const FILES_POLL_INDEX: usize = 16;
+    /// The #1698 time-constant rows: the general fields' index
+    /// contract's next slots (17–23), appended after the existing
+    /// rows so the pinned 5–16 indices never shift.
+    pub(in crate::adapter) const UPCOMING_DAYS_INDEX: usize = 17;
+    pub(in crate::adapter) const REVIEW_SHORT_INDEX: usize = 18;
+    pub(in crate::adapter) const REVIEW_LONG_INDEX: usize = 19;
+    pub(in crate::adapter) const SNOOZE_POSTPONE_INDEX: usize = 20;
+    pub(in crate::adapter) const SNOOZE_SPANS_INDEX: usize = 21;
+    pub(in crate::adapter) const ALARM_SNOOZE_INDEX: usize = 22;
+    pub(in crate::adapter) const TIMER_PRESETS_INDEX: usize = 23;
 
     pub(in crate::adapter) fn from_index(index: usize) -> Option<Self> {
         match index {
@@ -271,6 +297,13 @@ impl GeneralField {
             Self::FOCUS_LONG_BREAK_INDEX => Some(Self::FocusLongBreakMins),
             Self::FOCUS_EVERY_INDEX => Some(Self::FocusLongBreakEvery),
             Self::FILES_POLL_INDEX => Some(Self::FilesPollSecs),
+            Self::UPCOMING_DAYS_INDEX => Some(Self::UpcomingDays),
+            Self::REVIEW_SHORT_INDEX => Some(Self::ReviewWindowShortDays),
+            Self::REVIEW_LONG_INDEX => Some(Self::ReviewWindowLongDays),
+            Self::SNOOZE_POSTPONE_INDEX => Some(Self::SnoozePostponeMins),
+            Self::SNOOZE_SPANS_INDEX => Some(Self::SnoozeSpansMins),
+            Self::ALARM_SNOOZE_INDEX => Some(Self::AlarmWindowSnoozeMins),
+            Self::TIMER_PRESETS_INDEX => Some(Self::TimerPresetMins),
             _ => None,
         }
     }
@@ -291,6 +324,13 @@ impl GeneralField {
             Self::FocusLongBreakMins => "focus.long_break_mins",
             Self::FocusLongBreakEvery => "focus.long_break_every",
             Self::FilesPollSecs => "files_sync.poll_secs",
+            Self::UpcomingDays => "ui.upcoming_days",
+            Self::ReviewWindowShortDays => "ui.review_window_short_days",
+            Self::ReviewWindowLongDays => "ui.review_window_long_days",
+            Self::SnoozePostponeMins => "reminders.snooze_postpone_mins",
+            Self::SnoozeSpansMins => "reminders.snooze_spans_mins",
+            Self::AlarmWindowSnoozeMins => "reminders.alarm_window_snooze_mins",
+            Self::TimerPresetMins => "ui.timer_preset_mins",
         }
     }
 
@@ -308,6 +348,13 @@ impl GeneralField {
             Self::FocusLongBreakMins => crate::requests::Field::FocusLongBreakMins,
             Self::FocusLongBreakEvery => crate::requests::Field::FocusLongBreakEvery,
             Self::FilesPollSecs => crate::requests::Field::FilesPollSecs,
+            Self::UpcomingDays => crate::requests::Field::UpcomingDays,
+            Self::ReviewWindowShortDays => crate::requests::Field::ReviewWindowShortDays,
+            Self::ReviewWindowLongDays => crate::requests::Field::ReviewWindowLongDays,
+            Self::SnoozePostponeMins => crate::requests::Field::SnoozePostponeMins,
+            Self::SnoozeSpansMins => crate::requests::Field::SnoozeSpansMins,
+            Self::AlarmWindowSnoozeMins => crate::requests::Field::AlarmWindowSnoozeMins,
+            Self::TimerPresetMins => crate::requests::Field::TimerPresetMins,
         }
     }
 
@@ -321,6 +368,14 @@ impl GeneralField {
             | Self::BackoffInitial
             | Self::BackoffMax
             | Self::FilesPollSecs => settings_form::secs_invalid_kind(text),
+            Self::UpcomingDays => settings_form::upcoming_days_invalid_kind(text),
+            Self::ReviewWindowShortDays | Self::ReviewWindowLongDays => {
+                settings_form::review_window_invalid_kind(text)
+            }
+            Self::SnoozePostponeMins => settings_form::snooze_postpone_invalid_kind(text),
+            Self::SnoozeSpansMins => settings_form::minutes_ladder_invalid_kind(text, 43200),
+            Self::AlarmWindowSnoozeMins => settings_form::alarm_window_snooze_invalid_kind(text),
+            Self::TimerPresetMins => settings_form::minutes_ladder_invalid_kind(text, 1440),
             Self::ReminderBefore => settings_form::before_invalid_kind(text),
             Self::DueSoonDays => settings_form::due_soon_invalid_kind(text),
             Self::FocusWorkMins | Self::FocusBreakMins | Self::FocusLongBreakMins => {
@@ -368,6 +423,25 @@ impl GeneralField {
             Self::FilesPollSecs => snapshot
                 .files_sync_poll_secs
                 .map_or(String::new(), |secs| secs.to_string()),
+            Self::UpcomingDays => snapshot.upcoming_days.to_string(),
+            Self::ReviewWindowShortDays => snapshot.review_window_short_days.to_string(),
+            Self::ReviewWindowLongDays => snapshot.review_window_long_days.to_string(),
+            Self::SnoozePostponeMins => snapshot.snooze_postpone_mins.to_string(),
+            // The ladder echo: the canonical comma-space spelling (the
+            // journey's own grammar), never the raw user whitespace.
+            Self::SnoozeSpansMins => snapshot
+                .snooze_spans_mins
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+            Self::AlarmWindowSnoozeMins => snapshot.alarm_window_snooze_mins.to_string(),
+            Self::TimerPresetMins => snapshot
+                .timer_preset_mins
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
         }
     }
 }

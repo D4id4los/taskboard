@@ -264,6 +264,11 @@ impl Adapter {
     ) {
         self.day_start = (settings.day_start_time, self.boot_offset);
         self.due_soon_horizon = settings.due_soon_days.horizon();
+        self.upcoming_horizon = settings.upcoming_days.horizon();
+        self.alarm_window_snooze = settings.alarm_window_snooze_mins.delta();
+        self.snooze_postpone = settings.snooze_postpone_mins.delta();
+        self.snooze_spans = settings.snooze_spans_mins.deltas();
+        self.timer_presets = settings.timer_preset_mins.get().to_vec();
         self.reminder_defaults = settings.reminder_defaults();
         // A kiosk never carries a timing (the spawn exclusion's first
         // layer; the overlay's action gate re-checks anyway).
@@ -308,6 +313,7 @@ impl Adapter {
                 day_start_time: self.day_start.0,
                 offset: self.day_start.1,
             },
+            upcoming_horizon: self.upcoming_horizon,
         }
     }
     /// The placement commit funnel (#622, D-3/D-8): parse the two

@@ -301,6 +301,49 @@ export global SettingsModel {
     in-out property <bool> due-soon-env-locked: false;
     in-out property <bool> due-soon-on-restart: false;
     in-out property <string> help-due-soon: "";
+    // -- the #1698 time-constant rows (the general fields' grammar,
+    //    indices 17–23 of the field-edited contract) --
+    in-out property <string> upcoming-days-echo: "";
+    in-out property <FieldValidity> validity-upcoming-days: FieldValidity.neutral;
+    in-out property <string> error-upcoming-days: "";
+    in-out property <bool> upcoming-days-env-locked: false;
+    in-out property <bool> upcoming-days-on-restart: false;
+    in-out property <string> help-upcoming-days: "";
+    in-out property <string> review-short-echo: "";
+    in-out property <FieldValidity> validity-review-short: FieldValidity.neutral;
+    in-out property <string> error-review-short: "";
+    in-out property <bool> review-short-env-locked: false;
+    in-out property <bool> review-short-on-restart: false;
+    in-out property <string> help-review-windows: "";
+    in-out property <string> review-long-echo: "";
+    in-out property <FieldValidity> validity-review-long: FieldValidity.neutral;
+    in-out property <string> error-review-long: "";
+    in-out property <bool> review-long-env-locked: false;
+    in-out property <bool> review-long-on-restart: false;
+    in-out property <string> snooze-postpone-echo: "";
+    in-out property <FieldValidity> validity-snooze-postpone: FieldValidity.neutral;
+    in-out property <string> error-snooze-postpone: "";
+    in-out property <bool> snooze-postpone-env-locked: false;
+    in-out property <bool> snooze-postpone-on-restart: false;
+    in-out property <string> help-snooze-postpone: "";
+    in-out property <string> snooze-spans-echo: "";
+    in-out property <FieldValidity> validity-snooze-spans: FieldValidity.neutral;
+    in-out property <string> error-snooze-spans: "";
+    in-out property <bool> snooze-spans-env-locked: false;
+    in-out property <bool> snooze-spans-on-restart: false;
+    in-out property <string> help-snooze-spans: "";
+    in-out property <string> alarm-snooze-echo: "";
+    in-out property <FieldValidity> validity-alarm-snooze: FieldValidity.neutral;
+    in-out property <string> error-alarm-snooze: "";
+    in-out property <bool> alarm-snooze-env-locked: false;
+    in-out property <bool> alarm-snooze-on-restart: false;
+    in-out property <string> help-alarm-snooze: "";
+    in-out property <string> timer-presets-echo: "";
+    in-out property <FieldValidity> validity-timer-presets: FieldValidity.neutral;
+    in-out property <string> error-timer-presets: "";
+    in-out property <bool> timer-presets-env-locked: false;
+    in-out property <bool> timer-presets-on-restart: false;
+    in-out property <string> help-timer-presets: "";
     // The choice echoes (commit-on-pick, the keymap preset grammar)
     // and their app-stated facts.
     in-out property <int> reminders-enabled-index: 0;
@@ -1949,6 +1992,149 @@ export component SettingsView inherits FocusScope {
             error-text: SettingsModel.error-due-soon;
             env-locked: SettingsModel.due-soon-env-locked;
             on-restart: SettingsModel.due-soon-on-restart;
+            edited(i, t) => {
+                root.field-edited(i, t);
+            }
+            committed(i, t) => {
+                root.general-committed(i, t);
+            }
+            focus-lost(i) => {
+                root.general-focus-lost(i);
+            }
+        }
+        // -- time constants (#1697/#1698): the promoted presentation
+        //    constants' editor rows, the general text-field grammar
+        //    verbatim (indices 17–23). --
+        GeneralField {
+            label: "Upcoming (days)";
+            placeholder: "7";
+            help: SettingsModel.help-upcoming-days;
+            field-index: 17;
+            text <=> SettingsModel.upcoming-days-echo;
+            validity: SettingsModel.validity-upcoming-days;
+            error-text: SettingsModel.error-upcoming-days;
+            env-locked: SettingsModel.upcoming-days-env-locked;
+            on-restart: SettingsModel.upcoming-days-on-restart;
+            edited(i, t) => {
+                root.field-edited(i, t);
+            }
+            committed(i, t) => {
+                root.general-committed(i, t);
+            }
+            focus-lost(i) => {
+                root.general-focus-lost(i);
+            }
+        }
+        GeneralField {
+            label: "Review short (days)";
+            placeholder: "7";
+            help: SettingsModel.help-review-windows;
+            field-index: 18;
+            text <=> SettingsModel.review-short-echo;
+            validity: SettingsModel.validity-review-short;
+            error-text: SettingsModel.error-review-short;
+            env-locked: SettingsModel.review-short-env-locked;
+            on-restart: SettingsModel.review-short-on-restart;
+            edited(i, t) => {
+                root.field-edited(i, t);
+            }
+            committed(i, t) => {
+                root.general-committed(i, t);
+            }
+            focus-lost(i) => {
+                root.general-focus-lost(i);
+            }
+        }
+        GeneralField {
+            label: "Review long (days)";
+            placeholder: "30";
+            help: SettingsModel.help-review-windows;
+            field-index: 19;
+            text <=> SettingsModel.review-long-echo;
+            validity: SettingsModel.validity-review-long;
+            error-text: SettingsModel.error-review-long;
+            env-locked: SettingsModel.review-long-env-locked;
+            on-restart: SettingsModel.review-long-on-restart;
+            edited(i, t) => {
+                root.field-edited(i, t);
+            }
+            committed(i, t) => {
+                root.general-committed(i, t);
+            }
+            focus-lost(i) => {
+                root.general-focus-lost(i);
+            }
+        }
+        GeneralField {
+            label: "Snooze postpone (minutes)";
+            placeholder: "60";
+            help: SettingsModel.help-snooze-postpone;
+            field-index: 20;
+            text <=> SettingsModel.snooze-postpone-echo;
+            validity: SettingsModel.validity-snooze-postpone;
+            error-text: SettingsModel.error-snooze-postpone;
+            env-locked: SettingsModel.snooze-postpone-env-locked;
+            on-restart: SettingsModel.snooze-postpone-on-restart;
+            edited(i, t) => {
+                root.field-edited(i, t);
+            }
+            committed(i, t) => {
+                root.general-committed(i, t);
+            }
+            focus-lost(i) => {
+                root.general-focus-lost(i);
+            }
+        }
+        GeneralField {
+            label: "Snooze spans (minutes)";
+            placeholder: "60, 240, 1440, 4320";
+            help: SettingsModel.help-snooze-spans;
+            field-index: 21;
+            text <=> SettingsModel.snooze-spans-echo;
+            validity: SettingsModel.validity-snooze-spans;
+            error-text: SettingsModel.error-snooze-spans;
+            env-locked: SettingsModel.snooze-spans-env-locked;
+            on-restart: SettingsModel.snooze-spans-on-restart;
+            edited(i, t) => {
+                root.field-edited(i, t);
+            }
+            committed(i, t) => {
+                root.general-committed(i, t);
+            }
+            focus-lost(i) => {
+                root.general-focus-lost(i);
+            }
+        }
+        GeneralField {
+            label: "Alarm snooze (minutes)";
+            placeholder: "10";
+            help: SettingsModel.help-alarm-snooze;
+            field-index: 22;
+            text <=> SettingsModel.alarm-snooze-echo;
+            validity: SettingsModel.validity-alarm-snooze;
+            error-text: SettingsModel.error-alarm-snooze;
+            env-locked: SettingsModel.alarm-snooze-env-locked;
+            on-restart: SettingsModel.alarm-snooze-on-restart;
+            edited(i, t) => {
+                root.field-edited(i, t);
+            }
+            committed(i, t) => {
+                root.general-committed(i, t);
+            }
+            focus-lost(i) => {
+                root.general-focus-lost(i);
+            }
+        }
+        GeneralField {
+            label: "Timer presets (minutes)";
+            placeholder: "1, 5, 10, 25, 60";
+            help: SettingsModel.help-timer-presets;
+            field-index: 23;
+            text <=> SettingsModel.timer-presets-echo;
+            validity: SettingsModel.validity-timer-presets;
+            error-text: SettingsModel.error-timer-presets;
+            env-locked: SettingsModel.timer-presets-env-locked;
+            on-restart: SettingsModel.timer-presets-on-restart;
             edited(i, t) => {
                 root.field-edited(i, t);
             }

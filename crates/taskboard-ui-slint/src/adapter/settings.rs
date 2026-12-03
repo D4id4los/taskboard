@@ -983,6 +983,13 @@ impl Adapter {
             (GeneralField::FocusLongBreakMins, &vm.focus_long_break_draft),
             (GeneralField::FocusLongBreakEvery, &vm.focus_every_draft),
             (GeneralField::FilesPollSecs, &vm.files_poll_secs_draft),
+            (GeneralField::UpcomingDays, &vm.upcoming_days_draft),
+            (GeneralField::ReviewWindowShortDays, &vm.review_short_draft),
+            (GeneralField::ReviewWindowLongDays, &vm.review_long_draft),
+            (GeneralField::SnoozePostponeMins, &vm.snooze_postpone_draft),
+            (GeneralField::SnoozeSpansMins, &vm.snooze_spans_draft),
+            (GeneralField::AlarmWindowSnoozeMins, &vm.alarm_snooze_draft),
+            (GeneralField::TimerPresetMins, &vm.timer_presets_draft),
         ] {
             let predicate: fn(&str) -> Option<settings_form::InvalidKind> = match gf {
                 GeneralField::DayStart => settings_form::day_start_invalid_kind,
@@ -993,6 +1000,20 @@ impl Adapter {
                 | GeneralField::FilesPollSecs => settings_form::secs_invalid_kind,
                 GeneralField::ReminderBefore => settings_form::before_invalid_kind,
                 GeneralField::DueSoonDays => settings_form::due_soon_invalid_kind,
+                GeneralField::UpcomingDays => settings_form::upcoming_days_invalid_kind,
+                GeneralField::ReviewWindowShortDays | GeneralField::ReviewWindowLongDays => {
+                    settings_form::review_window_invalid_kind
+                }
+                GeneralField::SnoozePostponeMins => settings_form::snooze_postpone_invalid_kind,
+                GeneralField::SnoozeSpansMins => {
+                    |text| settings_form::minutes_ladder_invalid_kind(text, 43200)
+                }
+                GeneralField::AlarmWindowSnoozeMins => {
+                    settings_form::alarm_window_snooze_invalid_kind
+                }
+                GeneralField::TimerPresetMins => {
+                    |text| settings_form::minutes_ladder_invalid_kind(text, 1440)
+                }
                 GeneralField::FocusWorkMins
                 | GeneralField::FocusBreakMins
                 | GeneralField::FocusLongBreakMins => settings_form::focus_mins_invalid_kind,
@@ -1070,6 +1091,55 @@ impl Adapter {
                     global.set_error_due_soon(error.into());
                     global.set_due_soon_env_locked(env_locked);
                     global.set_due_soon_on_restart(on_restart);
+                }
+                GeneralField::UpcomingDays => {
+                    global.set_upcoming_days_echo(echo);
+                    global.set_validity_upcoming_days(validity);
+                    global.set_error_upcoming_days(error.into());
+                    global.set_upcoming_days_env_locked(env_locked);
+                    global.set_upcoming_days_on_restart(on_restart);
+                }
+                GeneralField::ReviewWindowShortDays => {
+                    global.set_review_short_echo(echo);
+                    global.set_validity_review_short(validity);
+                    global.set_error_review_short(error.into());
+                    global.set_review_short_env_locked(env_locked);
+                    global.set_review_short_on_restart(on_restart);
+                }
+                GeneralField::ReviewWindowLongDays => {
+                    global.set_review_long_echo(echo);
+                    global.set_validity_review_long(validity);
+                    global.set_error_review_long(error.into());
+                    global.set_review_long_env_locked(env_locked);
+                    global.set_review_long_on_restart(on_restart);
+                }
+                GeneralField::SnoozePostponeMins => {
+                    global.set_snooze_postpone_echo(echo);
+                    global.set_validity_snooze_postpone(validity);
+                    global.set_error_snooze_postpone(error.into());
+                    global.set_snooze_postpone_env_locked(env_locked);
+                    global.set_snooze_postpone_on_restart(on_restart);
+                }
+                GeneralField::SnoozeSpansMins => {
+                    global.set_snooze_spans_echo(echo);
+                    global.set_validity_snooze_spans(validity);
+                    global.set_error_snooze_spans(error.into());
+                    global.set_snooze_spans_env_locked(env_locked);
+                    global.set_snooze_spans_on_restart(on_restart);
+                }
+                GeneralField::AlarmWindowSnoozeMins => {
+                    global.set_alarm_snooze_echo(echo);
+                    global.set_validity_alarm_snooze(validity);
+                    global.set_error_alarm_snooze(error.into());
+                    global.set_alarm_snooze_env_locked(env_locked);
+                    global.set_alarm_snooze_on_restart(on_restart);
+                }
+                GeneralField::TimerPresetMins => {
+                    global.set_timer_presets_echo(echo);
+                    global.set_validity_timer_presets(validity);
+                    global.set_error_timer_presets(error.into());
+                    global.set_timer_presets_env_locked(env_locked);
+                    global.set_timer_presets_on_restart(on_restart);
                 }
                 GeneralField::FocusWorkMins => {
                     global.set_focus_work_echo(echo);
@@ -1177,6 +1247,7 @@ impl Adapter {
     /// Mirrors one edited field into the draft (the buffer precedent).
     /// Insert engagement is the D20 focus fact now — the field's
     /// focused publish masks the chain; this seam only mirrors.
+    #[allow(clippy::too_many_lines)] // one routing arm per field index
     pub(crate) fn settings_field_edited(&mut self, field: usize, text: &str, window: &AppWindow) {
         let target = match field {
             1 => &mut self.settings.draft.server_url,
@@ -1258,6 +1329,41 @@ impl Adapter {
             }
             GeneralField::FILES_POLL_INDEX => {
                 self.settings.files_poll_secs_draft = Some(text.to_owned());
+                self.push_settings(window);
+                return;
+            }
+            GeneralField::UPCOMING_DAYS_INDEX => {
+                self.settings.upcoming_days_draft = Some(text.to_owned());
+                self.push_settings(window);
+                return;
+            }
+            GeneralField::REVIEW_SHORT_INDEX => {
+                self.settings.review_short_draft = Some(text.to_owned());
+                self.push_settings(window);
+                return;
+            }
+            GeneralField::REVIEW_LONG_INDEX => {
+                self.settings.review_long_draft = Some(text.to_owned());
+                self.push_settings(window);
+                return;
+            }
+            GeneralField::SNOOZE_POSTPONE_INDEX => {
+                self.settings.snooze_postpone_draft = Some(text.to_owned());
+                self.push_settings(window);
+                return;
+            }
+            GeneralField::SNOOZE_SPANS_INDEX => {
+                self.settings.snooze_spans_draft = Some(text.to_owned());
+                self.push_settings(window);
+                return;
+            }
+            GeneralField::ALARM_SNOOZE_INDEX => {
+                self.settings.alarm_snooze_draft = Some(text.to_owned());
+                self.push_settings(window);
+                return;
+            }
+            GeneralField::TIMER_PRESETS_INDEX => {
+                self.settings.timer_presets_draft = Some(text.to_owned());
                 self.push_settings(window);
                 return;
             }
@@ -2206,6 +2312,36 @@ impl Adapter {
                 days: trimmed.parse().expect("validated days parse"),
                 reply,
             },
+            GeneralField::UpcomingDays => UiRequest::SetUpcomingDays {
+                days: trimmed.parse().expect("validated days parse"),
+                reply,
+            },
+            GeneralField::ReviewWindowShortDays => UiRequest::SetReviewWindowShortDays {
+                days: trimmed.parse().expect("validated days parse"),
+                reply,
+            },
+            GeneralField::ReviewWindowLongDays => UiRequest::SetReviewWindowLongDays {
+                days: trimmed.parse().expect("validated days parse"),
+                reply,
+            },
+            GeneralField::SnoozePostponeMins => UiRequest::SetSnoozePostponeMins {
+                mins: trimmed.parse().expect("validated minutes parse"),
+                reply,
+            },
+            GeneralField::SnoozeSpansMins => UiRequest::SetSnoozeSpansMins {
+                mins: crate::settings_form::parse_minutes_ladder(trimmed)
+                    .expect("validated ladder parse"),
+                reply,
+            },
+            GeneralField::AlarmWindowSnoozeMins => UiRequest::SetAlarmWindowSnoozeMins {
+                mins: trimmed.parse().expect("validated minutes parse"),
+                reply,
+            },
+            GeneralField::TimerPresetMins => UiRequest::SetTimerPresetMins {
+                mins: crate::settings_form::parse_minutes_ladder(trimmed)
+                    .expect("validated ladder parse"),
+                reply,
+            },
             GeneralField::FocusWorkMins => UiRequest::SetFocusWorkMins {
                 mins: trimmed.parse().expect("validated focus-minutes parse"),
                 reply,
@@ -2555,6 +2691,19 @@ impl Adapter {
             }
             GeneralField::FocusLongBreakEvery => self.settings.focus_every_draft.take().is_some(),
             GeneralField::FilesPollSecs => self.settings.files_poll_secs_draft.take().is_some(),
+            GeneralField::UpcomingDays => self.settings.upcoming_days_draft.take().is_some(),
+            GeneralField::ReviewWindowShortDays => {
+                self.settings.review_short_draft.take().is_some()
+            }
+            GeneralField::ReviewWindowLongDays => self.settings.review_long_draft.take().is_some(),
+            GeneralField::SnoozePostponeMins => {
+                self.settings.snooze_postpone_draft.take().is_some()
+            }
+            GeneralField::SnoozeSpansMins => self.settings.snooze_spans_draft.take().is_some(),
+            GeneralField::AlarmWindowSnoozeMins => {
+                self.settings.alarm_snooze_draft.take().is_some()
+            }
+            GeneralField::TimerPresetMins => self.settings.timer_presets_draft.take().is_some(),
         };
         if cleared {
             self.push_settings(window);
@@ -2575,6 +2724,13 @@ impl Adapter {
             GeneralField::FocusLongBreakMins => self.settings.focus_long_break_draft = None,
             GeneralField::FocusLongBreakEvery => self.settings.focus_every_draft = None,
             GeneralField::FilesPollSecs => self.settings.files_poll_secs_draft = None,
+            GeneralField::UpcomingDays => self.settings.upcoming_days_draft = None,
+            GeneralField::ReviewWindowShortDays => self.settings.review_short_draft = None,
+            GeneralField::ReviewWindowLongDays => self.settings.review_long_draft = None,
+            GeneralField::SnoozePostponeMins => self.settings.snooze_postpone_draft = None,
+            GeneralField::SnoozeSpansMins => self.settings.snooze_spans_draft = None,
+            GeneralField::AlarmWindowSnoozeMins => self.settings.alarm_snooze_draft = None,
+            GeneralField::TimerPresetMins => self.settings.timer_presets_draft = None,
         }
     }
 
@@ -2600,6 +2756,13 @@ impl Adapter {
         self.settings.backoff_initial_draft = None;
         self.settings.backoff_max_draft = None;
         self.settings.due_soon_draft = None;
+        self.settings.upcoming_days_draft = None;
+        self.settings.review_short_draft = None;
+        self.settings.review_long_draft = None;
+        self.settings.snooze_postpone_draft = None;
+        self.settings.snooze_spans_draft = None;
+        self.settings.alarm_snooze_draft = None;
+        self.settings.timer_presets_draft = None;
         self.settings.focus_work_draft = None;
         self.settings.focus_break_draft = None;
         self.settings.focus_long_break_draft = None;

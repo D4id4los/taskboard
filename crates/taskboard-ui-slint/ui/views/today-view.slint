@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The today view (L3, chunk 10 D7, #346): the four sections of the
-// day window in display order — overdue, scheduled, due today, done —
-// each a header (label + count) over task-card rows. Empty sections
-// collapse; an all-empty day renders the empty state. Rows carry a
-// context line (the stack title, or "board › stack" when more than
-// one board is live — a state-derived presentation decision).
+// The today view (L3, chunk 10 D7, #346): the five sections of the
+// day window in display order — overdue, scheduled, due today,
+// upcoming (#1697), done — each a header (label + count) over
+// task-card rows. Empty sections collapse; an all-empty day renders
+// the empty state. Rows carry a context line (the stack title, or
+// "board › stack" when more than one board is live — a
+// state-derived presentation decision). Sections are collapsible
+// (#1699): the header toggles, the body `if`-unmounts (§5), kiosk
+// stays expanded and non-collapsible.
 //
 // The section body is deliberately inlined into the section loop's
 // delegate (#373): a `ListView` whose model flows through a child
@@ -30,6 +33,7 @@ import { FocusScrollHint } from "../focus-scroll.slint";
 import { ListView } from "../widgets/listview.slint";
 import { ScrollPageHint } from "../scroll-page.slint";
 import { TaskCard, TaskCardModel } from "../widgets/task-card.slint";
+import { SectionHeader } from "../widgets/section-header.slint";
 import { EmptyState } from "../widgets/empty-state.slint";
 import { TimersSection, TimerRowModel, BreakRuleRowModel } from "../compositions/timers.slint";
 import { FieldValidity } from "../widgets/text-field.slint";
@@ -90,10 +94,12 @@ export global TodayClipFacts {
     in-out property <length> e1;
     in-out property <length> e2;
     in-out property <length> e3;
+    in-out property <length> e4;
     in-out property <length> h0;
     in-out property <length> h1;
     in-out property <length> h2;
     in-out property <length> h3;
+    in-out property <length> h4;
 }
 
 // The layout arm's width channel (#1436): the app window ASSIGNS the
@@ -143,6 +149,13 @@ export struct TodaySectionModel {
     label: string,
     count: int,
     rows: [TodayRowModel],
+    // The disclosure state (#1699): the header renders the chevron
+    // face and the body `if`-gate reads this — the adapter owns the
+    // toggle, the view only renders it.
+    collapsed: bool,
+    // The section's display slot (0..=4), the `section-toggled`
+    // callback's argument (the index-seam rule).
+    section-key: int,
 }
 
 export struct TodayModel {
@@ -183,6 +196,14 @@ component TodaySectionBlock inherits VerticalLayout {
     callback row-context(int, int, float, float);
     callback row-done-toggled(int, int);
     callback row-track-toggled(int, int);
+    // The disclosure toggle's seam (#1699): (section) — the adapter
+    // flips the view state's set; the header's chevron and the body
+    // gate re-render from the next pass's model.
+    callback section-toggled(int);
+    // The kiosk gate (#1699, R-2): false on desktop, true on the
+    // appliance — a kiosk header renders non-collapsible (no
+    // chevron, no toggle).
+    in property <bool> kiosk: false;
     // slint: today-page-seek (A5a D-3): the outer page's
     // focus-into-view seek, evaluated by the view root where the
     // page viewport lives — the block reports its window-absolute
@@ -209,18 +230,13 @@ component TodaySectionBlock inherits VerticalLayout {
     // dead band; an unmounted one contributes zero height. The row
     // viewport below stays facts-driven (it settles to zero height
     // on an empty extent), so the header is the only slot to gate.
-    if (sec.count > 0): section-header := HorizontalLayout {
-        spacing: Theme.space-2;
-        RoleText {
-            role: Typography.caption;
-            text: sec.label;
-            vertical-alignment: center;
-        }
-        RoleText {
-            role: Typography.caption;
-            text-color: Theme.text-secondary;
-            text: sec.count;
-            vertical-alignment: center;
+    if (sec.count > 0): section-header := SectionHeader {
+        title: sec.label;
+        count: sec.count;
+        collapsible: !root.kiosk;
+        collapsed: sec.collapsed;
+        toggled() => {
+            root.section-toggled(sindex);
         }
     }
 
@@ -246,7 +262,11 @@ component TodaySectionBlock inherits VerticalLayout {
     // report lands — first materialization included — and a fitting
     // section is content-sized while an overflowing one caps and
     // scrolls internally.
-    row-viewport-clip := Rectangle {
+    // The §5 mount law (#1699): a collapsed section's body is an
+    // `if`-unmount, never `visible: false` — the collapsed body
+    // contributes zero height and zero layout gap. The header above
+    // stays mounted (label + count badge).
+    if (!sec.collapsed): row-viewport-clip := Rectangle {
         clip: true;
         // The content-derived min, computed by (and reported
         // through) the TodayClipFacts seam's callback — the height
@@ -258,7 +278,8 @@ component TodaySectionBlock inherits VerticalLayout {
             sindex == 0 ? TodayClipFacts.e0
             : sindex == 1 ? TodayClipFacts.e1
             : sindex == 2 ? TodayClipFacts.e2
-            : TodayClipFacts.e3,
+            : sindex == 3 ? TodayClipFacts.e3
+            : TodayClipFacts.e4,
             page-cap,
         );
         row-viewport := ListView {
@@ -372,10 +393,11 @@ component TimersBlock inherits TimersSection {
     vertical-stretch: 0;
     callback seek-from-window(length, length);
     // slint: today-page-seek-timers (A5a D-3/D-2): the break-rules
-    // roster's page slot (5) — the roster lives in this block, which
-    // is content-sized (no inner scroll), so the page seek is the
+    // roster's page slot (6 — the five task sections 0..=4 since
+    // #1697) — the roster lives in this block, which is
+    // content-sized (no inner scroll), so the page seek is the
     // whole fix.
-    property <int> seek-nonce: FocusScrollHint.target-a == 5 ? FocusScrollHint.nonce : -1;
+    property <int> seek-nonce: FocusScrollHint.target-a == 6 ? FocusScrollHint.nonce : -1;
     changed seek-nonce => {
         if (self.seek-nonce >= 0) {
             root.seek-from-window(self.absolute-position.y, self.height);
@@ -389,9 +411,10 @@ component HabitsBlock inherits HabitsSection {
     vertical-stretch: 0;
     callback seek-from-window(length, length);
     // slint: today-page-seek-habits (A5a D-3/D-2): the habits
-    // section's page slot (4) — content-sized, no inner scroll; the
-    // page seek is the whole fix.
-    property <int> seek-nonce: FocusScrollHint.target-a == 4 ? FocusScrollHint.nonce : -1;
+    // section's page slot (5 — the five task sections 0..=4 since
+    // #1697) — content-sized, no inner scroll; the page seek is the
+    // whole fix.
+    property <int> seek-nonce: FocusScrollHint.target-a == 5 ? FocusScrollHint.nonce : -1;
     changed seek-nonce => {
         if (self.seek-nonce >= 0) {
             root.seek-from-window(self.absolute-position.y, self.height);
@@ -579,6 +602,17 @@ export component TodayView inherits FocusScope {
     in property <string> review-card-body;
     in property <string> review-card-action;
     callback review-card-clicked();
+    // The disclosure affordance (#1699): `collapsible` is the
+    // model-pushed kiosk gate (false on the appliance — R-2); the
+    // habits/timers flags carry those sections' collapse state (the
+    // task sections' state rides the section model's own `collapsed`
+    // field). The toggles are pure adapter seams.
+    in property <bool> collapsible: false;
+    in property <bool> habits-collapsed: false;
+    in property <bool> timers-collapsed: false;
+    callback section-toggled(int);
+    callback habits-section-toggled();
+    callback timers-section-toggled();
 
     focus-on-tab-navigation: true;
     accessible-role: AccessibleRole.region;
@@ -665,6 +699,9 @@ export component TodayView inherits FocusScope {
                 if (TodayLayoutFacts.grid-arm
                     && (root.timers-visible || root.timers-absence-hint)): TimersBlock {
                     timers: root.timers;
+                    collapsible: root.collapsible;
+                    collapsed: root.timers-collapsed;
+                    toggled() => root.timers-section-toggled();
                     timers-awaiting: root.timers-awaiting;
                     absence-hint: root.timers-absence-hint;
                     cancel-clicked(r) => root.timers-cancel-clicked(r);
@@ -733,12 +770,14 @@ export component TodayView inherits FocusScope {
                             sec: section;
                             sindex: sindex;
                             viewport-height: root.viewport-height;
+                            kiosk: !root.collapsible;
                             row-activated(s, r) => root.row-activated(s, r);
                             row-extent(id, h) => root.row-extent(id, h);
                             row-clicked(s, r) => root.row-clicked(s, r);
                             row-context(s, r, x, y) => root.row-context(s, r, x, y);
                             row-done-toggled(s, r) => root.row-done-toggled(s, r);
                             row-track-toggled(s, r) => root.row-track-toggled(s, r);
+                            section-toggled(s) => root.section-toggled(s);
                             seek-from-window(y, h) => root.seek-page(y - page.absolute-position.y, h);
                         }
                         // The column's layout sink (the #1334 law):
@@ -756,6 +795,9 @@ export component TodayView inherits FocusScope {
                         spacing: Theme.space-3;
                         if (root.habits-block-mounted): HabitsBlock {
                             habits: root.habits;
+                            collapsible: root.collapsible;
+                            collapsed: root.habits-collapsed;
+                            toggled() => root.habits-section-toggled();
                             editing-enabled: root.habits-editing-enabled;
                             row-activated(r) => root.habits-row-activated(r);
                             edit-asked(r) => root.habits-edit-asked(r);
@@ -824,6 +866,9 @@ export component TodayView inherits FocusScope {
                     spacing: Theme.space-3;
                     if (root.timers-visible || root.timers-absence-hint): TimersBlock {
                         timers: root.timers;
+                        collapsible: root.collapsible;
+                        collapsed: root.timers-collapsed;
+                        toggled() => root.timers-section-toggled();
                         timers-awaiting: root.timers-awaiting;
                         absence-hint: root.timers-absence-hint;
                         cancel-clicked(r) => root.timers-cancel-clicked(r);
@@ -857,6 +902,9 @@ export component TodayView inherits FocusScope {
                     // model-side).
                     if (root.habits-block-mounted): HabitsBlock {
                         habits: root.habits;
+                        collapsible: root.collapsible;
+                        collapsed: root.habits-collapsed;
+                        toggled() => root.habits-section-toggled();
                         editing-enabled: root.habits-editing-enabled;
                         row-activated(r) => root.habits-row-activated(r);
                         edit-asked(r) => root.habits-edit-asked(r);
@@ -926,12 +974,14 @@ export component TodayView inherits FocusScope {
                         sec: section;
                         sindex: sindex;
                         viewport-height: root.viewport-height;
+                        kiosk: !root.collapsible;
                         row-activated(s, r) => root.row-activated(s, r);
                         row-extent(id, h) => root.row-extent(id, h);
                         row-clicked(s, r) => root.row-clicked(s, r);
                         row-context(s, r, x, y) => root.row-context(s, r, x, y);
                         row-done-toggled(s, r) => root.row-done-toggled(s, r);
                         row-track-toggled(s, r) => root.row-track-toggled(s, r);
+                        section-toggled(s) => root.section-toggled(s);
                         seek-from-window(y, h) => root.seek-page(y - page.absolute-position.y, h);
                     }
                     // The layout sink (#1334): the Flickable viewport

@@ -486,6 +486,54 @@ fn awaiting_alarm_state(state: &Arc<ArcSwap<AppState>>) -> taskboard_domain::Adh
     id
 }
 
+/// US-2/S4 (AC-3, #1698): the alarm window's Snooze routes the
+/// PUBLISHED setting's hop — the pass mirrors
+/// `settings.alarm_window_snooze_mins` into the lanes, the verb reads
+/// the lane at click time, so a committed 15-minute setting lands in
+/// the `SnoozeReminder` payload without rebuilding the window.
+#[test]
+fn us2_s4_the_alarm_window_snooze_honors_the_published_setting() {
+    on_slint_thread(|| {
+        let (state, signals, system, _commands, requests_tx, _requests_rx, health) = handover();
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        let handle = mount(
+            Arc::clone(&state),
+            signals,
+            system,
+            tx,
+            requests_tx,
+            UiSettings::default(),
+            health,
+            None,
+        )
+        .expect("mount succeeds on the null platform");
+        let lanes = handle.alarm.as_ref().expect("desktop lanes").clone();
+        awaiting_alarm_state(&state);
+        // The published world carries the configured 15-minute hop.
+        let configured = taskboard_domain::AlarmSnoozeMinutes::new(15).expect("in range");
+        {
+            let mut next = Arc::unwrap_or_clone(state.load_full());
+            next.settings.alarm_window_snooze_mins = configured;
+            state.store(Arc::new(next));
+        }
+        run_alarm_pass(&lanes, &state, false);
+        let rows = lanes.rows.borrow().clone();
+        let window = lanes.window.borrow();
+        let window = window.as_ref().expect("the window built");
+        window.invoke_snooze(window.get_selected_row());
+        let drained = vec![rx.try_recv().expect("the command arrived")];
+        assert_eq!(
+            drained.as_slice(),
+            [taskboard_domain::StateCommand::SnoozeReminder {
+                reminder: rows[0].reminder,
+                occurrence: rows[0].occurrence,
+                postpone: chrono::TimeDelta::try_minutes(15).unwrap(),
+            }],
+            "the snooze verb routes the published setting's hop"
+        );
+    });
+}
+
 /// DR-3/4 (D-I9.2): the desktop mount carries the alarm lanes; the
 /// kiosk profile gets none of it (the banner-only fence, R3.5.3).
 #[test]

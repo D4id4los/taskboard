@@ -30,10 +30,22 @@ pub const SNOOZE_SPANS: [TimeDelta; 4] = [
 /// The typed span behind the flyout's index (the adapter's trust
 /// boundary): an out-of-range index degrades to the keyboard verb's
 /// fixed hop (the stale-index law — never a panic, never a negative
-/// delta).
+/// delta). The zero-config spelling over the pinned constants; the
+/// adapter passes the live ladders through [`snooze_span_from`]
+/// (#1698).
 #[must_use]
 pub fn snooze_span(index: usize) -> TimeDelta {
     SNOOZE_SPANS.get(index).copied().unwrap_or(SNOOZE_POSTPONE)
+}
+
+/// The configured form of [`snooze_span`] (#1698): the same
+/// stale-index law over the live `[reminders] snooze_spans_mins`
+/// ladder and the live `snooze_postpone_mins` hop the adapter hands
+/// in from the published settings — an out-of-range index degrades to
+/// `postpone`, never a panic, never a negative delta.
+#[must_use]
+pub fn snooze_span_from(spans: &[TimeDelta], postpone: TimeDelta, index: usize) -> TimeDelta {
+    spans.get(index).copied().unwrap_or(postpone)
 }
 
 /// The vi mode (D17): two plain shell states — ordinary state, not a
@@ -1121,6 +1133,12 @@ pub struct DispatchCtx {
     /// adapter when a banner row is activated; snooze/mute route from
     /// it (`NoTarget` without one).
     pub reminder_target: Option<ReminderTarget>,
+    /// The keyboard snooze verb's hop (#1698): set by the adapter per
+    /// dispatch from the published `settings.snooze_postpone_mins`
+    /// (`ReminderSnooze` routes it; the constants' configured
+    /// successor — a dispatch without it never snoozes, the
+    /// `reminder_target` backstop shape).
+    pub snooze_postpone: TimeDelta,
     /// The board-bar segment's board (design §3.8): set by the adapter
     /// when a segment is activated; `board.select` routes from it
     /// (`NoTarget` without one — a menu invocation carries no target).
@@ -1609,7 +1627,7 @@ impl ActionRouter {
                 Some(target) => DispatchOutcome::Command(StateCommand::SnoozeReminder {
                     reminder: target.reminder,
                     occurrence: target.occurrence,
-                    postpone: SNOOZE_POSTPONE,
+                    postpone: ctx.snooze_postpone,
                 }),
                 None => DispatchOutcome::NoTarget,
             },
@@ -2487,6 +2505,30 @@ impl ActionRouter {
 
 #[cfg(test)]
 mod tests {
+    /// The configured span picker (#1698): the live ladder's index
+    /// decides, an out-of-range index degrades to the live postpone —
+    /// the stale-index law over the configured shapes.
+    #[test]
+    fn snooze_span_from_picks_the_live_ladder_and_degrades_to_the_live_postpone() {
+        let deltas = [
+            chrono::TimeDelta::try_minutes(30).unwrap(),
+            chrono::TimeDelta::try_minutes(120).unwrap(),
+        ];
+        let postpone = chrono::TimeDelta::try_minutes(45).unwrap();
+        assert_eq!(snooze_span_from(&deltas, postpone, 0), deltas[0]);
+        assert_eq!(snooze_span_from(&deltas, postpone, 1), deltas[1]);
+        assert_eq!(
+            snooze_span_from(&deltas, postpone, 2),
+            postpone,
+            "the stale index degrades to the live hop"
+        );
+        assert_eq!(
+            snooze_span_from(&[], postpone, 0),
+            postpone,
+            "an empty ladder is all degradation"
+        );
+    }
+
     use super::*;
     use taskboard_domain::{HabitId, TaskId};
     use uuid::Uuid;
@@ -2594,6 +2636,7 @@ mod tests {
             alarm_row: None,
             track_target: None,
             habit_target: None,
+            snooze_postpone: SNOOZE_POSTPONE,
             habit_tracking: false,
             habit_undo: None,
             habit_move: None,

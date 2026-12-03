@@ -14,8 +14,9 @@
 
 import { Theme, Typography, RoleText, Tone } from "../theme.slint";
 import { Badge } from "badge.slint";
+import { Icon, IconKind } from "icon.slint";
 
-export component SectionHeader inherits HorizontalLayout {
+export component SectionHeader inherits Rectangle {
     in property <string> title;
     // The count caption; empty hides it.
     in property <string> count: "";
@@ -23,6 +24,26 @@ export component SectionHeader inherits HorizontalLayout {
     // text hides the badge.
     in property <string> status-badge-text: "";
     in property <Tone> status-badge-tone: Tone.info;
+    // The disclosure affordance (#1699): a collapsible header
+    // renders the leading chevron and mounts a button-role TouchArea
+    // OVER the chevron + title + count region; `collapsed` flips the
+    // chevron. `false` (the default) renders the exact pre-#1699
+    // anatomy — a plain caption row, no chevron, no toggle (the
+    // TouchArea is `if`-mounted, the §5 mount law: an unmounted
+    // overlay contributes nothing, and the row's geometry is the
+    // pre-#1699 shape's byte-for-byte).
+    in property <bool> collapsible: false;
+    in property <bool> collapsed: false;
+    callback toggled();
+
+    background: transparent;
+    // The row pins the host's height to the row's own preferred
+    // height (the habits composition's min/max pattern): a Rectangle
+    // parent carries no intrinsic preferred height of its own, and
+    // the pinned pair keeps the VerticalLayout consumers' sizing
+    // identical to the inherited-layout spelling.
+    min-height: header-row.preferred-height;
+    max-height: header-row.preferred-height;
 
     // The anatomy-order evidence (the probe's catalogue): the
     // children's realized x offsets.
@@ -31,30 +52,64 @@ export component SectionHeader inherits HorizontalLayout {
     out property <length> badge-x-out: awaiting-badge.x;
     out property <bool> count-shown-out: count-role.visible;
     out property <bool> badge-shown-out: awaiting-badge.visible;
+    // The chevron's presence/face (the probe's disclosure anatomy):
+    // shown iff collapsible, collapsed-face iff collapsed — read from
+    // the properties (an `if`-mounted element's id is not addressable
+    // outside its conditional scope).
+    out property <bool> chevron-shown-out: root.collapsible;
+    out property <bool> chevron-collapsed-out: root.collapsed;
 
-    spacing: Theme.space-2;
-    title-role := RoleText {
-        role: Typography.caption;
-        text: root.title;
-        vertical-alignment: center;
+    header-row := HorizontalLayout {
+        spacing: Theme.space-2;
+        if (root.collapsible): disclosure-chevron := Icon {
+            kind: root.collapsed ? IconKind.chevron-up : IconKind.chevron-down;
+        }
+        title-role := RoleText {
+            role: Typography.caption;
+            text: root.title;
+            vertical-alignment: center;
+        }
+        // `visible` (not `if`) so the x-offset seams stay addressable;
+        // layouts skip invisible children, so the paint is the
+        // conditional mount's exact shape.
+        count-role := RoleText {
+            role: Typography.caption;
+            text-color: Theme.text-secondary;
+            text: root.count;
+            vertical-alignment: center;
+            visible: root.count != "";
+        }
+        awaiting-badge := Badge {
+            text: root.status-badge-text;
+            tone: root.status-badge-tone;
+            visible: root.status-badge-text != "";
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        @children
     }
-    // `visible` (not `if`) so the x-offset seams stay addressable;
-    // layouts skip invisible children, so the paint is the
-    // conditional mount's exact shape.
-    count-role := RoleText {
-        role: Typography.caption;
-        text-color: Theme.text-secondary;
-        text: root.count;
-        vertical-alignment: center;
-        visible: root.count != "";
+    // The toggle surface (US-3/S1): click ≡ key — the TouchArea
+    // carries the button role, the expanded state, and the default
+    // action, so a keyboard activation fires the same `toggled` edge
+    // a click does. The overlay covers the chevron + title + count
+    // region only: the trailing actions (`@children`) sit past the
+    // spacer, outside the overlay — the timer add button remains
+    // independently clickable. `if`-mounted (the §5 mount law): the
+    // non-collapsible case mounts nothing at all.
+    if (root.collapsible): header-toggle := TouchArea {
+        x: 0;
+        y: 0;
+        height: 100%;
+        width: count-role.x + count-role.width;
+        clicked => {
+            root.toggled();
+        }
+        accessible-role: AccessibleRole.button;
+        accessible-label: root.title;
+        accessible-expanded: !root.collapsed;
+        accessible-action-default => {
+            root.toggled();
+        }
     }
-    awaiting-badge := Badge {
-        text: root.status-badge-text;
-        tone: root.status-badge-tone;
-        visible: root.status-badge-text != "";
-    }
-    Rectangle {
-        horizontal-stretch: 1;
-    }
-    @children
 }

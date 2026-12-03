@@ -163,6 +163,9 @@ impl KeymapShell {
             plan_target: None,
             create_target: None,
             reminder_target: None,
+            // The zero-config hop; the dispatch assembly overwrites
+            // with the live setting (sync.rs's ctx fill).
+            snooze_postpone: crate::router::SNOOZE_POSTPONE,
             board_target: None,
             rule_target: None,
             rule_add_when: None,

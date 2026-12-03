@@ -176,6 +176,15 @@ export component TimersSection inherits Rectangle {
     min-height: section-layout.preferred-height;
     max-height: section-layout.preferred-height;
 
+    // The disclosure affordance (#1699): the today view forwards the
+    // kiosk gate (collapsible = !kiosk), the section's collapse state,
+    // and the toggle seam; a collapsed section keeps the header (the
+    // creation affordance's permanent home, D-P3) and `if`-unmounts
+    // the body below it.
+    in property <bool> collapsible: false;
+    in property <bool> collapsed: false;
+    callback toggled();
+
     section-layout := VerticalLayout {
         vertical-stretch: 0;
         spacing: Theme.space-1;
@@ -186,6 +195,11 @@ export component TimersSection inherits Rectangle {
         SectionHeader {
             title: "Timers";
             count: root.timers.length;
+            collapsible: root.collapsible;
+            collapsed: root.collapsed;
+            toggled() => {
+                root.toggled();
+            }
             status-badge-text: root.timers-awaiting > 0 && !root.absence-hint
                 ? "\{root.timers-awaiting} awaiting" : "";
             status-badge-tone: Tone.info;
@@ -228,13 +242,18 @@ export component TimersSection inherits Rectangle {
         }
         // The fence's honest absence signal (UX R-1 D-2, #790): a
         // static muted caption — display state only, no command.
-        if (root.absence-hint): StatusNotice {
+        if (!root.collapsed && root.absence-hint): StatusNotice {
             tone: Tone.neutral;
             wrap: true;
             text: "Alarms ring on the interactive desktop surface — timers and break rules here stay display-only.";
         }
 
-        for row[row-index] in root.timers: HorizontalLayout {
+        // The §5 mount law (#1699): the collapse gate lives in the
+        // repeater's MODEL expression — an empty model mounts zero
+        // delegates (zero height, zero layout gap) without adding a
+        // wrapper layout child (an empty wrapper would still earn a
+        // spacing slot and shift the siblings).
+        for row[row-index] in !root.collapsed ? root.timers : []: HorizontalLayout {
             spacing: Theme.space-2;
 
             // The two-line row anatomy (r4 D32, the rule-list twin):
@@ -280,6 +299,7 @@ export component TimersSection inherits Rectangle {
             }
         }
 
+
         // The inline creation form (D-I7): label + the `in`/`at`
         // timing grammar, directly beneath the timer rows and above the
         // break-rule subsection (#1696). Commit fires on the timing
@@ -287,7 +307,7 @@ export component TimersSection inherits Rectangle {
         // seam's return convention). Desktop-only: the whole form block
         // is gated off under the kiosk hint (the setter's greyed twin —
         // the fenced surface offers no creation).
-        if (!root.absence-hint): VerticalLayout {
+        if (!root.collapsed && !root.absence-hint): VerticalLayout {
             spacing: Theme.space-1;
             // #1491's width-fact branch (the pushed-facts pattern,
             // docs D17): at the compact breakpoint the row's three
@@ -393,7 +413,7 @@ export component TimersSection inherits Rectangle {
         // empty-state header would cost a permanent viewport row on
         // the today page; the stage-2 note on D-1). The kiosk absence
         // hint gates the whole block.
-        if (!root.absence-hint && (root.break-rules.length > 0 || root.break-create-open)): VerticalLayout {
+        if (!root.collapsed && !root.absence-hint && (root.break-rules.length > 0 || root.break-create-open)): VerticalLayout {
             spacing: Theme.space-1;
             HorizontalLayout {
                 spacing: Theme.space-2;

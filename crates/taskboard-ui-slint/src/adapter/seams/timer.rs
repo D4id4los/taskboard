@@ -222,14 +222,18 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
 
     });
     install_seam!(window: window.on_timer_setter_preset_picked, adapter: adapter; // slint: timer-setter-preset-picked
-    bind mut (a, window), args (index), {        let Some(minutes) = crate::presentation::TIMER_PRESETS_MIN
+    bind mut (a, window), args (index), {        // The configured ladder (#1698): the minutes copy out of the
+    // adapter borrow (the stale-index law — a stray index is a no-op).
+    let minutes: Option<u32> = a
+        .timer_presets
         .get(usize::try_from(index).unwrap_or(usize::MAX))
-    else {
+        .copied();
+    let Some(minutes) = minutes else {
         return;
     };
-    let text = crate::presentation::preset_when_text(*minutes);
+    let text = crate::presentation::preset_when_text(minutes);
     a.setter_composed = Some(text.clone());
-    a.setter_fire = chrono::TimeDelta::try_minutes(i64::from(*minutes))
+    a.setter_fire = chrono::TimeDelta::try_minutes(i64::from(minutes))
         .and_then(|step| a.day_ctx().now.checked_add_signed(step));
     a.timer_when_draft = text;
     a.refresh_forced(&window);

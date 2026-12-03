@@ -210,6 +210,13 @@ export component HabitsSection inherits Rectangle {
     callback habit-restore-cancelled();
     callback habit-restore-all-requested();
     callback habit-restore-all-cancelled();
+    // The disclosure affordance (#1699): the today view forwards the
+    // kiosk gate (collapsible = !kiosk), the section's collapse state,
+    // and the toggle seam; a collapsed section keeps the header and
+    // `if`-unmounts the body below it.
+    in property <bool> collapsible: false;
+    in property <bool> collapsed: false;
+    callback toggled();
 
     background: transparent;
     accessible-role: AccessibleRole.region;
@@ -225,6 +232,11 @@ export component HabitsSection inherits Rectangle {
         SectionHeader {
             title: "Habits";
             count: root.habits.length;
+            collapsible: root.collapsible;
+            collapsed: root.collapsed;
+            toggled() => {
+                root.toggled();
+            }
             // The create affordance (round-7 D-7.2): editing-gated
             // exactly like the row actions (D-T16 — kiosk renders
             // rows, never actions). The label ≡ hover tip ≡ walk name.
@@ -242,7 +254,7 @@ export component HabitsSection inherits Rectangle {
         // create-row precedent); an absorbed miss keeps the text (the
         // rule-add seam's return convention). Empty quota text
         // commits as the default 1 — the placeholder states it.
-        if (root.editing-enabled && root.create-open): VerticalLayout {
+        if (!root.collapsed && root.editing-enabled && root.create-open): VerticalLayout {
             spacing: Theme.space-1;
             HorizontalLayout {
                 spacing: Theme.space-2;
@@ -339,7 +351,7 @@ export component HabitsSection inherits Rectangle {
         // opener, the commit seam parses strictly, cancel writes
         // nothing. Desktop-only (the editing verb's gate; kiosk is
         // structurally inert at the arm).
-        if (root.editing-enabled && root.pause-open): VerticalLayout {
+        if (!root.collapsed && root.editing-enabled && root.pause-open): VerticalLayout {
             spacing: Theme.space-1;
             // The rect publish (D3a W-7, #1208): the window-level
             // light-dismiss strips read this editor's realized
@@ -386,7 +398,16 @@ export component HabitsSection inherits Rectangle {
         // card's trailing slot (the mount block above) and the
         // keyboard verbs keep their chords (US-3). The row keeps the
         // task row's entry height (the card's own min-height governs).
-        for row[row-index] in root.habits: VerticalLayout {
+        // The §5 mount law (#1699): a collapsed section's rows
+        // `if`-unmount inside a spacing-identical wrapper — the
+        // mounted layout matches the pre-collapse shape exactly,
+        // the collapsed one contributes zero height and zero gap.
+        // The §5 mount law (#1699): the collapse gate lives in the
+        // repeater's MODEL expression — an empty model mounts zero
+        // delegates (zero height, zero layout gap) without adding a
+        // wrapper layout child (an empty wrapper would still earn a
+        // spacing slot and shift the siblings).
+        for row[row-index] in !root.collapsed ? root.habits : []: VerticalLayout {
             spacing: Theme.space-1;
 
             // The card's drag shell (chunk 8 D5): the board's DragArea
@@ -546,7 +567,7 @@ export component HabitsSection inherits Rectangle {
         // The after-last insertion marker (the board's append twin):
         // the last card's drop zone aims gap `length` — the hairline
         // paints below the final card, slint-local like the rest.
-        if (root.aim-gap >= 0 && root.aim-gap >= root.habits.length): Rectangle {
+        if (!root.collapsed && root.aim-gap >= 0 && root.aim-gap >= root.habits.length): Rectangle {
             width: 100%;
             height: Theme.rule-width;
             background: Semantic.sync-active;
@@ -557,7 +578,7 @@ export component HabitsSection inherits Rectangle {
         // only when the roster is non-empty (no dead chrome); the
         // armed strip names the subject and the consequence (the
         // D-2 grammar — the labels-overlay section's exact shape).
-        if (root.has-deleted): VerticalLayout {
+        if (!root.collapsed && root.has-deleted): VerticalLayout {
             spacing: Theme.space-1;
             RoleText {
                 role: Typography.caption;

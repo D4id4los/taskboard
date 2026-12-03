@@ -28,6 +28,11 @@ pub(crate) fn run_alarm_pass(
 ) {
     let now = chrono::Utc::now();
     let published = state.load();
+    // The snooze hop's pass mirror (#1698): the click-time read in the
+    // verb callbacks always sees the published setting's value.
+    lanes
+        .snooze
+        .set(published.settings.alarm_window_snooze_mins.delta());
     let rows = presentation::alarm_window_rows(
         &published,
         &published.settings.reminder_defaults(),
@@ -45,7 +50,13 @@ pub(crate) fn run_alarm_pass(
             Some(window) => Some(window),
             None => match AlarmWindow::new() {
                 Ok(window) => {
-                    install_alarm_callbacks(&window, &lanes.commands, &lanes.rows, &lanes.keymap);
+                    install_alarm_callbacks(
+                        &window,
+                        &lanes.commands,
+                        &lanes.rows,
+                        &lanes.keymap,
+                        &lanes.snooze,
+                    );
                     Some(window)
                 }
                 Err(err) => {
@@ -314,11 +325,13 @@ impl AlarmPlacementSink for AlarmWindowSink {
 /// suites (the established component-journey seam pattern — the
 /// golden-visuals host mounts the same window directly). A full
 /// inbox degrades to a logged drop, never a panic.
+#[allow(clippy::too_many_lines)] // one seam block, kept flat
 pub fn install_alarm_callbacks(
     window: &AlarmWindow,
     commands: &mpsc::Sender<StateCommand>,
     rows: &std::rc::Rc<std::cell::RefCell<Vec<presentation::AlarmRow>>>,
     keymap: &crate::keymap::Keymap,
+    snooze: &std::rc::Rc<std::cell::Cell<chrono::TimeDelta>>,
 ) {
     /// Resolves a button index to its row (a stray index degrades to a
     /// no-op), then dispatches one command; a full inbox logs the drop.
@@ -342,14 +355,38 @@ pub fn install_alarm_callbacks(
             }
         }
     }
-    window.on_dismiss(on_row(rows, commands, "dismiss", |row| {
-        presentation::alarm_command(row, presentation::AlarmVerb::Dismiss)
+    // The click-time lane read (#1698): each closure clones the lane
+    // Rc (the 'static capture), so a pass-mirrored setting lands at
+    // the NEXT click without re-wiring.
+    window.on_dismiss(on_row(rows, commands, "dismiss", {
+        let snooze = std::rc::Rc::clone(snooze);
+        move |row| {
+            presentation::alarm_command_with_snooze(
+                row,
+                presentation::AlarmVerb::Dismiss,
+                snooze.get(),
+            )
+        }
     }));
-    window.on_snooze(on_row(rows, commands, "snooze", |row| {
-        presentation::alarm_command(row, presentation::AlarmVerb::Snooze)
+    window.on_snooze(on_row(rows, commands, "snooze", {
+        let snooze = std::rc::Rc::clone(snooze);
+        move |row| {
+            presentation::alarm_command_with_snooze(
+                row,
+                presentation::AlarmVerb::Snooze,
+                snooze.get(),
+            )
+        }
     }));
-    window.on_cancel(on_row(rows, commands, "cancel", |row| {
-        presentation::alarm_command(row, presentation::AlarmVerb::Cancel)
+    window.on_cancel(on_row(rows, commands, "cancel", {
+        let snooze = std::rc::Rc::clone(snooze);
+        move |row| {
+            presentation::alarm_command_with_snooze(
+                row,
+                presentation::AlarmVerb::Cancel,
+                snooze.get(),
+            )
+        }
     }));
     // The Escape arm (T-22): the window-local close — committing
     // nothing (the buttons and the d/s/c keys remain the only verbs
