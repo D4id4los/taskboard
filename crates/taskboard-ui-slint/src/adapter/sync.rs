@@ -94,6 +94,12 @@ impl Adapter {
         // view-state flow, the palette precedent.
         let capture = matches!(self.view_state.flow(), crate::view_state::Flow::Capture);
         window.set_capture_open(capture);
+        if !capture {
+            let facts = window.global::<crate::DropdownFacts>();
+            if facts.get_open() && facts.get_consumer() == crate::DropdownConsumer::CaptureTarget {
+                facts.set_open(false);
+            }
+        }
         // The field seeds at overlay init only (the rename-field rule):
         // the buffer rides while the flow holds, the slot clears on
         // close — a refresh never rewrites a live field's text (D9

@@ -145,6 +145,9 @@ pub struct IdTables {
     /// How many of `plan_rows`' head entries are placed boxes (the
     /// two panes resolve `(pane, row)` against the split).
     pub plan_box_count: usize,
+    /// Capture overlay target-board picker rows (#813): index 0 is
+    /// `None` (global Inbox), `1..` are live boards in canonical order.
+    pub capture_targets: Vec<Option<BoardId>>,
 }
 
 impl IdTables {

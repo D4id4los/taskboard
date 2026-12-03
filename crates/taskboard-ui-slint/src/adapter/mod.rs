@@ -672,6 +672,10 @@ pub(crate) struct Adapter {
     /// on Escape/outside click, on any leaving settle, and when the
     /// subject dies (the recur flags' buffers-never-outlive rule).
     priority_open: Option<crate::router::PriorityField>,
+    /// Capture overlay's sticky target board for the open session (#813):
+    /// `None` = global Inbox, `Some(board)` = live board; resets to `None`
+    /// when `Flow::Capture` closes or when the board is deleted/archived.
+    capture_target: Option<taskboard_domain::BoardId>,
     /// The habits section's armed conversion subject (issue #506;
     /// H2 D4 reworked): the armed HABIT — the menu's confirm row
     /// enables from it and the re-projection flips it — `None` =
@@ -1324,6 +1328,7 @@ pub(crate) fn install(
         recur_confirm_armed: false,
         reconcile_preview: None,
         priority_open: None,
+        capture_target: None,
         label_form: None,
         label_delete_armed: None,
         effort_editor: None,

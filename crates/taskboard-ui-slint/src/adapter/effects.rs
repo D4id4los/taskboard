@@ -93,8 +93,9 @@ impl Adapter {
                 // dismiss (F9's hamburger face).
                 self.settle_foreign_flow_for_modal(window);
                 // The menu is the modal context now (r2 D13): no tip
-                // survives the open.
+                // or dropdown flyout survives the open (#813 z-order).
                 Self::dismiss_tooltip(window);
+                window.global::<crate::DropdownFacts>().set_open(false);
                 // The D20 reset seam 3 (modal opens): the reservation
                 // and the mask must not outlive the surface that
                 // armed them.

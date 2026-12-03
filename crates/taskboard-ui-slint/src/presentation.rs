@@ -9011,6 +9011,59 @@ pub fn rating_draft_value(draft: &str) -> i32 {
         .map_or(0, |rating| i32::from(rating.get()))
 }
 
+/// Label for the global Inbox entry in the capture target-board picker (#813).
+pub const CAPTURE_INBOX_LABEL: &str = "Inbox (global)";
+
+/// One option in a live-board target picker (#813 capture funnel, #1314
+/// Today habit create).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetBoardOption {
+    pub board: Option<BoardId>,
+    pub label: String,
+    pub selected: bool,
+}
+
+/// Projects the ordered target-board options for a live-board picker
+/// (#813 capture funnel with `include_inbox = true`; #1314 Today habit
+/// create with `include_inbox = false`). Returns `(options, selected_index,
+/// active_field_label)`.
+///
+/// Re-validates `selected` against `live_boards(state)`: if `selected` is
+/// absent, archived, or deleted, falls back to index 0 (`Inbox (global)`
+/// when `include_inbox` is true; the first live board per D-4 otherwise).
+#[must_use]
+pub fn target_board_options(
+    state: &AppState,
+    selected: Option<BoardId>,
+    include_inbox: bool,
+) -> (Vec<TargetBoardOption>, usize, String) {
+    let live = taskboard_domain::order::live_boards(state);
+    let mut options = Vec::with_capacity(live.len() + usize::from(include_inbox));
+    if include_inbox {
+        options.push(TargetBoardOption {
+            board: None,
+            label: CAPTURE_INBOX_LABEL.to_owned(),
+            selected: false,
+        });
+    }
+    for board in live {
+        options.push(TargetBoardOption {
+            board: Some(board.id),
+            label: board.title.clone(),
+            selected: false,
+        });
+    }
+    if options.is_empty() {
+        return (options, 0, String::new());
+    }
+    let selected_index = selected
+        .and_then(|id| options.iter().position(|opt| opt.board == Some(id)))
+        .unwrap_or(0);
+    options[selected_index].selected = true;
+    let active_label = options[selected_index].label.clone();
+    (options, selected_index, active_label)
+}
+
 #[cfg(test)]
 mod habit_history_tests {
     use super::*;
@@ -12541,5 +12594,90 @@ mod chip_ink_tests {
         for invalid in ["", "0", "6", "9", "-1", "abc", " 3 "] {
             assert_eq!(rating_draft_value(invalid), 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod target_board_options_tests {
+    use super::*;
+    use taskboard_domain::Board;
+
+    fn board(raw: u128, title: &str, archived: bool, deleted: bool) -> Board {
+        let epoch = chrono::DateTime::UNIX_EPOCH;
+        Board {
+            id: BoardId::from_uuid(uuid::Uuid::from_u128(raw)),
+            remote: None,
+            title: title.to_owned(),
+            color: taskboard_domain::Color::new(""),
+            archived,
+            deleted,
+            clocks: taskboard_domain::BoardClocks {
+                title: epoch,
+                color: epoch,
+                archived: epoch,
+                deleted: epoch,
+            },
+            authors: taskboard_domain::entities::BoardAuthors::default(),
+            remote_seen: None,
+        }
+    }
+
+    #[test]
+    fn target_board_options_includes_inbox_and_excludes_archived_or_deleted() {
+        let mut state = AppState::default();
+        let live_a = board(1, "Alpha", false, false);
+        let live_b = board(2, "Beta", false, false);
+        let archived = board(3, "Archived", true, false);
+        let deleted = board(4, "Deleted", false, true);
+        let id_a = live_a.id;
+        let id_b = live_b.id;
+        let id_arch = archived.id;
+        for b in [live_b, live_a, archived, deleted] {
+            state.boards.insert(b.id, b);
+        }
+
+        let (opts, idx, _) = target_board_options(&state, None, true);
+        assert_eq!(idx, 0);
+        let ids: Vec<Option<BoardId>> = opts.iter().map(|o| o.board).collect();
+        assert_eq!(ids, vec![None, Some(id_a), Some(id_b)]);
+        assert!(opts[0].selected);
+        assert!(!opts[1].selected);
+
+        let (opts_b, pos_b, _) = target_board_options(&state, Some(id_b), true);
+        assert_eq!(pos_b, 2);
+        assert!(opts_b[2].selected);
+
+        // Archived board falls back to Inbox (index 0).
+        let (opts_fallback, fallback_index, _) = target_board_options(&state, Some(id_arch), true);
+        assert_eq!(fallback_index, 0);
+        assert!(opts_fallback[0].selected);
+    }
+
+    #[test]
+    fn target_board_options_without_inbox_defaults_to_first_live_board_and_handles_empty() {
+        let empty = AppState::default();
+        let (opts_empty, idx_empty, label_empty) = target_board_options(&empty, None, false);
+        assert_eq!(opts_empty, Vec::new());
+        assert_eq!(idx_empty, 0);
+        assert_eq!(label_empty, "");
+
+        let mut state = AppState::default();
+        let live_a = board(1, "Alpha", false, false);
+        let live_b = board(2, "Beta", false, false);
+        let id_a = live_a.id;
+        let id_b = live_b.id;
+        state.boards.insert(id_b, live_b);
+        state.boards.insert(id_a, live_a);
+
+        let (opts, idx, _) = target_board_options(&state, None, false);
+        assert_eq!(idx, 0);
+        assert_eq!(opts.len(), 2);
+        assert_eq!(opts[0].board, Some(id_a));
+        assert!(opts[0].selected);
+
+        let (opts_b, pos_b, _) = target_board_options(&state, Some(id_b), false);
+        assert_eq!(pos_b, 1);
+        assert_eq!(opts_b[1].board, Some(id_b));
+        assert!(opts_b[1].selected);
     }
 }

@@ -48,6 +48,7 @@ impl Adapter {
         states: &std::collections::BTreeMap<ActionId, bool>,
     ) {
         let chain = [ContextId::Board, ContextId::Global].to_vec();
+        window.global::<crate::DropdownFacts>().set_open(false);
         self.menu_anchor = MenuAnchor::Pointer(x, y);
         self.menu_kind = MenuKind::Object;
         self.menu_subject = MenuSubject::None;
@@ -203,6 +204,7 @@ impl Adapter {
         entries: Vec<crate::menu::MenuEntry>,
         bar: Vec<crate::menu::QuickBarEntry>,
     ) {
+        window.global::<crate::DropdownFacts>().set_open(false);
         self.menu_anchor = MenuAnchor::Pointer(x, y);
         self.menu_kind = MenuKind::Object;
         self.menu_subject = MenuSubject::None;

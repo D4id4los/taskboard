@@ -486,6 +486,7 @@ pub(in crate::adapter) fn commit_text(adapter: &mut Adapter, window: &AppWindow,
     adapter.apply_outcomes(window, &outcomes);
 }
 
+#[allow(clippy::too_many_lines)]
 pub(in crate::adapter) fn install_stack_seams(window: &AppWindow, adapter: &Rc<RefCell<Adapter>>) {
     // A card click: focus the row's task (selection state only, §7.1);
     // activation routes `task.edit` after it.
@@ -520,10 +521,19 @@ pub(in crate::adapter) fn install_stack_seams(window: &AppWindow, adapter: &Rc<R
 
     });
     install_seam!(window: window.on_capture_accepted, adapter: adapter; // slint callback: capture-accepted (the Return commit AND the #976 edit-kind outside-click accept, US-1)
-    bind mut (a, window), args (), {        let outcomes = a.view_state.commit_capture();
+    bind mut (a, window), args (), {        let outcomes = a.commit_capture();
     a.apply_outcomes(&window, &outcomes);
     a.finish_mutation(&window);
 
+    });
+    install_seam!(window: window.on_capture_target_picked, adapter: adapter; // slint callback: capture-target-picked (#813, US-51/S2)
+    bind mut (a, window), args (index), {
+        if let Ok(idx) = usize::try_from(index)
+            && let Some(&target) = a.tables.capture_targets.get(idx)
+        {
+            a.capture_target = target;
+            a.refresh_forced(&window);
+        }
     });
     install_seam!(window: window.on_habit_editor_history_clicked, adapter: adapter; // slint callback: habit-editor-history-clicked (the HF3 W-8 editor History row seam, US-7/S1 — the shared opener)
     bind mut (a, window), args (), {        a.open_habit_history_from_subject(&window);

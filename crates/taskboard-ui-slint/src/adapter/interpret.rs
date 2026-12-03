@@ -611,7 +611,7 @@ impl Adapter {
             // -- the capture commit/close (the palette's modal peer);
             //    NOT `interpret_edit` — capture's non-empty commit
             //    deliberately keeps the flow --
-            (Flow::Capture, UiEffect::Activate) => self.view_state.commit_capture(),
+            (Flow::Capture, UiEffect::Activate) => self.commit_capture(),
             (Flow::Capture, UiEffect::SetMode(Mode::Normal)) => self.view_state.close_capture(),
             // The recurrence editor's Escape ladder (#976 SB1,
             // US-2/S3): the mode.normal resolution under the live
