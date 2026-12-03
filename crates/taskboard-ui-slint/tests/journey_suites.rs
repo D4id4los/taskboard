@@ -23,6 +23,8 @@ pub(crate) const HEADLESS_RENDERER: bool = true;
 
 #[path = "journeys/action_roundup_and_walk_journeys.rs"]
 mod action_roundup_and_walk_journeys;
+#[path = "journeys/batch2a_undo_tracking_journeys.rs"]
+mod batch2a_undo_tracking_journeys;
 #[path = "journeys/board_basics_and_geometry_journeys.rs"]
 mod board_basics_and_geometry_journeys;
 #[path = "journeys/board_ceremonies_journeys.rs"]
