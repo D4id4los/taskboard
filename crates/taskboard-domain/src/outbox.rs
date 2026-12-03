@@ -240,13 +240,19 @@ impl LocalOp {
     /// task ops: the task's stack's board). `None` when the owning
     /// entity row no longer exists (clear-board content wipes) — for
     /// board ops too (#1150): the board id rides the op, but a wiped
-    /// board row routes the op to the orphan lane, where the planner
-    /// synthetically completes row-targeting groups (`UpdateBoard` /
-    /// `DeleteBoard` / the flush trigger → `MaterializedOp::Noop`,
-    /// nothing sent) and materializes ref-deletes
-    /// (`DeleteRemoteCard` / `DeleteRemoteStack`) from the remote ref
-    /// alone — every terminal outcome (`Applied`, `RemoteMissing`)
-    /// drains the op. A live board row yields the unchanged
+    /// board row routes the op to the orphan lane.
+    ///
+    /// In the orphan lane, row-targeting groups (`UpdateBoard`,
+    /// `DeleteBoard`, `FlushBoardAppData`) complete synthetically
+    /// (`MaterializedOp::Noop`, nothing sent) and drain. Ref-deletes
+    /// (`DeleteRemoteCard` / `DeleteRemoteStack`) diverge by connector
+    /// (#1384): the Deck connector's orphan drain materializes wire
+    /// deletes from the remote ref alone, whereas the files connector's
+    /// zero-board orphan drain (`drain_orphans_only`) completes them
+    /// synthetically with no wire deletion because a wiped local board
+    /// row has no board subtree to relay a tombstone into, so accounting
+    /// and draining avoids stranding the op forever. Every terminal
+    /// outcome drains the op. A live board row yields the unchanged
     /// `Some(board)`.
     #[must_use]
     pub fn owning_board(&self, entities: &EntityTables<'_>) -> Option<BoardId> {
