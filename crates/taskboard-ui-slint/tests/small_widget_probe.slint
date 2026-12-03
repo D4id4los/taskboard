@@ -24,8 +24,11 @@ export { NoticeShape }
 // mirrors `Semantic.tone-color`/`tone-fill`'s own expression so the
 // probe asserts identity, not a pinned literal.
 export component SmallWidgetProbe inherits Window {
+    // The #1699 disclosure fixtures' band grew the window by two
+    // space-15 rows (the chips' click probes aim at realized rects —
+    // everything must stay inside the window).
     width: Theme.space-15 * 8;
-    height: Theme.space-15 * 7;
+    height: Theme.space-15 * 9;
     background: Theme.background;
 
     // Tone-color arms (typed colour equality against the constants).
@@ -140,6 +143,16 @@ export component SmallWidgetProbe inherits Window {
     out property <bool> full-badge-shown: probe-header.badge-shown-out;
     out property <bool> bare-count-shown: bare-header.count-shown-out;
     out property <bool> bare-badge-shown: bare-header.badge-shown-out;
+    // The #1699 disclosure anatomy: chevron presence/face and the
+    // toggle edge's counter (click ≡ key via the TouchArea's one
+    // callback).
+    in-out property <bool> disclosure-collapsed: false;
+    in-out property <int> disclosure-toggle-count: 0;
+    out property <bool> disclosure-chevron-shown: disclosure-header.chevron-shown-out;
+    out property <bool> disclosure-chevron-collapsed: disclosure-header.chevron-collapsed-out;
+    out property <bool> expanded-chevron-shown: expanded-header.chevron-shown-out;
+    out property <bool> expanded-chevron-collapsed: expanded-header.chevron-collapsed-out;
+    out property <bool> bare-chevron-shown: bare-header.chevron-shown-out;
 
     // ---- T6: GhostOpener ---------------------------------------------
     in-out property <int> row-ghost-count: 0;
@@ -284,6 +297,24 @@ export component SmallWidgetProbe inherits Window {
         // The bare header (the habits grammar): count/badge empty.
         bare-header := SectionHeader {
             title: "Habits";
+        }
+        // The disclosure fixtures (#1699): a collapsible header whose
+        // `collapsed` toggles, plus an expanded-collapsible sibling —
+        // the chevron's presence/face and the toggle edge are the
+        // probe's typed seams.
+        disclosure-header := SectionHeader {
+            title: "Scheduled";
+            count: "3";
+            collapsible: true;
+            collapsed: root.disclosure-collapsed;
+            toggled() => { root.disclosure-toggle-count += 1; }
+        }
+        expanded-header := SectionHeader {
+            title: "Done";
+            count: "1";
+            collapsible: true;
+            collapsed: false;
+            toggled() => { root.disclosure-toggle-count += 100; }
         }
 
         // The ghost fixtures: the row band and the column sliver.

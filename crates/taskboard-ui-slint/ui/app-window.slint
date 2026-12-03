@@ -366,6 +366,10 @@ export component AppWindow inherits Window {
     // The in-app notification surface (R3 chunk C): desktop-only —
     // the kiosk's model-side gate (R3.5.3) keeps these empty.
     in-out property <[NotificationRowModel]> notification-model;
+    // The snooze flyout's configured ladder (#1698): pushed per pass
+    // from `settings.snooze_spans_mins` (the surface's default covers
+    // only a first frame).
+    in-out property <[string]> notification-snooze-spans;
     // The notification walk's pushed selection (US-6/W-6, D-N1):
     // the adapter writes the clamped cursor; the surface renders the
     // highlight (the walk's row look).
@@ -375,6 +379,17 @@ export component AppWindow inherits Window {
     // the status-bar chip. Desktop-only — the kiosk gate empties the
     // model and forces the visibility flags false model-side.
     in-out property <bool> timers-visible: false;
+    // The timer setter's configured preset ladder (#1698): pushed per
+    // pass from `settings.timer_preset_mins` (the setter's default
+    // covers only a first frame).
+    in-out property <[string]> timer-preset-labels;
+    // The today sections' disclosure state (#1699): `collapsible` is
+    // the model-pushed kiosk gate (R-2 — false on the appliance),
+    // the two flags carry the meta sections' per-session collapse
+    // state (the task sections' state rides the section model).
+    in-out property <bool> today-collapsible: false;
+    in-out property <bool> today-habits-collapsed: false;
+    in-out property <bool> today-timers-collapsed: false;
     // The kiosk absence hint (UX R-1 D-2, #790): the timers section's
     // muted-caption display flag (display state only, never a command).
     in-out property <bool> timers-absence-hint: false;
@@ -766,6 +781,12 @@ export component AppWindow inherits Window {
             if (root.current-view == View.today): TodayView {
                 today: root.today-model;
                 viewport-height: TodayViewport.height;
+                collapsible: root.today-collapsible;
+                habits-collapsed: root.today-habits-collapsed;
+                timers-collapsed: root.today-timers-collapsed;
+                section-toggled(s) => root.today-section-toggled(s);
+                habits-section-toggled() => root.today-habits-section-toggled();
+                timers-section-toggled() => root.today-timers-section-toggled();
                 row-activated(s, r) => root.today-row-activated(s, r);
                 row-extent(id, h) => root.today-row-extent(id, h);
                 row-clicked(s, r) => root.today-row-clicked(s, r);
@@ -1047,6 +1068,7 @@ export component AppWindow inherits Window {
             // silent chrome in an empty state.
             if (root.notification-model.length > 0): NotificationSurface {
                 notifications: root.notification-model;
+                snooze-spans: root.notification-snooze-spans;
                 selected-index: root.notification-selected;
                 notification-overflow: root.notification-overflow;
                 dismiss-clicked(i) => root.notification-dismiss-clicked(i);
@@ -1298,6 +1320,7 @@ export component AppWindow inherits Window {
             walk-stops: 1;
             dismissed => root.timer-setter-dismiss-requested();
             TimerSetter {
+                preset-labels: root.timer-preset-labels;
                 time-text: root.timer-setter-time-text;
             time-validity: root.timer-setter-time-validity;
             time-hint: root.timer-setter-time-hint;
@@ -2467,6 +2490,13 @@ export component AppWindow inherits Window {
     pure callback today-row-extent(string, length);
     pure callback today-row-clicked(int, int);
     pure callback today-row-context-requested(int, int, float, float);
+    // The today sections' disclosure toggles (#1699): the task
+    // sections carry their display index, the meta sections route
+    // under their own keys — all pure adapter seams over the view
+    // state's per-session set.
+    pure callback today-section-toggled(int);
+    pure callback today-habits-section-toggled();
+    pure callback today-timers-section-toggled();
     // The done checkbox's toggles on the today rows and the
     // stack-detail rows (r3 D6): the same raw-send as the board
     // cards, resolved against the today/stack tables.

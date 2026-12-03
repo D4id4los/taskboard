@@ -31,9 +31,9 @@ use taskboard_domain::{
     tracking::TimeEntry,
 };
 
-/// The due-soon window (design §4): a presentation constant, not
-/// config — Q22 fixes the v0.1.0 `[ui]` surface at scale + keymap
-/// (the tunable horizon is recorded backlog debt).
+/// The due-soon window's DEFAULT fallback (design §4): the zero-config
+/// floor for the live `[ui] due_soon_days` horizon (#1698) — the live
+/// paths read the published setting; this constant is the fallback.
 pub const DUE_SOON_HORIZON: TimeDelta = TimeDelta::hours(24);
 
 /// The OS-delivery health snapshot (round-3 D31, chunk 7): the
@@ -3213,9 +3213,11 @@ pub fn live_board(state: &AppState) -> Option<&Board> {
 
 // -- the alarm window (DR-3/4, D-I9.2) -------------------------------
 
-/// The alarm window's snooze postpone: a fixed presentation constant —
-/// the same default the notification surface's snooze flow lands on;
-/// per-run pickers are a non-goal (the stage-1 fence).
+/// The alarm window's snooze postpone DEFAULT (the retired fixed
+/// constant): the zero-config fallback the live
+/// `settings.alarm_window_snooze_mins` mirrors — the alarm verbs
+/// route the configured value through
+/// [`alarm_command_with_snooze`]; per-run pickers stay a non-goal.
 pub const ALARM_WINDOW_SNOOZE: TimeDelta = TimeDelta::try_minutes(10).expect("non-zero constant");
 
 /// One awaiting alarm-insistent occurrence, the alarm window's row:
@@ -3237,7 +3239,9 @@ pub enum AlarmVerb {
 }
 
 /// The verb's exact engine command over one awaiting row (D-I8's
-/// reuse ruling — the commands exist; only the modality grew).
+/// reuse ruling — the commands exist; only the modality grew): the
+/// DEFAULT-snooze delegate; the adapter routes the configured
+/// `alarm_window_snooze_mins` through it directly (#1698).
 #[must_use]
 pub fn alarm_command(row: &AlarmRow, verb: AlarmVerb) -> taskboard_domain::StateCommand {
     match verb {
@@ -3245,11 +3249,7 @@ pub fn alarm_command(row: &AlarmRow, verb: AlarmVerb) -> taskboard_domain::State
             reminder: row.reminder,
             occurrence: row.occurrence,
         },
-        AlarmVerb::Snooze => taskboard_domain::StateCommand::SnoozeReminder {
-            reminder: row.reminder,
-            occurrence: row.occurrence,
-            postpone: ALARM_WINDOW_SNOOZE,
-        },
+        AlarmVerb::Snooze => alarm_command_with_snooze(row, verb, ALARM_WINDOW_SNOOZE),
         AlarmVerb::Cancel => taskboard_domain::StateCommand::CancelAdhocAlarm { alarm: row.alarm },
     }
 }
@@ -8907,6 +8907,64 @@ pub fn habit_month_flipped(month: chrono::NaiveDate, delta: i32) -> chrono::Naiv
     }
 }
 
+/// The verb's exact engine command over one awaiting row, the
+/// CONFIGURED-snooze form (#1698): [`alarm_command`]'s body with the
+/// postpone an argument — the adapter routes the live
+/// `settings.alarm_window_snooze_mins` through this constructor so a
+/// committed setting is visible at the next alarm verb (click ≡ key:
+/// both route through it, structural equality preserved).
+#[must_use]
+pub fn alarm_command_with_snooze(
+    row: &AlarmRow,
+    verb: AlarmVerb,
+    snooze: TimeDelta,
+) -> taskboard_domain::StateCommand {
+    match verb {
+        AlarmVerb::Dismiss => taskboard_domain::StateCommand::DismissReminder {
+            reminder: row.reminder,
+            occurrence: row.occurrence,
+        },
+        AlarmVerb::Snooze => taskboard_domain::StateCommand::SnoozeReminder {
+            reminder: row.reminder,
+            occurrence: row.occurrence,
+            postpone: snooze,
+        },
+        AlarmVerb::Cancel => taskboard_domain::StateCommand::CancelAdhocAlarm { alarm: row.alarm },
+    }
+}
+
+/// The snooze flyout's span label (#1698): the configured ladder's
+/// minutes spoken in the coarsest exact unit — days at whole days,
+/// hours at whole hours, minutes otherwise. Text-producing (class a):
+/// the journeys assert presence and order, never the sentence.
+#[must_use]
+pub fn snooze_span_phrase(mins: u32) -> String {
+    if mins >= 1440 && mins.is_multiple_of(1440) {
+        let days = mins / 1440;
+        format!("Snooze {days} day{}", if days == 1 { "" } else { "s" })
+    } else if mins >= 60 && mins.is_multiple_of(60) {
+        let hours = mins / 60;
+        format!("Snooze {hours} hour{}", if hours == 1 { "" } else { "s" })
+    } else {
+        format!("Snooze {mins} minute{}", if mins == 1 { "" } else { "s" })
+    }
+}
+
+/// The timer setter's quick-preset label (#1698): the configured
+/// ladder's minutes spoken in the coarsest exact unit — hours at
+/// whole hours, minutes otherwise (the D33 ladder's own grammar).
+/// Text-producing (class a): the journeys assert presence and the
+/// re-parse, never the label.
+#[must_use]
+pub fn timer_preset_phrase(mins: u32) -> String {
+    if mins >= 60 && mins.is_multiple_of(60) {
+        let hours = mins / 60;
+        format!("{hours}h")
+    } else {
+        format!("{mins}m")
+    }
+}
+
 /// The undo branch picker's engine-derived window caption (#812, Batch 2a
 /// ruling 10a): empty when the full journal line fits inside the shown
 /// window (`total <= shown`), or a caption naming the shown slice out of
@@ -12584,6 +12642,76 @@ mod chip_ink_tests {
         assert_eq!(review_done_day(&state, calendar, now), Some(yesterday));
         assert_ne!(review_done_title(), "");
         assert!(review_done_body(yesterday).contains(&review_day_phrase(yesterday)));
+    }
+
+    #[test]
+    fn the_configured_alarm_snooze_routes_the_typed_postpone() {
+        let row = AlarmRow {
+            alarm: AdhocAlarmId::from_uuid(uuid::Uuid::now_v7()),
+            reminder: ReminderRef::Default(TaskId::from_uuid(uuid::Uuid::now_v7())),
+            occurrence: Utc
+                .with_ymd_and_hms(2030, 4, 1, 10, 0, 0)
+                .single()
+                .expect("t"),
+            title: "tea".to_owned(),
+        };
+        // The configured form (#1698): the postpone rides the argument,
+        // the other verbs stay byte-identical shapes.
+        let configured = chrono::TimeDelta::try_minutes(15).unwrap();
+        match alarm_command_with_snooze(&row, AlarmVerb::Snooze, configured) {
+            taskboard_domain::StateCommand::SnoozeReminder { postpone, .. } => {
+                assert_eq!(postpone, configured);
+            }
+            other => panic!("the snooze verb routes SnoozeReminder, got {other:?}"),
+        }
+        // The default spelling delegates at the constant — the two
+        // constructors agree when the setting equals the default.
+        assert_eq!(
+            alarm_command(&row, AlarmVerb::Snooze),
+            alarm_command_with_snooze(&row, AlarmVerb::Snooze, ALARM_WINDOW_SNOOZE)
+        );
+        match alarm_command_with_snooze(&row, AlarmVerb::Dismiss, configured) {
+            taskboard_domain::StateCommand::DismissReminder { .. } => {}
+            other => panic!("the dismiss verb is unchanged, got {other:?}"),
+        }
+        match alarm_command_with_snooze(&row, AlarmVerb::Cancel, configured) {
+            taskboard_domain::StateCommand::CancelAdhocAlarm { .. } => {}
+            other => panic!("the cancel verb is unchanged, got {other:?}"),
+        }
+    }
+
+    /// The #1698 phrase helpers: the coarsest-exact-unit rule, presence
+    /// and unit shape only (text-producing, class a — the sentences
+    /// are never asserted).
+    #[test]
+    fn the_ladder_phrase_helpers_speak_the_coarsest_exact_unit() {
+        // Snooze spans: days at whole days, hours at whole hours,
+        // minutes otherwise; singular/plural agree structurally.
+        for mins in [1, 30, 45, 90] {
+            assert!(snooze_span_phrase(mins).contains("minute"), "{mins}");
+        }
+        for mins in [60_u32, 90, 120] {
+            assert!(
+                mins.is_multiple_of(60) == (snooze_span_phrase(mins).contains("hour")),
+                "{mins}"
+            );
+        }
+        for mins in [1440, 2880, 4320] {
+            assert!(
+                snooze_span_phrase(mins).contains("day"),
+                "{mins} speaks days"
+            );
+        }
+        // Timer presets: hours at whole hours, minutes otherwise; the
+        // D33 ladder's own grammar (the preset grammar test pins the
+        // re-parse).
+        for mins in [1, 5, 10, 25] {
+            let phrase = timer_preset_phrase(mins);
+            assert!(phrase.ends_with('m'), "{mins} → {phrase}");
+            assert!(phrase.starts_with(&mins.to_string()), "{mins} → {phrase}");
+        }
+        assert_eq!(timer_preset_phrase(60), "1h");
+        assert_eq!(timer_preset_phrase(120), "2h");
     }
 
     #[test]

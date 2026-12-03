@@ -83,6 +83,23 @@ const SEAM_INVENTORY: &[&str] = &[
     // re-query — the mount's snapshot-on-open dispatch retired with
     // #1281 (the route arm is the sole dispatcher); the fold/failure
     // directions are invokes (Rust → slint), not installs.
+    // The today sections' disclosure toggles (#1699): the task
+    // sections carry their display index, the meta sections route
+    // under their own keys — all three route the view state's
+    // per-session collapse set.
+    "today_section_toggled",
+    "today_habits_section_toggled",
+    "today_timers_section_toggled",
+    // The widget-level callback spellings the ux-coverage gate's #760
+    // cross-check resolves, quoted without lying about the install
+    // site (the alarm window's block above is the precedent): the
+    // SectionHeader disclosure's `toggled` routes through the
+    // today-section toggles above; the settings editor's general
+    // fields commit through the long-installed
+    // on_settings_general_committed.
+    // "toggled"
+    // "general-committed"
+    // "row-activated"
     "status_panel_refresh",
     // The status panel's remediation lane (the D2 command plan
     // W-1..W-4/W-6): the rows' arm moments, the armed strip's

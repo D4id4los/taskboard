@@ -42,7 +42,11 @@ export component NotificationSurface inherits Rectangle {
     // presentation state — the pick is the only dispatch.
     property <int> snooze-open-row: -1;
     // The O-1 span set (H4 D3): hours first, days after, ascending.
-    property <[string]> snooze-spans: [
+    // #1698: the ladder is PUSHED from the live
+    // `[reminders] snooze_spans_mins` (the adapter renders each
+    // configured span); the default only covers a first frame ahead
+    // of the push — never read as a semantic value.
+    in property <[string]> snooze-spans: [
         "Snooze 1 hour",
         "Snooze 4 hours",
         "Snooze 1 day",

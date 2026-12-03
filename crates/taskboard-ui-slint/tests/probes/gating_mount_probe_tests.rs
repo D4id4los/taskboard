@@ -37,11 +37,15 @@ fn today_model_with_empty_section() -> TodayModel {
             label: "Overdue".into(),
             count: 1,
             rows: ModelRc::new(VecModel::from(std::vec::Vec::new())),
+            collapsed: false,
+            section_key: 0,
         },
         TodaySectionModel {
             label: "Done".into(),
             count: 0,
             rows: ModelRc::new(VecModel::from(std::vec::Vec::new())),
+            collapsed: false,
+            section_key: 4,
         },
     ];
     TodayModel {
@@ -63,6 +67,34 @@ fn palette_rows() -> ModelRc<PaletteRowModel> {
         tombstone: false,
     }];
     ModelRc::new(VecModel::from(rows))
+}
+
+/// The today model with one collapsed populated section and one
+/// expanded populated section (both keep headers; only the expanded
+/// body mounts — the #1699 mount-law probe).
+fn today_model_with_collapsed_section() -> TodayModel {
+    let sections = vec![
+        TodaySectionModel {
+            label: "Overdue".into(),
+            count: 2,
+            rows: ModelRc::new(VecModel::from(std::vec::Vec::new())),
+            collapsed: true,
+            section_key: 0,
+        },
+        TodaySectionModel {
+            label: "Scheduled".into(),
+            count: 1,
+            rows: ModelRc::new(VecModel::from(std::vec::Vec::new())),
+            collapsed: false,
+            section_key: 1,
+        },
+    ];
+    TodayModel {
+        sections: ModelRc::new(VecModel::from(sections)),
+        empty: false,
+        tracked_today: ModelRc::new(VecModel::from(std::vec::Vec::new())),
+        tracked_day_total: "".into(),
+    }
 }
 
 /// (i) today: the empty section contributes zero height — its header
@@ -93,6 +125,30 @@ fn the_empty_today_section_mounts_no_header_and_zero_height() {
         }
         assert_eq!(zero, 1, "the empty section collapses to zero height");
         assert_eq!(live, 1, "the populated section renders");
+    });
+}
+
+/// (i-collapsed, #1699): a collapsed populated section keeps its
+/// header (the count badge stays) while its body `if`-unmounts — the
+/// row viewport resolves only for the expanded sibling (the §5 mount
+/// law: zero height, zero gap, no hidden-kept-clip).
+#[test]
+fn the_collapsed_today_section_keeps_the_header_and_unmounts_the_body() {
+    run_probe(|window| {
+        window.set_today(today_model_with_collapsed_section());
+        advance_probe_clock(0);
+        let headers = find_all_by_id_on(window, "TodaySectionBlock::section-header");
+        assert_eq!(
+            headers.len(),
+            2,
+            "both sections mount their headers — collapsed keeps the count badge"
+        );
+        let clips = find_all_by_id_on(window, "TodaySectionBlock::row-viewport-clip");
+        assert_eq!(
+            clips.len(),
+            1,
+            "only the expanded section's body mounts; the collapsed one unmounts"
+        );
     });
 }
 

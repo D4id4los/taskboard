@@ -28,6 +28,59 @@ pub(in crate::adapter) fn install_today_row_seams(
     focus_today_row(&mut a, &window, section, row);
 
     });
+    // The disclosure toggle's seam (#1699): the section index maps to
+    // its view-state key, the toggle flips the per-session set (the
+    // landing retarget inside), and the refresh re-derives the section
+    // models (the mount law's data half — the pass owns the render).
+    install_seam!(window: window.on_today_section_toggled, adapter: adapter; // slint: today-section-toggled
+    bind mut (a, window), args (section), {        let Some(key) = section_key(usize::try_from(section).unwrap_or(usize::MAX))
+    else {
+        return; // a stale index degrades to a no-op
+    };
+    let day = a.day_ctx();
+    let kiosk = a.kiosk;
+    let state = a.state.load_full();
+    let outcomes = a
+        .view_state
+        .toggle_today_section(key, &state, kiosk, &day);
+    drop(state);
+    a.apply_outcomes(&window, &outcomes);
+    a.refresh_forced(&window);
+
+    });
+    // The meta sections' toggles (#1699): the habits and timers
+    // blocks' headers route the same view-state toggle under their
+    // own keys.
+    install_seam!(window: window.on_today_habits_section_toggled, adapter: adapter; // slint: today-habits-section-toggled
+    bind mut (a, window), args (), {        let day = a.day_ctx();
+    let kiosk = a.kiosk;
+    let state = a.state.load_full();
+    let outcomes = a.view_state.toggle_today_section(
+        crate::view_state::TodaySectionKey::Habits,
+        &state,
+        kiosk,
+        &day,
+    );
+    drop(state);
+    a.apply_outcomes(&window, &outcomes);
+    a.refresh_forced(&window);
+
+    });
+    install_seam!(window: window.on_today_timers_section_toggled, adapter: adapter; // slint: today-timers-section-toggled
+    bind mut (a, window), args (), {        let day = a.day_ctx();
+    let kiosk = a.kiosk;
+    let state = a.state.load_full();
+    let outcomes = a.view_state.toggle_today_section(
+        crate::view_state::TodaySectionKey::Timers,
+        &state,
+        kiosk,
+        &day,
+    );
+    drop(state);
+    a.apply_outcomes(&window, &outcomes);
+    a.refresh_forced(&window);
+
+    });
     // -- the plan-next-day surface (#622, D-3/D-6) --
     install_seam!(window: window.on_plan_box_activated, adapter: adapter; // slint: plan-box-activated
     bind mut (a, window), args (index), {        let Some(task) = a
@@ -314,4 +367,19 @@ pub(in crate::adapter) fn focus_today_row(
         .activate_today_row(&adapter.state.load(), task, stack);
     adapter.apply_outcomes(window, &outcomes);
     Some(task)
+}
+
+/// The today section index → view-state key (#1699): the display
+/// order's five task sections (0..=4); a stray index is `None` (the
+/// stale-index law — never a panic).
+fn section_key(index: usize) -> Option<crate::view_state::TodaySectionKey> {
+    use crate::view_state::TodaySectionKey;
+    match index {
+        0 => Some(TodaySectionKey::Overdue),
+        1 => Some(TodaySectionKey::Scheduled),
+        2 => Some(TodaySectionKey::DueToday),
+        3 => Some(TodaySectionKey::Upcoming),
+        4 => Some(TodaySectionKey::Done),
+        _ => None,
+    }
 }

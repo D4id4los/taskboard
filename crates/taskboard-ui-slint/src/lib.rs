@@ -280,6 +280,12 @@ struct AlarmLanes {
     /// The effective keymap (preset ⊕ user overrides) used by the alarm
     /// window's `intercept-key` handler (`#1360`).
     keymap: keymap::Keymap,
+    /// The alarm window's configured Snooze hop (#1698): the pass
+    /// mirrors the published `settings.alarm_window_snooze_mins` here
+    /// every iteration, the verb callbacks read it at click time — a
+    /// committed setting is visible at the next alarm without
+    /// rebuilding the lazy window.
+    snooze: std::rc::Rc<std::cell::Cell<chrono::TimeDelta>>,
 }
 
 // -- test seams (the lib flow/buffer harnesses; never shipped) ------
@@ -469,6 +475,12 @@ fn install_alarm_lanes(
         rows: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
         boot_offset,
         keymap,
+        // The retired presentation constant's span is the pre-pass
+        // seed; the first `run_alarm_pass` mirrors the published
+        // setting over it.
+        snooze: std::rc::Rc::new(std::cell::Cell::new(
+            crate::presentation::ALARM_WINDOW_SNOOZE,
+        )),
     }
 }
 

@@ -256,7 +256,11 @@ pub(in crate::adapter) fn install_notification_seams(
         a.send(taskboard_domain::StateCommand::SnoozeReminder {
             reminder: row.reminder,
             occurrence: row.occurrence,
-            postpone: crate::router::snooze_span(usize::try_from(span).unwrap_or(usize::MAX)),
+            postpone: crate::router::snooze_span_from(
+                &a.snooze_spans,
+                a.snooze_postpone,
+                usize::try_from(span).unwrap_or(usize::MAX),
+            ),
         });
         a.finish_mutation(&window);
     });
