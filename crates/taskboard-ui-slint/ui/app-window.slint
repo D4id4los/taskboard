@@ -2209,27 +2209,39 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        if (root.focus-overlay-open): focus-overlay-backdrop := TouchArea {
-            width: 100%;
-            height: 100%;
-            clicked => root.focus-overlay-close-requested();
-        }
-        if (root.focus-overlay-open): FocusOverlay {
-            width: min(root.width - 2 * Theme.space-2, Theme.dialog-max-width);
-            x: (root.width - self.width) / 2;
-            y: max(Theme.space-4,
-                   min((root.height - status.height - self.height) / 2,
-                       status.y - self.height - Theme.space-2));
-            phase-text: root.focus-phase-text;
-            remaining-text: root.focus-remaining-text;
-            task-title: root.focus-task-title;
-            rows: root.focus-switcher-model;
-            selected-index: root.focus-switcher-selected;
-            note-initial-text: root.focus-note-initial-text;
-            note-edited(text) => root.focus-note-edited(text);
-            note-accepted() => root.focus-note-accepted();
-            switcher-activated(index) => root.focus-switcher-invoked(index);
-            stop-clicked() => root.focus-stop-clicked();
+        // The concentration overlay on the ModalDialogHost base (Batch
+        // 3b ruling 29b, #1406): the host carries the visible scrim,
+        // the absorbing dismissal layer (kind:confirm — outside click
+        // routes the retired backdrop's exact callback), the panel
+        // chrome, and the walk-mask arm (`walk-stops: 1` — idempotent
+        // with the composition's own ritual). The panel law's
+        // `viewport-floor = status.y` plus
+        // `body-preferred-width = Theme.dialog-max-width` collapse the
+        // host's max/min sizing to the retired free mount's exact
+        // `min(width - 2·space-2, dialog-max-width)` law — pixel-equal
+        // placement for free. Escape keeps routing through the root
+        // capture layer (the host carries no key handlers).
+        if (root.focus-overlay-open): ModalDialogHost {
+            open: true;
+            title: "Concentration";
+            scrim: true;
+            kind: DialogKind.confirm;
+            body-preferred-width: Theme.dialog-max-width;
+            walk-stops: 1;
+            viewport-floor: status.y;
+            dismissed => root.focus-overlay-close-requested();
+            FocusOverlay {
+                phase-text: root.focus-phase-text;
+                remaining-text: root.focus-remaining-text;
+                task-title: root.focus-task-title;
+                rows: root.focus-switcher-model;
+                selected-index: root.focus-switcher-selected;
+                note-initial-text: root.focus-note-initial-text;
+                note-edited(text) => root.focus-note-edited(text);
+                note-accepted() => root.focus-note-accepted();
+                switcher-activated(index) => root.focus-switcher-invoked(index);
+                stop-clicked() => root.focus-stop-clicked();
+            }
         }
         // The ONE generic dropdown flyout mount (round-9 chunk 15,
         // lifted above all ModalDialogHost / FocusOverlay mounts in

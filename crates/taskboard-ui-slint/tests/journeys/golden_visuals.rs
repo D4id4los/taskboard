@@ -1107,7 +1107,7 @@ fn the_focus_overlay_golden_holds() {
                     &path,
                     &GoldenMeta {
                         fixture: "golden_state_enriched_at + FocusTiming settings",
-                        state: "concentration overlay; work caption + pool + quick note (enriched base)",
+                        state: "concentration overlay host-mounted on ModalDialogHost; the visible scrim behind the content-hugging centered panel; work caption + pool + quick note (enriched base; 2026-12-03 Batch 3b #1406 ruling 29b host migration)",
                         scale: 1.0,
                     },
                     1000,
@@ -1442,7 +1442,7 @@ fn the_focus_overlay_light_golden_holds() {
                 1.0,
                 1000,
                 "golden_state_enriched_at + FocusTiming settings",
-                "concentration overlay; work caption + pool + quick note; the light palette (#1437 D7 subset; dark twin: focus-overlay-1.0-1000)",
+                "concentration overlay host-mounted on ModalDialogHost; the visible scrim behind the content-hugging centered panel; work caption + pool + quick note; the light palette (#1437 D7 subset; dark twin: focus-overlay-1.0-1000; 2026-12-03 Batch 3b #1406 ruling 29b host migration)",
                 |_driver, handle| {
                     handle.dispatch_action(taskboard_ui_slint::actions::ActionId::FocusModeToggle);
                 },

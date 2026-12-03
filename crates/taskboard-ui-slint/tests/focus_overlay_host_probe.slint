@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The focus-overlay host-mount probe (Batch 3b #1406, US-59/S1): the
+// app window's EXACT host mount grammar (the ModalDialogHost panel
+// law with `viewport-floor` and `body-preferred-width` collapsing to
+// the retired free mount's sizing), mounted statically so the host's
+// typed observation seams mirror at the probe root — the scrim-color
+// fact the real window cannot re-expose (the app's mount site lives
+// inside a conditional scope). Every intent lands in a counter.
+
+import { Theme } from "../ui/theme.slint";
+import { ModalDialogHost, DialogKind } from "../ui/widgets/modal-dialog-host.slint";
+import { FocusOverlay, FocusRowModel } from "../ui/compositions/focus-overlay.slint";
+
+export { FocusRowModel }
+
+export component FocusOverlayHostProbe inherits Window {
+    width: Theme.window-default-width;
+    height: Theme.window-default-height;
+    background: Theme.background;
+
+    // The usable floor (the status bar's top edge) — the app window
+    // injects `status.y`; the probe's fixture control stands in.
+    in property <length> viewport-floor: Theme.window-default-height;
+    // The published focus content (the Rust model pass's shapes).
+    in property <string> phase-text;
+    in property <string> remaining-text;
+    in property <string> task-title;
+    in property <[FocusRowModel]> rows;
+    in property <int> selected-index;
+    in property <string> note-initial-text;
+
+    // The open bit — the app's `if (flag)` unmount protocol stands in
+    // here as the host's own `open` gate (the anatomy — scrim paint,
+    // dismissal layer, panel — is `open`-gated inside the widget).
+    in-out property <bool> overlay-open: true;
+
+    // Intent counters (read from Rust).
+    in-out property <int> dismissal-count: 0;
+    in-out property <int> note-edited-count: 0;
+    in-out property <int> note-accepted-count: 0;
+    in-out property <int> switcher-count: 0;
+    in-out property <int> stop-count: 0;
+
+    // Observation mirrors: the host's typed seams (the scrim fact,
+    // the realized panel rect, and the walk-mask arm).
+    out property <color> scrim-color: host.scrim-color;
+    // The token's own mirror (the comparison term — the probe's
+    // Theme global is not part of the exported interface).
+    out property <color> theme-scrim: Theme.scrim;
+    out property <length> panel-x: host.panel-x;
+    out property <length> panel-y: host.panel-y;
+    out property <length> panel-width: host.panel-width;
+    out property <length> panel-height: host.panel-height;
+    out property <int> mask-extent: host.mask-extent;
+
+    host := ModalDialogHost {
+        open: root.overlay-open;
+        title: "Concentration";
+        scrim: true;
+        kind: DialogKind.confirm;
+        body-preferred-width: Theme.dialog-max-width;
+        walk-stops: 1;
+        viewport-floor: root.viewport-floor;
+        dismissed => {
+            root.dismissal-count += 1;
+        }
+        FocusOverlay {
+            phase-text: root.phase-text;
+            remaining-text: root.remaining-text;
+            task-title: root.task-title;
+            rows: root.rows;
+            selected-index: root.selected-index;
+            note-initial-text: root.note-initial-text;
+            note-edited(text) => {
+                root.note-edited-count += 1;
+            }
+            note-accepted() => {
+                root.note-accepted-count += 1;
+            }
+            switcher-activated(index) => {
+                root.switcher-count += 1;
+            }
+            stop-clicked() => {
+                root.stop-count += 1;
+            }
+        }
+    }
+}
