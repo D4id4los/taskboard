@@ -485,3 +485,9 @@ name = "today-2.0-1000"
 fixture = "today_overdue_enriched_at(PINNED_NOW)"
 state = "today view; the base-scale sweep (#1462; enriched base)"
 axes = { scale = 2.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "board-overflow-1.0-1000"
+fixture = "golden_state_with_stacks(8)"
+state = "board view; 8 stacks overflowing horizontally at 1000px, horizontal scrollbar strip visible (#1365, W-16)"
+axes = { scale = 1.0, width = 1000, height = 900 }
