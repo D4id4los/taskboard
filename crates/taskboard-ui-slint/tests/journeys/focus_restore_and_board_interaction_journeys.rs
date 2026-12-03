@@ -1263,8 +1263,12 @@ fn us4_s3_multi_menu_withholds_single_target_rows() {
         // survived the menu's settle).
         assert_eq!(
             rows,
-            vec!["task.complete".to_owned(), "task.delete".to_owned()],
-            "the multi grammar: complete, delete (destructive last)"
+            vec![
+                "task.complete".to_owned(),
+                "task.start-today".to_owned(),
+                "task.delete".to_owned()
+            ],
+            "the multi grammar: complete, start-today (#1448), delete (destructive last)"
         );
 
         // Complete via the menu's row: the per-task sequence

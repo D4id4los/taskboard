@@ -853,6 +853,23 @@ impl Adapter {
                     }
                 }
             }
+            ActionId::TaskStartToday => {
+                // The batch twin of the router's start-only verb (#1448,
+                // ruling 23a): one sparse mask per member — the day's
+                // first covered instant (start) only; the `duedate` arm
+                // stays `None` so every member's existing due date is
+                // untouched.
+                let first = self.day_ctx().window.0;
+                for member in self.view_state.selection_anchor_order(&state) {
+                    self.send(StateCommand::UpdateTask {
+                        id: member,
+                        changes: taskboard_domain::TaskChanges {
+                            scheduled: Some(Some(first)),
+                            ..taskboard_domain::TaskChanges::default()
+                        },
+                    });
+                }
+            }
             _ => unreachable!("the intercept's guard owns the verb set"),
         }
         self.finish_mutation(window);
@@ -920,6 +937,7 @@ impl Adapter {
                 | ActionId::TaskScheduleToday
                 | ActionId::TaskScheduleTomorrow
                 | ActionId::TaskUnschedule
+                | ActionId::TaskStartToday
         ) && !self.view_state.selection().is_empty()
         {
             self.route_selection_verb(window, id);

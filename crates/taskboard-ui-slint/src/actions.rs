@@ -360,6 +360,10 @@ pub enum ActionId {
     TaskScheduleToday,
     TaskScheduleTomorrow,
     TaskUnschedule,
+    /// The start-only scheduling twin (#1448, ruling 23a): stamps the
+    /// scheduled start to today's day-window start WITHOUT touching the
+    /// due date. Menu-only (no quick-bar icon, no preset chord, R-5).
+    TaskStartToday,
     TaskMove,
     TaskMoveCancel,
     /// The Today compact-move pair (US-14, #1031): the R-8 task twins
@@ -868,6 +872,7 @@ impl ActionId {
             Self::TaskScheduleToday => "task.schedule-today",
             Self::TaskScheduleTomorrow => "task.schedule-tomorrow",
             Self::TaskUnschedule => "task.unschedule",
+            Self::TaskStartToday => "task.start-today",
             Self::TaskMove => "task.move",
             Self::TaskMoveCancel => "task.move.cancel",
             Self::TaskMoveUp => "task.move-up",
@@ -1868,7 +1873,7 @@ pub const REGISTRY: &[ActionEntry] = &[
         category: Category::Task,
         enabled: true,
         menu_rank: 101,
-        description: "Stamps the focused task's scheduled day to today at the day window's end; confirmation-free.",
+        description: "Schedules the focused task for today by stamping its start at today's window start and its due date at today's window end; confirmation-free.",
         menu_group: Some(MenuGroup::Task),
     },
     ActionEntry {
@@ -1878,7 +1883,7 @@ pub const REGISTRY: &[ActionEntry] = &[
         category: Category::Task,
         enabled: true,
         menu_rank: 102,
-        description: "Stamps the focused task's scheduled day to tomorrow at the next day window's start; confirmation-free.",
+        description: "Schedules the focused task for tomorrow by stamping its start at tomorrow's window start and its due date at tomorrow's window end; confirmation-free.",
         menu_group: Some(MenuGroup::Task),
     },
     ActionEntry {
@@ -1889,6 +1894,16 @@ pub const REGISTRY: &[ActionEntry] = &[
         enabled: true,
         menu_rank: 103,
         description: "Clears the focused task's scheduled day; confirmation-free.",
+        menu_group: Some(MenuGroup::Task),
+    },
+    ActionEntry {
+        id: ActionId::TaskStartToday,
+        label: "Start today",
+        contexts: TASK_CONTEXTS,
+        category: Category::Task,
+        enabled: true,
+        menu_rank: 106,
+        description: "Stamps the focused task's scheduled start to today at the day window's start without changing its due date; confirmation-free.",
         menu_group: Some(MenuGroup::Task),
     },
     ActionEntry {
@@ -3399,6 +3414,8 @@ mod tests {
             ActionId::TaskScheduleToday,
             ActionId::TaskScheduleTomorrow,
             ActionId::TaskUnschedule,
+            // The start-only scheduling twin (#1448, menu-only).
+            ActionId::TaskStartToday,
             // The habit menu's reorder pair + armed-cancel step (H2 D4).
             ActionId::HabitMoveUp,
             ActionId::HabitMoveDown,

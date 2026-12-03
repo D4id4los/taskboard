@@ -454,3 +454,154 @@ fn us53_s3_settings_create_cancel_and_displacement_disarm_cleanly() {
         },
     );
 }
+
+#[test]
+fn us54_s1_task_start_today_stamps_start_and_preserves_duedate() {
+    let (_fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    // The focused task carries a FUTURE due date; the start-only verb
+    // must leave it untouched.
+    let task_id = {
+        let entry = state.tasks.values().next().expect("a task").clone();
+        entry.id
+    };
+    let due = fixture::PINNED_NOW + chrono::Duration::days(9);
+    let future_day = due;
+    state.tasks.get_mut(&task_id).expect("task").duedate = Some(future_day);
+    let expected_due = state.tasks[&task_id].duedate;
+
+    support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
+        h.handle.dispatch_action(ActionId::NavFocusBoard);
+        h.driver.advance_time(0);
+        let win = h.handle.window();
+
+        win.invoke_board_task_context_requested(0, 0, 300.0, 300.0);
+        h.driver.advance_time(0);
+        let keyboard = win.global::<taskboard_ui_slint::KeyboardState>();
+        assert!(keyboard.get_menu_open());
+        let rows: Vec<String> = {
+            let entries = keyboard.get_menu_entries();
+            (0..entries.row_count())
+                .map(|i| entries.row_data(i).expect("row").action.to_string())
+                .collect()
+        };
+        let start_pos = rows
+            .iter()
+            .position(|id| id == "task.start-today")
+            .expect("start-today renders in the single task context menu");
+        let delete_pos = rows
+            .iter()
+            .position(|id| id == "task.delete")
+            .expect("delete renders in the single task context menu");
+        assert!(start_pos < delete_pos, "start-today ahead of delete");
+
+        // Invoke the start-today row through the menu walk.
+        win.invoke_menu_entry_invoked(i32::try_from(start_pos).expect("fits i32"));
+        h.driver.advance_time(0);
+
+        let drained = h.engine.drain();
+        assert_eq!(drained.len(), 1, "exactly one UpdateTask dispatches");
+        assert!(
+            matches!(
+                &drained[0],
+                StateCommand::UpdateTask { id, changes }
+                    if *id == task_id
+                        && changes.scheduled.is_some()
+                        && changes.scheduled.as_ref().and_then(|s| s.as_ref()).is_some()
+                        && changes.duedate.is_none()
+            ),
+            "start-today routes the sparse start-only mask"
+        );
+        // The due date is untouched by the verb itself (the mask's
+        // duedate arm is None).
+        assert_eq!(expected_due, Some(future_day));
+    });
+}
+
+#[test]
+fn us54_s2_task_start_today_multi_select_preserves_duedates() {
+    let (_fx, state) = fixture::golden_state_at(fixture::PINNED_NOW);
+    support::harness::run_journey(state, move |harness| {
+        // Build the pair selection, then open the context menu.
+        harness
+            .handle
+            .window()
+            .invoke_board_task_clicked_modifiers(0, 0, true, false);
+        harness
+            .handle
+            .window()
+            .invoke_board_task_clicked_modifiers(0, 1, true, false);
+        harness
+            .handle
+            .window()
+            .invoke_board_task_context_requested(0, 1, 300.0, 300.0);
+        let keyboard = harness
+            .handle
+            .window()
+            .global::<taskboard_ui_slint::KeyboardState>();
+        assert!(keyboard.get_menu_open());
+        let rows: Vec<String> = {
+            let entries = keyboard.get_menu_entries();
+            (0..entries.row_count())
+                .map(|i| entries.row_data(i).expect("row").action.to_string())
+                .collect()
+        };
+        let start_pos = rows
+            .iter()
+            .position(|id| id == "task.start-today")
+            .expect("start-today renders in TASK_CONTEXT_MULTI");
+        let delete_pos = rows
+            .iter()
+            .position(|id| id == "task.delete")
+            .expect("delete last in TASK_CONTEXT_MULTI");
+        assert!(start_pos < delete_pos, "destructive delete stays last");
+
+        harness
+            .handle
+            .window()
+            .invoke_menu_entry_invoked(i32::try_from(start_pos).expect("fits i32"));
+        let drained = harness.engine.drain();
+        assert_eq!(drained.len(), 2, "one start-only UpdateTask per member");
+        assert!(
+            drained
+                .iter()
+                .all(|c| matches!(c, StateCommand::UpdateTask { changes, .. }
+                    if changes.scheduled.is_some() && changes.duedate.is_none())),
+            "every member gets the start-only mask, duedate untouched"
+        );
+        harness.engine.settle(&harness.handle);
+    });
+}
+
+#[test]
+fn us54_s3_task_start_today_stays_out_of_quick_bar_and_refuses_unfocused() {
+    let (_fx, state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
+        h.handle.dispatch_action(ActionId::NavFocusBoard);
+        h.driver.advance_time(0);
+
+        // Unfocused dispatch (before any pointer click fact exists)
+        // refuses typed (NoTarget, zero commands).
+        h.handle.dispatch_action(ActionId::TaskStartToday);
+        h.driver.advance_time(0);
+        assert_eq!(h.engine.drain(), [] as [taskboard_domain::StateCommand; 0]);
+
+        let win = h.handle.window();
+
+        // The task context menu's quick bar excludes start-today.
+        win.invoke_board_task_context_requested(0, 0, 300.0, 300.0);
+        h.driver.advance_time(0);
+        let keyboard = win.global::<taskboard_ui_slint::KeyboardState>();
+        assert!(keyboard.get_menu_open());
+        let bar_ids: Vec<String> = {
+            let bar = keyboard.get_menu_quick_bar();
+            (0..bar.row_count())
+                .map(|i| bar.row_data(i).expect("row").action.to_string())
+                .collect()
+        };
+        assert!(
+            !bar_ids.iter().any(|id| id == "task.start-today"),
+            "the 4-icon quick bar excludes start-today"
+        );
+        assert_eq!(h.engine.drain(), [] as [taskboard_domain::StateCommand; 0]);
+    });
+}
