@@ -287,6 +287,20 @@ pub fn add_armed_rule(
 /// `state` and hands back its id. The review goldens/journeys address
 /// the ledger through these, never hand-building the domain rows
 /// inline.
+#[must_use]
+pub fn add_open_task(state: &mut AppState, stack: StackId, title: &str, order: i64) -> TaskId {
+    let id = TaskId::from_uuid(uuid::Uuid::now_v7());
+    let mut t = task(id, stack, order);
+    title.clone_into(&mut t.title);
+    state.tasks.insert(id, t);
+    id
+}
+
+/// The calibration-surface helper (#214): mints one completed task —
+/// optionally estimated, optionally with one closed Work entry — into
+/// `state` and hands back its id. The review goldens/journeys address
+/// the ledger through these, never hand-building the domain rows
+/// inline.
 #[allow(clippy::too_many_arguments)]
 pub fn add_completed_task(
     state: &mut AppState,

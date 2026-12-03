@@ -1000,6 +1000,120 @@ fn task_reorder_plan(
     })
 }
 
+/// The unified move-aim resolution (ruling 39a, 2026-12-03, #1695 +
+/// #1355): `tasks` move to `stack` at `gap` — the ONE arithmetic every
+/// move aim (same-stack, cross-stack, interior, gap 0, dense,
+/// multi-set) plans through. The gap indexes the target stack's
+/// canonical `(order, id)` live rows EXCLUDING the moved set, clamped
+/// `0..=len(remaining)` — gap 0 is trivially valid, so the
+/// `remaining[gap - 1]` underflow the old multi-move mint could reach
+/// (`#1355`'s panic) is structurally absent. Deliberate leniencies,
+/// pinned in the tests: dead members are absorbed (dropped, the rest
+/// land), an all-dead `tasks` is the accepted no-op, duplicate members
+/// collapse to their first occurrence, and the identity splice (the
+/// set already at the aimed slots — the single mover's own edges after
+/// the mint's full→excluded translation) is the accepted no-op.
+/// Renumbering the target stack dense `0..n` retires the old append
+/// fallback (`#1355`): a dense target expresses the aim exactly like a
+/// sparse one. Wiring per changed row: the `MoveTask` stamp fields
+/// (`clocks.position` / `authors.position`), a `LocalOp::MoveTask`
+/// enqueue per stack-changing member (the Deck move primitive's
+/// trigger — same-stack reorders enqueue no task op exactly as today,
+/// the recorded files/Deck asymmetry, #1787), plus the unconditional
+/// board flush.
+#[allow(clippy::too_many_lines)] // the resolution reads top to bottom; splitting hides the one arithmetic
+fn move_tasks_to_gap_plan(
+    app: &AppState,
+    tasks: &[TaskId],
+    stack: StackId,
+    gap: usize,
+    ids: &dyn IdGenerator,
+    now: DateTime<Utc>,
+    author: Option<crate::ids::AuthorId>,
+) -> Result<CommandPlan, CommandError> {
+    let target = live_stack(app, stack)?;
+    // Absorb: only live-at-apply members land; duplicates collapse to
+    // their first payload occurrence.
+    let mut members: Vec<TaskId> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for id in tasks {
+        if seen.insert(*id)
+            && app
+                .tasks
+                .get(id)
+                .is_some_and(crate::entities::Task::is_live)
+        {
+            members.push(*id);
+        }
+    }
+    if members.is_empty() {
+        return Ok(no_op());
+    }
+    let member_set: std::collections::BTreeSet<TaskId> = members.iter().copied().collect();
+    // The canonical row source (the `task_reorder_plan` precedent):
+    // the target stack's live rows not in the moved set.
+    let mut remaining: Vec<Task> = app
+        .tasks
+        .values()
+        .filter(|t| t.is_live() && t.stack == target.id && !member_set.contains(&t.id))
+        .cloned()
+        .collect();
+    remaining.sort_by_key(|t| (t.order, t.id));
+    // The clamp: a past-end gap is the append slot; gap 0 needs no
+    // neighbour lookup — the old panic's root cause is gone.
+    let gap = gap.min(remaining.len());
+    let mut post: Vec<Task> = remaining[..gap].to_vec();
+    post.extend(members.iter().filter_map(|id| app.tasks.get(id).cloned()));
+    post.extend(remaining[gap..].iter().cloned());
+    // The identity splice (the in-place aim) is the accepted no-op —
+    // one rule instead of the single-mover's own-edge pair (the mint
+    // translates full-sequence gaps into this grammar, so both own
+    // edges land here).
+    let mut current: Vec<Task> = app
+        .tasks
+        .values()
+        .filter(|t| t.is_live() && t.stack == target.id)
+        .cloned()
+        .collect();
+    current.sort_by_key(|t| (t.order, t.id));
+    let post_ids: Vec<TaskId> = post.iter().map(|t| t.id).collect();
+    let current_ids: Vec<TaskId> = current.iter().map(|t| t.id).collect();
+    if post_ids == current_ids {
+        return Ok(no_op());
+    }
+    // Renumber dense `0..n` over the post sequence; only the changed
+    // rows upsert, each stamping the position clock (the `MoveTask`
+    // stamp field, kept verbatim).
+    let mut actions: Vec<PersistenceAction> = post
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            let order = i64::try_from(index).ok()?;
+            let changed = row.order != order || row.stack != target.id;
+            changed.then(|| {
+                let mut updated = row.clone();
+                updated.stack = target.id;
+                updated.order = order;
+                updated.clocks.position = now;
+                updated.authors.position = author;
+                PersistenceAction::UpsertTask(updated)
+            })
+        })
+        .collect();
+    // The Deck move primitive per stack-changing member (byte-identical
+    // to today's `MoveTask` arm); same-stack reorders enqueue none.
+    for id in &members {
+        if app.tasks.get(id).is_some_and(|t| t.stack != target.id) {
+            actions.push(enqueue(LocalOp::MoveTask(*id), ids, now));
+        }
+    }
+    actions.push(board_flush(target.board, ids, now));
+    Ok(CommandPlan {
+        actions,
+        outcome: CommandOutcome::Applied,
+    })
+}
+
 /// The successor's insertion order after `head` in its stack (D-E4): the
 /// least live order strictly above the head's decides — no candidate
 /// (head is last) appends at `head.order + 1`; an adjacent candidate
@@ -1668,10 +1782,40 @@ pub fn plan_command(
         // #1198 chunk A1 D1 habit law promoted to THE task-order law):
         // the UI mints a gap index, the engine resolves the move over
         // the stack's canonical `(order, id)` row source and renumbers
-        // dense. The board drag-drop consumer and the compact-move
-        // pair both land here.
+        // dense. LEGACY ALIAS since ruling 39a (2026-12-03, #1695 +
+        // #1355): no UI path mints it any more — the variant survives
+        // for the journal's serde decode (removing it would turn every
+        // pre-M2a reorder entry into a typed `Corrupted`) and the CLI's
+        // same-stack `--before/--after` leg. The arm delegates to the
+        // unified resolution, translating the caller's full-sequence
+        // gap into the moved-set-excluded grammar over the task's
+        // apply-time stack — byte-identical landings to the old
+        // remove/insert arithmetic, panic-free by construction.
         StateCommand::TaskReorder { id, target } => {
-            task_reorder_plan(app, *id, *target, ids, now, author)
+            let task = live_task(app, *id)?;
+            let mut rows: Vec<&Task> = app
+                .tasks
+                .values()
+                .filter(|t| t.is_live() && t.stack == task.stack)
+                .collect();
+            rows.sort_by_key(|t| (t.order, t.id));
+            let position = rows
+                .iter()
+                .position(|t| t.id == *id)
+                .expect("the live guard enumerated the mover");
+            let excluded_gap = if *target > position {
+                target.saturating_sub(1)
+            } else {
+                *target
+            };
+            move_tasks_to_gap_plan(app, &[*id], task.stack, excluded_gap, ids, now, author)
+        }
+        // The unified move mint (ruling 39a, 2026-12-03, #1695 +
+        // #1355): every UI move aim lands here — the gap already
+        // speaks the moved-set-excluded grammar the mints translate
+        // into. No second arithmetic.
+        StateCommand::MoveTasksToGap { tasks, stack, gap } => {
+            move_tasks_to_gap_plan(app, tasks, *stack, *gap, ids, now, author)
         }
         StateCommand::DeleteTask { id } => {
             // Terminal intent: a repeat is an accepted no-op, not an error.
@@ -5990,6 +6134,444 @@ mod tests {
                 .iter()
                 .map(|id| tasks[id].order)
                 .collect();
+            post.sort_unstable();
+            prop_assert_eq!(&post, &(0i64..).take(post.len()).collect::<Vec<i64>>());
+        }
+    }
+
+    // ---- MoveTasksToGap (ruling 39a, 2026-12-03, #1695 + #1355): the
+    // unified move-aim resolution. The splice, the dense renumber, the
+    // gap 0 leg (the arithmetic `multi_move_commands` panicked on), the
+    // absorb edge, the no-op edges and the enqueue law — one
+    // arithmetic, pinned here; the deleted order.rs multi-move pins
+    // re-home on these rows.
+
+    /// A two-stack fixture: `count_a` live bound tasks on the base
+    /// stack and `count_b` on a second stack of the same board, orders
+    /// dense `0..n` per stack; returns the state, outbox, the second
+    /// stack's id, and both canonical id sequences.
+    fn move_gap_app(
+        count_a: usize,
+        count_b: usize,
+    ) -> (AppState, Vec<PendingOp>, StackId, Vec<TaskId>, Vec<TaskId>) {
+        let (mut app, outbox) = base();
+        let stack_b = stack(STACK + 1, true);
+        let stack_b_id = stack_b.id;
+        app.stacks.insert(stack_b_id, stack_b);
+        app.tasks.remove(&task_id());
+        let ids_a: Vec<TaskId> = (0..count_a)
+            .map(|k| {
+                let mut t = task(
+                    TASK + 100 + u64::try_from(k).expect("id fits"),
+                    stack_id(),
+                    true,
+                );
+                t.order = i64::try_from(k).unwrap();
+                app.tasks.insert(t.id, t.clone());
+                t.id
+            })
+            .collect();
+        let ids_b: Vec<TaskId> = (0..count_b)
+            .map(|k| {
+                let mut t = task(
+                    TASK + 200 + u64::try_from(k).expect("id fits"),
+                    stack_b_id,
+                    true,
+                );
+                t.order = i64::try_from(k).unwrap();
+                app.tasks.insert(t.id, t.clone());
+                t.id
+            })
+            .collect();
+        (app, outbox, stack_b_id, ids_a, ids_b)
+    }
+
+    /// The canonical `(order, id)` id sequence of `stack` with the
+    /// plan's upserts applied.
+    fn move_gap_seq(app: &AppState, plan: &CommandPlan, stack: StackId) -> Vec<TaskId> {
+        let mut tasks = app.tasks.clone();
+        for action in &plan.actions {
+            if let PersistenceAction::UpsertTask(t) = action {
+                tasks.insert(t.id, t.clone());
+            }
+        }
+        let mut rows: Vec<(i64, TaskId)> = tasks
+            .values()
+            .filter(|t| t.is_live() && t.stack == stack)
+            .map(|t| (t.order, t.id))
+            .collect();
+        rows.sort();
+        rows.into_iter().map(|(_, id)| id).collect()
+    }
+
+    #[test]
+    fn move_tasks_to_gap_cross_stack_interior_gap_lands_at_the_gap() {
+        // A[t0(0) t1(1)], B[c0(0) c1(1)]: t0 dropped at B's interior
+        // gap 1 lands BETWEEN c0 and c1 — the #1695 defect (the B3
+        // append collapse) is dead at the engine.
+        let (app, outbox, stack_b, ids_a, ids_b) = move_gap_app(2, 2);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[0]],
+                stack: stack_b,
+                gap: 1,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert_eq!(
+            move_gap_seq(&app, &plan, stack_b),
+            vec![ids_b[0], ids_a[0], ids_b[1]]
+        );
+        // Dense renumber 0..3; the position clocks stamp the changed
+        // rows only (the mover + the renumbered tail row — the head
+        // row keeps its order and writes nothing).
+        let mut tasks = app.tasks.clone();
+        for action in &plan.actions {
+            if let PersistenceAction::UpsertTask(t) = action {
+                tasks.insert(t.id, t.clone());
+            }
+        }
+        for (index, id) in [ids_a[0], ids_b[1]].iter().enumerate() {
+            let row = &tasks[id];
+            assert_eq!(
+                row.order,
+                i64::try_from(index + 1).unwrap(),
+                "dense renumber"
+            );
+            assert_eq!(row.clocks.position, now(), "fresh position clock");
+        }
+        let upserted: Vec<TaskId> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertTask(t) => Some(t.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            upserted,
+            vec![ids_a[0], ids_b[1]],
+            "only the changed rows upsert: the mover + the renumbered tail"
+        );
+        let head = &tasks[&ids_b[0]];
+        assert_eq!(head.order, 0, "the head row keeps its order");
+    }
+
+    #[test]
+    fn move_tasks_to_gap_gap_zero_lands_before_the_first_row() {
+        // Cross-stack leg: A[a], B[c0 c1] — a at B gap 0 lands first.
+        let (app, outbox, stack_b, ids_a, ids_b) = move_gap_app(1, 2);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[0]],
+                stack: stack_b,
+                gap: 0,
+            },
+        )
+        .expect("planned");
+        assert_eq!(
+            move_gap_seq(&app, &plan, stack_b),
+            vec![ids_a[0], ids_b[0], ids_b[1]]
+        );
+        // Same-stack leg (the exact arithmetic `multi_move_commands`
+        // panicked on, #1355): 3 of a stack's rows move to their OWN
+        // stack's gap 0 above the one remaining row — no panic, the
+        // block lands on top.
+        let (app, outbox, _stack_b, ids_a, _ids_b) = move_gap_app(4, 0);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[1], ids_a[2], ids_a[3]],
+                stack: stack_id(),
+                gap: 0,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert_eq!(
+            move_gap_seq(&app, &plan, stack_id()),
+            vec![ids_a[1], ids_a[2], ids_a[3], ids_a[0]],
+            "the block lands above the remaining row"
+        );
+    }
+
+    #[test]
+    fn us72_s3_dense_target_splices_at_the_gap() {
+        // #1355's "no-room append fallback" retired: the target's
+        // orders are dense 0..n (no free integer between the
+        // bracketing neighbours) and the aim still lands — the dense
+        // renumber expresses every gap.
+        let (app, outbox, stack_b, ids_a, ids_b) = move_gap_app(1, 3);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[0]],
+                stack: stack_b,
+                gap: 1,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert_eq!(
+            move_gap_seq(&app, &plan, stack_b),
+            vec![ids_b[0], ids_a[0], ids_b[1], ids_b[2]],
+            "the aim lands between the bracketing dense rows"
+        );
+    }
+
+    #[test]
+    fn move_tasks_to_gap_multi_set_lands_in_anchor_order() {
+        // The payload order governs the splice: the members land as a
+        // block in the caller's anchor order, not their (order, id)
+        // order.
+        let (app, outbox, stack_b, ids_a, ids_b) = move_gap_app(2, 1);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[1], ids_a[0]],
+                stack: stack_b,
+                gap: 0,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert_eq!(
+            move_gap_seq(&app, &plan, stack_b),
+            vec![ids_a[1], ids_a[0], ids_b[0]],
+            "the block lands in payload (anchor) order"
+        );
+    }
+
+    #[test]
+    fn move_tasks_to_gap_in_place_aims_no_op() {
+        let (app, outbox, _stack_b, ids_a, _ids_b) = move_gap_app(3, 0);
+        // The single mover's identity slot (the exclusion position —
+        // both own edges translate here at the mint) is the accepted
+        // no-op.
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[1]],
+                stack: stack_id(),
+                gap: 1,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan, no_op(), "the mover back at its own slot is in place");
+        // The multi-set identity splice: the block re-inserted at its
+        // own span is the same sequence.
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[1], ids_a[2]],
+                stack: stack_id(),
+                gap: 1,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan, no_op(), "the set back at its own span is in place");
+    }
+
+    #[test]
+    fn us72_s4_dead_member_absorbed_and_all_dead_no_ops() {
+        let (mut app, outbox, stack_b, ids_a, ids_b) = move_gap_app(2, 1);
+        // One dead member is absorbed; the live rest land.
+        let dead = TaskId::from(uuid::Uuid::from_u128(u128::from(TASK + 999)));
+        let mut row = task(TASK + 999, stack_id(), true);
+        row.deleted = true;
+        app.tasks.insert(row.id, row);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![dead, ids_a[0]],
+                stack: stack_b,
+                gap: 0,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert_eq!(
+            move_gap_seq(&app, &plan, stack_b),
+            vec![ids_a[0], ids_b[0]],
+            "the dead member is dropped, the live rest land"
+        );
+        // An all-dead member list is the accepted no-op.
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![dead],
+                stack: stack_b,
+                gap: 0,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan, no_op(), "an all-dead list no-ops");
+    }
+
+    #[test]
+    fn move_tasks_to_gap_gap_clamps_to_the_append() {
+        let (app, outbox, stack_b, ids_a, ids_b) = move_gap_app(1, 2);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[0]],
+                stack: stack_b,
+                gap: 9,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert_eq!(
+            move_gap_seq(&app, &plan, stack_b),
+            vec![ids_b[0], ids_b[1], ids_a[0]],
+            "a past-end gap clamps to the append slot"
+        );
+    }
+
+    #[test]
+    fn move_tasks_to_gap_refuses_unknown_stack_and_dead_members_typed() {
+        let (app, outbox, _stack_b, ids_a, _ids_b) = move_gap_app(1, 0);
+        // A missing TARGET stack refuses typed; the absorb law covers
+        // dead MEMBERS (only the target's absence is a refusal).
+        let unknown = StackId::from(uuid::Uuid::from_u128(u128::from(STACK + 4242)));
+        let err = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[0]],
+                stack: unknown,
+                gap: 0,
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, CommandError::UnknownStack(id) if id == unknown));
+    }
+
+    #[test]
+    fn move_tasks_to_gap_enqueues_move_ops_for_stack_changers_only() {
+        // A cross-stack member enqueues one `LocalOp::MoveTask` (the
+        // Deck move primitive); the same-stack-only batch enqueues
+        // none; the board flush always rides.
+        let (app, outbox, stack_b, ids_a, _ids_b) = move_gap_app(2, 1);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[0], ids_a[1]],
+                stack: stack_b,
+                gap: 0,
+            },
+        )
+        .expect("planned");
+        let move_ops: Vec<&LocalOp> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::EnqueueOp(pending) => Some(&pending.op),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            move_ops
+                .iter()
+                .filter(|op| matches!(op, LocalOp::MoveTask(_)))
+                .count(),
+            2,
+            "one move op per stack-changing member"
+        );
+        assert!(
+            move_ops
+                .iter()
+                .any(|op| matches!(op, LocalOp::FlushBoardAppData(_))),
+            "the board flush rides the batch"
+        );
+        // The same-stack-only batch (a real crossing, not the identity):
+        // no task op, the flush still rides.
+        let (app, outbox, _stack_b, ids_a, _ids_b) = move_gap_app(3, 0);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[0], ids_a[1]],
+                stack: stack_id(),
+                gap: 2,
+            },
+        )
+        .expect("planned");
+        assert!(
+            !plan.actions.iter().any(|action| matches!(
+                action,
+                PersistenceAction::EnqueueOp(pending)
+                    if matches!(pending.op, LocalOp::MoveTask(_))
+            )),
+            "a same-stack aim never enqueues a task op"
+        );
+        assert!(
+            plan.actions.iter().any(|action| matches!(
+                action,
+                PersistenceAction::EnqueueOp(pending)
+                    if matches!(pending.op, LocalOp::FlushBoardAppData(_))
+            )),
+            "the flush rides the same-stack batch too"
+        );
+    }
+
+    proptest! {
+        /// The unified splice law over randomized fixtures (the
+        /// `task_reorder_yields_exactly_one_row_permutation` shape,
+        /// generalized): k members at a random gap yield exactly the
+        /// analytic splice (remaining[..gap] ++ members ++ remaining[gap..])
+        /// in the set's payload order, and the target stack's post
+        /// orders stay dense (0..n, duplicate-free).
+        #[test]
+        fn move_tasks_to_gap_permutes_exactly_and_renumbers_dense(
+            count_a in 1usize..=4,
+            count_b in 0usize..=4,
+            member_count in 1usize..=3,
+            gap in 0usize..9,
+        ) {
+            let (app, outbox, stack_b, ids_a, ids_b) =
+                move_gap_app(count_a, count_b);
+            let members: Vec<TaskId> =
+                ids_a[..member_count.min(ids_a.len())].to_vec();
+            let tgt = gap.min(count_b);
+            let plan = run(
+                &app,
+                &outbox,
+                &StateCommand::MoveTasksToGap {
+                    tasks: members.clone(),
+                    stack: stack_b,
+                    gap: tgt,
+                },
+            )
+            .unwrap();
+            let seq = move_gap_seq(&app, &plan, stack_b);
+            let mut expected: Vec<TaskId> = Vec::new();
+            expected.extend(ids_b[..tgt].iter().copied());
+            expected.extend(members.iter().copied());
+            expected.extend(ids_b[tgt..].iter().copied());
+            prop_assert_eq!(&seq, &expected);
+            // Post orders are dense non-negative integers, duplicate-free.
+            let mut tasks = app.tasks.clone();
+            for action in &plan.actions {
+                if let PersistenceAction::UpsertTask(t) = action {
+                    tasks.insert(t.id, t.clone());
+                }
+            }
+            let mut post: Vec<i64> = seq.iter().map(|id| tasks[id].order).collect();
             post.sort_unstable();
             prop_assert_eq!(&post, &(0i64..).take(post.len()).collect::<Vec<i64>>());
         }

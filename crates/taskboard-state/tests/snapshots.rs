@@ -390,6 +390,17 @@ async fn s1_fresh_boot_authoring() {
         order: 9,
     })
     .await;
+    // The unified move mint (ruling 39a, #1695 + #1355): the engine
+    // snapshot stream's new variant coverage — the same task spliced
+    // back to the first stack's gap 0 through the additive command
+    // (a real cross-stack splice: the first stack keeps its rows, so
+    // the aim is not the identity no-op).
+    s.run(StateCommand::MoveTasksToGap {
+        tasks: vec![task],
+        stack,
+        gap: 0,
+    })
+    .await;
     s.run(StateCommand::DeleteTask { id: task }).await;
     s.snap("s1");
     drop(s);

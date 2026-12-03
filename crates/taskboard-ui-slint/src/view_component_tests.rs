@@ -1423,8 +1423,8 @@ fn the_notification_surface_stays_empty_on_kiosk() {
 
 /// §6 test 5 — the move flow (standard preset): begin with `M`,
 /// arrows retarget (read-back via `move-target`), Return confirms
-/// with an append `MoveTask`, and a re-request cancels without
-/// dispatching.
+/// with the append `MoveTasksToGap` (ruling 39a's shape), and a
+/// re-request cancels without dispatching.
 #[test]
 fn move_flow_retargets_confirms_and_cancels() {
     on_slint_thread(|| {
@@ -1458,8 +1458,8 @@ fn move_flow_retargets_confirms_and_cancels() {
         press(&handle, "\u{a}"); // Return — confirm
         let command = commands.try_recv().expect("the move command arrived");
         match command {
-            StateCommand::MoveTask { id, stack, order } => {
-                assert_eq!(id, task.expect("focused task"));
+            StateCommand::MoveTasksToGap { tasks, stack, gap } => {
+                assert_eq!(tasks, vec![task.expect("focused task")]);
                 let state = handle.state.load();
                 let board = state.boards.values().next().expect("board").id;
                 let ordered: Vec<_> = taskboard_domain::order::stacks_in_board(&state, board);
@@ -1467,7 +1467,7 @@ fn move_flow_retargets_confirms_and_cancels() {
                     stack, ordered[1].id,
                     "append to the retargeted stack (display order)"
                 );
-                assert_eq!(order, 1, "append after the target stack's task");
+                assert_eq!(gap, 1, "the append gap after the target stack's task");
             }
             other => panic!("typed outcome expected, got {other:?}"),
         }

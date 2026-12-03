@@ -563,8 +563,8 @@ fn an_adjacent_step_leaves_the_view_resting() {
 
 /// The drag seams keep global model indices through the virtualised
 /// viewport: arming on a head card of column 0 and dropping on
-/// column 1 dispatches the exact `MoveTask` the id tables predict
-/// (`board_task(0, 0)`), at deep N where the columns are
+/// column 1 dispatches the exact `MoveTasksToGap` the id tables
+/// predict (`board_task(0, 0)`), at deep N where the columns are
 /// virtualised.
 #[test]
 fn a_pointer_drag_across_virtualised_columns_moves_the_tabled_task() {
@@ -597,9 +597,11 @@ fn a_pointer_drag_across_virtualised_columns_moves_the_tabled_task() {
             let moved: Vec<_> = engine
                 .drain()
                 .iter()
-                .filter_map(|command| match command {
-                    StateCommand::MoveTask { id, stack, .. } => Some((*id, *stack)),
-                    _ => None,
+                .flat_map(|command| match command {
+                    StateCommand::MoveTasksToGap { tasks, stack, .. } => {
+                        tasks.iter().map(|id| (*id, *stack)).collect::<Vec<_>>()
+                    }
+                    _ => Vec::new(),
                 })
                 .collect();
             let state = build_state(1000);

@@ -98,6 +98,20 @@ pub fn state_command_strategy() -> impl Strategy<Value = crate::messages::StateC
             -100_i64..=100
         )
             .prop_map(|(id, stack, order)| StateCommand::MoveTask { id, stack, order },),
+        // The unified move mint (ruling 39a): up to 4 members, any
+        // stack, an excluded-grammar gap — the engine-level fold
+        // proptests exercise the verb's totality/idempotence surface
+        // for free (the typed-refusal paths are unit tests).
+        (
+            prop::collection::vec(super::task_id_strategy(), 0..=4),
+            super::stack_id_strategy(),
+            0_usize..=6,
+        )
+            .prop_map(|(tasks, stack, gap)| StateCommand::MoveTasksToGap {
+                tasks,
+                stack,
+                gap
+            }),
         super::task_id_strategy().prop_map(|id| StateCommand::DeleteTask { id }),
         // 5: stack commands
         (

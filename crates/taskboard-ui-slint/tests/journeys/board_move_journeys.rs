@@ -7,6 +7,7 @@
 
 use crate::support;
 
+use support::fixture;
 use support::focus_journey::{JourneyHarness, golden_state_journey};
 
 use slint::Model as _;
@@ -60,11 +61,12 @@ fn us2_s1_the_move_survives_directional_column_hops() {
         harness.assert_commands(&[]);
 
         // Return completes: exactly one command at the boundary — the
-        // same-stack aim mints the engine-side reorder (B3 #1247).
+        // same-stack aim mints the gap command (ruling 39a; B3 #1247's
+        // reorder carries onto it).
         harness.press_preset(preset, ActionId::TaskEdit);
         harness.advance();
         match harness.engine.drain().as_slice() {
-            [StateCommand::TaskReorder { .. }] => {}
+            [StateCommand::MoveTasksToGap { .. }] => {}
             other => panic!("the move completes after the hops, got {other:?}"),
         }
     });
@@ -105,13 +107,82 @@ fn us2_s2_the_stack_chords_hop_the_drop_column_mid_move() {
         assert_eq!(aim(&harness), Some(0), "the twin chord hopped back");
 
         // The flow still completes: exactly one command — the
-        // same-stack aim mints the engine-side reorder (B3 #1247).
+        // same-stack aim mints the gap command (ruling 39a; B3 #1247's
+        // reorder carries onto it).
         harness.press_preset(preset, ActionId::TaskEdit);
         harness.advance();
         match harness.engine.drain().as_slice() {
-            [StateCommand::TaskReorder { .. }] => {}
+            [StateCommand::MoveTasksToGap { .. }] => {}
             other => panic!("the move completes after the chord hops, got {other:?}"),
         }
+    });
+}
+
+/// US-71/S2 (ruling 39a, #1695) — the keyboard move confirms an
+/// interior cross-stack slot: arm on stack a's first card, hop the
+/// drop column right (the kept arm), confirm — ONE `MoveTasksToGap`
+/// at the clamped slot, and the settled board reads the spliced
+/// interior order (equivalence with the pointer drop by construction:
+/// one mint, `view_state::confirm_move`).
+#[test]
+fn us71_s2_keyboard_move_confirms_interior_cross_stack_slot() {
+    golden_state_journey(|mut state| {
+        // Two extra stack-b rows so the hopped slot 2 is an INTERIOR
+        // gap (between two live rows), not the append. The mover is
+        // the uniquely-titled stack-a second row (the fixture titles
+        // derive from the order, so stack b's first card shares
+        // "task-0" with it).
+        let stack_b = state
+            .stacks
+            .values()
+            .find(|stack| stack.title == "b")
+            .map(|stack| stack.id)
+            .expect("the fixture's stack b");
+        let _tail = fixture::add_open_task(&mut state, stack_b, "task-9", 1);
+        let _tail2 = fixture::add_open_task(&mut state, stack_b, "task-8", 2);
+        let preset = Preset::Standard;
+        let mut harness = JourneyHarness::mount(state, preset);
+        harness.press_preset(preset, ActionId::NavFocusDown);
+        harness.advance();
+        // Walk to the stack-a second row: the mover the reads can name.
+        harness.press_preset(preset, ActionId::NavFocusDown);
+        harness.advance();
+        harness.press_preset(preset, ActionId::TaskMove);
+        harness.advance();
+        assert_eq!(aim(&harness), Some(0), "the move arms on the home column");
+
+        // The column hop keeps the picked slot index (clamped to the
+        // target's gap count): slot 2 survives onto stack b's three
+        // gaps — the interior aim between its last two rows.
+        harness.press_preset(preset, ActionId::NavFocusRight);
+        harness.advance();
+        assert_eq!(aim(&harness), Some(1), "the hop armed stack b");
+
+        // Return confirms: exactly one command, the gap payload.
+        harness.press_preset(preset, ActionId::TaskEdit);
+        harness.advance();
+        match harness.engine.drain().as_slice() {
+            [StateCommand::MoveTasksToGap { stack, gap, .. }] => {
+                assert_eq!(*stack, stack_b, "the hop's target stack");
+                assert_eq!(*gap, 2, "the interior slot carried the hop");
+            }
+            other => panic!("one gap command after the confirm, got {other:?}"),
+        }
+
+        // The fake engine settles the splice: the mover sits between
+        // stack b's second and third rows (the aim lands where the
+        // flow pointed).
+        harness.engine.settle(&harness.handle);
+        let board = harness.handle.window().get_board_model();
+        let b = board.stacks.row_data(1).expect("stack b");
+        let titles: Vec<String> = (0..b.tasks.row_count())
+            .map(|row| b.tasks.row_data(row).expect("card").title.to_string())
+            .collect();
+        assert_eq!(
+            titles,
+            vec!["task-0", "task-9", "task-1", "task-8"],
+            "the keyboard confirm landed the interior gap"
+        );
     });
 }
 

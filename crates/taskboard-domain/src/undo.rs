@@ -757,10 +757,14 @@ fn record_entry(
         | StateCommand::CreateHabit { .. }
         | StateCommand::MoveHabit { .. }
         // The reorders journal every touched row's pre-image (chunk A1
-        // D1 for habits; B3 #1247 extends the law to task stacks):
-        // the inverse restores the whole section, not one row.
+        // D1 for habits; B3 #1247 extends the law to task stacks;
+        // ruling 39a carries it onto the unified move mint — the
+        // arm-agnostic capture reads the cross-stack movers and the
+        // renumbered neighbours alike): the inverse restores the whole
+        // section, not one row.
         | StateCommand::HabitReorder { .. }
-        | StateCommand::TaskReorder { .. } => journaled_pre_images(app, actions),
+        | StateCommand::TaskReorder { .. }
+        | StateCommand::MoveTasksToGap { .. } => journaled_pre_images(app, actions),
         StateCommand::AdjustTimeEntry { id, .. } => {
             // D23/§7.1: an adjust that stamps an end onto an open entry
             // is inexpressible to invert — the change mask structurally
@@ -951,6 +955,12 @@ fn touched_board(
         | StateCommand::LogTime { task: id, .. }
         | StateCommand::AssignLabel { task: id, .. }
         | StateCommand::UnassignLabel { task: id, .. } => task_board(*id),
+        // The unified move mint (ruling 39a): the TARGET stack's board
+        // — a multi-stack move touches rows whose task_board() reads
+        // their pre-move stacks, so the first member's chain is wrong
+        // for a cross-stack aim; the aim's own stack is the moved-to
+        // board.
+        StateCommand::MoveTasksToGap { stack, .. } => app.stacks.get(stack).map(|s| s.board),
         StateCommand::CreateStack { board, .. }
         | StateCommand::CreateLabel { board, .. }
         | StateCommand::BindBoard { board, .. }
@@ -1867,14 +1877,18 @@ impl JournalEntry {
             | StateCommand::PauseSeries { .. } => Ok(InverseClass::UpdateTask),
             StateCommand::SetTaskDone { .. } => Ok(InverseClass::SetTaskDone),
             StateCommand::MoveTask { .. } => Ok(InverseClass::MoveTask),
-            // The Today compact-move pair and the same-stack reorder
-            // verb (B3, 2026-11-24, #1247): the multi-row
-            // `TaskReorder` inverse — a swap-expressing move changes
-            // two or more rows' orders, which the single-pre-image
-            // `MoveTask` class cannot express (D-4).
+            // The Today compact-move pair, the same-stack reorder verb
+            // (B3, 2026-11-24, #1247) and the unified move mint
+            // (ruling 39a): the multi-row `TaskReorder` inverse — a
+            // swap-expressing move (or a cross-stack splice) changes
+            // two or more rows' (stack, order), which the
+            // single-pre-image `MoveTask` class cannot express (D-4).
+            // The inverse payloads carry absolute stacks, so the
+            // cross-stack restore is already expressible.
             StateCommand::TaskMoveUp { .. }
             | StateCommand::TaskMoveDown { .. }
-            | StateCommand::TaskReorder { .. } => Ok(InverseClass::TaskReorder),
+            | StateCommand::TaskReorder { .. }
+            | StateCommand::MoveTasksToGap { .. } => Ok(InverseClass::TaskReorder),
             StateCommand::DeleteTask { .. } => Ok(InverseClass::DeleteTask),
             StateCommand::CreateStack { .. } => Ok(InverseClass::CreatedStack),
             StateCommand::DeleteStack { .. } => Ok(InverseClass::DeletedStack),
