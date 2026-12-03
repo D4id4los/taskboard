@@ -224,3 +224,124 @@ fn us51_s4_capture_escape_and_vanished_board_reset_to_inbox() {
         ));
     });
 }
+
+#[test]
+fn us52_s1_habit_create_single_board_hides_picker_and_uses_d4_default() {
+    let (_fx, state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    let sole_board = taskboard_domain::order::live_boards(&state)[0].id;
+    support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
+        h.driver.advance_time(0);
+        let win = h.handle.window();
+        win.invoke_habits_create_asked();
+        h.driver.advance_time(0);
+
+        assert!(win.get_habits_create_open());
+        assert!(
+            !win.get_habits_create_board_picker_mounted(),
+            "single-board desktop must not mount the board picker row"
+        );
+
+        let committed = win.invoke_habits_create_confirmed(
+            slint::SharedString::from("Hydrate"),
+            slint::SharedString::from("2"),
+            0,
+        );
+        assert!(committed);
+        h.driver.advance_time(0);
+
+        let cmds = h.engine.drain();
+        assert_eq!(cmds.len(), 1);
+        assert!(matches!(
+            &cmds[0],
+            StateCommand::CreateHabit { board, title, .. }
+                if *board == sole_board && title == "Hydrate"
+        ));
+    });
+}
+
+#[test]
+fn us52_s2_habit_create_multi_board_picker_commits_to_picked_board() {
+    let (state, _board_a, board_b, board_b_capture_idx) = two_board_state();
+    // Habit picker has no Inbox row, so its index is capture_idx - 1.
+    let board_b_habit_idx = board_b_capture_idx - 1;
+    support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
+        h.driver.advance_time(0);
+        let win = h.handle.window();
+        win.invoke_habits_create_asked();
+        h.driver.advance_time(0);
+
+        assert!(win.get_habits_create_open());
+        assert!(win.get_habits_create_board_picker_mounted());
+        assert_eq!(win.get_habits_create_board_index(), 0);
+        assert_eq!(win.get_habits_create_board_rows().row_count(), 2);
+
+        win.invoke_habits_create_board_picked(board_b_habit_idx);
+        h.driver.advance_time(0);
+        assert_eq!(win.get_habits_create_board_index(), board_b_habit_idx);
+
+        // Stale out-of-range index is absorbed.
+        win.invoke_habits_create_board_picked(99);
+        assert_eq!(win.get_habits_create_board_index(), board_b_habit_idx);
+
+        let committed = win.invoke_habits_create_confirmed(
+            slint::SharedString::from("Stretch"),
+            slint::SharedString::from("1"),
+            0,
+        );
+        assert!(committed);
+        h.driver.advance_time(0);
+
+        let cmds = h.engine.drain();
+        assert_eq!(cmds.len(), 1);
+        assert!(matches!(
+            &cmds[0],
+            StateCommand::CreateHabit { board, title, .. }
+                if *board == board_b && title == "Stretch"
+        ));
+
+        // Next open resets the picker back to index 0 (D-4 default).
+        win.invoke_habits_create_asked();
+        h.driver.advance_time(0);
+        assert_eq!(win.get_habits_create_board_index(), 0);
+    });
+}
+
+#[test]
+fn us52_s3_habit_create_escape_and_vanished_board_revalidate() {
+    let (mut state, _board_a, board_b, board_b_capture_idx) = two_board_state();
+    let board_b_habit_idx = board_b_capture_idx - 1;
+    let initial = state.clone();
+    support::harness::run_journey_no_escape_with_settings(initial, pinned_settings(), move |h| {
+        h.driver.advance_time(0);
+        let win = h.handle.window();
+        win.invoke_habits_create_asked();
+        h.driver.advance_time(0);
+        win.invoke_habits_create_board_picked(board_b_habit_idx);
+        h.driver.advance_time(0);
+
+        // Open the habit-create board dropdown, then cancel form: dropdown closes too.
+        let facts = win.global::<DropdownFacts>();
+        facts.set_consumer(DropdownConsumer::HabitCreateBoard);
+        facts.set_open(true);
+        win.invoke_habits_create_cancelled();
+        h.driver.advance_time(0);
+        assert!(!win.get_habits_create_open());
+        assert!(!facts.get_open());
+
+        // Re-open, pick board B, then archive board B: picker falls back and hides (1 live board).
+        win.invoke_habits_create_asked();
+        h.driver.advance_time(0);
+        win.invoke_habits_create_board_picked(board_b_habit_idx);
+        h.driver.advance_time(0);
+
+        if let Some(b) = state.boards.get_mut(&board_b) {
+            b.archived = true;
+        }
+        h.engine.replace_state(state, &h.handle);
+        h.driver.advance_time(0);
+
+        assert!(!win.get_habits_create_board_picker_mounted());
+        assert_eq!(win.get_habits_create_board_index(), 0);
+        assert_eq!(h.engine.drain(), [] as [taskboard_domain::StateCommand; 0]);
+    });
+}

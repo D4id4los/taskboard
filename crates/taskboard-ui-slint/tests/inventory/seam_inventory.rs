@@ -285,6 +285,7 @@ const SEAM_INVENTORY: &[&str] = &[
     "habits_pause_until_picked",
     "habits_pause_cancelled",
     "habits_create_asked",
+    "habits_create_board_picked",
     "habits_create_cancelled",
     "habits_create_confirmed",
     "habits_create_quota_edited",

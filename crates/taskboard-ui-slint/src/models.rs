@@ -148,6 +148,9 @@ pub struct IdTables {
     /// Capture overlay target-board picker rows (#813): index 0 is
     /// `None` (global Inbox), `1..` are live boards in canonical order.
     pub capture_targets: Vec<Option<BoardId>>,
+    /// Today habit-create target-board picker rows (#1314): live boards
+    /// in canonical order (index 0 = D-4 default).
+    pub habit_create_boards: Vec<BoardId>,
 }
 
 impl IdTables {

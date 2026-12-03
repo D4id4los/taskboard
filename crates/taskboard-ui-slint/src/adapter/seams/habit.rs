@@ -229,23 +229,44 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     bind mut (a, window), args (), {        a.disarm_habit_create(&window);
 
     });
+    install_seam!(window: window.on_habits_create_board_picked, adapter: adapter; // slint callback: habits-create-board-picked (#1314, US-52/S2)
+    bind mut (a, window), args (index), {
+        if let Ok(idx) = usize::try_from(index)
+            && let Some(&board) = a.tables.habit_create_boards.get(idx)
+        {
+            a.habit_create_board = Some(board);
+            a.refresh_forced(&window);
+        }
+    });
     install_seam!(window: window.on_habits_create_confirmed, adapter: adapter; [else ( false)] // slint: habits-create-confirmed
     bind mut (a, window), args (title, quota_text, target_index), {        // The board resolves fresh at commit — never cached at arm
     // (what you see is what the habit lands on) and ahead of every
     // field refusal: a board that went away under the armed form
     // disarms it silently, whatever the fields hold (the stale-arm
     // law owns the seam's first word).
-    // Round-6 A1 D-4 (2026-11-24, #1301): the today view is
-    // board-free — the target is the FIRST live board (canonical
-    // order, the seed law's default); the picker is #1314's territory.
+    // Round-6 A1 D-4 (#1301) + #1314: when the user picked a board,
+    // re-validate it against fresh live_boards; if it vanished before
+    // refresh, reset to default and keep the draft so the user never
+    // lands a habit on an unintended board. Otherwise default to the
+    // first live board (D-4).
     let state = a.state.load();
-    let Some(board) = taskboard_domain::order::live_boards(&state)
-        .first()
-        .map(|board| board.id)
-    else {
+    let live = taskboard_domain::order::live_boards(&state);
+    if live.is_empty() {
         drop(state);
         a.disarm_habit_create(&window);
         return false;
+    }
+    let board = if let Some(picked) = a.habit_create_board {
+        if live.iter().any(|b| b.id == picked) {
+            picked
+        } else {
+            drop(state);
+            a.habit_create_board = None;
+            a.refresh_forced(&window);
+            return false;
+        }
+    } else {
+        live[0].id
     };
     drop(state);
     // A whitespace-empty title dispatches nothing (D-P14): the
@@ -280,7 +301,12 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     // set here — `route`'s trailing sync is not a derive pass (the
     // convert strip's direct-set precedent).
     a.habit_create_open = false;
+    a.habit_create_board = None;
     a.habit_create_quota.clear();
+    let facts = window.global::<crate::DropdownFacts>();
+    if facts.get_open() && facts.get_consumer() == crate::DropdownConsumer::HabitCreateBoard {
+        facts.set_open(false);
+    }
     window.set_habits_create_open(false);
     a.route(&window, ActionId::HabitCreateCommit);
     true

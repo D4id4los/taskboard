@@ -1127,6 +1127,7 @@ impl Adapter {
         });
         window.set_habits_quota_error_hint(SharedString::from(quota_hint));
         self.push_capture_target(window, &state);
+        self.push_habit_create_board(window, &state);
         // The pass materialized: close the cache only now — a
         // re-entrant pass before this line would see the stale cache
         // and derive again, never skip a needed pass.
@@ -1179,6 +1180,44 @@ impl Adapter {
         window.set_capture_target_index(i32::try_from(selected_index).unwrap_or(0));
         window.set_capture_target_label(SharedString::from(active_label));
         window.set_capture_target_is_inbox(selected_index == 0);
+    }
+
+    /// Projects and pushes the Today habit-create form's target-board
+    /// picker (#1314). Mounts only on multi-board desktops (`!kiosk &&
+    /// live_boards.len() > 1`); reconciles vanished boards back to `None`
+    /// (D-4 first live board).
+    fn push_habit_create_board(&mut self, window: &AppWindow, state: &taskboard_domain::AppState) {
+        if !self.habit_create_open {
+            self.habit_create_board = None;
+            let facts = window.global::<crate::DropdownFacts>();
+            if facts.get_open() && facts.get_consumer() == crate::DropdownConsumer::HabitCreateBoard
+            {
+                facts.set_open(false);
+            }
+        }
+        let (options, selected_index, active_label) =
+            crate::presentation::target_board_options(state, self.habit_create_board, false);
+        if let Some(picked) = self.habit_create_board
+            && !options.iter().any(|opt| opt.board == Some(picked))
+        {
+            self.habit_create_board = None;
+        }
+        let picker_visible = !self.kiosk && options.len() > 1;
+        let rows: Vec<crate::DropdownRow> = options
+            .iter()
+            .map(|opt| crate::DropdownRow {
+                label: SharedString::from(opt.label.clone()),
+                indicator: crate::DropdownIndicator::None,
+                tone: crate::DropdownTone::Neutral,
+                selected: opt.selected,
+                busy: false,
+            })
+            .collect();
+        self.tables.habit_create_boards = options.into_iter().filter_map(|opt| opt.board).collect();
+        window.set_habits_create_board_picker_mounted(picker_visible);
+        window.set_habits_create_board_rows(ModelRc::new(slint::VecModel::from(rows)));
+        window.set_habits_create_board_index(i32::try_from(selected_index).unwrap_or(0));
+        window.set_habits_create_board_label(SharedString::from(active_label));
     }
 
     /// Commits the capture overlay's buffer to the active target board (#813),
