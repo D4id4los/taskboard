@@ -76,6 +76,13 @@ export component AlarmWindow inherits Window {
     callback drag-start();
     // slint: drag-by
     callback drag-by(length, length);
+    // The release seam (#1321, US-56/S1): the strip's `up` arm
+    // invokes it — the delta arm's end-of-gesture placement capture
+    // (the Rust side reads the LIVE sink position; the compositor
+    // arm's release never arrives client-side, its capture is the
+    // pass's hide leg).
+    // slint: drag-end
+    callback drag-end();
     // The W-4 probe seam (the typed root mirror, the #1023 law): the
     // selected row's realized width — written by the row itself from
     // its own geometry (the same row-local source that paints the
@@ -146,6 +153,12 @@ export component AlarmWindow inherits Window {
                         drag-strip.last-x = self.mouse-x;
                         drag-strip.last-y = self.mouse-y;
                         root.drag-start();
+                    }
+                    if (event.kind == PointerEventKind.up) {
+                        // The release capture's invoke (#1321,
+                        // US-56/S1): the delta arm's end-of-gesture
+                        // point.
+                        root.drag-end();
                     }
                 }
                 moved => {

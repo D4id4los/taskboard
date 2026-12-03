@@ -774,6 +774,14 @@ pub enum UiRequest {
     WindowGeometryChanged {
         geometry: crate::geometry::WindowGeometry,
     },
+    /// The alarm window's dragged placement (#1321, US-56/S1–S2): the
+    /// live logical position captured at the delta arm's release or
+    /// the pass's hide leg. Idempotent under re-send — the forwarder
+    /// keeps the latest position (latest wins). Debounced, riding the
+    /// widths lane (the lane exceptions).
+    AlarmWindowPlacementChanged {
+        placement: crate::alarms::AlarmPlacement,
+    },
     /// The verify-first Save ceremony (D3): nothing persists before
     /// the server verified the draft; the reply carries the fresh
     /// connections snapshot (r2 D32).
