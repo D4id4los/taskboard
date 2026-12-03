@@ -108,7 +108,7 @@ pub use command::{
     plan_day_rolls,
 };
 pub use date_entry::{
-    BareDateStamp, DateEntry, DateEntryError, DueSpec, parse_calendar_date, resolve_local,
+    AtSpec, BareDateStamp, DateEntry, DateEntryError, DueSpec, parse_calendar_date, resolve_local,
 };
 pub use days::{DayCalendar, day_window, trailing_days_window, window_start};
 pub use entities::{

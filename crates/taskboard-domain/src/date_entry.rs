@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Unified date-entry grammar for both fronts (issue #1010).
+//! Unified date-entry grammar for both fronts (issues #1010, #1761, #1764).
 //!
-//! Two surface dialects share one bare-calendar-date parser
+//! Three surface dialects share one bare-calendar-date parser
 //! ([`parse_calendar_date`]), one local→UTC conversion
 //! ([`resolve_local`]), one typed refusal ([`DateEntryError`]), and one
 //! explicit bare-date boundary law ([`BareDateStamp`]:
@@ -18,8 +18,14 @@
 //!   does not trim whitespace; literal `"none"` means
 //!   [`DueSpec::Clear`]; RFC-3339 with an explicit offset normalized to
 //!   UTC ([`DueSpec::Set`]); bare `YYYY-MM-DD` ([`DueSpec::Date`]).
+//! - [`AtSpec`] — the host-local alarm `--at` / `"at <t>"` dialect
+//!   shared by CLI `timers add --at` and GUI `parse_timer_when` /
+//!   `parse_rule_when` (#1761): does not trim whitespace; RFC-3339 with
+//!   an explicit offset ([`AtSpec::Instant`]); bare `YYYY-MM-DD`
+//!   host-local midnight ([`AtSpec::Date`]); `HH:MM[:SS]` today
+//!   host-local rolling to tomorrow when `<= now` ([`AtSpec::Time`]).
 //!
-//! Both fronts route every bare `YYYY-MM-DD` parse through
+//! All three dialects route every bare `YYYY-MM-DD` parse through
 //! [`parse_calendar_date`] so the D-4 deliberate non-padded-field
 //! leniency boundary (`docs/coding_guidelines.org` §2.1, #873) has a
 //! single owner.
@@ -262,6 +268,82 @@ impl DueSpec {
             Self::Set(dt) => Some(dt),
             Self::Date(date) => Some(bare.stamp(day, date)),
             Self::Clear => None,
+        }
+    }
+}
+
+/// Host-local alarm `--at` / `"at <t>"` AST shared by the CLI
+/// (`timers add --at`) and the GUI (`parse_timer_when` /
+/// `parse_rule_when`, issue #1761).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtSpec {
+    /// Explicit-offset RFC-3339 timestamp, normalized to UTC.
+    Instant(DateTime<Utc>),
+    /// Bare `YYYY-MM-DD` via [`parse_calendar_date`] (host-local
+    /// midnight).
+    Date(NaiveDate),
+    /// Wall-clock `HH:MM` or `HH:MM:SS` (today host-local, rolling to
+    /// tomorrow when `<= now`).
+    Time(NaiveTime),
+}
+
+impl AtSpec {
+    /// Parses a host-local alarm `--at` value without trimming
+    /// whitespace.
+    ///
+    /// Accepts, in order:
+    /// 1. RFC-3339 with an explicit offset (normalized to UTC),
+    /// 2. bare `YYYY-MM-DD` via [`parse_calendar_date`] (D-4 non-padded
+    ///    leniency),
+    /// 3. wall-clock `HH:MM` or `HH:MM:SS`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DateEntryError`] when `raw` matches none of the three
+    /// alarm forms (including surrounding whitespace).
+    pub fn parse(raw: &str) -> Result<Self, DateEntryError> {
+        if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
+            return Ok(Self::Instant(dt.with_timezone(&Utc)));
+        }
+        if let Ok(date) = parse_calendar_date(raw) {
+            return Ok(Self::Date(date));
+        }
+        NaiveTime::parse_from_str(raw, "%H:%M")
+            .or_else(|_| NaiveTime::parse_from_str(raw, "%H:%M:%S"))
+            .map(Self::Time)
+            .map_err(|_| DateEntryError)
+    }
+
+    /// Resolves this alarm spec against `now` in the injected local
+    /// zone `tz`:
+    /// - [`AtSpec::Instant`] returns verbatim;
+    /// - [`AtSpec::Date`] resolves local midnight via [`resolve_local`];
+    /// - [`AtSpec::Time`] resolves `today` (in `tz`) at that wall clock
+    ///   and rolls to `today.succ_opt()` whenever the resolved instant
+    ///   is `<= now`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DateEntryError`] on a DST gap/overlap (on `today` or
+    /// the rolled `tomorrow`) or calendar date overflow.
+    pub fn resolve(
+        self,
+        now: DateTime<Utc>,
+        tz: &impl chrono::TimeZone,
+    ) -> Result<DateTime<Utc>, DateEntryError> {
+        match self {
+            Self::Instant(dt) => Ok(dt),
+            Self::Date(date) => resolve_local(date.and_time(NaiveTime::MIN), tz),
+            Self::Time(time) => {
+                let today = now.with_timezone(tz).date_naive();
+                let instant = resolve_local(today.and_time(time), tz)?;
+                if instant <= now {
+                    let tomorrow = today.succ_opt().ok_or(DateEntryError)?;
+                    resolve_local(tomorrow.and_time(time), tz)
+                } else {
+                    Ok(instant)
+                }
+            }
         }
     }
 }
@@ -730,6 +812,140 @@ mod tests {
         }
     }
 
+    // ---- AtSpec ---------------------------------------------------------
+
+    #[test]
+    fn at_spec_accepts_rfc3339_dates_and_wall_clock_times() {
+        let plus2 = FixedOffset::east_opt(2 * 3600).unwrap();
+
+        // Arm 1: RFC-3339 normalized to UTC; resolve returns verbatim regardless of now/tz.
+        let utc_instant = Utc.with_ymd_and_hms(2026, 10, 24, 9, 0, 0).unwrap();
+        let z = AtSpec::parse("2026-10-24T09:00:00Z").expect("Z");
+        let off = AtSpec::parse("2026-10-24T11:00:00+02:00").expect("+02:00");
+        assert_eq!(z, AtSpec::Instant(utc_instant));
+        assert_eq!(off, AtSpec::Instant(utc_instant));
+        assert_eq!(z.resolve(now(), &Utc), Ok(utc_instant));
+        assert_eq!(z.resolve(now(), &plus2), Ok(utc_instant));
+        assert_eq!(z.resolve(now(), &DstTz), Ok(utc_instant));
+
+        // Arm 2: bare date (padded + D-4 non-padded) resolves to local midnight.
+        let jan3 = NaiveDate::from_ymd_opt(2030, 1, 3).unwrap();
+        for text in ["2030-01-03", "2030-1-3", "2030-01-3", "2030-1-03"] {
+            let parsed = AtSpec::parse(text).expect(text);
+            assert_eq!(parsed, AtSpec::Date(jan3), "{text}");
+            assert_eq!(
+                parsed.resolve(now(), &Utc),
+                Ok(Utc.with_ymd_and_hms(2030, 1, 3, 0, 0, 0).unwrap()),
+                "{text} Utc"
+            );
+            assert_eq!(
+                parsed.resolve(now(), &plus2),
+                Ok(Utc.with_ymd_and_hms(2030, 1, 2, 22, 0, 0).unwrap()),
+                "{text} +02:00"
+            );
+            assert_eq!(
+                parsed.resolve(now(), &DstTz),
+                Ok(Utc.with_ymd_and_hms(2030, 1, 2, 23, 0, 0).unwrap()),
+                "{text} DstTz winter"
+            );
+        }
+        // Summer date in DstTz (+02:00).
+        assert_eq!(
+            AtSpec::parse("2030-07-01").unwrap().resolve(now(), &DstTz),
+            Ok(Utc.with_ymd_and_hms(2030, 6, 30, 22, 0, 0).unwrap())
+        );
+
+        // Arm 3: HH:MM and HH:MM:SS — strictly future stays today, strictly past
+        // and exact boundary (`instant == now`) roll to tomorrow.
+        let ref_now = Utc.with_ymd_and_hms(2030, 1, 31, 10, 0, 0).unwrap(); // 12:00 +02:00
+        let future = AtSpec::parse("15:30").expect("future HH:MM");
+        assert_eq!(
+            future,
+            AtSpec::Time(NaiveTime::from_hms_opt(15, 30, 0).unwrap())
+        );
+        assert_eq!(
+            future.resolve(ref_now, &plus2),
+            Ok(Utc.with_ymd_and_hms(2030, 1, 31, 13, 30, 0).unwrap())
+        );
+
+        let past = AtSpec::parse("09:30").expect("past HH:MM");
+        assert_eq!(
+            past.resolve(ref_now, &plus2),
+            Ok(Utc.with_ymd_and_hms(2030, 2, 1, 7, 30, 0).unwrap())
+        );
+
+        // Exact boundary (`instant == now`) MUST roll to tomorrow (kills `<=` → `<`).
+        let exact = AtSpec::parse("12:00:00").expect("exact HH:MM:SS");
+        assert_eq!(
+            exact,
+            AtSpec::Time(NaiveTime::from_hms_opt(12, 0, 0).unwrap())
+        );
+        assert_eq!(
+            exact.resolve(ref_now, &plus2),
+            Ok(Utc.with_ymd_and_hms(2030, 2, 1, 10, 0, 0).unwrap())
+        );
+
+        // Seconds strictly future stay today.
+        let plus_one_sec = AtSpec::parse("12:00:01").expect("HH:MM:SS");
+        assert_eq!(
+            plus_one_sec.resolve(ref_now, &plus2),
+            Ok(Utc.with_ymd_and_hms(2030, 1, 31, 10, 0, 1).unwrap())
+        );
+    }
+
+    #[test]
+    fn at_spec_refuses_untrimmed_and_malformed_inputs() {
+        for bad in [
+            " 09:30 ",
+            " 2030-01-03 ",
+            " 2026-10-24T09:00:00Z ",
+            "",
+            "   ",
+            "soon",
+            "25:00",
+            "12:60",
+            "2030-02-29",
+            "2026-10-24T09:00:00",
+            "2030-01-03 14:30",
+        ] {
+            assert_eq!(AtSpec::parse(bad), Err(DateEntryError), "{bad}");
+        }
+    }
+
+    #[test]
+    fn at_spec_dst_refusals_and_max_date_rollover() {
+        let gap_time = AtSpec::parse("02:30").unwrap();
+
+        // Gap on `today` (2030-03-10 00:30 local = 2030-03-09 23:30 UTC).
+        let spring_morning = Utc.with_ymd_and_hms(2030, 3, 9, 23, 30, 0).unwrap();
+        assert_eq!(
+            gap_time.resolve(spring_morning, &DstTz),
+            Err(DateEntryError)
+        );
+
+        // Overlap on `today` (2030-11-03 00:30 local = 2030-11-02 22:30 UTC).
+        let fall_morning = Utc.with_ymd_and_hms(2030, 11, 2, 22, 30, 0).unwrap();
+        assert_eq!(gap_time.resolve(fall_morning, &DstTz), Err(DateEntryError));
+
+        // Gap on rolled `tomorrow` (2030-03-09 10:00 local = 09:00 UTC → 02:30 already past → rolls to 2030-03-10 02:30 gap).
+        let eve_spring = Utc.with_ymd_and_hms(2030, 3, 9, 9, 0, 0).unwrap();
+        assert_eq!(gap_time.resolve(eve_spring, &DstTz), Err(DateEntryError));
+
+        // Overlap on rolled `tomorrow` (2030-11-02 10:00 local = 08:00 UTC → 02:30 already past → rolls to 2030-11-03 02:30 overlap).
+        let eve_fall = Utc.with_ymd_and_hms(2030, 11, 2, 8, 0, 0).unwrap();
+        assert_eq!(gap_time.resolve(eve_fall, &DstTz), Err(DateEntryError));
+
+        // `NaiveDate::MAX` rollover refuses without panicking.
+        let max_noon = DateTime::<Utc>::from_naive_utc_and_offset(
+            NaiveDate::MAX.and_hms_opt(12, 0, 0).unwrap(),
+            Utc,
+        );
+        assert_eq!(
+            AtSpec::parse("09:00").unwrap().resolve(max_noon, &Utc),
+            Err(DateEntryError)
+        );
+    }
+
     // ---- Cross-dialect parity -------------------------------------------
 
     #[test]
@@ -821,6 +1037,23 @@ mod tests {
         }
 
         #[test]
+        fn at_spec_time_resolves_strictly_after_now(
+            hour in 0u32..24u32,
+            min in 0u32..60u32,
+            sec in 0u32..60u32,
+            offset_hours in -12i32..=12i32,
+        ) {
+            let text = format!("{hour:02}:{min:02}:{sec:02}");
+            let tz = FixedOffset::east_opt(offset_hours * 3600).unwrap();
+            let spec = AtSpec::parse(&text).unwrap();
+            let resolved = spec.resolve(now(), &tz).unwrap();
+            prop_assert!(resolved > now());
+            let local = resolved.with_timezone(&tz);
+            prop_assert_eq!(local.time(), NaiveTime::from_hms_opt(hour, min, sec).unwrap());
+            prop_assert!(resolved - now() <= TimeDelta::try_days(1).unwrap());
+        }
+
+        #[test]
         fn arbitrary_input_never_panics(input in ".*") {
             let utc_cal = calendar(0);
             let _ = parse_calendar_date(&input);
@@ -832,6 +1065,9 @@ mod tests {
             if let Ok(spec) = DueSpec::parse(&input) {
                 let _ = spec.resolve_stamp(&utc_cal, BareDateStamp::DayStart);
                 let _ = spec.resolve_stamp(&utc_cal, BareDateStamp::DayEnd);
+            }
+            if let Ok(at) = AtSpec::parse(&input) {
+                let _ = at.resolve(now(), &Utc);
             }
         }
     }
