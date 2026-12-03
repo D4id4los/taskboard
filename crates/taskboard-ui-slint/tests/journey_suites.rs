@@ -29,6 +29,8 @@ mod batch2a_undo_tracking_journeys;
 mod batch2b_keymap_history_polish_journeys;
 #[path = "journeys/batch3a1_pickers_create_schedule_journeys.rs"]
 mod batch3a1_pickers_create_schedule_journeys;
+#[path = "journeys/batch3b_alarm_wayland_focus_polish_journeys.rs"]
+mod batch3b_alarm_wayland_focus_polish_journeys;
 #[path = "journeys/board_basics_and_geometry_journeys.rs"]
 mod board_basics_and_geometry_journeys;
 #[path = "journeys/board_ceremonies_journeys.rs"]

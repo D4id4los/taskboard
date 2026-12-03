@@ -63,7 +63,7 @@ axes = { scale = 1.0, width = 1000, height = 900 }
 [[golden]]
 name = "focus-overlay-1.0-1000"
 fixture = "golden_state_enriched_at + FocusTiming settings"
-state = "concentration overlay; work caption + pool + quick note (enriched base)"
+state = "concentration overlay host-mounted on ModalDialogHost; the visible scrim behind the content-hugging centered panel; work caption + pool + quick note (enriched base; 2026-12-03 Batch 3b #1406 ruling 29b host migration)"
 axes = { scale = 1.0, width = 1000, height = 900 }
 
 [[golden]]
@@ -429,7 +429,7 @@ axes = { scale = 1.0, width = 1000, height = 900 }
 [[golden]]
 name = "focus-overlay-light-1.0-1000"
 fixture = "golden_state_enriched_at + FocusTiming settings"
-state = "concentration overlay; work caption + pool + quick note; the light palette (#1437 D7 subset; dark twin: focus-overlay-1.0-1000)"
+state = "concentration overlay host-mounted on ModalDialogHost; the visible scrim behind the content-hugging centered panel; work caption + pool + quick note; the light palette (#1437 D7 subset; dark twin: focus-overlay-1.0-1000; 2026-12-03 Batch 3b #1406 ruling 29b host migration)"
 axes = { scale = 1.0, width = 1000, height = 900 }
 
 [[golden]]

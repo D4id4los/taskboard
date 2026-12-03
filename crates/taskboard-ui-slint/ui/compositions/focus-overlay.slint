@@ -6,7 +6,9 @@
 // rows all arrive derived from the Rust model pass; the tree computes
 // nothing. The session itself is ordinary time tracking — Start and
 // Stop ride the landed tracking verbs' callbacks; the Exit affordance
-// is Escape/the toggle stroke/the scrim (the app-window mounts the
+// is Escape/the toggle stroke/the scrim (the host's dismissal layer —
+// the overlay mounts as the `ModalDialogHost` body, the Batch 3b
+// #1406 migration: the host paints the panel chrome and the visible
 // scrim), never a second quit path.
 
 import { Theme, Typography, RoleText, Semantic } from "../theme.slint";
@@ -54,14 +56,13 @@ export component FocusOverlay inherits Rectangle {
     callback switcher-activated(int);
     callback stop-clicked();
 
-    background: Theme.surface-raised;
-    border-radius: Theme.radius-medium;
-    border-width: Theme.focus-ring-width;
-    border-color: Semantic.focus-ring;
-    drop-shadow-blur: Theme.shadow-blur;
-
+    // The visual shell (background/radius/border/shadow) is the
+    // HOST panel's (the #1406 migration): the composition carries no
+    // chrome of its own — it fills the host's body slot, whose
+    // `space-2` padding composes with this `space-1` back to the
+    // retired free mount's `space-3` inset.
     VerticalLayout {
-        padding: Theme.space-3;
+        padding: Theme.space-1;
         spacing: Theme.space-2;
 
         RoleText {

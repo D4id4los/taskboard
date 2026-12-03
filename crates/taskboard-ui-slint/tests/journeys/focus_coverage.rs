@@ -132,10 +132,6 @@ const EXEMPT: &[(&str, &str)] = &[
          capture dialog closes on Escape — the layer is the host's, \
          not the site's backdrop",
     ),
-    (
-        "TouchArea:AppWindow::focus-overlay-backdrop",
-        "modal dismissal surface; the overlay closes on its toggle/Escape",
-    ),
     // The board dead-zone click-out (#1543): the dismissal-backdrop
     // class — a pointer convenience whose keyboard twin is the
     // Escape settle (click ≡ key §7.1: both route the one settle
@@ -1767,10 +1763,13 @@ fn timer_setter_walk_stays_inside() {
 fn focus_overlay_has_no_pointer_only_controls() {
     run(|| {
         let mounted = focus_overlay_fixture();
+        // The host's dismissal layer IS the backdrop now (the #1406
+        // migration): the retired composition-local entry is gone, the
+        // vocabulary's host dismissal is the expected hit.
         assert_modal_scan(
             &mounted,
             "FocusOverlay",
-            &["TouchArea:AppWindow::focus-overlay-backdrop"],
+            &["TouchArea:ModalDialogHost::dismissal"],
         );
     });
 }
