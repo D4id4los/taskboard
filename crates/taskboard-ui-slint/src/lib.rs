@@ -27,7 +27,7 @@ pub use timers::TOOLTIP_DELAY_MS;
 
 pub mod actions;
 pub mod adapter;
-pub(crate) mod alarms;
+pub mod alarms;
 pub mod board_presets;
 pub mod due_edit;
 pub(crate) mod export_dialog;
@@ -154,6 +154,15 @@ pub struct UiSettings {
     /// kiosk hand-over carries it too but the fullscreen arm owns the
     /// window (the structural bypass, D6).
     pub window_geometry: Option<geometry::WindowGeometry>,
+    /// The device-local alarm window's dragged placement (#1321,
+    /// US-56/S3): the minted restore value (`None` = the
+    /// compositor-default placement — a refused or absent stored
+    /// table never blocks UI start, the `window_geometry` lenient
+    /// hand-over). Applied at the alarm window's FIRST mount through
+    /// the placement sink, before the show; the kiosk hand-over
+    /// carries it too but the appliance mounts no alarm window at
+    /// all (the R3.5.3 fence).
+    pub alarm_window_placement: Option<alarms::AlarmPlacement>,
     /// The kiosk display-mode rotation (K13, issue #363): minted
     /// app-side from the validated `[kiosk.rotation]` table — the
     /// hand-over carries typed values only. `None` is no rotation:
@@ -184,6 +193,7 @@ impl Default for UiSettings {
             kiosk: false,
             kiosk_rotation: None,
             window_geometry: None,
+            alarm_window_placement: None,
             stack_widths: BTreeMap::new(),
             connectors: Vec::new(),
             boards: Vec::new(),
@@ -286,6 +296,21 @@ struct AlarmLanes {
     /// committed setting is visible at the next alarm without
     /// rebuilding the lazy window.
     snooze: std::rc::Rc<std::cell::Cell<chrono::TimeDelta>>,
+    /// The restored placement (#1321, US-56/S3): applied at the FIRST
+    /// mount through the placement sink before the show — a later
+    /// pass never re-teleports a dragged window (the apply-once
+    /// latch, [`AlarmLanes::placement_sent`]).
+    placement: Option<alarms::AlarmPlacement>,
+    /// The apply-once latch for [`AlarmLanes::placement`]: set when
+    /// the first mount consumed the restore (applied or structurally
+    /// inert); every later pass reads it false-side.
+    placement_sent: std::cell::Cell<bool>,
+    /// The UI request lane's half (#1321): the placement capture
+    /// points (the delta arm's release seam and the pass's hide leg)
+    /// send the live position through it — a full/closed inbox logs
+    /// the drop (the lane's standing posture). The `commands` field's
+    /// twin.
+    requests: mpsc::Sender<requests::UiRequest>,
 }
 
 // -- test seams (the lib flow/buffer harnesses; never shipped) ------
@@ -382,10 +407,16 @@ pub fn mount(
         None
     } else {
         let commands = commands.clone();
+        // The request lane's half rides the lanes too (#1321): the
+        // placement capture points send through it; the original
+        // moves into the adapter below.
+        let requests = requests.clone();
         Some(std::rc::Rc::new(install_alarm_lanes(
             commands,
+            requests,
             settings.boot_offset,
             settings.keymap.clone(),
+            settings.alarm_window_placement,
         )))
     };
     let status_timer = std::rc::Rc::new(slint::Timer::default());
@@ -466,8 +497,10 @@ pub fn mount(
 /// grants it (on Wayland both properties no-op by construction).
 fn install_alarm_lanes(
     commands: mpsc::Sender<StateCommand>,
+    requests: mpsc::Sender<requests::UiRequest>,
     boot_offset: chrono::FixedOffset,
     keymap: keymap::Keymap,
+    placement: Option<alarms::AlarmPlacement>,
 ) -> AlarmLanes {
     AlarmLanes {
         window: std::cell::RefCell::new(None),
@@ -481,6 +514,9 @@ fn install_alarm_lanes(
         snooze: std::rc::Rc::new(std::cell::Cell::new(
             crate::presentation::ALARM_WINDOW_SNOOZE,
         )),
+        placement,
+        placement_sent: std::cell::Cell::new(false),
+        requests,
     }
 }
 

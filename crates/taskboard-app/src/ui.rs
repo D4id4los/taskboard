@@ -268,6 +268,24 @@ pub fn resolve_ui_settings(
         window_geometry: ui.window_geometry.and_then(|raw| {
             taskboard_ui_slint::geometry::WindowGeometry::new(raw.x, raw.y, raw.width, raw.height)
         }),
+        // The alarm window's placement restore (#1321): the raw
+        // table's two-f64 cells mint here (the geometry hand-over's
+        // twin) — `f32::try_from` refuses non-finite/overflowing f64
+        // cells and the UI crate's `AlarmPlacement::try_new` refuses
+        // the rest (a value beyond any real desktop span is a corrupt
+        // table, not a position); a refused value hands `None` (the
+        // compositor-default placement) and never blocks UI start.
+        alarm_window_placement: ui.alarm_window_placement.and_then(|raw| {
+            // The f64→f32 narrowing (the cells' display type vs the
+            // sink's f32): `as` loses only impossible precision — the
+            // honest refusals run after it (a non-finite f64 and any
+            // magnitude past f32's finite range narrow to a
+            // non-finite f32, which the mint refuses; the mint's own
+            // `MAX_SPAN` ceiling refuses the rest).
+            #[allow(clippy::cast_possible_truncation)] // documented above
+            let narrow = |v: f64| v as f32;
+            taskboard_ui_slint::alarms::AlarmPlacement::try_new(narrow(raw.x), narrow(raw.y))
+        }),
     };
     (settings, built.findings)
 }
@@ -1426,6 +1444,7 @@ mod keymap_resolution_tests {
             scale: 1.25,
             theme: "dark".to_owned(),
             window_geometry: None,
+            alarm_window_placement: None,
             stack_widths: BTreeMap::new(),
             keymap: KeymapSection {
                 preset: KeymapPreset::Standard,
@@ -1594,6 +1613,59 @@ mod keymap_resolution_tests {
             chrono::FixedOffset::east_opt(0).expect("zero"),
         );
         assert_eq!(settings.window_geometry, None);
+    }
+
+    /// T6 — the placement mint's lenient read at the hand-over
+    /// (#1321, the geometry test's twin): a valid table hands a
+    /// minted `Some` (negative coordinates are legitimate
+    /// geography); non-finite and beyond-any-desktop values hand
+    /// `None` — and the call still returns (a hostile placement
+    /// never blocks UI start, Q15/D3; the compositor default
+    /// stands).
+    #[test]
+    fn resolve_mints_the_alarm_placement_leniently() {
+        let (settings, _) = resolve_ui_settings(
+            &crate::config::UiSection {
+                alarm_window_placement: Some(crate::config::AlarmWindowPlacementTable {
+                    x: -300.5,
+                    y: 120.0,
+                }),
+                ..crate::config::UiSection::default()
+            },
+            chrono::FixedOffset::east_opt(0).expect("zero"),
+        );
+        let minted = settings
+            .alarm_window_placement
+            .expect("the valid table mints");
+        assert_eq!((minted.x(), minted.y()), (-300.5, 120.0));
+
+        let f = |x: f64, y: f64| crate::config::AlarmWindowPlacementTable { x, y };
+        for hostile in [
+            f(f64::NAN, 0.0),
+            f(0.0, f64::INFINITY),
+            f(2.0e6, 0.0),
+            f(0.0, -2.0e6),
+            f(f64::MAX, 0.0),
+        ] {
+            let (settings, _) = resolve_ui_settings(
+                &crate::config::UiSection {
+                    alarm_window_placement: Some(hostile),
+                    ..crate::config::UiSection::default()
+                },
+                chrono::FixedOffset::east_opt(0).expect("zero"),
+            );
+            assert_eq!(
+                settings.alarm_window_placement, None,
+                "a hostile placement hands None"
+            );
+        }
+
+        // Absent: `None`, same as refused.
+        let (settings, _) = resolve_ui_settings(
+            &crate::config::UiSection::default(),
+            chrono::FixedOffset::east_opt(0).expect("zero"),
+        );
+        assert_eq!(settings.alarm_window_placement, None);
     }
 
     /// A1 (r2 D32) — the board-selector resolution over a hand-built

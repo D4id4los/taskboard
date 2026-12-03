@@ -77,6 +77,7 @@ impl AlarmPlacementSink for FakeSink {
 
 /// Owned-sink adapter over the shared fake (the applier takes the
 /// sink by value; the tests share the recording fake through `Rc`).
+#[derive(Clone)]
 struct SinkHandle(Rc<FakeSink>);
 
 impl AlarmPlacementSink for SinkHandle {
@@ -235,6 +236,7 @@ fn mount_with_sink(
         &snooze_lane,
         SinkHandle(Rc::clone(sink)),
         wayland,
+        None,
     );
     let model = vec![taskboard_ui_slint::AlarmRowModel {
         title: "tea is ready".into(),

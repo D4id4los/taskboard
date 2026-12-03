@@ -783,6 +783,15 @@ pub struct UiSection {
     /// absent so geometry-less configs serialize unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_geometry: Option<WindowGeometryTable>,
+    /// The device-local alarm window's dragged placement (#1321): the
+    /// last dragged top-left corner in logical pixels, restored at the
+    /// alarm window's first mount. Written only by the UI request
+    /// forwarder (the single-writer rule); a refused value mints to
+    /// `None` at the hand-over (the `window_geometry` lenient-read
+    /// contract) and never blocks UI start. Skipped when absent so
+    /// placement-less configs serialize unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alarm_window_placement: Option<AlarmWindowPlacementTable>,
 }
 
 /// The raw serde shape of `[ui.window_geometry]` (#412): four
@@ -804,6 +813,22 @@ pub struct WindowGeometryTable {
     pub height: i64,
 }
 
+/// The raw serde shape of `[ui.alarm_window_placement]` (#1321): the
+/// dragged top-left corner in logical pixels — the
+/// `WindowGeometryTable` shape's two-field twin. `f64` cells so
+/// `config print` echoes stored values verbatim (Slint's logical
+/// positions are `f32`; the semantic ceiling lives in the UI crate's
+/// `AlarmPlacement::try_new` mint at the hand-over) — this struct is
+/// deliberately shape-only.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlarmWindowPlacementTable {
+    /// The dragged corner's x, logical pixels (may be negative).
+    pub x: f64,
+    /// The dragged corner's y, logical pixels (may be negative).
+    pub y: f64,
+}
+
 impl Default for UiSection {
     fn default() -> Self {
         Self {
@@ -817,6 +842,7 @@ impl Default for UiSection {
             review_window_long_days: default_review_window_long_days(),
             timer_preset_mins: default_timer_preset_mins(),
             window_geometry: None,
+            alarm_window_placement: None,
         }
     }
 }
@@ -3368,6 +3394,62 @@ mod tests {
             "[ui.window_geometry]\nx = 0\ny = 0\nwidth = 100\nheight = 100\nmaximized = true\n",
         ))
         .extract();
+        assert!(result.is_err(), "the hostile table refuses");
+    }
+
+    /// T5 — the `alarm_window_placement` table round-trips verbatim,
+    /// including a negative coordinate (left-of-primary geography);
+    /// the `window_geometry` test's two-field twin (#1321).
+    #[test]
+    fn ui_alarm_window_placement_round_trips_with_negative_coordinates() {
+        let toml = "[ui.alarm_window_placement]\nx = -300.5\ny = 120.0\n";
+        let round: AppConfig = Figment::from(Serialized::defaults(AppConfig::default()))
+            .merge(Toml::string(toml))
+            .extract()
+            .expect("the placement table decodes");
+        assert_eq!(
+            round.ui.alarm_window_placement,
+            Some(crate::config::AlarmWindowPlacementTable {
+                x: -300.5,
+                y: 120.0
+            })
+        );
+
+        // The serializing half: a present key serializes back as the
+        // two float cells.
+        let serialized = serde_json::to_value(round.ui).expect("serialize");
+        let placement = serialized.get("alarm_window_placement").expect("present");
+        assert_eq!(placement.get("x"), Some(&serde_json::json!(-300.5)));
+        assert_eq!(placement.get("y"), Some(&serde_json::json!(120.0)));
+    }
+
+    /// T5 — old configs parse unchanged: an absent key is `None`, and
+    /// the default section serializes without the key (no husk).
+    #[test]
+    fn ui_alarm_window_placement_absent_key_is_none_and_serializes_to_nothing() {
+        let round: AppConfig = Figment::from(Serialized::defaults(AppConfig::default()))
+            .merge(Toml::string("[ui]\nscale = 1.5\n"))
+            .extract()
+            .expect("a placement-less config decodes");
+        assert_eq!(round.ui.alarm_window_placement, None, "old configs parse");
+
+        let serialized = serde_json::to_value(AppConfig::default().ui).expect("serialize");
+        assert!(
+            serialized.get("alarm_window_placement").is_none(),
+            "the default section serializes without the key"
+        );
+    }
+
+    /// T5 — an unknown key inside the placement table is a decode
+    /// error (the `deny_unknown_fields` shape discipline).
+    #[test]
+    fn ui_alarm_window_placement_unknown_key_is_a_decode_error() {
+        let result: Result<AppConfig, _> =
+            Figment::from(Serialized::defaults(AppConfig::default()))
+                .merge(Toml::string(
+                    "[ui.alarm_window_placement]\nx = 0\ny = 0\nwidth = 100\n",
+                ))
+                .extract();
         assert!(result.is_err(), "the hostile table refuses");
     }
 

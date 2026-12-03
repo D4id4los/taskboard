@@ -40,7 +40,9 @@ use taskboard_ui_slint::requests::{
 
 use crate::bootstrap::ConnectorControl;
 use crate::commands::CommandError;
-use crate::config::{AppConfig, ConfigError, ConnectorCfg, SinkChoice, SyncBackend};
+use crate::config::{
+    AlarmWindowPlacementTable, AppConfig, ConfigError, ConnectorCfg, SinkChoice, SyncBackend,
+};
 use crate::migration::url_host;
 use crate::secrets::{CredentialError, CredentialStore};
 
@@ -233,11 +235,13 @@ pub fn spawn_ui_request_forwarder(
     tokio::spawn(async move {
         let mut pending_widths: BTreeMap<uuid::Uuid, BTreeMap<uuid::Uuid, u32>> = BTreeMap::new();
         let mut pending_geometry: Option<WindowGeometry> = None;
+        let mut pending_alarm_placement: Option<AlarmWindowPlacementTable> = None;
         loop {
             let Some(request) = requests.recv().await else {
                 flush(
                     &mut pending_widths,
                     &mut pending_geometry,
+                    &mut pending_alarm_placement,
                     &workspace.config_write_path,
                     &state.load(),
                 );
@@ -253,6 +257,15 @@ pub fn spawn_ui_request_forwarder(
                     // last rect (the full-snapshot semantics).
                     pending_geometry = Some(geometry);
                 }
+                UiRequest::AlarmWindowPlacementChanged { placement } => {
+                    // Latest wins (#1321): a capture burst collapses
+                    // to the last position (the geometry lane's
+                    // semantics).
+                    pending_alarm_placement = Some(AlarmWindowPlacementTable {
+                        x: f64::from(placement.x()),
+                        y: f64::from(placement.y()),
+                    });
+                }
                 UiRequest::StatusQuery { reply } => {
                     answer_status_query(&workspace, reply);
                     continue;
@@ -262,7 +275,7 @@ pub fn spawn_ui_request_forwarder(
                     continue;
                 }
             }
-            // The debounce quiet window (both debounced lanes): a
+            // The debounce quiet window (the debounced lanes): a
             // late debounced request merges and restarts it; a
             // settings request is executed on the spot (never
             // debounced); close flushes; elapsed falls through to the
@@ -275,6 +288,12 @@ pub fn spawn_ui_request_forwarder(
                     Ok(Some(UiRequest::WindowGeometryChanged { geometry })) => {
                         pending_geometry = Some(geometry);
                     }
+                    Ok(Some(UiRequest::AlarmWindowPlacementChanged { placement })) => {
+                        pending_alarm_placement = Some(AlarmWindowPlacementTable {
+                            x: f64::from(placement.x()),
+                            y: f64::from(placement.y()),
+                        });
+                    }
                     Ok(Some(UiRequest::StatusQuery { reply })) => {
                         answer_status_query(&workspace, reply);
                     }
@@ -285,6 +304,7 @@ pub fn spawn_ui_request_forwarder(
                         flush(
                             &mut pending_widths,
                             &mut pending_geometry,
+                            &mut pending_alarm_placement,
                             &workspace.config_write_path,
                             &state.load(),
                         );
@@ -297,6 +317,7 @@ pub fn spawn_ui_request_forwarder(
             flush(
                 &mut pending_widths,
                 &mut pending_geometry,
+                &mut pending_alarm_placement,
                 &workspace.config_write_path,
                 &state.load(),
             );
@@ -357,18 +378,19 @@ fn prune_widths(
 }
 
 /// The flush: prune, then one read-merge-write over the config
-/// overlay covering both pending subtrees (D7 — one document, one
+/// overlay covering the pending subtrees (D7 — one document, one
 /// atomic write, the R6 single-writer discipline). Errors are warned
 /// and swallowed — the pending state is dropped either way; the next
 /// received request re-sends the full snapshot.
 fn flush(
     pending_widths: &mut BTreeMap<uuid::Uuid, BTreeMap<uuid::Uuid, u32>>,
     pending_geometry: &mut Option<WindowGeometry>,
+    pending_alarm_placement: &mut Option<AlarmWindowPlacementTable>,
     config_write_path: &std::path::Path,
     state: &AppState,
 ) {
     let had_widths = !pending_widths.is_empty();
-    if !had_widths && pending_geometry.is_none() {
+    if !had_widths && pending_geometry.is_none() && pending_alarm_placement.is_none() {
         return; // nothing was ever received: no write at all
     }
     // `None` widths = the subtree stays untouched this flush (a
@@ -382,7 +404,13 @@ fn flush(
         None
     };
     let geometry = pending_geometry.take();
-    if let Err(err) = overlay_ui(config_write_path, pruned.as_ref(), geometry.as_ref()) {
+    let alarm_placement = pending_alarm_placement.take();
+    if let Err(err) = overlay_ui(
+        config_write_path,
+        pruned.as_ref(),
+        geometry.as_ref(),
+        alarm_placement.as_ref(),
+    ) {
         tracing::warn!(error = %err, "ui-config overlay write failed; the next event retries");
     }
 }
@@ -395,7 +423,7 @@ fn overlay_stack_widths(
     path: &std::path::Path,
     widths: &BTreeMap<uuid::Uuid, BTreeMap<uuid::Uuid, u32>>,
 ) -> std::io::Result<()> {
-    overlay_ui(path, Some(widths), None)
+    overlay_ui(path, Some(widths), None, None)
 }
 
 /// The one-document overlay (D7): applies the pending subtrees —
@@ -406,6 +434,7 @@ fn overlay_ui(
     path: &std::path::Path,
     widths: Option<&BTreeMap<uuid::Uuid, BTreeMap<uuid::Uuid, u32>>>,
     geometry: Option<&WindowGeometry>,
+    alarm_placement: Option<&AlarmWindowPlacementTable>,
 ) -> std::io::Result<()> {
     let mut doc = crate::config::overlay_document(path)?;
     let ui = doc
@@ -420,6 +449,9 @@ fn overlay_ui(
     }
     if let Some(geometry) = geometry {
         apply_window_geometry(ui, geometry);
+    }
+    if let Some(placement) = alarm_placement {
+        apply_alarm_window_placement(ui, placement);
     }
     crate::config::write_config_atomic(path, doc.to_string().as_str())
 }
@@ -469,6 +501,17 @@ fn apply_window_geometry(ui: &mut toml_edit::Table, geometry: &WindowGeometry) {
     ui.insert("window_geometry", toml_edit::Item::Table(subtree));
 }
 
+/// The `[ui.alarm_window_placement]` subtree applier (#1321): the two
+/// logical-pixel cells of the pending dragged corner — the geometry
+/// applier's two-field twin. No liveness prune — nothing in the
+/// engine state can invalidate a desktop position.
+fn apply_alarm_window_placement(ui: &mut toml_edit::Table, placement: &AlarmWindowPlacementTable) {
+    let mut subtree = toml_edit::Table::new();
+    subtree.insert("x", toml_edit::value(placement.x));
+    subtree.insert("y", toml_edit::value(placement.y));
+    ui.insert("alarm_window_placement", toml_edit::Item::Table(subtree));
+}
+
 /// The bounded, offline-first settle after a settings save (the boot
 /// ceremonies' budget; plan F-C2/D3).
 const SAVE_SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
@@ -502,8 +545,10 @@ fn answer_status_query(
 #[allow(clippy::too_many_lines)]
 pub async fn handle_settings(request: UiRequest, workspace: &ConnectionWorkspace) {
     match request {
-        UiRequest::StackWidthsChanged { .. } | UiRequest::WindowGeometryChanged { .. } => {
-            unreachable!("width and geometry snapshots take the debounce path")
+        UiRequest::StackWidthsChanged { .. }
+        | UiRequest::WindowGeometryChanged { .. }
+        | UiRequest::AlarmWindowPlacementChanged { .. } => {
+            unreachable!("width, geometry and placement snapshots take the debounce path")
         }
         UiRequest::StatusQuery { .. } => {
             unreachable!("status queries take the OP3 arm's own path, never the settings lane")
@@ -3692,6 +3737,90 @@ mod tests {
         assert_eq!(
             doc["ui"]["window_geometry"]["x"].as_integer(),
             Some(-500),
+            "the close flush landed"
+        );
+    }
+
+    /// T7 twin (#1321) — two placement snapshots inside the quiet
+    /// window collapse into one write carrying the last position;
+    /// the close flush lands a change sent right before quit.
+    #[tokio::test]
+    async fn alarm_placement_requests_debounce_into_one_write_of_the_latest_position() {
+        // Dated pin: the ambient gate, `clean_ambient`'s doc (#1113).
+        if !clean_ambient() {
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("taskboard.toml");
+        std::fs::write(&path, "[ui]\nscale = 1.0\n").expect("seed");
+        let (state, _, _, _) = fixture_state();
+        let (tx, rx) = ui_request_channel();
+        let (_rest, ws) = owned_workspace(path.clone()).await;
+        let forwarder = spawn_ui_request_forwarder(rx, Arc::new(ArcSwap::from_pointee(state)), ws);
+        tokio::time::pause();
+
+        let placement = |x: f32, y: f32| {
+            taskboard_ui_slint::alarms::AlarmPlacement::try_new(x, y).expect("sane test position")
+        };
+        tx.try_send(UiRequest::AlarmWindowPlacementChanged {
+            placement: placement(10.0, 20.0),
+        })
+        .expect("capacity holds");
+        tx.try_send(UiRequest::AlarmWindowPlacementChanged {
+            placement: placement(30.5, 40.0),
+        })
+        .expect("capacity holds");
+        // Inside the quiet window: nothing written yet.
+        tokio::time::advance(
+            UI_REQUEST_DEBOUNCE
+                .checked_sub(std::time::Duration::from_millis(1))
+                .expect("positive"),
+        )
+        .await;
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !std::fs::read_to_string(&path)
+                .expect("read")
+                .contains("alarm_window_placement"),
+            "the window has not elapsed"
+        );
+        // The window elapses: exactly the last position lands.
+        tokio::time::advance(UI_REQUEST_DEBOUNCE + std::time::Duration::from_millis(1)).await;
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+        }
+        let doc = std::fs::read_to_string(&path)
+            .expect("read")
+            .parse::<toml_edit::DocumentMut>()
+            .expect("parses");
+        let subtree = doc["ui"]["alarm_window_placement"]
+            .as_table()
+            .expect("subtree");
+        assert_eq!(
+            subtree.get("x").and_then(toml_edit::Item::as_float),
+            Some(30.5)
+        );
+        assert_eq!(
+            subtree.get("y").and_then(toml_edit::Item::as_float),
+            Some(40.0)
+        );
+
+        // A change sent right before quit still lands (the close flush).
+        tx.try_send(UiRequest::AlarmWindowPlacementChanged {
+            placement: placement(-500.0, 0.0),
+        })
+        .expect("capacity holds");
+        drop(tx);
+        forwarder.await.expect("forwarder joins cleanly");
+        let doc = std::fs::read_to_string(&path)
+            .expect("read")
+            .parse::<toml_edit::DocumentMut>()
+            .expect("parses");
+        assert_eq!(
+            doc["ui"]["alarm_window_placement"]["x"].as_float(),
+            Some(-500.0),
             "the close flush landed"
         );
     }

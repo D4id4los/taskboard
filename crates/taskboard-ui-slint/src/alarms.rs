@@ -3,9 +3,8 @@
 //! The alarm window's runtime surface (#1357 extraction): the repaint
 //! driver's alarm half (`run_alarm_pass`), the attention channel, the
 //! W-2 drag-position seam (the typed applier, its placement sink trait
-//! and the real window sink), and the window's callback wiring. No
-//! behaviour change — moved verbatim from `lib.rs`, visibility widened
-//! to `pub(crate)` where a root-side caller or test needs it.
+//! and the real window sink), the window's callback wiring, and the
+//! persisted placement's typed mint + capture/apply seams (#1321).
 
 use std::sync::Arc;
 
@@ -16,8 +15,62 @@ use tokio::sync::mpsc;
 use taskboard_domain::{AppState, StateCommand};
 
 use crate::presentation;
+use crate::requests::UiRequest;
 use crate::timers::install_alarm_tooltip;
 use crate::{AlarmLanes, AlarmRowModel, AlarmWindow};
+
+/// The persisted alarm-window placement (US-56, #1321): the dragged
+/// top-left corner in logical pixels. Private fields (the A1
+/// pattern): the only constructor is the fallible
+/// [`AlarmPlacement::try_new`], so everything downstream of a mint
+/// carries minted values — no validate-and-forget.
+///
+/// **Leniency contract** (the `geometry::WindowGeometry` shape):
+/// non-finite coordinates and magnitudes beyond [`AlarmPlacement::
+/// MAX_SPAN`] refuse — a value past any real desktop span is a
+/// corrupt table, not a position; the mint's `None` degrades to the
+/// compositor-default placement (the caller's `None` arm), never a
+/// wrong-position bug. Negative coordinates deliberately mint
+/// (left-of/above the primary monitor is legitimate desktop
+/// geography).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AlarmPlacement {
+    x: f32,
+    y: f32,
+}
+
+impl AlarmPlacement {
+    /// The minting ceiling: a coordinate whose magnitude exceeds one
+    /// million logical px is beyond any real desktop span (the
+    /// documented leniency — the mint refuses rather than clamps).
+    pub const MAX_SPAN: f32 = 1.0e6;
+
+    /// Mints a placement from raw logical-pixel values, `None` on
+    /// refusal (non-finite, or beyond `MAX_SPAN` in either axis).
+    #[must_use]
+    pub fn try_new(x: f32, y: f32) -> Option<Self> {
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        if x.abs() > Self::MAX_SPAN || y.abs() > Self::MAX_SPAN {
+            return None;
+        }
+        Some(Self { x, y })
+    }
+
+    /// The stored top-left corner's x, in logical px.
+    #[must_use]
+    pub const fn x(self) -> f32 {
+        self.x
+    }
+
+    /// The stored top-left corner's y, in logical px.
+    #[must_use]
+    pub const fn y(self) -> f32 {
+        self.y
+    }
+}
+
 /// The repaint driver's alarm half, detached from `UiHandle` so the
 /// closure can hold cheap clones: derive + open/hide + attention (see
 /// the mount tests, which drive it directly).
@@ -50,12 +103,17 @@ pub(crate) fn run_alarm_pass(
             Some(window) => Some(window),
             None => match AlarmWindow::new() {
                 Ok(window) => {
-                    install_alarm_callbacks(
+                    install_alarm_callbacks_with_sink(
                         &window,
                         &lanes.commands,
                         &lanes.rows,
                         &lanes.keymap,
                         &lanes.snooze,
+                        AlarmWindowSink {
+                            window: window.as_weak(),
+                        },
+                        wayland_session(),
+                        Some(&lanes.requests),
                     );
                     Some(window)
                 }
@@ -69,6 +127,27 @@ pub(crate) fn run_alarm_pass(
             *lanes.rows.borrow_mut() = rows;
             return;
         };
+        // The placement restore (US-56/S3, #1321): the stored logical
+        // position applies at the FIRST mount — through the placement
+        // sink (the only position channel; `placement_available() ==
+        // false` on a non-winit backend keeps the arm structurally
+        // inert and the compositor default stands) — before the
+        // show, and exactly once (the apply-once latch: a later pass
+        // never re-teleports a dragged window).
+        if let Some(placement) = lanes.placement.filter(|_| !lanes.placement_sent.get()) {
+            let applied = apply_stored_placement(
+                &AlarmWindowSink {
+                    window: window.as_weak(),
+                },
+                placement,
+            );
+            if !applied {
+                tracing::debug!(
+                    "alarm window: no placement channel; the compositor default stands"
+                );
+            }
+            lanes.placement_sent.set(true);
+        }
         let model: Vec<AlarmRowModel> = rows
             .iter()
             .map(|row| AlarmRowModel {
@@ -95,13 +174,69 @@ pub(crate) fn run_alarm_pass(
         }
         // Held again: the pass owns the lifetime.
         *lanes.window.borrow_mut() = Some(window);
-    } else if let Some(window) = lanes.window.borrow_mut().take()
-        && let Err(err) = window.hide()
-    {
-        tracing::warn!(%err, "alarm window: hide failed");
-        // Dropped: a drained set tears the window down again.
+    } else if let Some(window) = lanes.window.borrow_mut().take() {
+        // The hide leg's placement capture (US-56/S2, #1321): the
+        // compositor arm has no client-side end event, so this read
+        // of the LIVE sink position is the only honest capture of a
+        // compositor-dragged session (the trap-3 law: never a cached
+        // origin). Taken before the hide — the window must still be
+        // alive to read.
+        capture_alarm_placement(
+            &lanes.requests,
+            &AlarmWindowSink {
+                window: window.as_weak(),
+            },
+        );
+        if let Err(err) = window.hide() {
+            tracing::warn!(%err, "alarm window: hide failed");
+            // Dropped: a drained set tears the window down again.
+        }
     }
     *lanes.rows.borrow_mut() = rows;
+}
+
+/// The placement capture (US-56/S1–S2, #1321): reads the sink's LIVE
+/// position (never a cached origin), mints it, and sends one
+/// `UiRequest::AlarmWindowPlacementChanged` — the debounced lane's
+/// latest-wins input. A no-placement-channel sink (non-winit
+/// backend — `position()` would read a placeholder) and a refusing
+/// mint are typed skips, never a bogus persist; a full/closed inbox
+/// logs the drop (the lane's standing posture). The seam the delta
+/// arm's drag-end wiring and the pass's hide leg share (one body —
+/// the capture points can never drift apart).
+pub fn capture_alarm_placement(requests: &mpsc::Sender<UiRequest>, sink: &impl AlarmPlacementSink) {
+    if !sink.placement_available() {
+        tracing::debug!("alarm window: no placement channel; placement capture skipped");
+        return;
+    }
+    let (x, y) = sink.position();
+    let Some(placement) = AlarmPlacement::try_new(x, y) else {
+        tracing::warn!(
+            "alarm window: live position refused by the placement mint; capture skipped"
+        );
+        return;
+    };
+    if requests
+        .try_send(UiRequest::AlarmWindowPlacementChanged { placement })
+        .is_err()
+    {
+        tracing::warn!("alarm window: placement request dropped (inbox full or closed)");
+    }
+}
+
+/// The mount-time placement apply (US-56/S3, #1321): moves the window
+/// to the stored logical position through the placement sink — the
+/// only position channel — before the first show. `false` when no
+/// placement channel exists (a non-winit backend: the compositor
+/// default stands; the caller's latch consumes either way —
+/// apply-once). The seam the pass's lazy-build arm and the probe
+/// suite share.
+pub fn apply_stored_placement(sink: &impl AlarmPlacementSink, placement: AlarmPlacement) -> bool {
+    if !sink.placement_available() {
+        return false;
+    }
+    sink.set_position(placement.x(), placement.y());
+    true
 }
 
 /// The attention channel (D-6): request — never focus. The types come
@@ -271,6 +406,7 @@ pub(crate) fn wayland_session() -> bool {
 /// The real placement sink over the lazily mounted alarm window: the
 /// weak handle upgrades per call (the window is torn down by a
 /// drained roster at any moment; the drag dies with it).
+#[derive(Clone)]
 pub(crate) struct AlarmWindowSink {
     window: slint::Weak<AlarmWindow>,
 }
@@ -339,12 +475,19 @@ impl AlarmPlacementSink for AlarmWindowSink {
 /// layer's concern (the seam/probe split the file already documents).
 /// The `Rc<Timer>` is held by the closure (the adapter's
 /// `drag_teardown_timer` field precedent — a dropped `Timer` never
-/// fires).
+/// fires). `requests` arms the placement capture (#1321): the strip's
+/// release seam (US-56/S1 — the delta arm's end-of-gesture point)
+/// reads the sink's LIVE position through the shared capture body
+/// ([`capture_alarm_placement`]).
 fn install_drag_seams(
     window: &AlarmWindow,
-    sink: impl AlarmPlacementSink + 'static,
+    sink: impl AlarmPlacementSink + Clone + 'static,
     wayland_session: bool,
+    requests: Option<&mpsc::Sender<UiRequest>>,
 ) {
+    // The capture's own sink instance first (the release seam reads
+    // through it); the applier then consumes the original.
+    let capture_sink = sink.clone();
     let applier = std::rc::Rc::new(std::cell::RefCell::new(DragApplier::with_session(
         sink,
         wayland_session,
@@ -376,6 +519,16 @@ fn install_drag_seams(
     window.on_drag_by(move |dx, dy| {
         applier.borrow_mut().drag_by(dx, dy);
     });
+    if let Some(requests) = requests {
+        // The release capture (US-56/S1, #1321): every strip release
+        // reads the LIVE position (the sink's own read — never a
+        // cached origin); the debounced lane coalesces bursts and the
+        // capture skips typed when no placement channel exists.
+        let requests = requests.clone();
+        window.on_drag_end(move || {
+            capture_alarm_placement(&requests, &capture_sink);
+        });
+    }
 }
 
 /// The alarm window's callback wiring: the three verbs index-keyed
@@ -384,7 +537,9 @@ fn install_drag_seams(
 /// position applier; the W-3 tooltip driver. Public for the journey
 /// suites (the established component-journey seam pattern — the
 /// golden-visuals host mounts the same window directly). A full
-/// inbox degrades to a logged drop, never a panic.
+/// inbox degrades to a logged drop, never a panic. The placement
+/// capture (#1321) is NOT wired here — the pass builds through
+/// [`install_alarm_callbacks_with_sink`] with the request lane.
 pub fn install_alarm_callbacks(
     window: &AlarmWindow,
     commands: &mpsc::Sender<StateCommand>,
@@ -402,6 +557,7 @@ pub fn install_alarm_callbacks(
             window: window.as_weak(),
         },
         wayland_session(),
+        None,
     );
 }
 
@@ -411,16 +567,21 @@ pub fn install_alarm_callbacks(
 /// and `wayland_session()` reads the CI env). Production
 /// [`install_alarm_callbacks`] delegates with the real sink and the
 /// detected posture; the two must stay behaviorally identical (one
-/// body, two constructors).
+/// body, two constructors). `requests` arms the placement capture
+/// (#1321): the strip's release seam reads the sink's LIVE position
+/// and sends one `AlarmWindowPlacementChanged` (`None` = no capture
+/// wiring — the detached journey mounts).
 #[allow(clippy::too_many_lines)] // one seam block, kept flat
+#[allow(clippy::too_many_arguments)] // the wiring seam's own shape: window, the three shared lanes, the snooze hop (#1698), the placement sink + posture + request lane (#1321)
 pub fn install_alarm_callbacks_with_sink(
     window: &AlarmWindow,
     commands: &mpsc::Sender<StateCommand>,
     rows: &std::rc::Rc<std::cell::RefCell<Vec<presentation::AlarmRow>>>,
     keymap: &crate::keymap::Keymap,
     snooze: &std::rc::Rc<std::cell::Cell<chrono::TimeDelta>>,
-    sink: impl AlarmPlacementSink + 'static,
+    sink: impl AlarmPlacementSink + Clone + 'static,
     wayland_session: bool,
+    requests: Option<&mpsc::Sender<UiRequest>>,
 ) {
     /// Resolves a button index to its row (a stray index degrades to a
     /// no-op), then dispatches one command; a full inbox logs the drop.
@@ -489,7 +650,7 @@ pub fn install_alarm_callbacks_with_sink(
         });
     }
     // The W-2 drag seams (US-2/S1–S2) — see [`install_drag_seams`].
-    install_drag_seams(window, sink, wayland_session);
+    install_drag_seams(window, sink, wayland_session, requests);
     // Single-source-of-truth keyboard ladder (#1360): resolve every
     // AlarmWindow keystroke through `Keymap::resolve` over the total-mask
     // `[ContextId::AlarmWindow]` chain, then dispatch to the same window

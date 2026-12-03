@@ -1220,3 +1220,55 @@ fn the_geometry_journey_restores_then_persists_a_move() {
         assert!(requests_rx.try_recv().is_err(), "nothing else emitted");
     });
 }
+
+/// The alarm placement restore's pass legs (#1321, US-56/S3): the
+/// stored placement's apply-once latch consumes at the first mount
+/// (a later pass never re-teleports a dragged window), and the
+/// hide-leg capture stays inert on the null platform (no winit
+/// placement channel — the typed skip, never a bogus persist). The
+/// apply/capture mechanics ride the fake-driven probe suite
+/// (`tests/probes/alarm_window_placement_tests.rs`).
+#[test]
+fn the_alarm_pass_consumes_the_placement_latch_once_and_the_null_platform_stays_inert() {
+    on_slint_thread(|| {
+        let (state, signals, system, commands, requests_tx, mut requests_rx, health) = handover();
+        let handle = mount(
+            Arc::clone(&state),
+            signals,
+            system,
+            commands,
+            requests_tx,
+            UiSettings {
+                alarm_window_placement: crate::alarms::AlarmPlacement::try_new(-300.0, 120.0),
+                ..UiSettings::default()
+            },
+            health,
+            None,
+        )
+        .expect("mount succeeds on the null platform");
+        let lanes = handle.alarm.as_ref().expect("desktop lanes").clone();
+        assert!(!lanes.placement_sent.get(), "the latch arms unconsumed");
+
+        // The first non-empty pass builds the window: the restore
+        // arm consumed the latch (the apply itself is structurally
+        // inert here — the null platform has no placement channel).
+        awaiting_alarm_state(&state);
+        run_alarm_pass(&lanes, &state, false);
+        assert!(
+            lanes.placement_sent.get(),
+            "the first mount consumed the latch"
+        );
+        // A reuse pass: apply-once — no second consume, no panic.
+        run_alarm_pass(&lanes, &state, false);
+        assert!(lanes.placement_sent.get());
+
+        // Drained: the hide leg runs its capture, which skips typed
+        // (no placement channel — nothing persists).
+        state.store(Arc::new(AppState::default()));
+        run_alarm_pass(&lanes, &state, false);
+        assert!(
+            requests_rx.try_recv().is_err(),
+            "no placement channel: the capture skips typed"
+        );
+    });
+}

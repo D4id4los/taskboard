@@ -30,6 +30,8 @@ mod action_menu_bar_probe_tests;
 mod alarm_window_drag_tests;
 #[path = "probes/alarm_window_max_probe_tests.rs"]
 mod alarm_window_max_probe_tests;
+#[path = "probes/alarm_window_placement_tests.rs"]
+mod alarm_window_placement_tests;
 #[path = "probes/alarm_window_ring_probe_tests.rs"]
 mod alarm_window_ring_probe_tests;
 #[path = "probes/app_window_max_probe_tests.rs"]

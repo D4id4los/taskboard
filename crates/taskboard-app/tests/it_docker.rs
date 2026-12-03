@@ -42,7 +42,9 @@ async fn it_nextcloud_docker_daemon_pull_push_shutdown() {
     let Some(cfg) = common::live_docker_config() else {
         return; // skip, never fail: tier not configured
     };
-    common::with_deadline(daemon_journey(&cfg))
+    // The placement-carrying config grows the journey's future past
+    // the large-futures threshold; the heap pin is the typed fix.
+    Box::pin(common::with_deadline(daemon_journey(&cfg)))
         .await
         .expect("test must finish within the live deadline");
 }
