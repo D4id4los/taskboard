@@ -63,13 +63,13 @@ export global HabitCaptionFacts {
 }
 
 // Section-anchor hand-over & observation seams for the habit editor
-// (#1712): `AppWindow::focus-habit-section` arms `anchor` + `pending` +
-// `nonce`; `habit-body` consumes it on mount layout settle or on live
-// `nonce` transitions, focusing the section's target control and
-// scrolling `page`. `focused-control` mirrors real widget focus
-// transitions (`-1` none, `0` Title, `1` Weekday strip, `2` Anchor day
-// of month, `3` Anchor time fallback, `4` Reminder mode strip,
-// `5` Snooze).
+// (#1712): `Adapter::interpret` (on `UiEffect::HabitEdit(anchor)`) arms
+// `anchor` + `pending` + `nonce`; `habit-body` consumes it on mount
+// layout settle or on live `nonce` transitions, focusing the section's
+// target control and scrolling `page`. `focused-control` mirrors real
+// widget focus transitions (`-1` none, `0` Title, `1` Weekday strip,
+// `2` Anchor day of month, `3` Anchor time fallback, `4` Reminder mode
+// strip, `5` Snooze).
 export global HabitAnchorFacts {
     in-out property <int> anchor: 0;
     in-out property <int> nonce: 0;
@@ -520,13 +520,6 @@ export component TaskView inherits FocusScope {
             max(0 * Theme.space-1, target-y - Theme.space-2),
         );
         HabitAnchorFacts.page-viewport-y = page.content-y;
-    }
-
-    public function focus-habit-section(anchor: int) {
-        HabitAnchorFacts.anchor = anchor;
-        HabitAnchorFacts.focused-control = -1;
-        HabitAnchorFacts.pending = true;
-        HabitAnchorFacts.nonce += 1;
     }
 
     focus-on-tab-navigation: true;

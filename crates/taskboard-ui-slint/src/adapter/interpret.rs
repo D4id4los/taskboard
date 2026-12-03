@@ -299,12 +299,21 @@ impl Adapter {
                     .or_else(|| self.view_state.subject_task())
                     .or_else(|| {
                         (self.view_state.view() == crate::view_state::ViewId::Today)
-                            .then(|| self.view_state.walk_subject())
-                            .flatten()
-                            .and_then(|subject| match subject {
-                                crate::presentation::RowSubject::Task(task) => Some(task),
-                                crate::presentation::RowSubject::Habit(_) => None,
+                            .then(|| {
+                                match self.menu_row_subject {
+                                    Some(crate::presentation::RowSubject::Task(task)) => Some(task),
+                                    _ => None,
+                                }
+                                .or_else(|| {
+                                    match self.view_state.walk_subject() {
+                                        Some(crate::presentation::RowSubject::Task(task)) => {
+                                            Some(task)
+                                        }
+                                        _ => None,
+                                    }
+                                })
                             })
+                            .flatten()
                     });
                 match target {
                     Some(task) => {
