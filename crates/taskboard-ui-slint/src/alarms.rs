@@ -318,6 +318,66 @@ impl AlarmPlacementSink for AlarmWindowSink {
     }
 }
 
+/// The W-2 drag seams (US-2/S1–S2): the press decides the platform
+/// arm, the moves accumulate through the applier. The applier state
+/// rides a shared cell (the two callbacks split the press from the
+/// moves); `request_attention` is never armed by drag motion — the
+/// applier touches only the window position.
+///
+/// #1767: the compositor arm's grab teardown. Under a granting
+/// Wayland compositor the press hands the gesture to
+/// `xdg_toplevel.move` and no client `PointerUp` is ever delivered —
+/// Slint's synthetic mouse grab would hold the strip's `TouchArea`
+/// forever, deadening every later click. The Compositor arm therefore
+/// arms a zero-duration one-shot `Timer` dispatching a synthetic
+/// `PointerExited` (the `teardown_runtime_drag` precedent,
+/// `adapter/interpret.rs`): the runtime tears the in-flight drag down
+/// outside the callback, and the `TouchArea` Exit arm clears
+/// pressed/hover. Only the Compositor arm tears down — the delta and
+/// fallback arms keep today's posture (a real release arrives there).
+/// `DragApplier` itself stays pure: the teardown is the wiring
+/// layer's concern (the seam/probe split the file already documents).
+/// The `Rc<Timer>` is held by the closure (the adapter's
+/// `drag_teardown_timer` field precedent — a dropped `Timer` never
+/// fires).
+fn install_drag_seams(
+    window: &AlarmWindow,
+    sink: impl AlarmPlacementSink + 'static,
+    wayland_session: bool,
+) {
+    let applier = std::rc::Rc::new(std::cell::RefCell::new(DragApplier::with_session(
+        sink,
+        wayland_session,
+    )));
+    let teardown_timer = std::rc::Rc::new(slint::Timer::default());
+    let press = std::rc::Rc::clone(&applier);
+    let weak = window.as_weak();
+    window.on_drag_start(move || {
+        let arm = press.borrow_mut().press();
+        tracing::debug!(?arm, "alarm window drag: strip press");
+        if arm == DragArm::Compositor {
+            // Deferred onto the zero-duration one-shot (the #1751
+            // `dispatch_traversal` precedent): the dispatch runs
+            // outside this callback, never re-entering the strip
+            // mid-press.
+            let weak = weak.clone();
+            teardown_timer.start(
+                slint::TimerMode::SingleShot,
+                std::time::Duration::ZERO,
+                move || {
+                    if let Some(w) = weak.upgrade() {
+                        w.window()
+                            .dispatch_event(slint::platform::WindowEvent::PointerExited);
+                    }
+                },
+            );
+        }
+    });
+    window.on_drag_by(move |dx, dy| {
+        applier.borrow_mut().drag_by(dx, dy);
+    });
+}
+
 /// The alarm window's callback wiring: the three verbs index-keyed
 /// over the shared rows cell, each dispatching exactly one engine
 /// command (D-I8); the Escape arm; the W-2 drag seams over the
@@ -325,13 +385,42 @@ impl AlarmPlacementSink for AlarmWindowSink {
 /// suites (the established component-journey seam pattern — the
 /// golden-visuals host mounts the same window directly). A full
 /// inbox degrades to a logged drop, never a panic.
-#[allow(clippy::too_many_lines)] // one seam block, kept flat
 pub fn install_alarm_callbacks(
     window: &AlarmWindow,
     commands: &mpsc::Sender<StateCommand>,
     rows: &std::rc::Rc<std::cell::RefCell<Vec<presentation::AlarmRow>>>,
     keymap: &crate::keymap::Keymap,
     snooze: &std::rc::Rc<std::cell::Cell<chrono::TimeDelta>>,
+) {
+    install_alarm_callbacks_with_sink(
+        window,
+        commands,
+        rows,
+        keymap,
+        snooze,
+        AlarmWindowSink {
+            window: window.as_weak(),
+        },
+        wayland_session(),
+    );
+}
+
+/// The same wiring over an injected placement sink + session posture:
+/// the probe suites' seam (#1767 — the compositor arm is unreachable
+/// on the testing backend, where the real sink has no winit window
+/// and `wayland_session()` reads the CI env). Production
+/// [`install_alarm_callbacks`] delegates with the real sink and the
+/// detected posture; the two must stay behaviorally identical (one
+/// body, two constructors).
+#[allow(clippy::too_many_lines)] // one seam block, kept flat
+pub fn install_alarm_callbacks_with_sink(
+    window: &AlarmWindow,
+    commands: &mpsc::Sender<StateCommand>,
+    rows: &std::rc::Rc<std::cell::RefCell<Vec<presentation::AlarmRow>>>,
+    keymap: &crate::keymap::Keymap,
+    snooze: &std::rc::Rc<std::cell::Cell<chrono::TimeDelta>>,
+    sink: impl AlarmPlacementSink + 'static,
+    wayland_session: bool,
 ) {
     /// Resolves a button index to its row (a stray index degrades to a
     /// no-op), then dispatches one command; a full inbox logs the drop.
@@ -399,27 +488,8 @@ pub fn install_alarm_callbacks(
             }
         });
     }
-    // The W-2 drag seams (US-2/S1–S2): the press decides the
-    // platform arm, the moves accumulate through the applier. The
-    // applier state rides a shared cell (the two callbacks split the
-    // press from the moves); `request_attention` is never armed by
-    // drag motion — the applier touches only the window position.
-    {
-        let applier = std::rc::Rc::new(std::cell::RefCell::new(DragApplier::with_session(
-            AlarmWindowSink {
-                window: window.as_weak(),
-            },
-            wayland_session(),
-        )));
-        let press = std::rc::Rc::clone(&applier);
-        window.on_drag_start(move || {
-            let arm = press.borrow_mut().press();
-            tracing::debug!(?arm, "alarm window drag: strip press");
-        });
-        window.on_drag_by(move |dx, dy| {
-            applier.borrow_mut().drag_by(dx, dy);
-        });
-    }
+    // The W-2 drag seams (US-2/S1–S2) — see [`install_drag_seams`].
+    install_drag_seams(window, sink, wayland_session);
     // Single-source-of-truth keyboard ladder (#1360): resolve every
     // AlarmWindow keystroke through `Keymap::resolve` over the total-mask
     // `[ContextId::AlarmWindow]` chain, then dispatch to the same window

@@ -82,6 +82,15 @@ export component AlarmWindow inherits Window {
     // ring). The pre-redesign defect (a window-sized ring Rectangle
     // inside every row) cannot produce this mirror.
     out property <length> selected-row-width: 0;
+    // #1767's typed probe mirrors (the #1023 law — each written by
+    // its own element from its own geometry): the strip's own pressed
+    // state (the synthetic grab the compositor arm's deferred
+    // teardown releases), and the first row's Dismiss button's
+    // realized center (the click-through journey's aim point — a
+    // mirror-written center, never a Rust-side layout guess).
+    out property <bool> strip-grabbed: strip-ta.pressed;
+    out property <length> dismiss-btn-x: 0;
+    out property <length> dismiss-btn-y: 0;
 
     public function select(delta: int) {
         if (delta < 0 && root.selected-row > 0) {
@@ -193,10 +202,36 @@ export component AlarmWindow inherits Window {
                 }
             }
             VerticalLayout {
-                IconButton {
+                dismiss-btn := IconButton {
                     icon: IconKind.check;
                     label: "Dismiss notification";
                     clicked => root.dismiss(row-index);
+                    // #1767's typed probe mirror (the selected-row-width
+                    // mirror's init + changed twin): the FIRST row's
+                    // button writes its own realized center from its own
+                    // geometry — the click-through journey's aim point.
+                    // The position triggers matter (the #1023 law): a
+                    // `changed width`-only write reads a mid-layout
+                    // `absolute-position`, so the settle-phase `x`/`y`
+                    // assignments re-write the mirror last-write-wins.
+                    init => {
+                        if (row-index == 0) {
+                            root.dismiss-btn-x = self.absolute-position.x + self.width / 2;
+                            root.dismiss-btn-y = self.absolute-position.y + self.height / 2;
+                        }
+                    }
+                    changed width => {
+                        if (row-index == 0) {
+                            root.dismiss-btn-x = self.absolute-position.x + self.width / 2;
+                            root.dismiss-btn-y = self.absolute-position.y + self.height / 2;
+                        }
+                    }
+                    changed absolute-position => {
+                        if (row-index == 0) {
+                            root.dismiss-btn-x = self.absolute-position.x + self.width / 2;
+                            root.dismiss-btn-y = self.absolute-position.y + self.height / 2;
+                        }
+                    }
                 }
             }
             VerticalLayout {
