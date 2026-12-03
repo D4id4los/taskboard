@@ -691,18 +691,12 @@ pub(in crate::adapter) fn install_habit_editor_seams(
         }
     });
     // The cancel (the back button's twin): discard-and-close —
-    // nothing dispatches.
+    // nothing dispatches. #1780: the body is the Adapter's
+    // `cancel_habit_editor` funnel — the `MenuBack` ladder's
+    // `HabitEditor` arm runs the SAME body (click ≡ key by
+    // construction).
     install_seam!(window: window.on_habit_editor_cancelled, adapter: adapter; // slint: habit-editor-cancelled
     bind mut (a, window), args (), {
-        a.habit_edit_draft = None;
-        // US-10: an armed shared flow stages nothing on cancel (the
-        // landed staging law) — the buffer dies with the flow.
-        a.view_state.discard_edit();
-        // The origin return (#1303): the recorded entry snapshot
-        // restores — never the `NavFocusBoard` hard-route (Today
-        // stays Today, Board stays Board).
-        let outcomes = a.view_state.close_habit_editor();
-        a.apply_outcomes(&window, &outcomes);
-        a.finish_mutation(&window);
+        a.cancel_habit_editor(&window);
     });
 }

@@ -88,6 +88,12 @@ pub struct KeymapShell {
     /// `[HabitQuota, ViInsert, Global]` and masks underlying Today bindings
     /// while the popover is mounted.
     pub habit_quota: bool,
+    /// The full habit editor is mounted (#1780): mirrors
+    /// `view == TaskDetail && subject_habit().is_some()` so the scope
+    /// stack flips to `[HabitEditor, ViInsert, Global]` and the editor's
+    /// own dismiss binding heads the ladder while the variant mounts
+    /// (the `habit_history` mirror's exact twin).
+    pub habit_editor: bool,
     /// The undo branch picker is open (UF2, #353): a desktop-only
     /// selection menu mounted off the undo affordance (R-2 — kiosk
     /// viewers keep the v1 reflex). Pure navigation: the picker

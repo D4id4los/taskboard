@@ -1983,12 +1983,22 @@ fn push_chrome(
     );
     // The back button's hint (round-1 D12): the same projection, one
     // element class later — shown only when a binding exists.
+    // #1780: habit-aware — while the habit editor mounts, the
+    // chevron advertises the editor's OWN dismiss binding (the
+    // `HabitEditor` head the mask arms; the `#1724` shadow-aware
+    // projection surfaces it), never the shadowed `NavFocusBoard`
+    // family. The model flips; the slint site stays.
+    let nav_back_action = if chain.first() == Some(&ContextId::HabitEditor) {
+        ActionId::MenuDismiss
+    } else {
+        ActionId::NavFocusBoard
+    };
     mutations += push_rows(
         &mut models.hints.nav_back,
         |rc| {
             window.set_nav_back_hint(rc);
         },
-        &rows(ActionId::NavFocusBoard),
+        &rows(nav_back_action),
     );
     // The segment/card hints (round-1 D21b/D8): pushed once per
     // refresh against the visible chain.

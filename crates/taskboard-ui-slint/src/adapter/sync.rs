@@ -1847,6 +1847,11 @@ impl Adapter {
         // The habit quota popover's mirror (#1744): self-healing pull from the
         // live window flag at every intercept and mutation.
         self.shell.habit_quota = window.get_habits_quota_open();
+        // The full habit editor's mirror (#1780): the `habit_history`
+        // mirror's exact twin — the variant is mounted exactly while
+        // the TaskDetail root seats a habit subject.
+        self.shell.habit_editor = self.view_state.view() == crate::view_state::ViewId::TaskDetail
+            && self.view_state.subject_habit().is_some();
         // Round 2 (D19): the reopen gate's done stamp, from the same
         // focused task — the router stays pure.
         self.shell.focused_task_done = self

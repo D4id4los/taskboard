@@ -186,6 +186,7 @@ enum ModalSurface {
     RecurEditor,
     HabitHistory,
     HabitQuota,
+    HabitEditor,
 }
 
 const ALL_MODAL_SURFACES: &[ModalSurface] = &[
@@ -208,6 +209,7 @@ const ALL_MODAL_SURFACES: &[ModalSurface] = &[
     ModalSurface::RecurEditor,
     ModalSurface::HabitHistory,
     ModalSurface::HabitQuota,
+    ModalSurface::HabitEditor,
 ];
 
 /// An explicit, issue-tracked exemption for a known modal-reachability
@@ -243,6 +245,7 @@ impl ModalSurface {
             | Self::AlarmWindow
             | Self::HabitHistory
             | Self::HabitQuota
+            | Self::HabitEditor
             | Self::UndoPicker => &[ActionId::MenuDismiss],
             Self::FocusMode => &[ActionId::FocusModeToggle, ActionId::MenuDismiss],
             Self::TrackEntries | Self::TrackEntryForm => &[ActionId::TaskTrackEntryDismiss],
@@ -271,6 +274,7 @@ impl ModalSurface {
                 | Self::RecurEditor
                 | Self::HabitHistory
                 | Self::HabitQuota
+                | Self::HabitEditor
                 | Self::BoardColorPick
                 | Self::UndoPicker
         )
@@ -354,6 +358,13 @@ impl ModalSurface {
             }
             Self::HabitQuota => {
                 shell.habit_quota = true;
+                &[]
+            }
+            // #1780: the editor's scope reads over the TASK DETAIL root
+            // (the variant replaces it; the mask heads the ladder).
+            Self::HabitEditor => {
+                shell.habit_editor = true;
+                shell.view = Some(ContextId::TaskDetail);
                 &[]
             }
             Self::TimerSetter | Self::AlarmWindow => unreachable!("handled above"),
@@ -1076,6 +1087,36 @@ fn probe_raw_stroke_once(
                 harness.stroke(stroke);
                 harness.driver.advance_time(0);
                 let closed = !harness.handle.window().get_habits_quota_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::HabitEditor => {
+            // #1780: the editor opens from the Today habit row (the
+            // `HabitEdit` verb); the raw stroke cancels back to Today
+            // with zero commands.
+            let state = today_habit_state();
+            run_with_preset(state, preset, false, move |harness| {
+                harness.driver.advance_time(0);
+                harness.handle.window().invoke_habits_row_activated(0);
+                harness.driver.advance_time(0);
+                harness.handle.dispatch_action(ActionId::HabitEdit);
+                harness.driver.advance_time(0);
+                assert_eq!(
+                    harness.handle.window().get_current_view(),
+                    taskboard_ui_slint::View::TaskDetail,
+                    "the editor variant mounted"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed =
+                    harness.handle.window().get_current_view() == taskboard_ui_slint::View::Today;
                 record_outcome(
                     &out,
                     surface,

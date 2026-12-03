@@ -1632,6 +1632,9 @@ mod tests {
                     // The habit quota popover (#1744): non-flow modal
                     // masking like `ExportDialog` / `HabitHistory`.
                     ContextId::HabitQuota,
+                    // The full habit editor (#1780): non-flow modal
+                    // masking like `HabitHistory` / `HabitQuota`.
+                    ContextId::HabitEditor,
                     // The board color picker (#1745): masking modal flow
                     // declared by `FlowTag::BoardColorPick::scope_head`.
                     ContextId::BoardColorPick,

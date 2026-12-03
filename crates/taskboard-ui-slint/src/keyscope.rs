@@ -166,6 +166,18 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
             ContextId::Global,
         ];
     }
+    if shell.habit_editor {
+        // The full habit editor's mask (#1780): the mounted variant's
+        // modal context (the `habit_history`/`export_dialog` shape) —
+        // ahead of the mode arms so the head binding resolves EVEN in
+        // the insert phase (a focused field never swallows the
+        // editor's Escape).
+        return vec![
+            ContextId::HabitEditor,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ];
+    }
     if shell.undo_picker {
         // The undo branch picker's mask (#1693, Batch 2a ruling 8b):
         // non-flow modal mounted on `ModalDialogHost` (the `habit_history` /
@@ -1261,6 +1273,7 @@ mod tests {
             edit_date_flow in proptest::bool::ANY,
             at_doorway in proptest::bool::ANY,
             bare_return_escape in proptest::bool::ANY,
+            habit_editor in proptest::bool::ANY,
         ) {
             let shell = KeymapShell {
                 menu: crate::shell::MenuState {
@@ -1271,6 +1284,7 @@ mod tests {
                 focus_overlay,
                 track_entries,
                 review_walk,
+                habit_editor,
                 mode: if insert { Mode::Insert } else { Mode::Normal },
                 date_picker_grid: grid,
                 view: has_view.then_some(ContextId::Board),
@@ -1302,6 +1316,9 @@ mod tests {
                 (focus_overlay, ContextId::FocusMode),
                 (track_entries, ContextId::TrackEntries),
                 (review_walk, ContextId::ReviewWalk),
+                // The #1780 mask head rides the review walk's tail (the
+                // scope_stack arm order).
+                (habit_editor, ContextId::HabitEditor),
             ]
             .into_iter()
             .find_map(|(armed, head)| armed.then_some(head));
@@ -1334,6 +1351,37 @@ mod tests {
             }
         }
     }
+    /// The #1780 mask head's insert-phase contract: over the
+    /// `HabitEditor` mask shape (`[HabitEditor, ViInsert, Global]` —
+    /// the head ahead of the mode arms), raw `Escape` resolves to the
+    /// editor's dismiss binding in every preset — the head binding
+    /// wins over `ViInsert`'s `ModeNormal` even while a field holds
+    /// the insert phase (the `habit_history` shape's reason to exist;
+    /// the raw-stroke funnel's resolution half).
+    #[test]
+    fn us60_s2_the_mask_head_wins_over_the_insert_phase() {
+        for preset in [
+            crate::keymap::Preset::Standard,
+            crate::keymap::Preset::Emacs,
+            crate::keymap::Preset::Vi,
+        ] {
+            let keymap = crate::keymap::Keymap::from_preset(preset);
+            let seq = crate::keymap::stroke::parse("Escape").expect("Escape parses");
+            assert_eq!(
+                keymap.resolve(
+                    &[
+                        ContextId::HabitEditor,
+                        ContextId::ViInsert,
+                        ContextId::Global
+                    ],
+                    &[seq],
+                ),
+                Some(crate::actions::ActionId::MenuDismiss),
+                "{preset:?}: the mask head resolves the dismiss binding in the insert phase"
+            );
+        }
+    }
+
     /// T-M1 — the monopolized set: every bare printable and Space is
     /// the field's in insert mode; a chord is not; and the D20
     /// convergence: the mode gate makes the monopoly agree with the

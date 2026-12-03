@@ -84,6 +84,13 @@ pub enum ContextId {
     /// `AnchoredOverlayHost`; raw Escape / Emacs `Ctrl+g` dismisses cleanly
     /// while underlying Today bindings stay masked.
     HabitQuota,
+    /// The full habit editor (#1780): a total mask like `HabitHistory` —
+    /// the modal context while the habit variant mounts as the
+    /// `TaskDetail` root (`subject_habit` holds); raw Escape / Emacs
+    /// `Ctrl+g` cancels cleanly back to the recorded origin while
+    /// underlying bindings — including the fields' `ViInsert` — stay
+    /// masked (the head binding wins over the insert phase).
+    HabitEditor,
     /// The board color picker (#1745): a total mask like `Labels` — the
     /// modal context while `Flow::BoardColorPick` holds; raw Escape / Emacs
     /// `Ctrl+g` dismisses cleanly while underlying Board bindings stay masked.
@@ -139,6 +146,7 @@ impl ContextId {
             Self::ExportDialog => "export-dialog",
             Self::HabitHistory => "habit-history",
             Self::HabitQuota => "habit-quota",
+            Self::HabitEditor => "habit-editor",
             Self::BoardColorPick => "board-color-pick",
             Self::UndoPicker => "undo-picker",
             Self::Today => "today",
