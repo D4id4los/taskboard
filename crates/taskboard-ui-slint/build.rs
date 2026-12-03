@@ -6,6 +6,22 @@
 //! runtime (chunk decision D11), not via the compiler's embed-resources.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+/// Upper bound on concurrent `i-slint-compiler` instances (#1643):
+/// strictly honors smaller `NUM_JOBS` / `CARGO_BUILD_JOBS` values
+/// (including `-j 1` serial mode and 4-core CI runners) while keeping
+/// peak build-script RAM modest on 16+ core hosts running sibling
+/// workspace crates concurrently.
+const MAX_PROBE_WORKERS: usize = 8;
+
+/// Stack size for probe worker threads (8 MiB, matching a typical
+/// Linux main-thread stack). Cargo compiles `build.rs` with
+/// `opt-level = 0` in `[profile.dev]`, where deep recursive Slint
+/// AST/LLR/Rust-codegen passes on full-view probes can approach the
+/// default 2 MiB thread stack.
+const WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 fn main() {
     // Element debug info (element ids/type names/counts) is required
@@ -16,48 +32,184 @@ fn main() {
     let manifest =
         PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("build script runs via cargo"));
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is set"));
-    // The breakpoint bridge (#1470): the today view's two-column
-    // floor IS the Rust-side expansive threshold — one literal
-    // (`EXPANSIVE_MIN_WIDTH`, src/responsive.rs), the slint token
-    // generated from it. A parse failure fails the build, so the
-    // const can never move without the token following.
+    // Phase 1 (serial, main thread): the breakpoint bridge (#1470).
+    // The today view's two-column floor IS the Rust-side expansive
+    // threshold — one literal (`EXPANSIVE_MIN_WIDTH`,
+    // src/responsive.rs), the slint token generated from it. Runs
+    // before any worker starts so `OUT_DIR/two_column_breakpoint.slint`
+    // is finalized and strictly read-only during parallel compilation.
     write_breakpoint_bridge(&manifest, &out);
-    let include_paths = vec![out.clone()];
-    slint_build::compile_with_config(
-        "ui/app-window.slint",
-        slint_build::CompilerConfiguration::new()
-            .with_debug_info(true)
-            .with_include_paths(include_paths),
-    )
-    .expect("slint compilation failed");
 
-    // The virtualisation probes' host components (#373): a separate
-    // generated module so the test tree can instantiate them — the
-    // `slint!` macro cannot enable the element debug info the
-    // backend's element queries require. Every probe shares the
-    // include shape: tests/<name>.slint → OUT_DIR/<name>.rs, with the
-    // rerun-if-changed riding the source. The registry is DERIVED
-    // (#1362): every `tests/*.slint` file is a probe — a new probe
-    // file needs no build.rs edit. The derivation is name-sorted so
-    // the compile order is deterministic (the goldens' discovery
-    // order is stable across runs).
+    // Phase 2 (serial, main thread): derived probe discovery (#1362).
+    // Every non-demo `tests/*.slint` file is a probe compiled into
+    // `OUT_DIR/<stem>.rs`; pure-visual `*_demo_probe.slint` fixtures
+    // (#1641, `slint-viewer` only) are skipped (#1643).
     let tests_dir = manifest.join("tests");
-    let mut probes: Vec<String> = std::fs::read_dir(&tests_dir)
+    let probes = discover_probes(&tests_dir);
+
+    // Phase 3 & 4: bounded parallel compilation of `ui/app-window.slint`
+    // (on the main thread at t = 0) and all active probes via dynamic
+    // work-stealing (#1643).
+    let workers = probe_worker_count(probes.len() + 1);
+    compile_all(&tests_dir, &out, &probes, workers);
+
+    // Phase 5 (serial, main thread): emit `cargo:rerun-if-changed`
+    // directives in deterministic sorted order after all jobs succeed.
+    emit_rerun_directives(&manifest, &tests_dir, &probes);
+}
+
+/// Pure-visual `slint-viewer` demo fixtures (#1641) have no Rust test
+/// consumers and are skipped by `build.rs` (#1643).
+fn is_demo_probe(stem: &str) -> bool {
+    stem.ends_with("_demo_probe")
+}
+
+/// Discovers active probe stems under `tests_dir` in deterministic
+/// lexicographical order, excluding `*_demo_probe.slint` and guarding
+/// against `OUT_DIR/app-window.rs` output collisions.
+fn discover_probes(tests_dir: &Path) -> Vec<String> {
+    let mut probes: Vec<String> = std::fs::read_dir(tests_dir)
         .unwrap_or_else(|err| panic!("tests dir readable ({}): {err}", tests_dir.display()))
         .filter_map(|entry| {
             let path = entry.ok()?.path();
             if path.extension()?.to_str()? != "slint" {
                 return None;
             }
-            path.file_stem()?.to_str().map(str::to_owned)
+            let stem = path.file_stem()?.to_str()?;
+            if is_demo_probe(stem) {
+                return None;
+            }
+            assert_ne!(
+                stem, "app-window",
+                "tests/app-window.slint would collide with OUT_DIR/app-window.rs"
+            );
+            Some(stem.to_owned())
         })
         .collect();
     probes.sort();
-    for name in &probes {
-        compile_probe(&manifest.join(format!("tests/{name}.slint")), &out);
+    probes
+}
+
+fn parse_positive_env(var: &str) -> Option<usize> {
+    std::env::var(var)
+        .ok()?
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .filter(|&n| n > 0)
+}
+
+/// Computes the bounded concurrency for Slint compilation from
+/// `NUM_JOBS` → `CARGO_BUILD_JOBS` → `available_parallelism()`,
+/// clamped to `1..=MAX_PROBE_WORKERS.min(total_jobs.max(1))`.
+///
+/// Deliberately does NOT emit `cargo:rerun-if-env-changed` for job
+/// count variables: concurrency never changes generated bytes.
+fn probe_worker_count(total_jobs: usize) -> usize {
+    let detected = parse_positive_env("NUM_JOBS")
+        .or_else(|| parse_positive_env("CARGO_BUILD_JOBS"))
+        .or_else(|| {
+            std::thread::available_parallelism()
+                .ok()
+                .map(std::num::NonZeroUsize::get)
+        })
+        .unwrap_or(1);
+    let upper = MAX_PROBE_WORKERS.min(total_jobs.max(1));
+    detected.clamp(1, upper)
+}
+
+/// Compiles `ui/app-window.slint` on the main thread concurrently with
+/// `workers - 1` probe workers pulling from a shared dynamic queue,
+/// then joins the queue on the main thread. Any failure trips a
+/// fast-fail flag and is reported deterministically after joining.
+fn compile_all(tests_dir: &Path, out: &Path, probes: &[String], workers: usize) {
+    let next_idx = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let probe_errors: Mutex<Vec<(usize, String, String)>> = Mutex::new(Vec::new());
+
+    let drain_probes = || {
+        while !failed.load(Ordering::Relaxed) {
+            let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+            let Some(name) = probes.get(idx) else {
+                break;
+            };
+            let source = tests_dir.join(format!("{name}.slint"));
+            if let Err(err) = compile_probe(&source, name, out) {
+                failed.store(true, Ordering::Relaxed);
+                probe_errors
+                    .lock()
+                    .expect("probe error collector mutex poisoned")
+                    .push((idx, name.clone(), err.to_string()));
+                break;
+            }
+        }
+    };
+
+    let (app_result, worker_panics) = std::thread::scope(|scope| {
+        let worker_count = workers.saturating_sub(1);
+        let mut handles = Vec::with_capacity(worker_count);
+        for worker_idx in 0..worker_count {
+            let handle = std::thread::Builder::new()
+                .name(format!("slint-probe-{worker_idx}"))
+                .stack_size(WORKER_STACK_SIZE)
+                .spawn_scoped(scope, drain_probes)
+                .unwrap_or_else(|err| {
+                    panic!("failed to spawn slint probe worker {worker_idx}: {err}")
+                });
+            handles.push(handle);
+        }
+
+        let app_result = compile_app_window(out);
+        if app_result.is_err() {
+            failed.store(true, Ordering::Relaxed);
+        } else {
+            drain_probes();
+        }
+
+        let panics: Vec<Box<dyn std::any::Any + Send>> =
+            handles.into_iter().filter_map(|h| h.join().err()).collect();
+        (app_result, panics)
+    });
+
+    if let Err(err) = app_result {
+        panic!("slint compilation failed: {err}");
+    }
+
+    let mut errors = probe_errors
+        .into_inner()
+        .expect("probe error collector mutex poisoned");
+    if !errors.is_empty() {
+        errors.sort_by_key(|(idx, _, _)| *idx);
+        let details: Vec<String> = errors
+            .into_iter()
+            .map(|(_, name, err)| format!("{name}: {err}"))
+            .collect();
+        panic!(
+            "slint probe compilation failed ({} probe(s)):\n{}",
+            details.len(),
+            details.join("\n")
+        );
+    }
+
+    if let Some(payload) = worker_panics.into_iter().next() {
+        std::panic::resume_unwind(payload);
+    }
+}
+
+/// Emits `cargo:rerun-if-changed` directives on the main thread in
+/// deterministic lexicographical order for every compiled probe, the
+/// `tests/` directory (for probe additions/removals), and icon assets.
+fn emit_rerun_directives(manifest: &Path, tests_dir: &Path, probes: &[String]) {
+    for name in probes {
+        println!(
+            "cargo:rerun-if-changed={}",
+            tests_dir.join(format!("{name}.slint")).display()
+        );
     }
     // The rerun-if-changed on the tests dir itself: the derivation
-    // reads it, so a new/removed probe file must rerun this script.
+    // reads it, so a new/removed probe file must rerun this script
+    // (#1362; Cargo walks watched directories recursively — isolating
+    // compiled probes into a dedicated directory is tracked in #1781).
     println!("cargo:rerun-if-changed={}", tests_dir.display());
     // The vendored icon assets: the icon probe (and any other icon
     // consumer) reruns when they change.
@@ -65,6 +217,19 @@ fn main() {
         "cargo:rerun-if-changed={}",
         manifest.join("ui/assets/icons").display()
     );
+}
+
+/// Compiles the main `ui/app-window.slint` component tree with element
+/// debug info into `OUT_DIR/app-window.rs`, preserving `slint-build`'s
+/// `cargo:rerun-if-changed`, `SLINT_*`, and `SLINT_INCLUDE_GENERATED`
+/// directives.
+fn compile_app_window(out: &Path) -> Result<(), slint_build::CompileError> {
+    slint_build::compile_with_config(
+        "ui/app-window.slint",
+        slint_build::CompilerConfiguration::new()
+            .with_debug_info(true)
+            .with_include_paths(vec![out.to_path_buf()]),
+    )
 }
 
 /// The breakpoint bridge's generator (#1470): parses
@@ -126,12 +291,8 @@ fn write_breakpoint_bridge(manifest: &Path, out: &Path) {
 
 /// Compiles one probe component with element debug info (the
 /// automation harness's traversal requirement, as above) into
-/// `OUT_DIR/<file-stem>.rs`, and pins the rerun on its source.
-fn compile_probe(source: &Path, out: &Path) {
-    let stem = source
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .expect("probe sources carry utf-8 file stems");
+/// `OUT_DIR/<stem>.rs`.
+fn compile_probe(source: &Path, stem: &str, out: &Path) -> Result<(), slint_build::CompileError> {
     slint_build::compile_with_output_path(
         source,
         out.join(format!("{stem}.rs")),
@@ -142,6 +303,5 @@ fn compile_probe(source: &Path, out: &Path) {
             .with_debug_info(true)
             .with_include_paths(vec![out.to_path_buf()]),
     )
-    .unwrap_or_else(|err| panic!("{stem} probe compilation failed: {err}"));
-    println!("cargo:rerun-if-changed={}", source.display());
+    .map(|_| ())
 }

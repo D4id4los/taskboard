@@ -62,8 +62,12 @@ desktop-renderer probes, =headless_renderer: false=) and
 Mechanics (see any existing pair, e.g. =walk_probe*= or
 =window_max_probe*=):
 
-1. Add the probe stem to the =probes= array in =build.rs=. The probe
-   compiles with element debug info into =OUT_DIR/<stem>.rs=.
+1. Place the probe at =tests/<stem>.slint= (no =build.rs= edit
+   required): =build.rs= derives the probe list from =tests/*.slint=
+   (#1362) and compiles every non-demo probe in parallel with element
+   debug info into =OUT_DIR/<stem>.rs=. Pure-visual =*_demo_probe.slint=
+   fixtures (Tier 0 =slint-viewer= targets, #1641) are skipped by
+   =build.rs= (#1643) so they do not pay Rust codegen cost.
 2. The test file includes it:
    =include!(concat!(env!("OUT_DIR"), "/<stem>.rs"));=
 3. The job runs on the slint thread via
