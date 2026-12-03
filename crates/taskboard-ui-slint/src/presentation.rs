@@ -2907,43 +2907,23 @@ pub fn parse_timer_when(
     }
 }
 
-/// The shared at-instant parser (r4 D30/D6): exactly one definition of
-/// the `"at <t>"` arm, extracted verbatim from [`parse_timer_when`] and
-/// shared with [`parse_rule_when`]. RFC-3339 any-offset; `YYYY-MM-DD`
-/// host-local midnight; `HH:MM[:SS]` today host-local, rolled to
-/// tomorrow when already past — `now` is data, `tz` the injected seam;
-/// a DST-unresolvable local time is `None`.
+/// The shared at-instant parser (r4 D30/D6, #1761): delegates to
+/// [`taskboard_domain::date_entry::AtSpec`] after trimming whitespace
+/// from the `"at <t>"` tail, shared by [`parse_timer_when`] and
+/// [`parse_rule_when`]. RFC-3339 any-offset; `YYYY-MM-DD` host-local
+/// midnight; `HH:MM[:SS]` today host-local, rolled to tomorrow when
+/// `<= now` — `now` is data, `tz` the injected seam; a DST-unresolvable
+/// local time is `None`.
 #[must_use]
 pub fn parse_at_instant(
     rest: &str,
     now: DateTime<Utc>,
     tz: &impl chrono::TimeZone,
 ) -> Option<DateTime<Utc>> {
-    let rest = rest.trim();
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(rest) {
-        return Some(dt.with_timezone(&chrono::Utc));
-    }
-    if let Ok(date) = chrono::NaiveDate::parse_from_str(rest, "%Y-%m-%d") {
-        let midnight = date.and_hms_opt(0, 0, 0)?;
-        return tz
-            .from_local_datetime(&midnight)
-            .single()
-            .map(|local| local.with_timezone(&chrono::Utc));
-    }
-    let time = chrono::NaiveTime::parse_from_str(rest, "%H:%M")
-        .or_else(|_| chrono::NaiveTime::parse_from_str(rest, "%H:%M:%S"))
-        .ok()?;
-    let today = now.with_timezone(tz).date_naive();
-    let resolve = |day: chrono::NaiveDate| {
-        tz.from_local_datetime(&day.and_time(time))
-            .single()
-            .map(|local| local.with_timezone(&chrono::Utc))
-    };
-    let mut instant = resolve(today)?;
-    if instant <= now {
-        instant = resolve(today.succ_opt()?)?;
-    }
-    Some(instant)
+    taskboard_domain::date_entry::AtSpec::parse(rest.trim())
+        .ok()?
+        .resolve(now, tz)
+        .ok()
 }
 
 /// The parsed rule-add timing input (r4 D30/D6): either the legacy
