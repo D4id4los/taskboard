@@ -427,3 +427,65 @@ fn us5_s1_labels_low_contrast_warning_non_blocking() {
         },
     );
 }
+
+/// #1445 light-theme parity: surface-contrast warning evaluates against the
+/// active theme's `Theme.surface-raised` (`#eef0f2` in light theme), so
+/// near-white colours warn and dark colours clear.
+#[test]
+fn labels_low_contrast_warning_tracks_active_light_theme_surface() {
+    let (_fx, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |driver: &mut SlintDriver| {
+            let mut harness = Harness::mount_on_driver_no_escape_with_settings(
+                std::mem::take(driver),
+                state,
+                UiSettings {
+                    theme: taskboard_ui_slint::palette::ThemeName::LIGHT,
+                    ..UiSettings::default()
+                },
+            );
+            harness
+                .handle
+                .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
+            harness.driver.advance_time(0);
+            harness.handle.window().invoke_labels_manage_asked();
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .window()
+                .invoke_labels_overlay_add_requested();
+            harness.driver.advance_time(0);
+
+            // Near-white on light surface (#eef0f2) has < 3:1 contrast.
+            harness
+                .handle
+                .window()
+                .invoke_labels_overlay_colour_edited("f5f5f5".into());
+            harness.driver.advance_time(0);
+            assert!(
+                harness
+                    .handle
+                    .window()
+                    .get_label_overlay_colour_low_contrast(),
+                "near-white colour must warn on light theme"
+            );
+
+            // Dark slate has high contrast on light surface (#eef0f2).
+            harness
+                .handle
+                .window()
+                .invoke_labels_overlay_colour_edited("262a35".into());
+            harness.driver.advance_time(0);
+            assert!(
+                !harness
+                    .handle
+                    .window()
+                    .get_label_overlay_colour_low_contrast(),
+                "dark colour must clear low-contrast warning on light theme"
+            );
+        },
+    );
+}

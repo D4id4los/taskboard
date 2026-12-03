@@ -8941,21 +8941,26 @@ pub fn undo_picker_window_caption(shown: usize, total: usize) -> String {
     }
 }
 
-/// Dark-theme card surface (`Theme.surface-raised` = `#262a35`), against
-/// which label chips are painted on `TaskCard` and `LabelsPanel`.
-const CARD_SURFACE_HEX: &str = "262a35";
-
 /// Non-blocking WCAG SC 1.4.11 surface-contrast check (#1445): returns
 /// `true` when `hex` is a valid 6-hex-digit colour whose contrast ratio
-/// against the card surface (`#262a35`) is below 3.0:1. Invalid hex
-/// strings return `false` (validity is reported separately).
+/// against `surface_hex` (the active theme's `Theme.surface-raised`) is
+/// below 3.0:1. Invalid hex strings return `false` (validity is reported
+/// separately).
 #[must_use]
-pub(crate) fn label_surface_contrast_low(hex: &str) -> bool {
+pub(crate) fn label_surface_contrast_low(hex: &str, surface_hex: &str) -> bool {
     let trimmed = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
-    if trimmed.len() != 6 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+    let surface = surface_hex
+        .trim()
+        .strip_prefix('#')
+        .unwrap_or(surface_hex.trim());
+    if trimmed.len() != 6
+        || !trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+        || surface.len() != 6
+        || !surface.bytes().all(|b| b.is_ascii_hexdigit())
+    {
         return false;
     }
-    contrast_ratio(trimmed, CARD_SURFACE_HEX) < 3.0
+    contrast_ratio(trimmed, surface) < 3.0
 }
 
 #[cfg(test)]
@@ -12349,21 +12354,32 @@ mod chip_ink_tests {
 
     #[test]
     fn label_surface_contrast_low_flags_below_three_to_one() {
+        let dark_surface = "262a35";
         assert!(
-            label_surface_contrast_low("2a2e39"),
-            "near-surface dark colour must trigger low-contrast warning"
+            label_surface_contrast_low("2a2e39", dark_surface),
+            "near-surface dark colour must trigger low-contrast warning on dark theme"
         );
         assert!(
-            label_surface_contrast_low("#262a35"),
+            label_surface_contrast_low("#262a35", dark_surface),
             "exact surface colour with leading # must trigger low-contrast warning"
         );
         assert!(
-            !label_surface_contrast_low("31cc7c"),
-            "high-contrast green must not trigger low-contrast warning"
+            !label_surface_contrast_low("31cc7c", dark_surface),
+            "high-contrast green must not trigger low-contrast warning on dark theme"
         );
         assert!(
-            !label_surface_contrast_low("not-hex"),
+            !label_surface_contrast_low("not-hex", dark_surface),
             "invalid hex must not trigger low-contrast warning"
+        );
+
+        let light_surface = "eef0f2";
+        assert!(
+            label_surface_contrast_low("f5f5f5", light_surface),
+            "near-white colour must trigger low-contrast warning on light theme"
+        );
+        assert!(
+            !label_surface_contrast_low("262a35", light_surface),
+            "dark slate colour must not trigger low-contrast warning on light theme"
         );
     }
 }
