@@ -49,6 +49,47 @@ const DEFAULT_DUE_SOON_DAYS: u32 = 1;
 /// The `[ui] due_soon_days` garbage-input ceiling (ten years of days)
 /// — the config layer's `InvalidDueSoonDays` rule, mirrored.
 const DUE_SOON_DAYS_MAX: u32 = 3652;
+/// The `[ui] upcoming_days` default (seven days).
+const DEFAULT_UPCOMING_DAYS: u32 = 7;
+/// The `[ui] upcoming_days` garbage-input ceiling (ten years of days)
+/// — the same typo ceiling as [`DUE_SOON_DAYS_MAX`].
+const UPCOMING_DAYS_MAX: u32 = 3652;
+/// The `[ui] review_window_*_days` floor (one day).
+const REVIEW_WINDOW_DAYS_MIN: u32 = 1;
+/// The `[ui] review_window_*_days` ceiling (one year of days).
+const REVIEW_WINDOW_DAYS_MAX: u32 = 365;
+/// The `[ui] review_window_short_days` default (seven days).
+const DEFAULT_REVIEW_WINDOW_SHORT_DAYS: u32 = 7;
+/// The `[ui] review_window_long_days` default (thirty days).
+const DEFAULT_REVIEW_WINDOW_LONG_DAYS: u32 = 30;
+/// The `[reminders] snooze_postpone_mins` default (one hour).
+const DEFAULT_SNOOZE_POSTPONE_MINS: u32 = 60;
+/// The `[reminders] snooze_postpone_mins` ceiling (one week of
+/// minutes).
+const SNOOZE_POSTPONE_MINS_MAX: u32 = 10080;
+/// The `[reminders] snooze_spans_mins` default ladder (one hour, four
+/// hours, one day, three days).
+const DEFAULT_SNOOZE_SPANS_MINS: [u32; 4] = [60, 240, 1440, 4320];
+/// The `[reminders] snooze_spans_mins` entry-count ceiling (the
+/// flyout's six-slot ladder).
+const SNOOZE_SPANS_MAX_LEN: usize = 6;
+/// The `[reminders] snooze_spans_mins` per-entry ceiling (thirty days
+/// of minutes).
+const SNOOZE_SPANS_ENTRY_MAX: u32 = 43200;
+/// The `[reminders] alarm_window_snooze_mins` default (ten minutes).
+const DEFAULT_ALARM_WINDOW_SNOOZE_MINS: u32 = 10;
+/// The `[reminders] alarm_window_snooze_mins` ceiling (one day of
+/// minutes).
+const ALARM_WINDOW_SNOOZE_MINS_MAX: u32 = 1440;
+/// The `[ui] timer_preset_mins` default ladder (one, five, ten,
+/// twenty-five minutes, one hour — the D33 pinned ladder).
+const DEFAULT_TIMER_PRESET_MINS: [u32; 5] = [1, 5, 10, 25, 60];
+/// The `[ui] timer_preset_mins` entry-count ceiling (the setter's
+/// six-slot segmented control).
+const TIMER_PRESETS_MAX_LEN: usize = 6;
+/// The `[ui] timer_preset_mins` per-entry ceiling (one day of
+/// minutes).
+const TIMER_PRESETS_ENTRY_MAX: u32 = 1440;
 
 /// A whole-second cadence value (≥ 1): the `[reminders] tick_secs` /
 /// `[sync] poll_interval_secs` / `[sync] backoff_*_secs` validation
@@ -189,6 +230,432 @@ impl From<DueSoonDays> for u32 {
     }
 }
 
+/// The `[ui] upcoming_days` horizon (0 ≤ days ≤ 3652): zero is legal
+/// (the Today view's Upcoming section is disabled), ten years of days
+/// is the typo ceiling — the same rule shape as [`DueSoonDays`],
+/// minted once here (#1697).
+///
+/// Hand-rolled A1 newtype; the serde decode is lenient (an over-ceiling
+/// value decodes to [`UpcomingDays::default`]) — module docs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct UpcomingDays(u32);
+
+/// The horizon mint exceeded the ten-year ceiling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("upcoming horizon must be at most 3652 days")]
+pub struct InvalidUpcomingDays;
+
+impl UpcomingDays {
+    /// The mint: `days` must be at most 3652 (zero is legal).
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidUpcomingDays`] when `days` exceeds the ceiling.
+    pub const fn new(days: u32) -> Result<Self, InvalidUpcomingDays> {
+        if days > UPCOMING_DAYS_MAX {
+            Err(InvalidUpcomingDays)
+        } else {
+            Ok(Self(days))
+        }
+    }
+
+    /// The day count (≤ 3652 always).
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+
+    /// The horizon as a chrono delta (the today-upcoming fold's input
+    /// shape). Zero disables the section at the fold, not here.
+    #[must_use]
+    pub fn horizon(self) -> chrono::TimeDelta {
+        chrono::TimeDelta::days(i64::from(self.0))
+    }
+}
+
+impl Default for UpcomingDays {
+    /// Seven days.
+    fn default() -> Self {
+        Self(DEFAULT_UPCOMING_DAYS)
+    }
+}
+
+/// The lenient serde re-mint: an over-ceiling value decodes to the
+/// default (module docs; the `TryFrom` shape is serde's contract).
+#[allow(clippy::infallible_try_from)]
+impl TryFrom<u32> for UpcomingDays {
+    type Error = std::convert::Infallible;
+
+    fn try_from(days: u32) -> Result<Self, Self::Error> {
+        Ok(Self::new(days).unwrap_or_default())
+    }
+}
+
+impl From<UpcomingDays> for u32 {
+    fn from(days: UpcomingDays) -> Self {
+        days.0
+    }
+}
+
+/// One `[ui] review_window_*_days` window length (1 ≤ days ≤ 365):
+/// the Review surface's two aggregate windows are one day at the
+/// floor (a zero-day window is not a window) and one year at the
+/// ceiling (the typo bound) — minted once here (#1698).
+///
+/// Hand-rolled A1 newtype; the serde decode is lenient (an
+/// out-of-range value decodes to [`ReviewWindowDays::default`] — the
+/// short window's seven days; the long window's thirty rides the
+/// snapshot's own field default, the [`TickSecs`] split-lane
+/// precedent) — module docs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct ReviewWindowDays(u32);
+
+/// The window mint fell outside `1..=365`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("review window must be 1 to 365 days")]
+pub struct InvalidReviewWindowDays;
+
+impl ReviewWindowDays {
+    /// The mint: `days` must be in `1..=365`.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidReviewWindowDays`] when `days` is zero or over the
+    /// ceiling.
+    pub const fn new(days: u32) -> Result<Self, InvalidReviewWindowDays> {
+        if days < REVIEW_WINDOW_DAYS_MIN || days > REVIEW_WINDOW_DAYS_MAX {
+            Err(InvalidReviewWindowDays)
+        } else {
+            Ok(Self(days))
+        }
+    }
+
+    /// The day count (`1..=365` always).
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for ReviewWindowDays {
+    /// The short window's seven days (the serde leniency target; the
+    /// long window's thirty is minted at the snapshot's default).
+    fn default() -> Self {
+        Self(DEFAULT_REVIEW_WINDOW_SHORT_DAYS)
+    }
+}
+
+/// The lenient serde re-mint: an out-of-range value decodes to the
+/// default (module docs; the `TryFrom` shape is serde's contract).
+#[allow(clippy::infallible_try_from)]
+impl TryFrom<u32> for ReviewWindowDays {
+    type Error = std::convert::Infallible;
+
+    fn try_from(days: u32) -> Result<Self, Self::Error> {
+        Ok(Self::new(days).unwrap_or_default())
+    }
+}
+
+impl From<ReviewWindowDays> for u32 {
+    fn from(days: ReviewWindowDays) -> Self {
+        days.0
+    }
+}
+
+/// The `[reminders] snooze_postpone_mins` span (1 ≤ mins ≤ 10080):
+/// how far the keyboard snooze verb pushes one occurrence — one
+/// minute at the floor, one week at the ceiling — minted once here
+/// (#1698).
+///
+/// Hand-rolled A1 newtype; the serde decode is lenient (an
+/// out-of-range value decodes to [`SnoozeMinutes::default`]) — module
+/// docs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct SnoozeMinutes(u32);
+
+/// The postpone mint fell outside `1..=10080`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("snooze postpone must be 1 to 10080 minutes")]
+pub struct InvalidSnoozeMinutes;
+
+impl SnoozeMinutes {
+    /// The mint: `mins` must be in `1..=10080`.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidSnoozeMinutes`] when `mins` is zero or over the
+    /// ceiling.
+    pub const fn new(mins: u32) -> Result<Self, InvalidSnoozeMinutes> {
+        if mins == 0 || mins > SNOOZE_POSTPONE_MINS_MAX {
+            Err(InvalidSnoozeMinutes)
+        } else {
+            Ok(Self(mins))
+        }
+    }
+
+    /// The minute count (`1..=10080` always).
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+
+    /// The postpone as a chrono delta (the snooze command's input
+    /// shape).
+    #[must_use]
+    pub fn delta(self) -> chrono::TimeDelta {
+        chrono::TimeDelta::minutes(i64::from(self.0))
+    }
+}
+
+impl Default for SnoozeMinutes {
+    /// One hour.
+    fn default() -> Self {
+        Self(DEFAULT_SNOOZE_POSTPONE_MINS)
+    }
+}
+
+/// The lenient serde re-mint: an out-of-range value decodes to the
+/// default (module docs; the `TryFrom` shape is serde's contract).
+#[allow(clippy::infallible_try_from)]
+impl TryFrom<u32> for SnoozeMinutes {
+    type Error = std::convert::Infallible;
+
+    fn try_from(mins: u32) -> Result<Self, Self::Error> {
+        Ok(Self::new(mins).unwrap_or_default())
+    }
+}
+
+impl From<SnoozeMinutes> for u32 {
+    fn from(mins: SnoozeMinutes) -> Self {
+        mins.0
+    }
+}
+
+/// The `[reminders] snooze_spans_mins` ladder (1..=6 entries, each
+/// `1..=43200`): the snooze choice flyout's span set, in the user's
+/// own order — the presentation renders it verbatim (#1698). Stored
+/// in minutes so the wire form stays a plain integer list.
+///
+/// Hand-rolled A1 newtype; the serde decode is lenient (an empty,
+/// oversized, or out-of-range list decodes to
+/// [`SnoozeSpans::default`]) — module docs. Not `Copy` (it carries a
+/// `Vec`), unlike the scalar settings above.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<u32>", into = "Vec<u32>")]
+pub struct SnoozeSpans(Vec<u32>);
+
+/// The span-list mint was empty, over six entries, or carried an
+/// out-of-range entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("snooze spans must be 1 to 6 entries of 1 to 43200 minutes")]
+pub struct InvalidSnoozeSpans;
+
+impl SnoozeSpans {
+    /// The mint: 1..=6 entries, each in `1..=43200`, in the given
+    /// order (the ladder's order is the user's intent — never
+    /// re-sorted here).
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidSnoozeSpans`] when the list is empty, over six
+    /// entries, or any entry is zero or over the per-entry ceiling.
+    pub fn new(mins: Vec<u32>) -> Result<Self, InvalidSnoozeSpans> {
+        if mins.is_empty()
+            || mins.len() > SNOOZE_SPANS_MAX_LEN
+            || mins.iter().any(|m| *m == 0 || *m > SNOOZE_SPANS_ENTRY_MAX)
+        {
+            Err(InvalidSnoozeSpans)
+        } else {
+            Ok(Self(mins))
+        }
+    }
+
+    /// The minute list (minted always).
+    #[must_use]
+    pub fn get(&self) -> &[u32] {
+        &self.0
+    }
+
+    /// The ladder as chrono deltas, in the same order (the flyout's
+    /// `snooze_span`-shaped input).
+    #[must_use]
+    pub fn deltas(&self) -> Vec<chrono::TimeDelta> {
+        self.0
+            .iter()
+            .map(|m| chrono::TimeDelta::minutes(i64::from(*m)))
+            .collect()
+    }
+}
+
+impl Default for SnoozeSpans {
+    /// One hour, four hours, one day, three days (the retired
+    /// presentation constant's ladder).
+    fn default() -> Self {
+        Self(DEFAULT_SNOOZE_SPANS_MINS.to_vec())
+    }
+}
+
+/// The lenient serde re-mint: any invalid list decodes to the default
+/// (module docs; the `TryFrom` shape is serde's contract).
+#[allow(clippy::infallible_try_from)]
+impl TryFrom<Vec<u32>> for SnoozeSpans {
+    type Error = std::convert::Infallible;
+
+    fn try_from(mins: Vec<u32>) -> Result<Self, Self::Error> {
+        Ok(Self::new(mins).unwrap_or_default())
+    }
+}
+
+impl From<SnoozeSpans> for Vec<u32> {
+    fn from(mins: SnoozeSpans) -> Self {
+        mins.0
+    }
+}
+
+/// The `[reminders] alarm_window_snooze_mins` span (1 ≤ mins ≤ 1440):
+/// how far the alarm window's Snooze verb pushes one fired occurrence
+/// — one minute at the floor, one day at the ceiling — minted once
+/// here (#1698).
+///
+/// Hand-rolled A1 newtype; the serde decode is lenient (an
+/// out-of-range value decodes to [`AlarmSnoozeMinutes::default`]) —
+/// module docs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct AlarmSnoozeMinutes(u32);
+
+/// The alarm-window mint fell outside `1..=1440`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("alarm window snooze must be 1 to 1440 minutes")]
+pub struct InvalidAlarmSnoozeMinutes;
+
+impl AlarmSnoozeMinutes {
+    /// The mint: `mins` must be in `1..=1440`.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidAlarmSnoozeMinutes`] when `mins` is zero or over the
+    /// ceiling.
+    pub const fn new(mins: u32) -> Result<Self, InvalidAlarmSnoozeMinutes> {
+        if mins == 0 || mins > ALARM_WINDOW_SNOOZE_MINS_MAX {
+            Err(InvalidAlarmSnoozeMinutes)
+        } else {
+            Ok(Self(mins))
+        }
+    }
+
+    /// The minute count (`1..=1440` always).
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+
+    /// The postpone as a chrono delta (the alarm command's input
+    /// shape).
+    #[must_use]
+    pub fn delta(self) -> chrono::TimeDelta {
+        chrono::TimeDelta::minutes(i64::from(self.0))
+    }
+}
+
+impl Default for AlarmSnoozeMinutes {
+    /// Ten minutes (the retired presentation constant's span).
+    fn default() -> Self {
+        Self(DEFAULT_ALARM_WINDOW_SNOOZE_MINS)
+    }
+}
+
+/// The lenient serde re-mint: an out-of-range value decodes to the
+/// default (module docs; the `TryFrom` shape is serde's contract).
+#[allow(clippy::infallible_try_from)]
+impl TryFrom<u32> for AlarmSnoozeMinutes {
+    type Error = std::convert::Infallible;
+
+    fn try_from(mins: u32) -> Result<Self, Self::Error> {
+        Ok(Self::new(mins).unwrap_or_default())
+    }
+}
+
+impl From<AlarmSnoozeMinutes> for u32 {
+    fn from(mins: AlarmSnoozeMinutes) -> Self {
+        mins.0
+    }
+}
+
+/// The `[ui] timer_preset_mins` ladder (1..=6 entries, each
+/// `1..=1440`): the timer setter's quick-preset buttons, in the
+/// user's own order — the setter renders it verbatim (#1698). Stored
+/// in minutes so the wire form stays a plain integer list.
+///
+/// Hand-rolled A1 newtype; the serde decode is lenient (an empty,
+/// oversized, or out-of-range list decodes to
+/// [`TimerPresets::default`]) — module docs. Not `Copy` (it carries a
+/// `Vec`), unlike the scalar settings above.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<u32>", into = "Vec<u32>")]
+pub struct TimerPresets(Vec<u32>);
+
+/// The preset-list mint was empty, over six entries, or carried an
+/// out-of-range entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("timer presets must be 1 to 6 entries of 1 to 1440 minutes")]
+pub struct InvalidTimerPresets;
+
+impl TimerPresets {
+    /// The mint: 1..=6 entries, each in `1..=1440`, in the given
+    /// order (the ladder's order is the user's intent — never
+    /// re-sorted here).
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidTimerPresets`] when the list is empty, over six
+    /// entries, or any entry is zero or over the per-entry ceiling.
+    pub fn new(mins: Vec<u32>) -> Result<Self, InvalidTimerPresets> {
+        if mins.is_empty()
+            || mins.len() > TIMER_PRESETS_MAX_LEN
+            || mins.iter().any(|m| *m == 0 || *m > TIMER_PRESETS_ENTRY_MAX)
+        {
+            Err(InvalidTimerPresets)
+        } else {
+            Ok(Self(mins))
+        }
+    }
+
+    /// The minute list (minted always).
+    #[must_use]
+    pub fn get(&self) -> &[u32] {
+        &self.0
+    }
+}
+
+impl Default for TimerPresets {
+    /// One, five, ten, twenty-five minutes, one hour (the D33 pinned
+    /// ladder).
+    fn default() -> Self {
+        Self(DEFAULT_TIMER_PRESET_MINS.to_vec())
+    }
+}
+
+/// The lenient serde re-mint: any invalid list decodes to the default
+/// (module docs; the `TryFrom` shape is serde's contract).
+#[allow(clippy::infallible_try_from)]
+impl TryFrom<Vec<u32>> for TimerPresets {
+    type Error = std::convert::Infallible;
+
+    fn try_from(mins: Vec<u32>) -> Result<Self, Self::Error> {
+        Ok(Self::new(mins).unwrap_or_default())
+    }
+}
+
+impl From<TimerPresets> for Vec<u32> {
+    fn from(mins: TimerPresets) -> Self {
+        mins.0
+    }
+}
+
 /// The `[reminders] sink` choice, mirrored into the domain so the
 /// snapshot carries it typed (the app's `SinkChoice` and the UI lane's
 /// `ReminderSink` map onto it at their boundaries).
@@ -245,6 +712,20 @@ pub struct SettingsSnapshot {
     pub files_sync_poll_secs: Option<TickSecs>,
     /// `[ui] due_soon_days`.
     pub due_soon_days: DueSoonDays,
+    /// `[ui] upcoming_days` (#1697).
+    pub upcoming_days: UpcomingDays,
+    /// `[ui] review_window_short_days` (#1698).
+    pub review_window_short_days: ReviewWindowDays,
+    /// `[ui] review_window_long_days` (#1698).
+    pub review_window_long_days: ReviewWindowDays,
+    /// `[reminders] snooze_postpone_mins` (#1698).
+    pub snooze_postpone_mins: SnoozeMinutes,
+    /// `[reminders] snooze_spans_mins` (#1698).
+    pub snooze_spans_mins: SnoozeSpans,
+    /// `[reminders] alarm_window_snooze_mins` (#1698).
+    pub alarm_window_snooze_mins: AlarmSnoozeMinutes,
+    /// `[ui] timer_preset_mins` (#1698).
+    pub timer_preset_mins: TimerPresets,
     /// `[focus] enabled`.
     pub focus_enabled: bool,
     /// The minted `[focus]` timings; `None` while the section is off.
@@ -276,6 +757,14 @@ impl Default for SettingsSnapshot {
             backoff_max_secs: TickSecs(DEFAULT_BACKOFF_MAX_SECS),
             files_sync_poll_secs: None,
             due_soon_days: DueSoonDays::default(),
+            upcoming_days: UpcomingDays::default(),
+            review_window_short_days: ReviewWindowDays::default(),
+            review_window_long_days: ReviewWindowDays::new(DEFAULT_REVIEW_WINDOW_LONG_DAYS)
+                .expect("the long window default is in range"),
+            snooze_postpone_mins: SnoozeMinutes::default(),
+            snooze_spans_mins: SnoozeSpans::default(),
+            alarm_window_snooze_mins: AlarmSnoozeMinutes::default(),
+            timer_preset_mins: TimerPresets::default(),
             focus_enabled: false,
             focus: None,
             focus_chain: false,
@@ -328,6 +817,13 @@ pub const ROAMING_SETTING_NAMES: &[&str] = &[
     "reminders_enabled",
     "reminder_before",
     "due_soon_days",
+    "upcoming_days",
+    "review_window_short_days",
+    "review_window_long_days",
+    "snooze_postpone_mins",
+    "snooze_spans_mins",
+    "alarm_window_snooze_mins",
+    "timer_preset_mins",
     "focus_enabled",
     "focus_timing",
     "focus_chain",
@@ -338,9 +834,11 @@ pub const ROAMING_SETTING_NAMES: &[&str] = &[
 /// carrying its validated domain type). The serde lane rides each
 /// value's own serde; a decode that fails a mint fails the row (the
 /// wire codec's fail-closed `BadBody`, never a silent default) —
-/// except `DueSoonDays` and `FocusTiming`, whose *documented* lenient
-/// serde this lane deliberately reuses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// except the lenient-serde settings (`DueSoonDays`, the #1698
+/// family, `FocusTiming`), whose *documented* lenient serde this lane
+/// deliberately reuses. Not `Copy`: the two ladder settings carry a
+/// `Vec` (`SnoozeSpans`, `TimerPresets`), so the enum moves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RoamingSettingValue {
     /// `[preferences] day_start_time`.
     DayStartTime(chrono::NaiveTime),
@@ -350,6 +848,20 @@ pub enum RoamingSettingValue {
     ReminderBefore(ReminderOffset),
     /// `[ui] due_soon_days`.
     DueSoonDays(DueSoonDays),
+    /// `[ui] upcoming_days` (#1697).
+    UpcomingDays(UpcomingDays),
+    /// `[ui] review_window_short_days` (#1698).
+    ReviewWindowShortDays(ReviewWindowDays),
+    /// `[ui] review_window_long_days` (#1698).
+    ReviewWindowLongDays(ReviewWindowDays),
+    /// `[reminders] snooze_postpone_mins` (#1698).
+    SnoozePostponeMins(SnoozeMinutes),
+    /// `[reminders] snooze_spans_mins` (#1698).
+    SnoozeSpansMins(SnoozeSpans),
+    /// `[reminders] alarm_window_snooze_mins` (#1698).
+    AlarmWindowSnoozeMins(AlarmSnoozeMinutes),
+    /// `[ui] timer_preset_mins` (#1698).
+    TimerPresetMins(TimerPresets),
     /// `[focus] enabled`.
     FocusEnabled(bool),
     /// `[focus]` timings (`None` while disabled/unminted — the
@@ -372,6 +884,13 @@ impl RoamingSettingValue {
             Self::RemindersEnabled(_) => "reminders_enabled",
             Self::ReminderBefore(_) => "reminder_before",
             Self::DueSoonDays(_) => "due_soon_days",
+            Self::UpcomingDays(_) => "upcoming_days",
+            Self::ReviewWindowShortDays(_) => "review_window_short_days",
+            Self::ReviewWindowLongDays(_) => "review_window_long_days",
+            Self::SnoozePostponeMins(_) => "snooze_postpone_mins",
+            Self::SnoozeSpansMins(_) => "snooze_spans_mins",
+            Self::AlarmWindowSnoozeMins(_) => "alarm_window_snooze_mins",
+            Self::TimerPresetMins(_) => "timer_preset_mins",
             Self::FocusEnabled(_) => "focus_enabled",
             Self::FocusTiming(_) => "focus_timing",
             Self::FocusChain(_) => "focus_chain",
@@ -398,8 +917,9 @@ impl RoamingSettingValue {
 }
 
 /// One roaming row: the typed value and its per-key write clock (the
-/// section recipe — every row is clocked, LWW per key).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// section recipe — every row is clocked, LWW per key). Not `Copy`
+/// (the value enum carries the `Vec` ladders).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoamingSettingRow {
     /// The setting's value.
     pub value: RoamingSettingValue,
@@ -446,15 +966,16 @@ pub fn import_settings(
         };
         if adopt {
             let setting = RoamingSettingRow {
-                value: row.value,
+                value: row.value.clone(),
                 clock: row.clock,
             };
-            state.0.insert(name.clone(), setting);
             report
                 .actions
                 .push(crate::persistence::PersistenceAction::UpsertRoamingSetting(
-                    name, setting,
+                    name.clone(),
+                    setting.clone(),
                 ));
+            state.0.insert(name, setting);
             report.applied += 1;
         } else {
             report.skipped_stale += 1;
@@ -548,6 +1069,13 @@ mod roaming_tests {
                 "reminders_enabled",
                 "reminder_before",
                 "due_soon_days",
+                "upcoming_days",
+                "review_window_short_days",
+                "review_window_long_days",
+                "snooze_postpone_mins",
+                "snooze_spans_mins",
+                "alarm_window_snooze_mins",
+                "timer_preset_mins",
                 "focus_enabled",
                 "focus_timing",
                 "focus_chain",
@@ -592,6 +1120,13 @@ mod roaming_tests {
             RoamingSettingValue::RemindersEnabled(true),
             RoamingSettingValue::ReminderBefore(ReminderOffset::at_due()),
             RoamingSettingValue::DueSoonDays(DueSoonDays::new(2).unwrap()),
+            RoamingSettingValue::UpcomingDays(UpcomingDays::new(14).unwrap()),
+            RoamingSettingValue::ReviewWindowShortDays(ReviewWindowDays::new(7).unwrap()),
+            RoamingSettingValue::ReviewWindowLongDays(ReviewWindowDays::new(30).unwrap()),
+            RoamingSettingValue::SnoozePostponeMins(SnoozeMinutes::new(60).unwrap()),
+            RoamingSettingValue::SnoozeSpansMins(SnoozeSpans::new(vec![60, 1440]).unwrap()),
+            RoamingSettingValue::AlarmWindowSnoozeMins(AlarmSnoozeMinutes::new(10).unwrap()),
+            RoamingSettingValue::TimerPresetMins(TimerPresets::new(vec![1, 5, 10]).unwrap()),
             RoamingSettingValue::FocusEnabled(true),
             RoamingSettingValue::FocusTiming(None),
             RoamingSettingValue::FocusChain(true),
@@ -734,13 +1269,20 @@ mod roaming_tests {
                 ReminderOffset::before(chrono::TimeDelta::minutes(-10)).unwrap(),
             ),
             RoamingSettingValue::DueSoonDays(DueSoonDays::new(2).unwrap()),
+            RoamingSettingValue::UpcomingDays(UpcomingDays::new(0).unwrap()),
+            RoamingSettingValue::ReviewWindowShortDays(ReviewWindowDays::new(1).unwrap()),
+            RoamingSettingValue::ReviewWindowLongDays(ReviewWindowDays::new(365).unwrap()),
+            RoamingSettingValue::SnoozePostponeMins(SnoozeMinutes::new(30).unwrap()),
+            RoamingSettingValue::SnoozeSpansMins(SnoozeSpans::new(vec![30, 120, 1440]).unwrap()),
+            RoamingSettingValue::AlarmWindowSnoozeMins(AlarmSnoozeMinutes::new(15).unwrap()),
+            RoamingSettingValue::TimerPresetMins(TimerPresets::new(vec![2, 5, 15, 30]).unwrap()),
             RoamingSettingValue::FocusTiming(Some(timing)),
             RoamingSettingValue::FocusTiming(None),
         ];
-        for sample in samples {
+        for sample in &samples {
             let raw = serde_json::to_value(sample).unwrap();
             let back: RoamingSettingValue = serde_json::from_value(raw).unwrap();
-            assert_eq!(back, sample);
+            assert_eq!(&back, sample);
         }
     }
 }
@@ -781,12 +1323,136 @@ mod tests {
         );
     }
 
+    /// The #1697/#1698 family's mint boundaries: every scalar lands on
+    /// its documented `1..=`/`0..=` window and refuses one step past
+    /// it; the deltas mint the matching chrono spans.
+    #[test]
+    fn the_time_constants_mints_are_exactly_their_documented_windows() {
+        // UpcomingDays: zero legal (the section off), ten years max.
+        assert_eq!(UpcomingDays::new(0).map(UpcomingDays::get), Ok(0));
+        assert_eq!(UpcomingDays::new(3652).map(UpcomingDays::get), Ok(3652));
+        assert_eq!(UpcomingDays::new(3653), Err(InvalidUpcomingDays));
+        assert_eq!(
+            UpcomingDays::new(14).map(UpcomingDays::horizon),
+            Ok(chrono::TimeDelta::days(14))
+        );
+        // ReviewWindowDays: 1..=365, no zero.
+        assert_eq!(ReviewWindowDays::new(1).map(ReviewWindowDays::get), Ok(1));
+        assert_eq!(
+            ReviewWindowDays::new(365).map(ReviewWindowDays::get),
+            Ok(365)
+        );
+        assert_eq!(ReviewWindowDays::new(0), Err(InvalidReviewWindowDays));
+        assert_eq!(ReviewWindowDays::new(366), Err(InvalidReviewWindowDays));
+        // SnoozeMinutes: 1..=10080.
+        assert_eq!(SnoozeMinutes::new(1).map(SnoozeMinutes::get), Ok(1));
+        assert_eq!(SnoozeMinutes::new(10080).map(SnoozeMinutes::get), Ok(10080));
+        assert_eq!(SnoozeMinutes::new(0), Err(InvalidSnoozeMinutes));
+        assert_eq!(SnoozeMinutes::new(10081), Err(InvalidSnoozeMinutes));
+        assert_eq!(
+            SnoozeMinutes::new(30).map(SnoozeMinutes::delta),
+            Ok(chrono::TimeDelta::minutes(30))
+        );
+        // AlarmSnoozeMinutes: 1..=1440.
+        assert_eq!(
+            AlarmSnoozeMinutes::new(1).map(AlarmSnoozeMinutes::get),
+            Ok(1)
+        );
+        assert_eq!(
+            AlarmSnoozeMinutes::new(1440).map(AlarmSnoozeMinutes::get),
+            Ok(1440)
+        );
+        assert_eq!(AlarmSnoozeMinutes::new(0), Err(InvalidAlarmSnoozeMinutes));
+        assert_eq!(
+            AlarmSnoozeMinutes::new(1441),
+            Err(InvalidAlarmSnoozeMinutes)
+        );
+        assert_eq!(
+            AlarmSnoozeMinutes::new(15).map(AlarmSnoozeMinutes::delta),
+            Ok(chrono::TimeDelta::minutes(15))
+        );
+    }
+
+    /// The ladder mints: entry-count and per-entry windows, order
+    /// preserved (the flyout's ladder is the user's), and the delta
+    /// projection maps one-to-one.
+    #[test]
+    fn the_ladder_mints_are_exactly_their_documented_windows() {
+        // SnoozeSpans: 1..=6 entries, each 1..=43200, order preserved.
+        assert_eq!(
+            SnoozeSpans::new(vec![30, 120, 1440]).map(|spans| spans.get().to_vec()),
+            Ok(vec![30, 120, 1440]),
+            "the ladder's order is the user's"
+        );
+        assert_eq!(SnoozeSpans::new(vec![]), Err(InvalidSnoozeSpans));
+        assert_eq!(SnoozeSpans::new(vec![0]), Err(InvalidSnoozeSpans));
+        assert_eq!(SnoozeSpans::new(vec![43201]), Err(InvalidSnoozeSpans));
+        assert_eq!(
+            SnoozeSpans::new(vec![1, 2, 3, 4, 5, 6, 7]),
+            Err(InvalidSnoozeSpans)
+        );
+        assert_eq!(
+            SnoozeSpans::new(vec![43200]).map(|spans| spans.get().to_vec()),
+            Ok(vec![43200])
+        );
+        assert_eq!(
+            SnoozeSpans::new(vec![60, 240]).map(|spans| spans.deltas()),
+            Ok(vec![
+                chrono::TimeDelta::minutes(60),
+                chrono::TimeDelta::minutes(240)
+            ])
+        );
+        // TimerPresets: 1..=6 entries, each 1..=1440, order preserved.
+        assert_eq!(
+            TimerPresets::new(vec![2, 5, 15, 30]).map(|p| p.get().to_vec()),
+            Ok(vec![2, 5, 15, 30])
+        );
+        assert_eq!(TimerPresets::new(vec![]), Err(InvalidTimerPresets));
+        assert_eq!(TimerPresets::new(vec![0]), Err(InvalidTimerPresets));
+        assert_eq!(TimerPresets::new(vec![1441]), Err(InvalidTimerPresets));
+        assert_eq!(
+            TimerPresets::new(vec![1, 2, 3, 4, 5, 6, 7]),
+            Err(InvalidTimerPresets)
+        );
+    }
+
+    /// The defaults: the retired presentation constants' ladders are
+    /// the zero-config look (the D33 pinned timer ladder verbatim).
+    #[test]
+    fn the_time_constants_default_to_the_retired_presentation_values() {
+        let snapshot = SettingsSnapshot::default();
+        assert_eq!(snapshot.upcoming_days.get(), 7);
+        assert_eq!(snapshot.review_window_short_days.get(), 7);
+        assert_eq!(snapshot.review_window_long_days.get(), 30);
+        assert_eq!(snapshot.snooze_postpone_mins.get(), 60);
+        assert_eq!(snapshot.snooze_spans_mins.get(), &[60, 240, 1440, 4320]);
+        assert_eq!(snapshot.alarm_window_snooze_mins.get(), 10);
+        assert_eq!(snapshot.timer_preset_mins.get(), &[1, 5, 10, 25, 60]);
+    }
+
     #[test]
     fn the_serde_lane_remints_leniently_to_the_defaults() {
         let tick: TickSecs = serde_json::from_str("0").expect("lenient");
         assert_eq!(tick, TickSecs::default());
         let days: DueSoonDays = serde_json::from_str("99999").expect("lenient");
         assert_eq!(days, DueSoonDays::default());
+        // The #1697/#1698 family: every out-of-range shape lands on the
+        // type's default (the documented leniency — the serialized
+        // lane is not the trust boundary).
+        let upcoming: UpcomingDays = serde_json::from_str("99999").expect("lenient");
+        assert_eq!(upcoming, UpcomingDays::default());
+        let window: ReviewWindowDays = serde_json::from_str("0").expect("lenient");
+        assert_eq!(window, ReviewWindowDays::default());
+        let postpone: SnoozeMinutes = serde_json::from_str("0").expect("lenient");
+        assert_eq!(postpone, SnoozeMinutes::default());
+        let spans: SnoozeSpans = serde_json::from_str("[0, 60]").expect("lenient");
+        assert_eq!(spans, SnoozeSpans::default());
+        let empty_spans: SnoozeSpans = serde_json::from_str("[]").expect("lenient");
+        assert_eq!(empty_spans, SnoozeSpans::default());
+        let alarm_snooze: AlarmSnoozeMinutes = serde_json::from_str("99999").expect("lenient");
+        assert_eq!(alarm_snooze, AlarmSnoozeMinutes::default());
+        let presets: TimerPresets = serde_json::from_str("[1, 0]").expect("lenient");
+        assert_eq!(presets, TimerPresets::default());
         // A missing field decodes to the field default (the
         // `#[serde(default)]` reader contract).
         let snapshot: SettingsSnapshot = serde_json::from_str("{}").expect("lenient");
@@ -806,6 +1472,13 @@ mod tests {
             backoff_max_secs: TickSecs::new(9).unwrap(),
             files_sync_poll_secs: Some(TickSecs::new(5).unwrap()),
             due_soon_days: DueSoonDays::new(3).unwrap(),
+            upcoming_days: UpcomingDays::new(14).unwrap(),
+            review_window_short_days: ReviewWindowDays::new(7).unwrap(),
+            review_window_long_days: ReviewWindowDays::new(60).unwrap(),
+            snooze_postpone_mins: SnoozeMinutes::new(30).unwrap(),
+            snooze_spans_mins: SnoozeSpans::new(vec![30, 120, 1440]).unwrap(),
+            alarm_window_snooze_mins: AlarmSnoozeMinutes::new(15).unwrap(),
+            timer_preset_mins: TimerPresets::new(vec![2, 5, 15, 30]).unwrap(),
             focus_enabled: true,
             focus: Some(timing()),
             focus_chain: true,
@@ -871,6 +1544,47 @@ mod tests {
             }
         }
 
+        /// Random `u32` → mint: the ceiling is the only refusal
+        /// (zero passes — the section-off value).
+        #[test]
+        fn upcoming_days_mint_is_exactly_the_ceiling_predicate(n in any::<u32>()) {
+            if let Ok(days) = UpcomingDays::new(n) {
+                prop_assert_eq!(days.get(), n);
+            } else {
+                prop_assert!(n > UPCOMING_DAYS_MAX);
+            }
+        }
+
+        /// Random `u32` → mint: exactly the `1..=365` window.
+        #[test]
+        fn review_window_days_mint_is_exactly_the_range_predicate(n in any::<u32>()) {
+            if let Ok(days) = ReviewWindowDays::new(n) {
+                prop_assert!((1..=365).contains(&days.get()));
+            } else {
+                prop_assert!(n == 0 || n > REVIEW_WINDOW_DAYS_MAX);
+            }
+        }
+
+        /// Random `u32` → mint: exactly the `1..=10080` window.
+        #[test]
+        fn snooze_minutes_mint_is_exactly_the_range_predicate(n in any::<u32>()) {
+            if let Ok(mins) = SnoozeMinutes::new(n) {
+                prop_assert_eq!(mins.get(), n);
+            } else {
+                prop_assert!(n == 0 || n > SNOOZE_POSTPONE_MINS_MAX);
+            }
+        }
+
+        /// Random `u32` → mint: exactly the `1..=1440` window.
+        #[test]
+        fn alarm_snooze_minutes_mint_is_exactly_the_range_predicate(n in any::<u32>()) {
+            if let Ok(mins) = AlarmSnoozeMinutes::new(n) {
+                prop_assert_eq!(mins.get(), n);
+            } else {
+                prop_assert!(n == 0 || n > ALARM_WINDOW_SNOOZE_MINS_MAX);
+            }
+        }
+
         /// The serde lane never fails and lands on a minted value.
         #[test]
         fn tick_secs_serde_always_lands_on_a_minted_value(n in any::<u64>()) {
@@ -878,6 +1592,84 @@ mod tests {
             prop_assert!(decoded.get() >= 1);
             if n >= 1 {
                 prop_assert_eq!(decoded.get(), n);
+            }
+        }
+
+        /// Any integer decodes leniently onto a minted scalar: in-range
+        /// inputs round-trip, the rest land on the default.
+        #[test]
+        fn upcoming_days_serde_always_lands_on_a_minted_value(n in any::<u32>()) {
+            let decoded: UpcomingDays = serde_json::from_str(&n.to_string()).expect("lenient");
+            prop_assert!(decoded.get() <= UPCOMING_DAYS_MAX);
+            if n <= UPCOMING_DAYS_MAX {
+                prop_assert_eq!(decoded.get(), n);
+            } else {
+                prop_assert_eq!(decoded, UpcomingDays::default());
+            }
+        }
+
+        #[test]
+        fn snooze_minutes_serde_always_lands_on_a_minted_value(n in any::<u32>()) {
+            let decoded: SnoozeMinutes = serde_json::from_str(&n.to_string()).expect("lenient");
+            prop_assert!((1..=SNOOZE_POSTPONE_MINS_MAX).contains(&decoded.get()));
+            if (1..=SNOOZE_POSTPONE_MINS_MAX).contains(&n) {
+                prop_assert_eq!(decoded.get(), n);
+            } else {
+                prop_assert_eq!(decoded, SnoozeMinutes::default());
+            }
+        }
+
+        /// Random minute lists → mint: exactly the shape predicate
+        /// (1..=6 entries, each 1..=43200); accepted lists keep their
+        /// order verbatim.
+        #[test]
+        fn snooze_spans_mint_is_exactly_the_shape_predicate(
+            mins in proptest::collection::vec(any::<u32>(), 0..=9),
+        ) {
+            if let Ok(spans) = SnoozeSpans::new(mins.clone()) {
+                prop_assert!((1..=SNOOZE_SPANS_MAX_LEN).contains(&spans.get().len()));
+                prop_assert_eq!(spans.get(), mins.as_slice());
+                prop_assert!(mins.iter().all(|m| (1..=SNOOZE_SPANS_ENTRY_MAX).contains(m)));
+            } else {
+                prop_assert!(
+                    mins.is_empty()
+                        || mins.len() > SNOOZE_SPANS_MAX_LEN
+                        || mins.iter().any(|m| *m == 0 || *m > SNOOZE_SPANS_ENTRY_MAX)
+                );
+            }
+        }
+
+        #[test]
+        fn timer_presets_mint_is_exactly_the_shape_predicate(
+            mins in proptest::collection::vec(any::<u32>(), 0..=9),
+        ) {
+            if let Ok(presets) = TimerPresets::new(mins.clone()) {
+                prop_assert!((1..=TIMER_PRESETS_MAX_LEN).contains(&presets.get().len()));
+                prop_assert_eq!(presets.get(), mins.as_slice());
+                prop_assert!(mins.iter().all(|m| (1..=TIMER_PRESETS_ENTRY_MAX).contains(m)));
+            } else {
+                prop_assert!(
+                    mins.is_empty()
+                        || mins.len() > TIMER_PRESETS_MAX_LEN
+                        || mins.iter().any(|m| *m == 0 || *m > TIMER_PRESETS_ENTRY_MAX)
+                );
+            }
+        }
+
+        /// The ladder serde lane never fails and lands on a minted
+        /// ladder: a valid list round-trips, an invalid one lands on
+        /// the default.
+        #[test]
+        fn snooze_spans_serde_always_lands_on_a_minted_value(
+            mins in proptest::collection::vec(any::<u32>(), 0..=9),
+        ) {
+            let json = serde_json::to_string(&mins).expect("a u32 list serializes");
+            let decoded: SnoozeSpans = serde_json::from_str(&json).expect("lenient");
+            prop_assert!((1..=SNOOZE_SPANS_MAX_LEN).contains(&decoded.get().len()));
+            if SnoozeSpans::new(mins.clone()).is_ok() {
+                prop_assert_eq!(decoded.get(), mins.as_slice());
+            } else {
+                prop_assert_eq!(decoded, SnoozeSpans::default());
             }
         }
     }

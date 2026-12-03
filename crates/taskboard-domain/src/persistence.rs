@@ -720,7 +720,7 @@ pub fn apply_actions(state: &mut PersistedState, actions: &[PersistenceAction]) 
                 // the guard ran in the fold, and the action must land
                 // exactly the folded home (the actions-mirror-state
                 // law).
-                state.roaming.0.insert(name.clone(), *setting);
+                state.roaming.0.insert(name.clone(), setting.clone());
             }
             PersistenceAction::RecordReminderDismissal(dismissal) => {
                 if !state

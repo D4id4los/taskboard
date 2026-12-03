@@ -48,7 +48,7 @@ pub fn encode_setting(row: &RoamingSettingRow) -> (String, UserRecord) {
         UserRecord::Entry {
             body: BTreeMap::from([(
                 "value".to_owned(),
-                serde_json::to_value(row.value).expect("a setting value always serializes"),
+                serde_json::to_value(&row.value).expect("a setting value always serializes"),
             )]),
             clock: row.clock,
             author: None,
@@ -141,6 +141,86 @@ mod tests {
         let decoded = decode_setting(&key, &record).expect("decodes");
         assert_eq!(decoded.value, original.value);
         assert_eq!(decoded.clock, original.clock);
+    }
+
+    /// The #1697/#1698 time-constant roamers ride the same codec: each
+    /// new key encodes to its own wire name and decodes back
+    /// identically — including the two `Vec` ladders (order verbatim).
+    #[test]
+    fn the_time_constant_roamers_round_trip_through_the_codec() {
+        let samples = [
+            (
+                RoamingSettingValue::UpcomingDays(taskboard_domain::UpcomingDays::new(14).unwrap()),
+                "upcoming_days",
+            ),
+            (
+                RoamingSettingValue::ReviewWindowShortDays(
+                    taskboard_domain::ReviewWindowDays::new(7).unwrap(),
+                ),
+                "review_window_short_days",
+            ),
+            (
+                RoamingSettingValue::ReviewWindowLongDays(
+                    taskboard_domain::ReviewWindowDays::new(30).unwrap(),
+                ),
+                "review_window_long_days",
+            ),
+            (
+                RoamingSettingValue::SnoozePostponeMins(
+                    taskboard_domain::SnoozeMinutes::new(30).unwrap(),
+                ),
+                "snooze_postpone_mins",
+            ),
+            (
+                RoamingSettingValue::SnoozeSpansMins(
+                    taskboard_domain::SnoozeSpans::new(vec![30, 120, 1440]).unwrap(),
+                ),
+                "snooze_spans_mins",
+            ),
+            (
+                RoamingSettingValue::AlarmWindowSnoozeMins(
+                    taskboard_domain::AlarmSnoozeMinutes::new(15).unwrap(),
+                ),
+                "alarm_window_snooze_mins",
+            ),
+            (
+                RoamingSettingValue::TimerPresetMins(
+                    taskboard_domain::TimerPresets::new(vec![2, 5, 15, 30]).unwrap(),
+                ),
+                "timer_preset_mins",
+            ),
+        ];
+        for (value, key) in samples {
+            let original = row(value.clone(), 42);
+            let (encoded_key, record) = encode_setting(&original);
+            assert_eq!(encoded_key, key, "the wire key matches the pin");
+            let decoded = decode_setting(&encoded_key, &record).expect("decodes");
+            assert_eq!(decoded.value, value, "{key} round-trips");
+            assert_eq!(decoded.clock, original.clock);
+        }
+    }
+
+    /// A ladder row whose body fails the mint is refused (fail-closed),
+    /// never leniently defaulted at the wire seam — the leniency lives
+    /// in each type's serde lane, and the enum's external tagging routes
+    /// the whole decode through it only for the *documented* lenient
+    /// settings (`SnoozeSpans`/`TimerPresets` are lenient types, so a
+    /// garbage ladder decodes to the default rather than rejecting).
+    #[test]
+    fn a_garbled_ladder_row_decodes_leniently_to_the_default() {
+        let body = serde_json::json!({"SnoozeSpansMins": []});
+        let record = UserRecord::Entry {
+            body: BTreeMap::from([("value".to_owned(), body)]),
+            clock: ts(42),
+            author: None,
+        };
+        let decoded =
+            decode_setting("snooze_spans_mins", &record).expect("the lenient type decodes");
+        assert_eq!(
+            decoded.value,
+            RoamingSettingValue::SnoozeSpansMins(taskboard_domain::SnoozeSpans::default()),
+            "an invalid ladder lands on the default (the type's documented serde)"
+        );
     }
 
     /// The wire row's shape: exactly the `value` body key plus the

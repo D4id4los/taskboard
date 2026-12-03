@@ -229,7 +229,7 @@ mod tests {
         repo.apply(vec![
             taskboard_domain::PersistenceAction::UpsertRoamingSetting(
                 "day_start_time".to_owned(),
-                row,
+                row.clone(),
             ),
         ])
         .await
@@ -246,7 +246,7 @@ mod tests {
             .apply(vec![
                 taskboard_domain::PersistenceAction::UpsertRoamingSetting(
                     "day_start_time".to_owned(),
-                    row,
+                    row.clone(),
                 ),
             ])
             .await

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Days, FixedOffset, NaiveDateTime, Offset, Utc};
+use chrono::{DateTime, Days, FixedOffset, NaiveDateTime, Offset, TimeDelta, Utc};
 
 use crate::entities::Task;
 use crate::ids::TaskId;
@@ -294,7 +294,7 @@ fn offset_local_to_utc(local: NaiveDateTime, offset: FixedOffset) -> Timestamp {
     DateTime::from_naive_utc_and_offset(local - offset.fix(), Utc)
 }
 
-/// The four "today" sections of one day window, disjoint by
+/// The five "today" sections of one day window, disjoint by
 /// construction (#346, D-V1): each live task lands in at most one.
 ///
 /// Ids only — the caller reads entities from its own map; no derived
@@ -312,14 +312,34 @@ pub struct TodaySections {
     /// Lower bound `now`: a duedate in `[start, now)` is already
     /// Overdue (first-match precedence).
     pub due_today: Vec<TaskId>,
+    /// Live ∧ open ∧ (`scheduled` or `duedate`) in the upcoming
+    /// horizon `[end, end + horizon)` beyond the day window, ordered
+    /// by the earliest upcoming timestamp then `(order, id)`
+    /// (#1697). Empty when the horizon is zero — the section is
+    /// disabled, not merely unpopulated.
+    pub upcoming: Vec<TaskId>,
     /// Live ∧ `done ∈ [start, end)`, ordered `(done, id)` ascending.
     pub done_today: Vec<TaskId>,
 }
 
-/// Classifies every live task of `tasks` into the four sections of the
+/// Classifies every live task of `tasks` into the four time sections
+/// of the day `window` (the `(start, end)` pair [`day_window`]
+/// returns), as of `now` — the zero-horizon spelling, the historical
+/// shape every pre-#1697 caller keeps.
+#[must_use]
+pub fn today_sections(
+    tasks: &BTreeMap<TaskId, Task>,
+    now: Timestamp,
+    window: (Timestamp, Timestamp),
+) -> TodaySections {
+    today_sections_with_horizon(tasks, now, window, TimeDelta::zero())
+}
+
+/// Classifies every live task of `tasks` into the five sections of the
 /// day `window` (the `(start, end)` pair [`day_window`] returns), as of
-/// `now`. Pure, total, deterministic; board-agnostic by construction
-/// (the cross-board desktop is a caller property).
+/// `now`, with an upcoming horizon beyond the window (#1697). Pure,
+/// total, deterministic; board-agnostic by construction (the
+/// cross-board desktop is a caller property).
 ///
 /// First-match classification, in display order — the predicates make
 /// the sections disjoint:
@@ -327,18 +347,26 @@ pub struct TodaySections {
 /// 1. **Overdue** — live ∧ open ∧ `duedate < now`.
 /// 2. **Scheduled** — live ∧ open ∧ `scheduled ∈ [start, end)`.
 /// 3. **Due-today** — live ∧ open ∧ `duedate ∈ [now, end)`.
-/// 4. **Done** — live ∧ `done ∈ [start, end)`.
+/// 4. **Upcoming** (only when `upcoming_horizon > 0`) — live ∧ open ∧
+///    (`scheduled ∈ [end, horizon_end)` ∨ `duedate ∈ [end,
+///    horizon_end)`), where `horizon_end = end + upcoming_horizon`.
+///    Ordered by the earliest upcoming timestamp (scheduled preferred
+///    on ties within one task), then canonical `(order, id)`.
+/// 5. **Done** — live ∧ `done ∈ [start, end)`.
 ///
 /// A task placed in an earlier section is never re-tested for a later
 /// one (a task both scheduled and due today lands in Scheduled only; a
-/// completed scheduled task moves to Done — completing it closes the
-/// open-gate of the earlier sections). Time-passage does not unplace an
-/// open task: an open 09:00-scheduled task stays in Scheduled at 15:00.
+/// task scheduled today and due tomorrow lands in Scheduled, never
+/// Upcoming; a completed scheduled task moves to Done — completing it
+/// closes the open-gate of the earlier sections). Time-passage does not
+/// unplace an open task: an open 09:00-scheduled task stays in
+/// Scheduled at 15:00.
 #[must_use]
-pub fn today_sections(
+pub fn today_sections_with_horizon(
     tasks: &BTreeMap<TaskId, Task>,
     now: Timestamp,
     window: (Timestamp, Timestamp),
+    upcoming_horizon: TimeDelta,
 ) -> TodaySections {
     let (start, end) = window;
     let mut sections = TodaySections {
@@ -352,7 +380,14 @@ pub fn today_sections(
     };
     let mut scheduled: Vec<(Timestamp, i64, TaskId)> = Vec::new();
     let mut due_today: Vec<(i64, TaskId)> = Vec::new();
+    let mut upcoming: Vec<(Timestamp, i64, TaskId)> = Vec::new();
     let mut done_today: Vec<(Timestamp, TaskId)> = Vec::new();
+    // The horizon is off at zero (and below — a negative delta admits
+    // nothing through the half-open band): the section stays empty.
+    let horizon_on = upcoming_horizon > TimeDelta::zero();
+    let horizon_end = end
+        .checked_add_signed(upcoming_horizon)
+        .unwrap_or(Timestamp::MAX_UTC);
     for task in tasks.values() {
         if !task.is_live() || sections.overdue.contains(&task.id) {
             continue;
@@ -366,6 +401,22 @@ pub fn today_sections(
                 due_today.push((task.order, task.id));
                 continue;
             }
+            if horizon_on {
+                // The earliest upcoming stamp decides the order key —
+                // a task both scheduled and due in the horizon sorts
+                // by its scheduled instant (the sooner commitment).
+                let candidate = [
+                    task.scheduled.filter(|s| *s >= end && *s < horizon_end),
+                    task.duedate.filter(|d| *d >= end && *d < horizon_end),
+                ]
+                .into_iter()
+                .flatten()
+                .min();
+                if let Some(earliest) = candidate {
+                    upcoming.push((earliest, task.order, task.id));
+                    continue;
+                }
+            }
         }
         if task.done.is_some_and(|d| d >= start && d < end) {
             done_today.push((task.done.unwrap_or(now), task.id));
@@ -375,6 +426,8 @@ pub fn today_sections(
     sections.scheduled = scheduled.into_iter().map(|(_, _, id)| id).collect();
     due_today.sort();
     sections.due_today = due_today.into_iter().map(|(_, id)| id).collect();
+    upcoming.sort();
+    sections.upcoming = upcoming.into_iter().map(|(_, _, id)| id).collect();
     done_today.sort();
     sections.done_today = done_today.into_iter().map(|(_, id)| id).collect();
     sections
@@ -1379,6 +1432,159 @@ mod today_tests {
                 .collect();
             prop_assert_eq!(s.overdue, expected);
         }
+    }
+
+    // ---- the upcoming horizon (#1697) --------------------------------
+
+    /// The horizon band is half-open `[end, horizon_end)`: a scheduled
+    /// stamp exactly at `end` (today's window end) lands in Upcoming;
+    /// one exactly at `horizon_end` lands nowhere; one inside the day
+    /// window stays in Scheduled (first-match).
+    #[test]
+    fn upcoming_band_is_half_open_on_the_window_edges() {
+        let start = stamp(1_781_481_600);
+        let end = start + day();
+        let now = start + TimeDelta::try_hours(12).unwrap();
+        let horizon = day();
+        let horizon_end = end + horizon;
+        let (at_end, at_horizon_end, in_window) = (
+            TaskId::from(uuid::Uuid::from_u128(1)),
+            TaskId::from(uuid::Uuid::from_u128(2)),
+            TaskId::from(uuid::Uuid::from_u128(3)),
+        );
+        let tasks = map(vec![
+            task(1, 0, None, Some(end), None),
+            task(2, 1, None, Some(horizon_end), None),
+            task(
+                3,
+                2,
+                None,
+                Some(end - TimeDelta::try_seconds(1).unwrap()),
+                None,
+            ),
+        ]);
+        let s = today_sections_with_horizon(&tasks, now, (start, end), horizon);
+        assert_eq!(s.upcoming, vec![at_end], "`end` is the band's open edge");
+        assert!(
+            !s.upcoming.contains(&at_horizon_end),
+            "`horizon_end` is excluded — the band is half-open"
+        );
+        assert_eq!(s.scheduled, vec![in_window], "first-match: in-window wins");
+    }
+
+    /// Zero horizon disables the section (empty, not merely
+    /// unpopulated) and the fold equals the historical zero-horizon
+    /// spelling verbatim.
+    #[test]
+    fn zero_horizon_yields_an_empty_upcoming_and_equals_the_zero_spelling() {
+        let start = stamp(1_781_481_600);
+        let end = start + day();
+        let now = start + TimeDelta::try_hours(12).unwrap();
+        let tasks = map(vec![
+            task(
+                1,
+                0,
+                Some(end + TimeDelta::try_hours(2).unwrap()),
+                None,
+                None,
+            ),
+            task(
+                2,
+                1,
+                None,
+                Some(end + TimeDelta::try_hours(3).unwrap()),
+                None,
+            ),
+        ]);
+        let s = today_sections_with_horizon(&tasks, now, (start, end), TimeDelta::zero());
+        assert!(
+            s.upcoming.is_empty(),
+            "zero horizon is the section-off value"
+        );
+        assert_eq!(s, today_sections(&tasks, now, (start, end)));
+    }
+
+    /// First-match precedence: a task scheduled *today* and due
+    /// tomorrow lands in Scheduled, never Upcoming; an overdue task
+    /// (past duedate) scheduled tomorrow lands in Overdue only.
+    #[test]
+    fn earlier_sections_win_over_the_upcoming_band() {
+        let start = stamp(1_781_481_600);
+        let end = start + day();
+        let now = start + TimeDelta::try_hours(12).unwrap();
+        let horizon = day();
+        let (scheduled_today, overdue) = (
+            TaskId::from(uuid::Uuid::from_u128(1)),
+            TaskId::from(uuid::Uuid::from_u128(2)),
+        );
+        let tasks = map(vec![
+            task(1, 0, Some(end + day()), Some(now), None),
+            task(
+                2,
+                1,
+                Some(now - TimeDelta::try_seconds(1).unwrap()),
+                Some(end + TimeDelta::try_hours(2).unwrap()),
+                None,
+            ),
+        ]);
+        let s = today_sections_with_horizon(&tasks, now, (start, end), horizon);
+        assert_eq!(s.scheduled, vec![scheduled_today]);
+        assert_eq!(s.overdue, vec![overdue]);
+        assert!(
+            s.upcoming.is_empty(),
+            "a task placed earlier is never re-tested for Upcoming"
+        );
+    }
+
+    /// A completed task never lands in Upcoming (the open-gate) and a
+    /// done stamp in the window keeps its Done placement.
+    #[test]
+    fn the_done_gate_closes_the_upcoming_band() {
+        let start = stamp(1_781_481_600);
+        let end = start + day();
+        let now = start + TimeDelta::try_hours(12).unwrap();
+        let done_at = start + TimeDelta::try_hours(9).unwrap();
+        let tasks = map(vec![task(
+            1,
+            0,
+            Some(end + TimeDelta::try_hours(2).unwrap()),
+            None,
+            Some(done_at),
+        )]);
+        let s = today_sections_with_horizon(&tasks, now, (start, end), day());
+        assert_eq!(s.done_today.len(), 1);
+        assert!(s.upcoming.is_empty(), "done tasks are not upcoming");
+    }
+
+    /// The upcoming order: earliest upcoming timestamp (scheduled
+    /// preferred within one task) then canonical `(order, id)`.
+    #[test]
+    fn upcoming_is_ordered_by_earliest_stamp_then_order_then_id() {
+        let start = stamp(1_781_481_600);
+        let end = start + day();
+        let now = start + TimeDelta::try_hours(12).unwrap();
+        let horizon = day();
+        let t_plus = |hours: i64| end + TimeDelta::try_hours(hours).unwrap();
+        // task 1: due +3h. task 2: due +3h too, higher order → after 1.
+        // task 3: scheduled +1h (earliest stamp wins despite order 5).
+        // task 4: both scheduled +2h and due +6h — the +2h stamp keys.
+        let tasks = map(vec![
+            task(1, 3, Some(t_plus(3)), None, None),
+            task(2, 1, Some(t_plus(3)), None, None),
+            task(3, 5, None, Some(t_plus(1)), None),
+            task(4, 0, Some(t_plus(6)), Some(t_plus(2)), None),
+        ]);
+        let s = today_sections_with_horizon(&tasks, now, (start, end), horizon);
+        assert_eq!(
+            s.upcoming,
+            vec![
+                TaskId::from(uuid::Uuid::from_u128(3)),
+                TaskId::from(uuid::Uuid::from_u128(4)),
+                TaskId::from(uuid::Uuid::from_u128(2)),
+                TaskId::from(uuid::Uuid::from_u128(1)),
+            ],
+            "earliest stamp, then (order, id) on ties"
+        );
     }
 }
 
