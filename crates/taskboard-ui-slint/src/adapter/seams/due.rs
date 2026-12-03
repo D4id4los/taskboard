@@ -94,14 +94,22 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     });
 
     install_seam!(window: window.on_task_date_accepted, adapter: adapter; // slint: task-date-accepted
-    bind mut (a, window), args (text), {        // The N-4 stamping law (task-detail-editor UX plan US-1/D-3):
-        // the commit mint is `parse_stamp` — a bare date stamps the
-        // named date's day-window end over the injected day facts.
-        match crate::due_edit::parse_stamp(&text, chrono::Utc::now(), &a.calendar()) {
-        // A refusal keeps the buffer and dispatches nothing.
-        Err(crate::due_edit::DueParseError) => {}
-        parsed => commit_date(&mut a, &window, parsed.expect("non-error parse")),
-    }
+    bind mut (a, window), args (text), {        // The N-4/#893/#1764 stamping law: `Due` stamps the day-window
+        // end (`DayEnd`), `Scheduled` stamps the day-window start
+        // (`DayStart`) over the injected day facts.
+        let Flow::EditDate { field, .. } = *a.view_state.flow() else {
+            return;
+        };
+        match crate::due_edit::parse_stamp(
+            &text,
+            chrono::Utc::now(),
+            &a.calendar(),
+            bare_stamp_for_field(field),
+        ) {
+            // A refusal keeps the buffer and dispatches nothing.
+            Err(crate::due_edit::DueParseError) => {}
+            parsed => commit_date(&mut a, &window, parsed.expect("non-error parse")),
+        }
 
     });
 
@@ -270,7 +278,10 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     });
 
     install_seam!(window: window.on_task_date_day_clicked, adapter: adapter; // slint: task-date-day-clicked
-    bind mut (a, window), args (cell), {        let Some(editor) = a.view_state.date_editor_mut() else {
+    bind mut (a, window), args (cell), {        let Flow::EditDate { field, .. } = *a.view_state.flow() else {
+        return;
+    };
+    let Some(editor) = a.view_state.date_editor_mut() else {
         return;
     };
     let Some(date) = editor
@@ -297,13 +308,12 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
         .time();
     // The commit mint: a timed picker carries the picked/stepped time
     // (round-3 D9 — the typed time is data); a date-only picker stamps
-    // the law (task-detail-editor UX plan US-1/D-3; #893 supersedes
-    // the mint): the clicked day's last covered instant over the
-    // injected day facts — the stamp survives the `[now, end)` today
-    // membership the raw window end does not. The law applies exactly
-    // when no time component exists anywhere in the entry path.
+    // the field's day boundary (`Due` → `DayEnd`, `Scheduled` →
+    // `DayStart`, #893/#1764) over the injected day facts. The law
+    // applies exactly when no time component exists anywhere in the
+    // entry path.
     let instant = if picker_time.is_none() {
-        Some(a.calendar().day_last_instant(date))
+        Some(bare_stamp_for_field(field).stamp(&a.calendar(), date))
     } else {
         editor
             .picker
@@ -552,6 +562,16 @@ pub(in crate::adapter) fn sync_buffer_from_picker(a: &mut Adapter) {
     }
 }
 
+/// Maps a date editor's target field onto the bare-date stamping
+/// boundary (`#1764`): `Due` stamps the day-window end (`DayEnd`),
+/// `Scheduled` stamps the day-window start (`DayStart`).
+fn bare_stamp_for_field(field: crate::view_state::DateField) -> taskboard_domain::BareDateStamp {
+    match field {
+        crate::view_state::DateField::Due => taskboard_domain::BareDateStamp::DayEnd,
+        crate::view_state::DateField::Scheduled => taskboard_domain::BareDateStamp::DayStart,
+    }
+}
+
 /// The D24 settle funnel (r4 D24): the one commit/discard rule for
 /// the armed date editor's own seams (focus loss, the dismissal
 /// click). A non-empty parseable buffer commits through the one
@@ -561,9 +581,9 @@ pub(in crate::adapter) fn sync_buffer_from_picker(a: &mut Adapter) {
 /// consumes the skip: a hand-over never settles the text the user is
 /// mid-way through. `true` = committed.
 pub(in crate::adapter) fn settle_date_editor(a: &mut Adapter, window: &AppWindow) -> bool {
-    if !matches!(a.view_state.flow(), Flow::EditDate { .. }) {
+    let Flow::EditDate { field, .. } = *a.view_state.flow() else {
         return false;
-    }
+    };
     match a.view_state.date_editor_mut() {
         Some(editor) if editor.focus_steal => {
             editor.focus_steal = false;
@@ -582,10 +602,11 @@ pub(in crate::adapter) fn settle_date_editor(a: &mut Adapter, window: &AppWindow
         .map_or(String::new(), |editor| editor.buffer.clone());
     let now = chrono::Utc::now();
     // Non-empty and parseable: click-away ≡ Return — the same
-    // `parse_stamp` mint the typed Return path uses (the N-4 law, UX
-    // plan US-1/D-3: one funnel, one mint; the date-only buffer stamps
-    // the window end here too).
-    if let Ok(Some(instant)) = crate::due_edit::parse_stamp(&text, now, &a.calendar()) {
+    // `parse_stamp` mint the typed Return path uses (the N-4/#1764 law:
+    // one funnel, one mint per field).
+    if let Ok(Some(instant)) =
+        crate::due_edit::parse_stamp(&text, now, &a.calendar(), bare_stamp_for_field(field))
+    {
         commit_date(a, window, Some(instant));
         return true;
     }

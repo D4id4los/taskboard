@@ -73,9 +73,20 @@ pub(crate) fn local_wall(
         .with_timezone(&chrono::Utc)
 }
 
+/// The bare start / scheduled stamping mint over the harness's
+/// injected day facts (00:00 start, UTC boot offset) — the opening
+/// instant of the named local day window (`day_first_instant`, #1764).
+pub(crate) fn window_start_utc(y: i32, mo: u32, d: u32) -> chrono::DateTime<chrono::Utc> {
+    taskboard_domain::days::day_first_instant(
+        chrono::NaiveDate::from_ymd_opt(y, mo, d).expect("fixture date"),
+        chrono::NaiveTime::MIN,
+        chrono::FixedOffset::east_opt(0).expect("zero"),
+    )
+}
+
 /// The N-4 stamping law's mint over the harness's injected day facts
 /// (00:00 start, UTC boot offset) — the instant the commit funnels
-/// produce for a bare date (US-1/D-3, task-detail-editor UX plan,
+/// produce for a bare due date (US-1/D-3, task-detail-editor UX plan,
 /// 2026-11-17; superseded by #893, 2026-11-18: the mint is the
 /// **last covered instant**, `window_end − 1ms`, not the raw window
 /// end — the stamp survives the `[now, end)` today membership). The

@@ -2,7 +2,9 @@
 
 //! Due/scheduled editors, steppers, combobox, due picker, description editor, Today/Inbox triage, and kiosk mount journeys.
 
-use crate::journeys_support::{current_view, keyboard, local_midnight, local_wall, window_end_utc};
+use crate::journeys_support::{
+    current_view, keyboard, local_midnight, local_wall, window_end_utc, window_start_utc,
+};
 use crate::support;
 use chrono::TimeDelta;
 use slint::ComponentHandle as _;
@@ -167,7 +169,7 @@ fn the_scheduled_editor_reaches_the_boundary_with_parity() {
         harness.assert_commands(&[StateCommand::UpdateTask {
             id: fixture.task1,
             changes: taskboard_domain::TaskChanges {
-                scheduled: Some(Some(window_end_utc(2030, 4, 1))),
+                scheduled: Some(Some(window_start_utc(2030, 4, 1))),
                 ..taskboard_domain::TaskChanges::default()
             },
         }]);
@@ -358,7 +360,7 @@ fn click_away_commits_parseable_and_discards_junk() {
         harness.assert_commands(&[StateCommand::UpdateTask {
             id: fixture.task1,
             changes: taskboard_domain::TaskChanges {
-                scheduled: Some(Some(window_end_utc(2030, 3, 1))),
+                scheduled: Some(Some(window_start_utc(2030, 3, 1))),
                 ..taskboard_domain::TaskChanges::default()
             },
         }]);
@@ -1379,6 +1381,160 @@ fn the_inbox_triage_moves_across_the_board_edge() {
             "triage-done: the chip counts to zero"
         );
     });
+}
+
+/// Regression journey for #1764 under a custom night-owl `day_start_time`
+/// (`05:00`) and `+02:00` boot offset: every bare `DateField::Scheduled`
+/// commit path (typed Return, date-only picker day click, focus-loss
+/// settle) stamps `day_first_instant`, `DateField::Due` continues to
+/// stamp `day_last_instant`, and an explicit time on `Scheduled` stamps
+/// verbatim.
+#[test]
+#[allow(clippy::too_many_lines)] // five legs over one mounted window
+fn bare_scheduled_dates_stamp_day_start_across_all_commit_paths() {
+    let (fixture, mut state) = fixture::journey_state();
+    let day_start = chrono::NaiveTime::from_hms_opt(5, 0, 0).expect("05:00");
+    let offset = chrono::FixedOffset::east_opt(2 * 3600).expect("+02:00");
+    state.settings.day_start_time = day_start;
+    let day = taskboard_domain::DayCalendar {
+        day_start_time: day_start,
+        offset,
+    };
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 2).expect("fixture date");
+    let expected_start = day.day_first_instant(date);
+    let expected_end = day.day_last_instant(date);
+    assert_ne!(expected_start, expected_end);
+    let first_of_month = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).expect("first of month");
+    let dec2_cell =
+        i32::try_from(chrono::Datelike::weekday(&first_of_month).num_days_from_monday() + 1)
+            .expect("grid cell");
+
+    support::harness::run_journey_with_settings(
+        state,
+        taskboard_ui_slint::UiSettings {
+            boot_offset: offset,
+            clock: Some(fixture::PINNED_NOW),
+            ..taskboard_ui_slint::UiSettings::default()
+        },
+        move |harness| {
+            // Focus task1 and open TaskDetail.
+            harness.press(ActionId::NavFocusDown);
+            harness.press(ActionId::NavFocusDown);
+            harness.press(ActionId::NavNextView);
+            harness.press(ActionId::NavNextView);
+
+            // 1. Scheduled typed Return → day_first_instant.
+            harness.handle.window().invoke_task_scheduled_edit_opened();
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .window()
+                .invoke_task_date_accepted(slint::SharedString::from("2026-12-02"));
+            harness.driver.advance_time(0);
+            harness.assert_commands(&[StateCommand::UpdateTask {
+                id: fixture.task1,
+                changes: taskboard_domain::TaskChanges {
+                    scheduled: Some(Some(expected_start)),
+                    ..taskboard_domain::TaskChanges::default()
+                },
+            }]);
+
+            // 2. Scheduled date-only picker day click → day_first_instant.
+            harness.handle.window().invoke_task_scheduled_edit_opened();
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .window()
+                .invoke_task_date_edited(slint::SharedString::from("2026-12-02"));
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .window()
+                .invoke_task_date_day_clicked(dec2_cell);
+            harness.driver.advance_time(0);
+            harness.assert_commands(&[StateCommand::UpdateTask {
+                id: fixture.task1,
+                changes: taskboard_domain::TaskChanges {
+                    scheduled: Some(Some(expected_start)),
+                    ..taskboard_domain::TaskChanges::default()
+                },
+            }]);
+
+            // 3. Scheduled click-away / focus-loss settle → day_first_instant.
+            harness.handle.window().invoke_task_scheduled_edit_opened();
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .window()
+                .invoke_task_date_edited(slint::SharedString::from("2026-12-02"));
+            harness.driver.advance_time(0);
+            harness.handle.window().invoke_date_editor_focus_lost();
+            harness.driver.advance_time(0);
+            harness.assert_commands(&[StateCommand::UpdateTask {
+                id: fixture.task1,
+                changes: taskboard_domain::TaskChanges {
+                    scheduled: Some(Some(expected_start)),
+                    ..taskboard_domain::TaskChanges::default()
+                },
+            }]);
+
+            // 4. Due typed Return & date-only picker day click → day_last_instant.
+            harness.handle.window().invoke_task_due_edit_opened();
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .window()
+                .invoke_task_date_accepted(slint::SharedString::from("2026-12-02"));
+            harness.driver.advance_time(0);
+            harness.assert_commands(&[StateCommand::UpdateTask {
+                id: fixture.task1,
+                changes: taskboard_domain::TaskChanges {
+                    duedate: Some(Some(expected_end)),
+                    ..taskboard_domain::TaskChanges::default()
+                },
+            }]);
+
+            harness.handle.window().invoke_task_due_edit_opened();
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .window()
+                .invoke_task_date_edited(slint::SharedString::from("2026-12-02"));
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .window()
+                .invoke_task_date_day_clicked(dec2_cell);
+            harness.driver.advance_time(0);
+            harness.assert_commands(&[StateCommand::UpdateTask {
+                id: fixture.task1,
+                changes: taskboard_domain::TaskChanges {
+                    duedate: Some(Some(expected_end)),
+                    ..taskboard_domain::TaskChanges::default()
+                },
+            }]);
+
+            // 5. Scheduled explicit time → day.instant verbatim.
+            let expected_explicit = day.instant(
+                date,
+                chrono::NaiveTime::from_hms_opt(9, 30, 0).expect("09:30"),
+            );
+            harness.handle.window().invoke_task_scheduled_edit_opened();
+            harness.driver.advance_time(0);
+            harness
+                .handle
+                .window()
+                .invoke_task_date_accepted(slint::SharedString::from("2026-12-02 09:30"));
+            harness.driver.advance_time(0);
+            harness.assert_commands(&[StateCommand::UpdateTask {
+                id: fixture.task1,
+                changes: taskboard_domain::TaskChanges {
+                    scheduled: Some(Some(expected_explicit)),
+                    ..taskboard_domain::TaskChanges::default()
+                },
+            }]);
+        },
+    );
 }
 
 /// Chunk 10 D2 — the kiosk mount pin: the kiosk profile still launches

@@ -323,9 +323,12 @@ impl Adapter {
                 else {
                     return Vec::new();
                 };
-                let Ok(Some(instant)) =
-                    crate::due_edit::parse(&text, self.day_ctx().now, &calendar.offset)
-                else {
+                let Ok(Some(instant)) = crate::due_edit::parse_stamp(
+                    &text,
+                    self.day_ctx().now,
+                    &calendar,
+                    taskboard_domain::BareDateStamp::DayStart,
+                ) else {
                     return Vec::new();
                 };
                 let Some(task) = self.walk_cursor_task(state, cadence, reference, rows) else {

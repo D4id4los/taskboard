@@ -5,7 +5,9 @@
 //! Two surface dialects share one bare-calendar-date parser
 //! ([`parse_calendar_date`]), one local→UTC conversion
 //! ([`resolve_local`]), one typed refusal ([`DateEntryError`]), and one
-//! bare-date stamping composition ([`DayCalendar::day_last_instant`]):
+//! explicit bare-date boundary law ([`BareDateStamp`]:
+//! [`DayCalendar::day_first_instant`] for start / scheduled dates,
+//! [`DayCalendar::day_last_instant`] for due dates):
 //!
 //! - [`DateEntry`] — the interactive GUI `due_edit` dialect (r2 D25):
 //!   trims surrounding whitespace; empty means [`DateEntry::Clear`];
@@ -67,6 +69,30 @@ pub fn resolve_local(
         .single()
         .map(|local| local.with_timezone(&Utc))
         .ok_or(DateEntryError)
+}
+
+/// Which boundary of a local day window a bare `YYYY-MM-DD` entry
+/// stamps (issues #893, #1428, #1764).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BareDateStamp {
+    /// Opening instant of the day window (`day.day_first_instant(date)`):
+    /// used for start / scheduled dates (`--scheduled`, `DateField::Scheduled`,
+    /// review-walk carry date).
+    DayStart,
+    /// Last covered instant of the day window (`day.day_last_instant(date)`):
+    /// used for due / deadline dates (`--due`, `DateField::Due`).
+    DayEnd,
+}
+
+impl BareDateStamp {
+    /// Stamps a bare `date` onto the chosen boundary of `day`.
+    #[must_use]
+    pub fn stamp(self, day: &DayCalendar, date: NaiveDate) -> DateTime<Utc> {
+        match self {
+            Self::DayStart => day.day_first_instant(date),
+            Self::DayEnd => day.day_last_instant(date),
+        }
+    }
 }
 
 /// Interactive date-entry AST (GUI `due_edit` front, r2 D25).
@@ -146,9 +172,10 @@ impl DateEntry {
         }
     }
 
-    /// Resolves this entry under the N-4/#893 due/scheduled stamping
-    /// law: a bare [`DateEntry::Date`] stamps at
-    /// [`DayCalendar::day_last_instant`]; all other variants delegate
+    /// Resolves this entry under the N-4/#893/#1764 stamping law: a
+    /// bare [`DateEntry::Date`] stamps at the caller-selected boundary
+    /// ([`BareDateStamp::DayStart`] for start/scheduled,
+    /// [`BareDateStamp::DayEnd`] for due); all other variants delegate
     /// to [`Self::resolve`] over `&day.offset`.
     ///
     /// # Errors
@@ -159,9 +186,10 @@ impl DateEntry {
         self,
         now: DateTime<Utc>,
         day: &DayCalendar,
+        bare: BareDateStamp,
     ) -> Result<Option<DateTime<Utc>>, DateEntryError> {
         match self {
-            Self::Date(date) => Ok(Some(day.day_last_instant(date))),
+            Self::Date(date) => Ok(Some(bare.stamp(day, date))),
             other => other.resolve(now, &day.offset),
         }
     }
@@ -194,9 +222,9 @@ pub enum DueSpec {
     Set(DateTime<Utc>),
     /// A bare `YYYY-MM-DD` date (D-4 non-padded leniency via
     /// [`parse_calendar_date`]), minted at execution via
-    /// [`DayCalendar::day_last_instant`] — the identical instant the
-    /// GUI funnel's [`DateEntry::resolve_stamp`] produces (one law,
-    /// two fronts).
+    /// [`BareDateStamp::stamp`] — the identical instant the GUI
+    /// funnel's [`DateEntry::resolve_stamp`] produces (one law, two
+    /// fronts).
     Date(NaiveDate),
     /// Clear the field (`"none"`).
     Clear,
@@ -225,14 +253,14 @@ impl DueSpec {
         parse_calendar_date(raw).map(Self::Date)
     }
 
-    /// Resolves this CLI flag under the N-4/#893 stamping law:
+    /// Resolves this CLI flag under the N-4/#893/#1764 stamping law:
     /// `Set(dt)` → `Some(dt)`, `Date(date)` →
-    /// `Some(day.day_last_instant(date))`, `Clear` → `None`.
+    /// `Some(bare.stamp(day, date))`, `Clear` → `None`.
     #[must_use]
-    pub fn resolve_stamp(self, day: &DayCalendar) -> Option<DateTime<Utc>> {
+    pub fn resolve_stamp(self, day: &DayCalendar, bare: BareDateStamp) -> Option<DateTime<Utc>> {
         match self {
             Self::Set(dt) => Some(dt),
-            Self::Date(date) => Some(day.day_last_instant(date)),
+            Self::Date(date) => Some(bare.stamp(day, date)),
             Self::Clear => None,
         }
     }
@@ -384,7 +412,14 @@ mod tests {
             let entry = DateEntry::parse(empty).expect(empty);
             assert_eq!(entry, DateEntry::Clear);
             assert_eq!(entry.resolve(now(), &Utc), Ok(None));
-            assert_eq!(entry.resolve_stamp(now(), &day), Ok(None));
+            assert_eq!(
+                entry.resolve_stamp(now(), &day, BareDateStamp::DayStart),
+                Ok(None)
+            );
+            assert_eq!(
+                entry.resolve_stamp(now(), &day, BareDateStamp::DayEnd),
+                Ok(None)
+            );
         }
 
         assert_eq!(
@@ -400,31 +435,56 @@ mod tests {
 
     #[test]
     fn date_entry_bare_date_resolve_vs_resolve_stamp() {
-        let day = calendar(2);
-        let date = NaiveDate::from_ymd_opt(2030, 2, 28).unwrap();
-        let entry = DateEntry::parse("2030-02-28").expect("bare date");
+        let day = DayCalendar {
+            day_start_time: NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
+            offset: FixedOffset::east_opt(2 * 3600).unwrap(),
+        };
+        let date = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let entry = DateEntry::parse("2026-12-02").expect("bare date");
         assert_eq!(entry, DateEntry::Date(date));
 
         // `resolve` hits local midnight in the injected zone.
         assert_eq!(
             entry.resolve(now(), &Utc),
-            Ok(Some(Utc.with_ymd_and_hms(2030, 2, 28, 0, 0, 0).unwrap()))
+            Ok(Some(Utc.with_ymd_and_hms(2026, 12, 2, 0, 0, 0).unwrap()))
         );
         assert_eq!(
             entry.resolve(now(), &day.offset),
-            Ok(Some(Utc.with_ymd_and_hms(2030, 2, 27, 22, 0, 0).unwrap()))
+            Ok(Some(Utc.with_ymd_and_hms(2026, 12, 1, 22, 0, 0).unwrap()))
         );
 
-        // `resolve_stamp` hits `day.day_last_instant(date)` — neither
-        // midnight nor raw `day_window_end`.
-        let stamped = entry.resolve_stamp(now(), &day).expect("stamp");
-        assert_eq!(stamped, Some(day.day_last_instant(date)));
+        // `resolve_stamp` with `DayStart` hits `day.day_first_instant(date)`
+        // (2026-12-02 05:00 +02:00 = 2026-12-02 03:00:00Z).
+        let start_stamp = entry
+            .resolve_stamp(now(), &day, BareDateStamp::DayStart)
+            .expect("start stamp");
+        assert_eq!(start_stamp, Some(day.day_first_instant(date)));
+        assert_eq!(
+            start_stamp,
+            Some(Utc.with_ymd_and_hms(2026, 12, 2, 3, 0, 0).unwrap())
+        );
+
+        // `resolve_stamp` with `DayEnd` hits `day.day_last_instant(date)`
+        // (2026-12-03 04:59:59.999 +02:00 = 2026-12-03 02:59:59.999Z) —
+        // neither midnight nor raw `day_window_end`.
+        let end_stamp = entry
+            .resolve_stamp(now(), &day, BareDateStamp::DayEnd)
+            .expect("end stamp");
+        assert_eq!(end_stamp, Some(day.day_last_instant(date)));
+        assert_eq!(
+            end_stamp,
+            Some(
+                Utc.with_ymd_and_hms(2026, 12, 3, 2, 59, 59).unwrap()
+                    + TimeDelta::milliseconds(999)
+            )
+        );
+        assert_ne!(start_stamp, end_stamp);
         assert_ne!(
-            stamped,
-            Some(Utc.with_ymd_and_hms(2030, 2, 28, 0, 0, 0).unwrap())
+            end_stamp,
+            Some(Utc.with_ymd_and_hms(2026, 12, 2, 0, 0, 0).unwrap())
         );
         assert_ne!(
-            stamped,
+            end_stamp,
             Some(crate::days::day_window_end(
                 date,
                 day.day_start_time,
@@ -432,12 +492,16 @@ mod tests {
             ))
         );
 
-        // Non-padded bare date produces the identical AST and stamp.
+        // Non-padded bare date produces the identical AST and stamps.
         let non_padded = DateEntry::parse("2030-1-3").expect("non-padded");
         let canonical = NaiveDate::from_ymd_opt(2030, 1, 3).unwrap();
         assert_eq!(non_padded, DateEntry::Date(canonical));
         assert_eq!(
-            non_padded.resolve_stamp(now(), &day),
+            non_padded.resolve_stamp(now(), &day, BareDateStamp::DayStart),
+            Ok(Some(day.day_first_instant(canonical)))
+        );
+        assert_eq!(
+            non_padded.resolve_stamp(now(), &day, BareDateStamp::DayEnd),
             Ok(Some(day.day_last_instant(canonical)))
         );
     }
@@ -461,12 +525,17 @@ mod tests {
             entry.resolve(now(), &day.offset),
             Ok(Some(Utc.with_ymd_and_hms(2030, 1, 31, 12, 30, 0).unwrap()))
         );
+        let expected = Ok(Some(day.instant(
+            NaiveDate::from_ymd_opt(2030, 1, 31).unwrap(),
+            NaiveTime::from_hms_opt(14, 30, 0).unwrap(),
+        )));
         assert_eq!(
-            entry.resolve_stamp(now(), &day),
-            Ok(Some(day.instant(
-                NaiveDate::from_ymd_opt(2030, 1, 31).unwrap(),
-                NaiveTime::from_hms_opt(14, 30, 0).unwrap(),
-            )))
+            entry.resolve_stamp(now(), &day, BareDateStamp::DayStart),
+            expected
+        );
+        assert_eq!(
+            entry.resolve_stamp(now(), &day, BareDateStamp::DayEnd),
+            expected
         );
 
         for bad in [
@@ -500,7 +569,12 @@ mod tests {
                 "{text}"
             );
             assert_eq!(
-                entry.resolve_stamp(now(), &day),
+                entry.resolve_stamp(now(), &day, BareDateStamp::DayStart),
+                Ok(Some(now() + delta)),
+                "{text}"
+            );
+            assert_eq!(
+                entry.resolve_stamp(now(), &day, BareDateStamp::DayEnd),
                 Ok(Some(now() + delta)),
                 "{text}"
             );
@@ -585,33 +659,50 @@ mod tests {
 
     #[test]
     fn due_spec_accepts_none_rfc3339_and_bare_dates() {
-        let day = calendar(2);
+        let day = DayCalendar {
+            day_start_time: NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
+            offset: FixedOffset::east_opt(2 * 3600).unwrap(),
+        };
 
         let clear = DueSpec::parse("none").expect("none");
         assert_eq!(clear, DueSpec::Clear);
-        assert_eq!(clear.resolve_stamp(&day), None);
+        assert_eq!(clear.resolve_stamp(&day, BareDateStamp::DayStart), None);
+        assert_eq!(clear.resolve_stamp(&day, BareDateStamp::DayEnd), None);
 
         let utc_instant = Utc.with_ymd_and_hms(2026, 10, 24, 9, 0, 0).unwrap();
         let z = DueSpec::parse("2026-10-24T09:00:00Z").expect("Z");
         let plus2 = DueSpec::parse("2026-10-24T11:00:00+02:00").expect("+02:00");
         assert_eq!(z, DueSpec::Set(utc_instant));
         assert_eq!(plus2, DueSpec::Set(utc_instant));
-        assert_eq!(z.resolve_stamp(&day), Some(utc_instant));
-
-        let oct24 = NaiveDate::from_ymd_opt(2026, 10, 24).unwrap();
-        let padded = DueSpec::parse("2026-10-24").expect("padded");
-        assert_eq!(padded, DueSpec::Date(oct24));
         assert_eq!(
-            padded.resolve_stamp(&day),
-            Some(day.day_last_instant(oct24))
+            z.resolve_stamp(&day, BareDateStamp::DayStart),
+            Some(utc_instant)
         );
+        assert_eq!(
+            z.resolve_stamp(&day, BareDateStamp::DayEnd),
+            Some(utc_instant)
+        );
+
+        let dec2 = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let padded = DueSpec::parse("2026-12-02").expect("padded");
+        assert_eq!(padded, DueSpec::Date(dec2));
+        let start_stamp = padded.resolve_stamp(&day, BareDateStamp::DayStart);
+        let end_stamp = padded.resolve_stamp(&day, BareDateStamp::DayEnd);
+        assert_eq!(start_stamp, Some(day.day_first_instant(dec2)));
+        assert_eq!(end_stamp, Some(day.day_last_instant(dec2)));
+        assert_ne!(start_stamp, end_stamp);
 
         let feb3 = NaiveDate::from_ymd_opt(2026, 2, 3).unwrap();
         for text in ["2026-02-03", "2026-02-3", "2026-2-03", "2026-2-3"] {
             let parsed = DueSpec::parse(text).expect(text);
             assert_eq!(parsed, DueSpec::Date(feb3), "{text}");
             assert_eq!(
-                parsed.resolve_stamp(&day),
+                parsed.resolve_stamp(&day, BareDateStamp::DayStart),
+                Some(day.day_first_instant(feb3)),
+                "{text}"
+            );
+            assert_eq!(
+                parsed.resolve_stamp(&day, BareDateStamp::DayEnd),
                 Some(day.day_last_instant(feb3)),
                 "{text}"
             );
@@ -656,11 +747,13 @@ mod tests {
             let gui = DateEntry::parse(text).expect(text);
             assert_eq!(cli, DueSpec::Date(expected_date), "{text}");
             assert_eq!(gui, DateEntry::Date(expected_date), "{text}");
-            assert_eq!(
-                cli.resolve_stamp(&day),
-                gui.resolve_stamp(now(), &day).expect(text),
-                "{text}"
-            );
+            for bare in [BareDateStamp::DayStart, BareDateStamp::DayEnd] {
+                assert_eq!(
+                    cli.resolve_stamp(&day, bare),
+                    gui.resolve_stamp(now(), &day, bare).expect(text),
+                    "{text} ({bare:?})"
+                );
+            }
         }
     }
 
@@ -692,9 +785,20 @@ mod tests {
             let gui = DateEntry::parse(&text).unwrap();
             prop_assert_eq!(cli, DueSpec::Date(date));
             prop_assert_eq!(gui, DateEntry::Date(date));
-            prop_assert_eq!(cli.resolve_stamp(&day_cal), Some(day_cal.day_last_instant(date)));
             prop_assert_eq!(
-                gui.resolve_stamp(now(), &day_cal).unwrap(),
+                cli.resolve_stamp(&day_cal, BareDateStamp::DayStart),
+                Some(day_cal.day_first_instant(date))
+            );
+            prop_assert_eq!(
+                gui.resolve_stamp(now(), &day_cal, BareDateStamp::DayStart).unwrap(),
+                Some(day_cal.day_first_instant(date))
+            );
+            prop_assert_eq!(
+                cli.resolve_stamp(&day_cal, BareDateStamp::DayEnd),
+                Some(day_cal.day_last_instant(date))
+            );
+            prop_assert_eq!(
+                gui.resolve_stamp(now(), &day_cal, BareDateStamp::DayEnd).unwrap(),
                 Some(day_cal.day_last_instant(date))
             );
         }
@@ -722,10 +826,12 @@ mod tests {
             let _ = parse_calendar_date(&input);
             if let Ok(entry) = DateEntry::parse(&input) {
                 let _ = entry.resolve(now(), &Utc);
-                let _ = entry.resolve_stamp(now(), &utc_cal);
+                let _ = entry.resolve_stamp(now(), &utc_cal, BareDateStamp::DayStart);
+                let _ = entry.resolve_stamp(now(), &utc_cal, BareDateStamp::DayEnd);
             }
             if let Ok(spec) = DueSpec::parse(&input) {
-                let _ = spec.resolve_stamp(&utc_cal);
+                let _ = spec.resolve_stamp(&utc_cal, BareDateStamp::DayStart);
+                let _ = spec.resolve_stamp(&utc_cal, BareDateStamp::DayEnd);
             }
         }
     }

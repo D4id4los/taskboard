@@ -240,13 +240,25 @@ impl DayCalendar {
         offset_local_to_utc(date.and_time(time_of_day), self.offset)
     }
 
+    /// The instant that opens `date`'s local day window —
+    /// [`day_first_instant`] over this calendar. The bare-day stamping
+    /// mint's start face (`#1428`, `#1764`): bare start / scheduled
+    /// entries stamp here so a night-owl `day_start_time` opens the
+    /// named day at its own start rather than `00:00` or the window's
+    /// closing minute.
+    #[must_use]
+    pub fn day_first_instant(&self, date: LocalDate) -> Timestamp {
+        day_first_instant(date, self.day_start_time, self.offset)
+    }
+
     /// The instant that ends `date`'s local day window —
     /// [`day_window_end`] over this calendar (the window face; the GUI
     /// adapter's `calendar()` and the CLI's `resolved_day_calendar()`
     /// both hold a `DayCalendar`). Windows a day: membership against
-    /// it is `[instant, day_end)`. For the *stamping* face — a bare-day
-    /// due/scheduled entry — use [`DayCalendar::day_last_instant`]:
-    /// the window end itself is excluded by that very membership.
+    /// it is `[instant, day_end)`. For the *stamping* face, use
+    /// [`DayCalendar::day_first_instant`] for a bare start / scheduled
+    /// entry and [`DayCalendar::day_last_instant`] for a bare due entry:
+    /// the raw window end itself is excluded by that very membership.
     #[must_use]
     pub fn day_end(&self, date: LocalDate) -> Timestamp {
         day_window_end(date, self.day_start_time, self.offset)
@@ -790,6 +802,21 @@ mod tests {
                 NaiveTime::from_hms_nano_opt(2, 59, 59, 999_000_000).unwrap()
             ),
             "one ms before the window end, still inside the named window"
+        );
+    }
+
+    /// The consumer face: `DayCalendar::day_first_instant` delegates to
+    /// the free [`day_first_instant`] over the calendar's own pair.
+    #[test]
+    fn day_first_instant_is_the_free_function_over_the_calendar() {
+        let calendar = DayCalendar {
+            day_start_time: time(5, 30),
+            offset: offset_hours(2),
+        };
+        let d = date(2026, 11, 16);
+        assert_eq!(
+            calendar.day_first_instant(d),
+            day_first_instant(d, time(5, 30), offset_hours(2))
         );
     }
 

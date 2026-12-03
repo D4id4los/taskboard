@@ -2087,11 +2087,11 @@ async fn sync_command(
 ///
 /// `DueSpec::Date` mints here — the execution seam, where
 /// `resolved_day_calendar()` is reachable (the `habits`/`reflection`
-/// precedent): the bare date's instant is `day.day_last_instant(date)`,
-/// the N-4 stamping law's CLI face (task-detail-editor UX plan
-/// US-1/D-5; #893 supersedes the mint) — the identical instant the GUI
-/// funnel's `parse_stamp` produces, and one that survives the
-/// `[now, end)` today membership the raw window end does not.
+/// precedent): `--due` stamps `day.day_last_instant(date)`
+/// (`BareDateStamp::DayEnd`, surviving the `[now, end)` today
+/// membership) and `--scheduled` stamps `day.day_first_instant(date)`
+/// (`BareDateStamp::DayStart`, #1764) — the identical instants the GUI
+/// funnel's `parse_stamp` produces (one law, two fronts).
 fn task_changes(
     flags: &crate::cli::TaskEditFlags,
     day: &taskboard_domain::days::DayCalendar,
@@ -2111,8 +2111,9 @@ fn task_changes(
     taskboard_domain::TaskChanges {
         title: title.clone(),
         description: description.clone(),
-        duedate: due.map(|spec| spec.resolve_stamp(day)),
-        scheduled: scheduled.map(|spec| spec.resolve_stamp(day)),
+        duedate: due.map(|spec| spec.resolve_stamp(day, taskboard_domain::BareDateStamp::DayEnd)),
+        scheduled: scheduled
+            .map(|spec| spec.resolve_stamp(day, taskboard_domain::BareDateStamp::DayStart)),
         // The spec enums share `DueSpec`'s shape: `Clear` becomes
         // `Some(None)` (clear-and-stamp), `Set` becomes `Some(Some(_))`
         // (set-and-stamp), an absent flag stays `None` (untouched).
@@ -3437,13 +3438,12 @@ mod task_field_mapping_tests {
         assert_eq!(changes.archived, None);
     }
 
-    /// US-1/S3 (task-detail-editor UX plan D-5, W-2): the CLI's bare
-    /// date mints the same instant the GUI funnel's `parse_stamp`
-    /// produces — both fronts compose the one domain law
-    /// (`days::day_last_instant` over the same day facts, #893's
-    /// unified mint), so the parity triangle closes: GUI asserted ==
-    /// law (`due_edit` tests), CLI asserted == law (here) ⇒ GUI ==
-    /// CLI.
+    /// US-1/S3 (task-detail-editor UX plan D-5, W-2; #1764): the CLI's
+    /// bare dates mint the same instants the GUI funnel's `parse_stamp`
+    /// produces — `--due` composes `day.day_last_instant` (`DayEnd`) and
+    /// `--scheduled` composes `day.day_first_instant` (`DayStart`) over
+    /// the same day facts, closing the parity triangle: GUI asserted ==
+    /// law (`due_edit` tests), CLI asserted == law (here) ⇒ GUI == CLI.
     #[test]
     fn us1_s3_cli_bare_date_matches_the_gui_instant() {
         let day = taskboard_domain::days::DayCalendar {
@@ -3459,9 +3459,11 @@ mod task_field_mapping_tests {
             },
             &day,
         );
-        let mint = day.day_last_instant(date);
-        assert_eq!(changes.duedate, Some(Some(mint)));
-        assert_eq!(changes.scheduled, Some(Some(mint)));
+        let first = day.day_first_instant(date);
+        let last = day.day_last_instant(date);
+        assert_ne!(first, last);
+        assert_eq!(changes.duedate, Some(Some(last)));
+        assert_eq!(changes.scheduled, Some(Some(first)));
     }
 
     #[test]
