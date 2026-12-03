@@ -1178,10 +1178,11 @@ impl Adapter {
         }
         let wants = crate::router::route_consumes(id);
         let mut ctx = self.shell.dispatch_ctx();
-        // The configured snooze hop (#1698): every dispatch reads the
-        // live setting, so a committed value is visible at the next
+        // The configured snooze hops (#1698): every dispatch reads the
+        // live settings, so a committed value is visible at the next
         // stroke (the sync_settings mirror's shape).
         ctx.snooze_postpone = self.snooze_postpone;
+        ctx.alarm_window_snooze = self.alarm_window_snooze;
         if wants.wants(crate::router::OneShotSet::CREATE_TARGET) {
             ctx.create_target = self.create_target.take();
         }

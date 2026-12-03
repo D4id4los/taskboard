@@ -24,26 +24,15 @@ use support::harness::Harness;
 
 use slint::ComponentHandle as _;
 use slint::Model as _;
-use std::collections::BTreeSet;
 use taskboard_ui_slint::UiSettings;
 use taskboard_ui_slint::actions::ActionId;
-use taskboard_ui_slint::requests::{ApplySemantics, ReminderSink, SettingsSnapshot};
+use taskboard_ui_slint::requests::{ApplySemantics, SettingsSnapshot};
 
-/// The general snapshot fixture (the settings-suite's shape, extended
-/// with the #1698 time-constant rows): typed editable values, the
-/// apply map, and the read-only facts.
+/// The time-constants snapshot fixture: populates the seven promoted
+/// M1a rows and marks their apply entries `Live`, inheriting defaults
+/// for unrelated settings.
 fn general_snapshot() -> SettingsSnapshot {
-    let mut applies = std::collections::BTreeMap::new();
-    for key in [
-        "preferences.day_start_time",
-        "reminders.enabled",
-        "reminders.tick_secs",
-        "reminders.default_before",
-        "reminders.sink",
-        "sync.poll_interval_secs",
-        "sync.backoff_initial_secs",
-        "sync.backoff_max_secs",
-        "ui.due_soon_days",
+    let applies = [
         "ui.upcoming_days",
         "ui.review_window_short_days",
         "ui.review_window_long_days",
@@ -51,19 +40,11 @@ fn general_snapshot() -> SettingsSnapshot {
         "reminders.snooze_spans_mins",
         "reminders.alarm_window_snooze_mins",
         "ui.timer_preset_mins",
-    ] {
-        applies.insert(key.to_owned(), ApplySemantics::live());
-    }
+    ]
+    .into_iter()
+    .map(|key| (key.to_owned(), ApplySemantics::live()))
+    .collect();
     SettingsSnapshot {
-        day_start_time: chrono::NaiveTime::from_hms_opt(5, 30, 0).expect("t"),
-        reminders_enabled: true,
-        reminder_tick_secs: 30,
-        reminder_before: "5m".to_owned(),
-        reminder_sink: ReminderSink::Auto,
-        poll_interval_secs: 30,
-        backoff_initial_secs: 5,
-        backoff_max_secs: 300,
-        due_soon_days: 1,
         upcoming_days: 7,
         review_window_short_days: 7,
         review_window_long_days: 30,
@@ -71,19 +52,8 @@ fn general_snapshot() -> SettingsSnapshot {
         snooze_spans_mins: vec![60, 240, 1440, 4320],
         alarm_window_snooze_mins: 10,
         timer_preset_mins: vec![1, 5, 10, 25, 60],
-        focus_enabled: false,
-        focus_work_mins: 25,
-        focus_break_mins: 5,
-        focus_chain: false,
-        focus_long_break_mins: 15,
-        focus_long_break_every: 4,
-        focus_notify: false,
-        files_sync_enabled: false,
-        files_sync_poll_secs: None,
-        files_sync_anchor: None,
-        env_overridden: BTreeSet::new(),
-        facts: Vec::new(),
         applies,
+        ..SettingsSnapshot::default()
     }
 }
 

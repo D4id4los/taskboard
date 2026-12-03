@@ -12680,38 +12680,40 @@ mod chip_ink_tests {
         }
     }
 
-    /// The #1698 phrase helpers: the coarsest-exact-unit rule, presence
-    /// and unit shape only (text-producing, class a — the sentences
-    /// are never asserted).
+    /// The #1698 phrase helpers: structural presence and distinction
+    /// only (text-producing, class a — exact label words are never
+    /// asserted per AGENTS §5).
     #[test]
-    fn the_ladder_phrase_helpers_speak_the_coarsest_exact_unit() {
-        // Snooze spans: days at whole days, hours at whole hours,
-        // minutes otherwise; singular/plural agree structurally.
-        for mins in [1, 30, 45, 90] {
-            assert!(snooze_span_phrase(mins).contains("minute"), "{mins}");
-        }
-        for mins in [60_u32, 90, 120] {
-            assert!(
-                mins.is_multiple_of(60) == (snooze_span_phrase(mins).contains("hour")),
-                "{mins}"
-            );
-        }
-        for mins in [1440, 2880, 4320] {
-            assert!(
-                snooze_span_phrase(mins).contains("day"),
-                "{mins} speaks days"
-            );
-        }
-        // Timer presets: hours at whole hours, minutes otherwise; the
-        // D33 ladder's own grammar (the preset grammar test pins the
-        // re-parse).
-        for mins in [1, 5, 10, 25] {
-            let phrase = timer_preset_phrase(mins);
-            assert!(phrase.ends_with('m'), "{mins} → {phrase}");
-            assert!(phrase.starts_with(&mins.to_string()), "{mins} → {phrase}");
-        }
-        assert_eq!(timer_preset_phrase(60), "1h");
-        assert_eq!(timer_preset_phrase(120), "2h");
+    fn the_ladder_phrase_helpers_produce_non_empty_distinct_labels() {
+        let snooze_samples = [1_u32, 30, 45, 60, 90, 120, 1440, 2880, 4320];
+        let snooze_labels: std::collections::BTreeSet<String> = snooze_samples
+            .iter()
+            .map(|&mins| {
+                let label = snooze_span_phrase(mins);
+                assert!(!label.is_empty(), "{mins} produces a non-empty label");
+                label
+            })
+            .collect();
+        assert_eq!(
+            snooze_labels.len(),
+            snooze_samples.len(),
+            "distinct minute, hour, and day spans render distinct labels"
+        );
+
+        let preset_samples = [1_u32, 5, 10, 25, 60, 90, 120];
+        let preset_labels: std::collections::BTreeSet<String> = preset_samples
+            .iter()
+            .map(|&mins| {
+                let label = timer_preset_phrase(mins);
+                assert!(!label.is_empty(), "{mins} produces a non-empty preset");
+                label
+            })
+            .collect();
+        assert_eq!(
+            preset_labels.len(),
+            preset_samples.len(),
+            "distinct minute and hour presets render distinct labels"
+        );
     }
 
     #[test]

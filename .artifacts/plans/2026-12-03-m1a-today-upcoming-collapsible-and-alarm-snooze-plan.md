@@ -132,9 +132,12 @@ Following the exact `due_soon_days` pattern across:
     measured set is 34 files: the today desktop family, the settings
     family, and that overlay family; `today-habits-kiosk-0.5` and
     `alarm-window-*` stayed identical, `today-empty` drifted only by
-    the Timers header's chevron (855 px), and `kiosk-today-0.5-1000`
-    carries a 14-px residue — a scrollbar-thumb convergence flip on
-    the Overdue section's borderline ListView from the five-section
-    model arity (the kiosk laws themselves — no chevron,
-    non-collapsible, board filter — are typed-verified by
+    `today-empty` drifted only by the Timers header's chevron (855 px),
+    and `kiosk-today-0.5-1000` carries a 14-px diff — verified in Stage 3
+    at pixel level (`y=136..=140`, `x=35..=36` vs `x=513..=514`): adopting
+    the shared `SectionHeader` (which includes a trailing spacer) moved
+    the `Overdue` count digit `1` from the center of the window next to
+    the `Overdue` label, matching `Timers 0` directly above it (a genuine
+    visual fix, not a layout regression; the kiosk laws themselves — no
+    chevron, non-collapsible, board filter — are typed-verified by
     `us3_s4_kiosk_stays_expanded_and_non_collapsible`).

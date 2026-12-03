@@ -1139,6 +1139,10 @@ pub struct DispatchCtx {
     /// successor — a dispatch without it never snoozes, the
     /// `reminder_target` backstop shape).
     pub snooze_postpone: TimeDelta,
+    /// The alarm window's Snooze verb hop (#1698): set by the adapter per
+    /// dispatch from the published `settings.alarm_window_snooze_mins`
+    /// (`AlarmSnooze` routes it through `alarm_command_with_snooze`).
+    pub alarm_window_snooze: TimeDelta,
     /// The board-bar segment's board (design §3.8): set by the adapter
     /// when a segment is activated; `board.select` routes from it
     /// (`NoTarget` without one — a menu invocation carries no target).
@@ -1742,10 +1746,13 @@ impl ActionRouter {
                 None => DispatchOutcome::NoTarget,
             },
             ActionId::AlarmSnooze => match &ctx.alarm_row {
-                Some(row) => DispatchOutcome::Command(crate::presentation::alarm_command(
-                    row,
-                    crate::presentation::AlarmVerb::Snooze,
-                )),
+                Some(row) => {
+                    DispatchOutcome::Command(crate::presentation::alarm_command_with_snooze(
+                        row,
+                        crate::presentation::AlarmVerb::Snooze,
+                        ctx.alarm_window_snooze,
+                    ))
+                }
                 None => DispatchOutcome::NoTarget,
             },
             ActionId::AlarmCancel => match &ctx.alarm_row {
@@ -2637,6 +2644,7 @@ mod tests {
             track_target: None,
             habit_target: None,
             snooze_postpone: SNOOZE_POSTPONE,
+            alarm_window_snooze: crate::presentation::ALARM_WINDOW_SNOOZE,
             habit_tracking: false,
             habit_undo: None,
             habit_move: None,
@@ -2941,6 +2949,17 @@ mod tests {
             DispatchOutcome::Command(crate::presentation::alarm_command(
                 &row,
                 crate::presentation::AlarmVerb::Snooze
+            ))
+        );
+        // Configured alarm-window snooze (#1698): overrides the default 10m.
+        let custom_snooze = TimeDelta::try_minutes(15).expect("15m");
+        ctx.alarm_window_snooze = custom_snooze;
+        assert_eq!(
+            ActionRouter::dispatch(ActionId::AlarmSnooze, &ctx),
+            DispatchOutcome::Command(crate::presentation::alarm_command_with_snooze(
+                &row,
+                crate::presentation::AlarmVerb::Snooze,
+                custom_snooze,
             ))
         );
         assert_eq!(
