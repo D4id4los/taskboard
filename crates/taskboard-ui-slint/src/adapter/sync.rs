@@ -1024,7 +1024,6 @@ impl Adapter {
         if self.view_state.view() == crate::view_state::ViewId::Today
             && !self.kiosk
             && id == ActionId::HabitHistory
-            && self.focused_habit.is_none()
             && !matches!(
                 self.menu_row_subject,
                 Some(crate::presentation::RowSubject::Habit(_))
@@ -1617,6 +1616,11 @@ impl Adapter {
                 if let Some(task) = task.filter(|t| state.tasks.contains_key(t)) {
                     self.view_state.set_focused(Some(task));
                 }
+                // Logical row anchors carry no Slint focus stop; re-anchor
+                // `key-root` so unmounting a focused overlay (e.g.
+                // `TrackEntriesPanel` over Today, #1711/#1638) never leaves
+                // the window focusless and dead to subsequent keystrokes.
+                window.invoke_refocus_view();
                 window.invoke_focus_task_row(a, b);
             }
             2 => {
@@ -1625,9 +1629,13 @@ impl Adapter {
                 if let OriginAnchor::Stack(stack) = origin.anchor {
                     self.view_state.select_stack(&state, stack);
                 }
+                window.invoke_refocus_view();
                 window.invoke_focus_stack_header(a);
             }
-            3 => window.invoke_focus_board_cell(a),
+            3 => {
+                window.invoke_refocus_view();
+                window.invoke_focus_board_cell(a);
+            }
             4..=13 => window.invoke_focus_detail_cell(kind),
             _ => return false,
         }

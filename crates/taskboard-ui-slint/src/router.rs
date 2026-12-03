@@ -516,7 +516,7 @@ pub enum HabitEditAnchor {
 }
 
 impl HabitEditAnchor {
-    /// Numeric code forwarded to `AppWindow::focus-habit-section(anchor: int)`.
+    /// Numeric code written to `HabitAnchorFacts.anchor`.
     #[must_use]
     pub const fn as_slint_code(self) -> i32 {
         match self {

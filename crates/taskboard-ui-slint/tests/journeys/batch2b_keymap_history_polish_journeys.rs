@@ -126,11 +126,68 @@ fn us1_s1_today_task_history_opens() {
             "Ctrl+Shift+i on a Today task row must not mount TrackEntries on kiosk"
         );
     });
+
+    // Subject-aware both ways + sticky `focused_habit` regression (#1711):
+    // clicking a habit row button on Today sets `adapter.focused_habit`, and
+    // walking back onto a task row must still open `TrackEntries` (not stale
+    // `HabitHistory`), while walking onto the habit row opens `HabitHistory`.
+    let (fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    seed_closed_entry(&mut state, fx.task1);
+    seed_habit_with_target(
+        &mut state,
+        HabitTarget::PerWeek(NonZeroCount::new(3).expect("non-zero")),
+    );
+    let settings = UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        ..UiSettings::default()
+    };
+    support::harness::run_journey_no_escape_with_settings(state, settings, move |harness| {
+        harness.driver.advance_time(0);
+        if harness.handle.window().get_current_view() != View::Today {
+            harness.handle.dispatch_action(ActionId::ViewToday);
+            harness.driver.advance_time(0);
+        }
+        // Trigger a habit row action to arm `adapter.focused_habit`, then walk
+        // onto the first Today item (task row).
+        harness.handle.window().invoke_habits_log_clicked(0);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::NavFirstItem);
+        harness.driver.advance_time(0);
+
+        harness.stroke(parse("Ctrl+Shift+i"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().track_entries_open,
+            "Ctrl+Shift+i over a Today task row must open TrackEntries even after a habit button click"
+        );
+        assert!(
+            !harness.handle.window().get_habit_history_open(),
+            "stale focused_habit must not hijack Ctrl+Shift+i on a Today task row"
+        );
+
+        // Dismiss back to Today, walk onto the habit row, and confirm
+        // `Ctrl+Shift+i` opens `HabitHistory` (not `TrackEntries`).
+        harness.stroke(parse("Escape"));
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+
+        harness.stroke(parse("Ctrl+Shift+i"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habit_history_open(),
+            "Ctrl+Shift+i over a Today habit row must open HabitHistory"
+        );
+        assert!(
+            !harness.handle.window().get_task_model().track_entries_open,
+            "Ctrl+Shift+i over a Today habit row must not open TrackEntries"
+        );
+    });
 }
 
 /// US-1/S2 (`#1711`, `#1638`): dismissing `TrackEntries` mounted over
-/// Today via `Escape` closes the overlay cleanly back to Today with no
-/// view switch.
+/// Today via `Escape` or outside-scrim dismiss closes the overlay cleanly
+/// back to Today with walk focus preserved on the task row.
 #[test]
 fn us1_s2_today_task_history_dismisses() {
     today_task_journey(false, |harness, _expected_entries| {
@@ -141,15 +198,38 @@ fn us1_s2_today_task_history_dismisses() {
         harness.stroke(parse("Escape"));
         harness.driver.advance_time(0);
 
-        let window = harness.handle.window();
-        assert_eq!(
-            window.get_current_view(),
-            View::Today,
-            "dismissing TrackEntries returns cleanly to Today"
+        {
+            let window = harness.handle.window();
+            assert_eq!(
+                window.get_current_view(),
+                View::Today,
+                "dismissing TrackEntries returns cleanly to Today"
+            );
+            assert!(
+                !window.get_task_model().track_entries_open,
+                "Escape dismisses the TrackEntries modal over Today"
+            );
+        }
+
+        // Focus preserved on the Today task row: pressing `Ctrl+Shift+i`
+        // again reopens `TrackEntries`, and the dismiss seam closes it.
+        harness.stroke(parse("Ctrl+Shift+i"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().track_entries_open,
+            "walk focus on the Today task row must survive Escape dismissal"
         );
+
+        harness
+            .handle
+            .window()
+            .invoke_track_entries_dismiss_requested();
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        assert_eq!(window.get_current_view(), View::Today);
         assert!(
             !window.get_task_model().track_entries_open,
-            "Escape dismisses the TrackEntries modal over Today"
+            "dismiss callback closes the TrackEntries modal back to Today"
         );
     });
 }
