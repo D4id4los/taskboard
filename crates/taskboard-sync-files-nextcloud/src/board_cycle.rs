@@ -1615,6 +1615,42 @@ async fn report_pull(
     }
 }
 
+/// The per-task reminder sections of the board document: one
+/// `reminder-rules` entry and one `dismissals` entry per card that
+/// carries any, keyed by the task's domain UUID.
+fn reminder_sections(
+    persisted: &PersistedState,
+    board_tasks: &[&taskboard_domain::entities::Task],
+    author: AuthorId,
+) -> (
+    BTreeMap<String, taskboard_domain::appdata::RulesEntry>,
+    BTreeMap<String, taskboard_domain::appdata::DismissalsEntry>,
+) {
+    let mut reminder_rules = BTreeMap::new();
+    let mut dismissals = BTreeMap::new();
+    for task in board_tasks {
+        let key = task.id.as_uuid().to_string();
+        let rules = taskboard_domain::appdata::rules_entry_for(
+            &persisted.reminders.rules,
+            task.id,
+            Some(author),
+        );
+        if !rules.rules.is_empty() || !rules.unknown.is_empty() {
+            reminder_rules.insert(key.clone(), rules);
+        }
+        let task_dismissals = taskboard_domain::appdata::dismissals_entry_for(
+            &persisted.reminders.dismissals,
+            &persisted.reminders.rules,
+            task.id,
+            Some(author),
+        );
+        if !task_dismissals.dismissals.is_empty() || !task_dismissals.unknown.is_empty() {
+            dismissals.insert(key, task_dismissals);
+        }
+    }
+    (reminder_rules, dismissals)
+}
+
 /// The board document's section payload: the sidecar's row codecs and
 /// retention windows verbatim, keyed by domain UUIDs (D-BF9's sections
 /// leg; the fold unions across publishers by row clock). The per-card
@@ -1638,28 +1674,7 @@ fn sections_document(
                 .is_some_and(|stack| stack.board == board)
         })
         .collect();
-    let mut reminder_rules = BTreeMap::new();
-    let mut dismissals = BTreeMap::new();
-    for task in &board_tasks {
-        let key = task.id.as_uuid().to_string();
-        let rules = taskboard_domain::appdata::rules_entry_for(
-            &persisted.reminders.rules,
-            task.id,
-            Some(author),
-        );
-        if !rules.rules.is_empty() || !rules.unknown.is_empty() {
-            reminder_rules.insert(key.clone(), rules);
-        }
-        let task_dismissals = taskboard_domain::appdata::dismissals_entry_for(
-            &persisted.reminders.dismissals,
-            &persisted.reminders.rules,
-            task.id,
-            Some(author),
-        );
-        if !task_dismissals.dismissals.is_empty() || !task_dismissals.unknown.is_empty() {
-            dismissals.insert(key, task_dismissals);
-        }
-    }
+    let (reminder_rules, dismissals) = reminder_sections(persisted, &board_tasks, author);
     let time_entries = taskboard_domain::appdata::files_time_entries_for(
         &persisted.tracking.entries,
         &persisted.tasks,
@@ -1684,6 +1699,13 @@ fn sections_document(
     let break_rules = taskboard_domain::appdata::break_rules_for(
         &persisted.reminders.break_rules,
         board,
+        Some(author),
+    );
+    let habit_time_entries = taskboard_domain::appdata::habit_time_entries_for(
+        &persisted.habits.time_log,
+        &persisted.habits.habits,
+        board,
+        now,
         Some(author),
     );
     let sections = taskboard_domain::appdata::AppDataSections {
@@ -1721,11 +1743,15 @@ fn sections_document(
         } else {
             Some(break_rules)
         },
-        // The files connector folds no habit-time lane this slice
-        // (#1305 D-6 scopes the lane to the Deck sidecar; the
-        // unknown-section relay keeps files payloads honest — the
-        // section simply never emits here).
-        habit_time_entries: None,
+        // The habit-time lane rides the same board-level posture as the
+        // Deck sidecar (#1305 D-6): in-window rows whose habit belongs
+        // to this board, no tombstone derivation (no delete verb — the
+        // habit-log posture).
+        habit_time_entries: if habit_time_entries.is_empty() {
+            None
+        } else {
+            Some(habit_time_entries)
+        },
         unknown: BTreeMap::new(),
     };
     taskboard_domain::appdata::AppDataDocument {
@@ -1878,9 +1904,17 @@ mod tests {
         state: Arc<FixedState>,
         board_reports: mpsc::Sender<SyncReport>,
     ) -> crate::cycle::SyncContext {
+        ctx_for(state, board_reports, device())
+    }
+
+    fn ctx_for(
+        state: Arc<FixedState>,
+        board_reports: mpsc::Sender<SyncReport>,
+        device_id: DeviceId,
+    ) -> crate::cycle::SyncContext {
         crate::cycle::SyncContext {
             identity: taskboard_sync_files::identity::DeviceIdentity {
-                device_id: device(),
+                device_id,
                 created_at: chrono::DateTime::<chrono::Utc>::MIN_UTC,
             },
             app_version: "test".into(),
@@ -1903,8 +1937,8 @@ mod tests {
     /// Test 26 (the D-7 cut-over at the files connector): the
     /// sections document emits `habit-events` — rows keyed by the
     /// event uuid, the habit riding the row — and never the legacy
-    /// `habit-log` lane; the `habit-time-entries` None boundary
-    /// (#1363) is untouched.
+    /// `habit-log` lane. (#1363 wired the habit-time lane separately;
+    /// its round-trip journey has its own test.)
     #[test]
     fn the_files_sections_emit_habit_events_and_never_the_legacy_log() {
         let (tx, _rx) = mpsc::channel(1);
@@ -1961,9 +1995,6 @@ mod tests {
             kind,
             taskboard_domain::habit_event::HabitEventKind::Completion
         ));
-        // The #1363 boundary: the files connector folds no habit-time
-        // lane — untouched by the cut-over.
-        assert_eq!(sections.habit_time_entries, None);
     }
 
     fn queued_update(op_uuid: u128, task: TaskId) -> PendingOp {
@@ -3717,5 +3748,107 @@ mod tests {
                 .contains(&taskboard_domain::OpId(uuid::Uuid::from_u128(ORPHAN_OP))),
             "the zero-board orphan drain completed the op"
         );
+    }
+
+    /// #1363 — the two-device habit-time round trip: Device A (with a
+    /// queued op so a chunk and the boot snapshot both publish) emits
+    /// the `habit-time-entries` lane into its sections document;
+    /// Device B, sharing one transport, folds A's subtree and receives
+    /// the exact entry in its pull report.
+    #[tokio::test]
+    async fn a_habit_time_entry_round_trips_between_two_devices() {
+        let peer = DeviceId::parse("0193a1b2-c3d4-7cc9-8a2e-5f1e2d3c4b6b").expect("parses");
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+
+        // Device A: the files-bound board's fixture rows, a habit on
+        // that board, and one in-window habit time entry in the local
+        // time log.
+        let mut state_a = state_with(vec![queued_update(0xE1, TaskId::from_uuid(TASK_UUID))]);
+        let habit = taskboard_domain::Habit {
+            id: taskboard_domain::ids::HabitId::from_uuid(uuid::Uuid::from_u128(0x42)),
+            board: board(),
+            title: "water".into(),
+            description: String::new(),
+            target: taskboard_domain::HabitTarget::PerDay(
+                taskboard_domain::NonZeroCount::new(3).unwrap(),
+            ),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: taskboard_domain::HabitClocks::all(chrono::DateTime::<chrono::Utc>::MIN_UTC),
+            continued_from: None,
+            deleted: false,
+            by: None,
+            paused_until: None,
+        };
+        state_a.habits.habits.insert(habit.id, habit);
+        let entry = taskboard_domain::HabitTimeEntry {
+            id: taskboard_domain::ids::HabitTimeEntryId::from_uuid(uuid::Uuid::from_u128(0x7101)),
+            habit: taskboard_domain::ids::HabitId::from_uuid(uuid::Uuid::from_u128(0x42)),
+            habit_title: "water".into(),
+            // The frozen test clock ticks at 1_000_000s — well inside
+            // the retention window.
+            start: chrono::DateTime::from_timestamp(900_000, 0).unwrap(),
+            end: Some(chrono::DateTime::from_timestamp(900_600, 0).unwrap()),
+            created_at: chrono::DateTime::from_timestamp(899_000, 0).unwrap(),
+            updated_at: chrono::DateTime::from_timestamp(900_600, 0).unwrap(),
+            by: None,
+        };
+        state_a.habits.time_log.insert(entry.id, entry);
+
+        // Device B: the same files-bound board, no habit facts yet.
+        let state_b = state_with(vec![]);
+
+        let (tx_a, _rx_a) = mpsc::channel(8);
+        let context_a = ctx_for(Arc::new(FixedState(state_a)), tx_a, device());
+        let mut lanes_a = Lanes::default();
+        run_board_lanes(&fake, &context_a, &mut lanes_a).await;
+
+        let (tx_b, mut board_rx) = mpsc::channel(8);
+        let context_b = ctx_for(Arc::new(FixedState(state_b)), tx_b, peer);
+        let mut lanes_b = Lanes::default();
+        run_board_lanes(&fake, &context_b, &mut lanes_b).await;
+
+        let pulled_sections = drain_reports(&mut board_rx)
+            .iter()
+            .find_map(|report| match report {
+                SyncReport::Completed { snapshot, .. } => match snapshot.as_ref() {
+                    taskboard_domain::remote::RemoteBoardSnapshot::Files(files) => {
+                        files.sections.clone().map(|boxed| *boxed)
+                    }
+                    taskboard_domain::remote::RemoteBoardSnapshot::Deck(_) => None,
+                },
+                SyncReport::BoardMoved { .. } | SyncReport::Failed { .. } => None,
+            })
+            .expect("device B's pull folds device A's sections");
+
+        let section = pulled_sections
+            .sections
+            .habit_time_entries
+            .expect("the habit-time lane rides the pull");
+        let row = section[&uuid::Uuid::from_u128(0x7101).to_string()].clone();
+        let taskboard_domain::appdata::HabitTimeRecord::Entry {
+            habit: row_habit,
+            title,
+            start,
+            end,
+            by,
+            ..
+        } = row
+        else {
+            panic!("the emitted row is an Entry");
+        };
+        let author_a = AuthorId::from_uuid(device().as_uuid());
+        assert_eq!(row_habit, uuid::Uuid::from_u128(0x42).to_string());
+        assert_eq!(title, "water");
+        assert_eq!(start, chrono::DateTime::from_timestamp(900_000, 0).unwrap());
+        assert_eq!(
+            end,
+            Some(chrono::DateTime::from_timestamp(900_600, 0).unwrap())
+        );
+        assert_eq!(by, Some(author_a));
     }
 }
