@@ -27,6 +27,7 @@ import { StatusNotice } from "../widgets/status-notice.slint";
 import { SectionHeader } from "../widgets/section-header.slint";
 import { TextButton, TextButtonEmphasis } from "../widgets/text-button.slint";
 import { AnchorMirror } from "../widgets/anchored-overlay.slint";
+import { Dropdown, DropdownConsumer, DropdownRow } from "../widgets/dropdown.slint";
 import { HabitPauseFacts, HabitQuotaFacts } from "../menu-facts.slint";
 import { TooltipState } from "../widgets/tooltip.slint";
 
@@ -175,7 +176,12 @@ export component HabitsSection inherits Rectangle {
     // `when-edited` twin): the adapter parses through the mint and
     // pushes the flavour.
     callback create-quota-edited(string);
+    callback create-board-picked(int);
     in property <bool> create-open: false;
+    in property <bool> create-board-picker-mounted: false;
+    in property <[DropdownRow]> create-board-rows: [];
+    in property <int> create-board-index: 0;
+    in property <string> create-board-label: "";
     in property <FieldValidity> quota-validity: FieldValidity.neutral;
     in property <string> quota-error-hint;
     // The target picker's selection: UI-held until the commit seam
@@ -300,6 +306,26 @@ export component HabitsSection inherits Rectangle {
                         root.target-index = 0;
                         root.create-cancelled();
                     }
+                }
+            }
+            if (root.create-board-picker-mounted): HorizontalLayout {
+                spacing: Theme.space-2;
+                RoleText {
+                    role: Typography.caption;
+                    text-color: Theme.text-secondary;
+                    text: "Board";
+                    vertical-alignment: center;
+                }
+                Dropdown {
+                    horizontal-stretch: 1;
+                    rows: root.create-board-rows;
+                    selected-index: root.create-board-index;
+                    field-text: root.create-board-label;
+                    field-label: "Habit board";
+                    field-description: "Board that owns the new habit.";
+                    field-enabled: root.editing-enabled;
+                    consumer: DropdownConsumer.habit-create-board;
+                    row-activated(index) => { root.create-board-picked(index); }
                 }
             }
             if (root.quota-validity == FieldValidity.invalid && quota-field.text != ""): StatusNotice {

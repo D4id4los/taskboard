@@ -401,6 +401,10 @@ export component AppWindow inherits Window {
     // adapter-owned flag + quota validity — no transient UI state.
     in-out property <bool> habits-create-mountable: false;
     in-out property <bool> habits-create-open: false;
+    in-out property <bool> habits-create-board-picker-mounted: false;
+    in-out property <[DropdownRow]> habits-create-board-rows: [];
+    in-out property <int> habits-create-board-index: 0;
+    in-out property <string> habits-create-board-label: "";
     // The pause editor's mount flag (HF1, W-3): adapter-owned, pushed
     // per pass (the create-open twin).
     in-out property <bool> habits-pause-open: false;
@@ -812,6 +816,11 @@ export component AppWindow inherits Window {
                 habits-pause-open: root.habits-pause-open;
                 habits-create-mountable: root.habits-create-mountable;
                 habits-create-open: root.habits-create-open;
+                habits-create-board-picker-mounted: root.habits-create-board-picker-mounted;
+                habits-create-board-rows: root.habits-create-board-rows;
+                habits-create-board-index: root.habits-create-board-index;
+                habits-create-board-label: root.habits-create-board-label;
+                habits-create-board-picked(i) => root.habits-create-board-picked(i);
                 habits-quota-validity: root.habits-quota-validity;
                 habits-quota-error-hint: root.habits-quota-error-hint;
                 habits-create-asked() => root.habits-create-asked();
@@ -2242,6 +2251,8 @@ export component AppWindow inherits Window {
                         root.board-bar-archived-activated(index);
                     } else if (DropdownFacts.consumer == DropdownConsumer.capture-target) {
                         root.capture-target-picked(index);
+                    } else if (DropdownFacts.consumer == DropdownConsumer.habit-create-board) {
+                        root.habits-create-board-picked(index);
                     } else {
                         root.priority-slot-clicked(index);
                     }
@@ -2800,6 +2811,7 @@ export component AppWindow inherits Window {
     pure callback habits-create-confirmed(string, string, int) -> bool;
     pure callback habits-create-cancelled();
     pure callback habits-create-quota-edited(string);
+    pure callback habits-create-board-picked(int);
     // The deleted-habits restore section's seams (#1290/#1245): the
     // index resolves against the published roster's row order (the
     // labels-overlay restore seam's exact grammar).

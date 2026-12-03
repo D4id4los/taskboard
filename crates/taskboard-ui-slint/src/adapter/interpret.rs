@@ -524,7 +524,14 @@ impl Adapter {
                     self.habit_create_open = !self.habit_create_open;
                     if !self.habit_create_open {
                         self.habit_create_draft = None;
+                        self.habit_create_board = None;
                         self.habit_create_quota.clear();
+                        let facts = window.global::<crate::DropdownFacts>();
+                        if facts.get_open()
+                            && facts.get_consumer() == crate::DropdownConsumer::HabitCreateBoard
+                        {
+                            facts.set_open(false);
+                        }
                     }
                     // The armed form's mount is a view-state change
                     // outside the state Arc — forced (the refresh

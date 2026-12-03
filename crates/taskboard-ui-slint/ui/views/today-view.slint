@@ -34,6 +34,7 @@ import { EmptyState } from "../widgets/empty-state.slint";
 import { TimersSection, TimerRowModel, BreakRuleRowModel } from "../compositions/timers.slint";
 import { FieldValidity } from "../widgets/text-field.slint";
 import { HabitsSection, HabitCardModel } from "../compositions/habits.slint";
+import { DropdownRow } from "../widgets/dropdown.slint";
 import { TrackedTodaySection, TrackedTodayRowModel } from "../compositions/tracked-today.slint";
 import { TodayAnchorFacts } from "../today-anchor.slint";
 
@@ -511,6 +512,11 @@ export component TodayView inherits FocusScope {
     // model-side gated) and the form's seams, verbatim.
     in property <bool> habits-create-mountable: false;
     in property <bool> habits-create-open: false;
+    in property <bool> habits-create-board-picker-mounted: false;
+    in property <[DropdownRow]> habits-create-board-rows: [];
+    in property <int> habits-create-board-index: 0;
+    in property <string> habits-create-board-label: "";
+    callback habits-create-board-picked(int);
     // The pause editor's forwarding (HF1, W-3): the mount flag, the
     // editor's seams, and the row affordances — verbatim.
     in property <bool> habits-pause-open: false;
@@ -768,6 +774,11 @@ export component TodayView inherits FocusScope {
                             pause-open: root.habits-pause-open;
                             pause-mountable: root.habits-pause-mountable;
                             create-open: root.habits-create-open;
+                            create-board-picker-mounted: root.habits-create-board-picker-mounted;
+                            create-board-rows: root.habits-create-board-rows;
+                            create-board-index: root.habits-create-board-index;
+                            create-board-label: root.habits-create-board-label;
+                            create-board-picked(i) => root.habits-create-board-picked(i);
                             quota-validity: root.habits-quota-validity;
                             quota-error-hint: root.habits-quota-error-hint;
                             create-asked() => root.habits-create-asked();
@@ -864,6 +875,11 @@ export component TodayView inherits FocusScope {
                         pause-open: root.habits-pause-open;
                         pause-mountable: root.habits-pause-mountable;
                         create-open: root.habits-create-open;
+                        create-board-picker-mounted: root.habits-create-board-picker-mounted;
+                        create-board-rows: root.habits-create-board-rows;
+                        create-board-index: root.habits-create-board-index;
+                        create-board-label: root.habits-create-board-label;
+                        create-board-picked(i) => root.habits-create-board-picked(i);
                         quota-validity: root.habits-quota-validity;
                         quota-error-hint: root.habits-quota-error-hint;
                         create-asked() => root.habits-create-asked();

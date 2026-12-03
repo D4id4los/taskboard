@@ -676,6 +676,10 @@ pub(crate) struct Adapter {
     /// `None` = global Inbox, `Some(board)` = live board; resets to `None`
     /// when `Flow::Capture` closes or when the board is deleted/archived.
     capture_target: Option<taskboard_domain::BoardId>,
+    /// Today habit-create form's picked target board (#1314): `None`
+    /// means the D-4 default (first live board); cleared on commit,
+    /// cancel, or disarm.
+    habit_create_board: Option<taskboard_domain::BoardId>,
     /// The habits section's armed conversion subject (issue #506;
     /// H2 D4 reworked): the armed HABIT — the menu's confirm row
     /// enables from it and the re-projection flips it — `None` =
@@ -1329,6 +1333,7 @@ pub(crate) fn install(
         reconcile_preview: None,
         priority_open: None,
         capture_target: None,
+        habit_create_board: None,
         label_form: None,
         label_delete_armed: None,
         effort_editor: None,

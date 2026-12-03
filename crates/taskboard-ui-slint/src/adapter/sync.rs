@@ -735,7 +735,12 @@ impl Adapter {
     pub(in crate::adapter) fn disarm_habit_create(&mut self, window: &AppWindow) {
         self.habit_create_open = false;
         self.habit_create_draft = None;
+        self.habit_create_board = None;
         self.habit_create_quota.clear();
+        let facts = window.global::<crate::DropdownFacts>();
+        if facts.get_open() && facts.get_consumer() == crate::DropdownConsumer::HabitCreateBoard {
+            facts.set_open(false);
+        }
         window.set_habits_create_open(false);
         self.refresh_forced(window);
     }
