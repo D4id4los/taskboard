@@ -7,9 +7,11 @@
 //! root — its root property block states
 //! `max-width: Theme.layout-severing-max-width` and its
 //! `<stem>_window_max_probe` twin exists (probe `.slint` — a member
-//! of the #1362 derived registry, which compiles every `tests/*.slint`
-//! verbatim — plus the asserted probe tests module) — or a witnessed
-//! exemption in `EXEMPTIONS`.
+//! of the #1362 derived registry, which compiles every non-demo
+//! `tests/*.slint` verbatim; `*_demo_probe.slint` are pure-visual
+//! `slint-viewer` fixtures skipped by `build.rs`, #1643 — plus the
+//! asserted probe tests module) — or a witnessed exemption in
+//! `EXEMPTIONS`.
 //!
 //! The failure mode is a missing line of markup at the wrong depth
 //! (the #1197 class: a descendant's `max-width` does not satisfy the
@@ -148,10 +150,11 @@ fn sever_present(src: &Blanked, root: &ComponentDecl) -> bool {
 }
 
 /// The `*_window_max_probe` stems in the DERIVED probe registry
-/// (#1362): every `tests/*.slint` file is a probe — build.rs compiles
-/// the `read_dir` enumeration verbatim, so the disk enumeration IS the
-/// registry. The census reads the same source of truth, not a stale
-/// literal array.
+/// (#1362): every non-demo `tests/*.slint` file is a compiled probe
+/// (`*_demo_probe.slint` are pure-visual `slint-viewer` fixtures
+/// skipped by `build.rs`, #1643) — `build.rs` compiles the `read_dir`
+/// enumeration verbatim, so the disk enumeration IS the registry. The
+/// census reads the same source of truth, not a stale literal array.
 fn probe_registry(manifest: &std::path::Path) -> Vec<String> {
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(manifest.join("tests")) else {
