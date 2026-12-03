@@ -643,7 +643,8 @@ pub async fn publish(
 ) -> Result<PublishReceipt, CommandError> {
     let (client, spec) = publish_prelude(&config, &store, connector)?;
 
-    let sink = crate::bootstrap::resolve_notifier_sink(&config);
+    let sink =
+        crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
     let app = crate::bootstrap::bootstrap(config, store, sink).await?;
     let result = publish_on(&app.engine, &client, board, timeout, &spec.name).await;
     let _ = app.shutdown().await;
@@ -910,7 +911,8 @@ pub async fn publish_to_files(
     // ceremony's guard order — the lane refuses before the state
     // snapshot; journey US-2/S1).
     files_bind_prelude(&config)?;
-    let sink = crate::bootstrap::resolve_notifier_sink(&config);
+    let sink =
+        crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
     let app = crate::bootstrap::bootstrap(config, store, sink).await?;
     let result = files_publish_steps(&app.engine, board, timeout).await;
     let _ = app.shutdown().await;
@@ -1081,7 +1083,8 @@ pub async fn select(
 ) -> Result<SelectReceipt, CommandError> {
     let (entry, spec) = select_prelude(&config, &store, board, connector).await?;
 
-    let sink = crate::bootstrap::resolve_notifier_sink(&config);
+    let sink =
+        crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
     let app = crate::bootstrap::bootstrap(config, store, sink).await?;
     let result = select_on(
         &app,

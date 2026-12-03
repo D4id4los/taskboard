@@ -52,7 +52,8 @@ pub(crate) async fn with_core<T>(
     let standalone = crate::connectors::configured_connectors(&config)
         .map_err(CommandError::from)?
         .is_empty();
-    let sink = crate::bootstrap::resolve_notifier_sink(&config);
+    let sink =
+        crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
     let app = crate::bootstrap::bootstrap(config, store, sink).await?;
     // A connector-less core can never run a cycle: skip the boot-pull
     // wait entirely (it would only burn the shutdown budget).

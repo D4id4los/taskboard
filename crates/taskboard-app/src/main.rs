@@ -272,7 +272,13 @@ async fn run(mut cli: Cli, raw_argv: Vec<String>) -> color_eyre::Result<()> {
             taskboard_app::ui::BareRoute::DaemonLifecycle => {
                 // The daemon lifecycle's mode gate refuses `Desktop`
                 // (no daemon-side desktop frontend).
-                return daemon_lifecycle(config, cli.config, cli.json).await;
+                return daemon_lifecycle(
+                    config,
+                    cli.config,
+                    cli.json,
+                    taskboard_app::ui::FrontendPosture::Headless,
+                )
+                .await;
             }
             taskboard_app::ui::BareRoute::Repl => {
                 let code = taskboard_app::repl::run_session(config, cli.config, cli.json).await;
@@ -289,6 +295,7 @@ async fn run(mut cli: Cli, raw_argv: Vec<String>) -> color_eyre::Result<()> {
         apply_no_ipc_override(config, daemon_no_ipc),
         cli.config,
         cli.json,
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
 }
@@ -592,6 +599,9 @@ async fn daemon_lifecycle(
     config: AppConfig,
     config_path: Option<std::path::PathBuf>,
     json: bool,
+    // The headless posture (ruling 36a, #1703): the daemon tail never
+    // mounts a frontend — the delivery matrices gate Frontend.
+    posture: taskboard_app::ui::FrontendPosture,
 ) -> color_eyre::Result<()> {
     // The daemon's entry owns the `[app] mode` gate (the core is
     // mode-agnostic): `Desktop` has no daemon-side frontend — its
@@ -607,7 +617,7 @@ async fn daemon_lifecycle(
     // IPC the daemon's purpose is "own the core, serve commands" — a
     // `standalone` daemon gives scripters the same no-boot-per-command
     // latency the connector profile gets, and idling is over.
-    let (app, server, web) = boot_and_serve(config, config_path, json, "daemon").await?;
+    let (app, server, web) = boot_and_serve(config, config_path, json, "daemon", posture).await?;
     // The lifecycle watcher installs here — after the core boot
     // returns, once per lifecycle entry (design D-7/§10 Q11): signals
     // during the boot keep the default disposition, and an
@@ -630,6 +640,7 @@ async fn boot_and_serve(
     config_path: Option<std::path::PathBuf>,
     json: bool,
     what: &'static str,
+    posture: taskboard_app::ui::FrontendPosture,
 ) -> color_eyre::Result<(
     Arc<App>,
     Option<taskboard_app::ipc::server::IpcServerHandle>,
@@ -640,7 +651,7 @@ async fn boot_and_serve(
         config.credential_base_dir(),
     );
 
-    let sink = taskboard_app::bootstrap::resolve_notifier_sink(&config);
+    let sink = taskboard_app::bootstrap::resolve_notifier_sink(&config, posture);
     let app = match bootstrap(config, store.clone(), sink).await {
         Ok(app) => Arc::new(app),
         // Boot failures are reported typed (the `--json` envelope on
@@ -928,8 +939,14 @@ async fn run_kiosk(
     json: bool,
 ) -> color_eyre::Result<()> {
     let config_write_path = AppConfig::write_path(config_path.clone());
-    let (app, server, mut web) =
-        boot_and_serve(config, config_path, json, "kiosk appliance").await?;
+    let (app, server, mut web) = boot_and_serve(
+        config,
+        config_path,
+        json,
+        "kiosk appliance",
+        taskboard_app::ui::FrontendPosture::Kiosk,
+    )
+    .await?;
     // Install after the boot returns, once for this lifecycle entry
     // (the daemon tail's rule; D-7/Q11) — the fixed-board/mount error
     // paths below hold the signals for their `drain_and_shutdown`s.

@@ -70,7 +70,8 @@ pub async fn run(
         .map(|name| crate::commands::resolve_connector(&config, Some(name)))
         .transpose()?
         .map(|spec| spec.name);
-    let sink = crate::bootstrap::resolve_notifier_sink(&config);
+    let sink =
+        crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
     let app = crate::bootstrap::bootstrap(config, store, sink).await?;
     // The one-shot verb owns no `CommandIo` (the `run_core` body shape)
     // — the process lane is stdout, the same lane `println!` used.
