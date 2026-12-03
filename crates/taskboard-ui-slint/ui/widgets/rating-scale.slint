@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Reusable 5-step rating scale primitive (#1765, ruling Q40a): visible
+// caption, five clickable numbered circles (1..=5; clicking the active
+// value unrates to 0), explicit pole captions, keyboard parity
+// (Left/Right/1..5/Backspace/Delete), and slider accessibility.
+
+import { Theme, Typography, RoleText, Semantic } from "../theme.slint";
+
+component RatingCircle inherits Rectangle {
+    in property <int> number;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: 28px * Theme.base-scale;
+    height: 28px * Theme.base-scale;
+    border-radius: 14px * Theme.base-scale;
+    border-width: Theme.hairline-width;
+    background: root.active
+        ? Semantic.focus-ring
+        : (touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface);
+    border-color: root.active || (touch.has-hover && root.enabled)
+        ? Semantic.focus-ring
+        : Theme.border;
+
+    RoleText {
+        width: 100%;
+        height: 100%;
+        role: Typography.body-emphasized;
+        text: "" + root.number;
+        text-color: root.active ? Theme.background : Theme.text-primary;
+        text-halign: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component RatingScale inherits FocusScope {
+    in property <string> caption;
+    in property <string> low-label;
+    in property <string> high-label;
+    // 0 = unrated, 1..=5 = rated.
+    in property <int> value: 0;
+    callback rated(int);
+
+    enabled: true;
+    focus-on-tab-navigation: root.enabled;
+    accessible-role: AccessibleRole.slider;
+    accessible-label: root.caption;
+    accessible-value: root.value == 0 ? "unrated" : "" + root.value;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 5;
+    accessible-value-step: 1;
+    accessible-action-increment => {
+        if (root.enabled && root.value < 5) {
+            root.rated(root.value + 1);
+        }
+    }
+    accessible-action-decrement => {
+        if (root.enabled && root.value > 0) {
+            root.rated(root.value - 1);
+        }
+    }
+
+    key-pressed(event) => {
+        if (!root.enabled) {
+            return reject;
+        }
+        if (event.modifiers.control || event.modifiers.alt || event.modifiers.meta) {
+            return reject;
+        }
+        if (event.text == Key.LeftArrow) {
+            if (root.value == 0) {
+                root.rated(5);
+            } else if (root.value > 1) {
+                root.rated(root.value - 1);
+            } else {
+                root.rated(1);
+            }
+            return accept;
+        }
+        if (event.text == Key.RightArrow) {
+            if (root.value == 0) {
+                root.rated(1);
+            } else if (root.value < 5) {
+                root.rated(root.value + 1);
+            } else {
+                root.rated(5);
+            }
+            return accept;
+        }
+        if (event.text == "1") {
+            root.rated(root.value == 1 ? 0 : 1);
+            return accept;
+        }
+        if (event.text == "2") {
+            root.rated(root.value == 2 ? 0 : 2);
+            return accept;
+        }
+        if (event.text == "3") {
+            root.rated(root.value == 3 ? 0 : 3);
+            return accept;
+        }
+        if (event.text == "4") {
+            root.rated(root.value == 4 ? 0 : 4);
+            return accept;
+        }
+        if (event.text == "5") {
+            root.rated(root.value == 5 ? 0 : 5);
+            return accept;
+        }
+        if (event.text == Key.Backspace || event.text == Key.Delete) {
+            root.rated(0);
+            return accept;
+        }
+        reject
+    }
+
+    Rectangle {
+        border-radius: Theme.radius-small;
+        border-width: root.has-focus ? Theme.focus-ring-width : 0;
+        border-color: Semantic.focus-ring;
+
+        VerticalLayout {
+            padding: Theme.space-1;
+            spacing: Theme.space-1;
+            vertical-stretch: 0;
+
+            RoleText {
+                vertical-stretch: 0;
+                role: Typography.caption;
+                text: root.caption;
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: Theme.space-2;
+                for n in [1, 2, 3, 4, 5]: RatingCircle {
+                    number: n;
+                    active: root.value == n;
+                    enabled: root.enabled;
+                    clicked => {
+                        root.focus();
+                        root.rated(root.value == n ? 0 : n);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: Theme.space-2;
+                RoleText {
+                    vertical-stretch: 0;
+                    role: Typography.caption;
+                    text-color: Theme.text-secondary;
+                    text: root.low-label;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                RoleText {
+                    vertical-stretch: 0;
+                    role: Typography.caption;
+                    text-color: Theme.text-secondary;
+                    text: root.high-label;
+                    text-halign: right;
+                }
+            }
+        }
+    }
+}

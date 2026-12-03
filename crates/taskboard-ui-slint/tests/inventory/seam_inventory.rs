@@ -247,6 +247,7 @@ const SEAM_INVENTORY: &[&str] = &[
     "walk_finish_clicked",
     "walk_keep_clicked",
     "walk_leave_clicked",
+    "walk_notes_edited", // the slint spelling: "walk-notes-edited" (Batch 3a-2 W-4)
     "walk_pick_clicked",
     "walk_rating_edited",
     "walk_record_clicked",

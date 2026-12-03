@@ -113,7 +113,8 @@ fn the_card_opens_the_walk_over_the_due_window() {
     });
 }
 
-/// J2 — a live Day entry for the closed day clears the card.
+/// J2 — a live Day entry for the closed day transitions the Today
+/// review card to its durable completed state (#1434, ruling 22a).
 #[test]
 fn a_recorded_day_entry_clears_the_card() {
     let (fixture, mut state, _stack, _inbox_ids) = walk_fixture_state();
@@ -146,20 +147,25 @@ fn a_recorded_day_entry_clears_the_card() {
         harness.press(ActionId::ViewToday);
         harness.driver.advance_time(0);
         assert!(
-            !harness.handle.window().get_review_card_visible(),
-            "a live entry for the window clears the card"
+            harness.handle.window().get_review_card_visible(),
+            "a live entry for the window keeps the durable done card visible (#1434)"
+        );
+        assert!(
+            harness.handle.window().get_review_card_done(),
+            "a live entry for the window marks the card done (#1434)"
         );
     });
 }
 
 /// J3 — the boundary crossing rides the render clock seam (the
 /// `UiSettings::clock` freeze): with a live entry for yesterday the
-/// frozen clock just before the next boundary shows no card; frozen
-/// past it, the card appears — with NO command dispatched and no
-/// request sent (D-W11's no-machinery pin).
+/// frozen clock just before the next boundary shows the durable done
+/// card; frozen past it, the interactive due card appears — with NO
+/// command dispatched and no request sent (D-W11's no-machinery pin,
+/// #1434 ruling 22a).
 #[test]
 fn the_card_appears_at_the_boundary_without_dispatching() {
-    for (past_boundary, expect_card) in [(false, false), (true, true)] {
+    for (past_boundary, expect_done) in [(false, true), (true, false)] {
         let (_fixture, mut state, _stack, _inbox_ids) = walk_fixture_state();
         let t0 = chrono::Utc::now();
         let day_start = (
@@ -195,10 +201,14 @@ fn the_card_appears_at_the_boundary_without_dispatching() {
         support::harness::run_journey_with_settings(state, settings, move |harness| {
             harness.press(ActionId::ViewToday);
             harness.driver.advance_time(0);
-            assert_eq!(
+            assert!(
                 harness.handle.window().get_review_card_visible(),
-                expect_card,
-                "the card follows the frozen clock across the boundary"
+                "the review card stays visible in done or due state"
+            );
+            assert_eq!(
+                harness.handle.window().get_review_card_done(),
+                expect_done,
+                "the card transitions from done to due across the frozen clock boundary"
             );
             assert!(
                 harness.engine.drain().is_empty(),
@@ -600,8 +610,12 @@ fn recording_routes_one_entry_and_clears_the_card() {
         assert!(!walk_open(&*harness), "the exit closed the walk");
         harness.engine.replace_state(published, &harness.handle);
         assert!(
-            !harness.handle.window().get_review_card_visible(),
-            "the recorded window no longer surfaces"
+            harness.handle.window().get_review_card_visible(),
+            "the recorded window stays visible as a durable done card (#1434)"
+        );
+        assert!(
+            harness.handle.window().get_review_card_done(),
+            "the recorded window marks the card done (#1434)"
         );
     });
 }
@@ -1924,5 +1938,512 @@ fn the_account_session_is_keyboard_operable() {
             UiRequest::AttachConnector { board, connector, remote, .. }
                 if board.as_uuid() == home && connector == "work" && *remote == taskboard_domain::RemoteBoardId::deck(7)
         ));
+    });
+}
+
+// ---- Batch 3a-2: Day Review Polish (#1433, #1434, #1765) ----------------
+
+/// Batch 3a-2 US-1/S1, US-1/S2 (#1433, ruling 21a): each Day Review
+/// walk stage promotes a distinct activity-oriented display heading
+/// into `model.stage_title` while `model.header` stays visible as
+/// secondary date/cadence context; Prev restores the prior stage
+/// heading and Escape on Entry closes silently.
+#[test]
+fn us1_s1_s2_walk_stage_title_changes_per_stage() {
+    let (_fixture, state, _stack, _inbox_ids) = walk_fixture_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let mut harness = mount_open_walk(state);
+            assert!(walk_open(&harness), "the walk opened");
+            assert_eq!(walk_stage(&harness), 4, "starts on Entry");
+
+            let entry_model = harness.handle.window().get_walk_model();
+            let header = entry_model.header.to_string();
+            let entry_title = entry_model.stage_title.to_string();
+            assert!(
+                !header.is_empty(),
+                "secondary cadence/date header is present"
+            );
+            assert!(!entry_title.is_empty(), "Entry carries a stage title");
+            assert_ne!(
+                entry_title, header,
+                "stage title is distinct from secondary date header"
+            );
+
+            // Escape on Entry closes silently.
+            harness.stroke(parse("Escape").expect("Escape"));
+            harness.driver.advance_time(0);
+            assert!(!walk_open(&harness), "Escape on Entry closes silently");
+
+            // Re-open and step across all six stages.
+            walk_step(&mut harness, ActionId::ReviewOpen);
+            assert!(walk_open(&harness));
+            let mut titles = Vec::new();
+            let mut record_stage = |h: &Harness, expected_kind: i32| -> String {
+                let m = h.handle.window().get_walk_model();
+                assert_eq!(m.stage_kind, expected_kind);
+                assert_eq!(
+                    m.header.as_str(),
+                    header.as_str(),
+                    "secondary header persists across stages"
+                );
+                assert!(!m.stage_title.is_empty());
+                assert!(!m.stage_position.is_empty());
+                let title = m.stage_title.to_string();
+                titles.push(title.clone());
+                title
+            };
+
+            record_stage(&harness, 4); // Entry
+            walk_step(&mut harness, ActionId::ReviewWalkAdvance);
+            record_stage(&harness, 0); // Inbox
+            walk_step(&mut harness, ActionId::ReviewWalkAdvance);
+            let carry_title = record_stage(&harness, 1); // CarryForward
+
+            // Visit embedded Planner and step back via Prev.
+            walk_step(&mut harness, ActionId::ReviewWalkPlanner);
+            record_stage(&harness, 3); // Planner
+            walk_step(&mut harness, ActionId::ReviewWalkPrev);
+            assert_eq!(
+                walk_stage(&harness),
+                1,
+                "Prev returns from Planner to Carry"
+            );
+            assert_eq!(
+                harness
+                    .handle
+                    .window()
+                    .get_walk_model()
+                    .stage_title
+                    .as_str(),
+                carry_title.as_str(),
+                "Prev restores prior stage heading"
+            );
+
+            // Advance to Prompts, then Complete.
+            walk_step(&mut harness, ActionId::ReviewWalkAdvance);
+            record_stage(&harness, 2); // Prompts
+            walk_step(&mut harness, ActionId::ReviewFinish);
+            record_stage(&harness, 5); // Complete
+
+            let unique: std::collections::BTreeSet<&str> =
+                titles.iter().map(String::as_str).collect();
+            assert_eq!(
+                unique.len(),
+                6,
+                "all six walk stages expose distinct display titles: {titles:?}"
+            );
+            harness.engine.drain();
+        },
+    );
+}
+
+/// Batch 3a-2 US-2/S1, US-2/S2 (#1434, ruling 22a): a live
+/// `ReviewCadence::Day` entry for `latest_closed` keeps the Today
+/// review card visible in its durable completed state on both desktop
+/// and kiosk; without a live entry, desktop shows the interactive due
+/// card and kiosk hides it while keeping `ReviewOpen` inert.
+#[test]
+#[allow(clippy::too_many_lines)] // covers desktop + kiosk arms in one US-2 journey
+fn us2_s1_s2_today_review_card_shows_done_state_desktop_and_kiosk() {
+    use chrono::TimeZone as _;
+    let fixed_now = chrono::Utc
+        .with_ymd_and_hms(2026, 12, 3, 12, 0, 0)
+        .single()
+        .expect("fixed instant");
+    let day_start = (
+        taskboard_domain::SettingsSnapshot::default().day_start_time,
+        UiSettings::default().boot_offset,
+    );
+    let calendar = taskboard_domain::DayCalendar {
+        day_start_time: day_start.0,
+        offset: day_start.1,
+    };
+    let latest_closed = calendar.today(fixed_now).pred_opt().expect("yesterday");
+    let review_win = taskboard_domain::review_window(ReviewCadence::Day, latest_closed, calendar);
+    let live_entry = ReflectionEntry {
+        id: ReflectionId::from_uuid(uuid::Uuid::from_u128(0x3a2_0001)),
+        cadence: ReviewCadence::Day,
+        day: review_win.day(),
+        window_start: review_win.start(),
+        window_end: review_win.end(),
+        text: "reviewed".to_owned(),
+        attributes: ReflectionAttributes::default(),
+        created_at: fixed_now,
+        updated_at: fixed_now,
+        deleted: false,
+    };
+
+    // 1. Desktop: unreviewed -> due card; live entry -> done card; tombstoned -> due card.
+    let (_f1, base_state, _s1, _i1) = walk_fixture_state();
+    let desktop_settings = UiSettings {
+        clock: Some(fixed_now),
+        kiosk: false,
+        ..UiSettings::default()
+    };
+    let entry_for_desktop = live_entry.clone();
+    support::harness::run_journey_with_settings(
+        base_state.clone(),
+        desktop_settings,
+        move |harness| {
+            harness.press(ActionId::ViewToday);
+            harness.driver.advance_time(0);
+            assert!(harness.handle.window().get_review_card_visible());
+            assert!(
+                !harness.handle.window().get_review_card_done(),
+                "unreviewed closed day shows interactive due card on desktop"
+            );
+
+            let mut reviewed_state = base_state.clone();
+            reviewed_state
+                .reflection
+                .entries
+                .insert(entry_for_desktop.id, entry_for_desktop.clone());
+            harness
+                .engine
+                .replace_state(reviewed_state.clone(), &harness.handle);
+            harness.driver.advance_time(0);
+            assert!(harness.handle.window().get_review_card_visible());
+            assert!(
+                harness.handle.window().get_review_card_done(),
+                "live Day entry transitions Today card to durable done state on desktop"
+            );
+
+            let mut tombstoned = reviewed_state;
+            tombstoned
+                .reflection
+                .entries
+                .get_mut(&entry_for_desktop.id)
+                .expect("entry present")
+                .deleted = true;
+            harness.engine.replace_state(tombstoned, &harness.handle);
+            harness.driver.advance_time(0);
+            assert!(harness.handle.window().get_review_card_visible());
+            assert!(
+                !harness.handle.window().get_review_card_done(),
+                "tombstoning the Day entry reverts Today card to due state"
+            );
+        },
+    );
+
+    // 2. Kiosk: unreviewed -> hidden; live entry -> read-only done card; ReviewOpen stays inert.
+    let (_f2, kiosk_base, _s2, _i2) = walk_fixture_state();
+    let kiosk_settings = UiSettings {
+        clock: Some(fixed_now),
+        kiosk: true,
+        ..UiSettings::default()
+    };
+    support::harness::run_journey_with_settings(
+        kiosk_base.clone(),
+        kiosk_settings,
+        move |harness| {
+            harness.press(ActionId::ViewToday);
+            harness.driver.advance_time(0);
+            assert!(
+                !harness.handle.window().get_review_card_visible(),
+                "kiosk hides unreviewed due card"
+            );
+            assert!(!harness.handle.window().get_review_card_done());
+
+            let mut reviewed_kiosk = kiosk_base;
+            reviewed_kiosk
+                .reflection
+                .entries
+                .insert(live_entry.id, live_entry);
+            harness
+                .engine
+                .replace_state(reviewed_kiosk, &harness.handle);
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_review_card_visible(),
+                "kiosk displays durable completed card when reviewed"
+            );
+            assert!(harness.handle.window().get_review_card_done());
+
+            harness.handle.dispatch_action(ActionId::ReviewOpen);
+            harness.driver.advance_time(0);
+            assert!(
+                !walk_open(&*harness),
+                "kiosk never opens the interactive walk"
+            );
+            assert_eq!(harness.engine.drain(), Vec::new());
+        },
+    );
+}
+
+/// Batch 3a-2 US-3/S1 (#1765, ruling Q40a): Mood and Energy `RatingScale`
+/// widgets handle mouse click-to-select/click-active-to-clear AND full
+/// keyboard parity (Left/Right/1..5/Backspace/Delete), mirroring into
+/// `walk_mood_value` / `walk_energy_value` (`0..=5`), and Record
+/// dispatches the exact `Option<u8>` ratings.
+#[test]
+fn us3_s1_walk_rating_scale_select_toggle_and_record() {
+    let (_fixture, state, _stack, _inbox_ids) = walk_fixture_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::ViewToday);
+        harness.driver.advance_time(0);
+        open_walk(&mut *harness);
+        for _ in 0..3 {
+            harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
+            harness.driver.advance_time(0);
+        }
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        assert_eq!(walk_stage(&*harness), 2, "at Prompts stage");
+
+        assert_eq!(
+            harness.handle.window().get_walk_mood_value(),
+            0,
+            "starts unrated"
+        );
+        assert_eq!(
+            harness.handle.window().get_walk_energy_value(),
+            0,
+            "starts unrated"
+        );
+
+        // Locate the live Mood RatingScale widget and click circle 1 to focus + rate.
+        let mood_el = harness
+            .driver
+            .find_by_label("Mood")
+            .expect("Mood RatingScale is accessible by caption");
+        let pos = mood_el.absolute_position();
+        let size = mood_el.size();
+        let circle1_x = pos.x + 18.0;
+        let circle1_y = pos.y + size.height / 2.0;
+        support::driver::pointer_click_at(harness.handle.window().window(), circle1_x, circle1_y);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_walk_mood_value(),
+            1,
+            "clicking circle 1 rates 1"
+        );
+
+        // Clicking active circle 1 again clears back to unrated (0).
+        support::driver::pointer_click_at(harness.handle.window().window(), circle1_x, circle1_y);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_walk_mood_value(),
+            0,
+            "clicking active circle clears back to unrated"
+        );
+
+        // Keyboard parity on focused RatingScale: Right from 0 -> 1 -> 2, Left -> 1,
+        // digit '4' -> 4, digit '4' again -> 0, Left from 0 -> 5, Backspace -> 0,
+        // digit '3' -> 3, Delete -> 0, digit '5' -> 5.
+        raw_key(&*harness, slint::platform::Key::RightArrow);
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_mood_value(), 1);
+        raw_key(&*harness, slint::platform::Key::RightArrow);
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_mood_value(), 2);
+        raw_key(&*harness, slint::platform::Key::LeftArrow);
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_mood_value(), 1);
+        harness.stroke(parse("4").expect("4"));
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_mood_value(), 4);
+        harness.stroke(parse("4").expect("4"));
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_mood_value(), 0);
+        raw_key(&*harness, slint::platform::Key::LeftArrow);
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_mood_value(), 5);
+        raw_key(&*harness, slint::platform::Key::Backspace);
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_mood_value(), 0);
+        harness.stroke(parse("3").expect("3"));
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_mood_value(), 3);
+        raw_key(&*harness, slint::platform::Key::Delete);
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_mood_value(), 0);
+        harness.stroke(parse("5").expect("5"));
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_mood_value(), 5);
+
+        // Set Energy = 2 via its seam and record.
+        harness
+            .handle
+            .window()
+            .invoke_walk_rating_edited(1, "2".into());
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_walk_energy_value(), 2);
+
+        harness
+            .handle
+            .window()
+            .invoke_walk_answer_edited(0, "wrapped the sprint".into());
+        harness.handle.dispatch_action(ActionId::ReviewRecord);
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [StateCommand::RecordReflection { mood, energy, .. }] => {
+                assert_eq!(*mood, Some(5));
+                assert_eq!(*energy, Some(2));
+            }
+            other => panic!("expected RecordReflection with mood=5 energy=2, got {other:?}"),
+        }
+    });
+}
+
+/// Batch 3a-2 US-3/S2 (#1765, ruling Q40a): optional free-form Notes
+/// editor folds into `RecordReflection.text` both standalone and
+/// alongside curated prompt answers; whitespace-only notes with blank
+/// prompts keep the gentle end (no command dispatched).
+#[test]
+fn us3_s2_walk_notes_editor_folds_into_reflection_text() {
+    let (_fixture, state, _stack, _inbox_ids) = walk_fixture_state();
+    support::harness::run_journey(state, move |harness| {
+        // 1. Blank prompts + whitespace-only notes -> gentle end, zero commands.
+        harness.press(ActionId::ViewToday);
+        harness.driver.advance_time(0);
+        open_walk(&mut *harness);
+        for _ in 0..3 {
+            harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
+            harness.driver.advance_time(0);
+        }
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        assert_eq!(walk_stage(&*harness), 2);
+        harness
+            .handle
+            .window()
+            .invoke_walk_notes_edited("   \n  ".into());
+        harness.handle.dispatch_action(ActionId::ReviewRecord);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.engine.drain().is_empty(),
+            "all-blank prompts + blank notes dispatches nothing"
+        );
+        assert_eq!(walk_stage(&*harness), 5, "gentle end reaches Complete");
+        assert!(!harness.handle.window().get_walk_model().tally_recorded);
+        harness.handle.dispatch_action(ActionId::ReviewWalkComplete);
+        harness.driver.advance_time(0);
+
+        // 2. Notes only (no prompt answers) -> records folded Notes section.
+        open_walk(&mut *harness);
+        for _ in 0..3 {
+            harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
+            harness.driver.advance_time(0);
+        }
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_walk_notes_edited("calm evening wrap-up".into());
+        harness.handle.dispatch_action(ActionId::ReviewRecord);
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [StateCommand::RecordReflection { text, .. }] => {
+                assert_eq!(text.as_str(), "Notes\ncalm evening wrap-up");
+            }
+            other => panic!("expected RecordReflection with notes only, got {other:?}"),
+        }
+        assert!(harness.handle.window().get_walk_model().tally_recorded);
+        harness.handle.dispatch_action(ActionId::ReviewWalkComplete);
+        harness.driver.advance_time(0);
+
+        // 3. Curated prompt answer + free-form notes -> folds both sections.
+        open_walk(&mut *harness);
+        for _ in 0..3 {
+            harness.handle.dispatch_action(ActionId::ReviewWalkAdvance);
+            harness.driver.advance_time(0);
+        }
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_walk_answer_edited(0, "finished batch 3a2".into());
+        harness
+            .handle
+            .window()
+            .invoke_walk_notes_edited("good focus all afternoon".into());
+        harness.handle.dispatch_action(ActionId::ReviewRecord);
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [StateCommand::RecordReflection { text, .. }] => {
+                assert!(text.contains("finished batch 3a2"));
+                assert!(text.contains("\n\nNotes\ngood focus all afternoon"));
+            }
+            other => panic!("expected RecordReflection with prompt + notes, got {other:?}"),
+        }
+    });
+}
+
+/// Batch 3a-2 US-3/S3 (#1765, ruling Q40a): Review view's T-15 inline
+/// reflection editor mounts `RatingScale` values (`0..=5`) for Mood and
+/// Energy, updates them live on edits, dispatches the exact `Option<u8>`
+/// change mask on Commit, and closes cleanly on Cancel without dispatching.
+#[test]
+fn us3_s3_review_inline_editor_rating_scale_updates_entry() {
+    let mut state = AppState::default();
+    let now = chrono::Utc::now();
+    let attributes = ReflectionAttributes {
+        mood: Some(taskboard_domain::reflection::Rating::try_new(3).expect("valid")),
+        energy: None,
+        ..ReflectionAttributes::default()
+    };
+    let entry_id = fixture::add_reflection(&mut state, "steady day", attributes, now);
+
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavPrevView);
+        harness.driver.advance_time(0);
+        harness.press(ActionId::NavPrevView);
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_current_view(), View::Review);
+
+        let window = harness.handle.window();
+        window.invoke_reflection_row_activated(0);
+        harness.driver.advance_time(0);
+        assert!(window.get_reflection_editor_open());
+        assert_eq!(window.get_reflection_editor_mood_value(), 3);
+        assert_eq!(window.get_reflection_editor_energy_value(), 0);
+
+        // Clear mood (3 -> unrated) and set energy (unrated -> 5).
+        window.invoke_reflection_editor_mood_edited("".into());
+        window.invoke_reflection_editor_energy_edited("5".into());
+        harness.driver.advance_time(0);
+        assert_eq!(window.get_reflection_editor_mood_value(), 0);
+        assert_eq!(window.get_reflection_editor_energy_value(), 5);
+
+        window.invoke_reflection_editor_committed();
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [
+                StateCommand::UpdateReflection {
+                    id,
+                    text: None,
+                    mood: Some(None),
+                    energy: Some(Some(5)),
+                    flags_add,
+                    flags_remove,
+                },
+            ] => {
+                assert_eq!(*id, entry_id);
+                assert!(flags_add.is_empty() && flags_remove.is_empty());
+            }
+            other => {
+                panic!("expected UpdateReflection with cleared mood and energy=5, got {other:?}")
+            }
+        }
+
+        // Cancel escape closes editor without dispatching.
+        window.invoke_reflection_row_activated(0);
+        harness.driver.advance_time(0);
+        assert!(window.get_reflection_editor_open());
+        window.invoke_reflection_editor_mood_edited("1".into());
+        harness.driver.advance_time(0);
+        window.invoke_reflection_editor_cancelled();
+        harness.driver.advance_time(0);
+        assert!(!window.get_reflection_editor_open());
+        assert!(
+            harness.engine.drain().is_empty(),
+            "cancel closes editor without dispatching"
+        );
     });
 }

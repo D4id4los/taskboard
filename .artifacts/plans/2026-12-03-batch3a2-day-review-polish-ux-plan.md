@@ -165,6 +165,9 @@ stateDiagram-v2
   - `us3_s1_walk_rating_scale_select_toggle_and_record`
   - `us3_s2_walk_notes_editor_folds_into_reflection_text`
   - `us3_s3_review_inline_editor_rating_scale_updates_entry`
+  - Multi-step test bindings (`US-1/S2` and `US-2/S2` are verified in the paired `us1_s1_s2_*` and `us2_s1_s2_*` journey tests above):
+    bound-test: US-1/S2 -> review_walk_journeys.rs::us1_s1_s2_walk_stage_title_changes_per_stage
+    bound-test: US-2/S2 -> review_walk_journeys.rs::us2_s1_s2_today_review_card_shows_done_state_desktop_and_kiosk
 - **Seam tests**: `on_walk_notes_edited`, `on_walk_rating_edited`, `on_reflection_editor_mood_edited`, `on_reflection_editor_energy_edited` covered by `seam_inventory.rs` and journey tests.
 - **Fold/presentation tests**:
   - `taskboard_domain::reflection`: `compose_reflection_text_with_notes` (prompts only, notes only, both, all blank).

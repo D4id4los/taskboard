@@ -855,20 +855,16 @@ impl Adapter {
         window.set_reflection_editor_mood_validity(rating_validity(&self.reflection_mood_draft));
         window
             .set_reflection_editor_energy_validity(rating_validity(&self.reflection_energy_draft));
-        // The walk's rating drafts (#1431): the same grammar mirrored
-        // onto the walk overlay's Prompts fields — the seeds ride the
-        // drafts (blank is the neutral unrated), the flavours use the
-        // `Rating` mint.
-        let walk_rating_drafts = self
-            .view_state
-            .walk()
-            .map_or((String::new(), String::new()), |walk| {
-                (walk.mood_text.clone(), walk.energy_text.clone())
-            });
-        window.set_walk_mood_seed(SharedString::from(walk_rating_drafts.0.clone()));
-        window.set_walk_energy_seed(SharedString::from(walk_rating_drafts.1.clone()));
-        window.set_walk_mood_validity(rating_validity(&walk_rating_drafts.0));
-        window.set_walk_energy_validity(rating_validity(&walk_rating_drafts.1));
+        window.set_reflection_editor_mood_value(crate::presentation::rating_draft_value(
+            &self.reflection_mood_draft,
+        ));
+        window.set_reflection_editor_energy_value(crate::presentation::rating_draft_value(
+            &self.reflection_energy_draft,
+        ));
+        // The walk's rating drafts (#1431, #1765): mirrored via the
+        // dedicated `sync_walk_ratings` helper so interactive clicks/keys
+        // can push them without triggering a full walk-model re-mount.
+        self.sync_walk_ratings(window);
         window.set_reflection_remove_armed(self.reflection_armed.is_some());
         let chips: Vec<crate::ReflectionFlagChip> = crate::presentation::HEALTH_FLAGS
             .iter()
@@ -933,6 +929,38 @@ impl Adapter {
             Some(SettingsError::RequestPending)
         ));
         self.push_general_settings(&global);
+    }
+
+    /// Mirrors the active Day Review walk's Mood and Energy rating drafts
+    /// onto `AppWindow` without re-pushing `ReviewWalkModel` (avoiding
+    /// `ModalDialogHost` button-row re-instantiation and focus steal while
+    /// the user interacts with `RatingScale`; #1765).
+    pub(in crate::adapter) fn sync_walk_ratings(&self, window: &AppWindow) {
+        let rating_validity = |draft: &str| {
+            if draft.is_empty() {
+                crate::FieldValidity::Neutral
+            } else if taskboard_domain::reflection::Rating::try_new(
+                draft.parse::<u8>().unwrap_or(0),
+            )
+            .is_ok()
+            {
+                crate::FieldValidity::Valid
+            } else {
+                crate::FieldValidity::Invalid
+            }
+        };
+        let (mood_text, energy_text) = self
+            .view_state
+            .walk()
+            .map_or((String::new(), String::new()), |walk| {
+                (walk.mood_text.clone(), walk.energy_text.clone())
+            });
+        window.set_walk_mood_seed(SharedString::from(mood_text.clone()));
+        window.set_walk_energy_seed(SharedString::from(energy_text.clone()));
+        window.set_walk_mood_validity(rating_validity(&mood_text));
+        window.set_walk_energy_validity(rating_validity(&energy_text));
+        window.set_walk_mood_value(crate::presentation::rating_draft_value(&mood_text));
+        window.set_walk_energy_value(crate::presentation::rating_draft_value(&energy_text));
     }
 
     /// The general editor's push half (the GUI settings editor): per
