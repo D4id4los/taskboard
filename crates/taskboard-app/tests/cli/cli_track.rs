@@ -1407,8 +1407,8 @@ fn ts(secs: i64) -> chrono::DateTime<chrono::Utc> {
 #[allow(clippy::too_many_lines)] // one table per renderer family, kept flat for review
 fn track_render_arity_and_distinguishment() {
     use taskboard_app::commands::output::{
-        TrackAdjustReceipt, TrackDeleteReceipt, TrackEntryRow, TrackListView, TrackLogReceipt,
-        TrackStartReceipt, TrackStatusView, TrackStopReceipt,
+        TrackAdjustReceipt, TrackDeleteReceipt, TrackEntryRow, TrackHabitEntryRow, TrackListView,
+        TrackLogReceipt, TrackStartReceipt, TrackStatusView, TrackStopReceipt,
     };
     use taskboard_domain::command::CommandOutcome;
     use taskboard_domain::tracking::TimeEntryKind;
@@ -1465,22 +1465,57 @@ fn track_render_arity_and_distinguishment() {
     assert_ne!(start(true, Vec::new()), start(false, Vec::new()));
     assert_ne!(start(true, Vec::new()), start(true, vec!["e0".to_owned()]));
 
-    let stop = |entries: Vec<TrackEntryRow>| {
+    let stop = |entries: Vec<TrackEntryRow>, habit_entries: Vec<TrackHabitEntryRow>| {
         track::render_text_stop(&TrackStopReceipt {
-            stopped: !entries.is_empty(),
+            stopped: !entries.is_empty() || !habit_entries.is_empty(),
             entries,
+            habit_entries,
         })
     };
+    let habit_row = |id: &str, end: Option<chrono::DateTime<chrono::Utc>>| TrackHabitEntryRow {
+        entry_id: id.to_owned(),
+        habit_id: "h".to_owned(),
+        habit_title: "habit".to_owned(),
+        start: stamp,
+        end,
+        duration_seconds: 60,
+    };
     assert_eq!(
-        stop(vec![entry_row("e1", Some(stamp))]).split('\n').count(),
+        stop(vec![entry_row("e1", Some(stamp))], Vec::new())
+            .split('\n')
+            .count(),
         1
     );
     assert_eq!(
-        stop(Vec::new()).split('\n').count(),
+        stop(Vec::new(), vec![habit_row("h1", Some(stamp))])
+            .split('\n')
+            .count(),
+        1,
+        "stopping a habit-only entry renders one non-empty line (#1379)"
+    );
+    assert!(
+        !stop(Vec::new(), vec![habit_row("h1", Some(stamp))]).is_empty(),
+        "habit-only stop render is non-empty"
+    );
+    assert_eq!(
+        stop(
+            vec![entry_row("e1", Some(stamp))],
+            vec![habit_row("h1", Some(stamp))]
+        )
+        .split('\n')
+        .count(),
+        2,
+        "stopping both task and habit entries renders two lines"
+    );
+    assert_eq!(
+        stop(Vec::new(), Vec::new()).split('\n').count(),
         1,
         "the stopped=false arm is its own line"
     );
-    assert_ne!(stop(vec![entry_row("e1", Some(stamp))]), stop(Vec::new()));
+    assert_ne!(
+        stop(vec![entry_row("e1", Some(stamp))], Vec::new()),
+        stop(Vec::new(), Vec::new())
+    );
 
     let log = |end: Option<chrono::DateTime<chrono::Utc>>| {
         track::render_text_log(&TrackLogReceipt {
