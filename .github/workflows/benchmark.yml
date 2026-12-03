@@ -60,7 +60,7 @@ jobs:
         # occasionally ships server changes needing a newer CLI — a skew
         # fails this step loudly, which is the designed posture; bump on
         # purpose.
-        uses: bencherdev/bencher@v0.6.17
+        uses: bencherdev/bencher@v0.6.19
 
       - name: Verify Bencher CLI
         # PR-visible proof the CLI exists on PATH — the exact failure
