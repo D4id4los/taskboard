@@ -911,7 +911,7 @@ fn a_scale_commit_anchors_the_scroll_on_the_scale_row() {
             // production scroll path — the flickable processes them,
             // severing any property bindings on content-y exactly as
             // in production; the anchor must survive that).
-            for _ in 0..24 {
+            for _ in 0..48 {
                 window
                     .window()
                     .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
@@ -1659,11 +1659,11 @@ fn settings_scroll_reaches_the_scale_controls_at_scale_3() {
 
             // The content's tail moved past the scale row (the GUI
             // settings editor's sections joined below it): the
-            // display section's field is the deepest labelled
-            // addressable, and it sits inside the window after the
-            // scroll.
+            // time-constants block's last field is the deepest
+            // labelled addressable, and it sits inside the window
+            // after the scroll.
             let tail_field = driver
-                .find_by_label("Due soon (days)")
+                .find_by_label("Timer presets (minutes)")
                 .expect("the display field is addressable");
             let pos = tail_field.absolute_position();
             let size = tail_field.size();
@@ -1747,10 +1747,11 @@ fn every_settings_field_carries_its_info_tip() {
         };
         assert_eq!(
             distinct_spots(driver, "LabeledField::help-tip"),
-            15,
-            "the three sign-in fields, the eight general fields (the \
-                 Files row's poll cadence field included, #1083), and \
-                 the four focus minute fields each carry a tip"
+            22,
+            "the three sign-in fields, the fifteen general fields (the \
+                 Files row's poll cadence field, #1083, and the seven \
+                 #1698 time-constant rows included), and the four focus \
+                 minute fields each carry a tip"
         );
         for id in [
             "SettingsView::help-scale",

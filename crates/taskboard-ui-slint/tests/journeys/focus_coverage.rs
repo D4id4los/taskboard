@@ -79,6 +79,18 @@ const EXEMPT: &[(&str, &str)] = &[
         "chrome chip under the same D-T16 deviation; the tracking stop has \
          its routed action binding",
     ),
+    (
+        // The section disclosure toggle (#1699): an AT-operable control
+        // (button role + accessible-action-default firing the same
+        // `toggled` edge a click does — click ≡ key at the a11y
+        // action), the ActionChip posture. The today sections
+        // themselves are walk-selected; the disclosure is header
+        // chrome like the toolbar chips.
+        "TouchArea:SectionHeader::header-toggle",
+        "the section disclosure toggle (#1699): header chrome, \
+         AT-operable via the button role's default action — the same \
+         ActionChip posture; the sections' rows keep their walk grammar",
+    ),
     // D-6.1 (round 6) + the focus-restoration plan US-6 (D-N1): the
     // notification row's double-click open. The keyboard parity debt
     // is CLOSED by the surface's engagement grammar — the walk pair

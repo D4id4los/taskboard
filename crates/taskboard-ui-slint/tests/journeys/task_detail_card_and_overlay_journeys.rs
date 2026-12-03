@@ -2210,6 +2210,9 @@ fn us4_s2_alarm_escape_hides_committing_nothing() {
                 .expect("the alarm window instantiates on the testing backend");
             let (tx, mut rx) = tokio::sync::mpsc::channel::<taskboard_domain::StateCommand>(64);
             let rows = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let snooze_lane = std::rc::Rc::new(std::cell::Cell::new(
+                taskboard_ui_slint::presentation::ALARM_WINDOW_SNOOZE,
+            ));
             taskboard_ui_slint::install_alarm_callbacks(
                 &window,
                 &tx,
@@ -2217,6 +2220,7 @@ fn us4_s2_alarm_escape_hides_committing_nothing() {
                 &taskboard_ui_slint::keymap::Keymap::from_preset(
                     taskboard_ui_slint::keymap::Preset::Standard,
                 ),
+                &snooze_lane,
             );
             let model: Vec<taskboard_ui_slint::AlarmRowModel> =
                 vec![taskboard_ui_slint::AlarmRowModel {
