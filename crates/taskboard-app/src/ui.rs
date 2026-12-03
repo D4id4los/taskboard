@@ -381,6 +381,13 @@ pub fn settings_snapshot_from_config(
         backoff_initial_secs: config.sync.backoff_initial_secs,
         backoff_max_secs: config.sync.backoff_max_secs,
         due_soon_days: config.ui.due_soon_days,
+        upcoming_days: config.ui.upcoming_days,
+        review_window_short_days: config.ui.review_window_short_days,
+        review_window_long_days: config.ui.review_window_long_days,
+        snooze_postpone_mins: config.reminders.snooze_postpone_mins,
+        snooze_spans_mins: config.reminders.snooze_spans_mins.clone(),
+        alarm_window_snooze_mins: config.reminders.alarm_window_snooze_mins,
+        timer_preset_mins: config.ui.timer_preset_mins.clone(),
         focus_enabled: config.focus.enabled,
         focus_work_mins: config.focus.work_mins,
         focus_break_mins: config.focus.break_mins,
@@ -434,6 +441,13 @@ pub fn settings_snapshot_from_domain(
         backoff_initial_secs: settings.backoff_initial_secs.get(),
         backoff_max_secs: settings.backoff_max_secs.get(),
         due_soon_days: settings.due_soon_days.get(),
+        upcoming_days: settings.upcoming_days.get(),
+        review_window_short_days: settings.review_window_short_days.get(),
+        review_window_long_days: settings.review_window_long_days.get(),
+        snooze_postpone_mins: settings.snooze_postpone_mins.get(),
+        snooze_spans_mins: settings.snooze_spans_mins.get().to_vec(),
+        alarm_window_snooze_mins: settings.alarm_window_snooze_mins.get(),
+        timer_preset_mins: settings.timer_preset_mins.get().to_vec(),
         focus_enabled: settings.focus_enabled,
         // The timings travel minted; an absent mint (unreachable over a
         // validated config) falls back to the config's own numbers.
@@ -508,6 +522,13 @@ pub fn settings_apply_registry()
         live_entry("sync.backoff_initial_secs"),
         live_entry("sync.backoff_max_secs"),
         live_entry("ui.due_soon_days"),
+        live_entry("ui.upcoming_days"),
+        live_entry("ui.review_window_short_days"),
+        live_entry("ui.review_window_long_days"),
+        live_entry("reminders.snooze_postpone_mins"),
+        live_entry("reminders.snooze_spans_mins"),
+        live_entry("reminders.alarm_window_snooze_mins"),
+        live_entry("ui.timer_preset_mins"),
         restart_entry(
             "focus.enabled",
             "the runtime spawn decision is boot-time (focus_spawn_decision); a \
@@ -1031,6 +1052,13 @@ mod tests {
         config.sync.backoff_initial_secs = 10;
         config.sync.backoff_max_secs = 600;
         config.ui.due_soon_days = 14;
+        config.ui.upcoming_days = 10;
+        config.ui.review_window_short_days = 14;
+        config.ui.review_window_long_days = 60;
+        config.ui.timer_preset_mins = vec![2, 5, 15, 30];
+        config.reminders.snooze_postpone_mins = 30;
+        config.reminders.snooze_spans_mins = vec![30, 120, 1440];
+        config.reminders.alarm_window_snooze_mins = 15;
         config.web.token = Some("sekrit-token".into());
         config.focus.enabled = true;
         config.focus.work_mins = 50;
@@ -1059,6 +1087,13 @@ mod tests {
         assert_eq!(snapshot.backoff_initial_secs, 10);
         assert_eq!(snapshot.backoff_max_secs, 600);
         assert_eq!(snapshot.due_soon_days, 14);
+        assert_eq!(snapshot.upcoming_days, 10);
+        assert_eq!(snapshot.review_window_short_days, 14);
+        assert_eq!(snapshot.review_window_long_days, 60);
+        assert_eq!(snapshot.snooze_postpone_mins, 30);
+        assert_eq!(snapshot.snooze_spans_mins, vec![30, 120, 1440]);
+        assert_eq!(snapshot.alarm_window_snooze_mins, 15);
+        assert_eq!(snapshot.timer_preset_mins, vec![2, 5, 15, 30]);
         assert!(snapshot.focus_enabled);
         assert_eq!(snapshot.focus_work_mins, 50);
         assert_eq!(snapshot.focus_break_mins, 10);
@@ -1069,7 +1104,7 @@ mod tests {
 
         // The apply map rides the registry (the verdicts test below;
         // the size tracks the registry — #1051 added files_sync.poll_secs).
-        assert_eq!(snapshot.applies.len(), 19);
+        assert_eq!(snapshot.applies.len(), 26);
 
         // The env set: no env overrides over the empty fixture file.
         assert!(snapshot.env_overridden.is_empty());
@@ -1414,6 +1449,10 @@ mod keymap_resolution_tests {
                 ]),
             },
             due_soon_days: 7,
+            upcoming_days: 7,
+            review_window_short_days: 7,
+            review_window_long_days: 30,
+            timer_preset_mins: vec![1, 5, 10, 25, 60],
         };
         let (settings, findings) =
             resolve_ui_settings(&ui, chrono::FixedOffset::east_opt(0).expect("zero"));

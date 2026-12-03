@@ -430,7 +430,10 @@ async fn ip10_no_daemon_answers_none() {
 /// regardless of sync health.
 #[tokio::test]
 async fn ip11_connector_daemon_serves_even_when_sync_fails() {
-    bounded(async {
+    // Boxed: the wiremock-heavy body exceeds clippy's large-future
+    // threshold on the dev toolchain (pre-existing on main; the box's
+    // -D-warnings gate refuses it) — boxing is semantically inert.
+    bounded(Box::pin(async {
         let server = wiremock::MockServer::start().await;
         wiremock::Mock::given(wiremock::matchers::method("GET"))
             .respond_with(wiremock::ResponseTemplate::new(401))
@@ -488,7 +491,7 @@ async fn ip11_connector_daemon_serves_even_when_sync_fails() {
 
         let _ = handle.join(DRAIN_BUDGET).await;
         drop(password);
-    })
+    }))
     .await;
 }
 

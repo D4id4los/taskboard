@@ -167,6 +167,13 @@ enum ConfigKey {
     BackoffInitial,
     BackoffMax,
     DueSoonDays,
+    UpcomingDays,
+    ReviewWindowShortDays,
+    ReviewWindowLongDays,
+    TimerPresetMins,
+    SnoozePostponeMins,
+    SnoozeSpansMins,
+    AlarmWindowSnoozeMins,
     FocusEnabled,
     FocusWorkMins,
     FocusBreakMins,
@@ -237,6 +244,13 @@ impl ConfigKey {
             "sync.backoff_initial_secs" => Self::BackoffInitial,
             "sync.backoff_max_secs" => Self::BackoffMax,
             "ui.due_soon_days" => Self::DueSoonDays,
+            "ui.upcoming_days" => Self::UpcomingDays,
+            "ui.review_window_short_days" => Self::ReviewWindowShortDays,
+            "ui.review_window_long_days" => Self::ReviewWindowLongDays,
+            "ui.timer_preset_mins" => Self::TimerPresetMins,
+            "reminders.snooze_postpone_mins" => Self::SnoozePostponeMins,
+            "reminders.snooze_spans_mins" => Self::SnoozeSpansMins,
+            "reminders.alarm_window_snooze_mins" => Self::AlarmWindowSnoozeMins,
             "focus.enabled" => Self::FocusEnabled,
             "focus.work_mins" => Self::FocusWorkMins,
             "focus.break_mins" => Self::FocusBreakMins,
@@ -263,6 +277,13 @@ impl ConfigKey {
             Self::BackoffInitial => ("sync", "backoff_initial_secs"),
             Self::BackoffMax => ("sync", "backoff_max_secs"),
             Self::DueSoonDays => ("ui", "due_soon_days"),
+            Self::UpcomingDays => ("ui", "upcoming_days"),
+            Self::ReviewWindowShortDays => ("ui", "review_window_short_days"),
+            Self::ReviewWindowLongDays => ("ui", "review_window_long_days"),
+            Self::TimerPresetMins => ("ui", "timer_preset_mins"),
+            Self::SnoozePostponeMins => ("reminders", "snooze_postpone_mins"),
+            Self::SnoozeSpansMins => ("reminders", "snooze_spans_mins"),
+            Self::AlarmWindowSnoozeMins => ("reminders", "alarm_window_snooze_mins"),
             Self::FocusEnabled => ("focus", "enabled"),
             Self::FocusWorkMins => ("focus", "work_mins"),
             Self::FocusBreakMins => ("focus", "break_mins"),
@@ -309,6 +330,42 @@ impl ConfigKey {
                 .filter(|days| (0..=3652).contains(days))
                 .and_then(|days| u32::try_from(days).ok())
                 .map(TypedSetting::DueSoonDays)
+                .ok_or_else(bad),
+            Self::UpcomingDays => trimmed
+                .parse::<i64>()
+                .ok()
+                .filter(|days| (0..=3652).contains(days))
+                .and_then(|days| u32::try_from(days).ok())
+                .map(TypedSetting::UpcomingDays)
+                .ok_or_else(bad),
+            Self::ReviewWindowShortDays | Self::ReviewWindowLongDays => trimmed
+                .parse::<i64>()
+                .ok()
+                .filter(|days| (1..=365).contains(days))
+                .and_then(|days| u32::try_from(days).ok())
+                .map(TypedSetting::ReviewWindowDays)
+                .ok_or_else(bad),
+            Self::SnoozePostponeMins => trimmed
+                .parse::<i64>()
+                .ok()
+                .filter(|mins| (1..=10080).contains(mins))
+                .and_then(|mins| u32::try_from(mins).ok())
+                .map(TypedSetting::Minutes)
+                .ok_or_else(bad),
+            Self::AlarmWindowSnoozeMins => trimmed
+                .parse::<i64>()
+                .ok()
+                .filter(|mins| (1..=1440).contains(mins))
+                .and_then(|mins| u32::try_from(mins).ok())
+                .map(TypedSetting::Minutes)
+                .ok_or_else(bad),
+            Self::SnoozeSpansMins | Self::TimerPresetMins => parse_minutes_list(trimmed)
+                .filter(|mins| match self {
+                    Self::SnoozeSpansMins => crate::config::snooze_spans_valid(mins),
+                    Self::TimerPresetMins => crate::config::timer_presets_valid(mins),
+                    _ => false,
+                })
+                .map(TypedSetting::MinutesList)
                 .ok_or_else(bad),
             Self::FocusWorkMins | Self::FocusBreakMins | Self::FocusLongBreakMins => trimmed
                 .parse::<i64>()
@@ -374,6 +431,27 @@ impl ConfigKey {
             (Self::DueSoonDays, TypedSetting::DueSoonDays(days)) => {
                 crate::settings_overlay::set_due_soon_days(path, *days)
             }
+            (Self::UpcomingDays, TypedSetting::UpcomingDays(days)) => {
+                crate::settings_overlay::set_upcoming_days(path, *days)
+            }
+            (Self::ReviewWindowShortDays, TypedSetting::ReviewWindowDays(days)) => {
+                crate::settings_overlay::set_review_window_short_days(path, *days)
+            }
+            (Self::ReviewWindowLongDays, TypedSetting::ReviewWindowDays(days)) => {
+                crate::settings_overlay::set_review_window_long_days(path, *days)
+            }
+            (Self::SnoozePostponeMins, TypedSetting::Minutes(mins)) => {
+                crate::settings_overlay::set_snooze_postpone_mins(path, *mins)
+            }
+            (Self::AlarmWindowSnoozeMins, TypedSetting::Minutes(mins)) => {
+                crate::settings_overlay::set_alarm_window_snooze_mins(path, *mins)
+            }
+            (Self::SnoozeSpansMins, TypedSetting::MinutesList(mins)) => {
+                crate::settings_overlay::set_snooze_spans_mins(path, mins)
+            }
+            (Self::TimerPresetMins, TypedSetting::MinutesList(mins)) => {
+                crate::settings_overlay::set_timer_preset_mins(path, mins)
+            }
             (Self::FocusEnabled, TypedSetting::Bool(value)) => {
                 crate::settings_overlay::set_focus_enabled(path, *value)
             }
@@ -416,6 +494,10 @@ enum TypedSetting {
     Secs(u64),
     Before(ReminderOffset),
     DueSoonDays(u32),
+    UpcomingDays(u32),
+    ReviewWindowDays(u32),
+    Minutes(u32),
+    MinutesList(Vec<u32>),
     FocusMins(u64),
     FocusEvery(u64),
     Bool(bool),
@@ -429,7 +511,11 @@ impl TypedSetting {
         match self {
             Self::DayStart(time) => time.to_string(),
             Self::Secs(secs) | Self::FocusMins(secs) | Self::FocusEvery(secs) => secs.to_string(),
-            Self::DueSoonDays(days) => days.to_string(),
+            Self::DueSoonDays(days) | Self::UpcomingDays(days) | Self::ReviewWindowDays(days) => {
+                days.to_string()
+            }
+            Self::Minutes(mins) => mins.to_string(),
+            Self::MinutesList(mins) => minutes_list_text(mins),
             Self::Before(offset) => offset.text_form().clone(),
             Self::Bool(value) => value.to_string(),
             Self::Sink(choice) => match choice {
@@ -440,6 +526,24 @@ impl TypedSetting {
             .to_owned(),
         }
     }
+}
+
+/// The minutes-list grammar (#1698): comma-separated unsigned integers
+/// — `"30, 120, 1440"`. Whitespace around entries tolerated; an empty
+/// entry, a sign, or a non-integer refuses (`None`).
+fn parse_minutes_list(raw: &str) -> Option<Vec<u32>> {
+    raw.split(',')
+        .map(|entry| entry.trim().parse::<u32>().ok())
+        .collect()
+}
+
+/// The canonical minutes-list echo: comma-space separated (the
+/// journey's own spelling), never the raw user whitespace.
+fn minutes_list_text(mins: &[u32]) -> String {
+    mins.iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `config set <key> <value>` (T-18, #801; propagation #845): the
@@ -724,9 +828,24 @@ fn batch_edit(parsed: ConfigKey, typed: &TypedSetting) -> crate::settings_overla
         (ConfigKey::FocusLongBreakEvery, TypedSetting::FocusEvery(every)) => {
             toml_edit::value(i64::try_from(*every).unwrap_or(i64::MAX))
         }
-        (ConfigKey::DueSoonDays, TypedSetting::DueSoonDays(days)) => {
-            toml_edit::value(i64::from(*days))
-        }
+        (ConfigKey::DueSoonDays, TypedSetting::DueSoonDays(days))
+        | (ConfigKey::UpcomingDays, TypedSetting::UpcomingDays(days))
+        | (
+            ConfigKey::ReviewWindowShortDays | ConfigKey::ReviewWindowLongDays,
+            TypedSetting::ReviewWindowDays(days),
+        ) => toml_edit::value(i64::from(*days)),
+        (
+            ConfigKey::SnoozePostponeMins | ConfigKey::AlarmWindowSnoozeMins,
+            TypedSetting::Minutes(mins),
+        ) => toml_edit::value(i64::from(*mins)),
+        (
+            ConfigKey::SnoozeSpansMins | ConfigKey::TimerPresetMins,
+            TypedSetting::MinutesList(mins),
+        ) => toml_edit::value(
+            mins.iter()
+                .map(|m| i64::from(*m))
+                .collect::<toml_edit::Array>(),
+        ),
         (ConfigKey::ReminderBefore, TypedSetting::Before(offset)) => {
             toml_edit::value(offset.text_form().clone())
         }
@@ -2526,7 +2645,7 @@ mod set_tests {
 #[cfg(test)]
 mod config_key_mapping_tests {
     use super::batch_edit;
-    use super::{ConfigKey, TypedSetting};
+    use super::{ConfigKey, ConfigSetError, TypedSetting};
     use crate::config::SinkChoice;
 
     /// Every variant round-trips through its dotted key — the M2 sweep
@@ -2534,7 +2653,7 @@ mod config_key_mapping_tests {
     /// full suite green.
     #[test]
     fn every_config_key_round_trips_through_its_dotted_name() {
-        let all: [(ConfigKey, &str); 18] = [
+        let all: [(ConfigKey, &str); 25] = [
             (ConfigKey::DayStart, "preferences.day_start_time"),
             (ConfigKey::RemindersEnabled, "reminders.enabled"),
             (ConfigKey::TickSecs, "reminders.tick_secs"),
@@ -2544,6 +2663,25 @@ mod config_key_mapping_tests {
             (ConfigKey::BackoffInitial, "sync.backoff_initial_secs"),
             (ConfigKey::BackoffMax, "sync.backoff_max_secs"),
             (ConfigKey::DueSoonDays, "ui.due_soon_days"),
+            (ConfigKey::UpcomingDays, "ui.upcoming_days"),
+            (
+                ConfigKey::ReviewWindowShortDays,
+                "ui.review_window_short_days",
+            ),
+            (
+                ConfigKey::ReviewWindowLongDays,
+                "ui.review_window_long_days",
+            ),
+            (ConfigKey::TimerPresetMins, "ui.timer_preset_mins"),
+            (
+                ConfigKey::SnoozePostponeMins,
+                "reminders.snooze_postpone_mins",
+            ),
+            (ConfigKey::SnoozeSpansMins, "reminders.snooze_spans_mins"),
+            (
+                ConfigKey::AlarmWindowSnoozeMins,
+                "reminders.alarm_window_snooze_mins",
+            ),
             (ConfigKey::FocusEnabled, "focus.enabled"),
             (ConfigKey::FocusWorkMins, "focus.work_mins"),
             (ConfigKey::FocusBreakMins, "focus.break_mins"),
@@ -2624,6 +2762,90 @@ mod config_key_mapping_tests {
             &TypedSetting::DayStart(chrono::NaiveTime::from_hms_opt(7, 30, 0).expect("valid time")),
         );
         assert_eq!(be.item.to_string(), "\"07:30\"");
+        // The #1698 ladders: the canonical item is the integer list;
+        // the scalar minutes mint as plain integers.
+        let be = batch_edit(
+            ConfigKey::SnoozeSpansMins,
+            &TypedSetting::MinutesList(vec![30, 120, 1440]),
+        );
+        assert_eq!(be.section, "reminders");
+        assert_eq!(be.key, "snooze_spans_mins");
+        assert_eq!(be.item.to_string(), "[30, 120, 1440]");
+        let be = batch_edit(
+            ConfigKey::TimerPresetMins,
+            &TypedSetting::MinutesList(vec![2, 5, 15, 30]),
+        );
+        assert_eq!(be.section, "ui");
+        assert_eq!(be.key, "timer_preset_mins");
+        assert_eq!(be.item.to_string(), "[2, 5, 15, 30]");
+        let be = batch_edit(ConfigKey::SnoozePostponeMins, &TypedSetting::Minutes(30));
+        assert_eq!(be.item.to_string(), "30");
+        let be = batch_edit(ConfigKey::UpcomingDays, &TypedSetting::UpcomingDays(14));
+        assert_eq!(be.section, "ui");
+        assert_eq!(be.key, "upcoming_days");
+        assert_eq!(be.item.to_string(), "14");
+    }
+
+    /// The #1697/#1698 CLI values: the ladder grammar parses comma
+    /// lists through the shared predicates, the scalar bounds land,
+    /// and every bad shape refuses typed (nothing parses, nothing
+    /// writes).
+    #[test]
+    fn the_time_constant_values_parse_and_reject_typed() {
+        let parsed = ConfigKey::SnoozeSpansMins
+            .parse_value("30, 120, 1440")
+            .expect("the ladder parses");
+        assert_eq!(
+            parsed,
+            TypedSetting::MinutesList(vec![30, 120, 1440]),
+            "the comma grammar with tolerated whitespace"
+        );
+        assert_eq!(
+            parsed.echo(),
+            "30, 120, 1440",
+            "the canonical echo is the journey's own spelling"
+        );
+        assert_eq!(
+            ConfigKey::TimerPresetMins
+                .parse_value("2,5,15,30")
+                .expect("parses"),
+            TypedSetting::MinutesList(vec![2, 5, 15, 30])
+        );
+        assert_eq!(
+            ConfigKey::UpcomingDays.parse_value("0").expect("parses"),
+            TypedSetting::UpcomingDays(0),
+            "0 is the section-off value"
+        );
+        assert_eq!(
+            ConfigKey::AlarmWindowSnoozeMins
+                .parse_value("15")
+                .expect("parses"),
+            TypedSetting::Minutes(15)
+        );
+        assert_eq!(
+            ConfigKey::ReviewWindowLongDays
+                .parse_value("365")
+                .expect("parses"),
+            TypedSetting::ReviewWindowDays(365)
+        );
+        // The typed rejections: each bound, one step past.
+        for (key, value) in [
+            (ConfigKey::UpcomingDays, "3653"),
+            (ConfigKey::ReviewWindowShortDays, "0"),
+            (ConfigKey::ReviewWindowLongDays, "366"),
+            (ConfigKey::SnoozePostponeMins, "10081"),
+            (ConfigKey::AlarmWindowSnoozeMins, "1441"),
+            (ConfigKey::SnoozeSpansMins, ""),
+            (ConfigKey::SnoozeSpansMins, "0, 60"),
+            (ConfigKey::SnoozeSpansMins, "1, 2, 3, 4, 5, 6, 7"),
+            (ConfigKey::TimerPresetMins, "1441"),
+            (ConfigKey::TimerPresetMins, "1; 2"),
+        ] {
+            assert!(
+                matches!(key.parse_value(value), Err(ConfigSetError::BadValue { .. })),
+                "{key:?} must refuse {value:?} as BadValue"
+            );
+        }
     }
 }
 

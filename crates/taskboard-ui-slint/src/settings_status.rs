@@ -216,6 +216,46 @@ pub(crate) fn invalid_text(field: Field, kind: InvalidKind) -> &'static str {
             InvalidKind::OutOfRange => "The horizon must stay within ten years.",
             InvalidKind::Duplicate => "That horizon is already set.",
         },
+        Field::UpcomingDays => match kind {
+            InvalidKind::Empty => "Enter the upcoming horizon in days.",
+            InvalidKind::NotKebab | InvalidKind::BadUrl | InvalidKind::NotFinite => {
+                "Enter a whole number of days, e.g. 7."
+            }
+            InvalidKind::OutOfRange => "The horizon must stay within ten years.",
+            InvalidKind::Duplicate => "That horizon is already set.",
+        },
+        Field::ReviewWindowShortDays | Field::ReviewWindowLongDays => match kind {
+            InvalidKind::Empty => "Enter the review window in days.",
+            InvalidKind::NotKebab | InvalidKind::BadUrl | InvalidKind::NotFinite => {
+                "Enter a whole number of days, e.g. 7."
+            }
+            InvalidKind::OutOfRange => "A window must be 1 to 365 days.",
+            InvalidKind::Duplicate => "That window is already set.",
+        },
+        Field::SnoozePostponeMins => match kind {
+            InvalidKind::Empty => "Enter the snooze postpone in minutes.",
+            InvalidKind::NotKebab | InvalidKind::BadUrl | InvalidKind::NotFinite => {
+                "Enter a whole number of minutes, e.g. 60."
+            }
+            InvalidKind::OutOfRange => "The postpone must be 1 to 10080 minutes.",
+            InvalidKind::Duplicate => "That postpone is already set.",
+        },
+        Field::SnoozeSpansMins | Field::TimerPresetMins => match kind {
+            InvalidKind::Empty => "Enter a comma-separated list of minutes, e.g. 30, 120, 1440.",
+            InvalidKind::NotKebab | InvalidKind::BadUrl | InvalidKind::NotFinite => {
+                "Use comma-separated whole minutes, e.g. 30, 120, 1440."
+            }
+            InvalidKind::OutOfRange => "Use 1 to 6 whole-minute entries, each within its ceiling.",
+            InvalidKind::Duplicate => "That ladder is already set.",
+        },
+        Field::AlarmWindowSnoozeMins => match kind {
+            InvalidKind::Empty => "Enter the alarm-window snooze in minutes.",
+            InvalidKind::NotKebab | InvalidKind::BadUrl | InvalidKind::NotFinite => {
+                "Enter a whole number of minutes, e.g. 10."
+            }
+            InvalidKind::OutOfRange => "The snooze must be 1 to 1440 minutes.",
+            InvalidKind::Duplicate => "That snooze is already set.",
+        },
         Field::FocusEnabled => match kind {
             InvalidKind::Empty
             | InvalidKind::NotKebab
@@ -314,6 +354,18 @@ pub const HELP_BACKOFF: &str =
     "The failure backoff: the first wait doubles toward the ceiling. Both in whole seconds.";
 pub const HELP_DUE_SOON: &str =
     "How many days ahead a task counts as due soon. 0 turns the soon set off.";
+pub const HELP_UPCOMING_DAYS: &str =
+    "How many days ahead the Today view's Upcoming section reaches. 0 turns the section off.";
+pub const HELP_REVIEW_WINDOWS: &str =
+    "The Review surface's two trailing windows, in whole days (1 to 365 each).";
+pub const HELP_SNOOZE_POSTPONE: &str =
+    "How far the keyboard snooze verb pushes a reminder, in whole minutes.";
+pub const HELP_SNOOZE_SPANS: &str =
+    "The snooze flyout's choices, comma-separated whole minutes, 1 to 6 entries.";
+pub const HELP_ALARM_WINDOW_SNOOZE: &str =
+    "How far the alarm window's Snooze button postpones a fired alarm, in whole minutes.";
+pub const HELP_TIMER_PRESETS: &str =
+    "The timer setter's quick presets, comma-separated whole minutes, 1 to 6 entries.";
 pub const HELP_REMINDERS: &str =
     "Whether the reminder engine runs at all. Edited values apply at the next restart.";
 pub const HELP_SINK: &str = "Which notifier delivers fired reminders: auto resolves by app mode.";
@@ -357,6 +409,13 @@ mod tests {
             Field::BackoffInitial,
             Field::BackoffMax,
             Field::DueSoonDays,
+            Field::UpcomingDays,
+            Field::ReviewWindowShortDays,
+            Field::ReviewWindowLongDays,
+            Field::SnoozePostponeMins,
+            Field::SnoozeSpansMins,
+            Field::AlarmWindowSnoozeMins,
+            Field::TimerPresetMins,
             Field::FocusEnabled,
             Field::FocusWorkMins,
             Field::FocusBreakMins,
@@ -462,6 +521,12 @@ mod tests {
             HELP_POLL,
             HELP_BACKOFF,
             HELP_DUE_SOON,
+            HELP_UPCOMING_DAYS,
+            HELP_REVIEW_WINDOWS,
+            HELP_SNOOZE_POSTPONE,
+            HELP_SNOOZE_SPANS,
+            HELP_ALARM_WINDOW_SNOOZE,
+            HELP_TIMER_PRESETS,
             HELP_REMINDERS,
             HELP_SINK,
             HELP_FOCUS_ENABLED,
@@ -525,6 +590,13 @@ mod tests {
             Just(Field::BackoffInitial),
             Just(Field::BackoffMax),
             Just(Field::DueSoonDays),
+            Just(Field::UpcomingDays),
+            Just(Field::ReviewWindowShortDays),
+            Just(Field::ReviewWindowLongDays),
+            Just(Field::SnoozePostponeMins),
+            Just(Field::SnoozeSpansMins),
+            Just(Field::AlarmWindowSnoozeMins),
+            Just(Field::TimerPresetMins),
             Just(Field::FocusEnabled),
             Just(Field::FocusWorkMins),
             Just(Field::FocusBreakMins),

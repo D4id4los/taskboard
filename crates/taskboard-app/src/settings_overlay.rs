@@ -393,6 +393,119 @@ pub fn set_due_soon_days(path: &Path, days: u32) -> Result<(), OverlayError> {
     )
 }
 
+/// Writes `[ui] upcoming_days` (#1697; 0 is legal — the section off;
+/// the ceiling refuses at the gate).
+///
+/// # Errors
+///
+/// [`OverlayError`] — see the module docs.
+pub fn set_upcoming_days(path: &Path, days: u32) -> Result<(), OverlayError> {
+    prove_and_write(
+        path,
+        "ui",
+        "upcoming_days",
+        toml_edit::value(i64::from(days)),
+    )
+}
+
+/// Writes `[ui] review_window_short_days` (#1698; the `1..=365` bound
+/// refuses at the gate).
+///
+/// # Errors
+///
+/// [`OverlayError`] — see the module docs.
+pub fn set_review_window_short_days(path: &Path, days: u32) -> Result<(), OverlayError> {
+    prove_and_write(
+        path,
+        "ui",
+        "review_window_short_days",
+        toml_edit::value(i64::from(days)),
+    )
+}
+
+/// Writes `[ui] review_window_long_days` (#1698; the `1..=365` bound
+/// refuses at the gate).
+///
+/// # Errors
+///
+/// [`OverlayError`] — see the module docs.
+pub fn set_review_window_long_days(path: &Path, days: u32) -> Result<(), OverlayError> {
+    prove_and_write(
+        path,
+        "ui",
+        "review_window_long_days",
+        toml_edit::value(i64::from(days)),
+    )
+}
+
+/// Writes `[reminders] snooze_postpone_mins` (#1698; the `1..=10080`
+/// bound refuses at the gate).
+///
+/// # Errors
+///
+/// [`OverlayError`] — see the module docs.
+pub fn set_snooze_postpone_mins(path: &Path, mins: u32) -> Result<(), OverlayError> {
+    prove_and_write(
+        path,
+        "reminders",
+        "snooze_postpone_mins",
+        toml_edit::value(i64::from(mins)),
+    )
+}
+
+/// Writes `[reminders] snooze_spans_mins` (#1698; the 1–6-entry,
+/// `1..=43200`-each shape refuses at the gate).
+///
+/// # Errors
+///
+/// [`OverlayError`] — see the module docs.
+pub fn set_snooze_spans_mins(path: &Path, mins: &[u32]) -> Result<(), OverlayError> {
+    prove_and_write(
+        path,
+        "reminders",
+        "snooze_spans_mins",
+        toml_edit::value(
+            mins.iter()
+                .map(|m| i64::from(*m))
+                .collect::<toml_edit::Array>(),
+        ),
+    )
+}
+
+/// Writes `[reminders] alarm_window_snooze_mins` (#1698; the
+/// `1..=1440` bound refuses at the gate).
+///
+/// # Errors
+///
+/// [`OverlayError`] — see the module docs.
+pub fn set_alarm_window_snooze_mins(path: &Path, mins: u32) -> Result<(), OverlayError> {
+    prove_and_write(
+        path,
+        "reminders",
+        "alarm_window_snooze_mins",
+        toml_edit::value(i64::from(mins)),
+    )
+}
+
+/// Writes `[ui] timer_preset_mins` (#1698; the 1–6-entry,
+/// `1..=1440`-each shape refuses at the gate).
+///
+/// # Errors
+///
+/// [`OverlayError`] — see the module docs.
+pub fn set_timer_preset_mins(path: &Path, mins: &[u32]) -> Result<(), OverlayError> {
+    prove_and_write(
+        path,
+        "ui",
+        "timer_preset_mins",
+        toml_edit::value(
+            mins.iter()
+                .map(|m| i64::from(*m))
+                .collect::<toml_edit::Array>(),
+        ),
+    )
+}
+
 /// Writes `[focus] enabled`.
 ///
 /// # Errors
@@ -597,6 +710,31 @@ mod tests {
                 Box::new(|p| set_backoff_max(p, 600)),
             ),
             ("ui.due_soon_days", Box::new(|p| set_due_soon_days(p, 14))),
+            ("ui.upcoming_days", Box::new(|p| set_upcoming_days(p, 10))),
+            (
+                "ui.review_window_short_days",
+                Box::new(|p| set_review_window_short_days(p, 14)),
+            ),
+            (
+                "ui.review_window_long_days",
+                Box::new(|p| set_review_window_long_days(p, 60)),
+            ),
+            (
+                "ui.timer_preset_mins",
+                Box::new(|p| set_timer_preset_mins(p, &[2, 5, 15, 30])),
+            ),
+            (
+                "reminders.snooze_postpone_mins",
+                Box::new(|p| set_snooze_postpone_mins(p, 30)),
+            ),
+            (
+                "reminders.snooze_spans_mins",
+                Box::new(|p| set_snooze_spans_mins(p, &[30, 120, 1440])),
+            ),
+            (
+                "reminders.alarm_window_snooze_mins",
+                Box::new(|p| set_alarm_window_snooze_mins(p, 15)),
+            ),
         ];
         let defaults = serde_json::to_value(crate::config::AppConfig::default()).expect("serial");
         for (dotted, write) in cases {
@@ -645,6 +783,13 @@ mod tests {
         set_backoff_initial(&path, 10).expect("lands");
         set_backoff_max(&path, 600).expect("lands");
         set_due_soon_days(&path, 14).expect("lands");
+        set_upcoming_days(&path, 10).expect("lands");
+        set_review_window_short_days(&path, 14).expect("lands");
+        set_review_window_long_days(&path, 60).expect("lands");
+        set_timer_preset_mins(&path, &[2, 5, 15, 30]).expect("lands");
+        set_snooze_postpone_mins(&path, 30).expect("lands");
+        set_snooze_spans_mins(&path, &[30, 120, 1440]).expect("lands");
+        set_alarm_window_snooze_mins(&path, 15).expect("lands");
 
         let written = std::fs::read_to_string(&path).expect("read back");
         let decoded = crate::config::AppConfig::decode_file_only_str(&written).expect("decodes");
@@ -672,6 +817,13 @@ mod tests {
         assert_eq!(decoded.sync.backoff_initial_secs, 10);
         assert_eq!(decoded.sync.backoff_max_secs, 600);
         assert_eq!(decoded.ui.due_soon_days, 14);
+        assert_eq!(decoded.ui.upcoming_days, 10);
+        assert_eq!(decoded.ui.review_window_short_days, 14);
+        assert_eq!(decoded.ui.review_window_long_days, 60);
+        assert_eq!(decoded.ui.timer_preset_mins, vec![2, 5, 15, 30]);
+        assert_eq!(decoded.reminders.snooze_postpone_mins, 30);
+        assert_eq!(decoded.reminders.snooze_spans_mins, vec![30, 120, 1440]);
+        assert_eq!(decoded.reminders.alarm_window_snooze_mins, 15);
         // The whole-document writes preserved the untouched keys.
         assert!((decoded.ui.scale - 1.5).abs() < f64::EPSILON);
         assert_eq!(
