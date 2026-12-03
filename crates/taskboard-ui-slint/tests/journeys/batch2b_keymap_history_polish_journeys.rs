@@ -566,7 +566,6 @@ fn mount_alarm_window(
 
 fn run_alarm_window_default_leg() {
     use slint::platform::{Key, WindowEvent};
-    use taskboard_domain::{ReminderRef, StateCommand};
 
     let default_rows = alarm_test_rows();
     let expected_a0 = default_rows[0].alarm;
@@ -585,40 +584,14 @@ fn run_alarm_window_default_leg() {
             });
             assert_eq!(window.get_selected_row(), 1, "DownArrow advances selection");
 
-            window
-                .window()
-                .dispatch_event(WindowEvent::KeyPressed { text: "d".into() });
-            assert!(matches!(
-                rx.try_recv(),
-                Ok(StateCommand::DismissReminder {
-                    reminder: ReminderRef::Adhoc(id),
-                    ..
-                }) if id == expected_a1
-            ));
+            assert_alarm_dismiss(&window, &mut rx, "d", expected_a1);
 
             window.window().dispatch_event(WindowEvent::KeyPressed {
                 text: Key::UpArrow.into(),
             });
             assert_eq!(window.get_selected_row(), 0, "UpArrow moves selection up");
 
-            window
-                .window()
-                .dispatch_event(WindowEvent::KeyPressed { text: "s".into() });
-            assert!(matches!(
-                rx.try_recv(),
-                Ok(StateCommand::SnoozeReminder {
-                    reminder: ReminderRef::Adhoc(id),
-                    ..
-                }) if id == expected_a0
-            ));
-
-            window
-                .window()
-                .dispatch_event(WindowEvent::KeyPressed { text: "c".into() });
-            assert!(matches!(
-                rx.try_recv(),
-                Ok(StateCommand::CancelAdhocAlarm { alarm }) if alarm == expected_a0
-            ));
+            assert_alarm_snooze_and_cancel(&window, &mut rx, "s", "c", expected_a0);
 
             window
                 .window()
@@ -635,9 +608,59 @@ fn run_alarm_window_default_leg() {
     );
 }
 
-fn run_alarm_window_custom_override_leg() {
+fn assert_alarm_dismiss(
+    window: &taskboard_ui_slint::AlarmWindow,
+    rx: &mut tokio::sync::mpsc::Receiver<taskboard_domain::StateCommand>,
+    key: &str,
+    expected: taskboard_domain::AdhocAlarmId,
+) {
     use slint::platform::WindowEvent;
     use taskboard_domain::{ReminderRef, StateCommand};
+
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(StateCommand::DismissReminder {
+            reminder: ReminderRef::Adhoc(id),
+            ..
+        }) if id == expected
+    ));
+}
+
+fn assert_alarm_snooze_and_cancel(
+    window: &taskboard_ui_slint::AlarmWindow,
+    rx: &mut tokio::sync::mpsc::Receiver<taskboard_domain::StateCommand>,
+    snooze_key: &str,
+    cancel_key: &str,
+    expected: taskboard_domain::AdhocAlarmId,
+) {
+    use slint::platform::WindowEvent;
+    use taskboard_domain::{ReminderRef, StateCommand};
+
+    window.window().dispatch_event(WindowEvent::KeyPressed {
+        text: snooze_key.into(),
+    });
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(StateCommand::SnoozeReminder {
+            reminder: ReminderRef::Adhoc(id),
+            ..
+        }) if id == expected
+    ));
+
+    window.window().dispatch_event(WindowEvent::KeyPressed {
+        text: cancel_key.into(),
+    });
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(StateCommand::CancelAdhocAlarm { alarm }) if alarm == expected
+    ));
+}
+
+fn run_alarm_window_custom_override_leg() {
+    use slint::platform::WindowEvent;
 
     let custom_rows = alarm_test_rows();
     let expected_a0 = custom_rows[0].alarm;
@@ -676,35 +699,8 @@ fn run_alarm_window_custom_override_leg() {
                 );
             }
 
-            window
-                .window()
-                .dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
-            assert!(matches!(
-                rx.try_recv(),
-                Ok(StateCommand::DismissReminder {
-                    reminder: ReminderRef::Adhoc(id),
-                    ..
-                }) if id == expected_a0
-            ));
-
-            window
-                .window()
-                .dispatch_event(WindowEvent::KeyPressed { text: "z".into() });
-            assert!(matches!(
-                rx.try_recv(),
-                Ok(StateCommand::SnoozeReminder {
-                    reminder: ReminderRef::Adhoc(id),
-                    ..
-                }) if id == expected_a0
-            ));
-
-            window
-                .window()
-                .dispatch_event(WindowEvent::KeyPressed { text: "q".into() });
-            assert!(matches!(
-                rx.try_recv(),
-                Ok(StateCommand::CancelAdhocAlarm { alarm }) if alarm == expected_a0
-            ));
+            assert_alarm_dismiss(&window, &mut rx, "x", expected_a0);
+            assert_alarm_snooze_and_cancel(&window, &mut rx, "z", "q", expected_a0);
         },
     );
 }
