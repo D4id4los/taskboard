@@ -45,7 +45,7 @@ pub(crate) fn run_alarm_pass(
             Some(window) => Some(window),
             None => match AlarmWindow::new() {
                 Ok(window) => {
-                    install_alarm_callbacks(&window, &lanes.commands, &lanes.rows);
+                    install_alarm_callbacks(&window, &lanes.commands, &lanes.rows, &lanes.keymap);
                     Some(window)
                 }
                 Err(err) => {
@@ -318,6 +318,7 @@ pub fn install_alarm_callbacks(
     window: &AlarmWindow,
     commands: &mpsc::Sender<StateCommand>,
     rows: &std::rc::Rc<std::cell::RefCell<Vec<presentation::AlarmRow>>>,
+    keymap: &crate::keymap::Keymap,
 ) {
     /// Resolves a button index to its row (a stray index degrades to a
     /// no-op), then dispatches one command; a full inbox logs the drop.
@@ -380,6 +381,54 @@ pub fn install_alarm_callbacks(
         });
         window.on_drag_by(move |dx, dy| {
             applier.borrow_mut().drag_by(dx, dy);
+        });
+    }
+    // Single-source-of-truth keyboard ladder (#1360): resolve every
+    // AlarmWindow keystroke through `Keymap::resolve` over the total-mask
+    // `[ContextId::AlarmWindow]` chain, then dispatch to the same window
+    // callbacks the buttons invoke (click ≡ key, and user `taskboard.toml`
+    // overrides apply automatically).
+    {
+        let weak = window.as_weak();
+        let keymap = keymap.clone();
+        window.on_intercept_key(move |text, modifiers| {
+            let Some(stroke) = crate::adapter::to_stroke(&text, modifiers) else {
+                return false;
+            };
+            let Some(action) = keymap.resolve(&[crate::actions::ContextId::AlarmWindow], &[stroke])
+            else {
+                return false;
+            };
+            let Some(w) = weak.upgrade() else {
+                return false;
+            };
+            match action {
+                crate::actions::ActionId::MenuPrevious => {
+                    w.invoke_select(-1);
+                    true
+                }
+                crate::actions::ActionId::MenuNext => {
+                    w.invoke_select(1);
+                    true
+                }
+                crate::actions::ActionId::AlarmDismiss => {
+                    w.invoke_dismiss(w.get_selected_row());
+                    true
+                }
+                crate::actions::ActionId::AlarmSnooze => {
+                    w.invoke_snooze(w.get_selected_row());
+                    true
+                }
+                crate::actions::ActionId::AlarmCancel => {
+                    w.invoke_cancel(w.get_selected_row());
+                    true
+                }
+                crate::actions::ActionId::MenuDismiss => {
+                    w.invoke_escape_requested();
+                    true
+                }
+                _ => false,
+            }
         });
     }
     // The W-3 tooltip driver (US-3): the delay timer, the size

@@ -59,6 +59,7 @@ mod walk;
 
 use seams::install_view_seams;
 pub use settings_vm::SettingsOutcome;
+pub(crate) use settings_vm::to_stroke;
 use settings_vm::{SettingsVm, StatusPanelVm};
 
 /// The repaint cadence (D1): the UI-owned timer's tick, in
