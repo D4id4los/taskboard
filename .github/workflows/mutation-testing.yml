@@ -253,7 +253,7 @@ jobs:
 
       - name: Download the delta diff
         if: env.SCOPE == 'delta'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: mutation-delta-${{ github.run_id }}
           path: .
@@ -537,7 +537,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Collect the shards' swept markers
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: mutation-swept-*-${{ github.run_id }}
           merge-multiple: true
