@@ -14,13 +14,15 @@ pub enum OpenError {
     Migrate(#[source] sqlx::migrate::MigrateError),
 }
 
-/// Maps sqlite failures onto the port's two failure classes (plan decision
-/// 12): decoding/integrity failures are `Corrupted`, everything else (io,
-/// busy, locked) is transient `Unavailable`. The match is on error shape,
-/// never on message text. A crate-local function rather than a
-/// `From` impl — both sides are foreign types (orphan rule). Non-exhaustive
-/// upstream enums: everything else (syntax, RAISE-triggered aborts, …) is
-/// not an integrity verdict.
+/// Maps sqlite failures onto the port's three failure classes (ADR 0023):
+/// read-time decoding failures (`ColumnDecode`, `ColumnNotFound`) are
+/// `Corrupted`, write-time constraint violations (`UniqueViolation`,
+/// `ForeignKeyViolation`, `NotNullViolation`, `CheckViolation`) are
+/// `Rejected`, and everything else (io, busy, locked, syntax,
+/// RAISE-triggered aborts) is transient `Unavailable`. The match is on error
+/// shape, never on message text. A crate-local function rather than a `From`
+/// impl — both sides are foreign types (orphan rule). Non-exhaustive
+/// upstream enums: unrecognized kinds stay `Unavailable`.
 #[allow(clippy::must_use_candidate)]
 pub(crate) fn repo_error(err: &sqlx::Error) -> RepositoryError {
     // No table/row is in hand at this mapping (plan D-B2-4): the detail
@@ -37,11 +39,11 @@ pub(crate) fn repo_error(err: &sqlx::Error) -> RepositoryError {
             sqlx::error::ErrorKind::UniqueViolation
             | sqlx::error::ErrorKind::ForeignKeyViolation
             | sqlx::error::ErrorKind::NotNullViolation
-            | sqlx::error::ErrorKind::CheckViolation => RepositoryError::corrupted(
+            | sqlx::error::ErrorKind::CheckViolation => RepositoryError::rejected(
                 CorruptionDetail::staged(DecodeStage::Invariant, DecodeReason::ConstraintViolation),
             ),
             // Other database errors (syntax, RAISE-triggered aborts, …)
-            // are not integrity verdicts about the stored data.
+            // are neither corruption nor constraint rejections.
             _ => RepositoryError::Unavailable,
         },
         _ => RepositoryError::Unavailable,
@@ -59,18 +61,18 @@ mod tests {
     }
 
     #[test]
-    fn constraint_violations_map_to_corrupted() {
+    fn constraint_violations_map_to_rejected() {
         let err = sqlx::Error::Database(Box::new(FakeDbError::new(ErrorKinds::unique_violation)));
-        assert!(matches!(repo_error(&err), RepositoryError::Corrupted(_)));
+        assert!(matches!(repo_error(&err), RepositoryError::Rejected(_)));
     }
 
-    /// One row per constraint `ErrorKind` the driver reports: each is an
-    /// integrity verdict about the stored data, so every one of them must
-    /// carry the `Corrupted` verdict with the staged
-    /// (`Invariant`, `ConstraintViolation`) detail. A mapping flip on any
-    /// single kind fails its row. (#1375)
+    /// One row per constraint `ErrorKind` the driver reports: each is a
+    /// write-time rejection (ADR 0023), so every one of them must carry the
+    /// `Rejected` verdict with the staged (`Invariant`,
+    /// `ConstraintViolation`) detail. A mapping flip on any single kind
+    /// fails its row. (#139, #1375)
     #[test]
-    fn every_constraint_kind_maps_to_the_corrupted_verdict() {
+    fn every_constraint_kind_maps_to_the_rejected_verdict() {
         for kind in [
             ErrorKinds::unique_violation,
             ErrorKinds::foreign_key_violation,
@@ -79,9 +81,12 @@ mod tests {
         ] {
             let err = sqlx::Error::Database(Box::new(FakeDbError::new(kind)));
             match repo_error(&err) {
-                RepositoryError::Corrupted(detail) => {
+                RepositoryError::Rejected(detail) => {
                     assert_eq!(detail.stage, Some(DecodeStage::Invariant));
                     assert_eq!(detail.reason, Some(DecodeReason::ConstraintViolation));
+                }
+                RepositoryError::Corrupted(_) => {
+                    panic!("constraint kind {:?} mapped to Corrupted", kind());
                 }
                 RepositoryError::Unavailable => {
                     panic!("constraint kind {:?} mapped to Unavailable", kind());
@@ -90,10 +95,10 @@ mod tests {
         }
     }
 
-    /// The catch-all arm for database errors that are not integrity
-    /// verdicts: `ErrorKind` is exhaustive over the four constraint kinds
-    /// the mapping treats plus `Other`/`ExclusionViolation`, so the
-    /// unknown-kind arm is pinned with those two — both must stay
+    /// The catch-all arm for database errors that are neither corruption nor
+    /// constraint rejections: `ErrorKind` is exhaustive over the four
+    /// constraint kinds the mapping treats plus `Other`/`ExclusionViolation`,
+    /// so the unknown-kind arm is pinned with those two — both must stay
     /// transient `Unavailable`. (#1375)
     #[test]
     fn database_other_kind_maps_to_unavailable() {
@@ -115,6 +120,7 @@ mod tests {
             RepositoryError::Corrupted(detail) => {
                 assert_eq!(detail.stage, Some(DecodeStage::Column));
             }
+            RepositoryError::Rejected(_) => panic!("ColumnDecode mapped to Rejected"),
             RepositoryError::Unavailable => panic!("ColumnDecode mapped to Unavailable"),
         }
     }
