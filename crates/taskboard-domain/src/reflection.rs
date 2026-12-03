@@ -766,6 +766,31 @@ pub fn compose_reflection_text(template: &ReflectionTemplate, answers: &[String]
         .join("\n\n")
 }
 
+/// The prompted walk's entry text folded with optional free-form notes
+/// (#1765, ruling Q40a): composes [`compose_reflection_text`] first, then
+/// appends `Notes\n{trimmed}` separated by one blank line when `notes` is
+/// non-blank (or returns `Notes\n{trimmed}` alone when every prompt answer
+/// is blank). All-blank prompts plus blank notes compose to the empty
+/// string so the gentle-end signal holds unchanged.
+#[must_use]
+pub fn compose_reflection_text_with_notes(
+    template: &ReflectionTemplate,
+    answers: &[String],
+    notes: &str,
+) -> String {
+    let prompts_text = compose_reflection_text(template, answers);
+    let trimmed_notes = notes.trim();
+    if trimmed_notes.is_empty() {
+        return prompts_text;
+    }
+    let notes_section = format!("Notes\n{trimmed_notes}");
+    if prompts_text.is_empty() {
+        notes_section
+    } else {
+        format!("{prompts_text}\n\n{notes_section}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1187,6 +1212,39 @@ mod tests {
         assert_eq!(compose_reflection_text(template, &answers), "");
 
         assert_eq!(compose_reflection_text(template, &[]), "");
+    }
+
+    #[test]
+    fn compose_reflection_text_with_notes_handles_prompts_only_notes_only_both_and_blank() {
+        let template = &DEFAULT_TEMPLATES[0];
+        let answers = vec!["shipped the walk".to_owned()];
+
+        // Prompts only (blank notes).
+        assert_eq!(
+            compose_reflection_text_with_notes(template, &answers, "   \n  "),
+            compose_reflection_text(template, &answers)
+        );
+
+        // Notes only (blank prompts).
+        assert_eq!(
+            compose_reflection_text_with_notes(template, &[String::new()], "  quiet evening  "),
+            "Notes\nquiet evening"
+        );
+
+        // Both prompts and notes.
+        assert_eq!(
+            compose_reflection_text_with_notes(template, &answers, "felt focused"),
+            format!(
+                "{}\nshipped the walk\n\nNotes\nfelt focused",
+                template.prompts[0]
+            )
+        );
+
+        // All blank.
+        assert_eq!(
+            compose_reflection_text_with_notes(template, &[String::new(), " ".to_owned()], " \t "),
+            ""
+        );
     }
 
     // ---- the import fold (DR-8 D-ES3/D-ES4), one table row per test ----
