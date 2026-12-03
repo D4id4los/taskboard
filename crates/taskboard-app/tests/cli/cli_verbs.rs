@@ -1793,7 +1793,10 @@ async fn boards_move_refuses_unknown_boards() {
     let dir = tempdir();
     let config = config_for(&server.uri(), dir.path(), "move.db");
     let store = store_for(&server.uri());
-    let sink = taskboard_app::bootstrap::resolve_notifier_sink(&config);
+    let sink = taskboard_app::bootstrap::resolve_notifier_sink(
+        &config,
+        taskboard_app::ui::FrontendPosture::Headless,
+    );
     let app = taskboard_app::bootstrap::bootstrap_in(
         config,
         Arc::clone(&store),

@@ -176,6 +176,49 @@ pub fn bare_invocation_route(mode: crate::config::AppMode, tty: bool, display: b
     }
 }
 
+/// The frontend actually running this session (ruling 36a, #1703):
+/// the delivery matrices (toast sink, chime gate, focus boundary)
+/// consult this, not the config's `[app] mode` deployment fact — a
+/// visible desktop GUI is audio-capable regardless of `[app] mode`
+/// (the #236 trap); kiosk and headless lifecycles keep the
+/// muted-environment contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrontendPosture {
+    /// A visible desktop GUI session (`taskboard` bare with a display,
+    /// or `taskboard gui`).
+    DesktopUi,
+    /// The kiosk appliance (ADR 0016) — the muted-environment contract.
+    Kiosk,
+    /// A headless lifecycle (REPL, daemon tail, one-shot command lanes)
+    /// — the muted-environment contract.
+    Headless,
+}
+
+/// The pure `BareRoute` → posture mapping (the routing table's other
+/// face; `Repl`/`DaemonLifecycle` are the headless family).
+#[must_use]
+pub fn frontend_posture(route: BareRoute) -> FrontendPosture {
+    match route {
+        BareRoute::DesktopUi => FrontendPosture::DesktopUi,
+        BareRoute::Repl | BareRoute::DaemonLifecycle => FrontendPosture::Headless,
+        BareRoute::KioskAppliance => FrontendPosture::Kiosk,
+    }
+}
+
+/// The posture's effective `[app] mode` for the D-R13 sink matrix:
+/// `DesktopUi ⇒ Desktop`, `Kiosk ⇒ Kiosk`, `Headless ⇒ Daemon` (total
+/// over the routing table — a desktop config can never route headless,
+/// a daemon config never routes `DesktopUi` without the #236 display
+/// rule).
+#[must_use]
+pub fn effective_mode(posture: FrontendPosture) -> crate::config::AppMode {
+    match posture {
+        FrontendPosture::DesktopUi => crate::config::AppMode::Desktop,
+        FrontendPosture::Kiosk => crate::config::AppMode::Kiosk,
+        FrontendPosture::Headless => crate::config::AppMode::Daemon,
+    }
+}
+
 /// Resolves the `[ui]` table into the UI crate's typed hand-over
 /// (D14): the validated effective keymap plus the Q15 startup-warning
 /// summary. Pure — the figment layer stops at raw strings; the
@@ -926,7 +969,8 @@ pub async fn run_desktop(
         config.nextcloud.credential_store,
         config.credential_base_dir(),
     );
-    let sink = crate::bootstrap::resolve_notifier_sink(&config);
+    let sink =
+        crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::DesktopUi);
     let app = crate::bootstrap::bootstrap(config, store, sink).await?;
 
     // The hand-over (D6): the app keeps the receiver half of the
@@ -1404,6 +1448,43 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The posture mapping is total over the routing table (the
+    /// compile-exhaustive match is the totality; this pin walks every
+    /// `BareRoute` and asserts the named family membership).
+    #[test]
+    fn frontend_posture_covers_every_bare_route() {
+        assert_eq!(
+            frontend_posture(BareRoute::DesktopUi),
+            FrontendPosture::DesktopUi
+        );
+        assert_eq!(frontend_posture(BareRoute::Repl), FrontendPosture::Headless);
+        assert_eq!(
+            frontend_posture(BareRoute::DaemonLifecycle),
+            FrontendPosture::Headless
+        );
+        assert_eq!(
+            frontend_posture(BareRoute::KioskAppliance),
+            FrontendPosture::Kiosk
+        );
+    }
+
+    /// The #236-trap pin (US-60/AC-1+AC-2, ruling 36a): a daemon-mode
+    /// config paired with a running desktop GUI resolves the Desktop
+    /// effective mode — the delivery matrices follow the frontend
+    /// actually running, not the config's deployment fact. The
+    /// muted-environment cells pin the other two postures.
+    #[test]
+    fn the_daemon_config_desktop_ui_pair_resolves_desktop_audio() {
+        use crate::config::AppMode;
+        assert_eq!(
+            effective_mode(FrontendPosture::DesktopUi),
+            AppMode::Desktop,
+            "a visible desktop GUI is desktop-effective whatever the config says"
+        );
+        assert_eq!(effective_mode(FrontendPosture::Kiosk), AppMode::Kiosk);
+        assert_eq!(effective_mode(FrontendPosture::Headless), AppMode::Daemon);
     }
 
     /// The Q3 start decision: a display context gates the window

@@ -1384,7 +1384,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                     ctx.config_path.clone(),
                     crate::commands::boards::render_text_rebind,
                     move |config, store| async move {
-                        let sink = crate::bootstrap::resolve_notifier_sink(&config);
+                        let sink = crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
                         let app =
                             crate::bootstrap::bootstrap(config.clone(), Arc::clone(&store), sink)
                                 .await?;
@@ -1413,7 +1413,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 ctx.config_path.clone(),
                 crate::board_move_ceremony::render_text,
                 move |config, store| async move {
-                    let sink = crate::bootstrap::resolve_notifier_sink(&config);
+                    let sink = crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
                     let app = crate::bootstrap::bootstrap(config.clone(), Arc::clone(&store), sink).await?;
                     let device_json = crate::board_move_ceremony::default_device_json()?;
                     let result = crate::board_move_ceremony::run_on(

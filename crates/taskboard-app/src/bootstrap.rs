@@ -1155,20 +1155,60 @@ pub async fn bootstrap_in(
 }
 
 /// The boot-time notifier sink: `[reminders] sink` resolved against
-/// `[app] mode` (D-R13). One `Arc` per process — the consumer holds it
-/// for its lifetime; no live swap exists (D-R13). The resolution
+/// the *frontend posture's* effective mode (D-R13 via ruling 36a,
+/// #1703 — the delivery matrix follows the frontend actually running,
+/// not the config's `[app] mode` deployment fact; a bare-launched
+/// desktop GUI under the daemon-default config resolves Desktop). One
+/// `Arc` per process — the consumer holds it for its lifetime; no live
+/// swap exists (D-R13; the live *choice* reroute rides the
+/// `LiveNotificationSink` wrapper at the mount site). The resolution
 /// matrix behavior is owned by `notifications::resolve_sink`'s tests;
 /// this glue adds the `Arc` and nothing else. Fence: the D-R13 matrix
 /// is the resolution authority; DR-3 chunk 1 owns settlement; the
 /// round-3 chunk-7 additions (observer, probe, health) hang off this
 /// glue without altering resolution.
 #[must_use]
-pub fn resolve_notifier_sink(config: &AppConfig) -> Arc<dyn NotificationSink> {
-    match crate::notifications::resolve_sink(config.reminders.sink, config.app.mode) {
+pub fn resolve_notifier_sink(
+    config: &AppConfig,
+    posture: crate::ui::FrontendPosture,
+) -> Arc<dyn NotificationSink> {
+    match crate::notifications::resolve_sink(
+        config.reminders.sink,
+        crate::ui::effective_mode(posture),
+    ) {
         crate::notifications::SinkKind::Desktop => {
             Arc::new(crate::notifications::DesktopSink::default())
         }
         crate::notifications::SinkKind::Log => Arc::new(crate::notifications::LogSink),
+    }
+}
+
+#[cfg(test)]
+mod notifier_sink_posture_tests {
+    use super::resolve_notifier_sink;
+    use crate::config::AppConfig;
+    use crate::ui::FrontendPosture;
+
+    /// The posture-aware boot resolution (US-60's seam half): under one
+    /// and the same daemon-default config, the running frontend decides
+    /// the leg — a desktop GUI resolves the Desktop sink (the #236
+    /// trap's fix), a headless lifecycle keeps the log trail. The
+    /// concrete leg is identified through the sinks' `Debug` rendering
+    /// (a type identity, never a message/status/label text).
+    #[test]
+    fn resolve_notifier_sink_follows_the_posture() {
+        let mut config = AppConfig::default();
+        config.app.mode = crate::config::AppMode::Daemon;
+        let desktop = resolve_notifier_sink(&config, FrontendPosture::DesktopUi);
+        assert!(
+            format!("{desktop:?}").starts_with("DesktopSink"),
+            "DesktopUi posture resolves the desktop leg under the daemon config"
+        );
+        let headless = resolve_notifier_sink(&config, FrontendPosture::Headless);
+        assert!(
+            format!("{headless:?}").starts_with("LogSink"),
+            "Headless posture keeps the log trail under the same config"
+        );
     }
 }
 
