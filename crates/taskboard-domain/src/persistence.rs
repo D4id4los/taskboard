@@ -49,7 +49,10 @@ pub trait TaskRepository: Send + Sync + std::fmt::Debug {
     ///
     /// # Errors
     ///
-    /// [`RepositoryError::Unavailable`] while the backend is unreachable.
+    /// [`RepositoryError::Unavailable`] while the backend is unreachable;
+    /// [`RepositoryError::Rejected`] when a write violates a backend
+    /// constraint (ADR 0023); [`RepositoryError::Corrupted`] if an encoding
+    /// invariant fails before persistence.
     fn apply(&self, actions: Vec<PersistenceAction>) -> BoxFuture<'_, Result<(), RepositoryError>>;
 }
 
@@ -112,7 +115,8 @@ pub enum DecodeReason {
     MissingColumn,
 }
 
-/// Typed decode context carried by [`RepositoryError::Corrupted`] (#1038).
+/// Typed decode/invariant context carried by [`RepositoryError::Corrupted`]
+/// (#1038) and [`RepositoryError::Rejected`] (ADR 0023).
 /// Every field is a typed fact — never a formatted string (round law a).
 /// Each leg is `Option`: a decode helper fills only the legs it knows,
 /// and the row-decode caller attaches table + row key on the way out
@@ -183,7 +187,7 @@ pub trait LoadDiagnosticsSource: Send + Sync {
     fn take_load_diagnostics(&self) -> Option<LoadDiagnostics>;
 }
 
-/// Persistence-layer failure classes.
+/// Persistence-layer failure classes (ADR 0023).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RepositoryError {
     /// Backend unreachable/locked/busy — transient, caller may retry.
@@ -194,6 +198,10 @@ pub enum RepositoryError {
     /// renders it for humans, but the facts are the typed fields.
     #[error("repository data corrupted: {0:?}")]
     Corrupted(CorruptionDetail),
+    /// Write rejected by a backend constraint (FK, UNIQUE, NOT NULL, CHECK)
+    /// — not retryable as-is; the stored database remains intact (ADR 0023).
+    #[error("repository rejected write: {0:?}")]
+    Rejected(CorruptionDetail),
 }
 
 impl RepositoryError {
@@ -203,6 +211,13 @@ impl RepositoryError {
     #[must_use]
     pub fn corrupted(detail: CorruptionDetail) -> Self {
         Self::Corrupted(detail)
+    }
+
+    /// Typed `Rejected` construction (ADR 0023) — write-time constraint
+    /// violations where the persisted database remains intact.
+    #[must_use]
+    pub fn rejected(detail: CorruptionDetail) -> Self {
+        Self::Rejected(detail)
     }
 
     /// Fills the table/row legs a decode helper could not know: the
@@ -219,12 +234,14 @@ impl RepositoryError {
         self
     }
 
-    /// The typed decode context, when this is a decode failure.
+    /// The typed decode context, when this is a persisted-data decode
+    /// failure. Returns `None` for transient [`Self::Unavailable`] and
+    /// write-time [`Self::Rejected`] errors (ADR 0023).
     #[must_use]
     pub fn corruption_detail(&self) -> Option<CorruptionDetail> {
         match self {
             Self::Corrupted(detail) => Some(*detail),
-            Self::Unavailable => None,
+            Self::Unavailable | Self::Rejected(_) => None,
         }
     }
 }
@@ -1573,6 +1590,11 @@ mod tests {
         let corrupted = RepositoryError::corrupted(detail);
         assert_eq!(corrupted.corruption_detail(), Some(detail));
         assert_eq!(RepositoryError::Unavailable.corruption_detail(), None);
+        let rejected = RepositoryError::rejected(CorruptionDetail::staged(
+            DecodeStage::Invariant,
+            DecodeReason::ConstraintViolation,
+        ));
+        assert_eq!(rejected.corruption_detail(), None);
     }
 
     #[test]

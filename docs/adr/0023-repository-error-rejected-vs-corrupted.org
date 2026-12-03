@@ -1,0 +1,81 @@
+#+title: ADR 0023: RepositoryError::Rejected vs RepositoryError::Corrupted
+- *Date:* 2026-12-03
+- *Status:* Accepted (#139, operator ruling 30b, confirmed Q41)
+- *Depends on:* ADR 0005 (SQLite local persistence)
+- *Carriers:* #139
+
+* Context
+
+The persistence port (`TaskRepository`) previously exposed only two
+error classes: `RepositoryError::Unavailable` (transient backend
+failure) and `RepositoryError::Corrupted(CorruptionDetail)` (persisted
+data failed integrity or decoding). Because `taskboard-storage-sqlite`
+mapped SQLite constraint violations (`UniqueViolation`,
+`ForeignKeyViolation`, `NotNullViolation`, `CheckViolation`) onto
+`Corrupted`, a write-time bug in a caller's mutation batch — such as
+inserting a child row whose parent was absent, or violating a `UNIQUE`
+or `CHECK` constraint — was indistinguishable from on-disk database
+corruption discovered during hydration.
+
+That conflation misled both diagnostics and callers:
+
+- On-disk corruption (`Corrupted`) means bytes already persisted in
+  SQLite cannot be decoded or violate a read-time structural invariant;
+  the database file itself is damaged or has drifted from the schema.
+- A write-time constraint violation means SQLite's transaction guard
+  *protected* the database by refusing an invalid mutation batch; the
+  persisted database remains completely intact after rollback, and the
+  fault lies in the caller's batch rather than the stored rows.
+
+* Decision
+
+Split write-time constraint rejections out of `RepositoryError::Corrupted`
+into a third typed variant on `RepositoryError` in `taskboard-domain`:
+
+1. **`RepositoryError::Unavailable`** — Transient backend failure (IO,
+   SQLite busy/locked, dropped actor channel, non-constraint
+   `sqlx::Error::Database` such as syntax errors or `RAISE` aborts).
+   Callers may retry.
+2. **`RepositoryError::Corrupted(CorruptionDetail)`** — Persisted data
+   already on disk failed to decode or violated a read-time structural
+   or schema invariant (`ColumnDecode`, `ColumnNotFound`, malformed
+   UUID/clock/date, unknown enum variant, bad serde payload,
+   out-of-range persisted value, broken journal chain). Not retryable;
+   indicates on-disk damage or schema drift.
+3. **`RepositoryError::Rejected(CorruptionDetail)`** — Write-time
+   constraint violation (`UniqueViolation`, `ForeignKeyViolation`,
+   `NotNullViolation`, `CheckViolation`) where SQLite refused a caller's
+   mutation batch without damaging the persisted database. Not retryable
+   as-is; indicates a caller/batch invariant bug.
+
+Payload and helper contracts:
+
+- `RepositoryError::Rejected` carries `CorruptionDetail` (constructed
+  via `RepositoryError::rejected(...)`), populated by
+  `taskboard_storage_sqlite::error::repo_error` with
+  `CorruptionDetail::staged(DecodeStage::Invariant, DecodeReason::ConstraintViolation)`.
+  Reusing the existing closed, string-free diagnostic struct preserves
+  typed error facts without introducing stringly-typed payloads or new
+  crate dependencies in `taskboard-domain`.
+- `RepositoryError::corruption_detail(&self)` returns `Some(*detail)`
+  *only* for `Self::Corrupted(detail)` and `None` for both
+  `Self::Unavailable` and `Self::Rejected(_)`, preserving the strict
+  distinction between on-disk corruption diagnostics and write
+  rejections.
+- `RepositoryError::attached` remains `Corrupted`-only (row-decode
+  callers attach table and row keys on read paths).
+
+* Consequences
+
+- Callers, logs, and diagnostics can immediately distinguish on-disk
+  corruption (`Corrupted`) from a rejected write batch (`Rejected`) and
+  from transient backend failures (`Unavailable`).
+- The SQLite error mapping in `crates/taskboard-storage-sqlite/src/error.rs`
+  is three-way and remains matched purely on `sqlx::Error` /
+  `sqlx::error::ErrorKind` shape — never on driver message text.
+- Pre-SQLite application-side encoding guards (e.g., `i64::try_from`
+  checks performed before touching SQLite) are outside `repo_error` and
+  retain their existing typed verdicts.
+- Downstream error wrappers (`ExecuteError::Storage(RepositoryError)`,
+  `EngineStartupError::Load(RepositoryError)`) propagate the new variant
+  transparently without breaking their public shapes.

@@ -4600,6 +4600,9 @@ mod habit_event_migration_tests {
                 RepositoryError::Corrupted(detail) => {
                     assert_eq!(detail.table, Some(PersistedTable::HabitEvent), "{why}");
                 }
+                RepositoryError::Rejected(_) => {
+                    panic!("{why} mapped to Rejected");
+                }
                 RepositoryError::Unavailable => {
                     panic!("{why} mapped to Unavailable");
                 }

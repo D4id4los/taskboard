@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use sqlx::{Row, SqlitePool};
 use taskboard_domain::entities::{BoardClocks, Effort, TASK_FIELDS, Task, TaskClocks};
 use taskboard_domain::ids::{StackId, TaskId};
-use taskboard_domain::persistence::{PersistenceAction, RepositoryError, TaskRepository};
+use taskboard_domain::persistence::{
+    DecodeReason, DecodeStage, PersistenceAction, RepositoryError, TaskRepository,
+};
 
 use crate::common::FileDb;
 
@@ -331,6 +333,31 @@ async fn negative_effort_text_in_the_db_is_a_typed_corruption() {
 
     let err = db.repo().load().await.expect_err("corrupt decode");
     assert!(matches!(err, RepositoryError::Corrupted(_)));
+    db.close().await;
+}
+
+#[tokio::test]
+async fn foreign_key_violation_on_apply_is_typed_rejected() {
+    let mut db = FileDb::new().await;
+    // Inserting a stack without its parent board violates the FK constraint:
+    // SQLite refuses the batch as Rejected (not Corrupted), leaving the
+    // persisted database intact (ADR 0023).
+    let err = db
+        .repo()
+        .apply(vec![PersistenceAction::UpsertStack(stack())])
+        .await
+        .expect_err("missing parent board violates FK");
+    match err {
+        RepositoryError::Rejected(detail) => {
+            assert_eq!(detail.stage, Some(DecodeStage::Invariant));
+            assert_eq!(detail.reason, Some(DecodeReason::ConstraintViolation));
+        }
+        other => panic!("expected RepositoryError::Rejected, got {other:?}"),
+    }
+    assert!(
+        db.repo().load().await.is_ok(),
+        "database stays intact after rejected write"
+    );
     db.close().await;
 }
 
