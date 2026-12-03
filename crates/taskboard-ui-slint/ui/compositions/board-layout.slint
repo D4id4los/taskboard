@@ -343,11 +343,45 @@ export component BoardLayout inherits Rectangle {
         // the layout's intrinsic width equals the viewport and no dead
         // scroll range exists. The width resolver's oracle input is
         // UNCHANGED (D-1365a): it reads the viewport width app-side,
-        // and this Flickable's viewport IS that row. No hand-rolled
-        // scrollbar: the centralized scrollbar widget is #1359's
-        // subject; the native pan affordance carries the regime until
-        // it lands.
-        columns-row := Flickable {
+        // and this Flickable's viewport IS that row. The overflow
+        // regime paints the inline horizontal scrollbar affordance
+        // below (ruling 40a, 2026-12-03: the settings-view r2 D30
+        // vertical idiom's horizontal twin; the centralized widget is
+        // still #1359's subject — this is inline consumer #2).
+        //
+        // The wrapper Rectangle is the strip's positioning parent: the
+        // Flickable keeps the layout slot through the 100% binds, and
+        // the strip's absolute x/y read this element's box.
+        columns-scroll := Rectangle {
+            columns-row := Flickable {
+            width: 100%;
+            height: 100%;
+            // The resize re-clamp (ruling 40a, #1365): Slint's
+            // Flickable clamps content-x only during input gestures
+            // (ensure_in_bound on drag/wheel/flick); geometry changes
+            // leave a stale offset — dead space right, unreachable
+            // columns. Both resize axes clamp the offset back into
+            // the reachable range; the clamp is idempotent (a
+            // converged value re-writes itself). In the fitting
+            // regime the min/max pair inverts and the clamp resolves
+            // to 0 — the offset pins at rest exactly as the
+            // no-dead-range law wants. Binding-loop safe: the
+            // handlers write content-x FROM width/content-width, not
+            // from content-x.
+            changed width => {
+                columns-row.content-x = Math.clamp(
+                    columns-row.content-x,
+                    columns-row.width - columns-row.content-width,
+                    0,
+                );
+            }
+            changed content-width => {
+                columns-row.content-x = Math.clamp(
+                    columns-row.content-x,
+                    columns-row.width - columns-row.content-width,
+                    0,
+                );
+            }
             // The in-viewport dead-zone click-out layer (#1543,
             // R-3(a)): the Flickable consumes presses over its
             // viewport, so a board-level layer cannot own in-viewport
@@ -400,25 +434,37 @@ export component BoardLayout inherits Rectangle {
                     : -1;
                 changed column-seek-nonce => {
                     if (self.column-seek-nonce >= 0) {
-                        // The seek (#1365, the today seek-page
-                        // precedent, A5a D-3): the minimal content-x
-                        // shift that puts this column inside the
-                        // visible window, clamped to the content —
-                        // declared here (the conditional leg's scope;
-                        // the ids are invisible at the component root).
-                        let left = self.absolute-position.x - columns.absolute-position.x;
+                        // The seek (#1365, ruling 40a's window-space
+                        // fix): `left` is CONTENT space — a layout
+                        // child's content-space x is never negative,
+                        // so the old `left < 0` arm was dead code and
+                        // the rightward arm computed its shift as if
+                        // the row were at rest. Both arms read the
+                        // WINDOW-space coordinate now: the column's
+                        // left edge relative to the viewport is its
+                        // content-space offset plus the scroll
+                        // offset, and each arm shifts by exactly the
+                        // window-space overflow — the MINIMAL shift
+                        // — clamped to the reachable range
+                        // [view - content-width, 0]. Declared here
+                        // (the conditional leg's scope; the ids are
+                        // invisible at the component root).
+                        let left-w = self.absolute-position.x
+                            - columns.absolute-position.x
+                            + columns-row.content-x;
                         let view = columns-row.width;
-                        let max-shift = view - columns.width;
-                        if (left < 0) {
+                        let min-x = view - columns-row.content-width;
+                        if (left-w < 0) {
                             columns-row.content-x = Math.clamp(
-                                columns-row.content-x - left,
-                                max-shift,
+                                columns-row.content-x - left-w,
+                                min-x,
                                 0,
                             );
-                        } else if (left + self.width > view) {
+                        } else if (left-w + self.width > view) {
                             columns-row.content-x = Math.clamp(
-                                columns-row.content-x - (left + self.width - view),
-                                max-shift,
+                                columns-row.content-x
+                                    - (left-w + self.width - view),
+                                min-x,
                                 0,
                             );
                         }
@@ -858,6 +904,42 @@ export component BoardLayout inherits Rectangle {
                 hint-keys: root.stack-create-hint;
                 invoked => { root.new-stack-activated(); }
             }
+            }
+            }
+            // The horizontal scrollbar affordance (ruling 40a,
+            // 2026-12-03, #1365): the settings-view r2 D30 vertical
+            // idiom's horizontal twin — track + proportional thumb +
+            // position from the Flickable's own offset, house tokens
+            // only, consciously inline (a shared ScrollBar widget is
+            // #1359's subject; this is inline consumer #2, revisit at
+            // the third). Declared AFTER the Flickable (hit-tested
+            // first) but PAINT-ONLY — no TouchArea child, so the
+            // strip steals no click, no drag, no drop: the dead-zone
+            // layers and the gap DropAreas keep their hit-testing.
+            // Renders on BOTH postures (R-4): a passive paint, no
+            // interaction.
+            if (columns-row.content-width > columns-row.width): columns-scrollbar := Rectangle {
+                x: Theme.space-2;
+                y: parent.height - Theme.space-2 - self.height;
+                width: parent.width - 2 * Theme.space-2;
+                height: Theme.space-1;
+                background: Theme.surface;
+                border-radius: self.height / 2;
+
+                Rectangle {
+                    width: max(Theme.space-4,
+                        parent.width * parent.width
+                            / max(Theme.focus-ring-width / 4,
+                                columns-row.content-width));
+                    background: Theme.border;
+                    border-radius: parent.width / 2;
+                    height: 100%;
+                    x: (parent.width - self.width)
+                        * (-columns-row.content-x
+                            / max(Theme.focus-ring-width / 4,
+                                columns-row.content-width
+                                    - columns-row.width));
+                }
             }
         }
 

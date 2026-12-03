@@ -40,6 +40,29 @@ fn columns_layout_window_x(window: &ColumnsSeekProbe) -> f32 {
     pos.x
 }
 
+/// The columns layout's window width — the content extent the
+/// reachable range reads (`view - content-width`).
+fn columns_layout_width(window: &ColumnsSeekProbe) -> f32 {
+    let elements = support::driver::find_all_by_id_on(window, "BoardLayout::columns");
+    assert_eq!(elements.len(), 1, "the columns layout mounts exactly once");
+    elements[0].size().width
+}
+
+/// Replaces the probe's column model with `widths` (the resize legs'
+/// geometry change — a model swap the layout pass folds on the next
+/// clock turn, the `changed content-width` re-clamp's trigger).
+fn set_widths(window: &ColumnsSeekProbe, widths: &[f32]) {
+    let model = std::rc::Rc::new(slint::VecModel::from(
+        widths
+            .iter()
+            .enumerate()
+            .map(|(i, w)| column(&format!("col-{i}"), *w))
+            .collect::<Vec<_>>(),
+    ));
+    window.set_stacks(slint::ModelRc::from(model));
+    support::driver::advance_probe_clock(0);
+}
+
 fn run_probe(widths: &'static [f32], job: impl FnOnce(&ColumnsSeekProbe) + Send + 'static) {
     support::driver::run(
         support::driver::DriverOptions {
@@ -116,6 +139,301 @@ fn a_landing_in_the_fitting_regime_rearms_nothing() {
             x == 0.0,
             "the fitting regime has no dead scroll range \
              (columns window x = {x}, still at rest)"
+        );
+    });
+}
+
+/// Lands the focus hint on `column` (the nonce edge that fires the
+/// seek) and lets the handler pass run.
+fn land_column(window: &ColumnsSeekProbe, column: i32) {
+    let hint = window.global::<FocusScrollHint>();
+    hint.set_target_a(column);
+    hint.set_target_b(-1);
+    hint.set_nonce(hint.get_nonce() + 1);
+    support::driver::advance_probe_clock(0);
+}
+
+/// The columns row's `drop-zone` delegates, window x ascending — the
+/// columns' live geometry (the seek's read seam for the landed
+/// column's own edges).
+fn drop_zone_rects(window: &ColumnsSeekProbe) -> Vec<(slint::LogicalPosition, slint::LogicalSize)> {
+    let mut rects: Vec<_> = support::driver::find_all_by_id_on(window, "BoardLayout::drop-zone")
+        .into_iter()
+        .map(|element| (element.absolute_position(), element.size()))
+        .collect();
+    rects.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    rects
+}
+
+/// The first column's content-space left edge, read at rest (before
+/// any seek): the leftmost visible drop-zone's window x at rest IS
+/// its content-space coordinate (the layout translation is 0). The
+/// seek oracle anchors to this observed geometry instead of
+/// hardcoding the theme's spacing constants.
+fn first_column_content_left(window: &ColumnsSeekProbe) -> (f32, f32) {
+    let zones = drop_zone_rects(window);
+    assert!(
+        !zones.is_empty(),
+        "the leftmost column's drop-zone renders at rest"
+    );
+    let (position, size) = zones[0];
+    (position.x, size.width)
+}
+
+/// US-74/S1 (ruling 40a, #1365) — the leftward seek arm: after the
+/// row scrolled right, a landing in the LEFT-clipped column seeks the
+/// row RIGHT so the landed column's left edge enters the viewport.
+/// The pre-fix `left < 0` arm was dead code (a layout child's
+/// content-space x is never negative), so the landing moved nothing —
+/// the seek that fired is itself the regression pin.
+#[test]
+fn us74_s1_a_landing_left_of_the_viewport_seeks_the_row_right() {
+    run_probe(&[500.0, 500.0, 500.0], |window| {
+        support::driver::advance_probe_clock(0);
+        let (content_left, _) = first_column_content_left(window);
+
+        // Scroll right first: the right-clipped column's landing.
+        land_column(window, 2);
+        let scrolled = columns_layout_window_x(window);
+        assert!(
+            scrolled < 0.0,
+            "the right-clipped landing scrolled the row (columns window x = {scrolled})"
+        );
+
+        // Land the left-clipped column 0: the row must move right and
+        // the landed column's left edge enter the viewport.
+        land_column(window, 0);
+        let returned = columns_layout_window_x(window);
+        assert!(
+            returned > scrolled,
+            "the left-clipped landing seeks the row right \
+             (columns window x = {returned}, the pre-fix dead arm moved nothing)"
+        );
+        assert!(
+            content_left + returned >= 0.0,
+            "the landed column's left edge entered the viewport \
+             (content left = {content_left}, columns window x = {returned})"
+        );
+    });
+}
+
+/// US-74/S2 (ruling 40a, #1365) — the seek under scroll is a MINIMAL
+/// window-space shift: after the row scrolled right, a landing in the
+/// partially-clipped second column puts the whole column inside the
+/// viewport (both edges), with no overshoot past either content edge.
+/// The pre-fix rightward arm subtracted the content-space overflow —
+/// correct only at rest — so the column did not fully enter.
+#[test]
+fn us74_s2_the_seek_is_a_minimal_shift_under_scroll() {
+    run_probe(&[500.0, 500.0, 500.0], |window| {
+        support::driver::advance_probe_clock(0);
+        // The SECOND column's content-space geometry: the leftmost
+        // zone at rest is column 0; the next visible zone starts past
+        // column 0's right edge (spacing inclusive).
+        let zones = drop_zone_rects(window);
+        assert!(!zones.is_empty(), "the columns render at rest");
+        // Column 1's content-space left: the next visible zone's
+        // window x at rest; if column 1 is clipped out at rest, its
+        // left edge is column 0's right edge (the layout's spacing
+        // rides inside the difference).
+        let second_content_left = zones
+            .get(1)
+            .map_or(zones[0].1.width + zones[0].0.x, |(position, _)| position.x);
+
+        // Scroll right first (the row is no longer at rest).
+        land_column(window, 2);
+        assert!(
+            columns_layout_window_x(window) < 0.0,
+            "the row scrolled right"
+        );
+
+        // Land the second column: it must fully enter the viewport —
+        // both edges inside the 1000 px row.
+        land_column(window, 1);
+        let x = columns_layout_window_x(window);
+        assert!(
+            second_content_left + x >= 0.0,
+            "the landed column's left edge entered the viewport \
+             (content left = {second_content_left}, columns window x = {x})"
+        );
+        assert!(
+            second_content_left + x + 500.0 <= 1000.0,
+            "the landed column's right edge stayed inside the viewport \
+             (content left = {second_content_left}, columns window x = {x})"
+        );
+    });
+}
+
+/// US-75/S1 (ruling 40a, #1365) — the content shrink re-clamps the
+/// offset into the reachable range: after the row scrolled right, a
+/// narrower model leaves the stale offset outside the new range —
+/// dead space the pre-fix code never reclaimed; the re-clamped row's
+/// rightmost content edge sits flush inside the viewport, and a
+/// shrink into the fitting regime pins the offset at 0.
+#[test]
+fn us75_s1_content_shrink_reclamps_the_offset_no_dead_space() {
+    run_probe(&[500.0, 500.0, 500.0], |window| {
+        support::driver::advance_probe_clock(0);
+        // Scroll right first.
+        land_column(window, 2);
+        assert!(
+            columns_layout_window_x(window) < 0.0,
+            "the row scrolled right"
+        );
+
+        // Shrink the content to two columns: the offset re-clamps so
+        // the rightmost content edge sits inside the viewport (the
+        // reachable range [view - content-width, 0]).
+        set_widths(window, &[500.0, 500.0]);
+        let x = columns_layout_window_x(window);
+        let content_width = columns_layout_width(window);
+        assert!(
+            x <= 0.0,
+            "the offset never scrolls past the left edge (x = {x})"
+        );
+        assert!(
+            x >= 1000.0 - content_width,
+            "no dead space right of the content: the offset stays within the \
+             reachable range (x = {x}, content width = {content_width})"
+        );
+
+        // Shrink into the fitting regime: the offset pins at 0.
+        set_widths(window, &[300.0]);
+        let x = columns_layout_window_x(window);
+        assert!(
+            x == 0.0,
+            "the fitting regime pins the offset at 0 (x = {x})"
+        );
+    });
+}
+
+/// US-75/S2 (ruling 40a, #1365) — the viewport growth re-clamps
+/// toward 0: a wider window shrinks the reachable range until the
+/// fitting regime clamps the scrolled offset to 0 (the symmetric
+/// twin of the shrink leg).
+#[test]
+fn us75_s2_viewport_growth_reclamps_toward_zero() {
+    run_probe(&[500.0, 500.0, 500.0], |window| {
+        support::driver::advance_probe_clock(0);
+        land_column(window, 2);
+        assert!(
+            columns_layout_window_x(window) < 0.0,
+            "the row scrolled right"
+        );
+
+        // Widen the window past the content: the offset re-clamps to 0.
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1600.0, 900.0));
+        support::driver::advance_probe_clock(0);
+        let x = columns_layout_window_x(window);
+        assert!(
+            x == 0.0,
+            "the grown viewport re-clamps the offset to 0 (x = {x})"
+        );
+    });
+}
+
+/// Reads the strip's block out of the composition source (comment-
+/// blanked, brace-balanced) — the paint-only guard's structural
+/// query: the `columns-scrollbar` block declares no `TouchArea` child.
+fn columns_scrollbar_block_has_no_touch_area() -> bool {
+    let source = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/ui/compositions/board-layout.slint"
+    ));
+    // Blank line comments so the guard's own prose cannot trip the
+    // token scan.
+    let mut blanked = String::with_capacity(source.len());
+    for line in source.lines() {
+        let Some(index) = line.find("//") else {
+            blanked.push_str(line);
+            blanked.push('\n');
+            continue;
+        };
+        blanked.push_str(&line[..index]);
+        blanked.push('\n');
+    }
+    let Some(start) = blanked.find("columns-scrollbar := Rectangle {") else {
+        return false;
+    };
+    let open = blanked[start..].find('{').expect("the id opens a block") + start;
+    let mut depth = 0usize;
+    for (offset, c) in blanked[open..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    let block = &blanked[open..=open + offset];
+                    return !block.contains("TouchArea");
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// US-76/S1 (ruling 40a, #1365) — the overflow regime paints the
+/// scrollbar affordance: exactly one strip mounts, it is passive
+/// paint (no interactive role, and the composition block declares no
+/// `TouchArea` child — the dead-zone and gap-drop hit-testing laws stay
+/// green through the journeys), and it hangs at the columns row's
+/// bottom edge.
+#[test]
+fn us76_s1_the_overflow_regime_paints_the_scrollbar() {
+    run_probe(&[500.0, 500.0, 500.0], |window| {
+        support::driver::advance_probe_clock(0);
+        let strips = support::driver::find_all_by_id_on(window, "BoardLayout::columns-scrollbar");
+        assert_eq!(
+            strips.len(),
+            1,
+            "the overflow regime mounts exactly one strip"
+        );
+        let strip = &strips[0];
+        assert!(
+            !strip.is_accessible_button(),
+            "the strip is paint-only: no interactive role"
+        );
+        // The strip hangs at the row's bottom edge: below the columns
+        // layout's top and inside its vertical band (the columns
+        // layout's box is the row's content box).
+        let columns = support::driver::find_all_by_id_on(window, "BoardLayout::columns");
+        assert_eq!(columns.len(), 1, "the columns layout mounts once");
+        let strip_position = strip.absolute_position();
+        let strip_size = strip.size();
+        let columns_position = columns[0].absolute_position();
+        let columns_size = columns[0].size();
+        assert!(
+            strip_position.y > columns_position.y,
+            "the strip hangs at the row's bottom, not the top"
+        );
+        assert!(
+            strip_position.y + strip_size.height <= columns_position.y + columns_size.height,
+            "the strip stays inside the row's vertical band"
+        );
+        assert!(
+            strip_position.x >= 0.0 && strip_position.x + strip_size.width <= 1000.0,
+            "the strip spans the row's width inset"
+        );
+        assert!(
+            columns_scrollbar_block_has_no_touch_area(),
+            "the strip's composition block declares no TouchArea (paint-only)"
+        );
+    });
+}
+
+/// US-76/S2 (ruling 40a, #1365) — the fitting regime paints no strip.
+#[test]
+fn us76_s2_the_fitting_regime_paints_no_scrollbar() {
+    run_probe(&[300.0, 300.0, 300.0], |window| {
+        support::driver::advance_probe_clock(0);
+        let strips = support::driver::find_all_by_id_on(window, "BoardLayout::columns-scrollbar");
+        assert!(
+            strips.is_empty(),
+            "the fitting regime mounts no strip (got {})",
+            strips.len()
         );
     });
 }
