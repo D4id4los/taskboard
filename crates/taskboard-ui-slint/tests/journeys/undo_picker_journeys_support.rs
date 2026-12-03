@@ -73,6 +73,11 @@ impl PickerHarness {
         self.advance();
     }
 
+    pub fn stroke(&mut self, stroke: taskboard_ui_slint::keymap::Stroke) {
+        self.driver.press_stroke(stroke);
+        self.advance();
+    }
+
     pub fn advance(&mut self) {
         self.driver.advance_time(0);
     }

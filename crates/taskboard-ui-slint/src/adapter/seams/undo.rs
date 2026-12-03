@@ -36,19 +36,12 @@ pub(in crate::adapter) fn install_undo_seams(window: &AppWindow, adapter: &Rc<Re
     install_seam!(window: window.on_undo_target_picked, adapter: adapter; // slint: undo-target-picked
         bind mut (a, window), args (id: slint::SharedString), {
         let Some(target) = Adapter::parse_journal_id(&id) else { return; };
-        a.undo_picker_commit(&window, move |a, _window| {
-            a.send(taskboard_domain::StateCommand::UndoTo { target });
-        });
+        a.pick_undo_target(&window, target);
     });
     install_seam!(window: window.on_undo_branch_picked, adapter: adapter; // slint: undo-branch-picked
         bind mut (a, window), args (id: slint::SharedString), {
         let Some(target) = Adapter::parse_journal_id(&id) else { return; };
-        a.undo_picker_commit(&window, move |a, _window| {
-            a.send(taskboard_domain::StateCommand::RedoTo {
-                target,
-                consent: taskboard_domain::RedoConsent::None,
-            });
-        });
+        a.pick_undo_branch(&window, target);
     });
     install_seam!(window: window.on_undo_picker_dismissed, adapter: adapter; // slint: undo-picker-dismissed
         bind mut (a, window), args (), {
@@ -70,5 +63,69 @@ impl Adapter {
         self.shell.undo_picker = false;
         self.sync_undo_picker_models(window);
         dispatch(self, window);
+    }
+
+    /// Commits an undo-step row (shared by pointer click and keyboard
+    /// `MenuInvoke`). #812 (Batch 2a ruling 10a): a row tagged
+    /// `not_undoable` is visually disabled and treated as a no-op.
+    pub(in crate::adapter) fn pick_undo_target(
+        &mut self,
+        window: &AppWindow,
+        target: taskboard_domain::JournalId,
+    ) {
+        let disabled = self
+            .state
+            .load()
+            .undo
+            .recent
+            .iter()
+            .any(|row| row.id == target && row.not_undoable.is_some());
+        if disabled {
+            return;
+        }
+        self.undo_picker_commit(window, move |a, _window| {
+            a.send(taskboard_domain::StateCommand::UndoTo { target });
+        });
+    }
+
+    /// Commits a sibling-branch row (shared by pointer click and keyboard
+    /// `MenuInvoke`). #1657 (Batch 2a ruling 9a): if the branch row is a
+    /// `DeleteBoard` (`redo_delete == Some(board)`), closes the picker and
+    /// arms `Flow::ConfirmBoardDeleteRedo` (targeted) with zero commands
+    /// dispatched until confirmed.
+    pub(in crate::adapter) fn pick_undo_branch(
+        &mut self,
+        window: &AppWindow,
+        target: taskboard_domain::JournalId,
+    ) {
+        let state = self.state.load_full();
+        let redo_delete_board = state
+            .undo
+            .branch_children
+            .iter()
+            .find(|row| row.id == target)
+            .and_then(|row| row.redo_delete);
+        if let Some(board) = redo_delete_board {
+            let outcomes = self.view_state.begin_board_delete_redo_targeted(
+                &state,
+                taskboard_domain::RedoDeleteTarget {
+                    entry: target,
+                    board,
+                },
+            );
+            if !outcomes.is_empty() {
+                self.shell.undo_picker = false;
+                self.sync_undo_picker_models(window);
+                self.apply_outcomes(window, &outcomes);
+                self.finish_mutation(window);
+                return;
+            }
+        }
+        self.undo_picker_commit(window, move |a, _window| {
+            a.send(taskboard_domain::StateCommand::RedoTo {
+                target,
+                consent: taskboard_domain::RedoConsent::None,
+            });
+        });
     }
 }

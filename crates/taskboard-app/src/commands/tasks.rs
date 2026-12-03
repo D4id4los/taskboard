@@ -1555,6 +1555,8 @@ mod predicate_tests {
                 id: taskboard_domain::JournalId::from_uuid(base),
                 label: "created".to_owned(),
                 payload: None,
+                redo_delete: None,
+                not_undoable: None,
             },
             taskboard_domain::UndoLabel {
                 id: taskboard_domain::JournalId::from_uuid(
@@ -1562,6 +1564,8 @@ mod predicate_tests {
                 ),
                 label: "created".to_owned(),
                 payload: None,
+                redo_delete: None,
+                not_undoable: None,
             },
         ];
         // The shared 8-char prefix: both rows match, refusal first.
@@ -1603,11 +1607,15 @@ mod predicate_tests {
                     id: in_window,
                     label: "renamed".to_owned(),
                     payload: None,
+                    redo_delete: None,
+                    not_undoable: None,
                 },
                 UndoLabel {
                     id: other,
                     label: "created".to_owned(),
                     payload: None,
+                    redo_delete: None,
+                    not_undoable: None,
                 },
             ],
             ..UndoView::default()

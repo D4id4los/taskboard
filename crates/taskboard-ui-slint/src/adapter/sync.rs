@@ -206,8 +206,10 @@ impl Adapter {
                     id: row.id.as_uuid().to_string().into(),
                     label: row.label.as_str().into(),
                     // D-3: empty string ↔ `None` across the seam —
-                    // the row renders label-only, never a blank dash.
+                    // the row renders label-only then, never a blank dash.
                     payload: row.payload.as_deref().unwrap_or("").into(),
+                    undoable: row.not_undoable.is_none(),
+                    needs_consent: row.redo_delete.is_some(),
                 })
                 .collect()
         };
@@ -216,6 +218,10 @@ impl Adapter {
         ))));
         keyboard
             .set_undo_picker_target_rows(ModelRc::new(slint::VecModel::from(rows(&undo.recent))));
+        keyboard.set_undo_picker_window_caption(
+            crate::presentation::undo_picker_window_caption(undo.recent.len(), undo.total_recent)
+                .into(),
+        );
     }
 
     /// The two-tier menu models (round-1 D6): the root page model

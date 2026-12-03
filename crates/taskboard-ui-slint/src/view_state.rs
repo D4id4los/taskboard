@@ -637,6 +637,13 @@ pub enum Flow {
     ConfirmBoardDeleteRedo {
         entry: JournalId,
         board: BoardId,
+        /// `true` when armed from an undo-picker branch row (#1657):
+        /// commits `StateCommand::RedoTo { target: entry, consent: RedoConsent::ForEntry(entry) }`
+        /// and reconciles against `state.undo.branch_children`.
+        /// `false` when armed from bare `AppRedo`: commits
+        /// `StateCommand::Redo { consent: RedoConsent::ForEntry(entry) }`
+        /// and reconciles against `state.undo.redo_delete`.
+        targeted: bool,
     },
     Labels {
         subject: LabelOverlaySubject,
@@ -4685,6 +4692,28 @@ impl ViewState {
         state: &AppState,
         target: RedoDeleteTarget,
     ) -> Vec<FlowOutcome> {
+        self.begin_board_delete_redo_inner(state, target, false)
+    }
+
+    /// The undo-picker twin of [`Self::begin_board_delete_redo`] (#1657,
+    /// Batch 2a ruling 9a): arms `ConfirmBoardDeleteRedo` with
+    /// `targeted: true` so confirming dispatches `RedoTo { target, consent:
+    /// RedoConsent::ForEntry(entry) }` and reconcile tracks membership in
+    /// `state.undo.branch_children`.
+    pub fn begin_board_delete_redo_targeted(
+        &mut self,
+        state: &AppState,
+        target: RedoDeleteTarget,
+    ) -> Vec<FlowOutcome> {
+        self.begin_board_delete_redo_inner(state, target, true)
+    }
+
+    fn begin_board_delete_redo_inner(
+        &mut self,
+        state: &AppState,
+        target: RedoDeleteTarget,
+        targeted: bool,
+    ) -> Vec<FlowOutcome> {
         if state
             .boards
             .get(&target.board)
@@ -4695,6 +4724,7 @@ impl ViewState {
         let next = Flow::ConfirmBoardDeleteRedo {
             entry: target.entry,
             board: target.board,
+            targeted,
         };
         if *self.flow() == next {
             return self.commit_board_delete_redo();
@@ -4710,16 +4740,24 @@ impl ViewState {
     /// stays on the stack (the pointer advances only on committed
     /// commands).
     fn commit_board_delete_redo(&mut self) -> Vec<FlowOutcome> {
-        let Flow::ConfirmBoardDeleteRedo { entry, .. } = self.flow().clone() else {
+        let Flow::ConfirmBoardDeleteRedo {
+            entry, targeted, ..
+        } = self.flow().clone()
+        else {
             return Vec::new();
         };
         self.write_flow(Flow::None);
-        vec![
-            FlowOutcome::Command(StateCommand::Redo {
+        let command = if targeted {
+            StateCommand::RedoTo {
+                target: entry,
                 consent: RedoConsent::ForEntry(entry),
-            }),
-            FlowOutcome::RefreshNow,
-        ]
+            }
+        } else {
+            StateCommand::Redo {
+                consent: RedoConsent::ForEntry(entry),
+            }
+        };
+        vec![FlowOutcome::Command(command), FlowOutcome::RefreshNow]
     }
 
     /// The redo re-arm's disarm (Cancel, Escape, a foreign settle):
@@ -5255,9 +5293,20 @@ impl ViewState {
             // invoked; board death OR any head move that changes
             // `state.undo.redo_delete` disarms silently so a stale strip
             // cannot stay mounted after a foreign publish.
-            Flow::ConfirmBoardDeleteRedo { entry, board }
-                if !Self::board_live(state, board)
-                    || state.undo.redo_delete != Some(RedoDeleteTarget { entry, board }) =>
+            Flow::ConfirmBoardDeleteRedo {
+                entry,
+                board,
+                targeted,
+            } if !Self::board_live(state, board)
+                || if targeted {
+                    !state
+                        .undo
+                        .branch_children
+                        .iter()
+                        .any(|row| row.id == entry && row.redo_delete == Some(board))
+                } else {
+                    state.undo.redo_delete != Some(RedoDeleteTarget { entry, board })
+                } =>
             {
                 self.write_flow(Flow::None);
             }
@@ -10675,6 +10724,7 @@ mod edit_recur_tests {
         vs.write_flow(Flow::ConfirmBoardDeleteRedo {
             entry: redo_entry_2,
             board: board2,
+            targeted: false,
         });
         vs.reconcile(&state);
         assert!(
@@ -10689,6 +10739,7 @@ mod edit_recur_tests {
         vs.write_flow(Flow::ConfirmBoardDeleteRedo {
             entry: redo_entry_1,
             board: board1,
+            targeted: false,
         });
         vs.reconcile(&state);
         assert_eq!(
@@ -10725,6 +10776,7 @@ mod edit_recur_tests {
             Flow::ConfirmBoardDeleteRedo {
                 entry: entry1,
                 board: board1,
+                targeted: false,
             }
         );
 
@@ -10737,6 +10789,7 @@ mod edit_recur_tests {
             Flow::ConfirmBoardDeleteRedo {
                 entry: entry1,
                 board: board1,
+                targeted: false,
             },
             "a selection switch does not disarm a live redo consent"
         );

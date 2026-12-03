@@ -693,6 +693,20 @@ expression: rows
         - sequence:
             - Escape
           action: task.move.cancel
+    - context: undo-picker
+      bindings:
+        - sequence:
+            - Return
+          action: menu.invoke
+        - sequence:
+            - Escape
+          action: menu.dismiss
+        - sequence:
+            - Up
+          action: menu.previous
+        - sequence:
+            - Down
+          action: menu.next
     - context: labels
       bindings:
         - sequence:
@@ -1618,6 +1632,23 @@ expression: rows
         - sequence:
             - Ctrl+g
           action: task.move.cancel
+    - context: undo-picker
+      bindings:
+        - sequence:
+            - Return
+          action: menu.invoke
+        - sequence:
+            - Escape
+          action: menu.dismiss
+        - sequence:
+            - Ctrl+g
+          action: menu.dismiss
+        - sequence:
+            - Ctrl+n
+          action: menu.next
+        - sequence:
+            - Ctrl+p
+          action: menu.previous
     - context: labels
       bindings:
         - sequence:
@@ -2229,6 +2260,20 @@ expression: rows
         - sequence:
             - Escape
           action: task.move.cancel
+    - context: undo-picker
+      bindings:
+        - sequence:
+            - Return
+          action: menu.invoke
+        - sequence:
+            - Escape
+          action: menu.dismiss
+        - sequence:
+            - j
+          action: menu.next
+        - sequence:
+            - k
+          action: menu.previous
     - context: labels
       bindings:
         - sequence:

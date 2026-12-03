@@ -1636,6 +1636,7 @@ impl crate::UiHandle {
                 | ContextId::HabitHistory
                 | ContextId::HabitQuota
                 | ContextId::BoardColorPick
+                | ContextId::UndoPicker
                 | ContextId::AlarmWindow
                 | ContextId::NotificationSurface
                 | ContextId::ViNormal

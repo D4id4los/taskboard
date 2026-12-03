@@ -37,6 +37,7 @@ undo:
     - id: 00000000-0000-0000-0000-000000000003
       label: Create label
       payload: urgent
+  total_recent: 5
   branch_children:
     - id: 00000000-0000-0000-0000-000000000009
       label: Restore labels (bulk)

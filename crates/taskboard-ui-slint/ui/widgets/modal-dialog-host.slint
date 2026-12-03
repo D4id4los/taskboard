@@ -119,6 +119,11 @@ export component ModalDialogHost inherits Rectangle {
     // a probe (or a future self-registering site) gate the anatomy
     // without a remount.
     in property <bool> open: true;
+    // #1693 / #1406 (Batch 2a ruling 8b): whether the dismissal layer
+    // paints `Theme.scrim` (default `true`, all existing consumers
+    // pixel-identical) or stays `transparent` for invisible
+    // light-dismiss surfaces like `UndoBranchPicker`.
+    in property <bool> scrim: true;
 
     // The intents (§5.1): `button-invoked` carries the model index;
     // `accepted`/`dismissed` are the two outside-click resolutions.
@@ -185,7 +190,7 @@ export component ModalDialogHost inherits Rectangle {
     scrim := Rectangle {
         width: 100%;
         height: 100%;
-        background: Theme.scrim;
+        background: root.scrim ? Theme.scrim : transparent;
         visible: root.open;
         dismissal := TouchArea {
             width: 100%;

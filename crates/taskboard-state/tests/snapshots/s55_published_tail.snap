@@ -37,6 +37,7 @@ undo:
     - id: 00000000-0000-0000-0000-000000000003
       label: Create habit
       payload: meditate
+  total_recent: 5
   branch_children:
     - id: 00000000-0000-0000-0000-00000000000d
       label: Restore habits (bulk)

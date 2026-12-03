@@ -59,7 +59,7 @@ struct NamedChain {
     contexts: Vec<ContextId>,
 }
 
-fn shell_modal_chains() -> [(&'static str, KeymapShell); 4] {
+fn shell_modal_chains() -> [(&'static str, KeymapShell); 5] {
     [
         (
             "notification-surface",
@@ -86,6 +86,13 @@ fn shell_modal_chains() -> [(&'static str, KeymapShell); 4] {
             "habit-quota",
             KeymapShell {
                 habit_quota: true,
+                ..KeymapShell::default()
+            },
+        ),
+        (
+            "undo-picker",
+            KeymapShell {
+                undo_picker: true,
                 ..KeymapShell::default()
             },
         ),

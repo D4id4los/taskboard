@@ -417,6 +417,11 @@ pub struct UndoView {
     pub head_label: Option<String>,
     /// The bounded recent-command window, newest first.
     pub recent: Vec<UndoLabel>,
+    /// Full count of entries in the line (or in-scope entries for
+    /// [`UndoView::derive_for_board`]) before capping at
+    /// [`UNDO_RECENT_WINDOW`] (#812, Batch 2a ruling 10a — drives the
+    /// engine-derived window caption in the undo picker).
+    pub total_recent: usize,
     /// The head's children — the redo candidates, i.e. the abandoned
     /// sibling branches (UF2, #353): newest-first by the redo
     /// tie-break's `(created_at, id)` order, bounded by the same cap
@@ -466,6 +471,32 @@ pub struct UndoLabel {
     /// only; no consumer pins its byte shape — #993 pins
     /// `CommandOutcome`, not this row).
     pub payload: Option<String>,
+    /// #1657 (Batch 2a ruling 9a): if this row is a `DeleteBoard`
+    /// command, names the board it would re-delete so clicking or
+    /// keyboard-invoking the row in the undo picker re-arms the
+    /// board-delete redo confirmation strip instead of dispatching an
+    /// unconsented `RedoTo`. Memory-only (`Serialize`-only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redo_delete: Option<BoardId>,
+    /// #812 (Batch 2a ruling 10a): if this row's journal facts are
+    /// [`UndoFacts::NotUndoable`], carries the typed refusal reason so
+    /// the undo picker can render the row visually disabled/greyed
+    /// before clicking. Memory-only (`Serialize`-only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_undoable: Option<NotUndoableReason>,
+}
+
+fn undo_label_of(entry: &JournalEntry) -> UndoLabel {
+    UndoLabel {
+        id: entry.id,
+        label: command_label(&entry.command),
+        payload: command_payload(&entry.command),
+        redo_delete: redo_delete_of_entry(entry).map(|target| target.board),
+        not_undoable: match entry.facts {
+            UndoFacts::NotUndoable(reason) => Some(reason),
+            UndoFacts::PreImages { .. } => None,
+        },
+    }
 }
 
 impl UndoView {
@@ -490,13 +521,7 @@ impl UndoView {
                 rows.sort_by_key(|&(created_at, id)| std::cmp::Reverse((created_at, id)));
                 rows.into_iter()
                     .take(UNDO_RECENT_WINDOW)
-                    .filter_map(|(_, id)| {
-                        journal.entry(id).map(|entry| UndoLabel {
-                            id,
-                            label: command_label(&entry.command),
-                            payload: command_payload(&entry.command),
-                        })
-                    })
+                    .filter_map(|(_, id)| journal.entry(id).map(undo_label_of))
                     .collect()
             }
             None => Vec::new(),
@@ -506,16 +531,13 @@ impl UndoView {
             can_redo,
             head_label: head.map(|entry| command_label(&entry.command)),
             redo_delete: redo_delete_target(journal, journal.head),
+            total_recent: journal.entries.len(),
             recent: journal
                 .entries
                 .iter()
                 .rev()
                 .take(UNDO_RECENT_WINDOW)
-                .map(|entry| UndoLabel {
-                    id: entry.id,
-                    label: command_label(&entry.command),
-                    payload: command_payload(&entry.command),
-                })
+                .map(undo_label_of)
                 .collect(),
             branch_children,
         }
@@ -545,6 +567,11 @@ impl UndoView {
         // UF2 (N1): `branch_children` stays a global-line projection —
         // the board-scoped picker ships with #355's scoping vehicle,
         // so the per-board view carries the empty default.
+        let total_recent = journal
+            .entries
+            .iter()
+            .filter(|entry| entry.board == Some(board))
+            .count();
         UndoView {
             branch_children: Vec::new(),
             can_undo: head.is_some_and(|entry| entry.board == Some(board)),
@@ -553,17 +580,14 @@ impl UndoView {
                 .filter(|entry| entry.board == Some(board))
                 .map(|entry| command_label(&entry.command)),
             redo_delete: redo_delete_target_scoped(journal, journal.head, board),
+            total_recent,
             recent: journal
                 .entries
                 .iter()
                 .rev()
                 .filter(|entry| entry.board == Some(board))
                 .take(UNDO_RECENT_WINDOW)
-                .map(|entry| UndoLabel {
-                    id: entry.id,
-                    label: command_label(&entry.command),
-                    payload: command_payload(&entry.command),
-                })
+                .map(undo_label_of)
                 .collect(),
         }
     }

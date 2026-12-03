@@ -515,6 +515,7 @@ fn us3_s2_main_menu_dwell_regrey_stands() {
             can_redo: false,
             head_label: None,
             recent: vec![],
+            total_recent: 0,
             branch_children: Vec::new(),
             redo_delete: None,
         };

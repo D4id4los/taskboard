@@ -123,6 +123,7 @@ impl Preset {
             ContextId::HabitHistory,
             ContextId::HabitQuota,
             ContextId::BoardColorPick,
+            ContextId::UndoPicker,
             // The alarm window (T-22, #805): a total mask like the
             // other modal surfaces — while the window holds, it owns
             // the keyboard exactly as a modal should (the window's
@@ -933,6 +934,11 @@ static STANDARD_S1: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::MenuPrevious, ContextId::Menu, &["Up"]),
     (ActionId::MenuInvoke, ContextId::Menu, &["Return"]),
     (ActionId::MenuDismiss, ContextId::Menu, &["Escape"]),
+    // UndoPicker (#1693, Batch 2a ruling 8b): the same CUA menu vocabulary.
+    (ActionId::MenuNext, ContextId::UndoPicker, &["Down"]),
+    (ActionId::MenuPrevious, ContextId::UndoPicker, &["Up"]),
+    (ActionId::MenuInvoke, ContextId::UndoPicker, &["Return"]),
+    (ActionId::MenuDismiss, ContextId::UndoPicker, &["Escape"]),
     // Palette (#348): the same CUA vocabulary as the menu; Return is
     // bound in the head context so the capture layer consumes it
     // before the field's `accepted` — Activate is jump-to.
@@ -1633,6 +1639,13 @@ static EMACS_S1: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::MenuInvoke, ContextId::Menu, &["Return"]),
     (ActionId::MenuDismiss, ContextId::Menu, &["Ctrl+g"]),
     (ActionId::MenuDismiss, ContextId::Menu, &["Escape"]),
+    // UndoPicker (#1693, Batch 2a ruling 8b): the Emacs menu vocabulary;
+    // both Ctrl+g and Escape dismiss.
+    (ActionId::MenuNext, ContextId::UndoPicker, &["Ctrl+n"]),
+    (ActionId::MenuPrevious, ContextId::UndoPicker, &["Ctrl+p"]),
+    (ActionId::MenuInvoke, ContextId::UndoPicker, &["Return"]),
+    (ActionId::MenuDismiss, ContextId::UndoPicker, &["Ctrl+g"]),
+    (ActionId::MenuDismiss, ContextId::UndoPicker, &["Escape"]),
     // Palette (#348): the emacs menu vocabulary; both dismissals ride.
     (ActionId::MenuNext, ContextId::Palette, &["Ctrl+n"]),
     (ActionId::MenuPrevious, ContextId::Palette, &["Ctrl+p"]),
@@ -1968,6 +1981,11 @@ static VI_S0B: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::MenuPrevious, ContextId::Menu, &["k"]),
     (ActionId::MenuInvoke, ContextId::Menu, &["Return"]),
     (ActionId::MenuDismiss, ContextId::Menu, &["Escape"]),
+    // UndoPicker (#1693, Batch 2a ruling 8b): the Vi menu vocabulary.
+    (ActionId::MenuNext, ContextId::UndoPicker, &["j"]),
+    (ActionId::MenuPrevious, ContextId::UndoPicker, &["k"]),
+    (ActionId::MenuInvoke, ContextId::UndoPicker, &["Return"]),
+    (ActionId::MenuDismiss, ContextId::UndoPicker, &["Escape"]),
     // Palette (#348): arrows, not j/k — the palette has a text field,
     // so j/k are printables that must reach it.
     (ActionId::MenuNext, ContextId::Palette, &["Down"]),

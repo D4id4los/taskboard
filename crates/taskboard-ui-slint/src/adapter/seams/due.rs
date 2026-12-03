@@ -707,15 +707,8 @@ impl Adapter {
             None if index == 1 => self.undo_picker_commit(window, |a, window| {
                 a.route(window, ActionId::AppRedo);
             }),
-            Some((target, false)) => self.undo_picker_commit(window, move |a, _window| {
-                a.send(taskboard_domain::StateCommand::UndoTo { target });
-            }),
-            Some((target, true)) => self.undo_picker_commit(window, move |a, _window| {
-                a.send(taskboard_domain::StateCommand::RedoTo {
-                    target,
-                    consent: taskboard_domain::RedoConsent::None,
-                });
-            }),
+            Some((target, false)) => self.pick_undo_target(window, target),
+            Some((target, true)) => self.pick_undo_branch(window, target),
             // A cursor past the projection's rows (a refresh shrank
             // the windows between the stroke and the invoke): the
             // close with nothing dispatched — the AC-4 shape.

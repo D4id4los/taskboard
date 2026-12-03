@@ -221,20 +221,12 @@ struct Exemption {
 }
 
 /// Surfaces known to violate the scope-head / preset-binding invariant today.
-const SCOPE_EXEMPTIONS: &[Exemption] = &[Exemption {
-    surface: ModalSurface::UndoPicker,
-    issue: "#1693",
-    reason: "needs-design (OBS-14): shell.undo_picker is read nowhere in keyscope::scope_stack; no context head is armed and Escape/C-g resolve Global::TaskMoveCancel / AppRedo prefix instead of MenuDismiss",
-}];
+const SCOPE_EXEMPTIONS: &[Exemption] = &[];
 
 /// Surfaces known to leave the overlay open on raw `Escape` in the live
-/// mounted window today. Note `BoardColorPick` is NOT listed here — its
-/// raw-stroke Escape dismissal is enforced across all three presets.
-const HARNESS_EXEMPTIONS: &[Exemption] = &[Exemption {
-    surface: ModalSurface::UndoPicker,
-    issue: "#1693",
-    reason: "needs-design (OBS-14): raw Escape / Ctrl+g leaves undo_picker_open == true in Standard, Emacs, and Vi",
-}];
+/// mounted window today. Note `BoardColorPick` and `UndoPicker` are NOT listed
+/// here — raw-stroke Escape dismissal is enforced across all three presets.
+const HARNESS_EXEMPTIONS: &[Exemption] = &[];
 
 /// Surfaces whose `Escape` dismissal passes in every preset (enforced above)
 /// but whose Emacs `Ctrl+g` head binding currently fails to close the overlay.
@@ -280,6 +272,7 @@ impl ModalSurface {
                 | Self::HabitHistory
                 | Self::HabitQuota
                 | Self::BoardColorPick
+                | Self::UndoPicker
         )
     }
 

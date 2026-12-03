@@ -34,6 +34,7 @@ undo:
     - id: 00000000-0000-0000-0000-000000000003
       label: Create stack
       payload: stack
+  total_recent: 4
   branch_children:
     - id: 00000000-0000-0000-0000-00000000000e
       label: Remove reminder rule
