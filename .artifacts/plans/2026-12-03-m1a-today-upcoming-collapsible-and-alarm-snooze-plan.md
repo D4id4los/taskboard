@@ -122,3 +122,19 @@ Following the exact `due_soon_days` pattern across:
   - Today desktop goldens: `today-0.5-*.png`, `today-1.5-1000.png`, `today-2.0-1000.png`, `today-3.0-*.png`, `today-habits-1.0-1000.png`, `today-light-1.0-1000.png`, `today-two-column-1.0-1600.png`, `today-two-column-light-1.0-1600.png`.
   - Settings goldens: `settings-1.0-600.png`, `settings-1.0-1000.png`, `settings-1.0-1500.png`, `settings-light-1.0-1000.png`.
   - Expected **unchanged**: `today-empty-1.0-1000.png`, `kiosk-today-0.5-1000.png`, `today-habits-kiosk-0.5-1000.png` (kiosk has `collapsible: false`, no chevron), `alarm-window-*.png`.
+  - **Implementation findings (stage 2, 2026-12-03 — the measured drift
+    set)**: the disclosure chevron renders on EVERY desktop section
+    header (task sections, Habits, Timers — the adoption's letter), and
+    the today view sits behind every translucent overlay capture
+    (action-menu, capture/focus overlays, review-walk, search-palette,
+    notification), so those goldens inherit the header's chevron-scale
+    change (~850 px each at scale 1.0 — one icon's anti-aliasing). The
+    measured set is 34 files: the today desktop family, the settings
+    family, and that overlay family; `today-habits-kiosk-0.5` and
+    `alarm-window-*` stayed identical, `today-empty` drifted only by
+    the Timers header's chevron (855 px), and `kiosk-today-0.5-1000`
+    carries a 14-px residue — a scrollbar-thumb convergence flip on
+    the Overdue section's borderline ListView from the five-section
+    model arity (the kiosk laws themselves — no chevron,
+    non-collapsible, board filter — are typed-verified by
+    `us3_s4_kiosk_stays_expanded_and_non_collapsible`).

@@ -196,7 +196,7 @@ Header row is a parser contract — do not rename or reorder columns. -->
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
 | US-1/S1 | Today view (`TodayView`) | Open Today with a tomorrow-scheduled task and `upcoming_days = 7` | — display only | Upcoming section mounts between Due today and Done showing the task row and count | If `upcoming_days = 0` or no upcoming tasks exist, section unmounts cleanly |
-| US-1/S2 | Today view (`TodayView`) | Press `j` / `k` to walk across Due today → Upcoming → Done | `ActionId::FocusNext` / `ActionId::FocusPrev` | Focus enters Upcoming rows in order and advances to Done | If Upcoming is empty, walk skips directly to Done |
+| US-1/S2 | Today view (`TodayView`) | Press `j` / `k` to walk across Due today → Upcoming → Done | `ActionId::NavNextItem` / `ActionId::NavPrevItem` | Focus enters Upcoming rows in order and advances to Done | If Upcoming is empty, walk skips directly to Done |
 
 ### US-2 — Configure promoted time constants in Settings (including Alarm Window Snooze)
 
@@ -213,7 +213,7 @@ Header row is a parser contract — do not rename or reorder columns. -->
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
 | US-3/S1 | Today view (`SectionHeader` on a task/habits/timers section) | Click section header to collapse | `today-section-toggled(section_key)` (adapter display state) | Section body unmounts (`if`-gated), chevron flips to collapsed, count badge stays visible | Clicking again expands the section immediately; kiosk disables toggle |
-| US-3/S2 | Today view (`TodayView`) | Press `j` / `k` while a section is collapsed | `ActionId::FocusNext` / `ActionId::FocusPrev` | Walk skips collapsed section rows and lands on next visible row | If all sections are collapsed, focus clears cleanly without panic |
+| US-3/S2 | Today view (`TodayView`) | Press `j` / `k` while a section is collapsed | `ActionId::NavNextItem` / `ActionId::NavPrevItem` | Walk skips collapsed section rows and lands on next visible row | If all sections are collapsed, focus clears cleanly without panic |
 
 ## 5. Interaction flows
 
@@ -246,13 +246,13 @@ Header row is a parser contract — do not rename or reorder columns. -->
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | `crates/taskboard-ui-slint/ui/views/today-view.slint` | `TodaySectionBlock` | `row-activated` | `adapter/today.rs` | `ActionId::FocusNext` | — (display/walk) | `TodayRow::Task` | US-1/S1, US-1/S2 | `today_upcoming_and_collapsible_journeys.rs::us1_s1_s2_upcoming_section_renders_and_walks` |
-| W-2 | `crates/taskboard-ui-slint/ui/widgets/section-header.slint` | `SectionHeader` | `toggled` | `adapter/today.rs` | — | — (adapter display state) | `TodaySectionKey` | US-3/S1, US-3/S2 | `today_upcoming_and_collapsible_journeys.rs::us3_s1_s2_today_section_collapses_and_walk_skips` |
-| W-3 | `crates/taskboard-ui-slint/ui/views/settings-view.slint` | `TextField` (Upcoming days) | `settings-commit` | `adapter/settings_vm.rs` | — | `UiRequest::SetUpcomingDays` | — | US-2/S1 | `settings_time_constants_journeys.rs::us2_s1_upcoming_days_setting_updates_today` |
-| W-4 | `crates/taskboard-ui-slint/ui/views/settings-view.slint` | `TextField` (Review windows) | `settings-commit` | `adapter/settings_vm.rs` | — | `UiRequest::SetReviewWindowShortDays`, `UiRequest::SetReviewWindowLongDays` | — | US-2/S2 | `settings_time_constants_journeys.rs::us2_s2_review_windows_setting_updates_review` |
-| W-5 | `crates/taskboard-ui-slint/ui/views/settings-view.slint` | `TextField` (Snooze postpone & spans) | `settings-commit` | `adapter/settings_vm.rs` | — | `UiRequest::SetSnoozePostponeMins`, `UiRequest::SetSnoozeSpansMins` | — | US-2/S3 | `settings_time_constants_journeys.rs::us2_s3_snooze_settings_update_verb_and_flyout` |
-| W-6 | `crates/taskboard-ui-slint/ui/views/settings-view.slint` | `TextField` (Alarm window snooze) | `settings-commit` | `adapter/settings_vm.rs` | — | `UiRequest::SetAlarmWindowSnoozeMins`, `StateCommand::SnoozeReminder` | — | US-2/S4 | `settings_time_constants_journeys.rs::us2_s4_alarm_window_snooze_setting_honored` |
-| W-7 | `crates/taskboard-ui-slint/ui/views/settings-view.slint` | `TextField` (Timer presets) | `settings-commit` | `adapter/settings_vm.rs` | — | `UiRequest::SetTimerPresetMins` | — | US-2/S5 | `settings_time_constants_journeys.rs::us2_s5_timer_presets_setting_updates_setter` |
+| W-1 | `crates/taskboard-ui-slint/ui/views/today-view.slint` | `TodaySectionBlock` | `row-activated` | `adapter/today.rs` | `ActionId::NavNextItem` | — (display/walk) | `TodayRow::Task` | US-1/S1, US-1/S2 | `today_upcoming_and_collapsible_journeys.rs::us1_s1_upcoming_section_renders_between_due_and_done`, `today_upcoming_and_collapsible_journeys.rs::us1_s2_upcoming_rows_walk_in_display_order` |
+| W-2 | `crates/taskboard-ui-slint/ui/widgets/section-header.slint` | `SectionHeader` | `toggled` | `adapter/today.rs` | — | — (adapter display state) | `TodaySectionKey` | US-3/S1, US-3/S2 | `today_upcoming_and_collapsible_journeys.rs::us3_s1_today_section_collapses_and_reexpands`, `today_upcoming_and_collapsible_journeys.rs::us3_s2_the_walk_skips_the_collapsed_section` |
+| W-3 | `crates/taskboard-ui-slint/ui/views/settings-view.slint` | `TextField` (Upcoming days) | `general-committed` | `adapter/settings_vm.rs` | — | `UiRequest::SetUpcomingDays` | — | US-2/S1 | `settings_time_constants_journeys.rs::us2_s1_upcoming_days_setting_updates_today` |
+| W-4 | `crates/taskboard-ui-slint/ui/views/settings-view.slint` | `TextField` (Review windows) | `general-committed` | `adapter/settings_vm.rs` | — | `UiRequest::SetReviewWindowShortDays`; `UiRequest::SetReviewWindowLongDays` | — | US-2/S2 | `settings_time_constants_journeys.rs::us2_s2_review_windows_setting_updates_review` |
+| W-5 | `crates/taskboard-ui-slint/ui/views/settings-view.slint` | `TextField` (Snooze postpone & spans) | `general-committed` | `adapter/settings_vm.rs` | — | `UiRequest::SetSnoozePostponeMins`; `UiRequest::SetSnoozeSpansMins` | — | US-2/S3 | `settings_time_constants_journeys.rs::us2_s3_snooze_settings_update_verb_and_flyout` |
+| W-6 | `crates/taskboard-ui-slint/ui/views/settings-view.slint` | `TextField` (Alarm window snooze) | `general-committed` | `adapter/settings_vm.rs` | — | `UiRequest::SetAlarmWindowSnoozeMins`; `StateCommand::SnoozeReminder` | — | US-2/S4 | `settings_time_constants_journeys.rs::us2_s4_alarm_window_snooze_setting_honored` |
+| W-7 | `crates/taskboard-ui-slint/ui/views/settings-view.slint` | `TextField` (Timer presets) | `general-committed` | `adapter/settings_vm.rs` | — | `UiRequest::SetTimerPresetMins` | — | US-2/S5 | `settings_time_constants_journeys.rs::us2_s5_timer_presets_setting_updates_setter` |
 
 ## 7. Command-contract delta
 
@@ -275,8 +275,10 @@ reorder columns. -->
 ## 8. Verification plan
 
 - **Journey tests** (step-ID-named):
-  - `today_upcoming_and_collapsible_journeys.rs::us1_s1_s2_upcoming_section_renders_and_walks`
-  - `today_upcoming_and_collapsible_journeys.rs::us3_s1_s2_today_section_collapses_and_walk_skips`
+  - `today_upcoming_and_collapsible_journeys.rs::us1_s1_upcoming_section_renders_between_due_and_done`
+  - `today_upcoming_and_collapsible_journeys.rs::us1_s2_upcoming_rows_walk_in_display_order`
+  - `today_upcoming_and_collapsible_journeys.rs::us3_s1_today_section_collapses_and_reexpands`
+  - `today_upcoming_and_collapsible_journeys.rs::us3_s2_the_walk_skips_the_collapsed_section`
   - `settings_time_constants_journeys.rs::us2_s1_upcoming_days_setting_updates_today`
   - `settings_time_constants_journeys.rs::us2_s2_review_windows_setting_updates_review`
   - `settings_time_constants_journeys.rs::us2_s3_snooze_settings_update_verb_and_flyout`
