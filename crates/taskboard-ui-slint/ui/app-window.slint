@@ -255,6 +255,8 @@ export component AppWindow inherits Window {
     in-out property <string> reflection-editor-energy-echo: "";
     in-out property <FieldValidity> reflection-editor-mood-validity: FieldValidity.neutral;
     in-out property <FieldValidity> reflection-editor-energy-validity: FieldValidity.neutral;
+    in-out property <int> reflection-editor-mood-value: 0;
+    in-out property <int> reflection-editor-energy-value: 0;
     in-out property <[ReflectionFlagChip]> reflection-editor-flags-model;
     in-out property <bool> reflection-remove-armed: false;
     pure callback reflection-row-activated(int);
@@ -533,7 +535,12 @@ export component AppWindow inherits Window {
     in-out property <string> walk-energy-seed: "";
     in-out property <FieldValidity> walk-mood-validity: FieldValidity.neutral;
     in-out property <FieldValidity> walk-energy-validity: FieldValidity.neutral;
+    in-out property <int> walk-mood-value: 0;
+    in-out property <int> walk-energy-value: 0;
+    in-out property <string> walk-notes-seed: "";
     pure callback walk-rating-edited(int, string);
+    // Optional free-form notes mirror (#1765, ruling Q40a).
+    callback walk-notes-edited(string);
     // The walk's seams: scrim, the row verbs (cursor row only), the
     // armed picker and date field, the prompt mirrors, and the commit
     // exits.
@@ -565,6 +572,7 @@ export component AppWindow inherits Window {
     // whole copy arrives pushed (the phrase fns' output); kiosk never
     // receives it (the model-side gate).
     in-out property <bool> review-card-visible: false;
+    in-out property <bool> review-card-done: false;
     in-out property <string> review-card-title;
     in-out property <string> review-card-body;
     in-out property <string> review-card-action;
@@ -816,6 +824,7 @@ export component AppWindow inherits Window {
                 habits-habit-restore-all-cancelled() => root.habits-habit-restore-all-cancelled();
                 tracked-activated(i) => root.today-tracked-activated(i);
                 review-card-visible: root.review-card-visible;
+                review-card-done: root.review-card-done;
                 review-card-title: root.review-card-title;
                 review-card-body: root.review-card-body;
                 review-card-action: root.review-card-action;
@@ -902,6 +911,8 @@ export component AppWindow inherits Window {
                 reflection-editor-energy-echo: root.reflection-editor-energy-echo;
                 reflection-editor-mood-validity: root.reflection-editor-mood-validity;
                 reflection-editor-energy-validity: root.reflection-editor-energy-validity;
+                reflection-editor-mood-value: root.reflection-editor-mood-value;
+                reflection-editor-energy-value: root.reflection-editor-energy-value;
                 reflection-editor-flags: root.reflection-editor-flags-model;
                 reflection-remove-armed: root.reflection-remove-armed;
                 reflection-row-activated(r) => root.reflection-row-activated(r);
@@ -2194,6 +2205,9 @@ export component AppWindow inherits Window {
                 energy-seed: root.walk-energy-seed;
                 mood-validity: root.walk-mood-validity;
                 energy-validity: root.walk-energy-validity;
+                mood-value: root.walk-mood-value;
+                energy-value: root.walk-energy-value;
+                notes-seed: root.walk-notes-seed;
                 plan: root.plan-model;
                 plan-time-text: root.plan-time-text;
                 plan-effort-text: root.plan-effort-text;
@@ -2219,6 +2233,7 @@ export component AppWindow inherits Window {
                 date-edited(text) => root.walk-date-edited(text);
                 date-commit-clicked() => root.walk-date-commit-clicked();
                 answer-edited(index, text) => root.walk-answer-edited(index, text);
+                notes-edited(text) => root.walk-notes-edited(text);
                 walk-rating-edited(kind, text) => root.walk-rating-edited(kind, text);
                 record-clicked() => root.walk-record-clicked();
                 finish-clicked() => root.walk-finish-clicked();

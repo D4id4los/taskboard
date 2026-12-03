@@ -191,6 +191,9 @@ pub(crate) struct PlanPlaceState {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct WalkState {
     pub(crate) answers: Vec<String>,
+    /// Optional free-form notes (#1765, ruling Q40a): folded into
+    /// `ReflectionEntry.text` alongside prompt answers at Record.
+    pub(crate) notes: String,
     /// The rating drafts (#1431): the T-15 text grammar — empty is
     /// the neutral unrated; a valid `1..=5` mints at Record. They
     /// share the answers' lifecycle (the level's death is the clear).
@@ -306,6 +309,7 @@ impl LevelState {
                 }),
                 crate::surfaces::FlowTag::ReviewWalk => Self::Walk(WalkState {
                     answers: Vec::new(),
+                    notes: String::new(),
                     mood_text: String::new(),
                     energy_text: String::new(),
                     anchor: FocusAnchor::None,

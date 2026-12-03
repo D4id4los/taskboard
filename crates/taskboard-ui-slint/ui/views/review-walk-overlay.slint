@@ -19,6 +19,7 @@
 import { Theme, Typography, RoleText } from "../theme.slint";
 import { TextButton, TextButtonSize, TextButtonEmphasis } from "../widgets/text-button.slint";
 import { MultiLineEditor } from "../widgets/multi-line-editor.slint";
+import { RatingScale } from "../widgets/rating-scale.slint";
 import { TextField, FieldValidity } from "../widgets/text-field.slint";
 import { ListView } from "../widgets/listview.slint";
 import { DialogButtonModel } from "../widgets/modal-dialog-host.slint";
@@ -41,8 +42,10 @@ export struct WalkRowModel {
 export struct ReviewWalkModel {
     // The overlay's visibility mirrors the `Flow::ReviewWalk` flow.
     open: bool,
-    // The walk header (C4).
+    // The walk header (C4): cadence/date secondary context.
     header: string,
+    // The current stage's activity-oriented display heading (#1433, ruling 21a).
+    stage-title: string,
     // The progress strip: the guided journey's stages, in walk order.
     strip: [WalkStageStripRow],
     // The current stage's rows.
@@ -128,6 +131,11 @@ export component ReviewWalkOverlay inherits Rectangle {
     in property <string> energy-seed;
     in property <FieldValidity> mood-validity: FieldValidity.neutral;
     in property <FieldValidity> energy-validity: FieldValidity.neutral;
+    // The RatingScale values (0 = unrated, 1..=5; #1765, ruling Q40a).
+    in property <int> mood-value: 0;
+    in property <int> energy-value: 0;
+    // The optional free-form Notes editor's one-shot mount seed (#1765).
+    in property <string> notes-seed;
     // The embedded planner's mirrors (J4 US-3: the same plan model
     // and text buffers the standalone surface reads; D-2).
     in property <PlanModel> plan;
@@ -155,6 +163,8 @@ export component ReviewWalkOverlay inherits Rectangle {
     callback date-edited(string);
     callback date-commit-clicked();
     callback answer-edited(int, string);
+    // Optional free-form notes mirror (#1765, ruling Q40a).
+    callback notes-edited(string);
     // The rating drafts' seam (#1431): kind 0 = mood, 1 = energy —
     // the T-15 editor's text grammar verbatim.
     callback walk-rating-edited(int, string);
@@ -172,23 +182,33 @@ export component ReviewWalkOverlay inherits Rectangle {
         padding: Theme.space-2;
         spacing: Theme.space-2;
 
-        HorizontalLayout {
+        VerticalLayout {
             vertical-stretch: 0;
-            spacing: Theme.space-3;
-            RoleText {
+            spacing: Theme.space-1;
+            HorizontalLayout {
                 vertical-stretch: 0;
-                role: Typography.display;
-                text: root.model.header;
-            }
-            Rectangle {
-                horizontal-stretch: 1;
+                spacing: Theme.space-3;
+                RoleText {
+                    vertical-stretch: 0;
+                    role: Typography.display;
+                    text: root.model.stage-title;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                RoleText {
+                    vertical-stretch: 0;
+                    role: Typography.caption;
+                    text-color: Theme.text-secondary;
+                    text: root.model.stage-position;
+                    vertical-alignment: center;
+                }
             }
             RoleText {
                 vertical-stretch: 0;
                 role: Typography.caption;
                 text-color: Theme.text-secondary;
-                text: root.model.stage-position;
-                vertical-alignment: center;
+                text: root.model.header;
             }
         }
 
@@ -242,28 +262,48 @@ export component ReviewWalkOverlay inherits Rectangle {
             }
         }
 
-        // The prompts' rating row (#1431): the T-15 inline editor's
-        // two-field grammar verbatim — the ratings are optional
-        // inputs, blank is the neutral unrated, an invalid draft
-        // refuses the record (nothing dispatches).
+        // Optional free-form notes (#1765, ruling Q40a): folded into
+        // `ReflectionEntry.text` alongside curated prompt answers.
+        if (root.model.stage-kind == 2): VerticalLayout {
+            vertical-stretch: 0;
+            spacing: Theme.space-1;
+            RoleText {
+                vertical-stretch: 0;
+                role: Typography.caption;
+                text: "Notes (optional)";
+            }
+            MultiLineEditor {
+                vertical-stretch: 0;
+                height: Theme.space-6 * 3;
+                editing: true;
+                text: root.notes-seed;
+                initial-text: root.notes-seed;
+                label: "Notes";
+                edited(text) => root.notes-edited(text);
+            }
+        }
+
+        // The prompts' rating row (#1431, #1765 ruling Q40a): reusable
+        // 5-step Mood/Energy rating scales with visible captions, pole
+        // labels, click-to-toggle, and keyboard parity.
         if (root.model.stage-kind == 2): HorizontalLayout {
             vertical-stretch: 0;
-            spacing: Theme.space-2;
-            TextField {
+            spacing: Theme.space-3;
+            RatingScale {
                 horizontal-stretch: 1;
-                placeholder: "1..=5 · empty = clear";
-                label: "Mood (1-5, empty clears)";
-                text: root.mood-seed;
-                validity: root.mood-validity;
-                edited(text) => { root.walk-rating-edited(0, text); }
+                caption: "Mood";
+                low-label: "1 = Low";
+                high-label: "5 = High";
+                value: root.mood-value;
+                rated(v) => { root.walk-rating-edited(0, v == 0 ? "" : "" + v); }
             }
-            TextField {
+            RatingScale {
                 horizontal-stretch: 1;
-                placeholder: "1..=5 · empty = clear";
-                label: "Energy (1-5, empty clears)";
-                text: root.energy-seed;
-                validity: root.energy-validity;
-                edited(text) => { root.walk-rating-edited(1, text); }
+                caption: "Energy";
+                low-label: "1 = Exhausted";
+                high-label: "5 = Energised";
+                value: root.energy-value;
+                rated(v) => { root.walk-rating-edited(1, v == 0 ? "" : "" + v); }
             }
         }
 

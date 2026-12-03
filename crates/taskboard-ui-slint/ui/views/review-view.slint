@@ -19,6 +19,7 @@ import { StatBars, StatBarModel } from "../widgets/stat-bars.slint";
 import { IconButton, IconKind } from "../widgets/icon-button.slint";
 import { Tone } from "../theme.slint";
 import { TextField, FieldValidity } from "../widgets/text-field.slint";
+import { RatingScale } from "../widgets/rating-scale.slint";
 import { LabeledValueRow } from "../widgets/labeled-value-row.slint";
 import { ActionChip } from "../widgets/action-chip.slint";
 
@@ -291,6 +292,8 @@ export component ReviewView inherits FocusScope {
     in property <string> reflection-editor-energy-echo: "";
     in property <FieldValidity> reflection-editor-mood-validity: FieldValidity.neutral;
     in property <FieldValidity> reflection-editor-energy-validity: FieldValidity.neutral;
+    in property <int> reflection-editor-mood-value: 0;
+    in property <int> reflection-editor-energy-value: 0;
     in property <[ReflectionFlagChip]> reflection-editor-flags;
     in property <bool> reflection-remove-armed: false;
     callback reflection-row-activated(int);
@@ -549,24 +552,22 @@ export component ReviewView inherits FocusScope {
                             }
                         }
                         HorizontalLayout {
-                            spacing: Theme.space-2;
-                            reflection-mood-field := TextField {
+                            spacing: Theme.space-3;
+                            RatingScale {
                                 horizontal-stretch: 1;
-                                placeholder: "1..=5 · empty = clear";
-                                label: "Mood (1-5, empty clears)";
-                                text: root.reflection-editor-mood-echo;
-                                validity: root.reflection-editor-mood-validity;
-                                autofocus: false;
-                                edited(text) => { root.reflection-editor-mood-edited(text); }
+                                caption: "Mood";
+                                low-label: "1 = Low";
+                                high-label: "5 = High";
+                                value: root.reflection-editor-mood-value;
+                                rated(v) => { root.reflection-editor-mood-edited(v == 0 ? "" : "" + v); }
                             }
-                            reflection-energy-field := TextField {
+                            RatingScale {
                                 horizontal-stretch: 1;
-                                placeholder: "1..=5 · empty = clear";
-                                label: "Energy (1-5, empty clears)";
-                                text: root.reflection-editor-energy-echo;
-                                validity: root.reflection-editor-energy-validity;
-                                autofocus: false;
-                                edited(text) => { root.reflection-editor-energy-edited(text); }
+                                caption: "Energy";
+                                low-label: "1 = Exhausted";
+                                high-label: "5 = Energised";
+                                value: root.reflection-editor-energy-value;
+                                rated(v) => { root.reflection-editor-energy-edited(v == 0 ? "" : "" + v); }
                             }
                         }
                         HorizontalLayout {

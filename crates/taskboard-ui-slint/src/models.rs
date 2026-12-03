@@ -365,6 +365,11 @@ pub struct PushModels {
     /// transition — a re-push must never clobber a field the user is
     /// typing into (the focus-overlay seed's rule).
     walk_prompts_open: bool,
+    /// Persistent handle for the review walk's dialog buttons (#1765):
+    /// diffed in place so refreshes during the Prompts stage (e.g.
+    /// `RatingScale` edits or background sync) never re-instantiate
+    /// `DialogButton` delegates and steal focus via `init => take-initial-focus`.
+    walk_buttons: MirroredRows<crate::DialogButtonModel>,
     /// The abort confirm's arm (J4 D-6): the adapter sets it before
     /// the pass; the model mirror mounts the nested confirm host.
     pub(crate) walk_abort_armed: bool,
@@ -4011,28 +4016,37 @@ fn push_today(
     }
     tables.today_tasks = today_tasks;
     tables.today_section_rows = section_rows;
-    // The surfacing card (DR-7 D-J10, #638): derived-at-read on the
-    // existing wall-minute repaint — no tick, no persistence, no
-    // dismissal state. The kiosk gate lives HERE (model-side, the
-    // `push_notifications` pattern): the appliance never receives a
-    // card, even if the flow layers drifted.
-    let card = if kiosk {
-        None
+    // The surfacing card (DR-7 D-J10, #638; #1434 ruling 22a): derived-at-read
+    // on the existing wall-minute repaint — no tick, no persistence, no
+    // dismissal state. When a live Day entry exists for `latest_closed`, both
+    // desktop and kiosk show the read-only completed status card (`done = true`).
+    // When unreviewed, only desktop shows the interactive due card (`done = false`);
+    // kiosk stays hidden.
+    if let Some(done_day) = presentation::review_done_day(&state.reflection, calendar, day.now) {
+        window.set_review_card_visible(true);
+        window.set_review_card_done(true);
+        window.set_review_card_title(SharedString::from(presentation::review_done_title()));
+        window.set_review_card_body(SharedString::from(presentation::review_done_body(done_day)));
+        window.set_review_card_action(SharedString::new());
+    } else if !kiosk
+        && let Some(due) = taskboard_domain::review_due(&state.reflection, calendar, day.now)
+    {
+        let due_day = due.window().day();
+        window.set_review_card_visible(true);
+        window.set_review_card_done(false);
+        window.set_review_card_title(SharedString::from(presentation::review_card_title(
+            taskboard_domain::ReviewCadence::Day,
+        )));
+        window.set_review_card_body(SharedString::from(presentation::review_card_body(
+            taskboard_domain::ReviewCadence::Day,
+            due_day,
+        )));
+        window.set_review_card_action(SharedString::from(presentation::review_card_action(
+            due_day,
+        )));
     } else {
-        taskboard_domain::review_due(&state.reflection, calendar, day.now).map(|due| {
-            let due_day = due.window().day();
-            presentation::ReviewCardRow {
-                title: presentation::review_card_title(taskboard_domain::ReviewCadence::Day),
-                body: presentation::review_card_body(taskboard_domain::ReviewCadence::Day, due_day),
-                action: presentation::review_card_action(due_day),
-            }
-        })
-    };
-    window.set_review_card_visible(card.is_some());
-    if let Some(card) = card {
-        window.set_review_card_title(SharedString::from(card.title));
-        window.set_review_card_body(SharedString::from(card.body));
-        window.set_review_card_action(SharedString::from(card.action));
+        window.set_review_card_visible(false);
+        window.set_review_card_done(false);
     }
     let sections_handle = models.today.handle_or_insert_with();
     mutations += models.today.diff(&section_models);
@@ -4157,6 +4171,7 @@ fn push_review_walk(
     let empty = || crate::ReviewWalkModel {
         open: false,
         header: SharedString::new(),
+        stage_title: SharedString::new(),
         strip: ModelRc::new(VecModel::<crate::WalkStageStripRow>::from(Vec::new())),
         rows: ModelRc::new(VecModel::<crate::WalkRowModel>::from(Vec::new())),
         stage_kind: 0,
@@ -4195,6 +4210,7 @@ fn push_review_walk(
         models.walk_prompts_open = false;
         window.set_walk_model(empty());
         window.set_walk_answer_seeds(ModelRc::new(VecModel::<SharedString>::from(Vec::new())));
+        window.set_walk_notes_seed(SharedString::new());
         return 0;
     };
     // The kiosk belt (D-J14 layer 3): the empty model on the
@@ -4382,7 +4398,7 @@ fn push_review_walk(
             models.walk_prompts_open = true;
             if mount {
                 // The mount-only seed (the focus-overlay note rule):
-                // the answers mirror adapter-side afterwards.
+                // the answers and notes mirror adapter-side afterwards.
                 window.set_walk_answer_seeds(ModelRc::new(VecModel::from(
                     template_for()
                         .prompts
@@ -4390,6 +4406,9 @@ fn push_review_walk(
                         .map(|_| SharedString::new())
                         .collect::<Vec<_>>(),
                 )));
+                window.set_walk_notes_seed(SharedString::from(
+                    vs.walk().map_or("", |walk| walk.notes.as_str()),
+                ));
             }
             (rows, 2, Vec::new(), 0, false, false)
         }
@@ -4412,9 +4431,18 @@ fn push_review_walk(
     let (file_label, keep_label) = presentation::walk_inbox_actions();
     let (tomorrow_label, pick_label, leave_label) = presentation::walk_carry_actions();
     let (record_label, finish_label) = presentation::walk_commit_actions();
+    let button_models: Vec<crate::DialogButtonModel> =
+        buttons.iter().map(|(model, _)| model.clone()).collect();
+    let buttons_handle = models.walk_buttons.handle_or_insert_with();
+    let _ = models.walk_buttons.diff(&button_models);
     window.set_walk_model(crate::ReviewWalkModel {
         open: true,
         header: SharedString::from(presentation::walk_header(cadence, reference)),
+        stage_title: SharedString::from(presentation::walk_stage_title(
+            stage,
+            cadence,
+            template_for(),
+        )),
         strip: ModelRc::new(VecModel::from(strip)),
         rows: ModelRc::new(VecModel::from(rows)),
         stage_kind,
@@ -4426,12 +4454,7 @@ fn push_review_walk(
         tally_recorded: tally.recorded,
         abort_confirm: models.walk_abort_armed,
         initial_focus_index,
-        buttons: ModelRc::new(VecModel::from(
-            buttons
-                .iter()
-                .map(|(model, _)| model.clone())
-                .collect::<Vec<_>>(),
-        )),
+        buttons: ModelRc::from(buttons_handle.clone()),
         button_codes: ModelRc::new(VecModel::from(
             buttons.iter().map(|(_, code)| *code).collect::<Vec<_>>(),
         )),

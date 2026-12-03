@@ -253,6 +253,7 @@ pub(in crate::adapter) fn install_review_ledger_seams(
     });
 }
 
+#[allow(clippy::too_many_lines)] // the seam bundle: one block per intent
 pub(in crate::adapter) fn install_review_walk_seams(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
@@ -338,6 +339,12 @@ pub(in crate::adapter) fn install_review_walk_seams(
     }
     walk.answers[index] = text.to_string();
     });
+    install_seam!(window: window.on_walk_notes_edited, adapter: adapter; [bare_mut] // slint: walk-notes-edited
+    bind mut (a), args (text), {        let Some(walk) = a.view_state.walk_mut() else {
+        return;
+    };
+    walk.notes = text.to_string();
+    });
     install_seam!(window: window.on_walk_rating_edited, adapter: adapter; // slint: walk-rating-edited
     bind mut (a, window), args (kind, text), {        let Some(walk) = a.view_state.walk_mut() else {
         return;
@@ -349,10 +356,10 @@ pub(in crate::adapter) fn install_review_walk_seams(
         0 => walk.mood_text = text.to_string(),
         _ => walk.energy_text = text.to_string(),
     }
-    // #1495: the validity flavour renders in the push path — force
-    // the pass so an invalid keystroke flavours THIS edit, not the
-    // next unrelated refresh (the #1035 reminder-seam precedent).
-    a.refresh_forced(&window);
+    // #1495 / #1765: push rating values + validity flavours synchronously
+    // without re-pushing `ReviewWalkModel`, keeping keyboard focus on the
+    // active `RatingScale` widget.
+    a.sync_walk_ratings(&window);
     });
     install_seam!(window: window.on_walk_record_clicked, adapter: adapter; // slint: walk-record-clicked
     bind mut (a, window), args (), {        a.route(&window, ActionId::ReviewRecord);

@@ -369,11 +369,15 @@ impl Adapter {
                     .iter()
                     .find(|template| template.cadence == cadence)
                     .expect("a curated template per cadence");
-                let answers = self
+                let (answers, notes) = self
                     .view_state
                     .walk()
-                    .map_or(Vec::new(), |walk| walk.answers.clone());
-                let text = taskboard_domain::compose_reflection_text(template, &answers);
+                    .map_or((Vec::new(), String::new()), |walk| {
+                        (walk.answers.clone(), walk.notes.clone())
+                    });
+                let text = taskboard_domain::compose_reflection_text_with_notes(
+                    template, &answers, &notes,
+                );
                 if text.is_empty() {
                     // The gentle end (DR-7 D-J9): an all-blank record
                     // dispatches nothing — never relying on a NoOp.

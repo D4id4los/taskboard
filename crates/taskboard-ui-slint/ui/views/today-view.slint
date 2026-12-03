@@ -405,12 +405,13 @@ component ReviewCardBlock inherits Rectangle {
     in property <string> card-title-text;
     in property <string> card-body-text;
     in property <string> card-action-text;
+    in property <bool> card-done: false;
     callback card-clicked();
 
     background: Theme.surface;
     border-radius: Theme.radius-medium;
-    border-width: Theme.focus-ring-width;
-    border-color: Semantic.focus-ring;
+    border-width: root.card-done ? Theme.hairline-width : Theme.focus-ring-width;
+    border-color: root.card-done ? Semantic.success : Semantic.focus-ring;
     min-height: card-title.preferred-height + card-body.preferred-height
         + 2 * Theme.space-2;
     VerticalLayout {
@@ -419,6 +420,7 @@ component ReviewCardBlock inherits Rectangle {
         card-title := RoleText {
             vertical-stretch: 0;
             role: Typography.caption;
+            text-color: root.card-done ? Semantic.success : Theme.text-primary;
             text: root.card-title-text;
         }
         card-body := RoleText {
@@ -428,12 +430,12 @@ component ReviewCardBlock inherits Rectangle {
             text: root.card-body-text;
         }
     }
-    TouchArea {
+    if (!root.card-done): TouchArea {
         clicked => root.card-clicked();
+        accessible-role: AccessibleRole.button;
+        accessible-label: root.card-action-text;
+        accessible-action-default => { root.card-clicked(); }
     }
-    accessible-role: AccessibleRole.button;
-    accessible-label: root.card-action-text;
-    accessible-action-default => { root.card-clicked(); }
 }
 
 export component TodayView inherits FocusScope {
@@ -566,6 +568,7 @@ export component TodayView inherits FocusScope {
     // `ListView`s, so the row-anchored compensation (#592) never
     // sees it.
     in property <bool> review-card-visible;
+    in property <bool> review-card-done;
     in property <string> review-card-title;
     in property <string> review-card-body;
     in property <string> review-card-action;
@@ -785,6 +788,7 @@ export component TodayView inherits FocusScope {
                             card-title-text: root.review-card-title;
                             card-body-text: root.review-card-body;
                             card-action-text: root.review-card-action;
+                            card-done: root.review-card-done;
                             card-clicked() => root.review-card-clicked();
                         }
                         Rectangle {
@@ -884,6 +888,7 @@ export component TodayView inherits FocusScope {
                         card-title-text: root.review-card-title;
                         card-body-text: root.review-card-body;
                         card-action-text: root.review-card-action;
+                        card-done: root.review-card-done;
                         card-clicked() => root.review-card-clicked();
                     }
                     if (root.today.empty): EmptyState {

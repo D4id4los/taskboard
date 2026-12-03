@@ -437,6 +437,21 @@ impl Adapter {
                     Self::set_feedback(window, KeyFeedback::None);
                     return false;
                 }
+                // #1765: `ReviewFileTargetPrev`/`ReviewFileTargetNext` bind bare
+                // Left/Right in `ContextId::ReviewWalk`, meaningful only while
+                // `Flow::WalkFilePick` is armed. Outside that picker (notably on
+                // the Prompts stage), yield Left/Right to the focused widget
+                // (e.g. `RatingScale`).
+                if matches!(
+                    id,
+                    ActionId::ReviewFileTargetPrev | ActionId::ReviewFileTargetNext
+                ) && !matches!(
+                    self.view_state.flow(),
+                    crate::view_state::Flow::WalkFilePick { .. }
+                ) {
+                    Self::set_feedback(window, KeyFeedback::None);
+                    return false;
+                }
                 Self::set_feedback(window, KeyFeedback::None);
                 // UX-R8 D-4's shift-walk extension: the named-key walk
                 // rows with shift held extend the selection instead of

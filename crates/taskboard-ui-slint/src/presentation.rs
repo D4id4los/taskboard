@@ -8943,6 +8943,74 @@ pub(crate) fn label_surface_contrast_low(hex: &str, surface_hex: &str) -> bool {
     contrast_ratio(trimmed, surface) < 3.0
 }
 
+/// Activity-oriented main display heading per Day Review walk stage
+/// (#1433, ruling 21a): promotes the current stage's activity into the
+/// overlay's primary display header while `walk_header` stays as
+/// secondary date/cadence context.
+#[must_use]
+pub fn walk_stage_title(
+    stage: crate::view_state::WalkStage,
+    cadence: taskboard_domain::ReviewCadence,
+    template: &taskboard_domain::ReflectionTemplate,
+) -> String {
+    use crate::view_state::WalkStage;
+    match stage {
+        WalkStage::Entry => "Start your day review".to_owned(),
+        WalkStage::Inbox => "Triage your inbox".to_owned(),
+        WalkStage::CarryForward => "Carry forward unfinished work".to_owned(),
+        WalkStage::Planner => "Plan tomorrow".to_owned(),
+        WalkStage::Prompts => match cadence {
+            taskboard_domain::ReviewCadence::Day => "Reflect on your day".to_owned(),
+            taskboard_domain::ReviewCadence::Week | taskboard_domain::ReviewCadence::Month => {
+                template.name.to_owned()
+            }
+        },
+        WalkStage::Complete => "Day review complete".to_owned(),
+    }
+}
+
+/// Durable post-review feedback check (#1434, ruling 22a): returns
+/// `Some(latest_closed)` iff a live `ReviewCadence::Day` entry exists
+/// for `calendar.today(now)`'s predecessor day. Mirrors `review_due`'s
+/// single latest-closed-day window and label-match discipline.
+#[must_use]
+pub fn review_done_day(
+    reflection: &taskboard_domain::ReflectionState,
+    calendar: taskboard_domain::DayCalendar,
+    now: DateTime<Utc>,
+) -> Option<chrono::NaiveDate> {
+    let latest_closed = calendar.today(now).pred_opt()?;
+    reflection
+        .live_entries()
+        .any(|entry| {
+            entry.cadence == taskboard_domain::ReviewCadence::Day && entry.day == latest_closed
+        })
+        .then_some(latest_closed)
+}
+
+/// The durable post-review card's title (#1434, ruling 22a).
+#[must_use]
+pub const fn review_done_title() -> &'static str {
+    "Day review: done ✓"
+}
+
+/// The durable post-review card's body phrase (#1434, ruling 22a).
+#[must_use]
+pub fn review_done_body(day: chrono::NaiveDate) -> String {
+    format!("{} reviewed.", review_day_phrase(day))
+}
+
+/// Maps a rating text draft onto the `RatingScale` widget's `0..=5`
+/// value (`0` = unrated, `1..=5` = valid `Rating`; #1765, ruling Q40a).
+#[must_use]
+pub fn rating_draft_value(draft: &str) -> i32 {
+    draft
+        .parse::<u8>()
+        .ok()
+        .and_then(|n| taskboard_domain::reflection::Rating::try_new(n).ok())
+        .map_or(0, |rating| i32::from(rating.get()))
+}
+
 #[cfg(test)]
 mod habit_history_tests {
     use super::*;
@@ -12361,5 +12429,117 @@ mod chip_ink_tests {
             !label_surface_contrast_low("262a35", light_surface),
             "dark slate colour must not trigger low-contrast warning on light theme"
         );
+    }
+
+    #[test]
+    fn walk_stage_title_is_distinct_and_non_empty_for_every_stage() {
+        use crate::view_state::WalkStage;
+        let day_template = &taskboard_domain::DEFAULT_TEMPLATES[0];
+        let week_template = &taskboard_domain::DEFAULT_TEMPLATES[1];
+        let stages = [
+            WalkStage::Entry,
+            WalkStage::Inbox,
+            WalkStage::CarryForward,
+            WalkStage::Planner,
+            WalkStage::Prompts,
+            WalkStage::Complete,
+        ];
+        let titles: Vec<String> = stages
+            .into_iter()
+            .map(|stage| {
+                walk_stage_title(stage, taskboard_domain::ReviewCadence::Day, day_template)
+            })
+            .collect();
+        for title in &titles {
+            assert!(
+                !title.is_empty(),
+                "every walk stage carries a display title"
+            );
+        }
+        let unique: std::collections::BTreeSet<&str> = titles.iter().map(String::as_str).collect();
+        assert_eq!(
+            unique.len(),
+            stages.len(),
+            "every walk stage title must be distinct"
+        );
+        assert_eq!(
+            walk_stage_title(
+                WalkStage::Prompts,
+                taskboard_domain::ReviewCadence::Week,
+                week_template,
+            ),
+            week_template.name,
+            "non-day prompts stage falls back to template name"
+        );
+    }
+
+    #[test]
+    fn review_done_day_matches_only_live_day_entry_for_latest_closed() {
+        use chrono::TimeZone as _;
+        let calendar = taskboard_domain::DayCalendar {
+            day_start_time: chrono::NaiveTime::from_hms_opt(0, 0, 0).expect("midnight"),
+            offset: chrono::FixedOffset::east_opt(0).expect("utc"),
+        };
+        let now = chrono::Utc
+            .with_ymd_and_hms(2026, 12, 3, 12, 0, 0)
+            .single()
+            .expect("instant");
+        let yesterday = chrono::NaiveDate::from_ymd_opt(2026, 12, 2).expect("date");
+        let older = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).expect("date");
+        let win = taskboard_domain::review_window(
+            taskboard_domain::ReviewCadence::Day,
+            yesterday,
+            calendar,
+        );
+        let mk = |id: u128,
+                  cadence: taskboard_domain::ReviewCadence,
+                  day: chrono::NaiveDate,
+                  deleted: bool| taskboard_domain::ReflectionEntry {
+            id: taskboard_domain::ReflectionId::from_uuid(uuid::Uuid::from_u128(id)),
+            cadence,
+            day,
+            window_start: win.start(),
+            window_end: win.end(),
+            text: "ok".to_owned(),
+            attributes: taskboard_domain::ReflectionAttributes::default(),
+            created_at: now,
+            updated_at: now,
+            deleted,
+        };
+
+        let mut state = taskboard_domain::ReflectionState::default();
+        assert_eq!(review_done_day(&state, calendar, now), None);
+
+        // Wrong cadence on yesterday: ignored.
+        let week_row = mk(1, taskboard_domain::ReviewCadence::Week, yesterday, false);
+        state.entries.insert(week_row.id, week_row);
+        assert_eq!(review_done_day(&state, calendar, now), None);
+
+        // Earlier day: ignored.
+        let older_row = mk(2, taskboard_domain::ReviewCadence::Day, older, false);
+        state.entries.insert(older_row.id, older_row);
+        assert_eq!(review_done_day(&state, calendar, now), None);
+
+        // Tombstoned yesterday: ignored.
+        let deleted_row = mk(3, taskboard_domain::ReviewCadence::Day, yesterday, true);
+        state.entries.insert(deleted_row.id, deleted_row);
+        assert_eq!(review_done_day(&state, calendar, now), None);
+
+        // Live Day entry for yesterday: matches.
+        let live_row = mk(4, taskboard_domain::ReviewCadence::Day, yesterday, false);
+        state.entries.insert(live_row.id, live_row);
+        assert_eq!(review_done_day(&state, calendar, now), Some(yesterday));
+        assert_ne!(review_done_title(), "");
+        assert!(review_done_body(yesterday).contains(&review_day_phrase(yesterday)));
+    }
+
+    #[test]
+    fn rating_draft_value_maps_valid_ratings_and_treats_other_inputs_as_unrated() {
+        for n in 1..=5 {
+            assert_eq!(rating_draft_value(&n.to_string()), n);
+        }
+        for invalid in ["", "0", "6", "9", "-1", "abc", " 3 "] {
+            assert_eq!(rating_draft_value(invalid), 0);
+        }
     }
 }
