@@ -657,6 +657,7 @@ fn the_undo_rows_grey_from_the_published_undo_view() {
             can_redo: true,
             head_label: None,
             recent: vec![],
+            total_recent: 0,
             branch_children: Vec::new(),
             redo_delete: None,
         };
@@ -681,6 +682,7 @@ fn invoking_the_undo_rows_sends_the_engine_verbs() {
         can_redo: true,
         head_label: None,
         recent: vec![],
+        total_recent: 0,
         branch_children: Vec::new(),
         redo_delete: None,
     };

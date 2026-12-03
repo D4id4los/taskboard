@@ -25,9 +25,12 @@ undo:
     - id: 00000000-0000-0000-0000-000000000003
       label: Edit reflection
       payload: the newer local truth
+      not_undoable: ReflectionSurface
     - id: 00000000-0000-0000-0000-000000000002
       label: Record reflection
       payload: ~
+      not_undoable: ReflectionSurface
+  total_recent: 2
   branch_children: []
   redo_delete: ~
 last_updated: "1970-01-01T10:02:00Z"

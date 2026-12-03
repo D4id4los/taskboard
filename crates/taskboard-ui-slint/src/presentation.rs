@@ -1603,27 +1603,56 @@ pub fn fold_config_reload(
 }
 
 /// The tracking chip's parts (DR-5/4, D-T17): the newest-open entry's
-/// task, its title SNAPSHOT (survives rename and deletion — the D-T2
-/// history ruling), and its start. `now` is data; nothing ticks.
+/// subject across BOTH families (task or habit — #1379, Batch 2a
+/// ruling 11a), its title SNAPSHOT (survives rename and deletion — the
+/// D-T2 history ruling; a habit chip reads the entry's
+/// `habit_title` snapshot), and its start. `now` is data; nothing ticks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackingChip {
-    pub task: TaskId,
+    pub subject: RowSubject,
     pub title: String,
     pub start: DateTime<Utc>,
 }
 
 /// The status chip's pure decision (DR-5/4, D-T16/D-T17): `None`
-/// (hidden) while no open entry exists; else the D-T8 reader pick over
-/// the domain's `newest_open` — chip and badge share this one
-/// derivation so they can never disagree under the transient
-/// double-open ruling.
+/// (hidden) while no open entry exists in either family; else the
+/// newest open entry across tasks (`tracking.newest_open`) and habits
+/// (`habits.newest_open_time_entry`), the same `(start, id)` max as
+/// the domain readers — chip and badge share this one derivation so
+/// they can never disagree under the transient double-open ruling.
 #[must_use]
 pub fn tracking_chip(state: &AppState) -> Option<TrackingChip> {
-    state.tracking.newest_open().map(|entry| TrackingChip {
-        task: entry.task,
-        title: entry.task_title.clone(),
-        start: entry.start,
-    })
+    use taskboard_domain::habit_time::HabitTimeLog as _;
+    let task_entry = state.tracking.newest_open();
+    let habit_entry = state.habits.newest_open_time_entry();
+    match (task_entry, habit_entry) {
+        (None, None) => None,
+        (Some(entry), None) => Some(TrackingChip {
+            subject: RowSubject::Task(entry.task),
+            title: entry.task_title.clone(),
+            start: entry.start,
+        }),
+        (None, Some(entry)) => Some(TrackingChip {
+            subject: RowSubject::Habit(entry.habit),
+            title: entry.habit_title.clone(),
+            start: entry.start,
+        }),
+        (Some(t), Some(h)) => {
+            if (h.start, h.id.as_uuid()) > (t.start, t.id.as_uuid()) {
+                Some(TrackingChip {
+                    subject: RowSubject::Habit(h.habit),
+                    title: h.habit_title.clone(),
+                    start: h.start,
+                })
+            } else {
+                Some(TrackingChip {
+                    subject: RowSubject::Task(t.task),
+                    title: t.task_title.clone(),
+                    start: t.start,
+                })
+            }
+        }
+    }
 }
 
 /// The UI-layer row subject (round-9 O-2, H2 D1): which entity a
@@ -1734,7 +1763,10 @@ pub fn habit_scheduled_phrase(
 /// one derivation with [`tracking_chip`].
 #[must_use]
 pub fn tracking_open_task(state: &AppState) -> Option<TaskId> {
-    tracking_chip(state).map(|chip| chip.task)
+    tracking_chip(state).and_then(|chip| match chip.subject {
+        RowSubject::Task(task) => Some(task),
+        RowSubject::Habit(_) => None,
+    })
 }
 
 /// The open entry's elapsed phrase (D-T17): minute buckets, past
@@ -5131,7 +5163,7 @@ mod tests {
         assert_eq!(
             tracking_chip(&state),
             Some(TrackingChip {
-                task,
+                subject: RowSubject::Task(task),
                 title: "late".to_owned(),
                 start: now - TimeDelta::minutes(5),
             }),
@@ -8895,6 +8927,20 @@ pub fn habit_month_flipped(month: chrono::NaiveDate, delta: i32) -> chrono::Naiv
     }
 }
 
+/// The undo branch picker's engine-derived window caption (#812, Batch 2a
+/// ruling 10a): empty when the full journal line fits inside the shown
+/// window (`total <= shown`), or a caption naming the shown slice out of
+/// the engine-derived total (`total > shown`) so Slint never hardcodes the
+/// `UNDO_RECENT_WINDOW` bound.
+#[must_use]
+pub fn undo_picker_window_caption(shown: usize, total: usize) -> String {
+    if total > shown {
+        format!("Showing last {shown} of {total}")
+    } else {
+        String::new()
+    }
+}
+
 #[cfg(test)]
 mod habit_history_tests {
     use super::*;
@@ -12195,5 +12241,92 @@ mod chip_ink_tests {
             chrono::NaiveDate::from_ymd_opt(2026, 6, 1).expect("june 1"),
             "a month starting on Monday opens with its own day-1 window"
         );
+    }
+
+    #[test]
+    fn tracking_chip_unions_open_task_and_habit_entries() {
+        // #1379 (Batch 2a ruling 11a): tracking_chip compares newest open
+        // entries across both task and habit families.
+        let now = Utc.with_ymd_and_hms(2026, 10, 28, 10, 0, 0).unwrap();
+        let task = TaskId::from_uuid(uuid::Uuid::from_u128(101));
+        let habit = taskboard_domain::HabitId::from(uuid::Uuid::from_u128(202));
+        let h_id = taskboard_domain::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(303));
+        let t_id = taskboard_domain::TimeEntryId::from_uuid(uuid::Uuid::from_u128(404));
+
+        // Habit-only open -> shows habit title snapshot, tracking_open_task is None.
+        let mut state = AppState::default();
+        state.habits.time_log.insert(
+            h_id,
+            taskboard_domain::habit_time::HabitTimeEntry {
+                id: h_id,
+                habit,
+                habit_title: "Daily Stretch".to_owned(),
+                start: now - TimeDelta::minutes(10),
+                end: None,
+                created_at: now - TimeDelta::minutes(10),
+                updated_at: now - TimeDelta::minutes(10),
+                by: None,
+            },
+        );
+        assert_eq!(
+            tracking_chip(&state),
+            Some(TrackingChip {
+                subject: RowSubject::Habit(habit),
+                title: "Daily Stretch".to_owned(),
+                start: now - TimeDelta::minutes(10),
+            })
+        );
+        assert_eq!(tracking_open_task(&state), None);
+
+        // Newer task open -> task wins.
+        state.tracking.entries.insert(
+            t_id,
+            taskboard_domain::TimeEntry {
+                id: t_id,
+                task,
+                task_title: "Write report".to_owned(),
+                start: now - TimeDelta::minutes(2),
+                end: None,
+                created_at: now - TimeDelta::minutes(2),
+                updated_at: now - TimeDelta::minutes(2),
+                kind: taskboard_domain::tracking::TimeEntryKind::Work,
+                by: None,
+            },
+        );
+        assert_eq!(
+            tracking_chip(&state),
+            Some(TrackingChip {
+                subject: RowSubject::Task(task),
+                title: "Write report".to_owned(),
+                start: now - TimeDelta::minutes(2),
+            })
+        );
+        assert_eq!(tracking_open_task(&state), Some(task));
+
+        // Newer habit open -> habit wins.
+        let newer_habit_entry =
+            taskboard_domain::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(505));
+        state.habits.time_log.insert(
+            newer_habit_entry,
+            taskboard_domain::habit_time::HabitTimeEntry {
+                id: newer_habit_entry,
+                habit,
+                habit_title: "Evening Walk".to_owned(),
+                start: now - TimeDelta::minutes(1),
+                end: None,
+                created_at: now - TimeDelta::minutes(1),
+                updated_at: now - TimeDelta::minutes(1),
+                by: None,
+            },
+        );
+        assert_eq!(
+            tracking_chip(&state),
+            Some(TrackingChip {
+                subject: RowSubject::Habit(habit),
+                title: "Evening Walk".to_owned(),
+                start: now - TimeDelta::minutes(1),
+            })
+        );
+        assert_eq!(tracking_open_task(&state), None);
     }
 }

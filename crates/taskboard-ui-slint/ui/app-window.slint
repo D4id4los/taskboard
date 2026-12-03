@@ -156,6 +156,8 @@ export global KeyboardState {
     in-out property <bool> undo-picker-open: false;
     in-out property <[UndoPickerRowModel]> undo-picker-branch-rows: [];
     in-out property <[UndoPickerRowModel]> undo-picker-target-rows: [];
+    // #812 (Batch 2a ruling 10a): engine-derived window caption.
+    in-out property <string> undo-picker-window-caption: "";
     // The keyboard cursor (#1227): the picker-scoped selection index
     // (the shell's cursor machinery, keyed by the mount flag).
     in-out property <int> undo-picker-cursor: 0;
@@ -1879,32 +1881,34 @@ export component AppWindow inherits Window {
             invoke-quick-bar(index) => root.menu-quick-bar-invoked(index);
         }
 
-        // The undo branch picker (UF2, #353): the backdrop's outside
-        // click dismisses with nothing dispatched (AC-4); the panel
-        // rides the same anchor law as the menu (bounded on all four
-        // edges, below the toolbar, above the status bar).
-        if (KeyboardState.undo-picker-open): undo-picker-backdrop := TouchArea {
-            width: 100%;
-            height: 100%;
-            clicked => root.undo_picker_dismissed();
-        }
-        if (KeyboardState.undo-picker-open): UndoBranchPicker {
-            x: max(Theme.space-2,
-                   min((root.width - self.width) / 2,
-                       root.width - self.width - Theme.space-2));
-            y: max(Theme.space-2,
-                   min(Theme.space-6,
-                       status.y - self.height - Theme.space-1));
-            branch-rows: KeyboardState.undo-picker-branch-rows;
-            target-rows: KeyboardState.undo-picker-target-rows;
-            cursor: KeyboardState.undo-picker-cursor;
-            // slint: undo_branches_open (the Rust seam on_undo_branches_open)
-            undo_branches_open() => root.undo_branches_open();
-            undo_line_undo() => root.undo_line_undo();
-            undo_line_redo() => root.undo_line_redo();
-            undo_target_picked(id) => root.undo_target_picked(id);
-            undo_branch_picked(id) => root.undo_branch_picked(id);
-            undo_picker_dismissed() => root.undo_picker_dismissed();
+        // The undo branch picker (UF2, #353; #1693 / #1406 Batch 2a
+        // ruling 8b): mounted on `ModalDialogHost` with `scrim: false`
+        // (invisible light-dismiss backdrop retiring the hand-rolled
+        // `undo-picker-backdrop`); outside click routes `dismissed`
+        // (`undo_picker_dismissed`) with nothing dispatched (AC-4).
+        if (KeyboardState.undo-picker-open): ModalDialogHost {
+            open: true;
+            scrim: false;
+            title: "Undo history";
+            kind: DialogKind.confirm;
+            body-preferred-width: Theme.menu-max-width;
+            walk-stops: 2 + KeyboardState.undo-picker-target-rows.length
+                + KeyboardState.undo-picker-branch-rows.length;
+            viewport-floor: status.y;
+            dismissed => root.undo_picker_dismissed();
+            UndoBranchPicker {
+                branch-rows: KeyboardState.undo-picker-branch-rows;
+                target-rows: KeyboardState.undo-picker-target-rows;
+                window-caption: KeyboardState.undo-picker-window-caption;
+                cursor: KeyboardState.undo-picker-cursor;
+                // slint: undo_branches_open (the Rust seam on_undo_branches_open)
+                undo_branches_open() => root.undo_branches_open();
+                undo_line_undo() => root.undo_line_undo();
+                undo_line_redo() => root.undo_line_redo();
+                undo_target_picked(id) => root.undo_target_picked(id);
+                undo_branch_picked(id) => root.undo_branch_picked(id);
+                undo_picker_dismissed() => root.undo_picker_dismissed();
+            }
         }
 
         // The tooltip host (usability D3, round-1 D9/D10): mounted

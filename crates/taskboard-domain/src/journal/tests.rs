@@ -984,3 +984,68 @@ fn the_undo_view_scoped_redo_delete_fact_follows_the_scope() {
         })
     );
 }
+
+#[test]
+fn undo_label_carries_redo_delete_not_undoable_and_view_total_recent() {
+    // #1657 + #812 (Batch 2a rulings 9a & 10a): per-row `redo_delete` and
+    // `not_undoable` facts plus `UndoView::total_recent` beyond the window cap.
+    let ids = CountingIds::new();
+    let board = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(77));
+    let mut journal = JournalState::default();
+    let mut prev = None;
+    for i in 0..12_i64 {
+        let mut e = entry_at(&ids, prev, 100 + i * 10);
+        e.board = Some(board);
+        e.facts = if i == 10 {
+            UndoFacts::NotUndoable(NotUndoableReason::BoardCeremony)
+        } else {
+            UndoFacts::PreImages {
+                images: Vec::new(),
+                watermark: UndoWatermark::default(),
+            }
+        };
+        prev = Some(e.id);
+        journal.entries.push(e);
+    }
+    let head = prev.expect("12 entries");
+    let mut delete_child = entry_at(&ids, Some(head), 500);
+    delete_child.command = crate::messages::StateCommand::DeleteBoard { board };
+    delete_child.board = Some(board);
+    delete_child.facts = UndoFacts::PreImages {
+        images: Vec::new(),
+        watermark: UndoWatermark::default(),
+    };
+    let delete_id = delete_child.id;
+    journal.entries.push(delete_child);
+    journal.head = Some(head);
+
+    let view = UndoView::derive(&journal);
+    assert_eq!(
+        view.total_recent, 13,
+        "total_recent reports full line count"
+    );
+    assert_eq!(
+        view.recent.len(),
+        UNDO_RECENT_WINDOW,
+        "recent remains capped at UNDO_RECENT_WINDOW"
+    );
+    let ceremony_row = view
+        .recent
+        .iter()
+        .find(|row| row.not_undoable == Some(NotUndoableReason::BoardCeremony));
+    assert!(
+        ceremony_row.is_some(),
+        "NotUndoable(BoardCeremony) surfaces on UndoLabel::not_undoable"
+    );
+    assert_eq!(view.branch_children.len(), 1);
+    assert_eq!(view.branch_children[0].id, delete_id);
+    assert_eq!(view.branch_children[0].redo_delete, Some(board));
+    assert_eq!(view.branch_children[0].not_undoable, None);
+
+    // Scoped derivation counts only in-scope entries.
+    let other_board = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(78));
+    let scoped_other = UndoView::derive_for_board(&journal, other_board);
+    assert_eq!(scoped_other.total_recent, 0);
+    let scoped = UndoView::derive_for_board(&journal, board);
+    assert_eq!(scoped.total_recent, 13);
+}

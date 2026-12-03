@@ -37,6 +37,7 @@ undo:
     - id: 00000000-0000-0000-0000-000000000003
       label: Create habit
       payload: meditate
+  total_recent: 5
   branch_children: []
   redo_delete: ~
 last_updated: "1970-01-01T10:05:00Z"

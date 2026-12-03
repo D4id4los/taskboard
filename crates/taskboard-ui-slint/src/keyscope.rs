@@ -166,6 +166,16 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
             ContextId::Global,
         ];
     }
+    if shell.undo_picker {
+        // The undo branch picker's mask (#1693, Batch 2a ruling 8b):
+        // non-flow modal mounted on `ModalDialogHost` (the `habit_history` /
+        // `habit_quota` twin).
+        return vec![
+            ContextId::UndoPicker,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ];
+    }
     let mut chain = Vec::with_capacity(5);
     // D-δ2: the editor element scope rides the head (non-masking,
     // keymap-unbound — its verbs are the command tables, not rows).
@@ -955,6 +965,25 @@ mod tests {
             scope_stack(&i),
             vec![
                 ContextId::HabitQuota,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    #[test]
+    fn undo_picker_arms_its_masking_scope_head() {
+        let shell = KeymapShell {
+            undo_picker: true,
+            view: Some(ContextId::Board),
+            ..KeymapShell::default()
+        };
+        let no_flow = Flow::None;
+        let i = inputs(&shell, &no_flow, false, false);
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::UndoPicker,
                 ContextId::ViInsert,
                 ContextId::Global,
             ]

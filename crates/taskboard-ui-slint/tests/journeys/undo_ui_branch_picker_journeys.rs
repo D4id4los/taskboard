@@ -40,22 +40,29 @@ fn picker_state() -> taskboard_domain::AppState {
         can_undo: true,
         can_redo: true,
         head_label: Some("Mark done".into()),
+        total_recent: 2,
         recent: vec![
             UndoLabel {
                 id: head,
                 label: "Mark done".into(),
                 payload: Some("Mark done".into()),
+                redo_delete: None,
+                not_undoable: None,
             },
             UndoLabel {
                 id: ancestor,
                 label: "Move task".into(),
                 payload: Some("Move task".into()),
+                redo_delete: None,
+                not_undoable: None,
             },
         ],
         branch_children: vec![UndoLabel {
             id: branch,
             label: "Create task".into(),
             payload: Some("Create task".into()),
+            redo_delete: None,
+            not_undoable: None,
         }],
     };
     state
@@ -211,15 +218,20 @@ fn us1_s3_post_switch_state_reflects_branch() {
             can_undo: true,
             can_redo: false,
             head_label: Some("Create task".into()),
+            total_recent: 1,
             recent: vec![UndoLabel {
                 id: ancestor,
                 label: "Move task".into(),
                 payload: Some("Move task".into()),
+                redo_delete: None,
+                not_undoable: None,
             }],
             branch_children: vec![UndoLabel {
                 id: head,
                 label: "Mark done".into(),
                 payload: Some("Mark done".into()),
+                redo_delete: None,
+                not_undoable: None,
             }],
         };
         harness.engine.settle(&harness.handle);
@@ -241,15 +253,30 @@ fn us1_s4_escape_closes_without_dispatch() {
         let mut harness = mount(picker_state(), false);
         harness.dispatch(taskboard_ui_slint::actions::ActionId::AppUndoBranches);
         assert!(harness.open());
-        harness.dispatch(taskboard_ui_slint::actions::ActionId::MenuDismiss);
-        assert!(!harness.open(), "Escape closes");
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        assert!(!harness.open(), "raw Escape closes");
         assert!(harness.engine.drain().is_empty(), "nothing dispatched");
-        // The outside click: the backdrop's dismissal seam.
+        // The outside click: the ModalDialogHost dismissal seam.
         harness.dispatch(taskboard_ui_slint::actions::ActionId::AppUndoBranches);
         assert!(harness.open());
         harness.handle.window().invoke_undo_picker_dismissed();
         harness.advance();
         assert!(!harness.open(), "the outside click closes");
+        assert!(harness.engine.drain().is_empty(), "nothing dispatched");
+    });
+    // Emacs preset: raw Ctrl+g also dismisses cleanly with zero dispatch (#1693).
+    picker_journey(|| {
+        let settings = UiSettings {
+            keymap: taskboard_ui_slint::keymap::Keymap::from_preset(
+                taskboard_ui_slint::keymap::Preset::Emacs,
+            ),
+            ..UiSettings::default()
+        };
+        let mut harness = PickerHarness::mount(picker_state(), settings);
+        harness.dispatch(taskboard_ui_slint::actions::ActionId::AppUndoBranches);
+        assert!(harness.open());
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Ctrl+g").expect("Ctrl+g parses"));
+        assert!(!harness.open(), "Emacs raw Ctrl+g closes");
         assert!(harness.engine.drain().is_empty(), "nothing dispatched");
     });
 }

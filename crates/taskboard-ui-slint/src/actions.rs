@@ -88,6 +88,11 @@ pub enum ContextId {
     /// modal context while `Flow::BoardColorPick` holds; raw Escape / Emacs
     /// `Ctrl+g` dismisses cleanly while underlying Board bindings stay masked.
     BoardColorPick,
+    /// The undo branch picker (#1693, Batch 2a ruling 8b): a total mask like
+    /// `Menu` / `HabitHistory` — the modal context while `shell.undo_picker`
+    /// is open on `ModalDialogHost`; raw Escape / Emacs `Ctrl+g` dismisses
+    /// cleanly and cursor walk / invoke stay masked inside the picker.
+    UndoPicker,
     /// The labels overlay (UX R-3 D-2, #789): a total mask like
     /// `TrackEntries` — the modal context while `Flow::Labels`
     /// holds; the form's fields ride `ViInsert` masking and the
@@ -135,6 +140,7 @@ impl ContextId {
             Self::HabitHistory => "habit-history",
             Self::HabitQuota => "habit-quota",
             Self::BoardColorPick => "board-color-pick",
+            Self::UndoPicker => "undo-picker",
             Self::Today => "today",
             Self::Board => "board",
             Self::StackDetail => "stack-detail",

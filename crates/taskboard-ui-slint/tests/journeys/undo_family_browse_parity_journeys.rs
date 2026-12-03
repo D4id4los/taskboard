@@ -39,22 +39,29 @@ fn picker_state() -> taskboard_domain::AppState {
         can_undo: true,
         can_redo: true,
         head_label: Some("created".into()),
+        total_recent: 2,
         recent: vec![
             UndoLabel {
                 id: head,
                 label: "created".into(),
                 payload: Some("beta".into()),
+                redo_delete: None,
+                not_undoable: None,
             },
             UndoLabel {
                 id: ancestor,
                 label: "moved up".into(),
                 payload: None,
+                redo_delete: None,
+                not_undoable: None,
             },
         ],
         branch_children: vec![UndoLabel {
             id: branch,
             label: "created".into(),
             payload: Some("alpha".into()),
+            redo_delete: None,
+            not_undoable: None,
         }],
     };
     state
@@ -153,12 +160,28 @@ fn us1_s5_escape_closes_the_picker_without_dispatch() {
         harness.dispatch(taskboard_ui_slint::actions::ActionId::MenuNext);
         harness.dispatch(taskboard_ui_slint::actions::ActionId::MenuNext);
         assert_eq!(harness.cursor(), 2);
-        harness.dispatch(taskboard_ui_slint::actions::ActionId::MenuDismiss);
-        assert!(!harness.open(), "Escape closes");
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        assert!(!harness.open(), "raw Escape closes");
         assert!(harness.engine.drain().is_empty(), "nothing dispatched");
         harness.dispatch(taskboard_ui_slint::actions::ActionId::AppUndoBranches);
         assert!(harness.open());
         assert_eq!(harness.cursor(), 0, "the remount arms at row 0");
+    });
+    // Emacs preset: raw Ctrl+g closes from an armed cursor with zero dispatch (#1693).
+    browse_journey(|| {
+        let settings = UiSettings {
+            keymap: taskboard_ui_slint::keymap::Keymap::from_preset(
+                taskboard_ui_slint::keymap::Preset::Emacs,
+            ),
+            ..UiSettings::default()
+        };
+        let mut harness = BrowseHarness::mount(picker_state(), settings);
+        harness.dispatch(taskboard_ui_slint::actions::ActionId::AppUndoBranches);
+        harness.dispatch(taskboard_ui_slint::actions::ActionId::MenuNext);
+        assert_eq!(harness.cursor(), 1);
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Ctrl+g").expect("Ctrl+g parses"));
+        assert!(!harness.open(), "Emacs raw Ctrl+g closes");
+        assert!(harness.engine.drain().is_empty(), "nothing dispatched");
     });
 }
 
@@ -258,15 +281,20 @@ fn us1_s4_presented_state_reflects_the_landed_head() {
             can_undo: true,
             can_redo: false,
             head_label: Some("created".into()),
+            total_recent: 1,
             recent: vec![UndoLabel {
                 id: ancestor,
                 label: "moved up".into(),
                 payload: None,
+                redo_delete: None,
+                not_undoable: None,
             }],
             branch_children: vec![UndoLabel {
                 id: head,
                 label: "created".into(),
                 payload: Some("beta".into()),
+                redo_delete: None,
+                not_undoable: None,
             }],
         };
         harness.engine.replace_state(branch_state, &harness.handle);

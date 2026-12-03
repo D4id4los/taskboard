@@ -22,6 +22,7 @@ undo:
   can_redo: false
   head_label: ~
   recent: []
+  total_recent: 0
   branch_children: []
   redo_delete: ~
 last_updated: "2026-06-15T00:00:00Z"
