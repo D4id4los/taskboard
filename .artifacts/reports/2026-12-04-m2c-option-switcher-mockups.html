@@ -53,11 +53,15 @@
     --background: #14161c; --surface: #1d2028; --surface-raised: #262a35; --surface-hover: #303545;
     --text-primary: #e8eaf0; --text-secondary: #a6abbd; --border: #7b8297; --focus-ring: #7aa2f7;
     --success: #6fd98b; --scrim: rgba(11,13,18,.5);
+    /* RULLED additions (2026-12-04, #1708): the two new palette tokens */
+    --surface-sunken: #101218; --selection-fill: #262a35;
   }
   .lt {
     --background: #ffffff; --surface: #f7f8f8; --surface-raised: #eef0f2; --surface-hover: #e2e6ea;
     --text-primary: #333333; --text-secondary: #5f6368; --border: #6b7280; --focus-ring: #3a63a8;
     --success: #1d6f3e; --scrim: rgba(26,28,34,.5);
+    /* RULLED additions: light sunken track + the white selection island */
+    --surface-sunken: #dfe3e8; --selection-fill: #ffffff;
   }
   .stage { padding: 18px; border-radius: 4px; background: var(--surface); min-height: 46px; }
   .stage.on-bg { background: var(--background); }
@@ -207,6 +211,24 @@
   .dd-row.sel svg { width: calc(12 * var(--u)); height: calc(12 * var(--u)); }
   .dd-row.sel .chk { stroke: var(--text-primary); }
   .dd-anchorline { position: absolute; left: 0; right: 0; top: calc(25 * var(--u)); height: calc(4 * var(--u)); }
+  /* RULLED: the cursor/highlighted row carries the blue focus border (Q4's kept mapping) */
+  .dd-row.cur { border: calc(2 * var(--u)) solid var(--focus-ring); }
+
+  /* ================= RULLED DIRECTION (2026-12-04) ================= */
+  /* segmented: option A + the strengthened contrast pair — the container
+     interior sinks to surface-sunken, the selected island paints
+     selection-fill (dark: raised's value; light: the white island) */
+  .seg.seg-ruled { background: var(--surface-sunken); border: calc(2 * var(--u)) solid var(--border); }
+  .seg.seg-ruled .srow { position: absolute; inset: calc(2 * var(--u)); display: flex; }
+  .seg.seg-ruled .sn { border-radius: calc(2 * var(--u)); } /* radius-inner = radius-small − focus-ring-width */
+  .seg.seg-ruled .sn.on { background: var(--selection-fill); }
+  /* ruled hover: the fill stays surface-hover AND the label lifts to primary
+     (the lift is the palette-robust half — on light the fill step over the
+     sunken track is ~1.02:1, the label lift carries the cue) */
+  .seg.seg-ruled .sn.hv { color: var(--text-primary); }
+  /* ruled chips (Q3-B, Q3-check decided): identical to option B as mocked —
+     .chip (1px rest outline) / .chip.on (2px success) / .chkok (success glyph) */
+  .rulecard { border: 1px solid var(--pane-edge); border-left: 4px solid var(--success); background: #fff; padding: 8px 12px; border-radius: 4px; margin: 10px 0; }
 
   /* text-field stand-in (the bordered-field neighbour) */
   .tf {
@@ -226,9 +248,11 @@
 <p class="meta">
   Design round M2c for <a href="https://github.com/D4id4los/taskboard/issues/1708">issue #1708</a>
   (SegmentedControl end-segment border gaps, borderless ToggleStrip, dropdown closed/open border
-  discontinuity). Stage-1 mockups only — nothing here is implemented. Committed on
-  <code>feat/ui-m2c-option-switcher-mockups</code> at <code>d4ef403c</code> (origin/main), 2026-12-04.
-  Companion note: <code>.artifacts/reports/2026-12-04-m2c-option-switcher-mockups-report.md</code>.
+  discontinuity). Stage-1 mockups committed on
+  <code>feat/ui-m2c-option-switcher-mockups</code> at <code>d4ef403c</code> (origin/main), 2026-12-04;
+  the operator RULED on 2026-12-04 — the ruled combination is rendered in the RULLED DIRECTION
+  section below (approximated). Companion note:
+  <code>.artifacts/reports/2026-12-04-m2c-option-switcher-mockups-report.md</code>.
 </p>
 
 <div class="banner">
@@ -256,6 +280,225 @@
   SegmentedControl geometry is source-derived (every golden captures a first- or last-selected
   control). Slint&rsquo;s exact antialiasing at borders/corners is approximated by the browser&rsquo;s
   renderer; expect ±half-pixel differences.
+</div>
+
+<!-- ================= RULLED DIRECTION ================= -->
+<h2 id="ruled">RULLED DIRECTION — the operator&rsquo;s picks, 2026-12-04 <span class="rec-badge">Q1-A+contrast · Q2-inside · Q3-B+green-check · Q4-B+blue-cursor · Q5-yes · Q6-same-pass</span></h2>
+<div class="banner">
+  <strong>You are reading an approximated render of the ruled combination.</strong>
+  The operator ruled on the options below; this section re-renders the winning family with the
+  one strengthening the ruling asked for (more selected/unselected segment contrast than the
+  mockup showed). Browser-vs-Slint antialiasing differs by up to half a pixel (§6 ledger); the
+  numbers are exact, the pixels approximate. <em>All original option sections are kept below,
+  unchanged.</em>
+</div>
+
+<h3>R — The rulings as recorded</h3>
+<table>
+  <tr><th>#</th><th>Ruling</th><th>What it means here</th></tr>
+  <tr><td><strong>Q1</strong></td><td><strong>A — continuous outer ring</strong>, with <em>more</em> selected/unselected segment-background contrast than the mockup showed</td><td>option A&rsquo;s recipe (inset fills, inner-radius corners) + two new palette tokens: <code>surface-sunken</code> (the track under the unselected segments) and <code>selection-fill</code> (the selected island) — see the token table below for the values and the proven contrast pair</td></tr>
+  <tr><td><strong>Q2</strong></td><td><strong>inside</strong> — the blue focus ring sits just inside the selection; the grey outer ring stays visible</td><td>the per-segment blue border paints on the inset segment, one ring-width inside the grey ring</td></tr>
+  <tr><td><strong>Q3</strong></td><td><strong>B — outlined per-slot chips</strong> (CheckBox-grammar borders); <strong>Q3-check DECIDED 2026-12-04: green border + green check</strong> (the mockup&rsquo;s recommendation)</td><td>1px <code>Theme.border</code> outline at rest, hover fill, checked = 2px <code>Semantic.success</code> border + the check glyph colourized <code>Semantic.success</code> (replaces today&rsquo;s bright-white glyph; extends #1465)</td></tr>
+  <tr><td><strong>Q4</strong></td><td><strong>B — one ring language</strong> (grey flyout ring), <em>but the universal &ldquo;blue border = keyboard focus&rdquo; mapping is KEPT for the CURSORed (highlighted) row/field inside the OPEN dropdown</em></td><td>the open panel wears the grey ring; the ladder-cursor row carries a 2px blue focus border over today&rsquo;s hover fill — the cursor is never background-only</td></tr>
+  <tr><td><strong>Q5</strong></td><td><strong>yes</strong> — the dropdown&rsquo;s closed field wears the same grey ring at rest</td><td>rest = grey ring; real keyboard focus swaps grey → blue (same geometry); the field keeps its grey ring while open</td></tr>
+  <tr><td><strong>Q6</strong></td><td><strong>same pass</strong> — the four time-field quick-lists, the date-picker panel, and the board colour strip re-chrome too</td><td>grey panel rings everywhere (via the shared <code>MenuShell</code>); the quick-lists&rsquo; cursor rows gain the same blue cursor border; the strip&rsquo;s selected-swatch ring re-languages off focus-blue</td></tr>
+</table>
+
+<h3>R.0 — The new tokens and the proven contrast pair (Q1&rsquo;s strengthening)</h3>
+<table>
+  <tr><th>Token</th><th>Dark (Palette::DARK)</th><th>Light (Palette::LIGHT)</th><th>Role</th></tr>
+  <tr><td><code>surface-sunken</code> <em>(new)</em></td><td><span class="dk" style="display:inline-block;width:12px;height:12px;background:var(--surface-sunken);border:1px solid #999;vertical-align:-2px"></span> #101218</td><td><span class="lt" style="display:inline-block;width:12px;height:12px;background:var(--surface-sunken);border:1px solid #999;vertical-align:-2px"></span> #dfe3e8</td><td>the segmented container&rsquo;s interior track — a real step <em>below</em> <code>surface</code></td></tr>
+  <tr><td><code>selection-fill</code> <em>(new)</em></td><td><span class="dk" style="display:inline-block;width:12px;height:12px;background:var(--selection-fill);border:1px solid #999;vertical-align:-2px"></span> #262a35 (≡ today&rsquo;s <code>surface-raised</code> — no dark fill change)</td><td><span class="lt" style="display:inline-block;width:12px;height:12px;background:var(--selection-fill);border:1px solid #999;vertical-align:-2px"></span> #ffffff (the white island)</td><td>the selected segment&rsquo;s fill; per-palette data, one widget binding</td></tr>
+  <tr><td><code>radius-inner</code> <em>(new, derived)</em></td><td colspan="2" style="text-align:center"><code>radius-small − focus-ring-width = 2px × scale</code></td><td>the segments&rsquo; corners — the fill meets the ring&rsquo;s inner curve exactly (the corner slivers die)</td></tr>
+</table>
+<div class="rulecard">
+  <strong>The pair, proven (WCAG 2.x relative-luminance contrast):</strong>
+  dark selected <code>#262a35</code> vs dark track <code>#101218</code> = <strong>1.31 : 1</strong>
+  (from 1.14:1 today); light selected <code>#ffffff</code> vs light track <code>#dfe3e8</code> =
+  <strong>1.29 : 1</strong> (from 1.07:1 today). <strong>Why not 3:1:</strong> a fill 3:1 away from
+  the track needs a luminance that collapses the segment label below the 4.5:1 body-text floor
+  (dark: a ≥0.118-luminance fill drops <code>text-primary</code> to 2.18:1; light: a ≤0.232-luminance
+  fill drops <code>#333333</code> to 3.88:1) — the pair cannot carry WCAG 1.4.11 alone, so the
+  state&rsquo;s compliance rides the composite cue: the 1.3:1 fill step + the selected label&rsquo;s
+  text-primary / unselected text-secondary flip (11.92:1 / 8.18:1 dark, 12.63:1 / 4.69:1 light,
+  each ≥4.5:1 on its own fill) + the container&rsquo;s 2px ring (4.89:1 / 3.75:1 vs the track).
+  Every other ladder pair the new track joins passes its floor (body text, state colours,
+  border, focus ring — both palettes; the full table lives in the implementation plan &sect;D-1:
+  <code>.artifacts/plans/2026-12-04-m2c-option-switcher-chrome-plan.md</code>).
+</div>
+
+<h3>R.1 — SegmentedControl, ruled (A + the strengthened pair)</h3>
+<div class="panes">
+  <div class="pane dk"><h4>Ruled — dark palette</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — rest, any selection position: the ring stays continuous</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-ruled" style="width:330px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-ruled" style="width:330px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="seg seg-ruled" style="width:170px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">unselected hover (fill + label lift)</div><div class="seg seg-ruled" style="width:170px"><div class="srow">
+          <div class="sn on t-body">Board</div><div class="sn hv t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">selected + focused (Q2: blue inside, grey ring kept)</div><div class="seg seg-ruled" style="width:170px"><div class="srow">
+          <div class="sn on fc t-body">Board</div><div class="sn t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">transparent segment focused</div><div class="seg seg-ruled" style="width:240px"><div class="srow">
+          <div class="sn on t-body">Daily</div><div class="sn fc t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="statelabel">disabled segment</div><div class="seg seg-ruled" style="width:240px"><div class="srow">
+          <div class="sn t-body">Until</div><div class="sn dis t-body">Count</div><div class="sn on t-body">Never</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk) — 2x — 1px ring / 1px inner radius stay crisp</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-ruled" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-ruled" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <p class="cap">Dark pair: selected #262a35 on sunken track #101218 — 1.31:1 (today 1.14:1). The unselected hover shows the fill step (1.53:1 over the track) AND the label lift.</p>
+  </div>
+
+  <div class="pane lt"><h4>Ruled — light palette (the white island)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-ruled" style="width:330px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-ruled" style="width:330px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="seg seg-ruled" style="width:170px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">unselected hover (the label lift carries the cue here — the fill step over the sunken track is ~1.02:1)</div><div class="seg seg-ruled" style="width:170px"><div class="srow">
+          <div class="sn on t-body">Board</div><div class="sn hv t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">selected + focused (blue inside the white island)</div><div class="seg seg-ruled" style="width:170px"><div class="srow">
+          <div class="sn on fc t-body">Board</div><div class="sn t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">transparent segment focused</div><div class="seg seg-ruled" style="width:240px"><div class="srow">
+          <div class="sn on t-body">Daily</div><div class="sn fc t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="statelabel">disabled segment</div><div class="seg seg-ruled" style="width:240px"><div class="srow">
+          <div class="sn t-body">Until</div><div class="sn dis t-body">Count</div><div class="sn on t-body">Never</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk) — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-ruled" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-ruled" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <p class="cap">Light pair: white island on #dfe3e8 — 1.29:1 (today 1.07:1, where the selected island was nearly invisible). The ring (#6b7280) holds 3.75:1 against the track.</p>
+  </div>
+</div>
+
+<h3>R.2 — Toggle chips, ruled (Q3-B + the decided green check)</h3>
+<div class="panes">
+  <div class="pane dk"><h4>Ruled chips — dark</h4>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — rest outline · checked (2px success + success glyph) · focus inside · mode-icon posture</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">weekday chips: 3 checked, one focused</div><div class="tsrow">
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip on fc"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div>
+        </div></div>
+        <div class="spec"><div class="statelabel">hover on an unchecked chip</div><div class="tsrow">
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip hv"></div><div class="slot chip"></div>
+        </div></div>
+        <div class="spec"><div class="statelabel">mode-icon posture (semantic icon in both states)</div><div class="tsrow">
+          <div class="slot chip"><svg viewBox="0 0 12 12"><path class="chk2" d="M 6 2 v 8 M 2 6 h 8" stroke-width="1.6" fill="none"/></svg></div>
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chk2" d="M 6 2 v 8 M 2 6 h 8" stroke-width="1.6" fill="none"/></svg></div>
+        </div></div>
+      </div>
+    </div>
+    <p class="cap">Q3-check decided 2026-12-04: the checked glyph renders success-green (shown) — replacing today&rsquo;s bright-white glyph. Rest outline 1px #7b8297; checked border 2px #6fd98b; focus blue inside.</p>
+  </div>
+  <div class="pane lt"><h4>Ruled chips — light</h4>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">weekday chips</div><div class="tsrow">
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div>
+        </div></div>
+        <div class="spec"><div class="statelabel">checked + focused</div><div class="tsrow">
+          <div class="slot chip on fc"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        </div></div>
+      </div>
+    </div>
+    <p class="cap">Unchecked slots finally render (today: nothing at all on light). Rest outline 1px #6b7280; checked 2px #1d6f3e.</p>
+  </div>
+</div>
+
+<h3>R.3 — Dropdown, ruled (Q4-B + Q5-yes + the blue cursor row)</h3>
+<div class="panes">
+  <div class="pane dk"><h4>Ruled dropdown — dark</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — closed rest ring · open (grey field ring + grey panel + BLUE cursor row) · closed focused</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">closed rest (Q5: grey ring)</div>
+          <div class="dd spec"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="statelabel">open: field grey + panel grey + cursor row BLUE (Q4&rsquo;s kept mapping)</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv cur t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div></div>
+        <div class="spec"><div class="statelabel">closed focused (grey → blue)</div>
+          <div class="dd spec"><div class="dd-field ring fc t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+      </div>
+    </div>
+    <p class="cap">Blue appears exactly twice in the open state: the cursor row&rsquo;s focus border — the panel and the field stay grey. The action-menu rows share the cursor border (the widget absorbs it once).</p>
+  </div>
+  <div class="pane lt"><h4>Ruled dropdown — light</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">closed rest</div>
+          <div class="dd spec"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="statelabel">open + blue cursor row</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv cur t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk) — 2x</div>
+      <div class="stage"><div class="dd spec" style="width:120px;margin-bottom:calc(60 * var(--u))"><div class="dd-field ring t-body"><span class="lbl">dev</span>
+        <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+        <div class="dd-fly grey"><div class="dd-row t-body"><span class="lbl">dev</span></div><div class="dd-row hv cur t-body"><span class="lbl">legacy</span></div><div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+          <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div>
+    </div>
+    <p class="cap">The closed field&rsquo;s grey ring (#6b7280 on #eef0f2) holds the ≥3:1 non-text floor (3.66:1 — token-tested).</p>
+  </div>
+</div>
+
+<h3>R.4 — Sibling panels, ruled (Q6 — described, not re-rendered)</h3>
+<div class="rulecard">
+  The four time-field quick-list flyouts inherit the ruled grey panel ring from the same
+  <code>MenuShell</code> re-point as the dropdown flyout, and their cursor rows gain the same blue
+  cursor border from <code>MenuRow</code> — no per-site chrome. The date-picker panel re-points its
+  permanent blue ring to grey (its cell cursor&rsquo;s existing blue/success grammar already speaks
+  the ruled language and is untouched). The board colour strip&rsquo;s panel ring goes grey and its
+  selected-swatch ring re-languages <strong>off focus-blue</strong> to the selection ink
+  (<code>Theme.text-primary</code> — crisp on every swatch hue; success green was rejected: green
+  is itself a swatch colour). The pick/dispatch grammar of all three is byte-identical to today.
 </div>
 
 <!-- ================= token sheet ================= -->
@@ -768,6 +1011,7 @@ no habit-editor golden exists), so the current render below is source-derived.</
           <div class="spec"><div class="tf t-body ok" style="width:150px">1</div></div>
         </div>
       </div>
+    </div>
     </div>
     <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x</div>
       <div class="stage specrow">
@@ -1488,6 +1732,9 @@ noted at 2-A.</p>
 
 <!-- ================= questions ================= -->
 <h2 id="questions">5 — Questions the operator must rule on</h2>
+<p><strong>RULED 2026-12-04 — see the <a href="#ruled">RULLED DIRECTION</a> section at the top for
+the recorded answers and their approximated render.</strong> The questions are kept verbatim below
+for the record.</p>
 <p>Answer with the option letters (e.g. &ldquo;1A, 2B, 3B, 4 field-ring-yes, 5 same-pass&rdquo;). These are
 phrased so they can be answered without reading any code.</p>
 <table>
@@ -1524,7 +1771,8 @@ field-ring changes move the settings family (4) and the task-view family (9), pl
 The UX journey plan follows the operator&rsquo;s pick, per the round&rsquo;s standing instruction.</p>
 
 <p class="meta">End of sheet — branch <code>feat/ui-m2c-option-switcher-mockups</code>, 2026-12-04.
-Mockups only; no implementation, no cargo runs, no pushes.</p>
+Mockups plus the RULLED DIRECTION section (approximated render of the 2026-12-04 rulings);
+no implementation, no cargo runs, no pushes.</p>
 
 </body>
 </html>
