@@ -117,17 +117,37 @@ impl Adapter {
                         // replies carry it empty by contract; the VM
                         // preserves its set, never overwrites.
                         let env = self.settings.snapshot.env_overridden.clone();
+                        // The deferred-application fact (US-57/S2,
+                        // #819): the committed key rides the pending
+                        // attribution (cleared only after this match
+                        // arm returns), and the verdict comes from the
+                        // reply's own `applies` map — the app is the
+                        // authority, the UI never hardcodes.
+                        let committed_key = match self.settings.pending {
+                            Some(PendingKind::General(field)) => field.dotted_key(),
+                            _ => "",
+                        };
+                        self.settings.restart_pending = snapshot
+                            .applies
+                            .get(committed_key)
+                            .is_some_and(|a| a.apply == crate::requests::SectionApply::OnRestart);
                         self.settings.snapshot = snapshot;
                         self.settings.snapshot.env_overridden = env;
                         landed = Some((SettingsOutcome::Ok, None));
                         true
                     }
                     Ok(Err(err)) => {
+                        // A non-Ok fold never arms the marker (US-57
+                        // AC-3, #819).
+                        self.settings.restart_pending = false;
                         landed = Some((SettingsVm::outcome_of(&err), Some(err.clone())));
                         true
                     }
                     Err(oneshot::error::TryRecvError::Empty) => false,
                     Err(oneshot::error::TryRecvError::Closed) => {
+                        // The reply channel died without a verdict:
+                        // the marker never arms (the non-Ok class).
+                        self.settings.restart_pending = false;
                         landed = Some((SettingsOutcome::Failed, None));
                         true
                     }
@@ -867,6 +887,9 @@ impl Adapter {
         window.set_reflection_editor_flags_model(ModelRc::new(slint::VecModel::from(chips)));
         global.set_preset_index(preset_index(self.settings.preset));
         global.set_theme_index(theme_index(self.settings.theme));
+        // The deferred-application marker (US-57/S2, #819): the last
+        // OnRestart knob commit's typed fact beside the outcome.
+        global.set_restart_pending(self.settings.restart_pending);
         // The theme row's env-lock posture (#1512, D2): the same
         // snapshot fact the sibling rows push — never a UI-side env
         // read (config lives in the app crate, AGENTS §2).

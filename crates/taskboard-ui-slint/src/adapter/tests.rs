@@ -742,4 +742,142 @@ mod ui_small_inventory_tests {
             );
         });
     }
+
+    // -- US-57: the restart marker's verdict fold (#819) -----------------
+
+    /// A rig variant whose request lane stays drainable (the fold
+    /// test arms the lane directly; the send leg needs a live inbox).
+    struct SettingsRig {
+        handle: UiHandle,
+        requests_tx: mpsc::Sender<crate::requests::UiRequest>,
+        requests_rx: mpsc::Receiver<crate::requests::UiRequest>,
+    }
+
+    fn settings_rig() -> SettingsRig {
+        let (commands_tx, _commands_rx) = mpsc::channel(64);
+        let (requests_tx, requests_rx) = mpsc::channel(16);
+        let (_system_tx, system_rx) = broadcast::channel(16);
+        let (_signals_tx, signals_rx) = broadcast::channel(16);
+        let (_health_tx, health) =
+            tokio::sync::watch::channel(crate::presentation::DeliveryHealth::default());
+        let (state, _task, _habit) = fixture();
+        let handle = mount(
+            Arc::new(arc_swap::ArcSwap::from_pointee(state)),
+            signals_rx,
+            system_rx,
+            commands_tx,
+            requests_tx.clone(),
+            UiSettings::default(),
+            health,
+            None,
+        )
+        .expect("mount succeeds on the null platform");
+        SettingsRig {
+            handle,
+            requests_tx,
+            requests_rx,
+        }
+    }
+
+    /// The settle's verdict fold (US-57, #819): an `OnRestart` key in
+    /// the reply's own `applies` map arms the marker, a `Live` key
+    /// never does, a non-Ok fold never arms, and the next send
+    /// disarms (one outstanding edit's fact). The state fixture rides
+    /// `fixture_state` (the module's habit/task fixture).
+    #[test]
+    fn the_settings_restart_marker_follows_the_registry_verdict() {
+        use crate::adapter::replies::{PendingKind, PendingReply};
+        use crate::requests::{Field, SettingsSnapshot, UiRequest};
+
+        fn snapshot_with(key: &str, on_restart: bool) -> SettingsSnapshot {
+            let mut snapshot = SettingsSnapshot::default();
+            snapshot.applies.insert(
+                key.to_owned(),
+                if on_restart {
+                    crate::requests::ApplySemantics::on_restart("fixture")
+                } else {
+                    crate::requests::ApplySemantics::live()
+                },
+            );
+            snapshot
+        }
+
+        on_slint_thread(|| {
+            let rig = settings_rig();
+            let window = rig.handle.window();
+
+            // The OnRestart key stamps.
+            {
+                let adapter_rc = rig.handle.test_adapter();
+                let mut adapter = adapter_rc.borrow_mut();
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                tx.send(Ok(snapshot_with("reminders.sink", true)))
+                    .expect("the reply lane is alive");
+                adapter.settings.pending = Some(PendingKind::General(Field::ReminderSink));
+                adapter.settings.replies = vec![PendingReply::Snapshot(rx)];
+                adapter.drain_setting_replies(window);
+                assert!(
+                    adapter.settings.restart_pending,
+                    "an OnRestart key arms the marker"
+                );
+            }
+            // A Live key never stamps.
+            {
+                let adapter_rc = rig.handle.test_adapter();
+                let mut adapter = adapter_rc.borrow_mut();
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                tx.send(Ok(snapshot_with("reminders.tick_secs", false)))
+                    .expect("the reply lane is alive");
+                adapter.settings.pending = Some(PendingKind::General(Field::TickSecs));
+                adapter.settings.replies = vec![PendingReply::Snapshot(rx)];
+                adapter.drain_setting_replies(window);
+                assert!(
+                    !adapter.settings.restart_pending,
+                    "a Live key never arms the marker"
+                );
+            }
+            // A non-Ok fold never stamps (and clears an armed one).
+            {
+                let adapter_rc = rig.handle.test_adapter();
+                let mut adapter = adapter_rc.borrow_mut();
+                adapter.settings.restart_pending = true;
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                tx.send(Err(crate::requests::SettingsError::PersistRejected))
+                    .expect("the reply lane is alive");
+                adapter.settings.pending = Some(PendingKind::General(Field::ReminderSink));
+                adapter.settings.replies = vec![PendingReply::Snapshot(rx)];
+                adapter.drain_setting_replies(window);
+                assert!(
+                    !adapter.settings.restart_pending,
+                    "a non-Ok fold never arms the marker"
+                );
+            }
+            // The next send disarms.
+            {
+                let adapter_rc = rig.handle.test_adapter();
+                let mut adapter = adapter_rc.borrow_mut();
+                adapter.settings.restart_pending = true;
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                adapter
+                    .settings
+                    .send(
+                        &rig.requests_tx,
+                        UiRequest::SetRemindersEnabled {
+                            enabled: false,
+                            reply: tx,
+                        },
+                        PendingKind::General(Field::RemindersEnabled),
+                        PendingReply::Snapshot(rx),
+                        "",
+                    )
+                    .then_some(())
+                    .expect("the lane accepted the send");
+                assert!(
+                    !adapter.settings.restart_pending,
+                    "the next send clears the marker"
+                );
+            }
+            let _ = &rig.requests_rx; // the lane stays drainable by construction
+        });
+    }
 }
