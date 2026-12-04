@@ -334,6 +334,94 @@ StepperField (no consumer beyond icon pairs), Tabs (SegmentedControl
 Toast (the notification surface exists), a color-picker dialog (the
 swatch row suffices until asked).
 
+* Stacked window-level overlay hosts (#1254 — the law: pending R-1)
+
+Intake: =#1254= (found during #1206's diagnosis). This section is the
+M3b overlay-stacking stage-A sweep's record: what TODAY's host grammar
+does when two window-level overlay hosts are up at once. The CONTRACT
+choice for stacked hosts is operator ruling R-1 (options: (a)
+adapter-level mutual exclusion, (b) underlay-click forwarding, (c) the
+documented one-host-per-anchor-family law + re-anchor; the UX plan
+recommends (c)) — **nothing below pre-states the ruling**; the section
+is marked "the law: pending R-1" and the ruling's acceptance lands the
+final law text here.
+
+The mechanism (today): every window-level host mounts as a key-root
+sibling; later mount = hit-tested first. A non-=on-anchor=
+=AnchoredOverlayHost= mounts a full-window absorbing dismissal underlay;
+a =ModalDialogHost= mounts a full-window scrim whose dismissal
+TouchArea resolves by =DialogKind=. Consequently, when a newer host is
+open, a raw pointer click ANYWHERE outside the newer host's own panel —
+including on an older host's panel — resolves through the NEWER host's
+underlay/scrim first (the light-dismiss law). The older host's panel
+controls act through the click-equivalence seam, or on a second click
+after the newer host dismisses: the "two-click path". The one
+non-absorbing host is the =on-anchor= placement (the habit-pause
+editor): its four light-dismiss strips band the anchor complement and
+clicks INSIDE the anchor rect pass through to the live fields beneath.
+Two window-level elements are not hosts and consume no clicks: the
+tooltip panel (no TouchArea) and the board drag ghost (which the
+DragMove flow's XOR keeps alone anyway).
+
+** The swept mount order (the z-order spine)
+
+The exhaustive mount-order list is pinned structurally by
+=tests/inventory/overlay_host_stacking_inventory.rs= (re-run the sweep
+before touching it). Source order inside =key-root=, later = on top:
+
+1. editor-overlay (the due/scheduled editor; task-detail gate)
+2. the date picker — re-anchored on the editor panel (#1206)
+3. habits-pause-host (=on-anchor=)
+4. the habit quota popover
+5. the timer setter popover
+6. track-entries-host (the entries panel; task-detail gate)
+7. track-entries-modal-host (the non-task-detail twin; =ModalDialogHost=)
+8. track-grid-host (the form's date grid; anchored INSIDE the panel)
+9. the labels overlay (detail mount) — modal
+10. the labels overlay (board mount) — modal
+11. board-color-host
+12. flyout-host (the time-field quick list; one host, four sites)
+13. menu-host (the action menu)
+14. the menu-host's ActionMenu child, then the fly-out ActionMenu (not
+    a host — underlay-free, shares the menu host's underlay)
+15. the undo branch picker (scrim: false) — modal
+16. capture (edit kind), recur editor (edit kind), export, palette,
+    habit history, review walk, walk abort confirm, concentration —
+    all modals
+17. dropdown-host — deliberately LAST host (#813: dropdown flyouts
+    hosted inside modal dialogs paint and hit-test above the modal
+    scrim)
+18. the tooltip panel, then the drag ghost (non-hosts)
+
+** The pair table (today's mechanism; the R-1 evidence)
+
+Co-open pairs and their click-consumption verdict (the full typed
+table with its adapter-source assertions lives in the inventory):
+
+| Older host | Newer host | Relation (today) | Click aimed at the older panel |
+|---+---+---+---|
+| editor-overlay | date-picker | ReAnchored (#1206 keep-alive; G-2 keeps the panels disjoint) | the picker's underlay consumes it: picker dismisses, second click reaches the editor (the affordances also act through the seam) |
+| track-entries-host | track-grid-host | AnchoredInsideOlder (the grid must sit on its field inside the panel) | the grid's underlay consumes it: grid dismisses, second click reaches the panel — THE R-1 DISCRIMINATING PAIR |
+| track-entries-modal-host | track-grid-host | AnchoredInsideOlder (the sweep's second live instance of the same mechanism — the grid's gate is view-blind) | same two-click shape |
+| modal dialogs | dropdown-host | OrderSanctioned (#813; the only modal-embedded consumer is capture-target) | flyout rows act above the scrim; clicks elsewhere resolve through the flyout's underlay |
+| review walk | walk abort confirm | OrderSanctioned (the sanctioned nested stack) | the confirm's scrim consumes; resolves by its kind |
+| menu-host | fly-out ActionMenu | SharedUnderlay (the fly-out adds no underlay) | the fly-out's dead space falls to the menu host's underlay (dismisses the whole menu) |
+| habits-quota | menu-host / undo-picker | StackedAccepted (Global-bound chords resolve over the quota's masking key head) | the newer host's underlay/scrim consumes: two-click |
+| habits-quota | timer-setter | ExclusiveByPointerGrammar | never co-open through the pointer: the first popover's underlay consumes the second opener's click before it can arm (the opener is inert while armed); no adapter cross-close exists |
+
+Exclusivity laws that keep pairs from co-opening: the flow machine's
+XOR (one Flow at a time: date editor, recur editor, track entries,
+palette, capture, concentration, review walk, drag ghost);
+complementary view gates (track host vs track modal host; labels
+detail vs labels board); the adapter takeovers (OpenMenu closes
+DropdownFacts; UndoBranchesOpen closes the shell menu).
+
+Sweep provenance: the M3b overlay-stacking stage-A sweep (2026-12-04,
+chunk M3b-1a); the journeys pin the four load-bearing verdicts
+(=tests/journeys/m3b_overlay_stacking_journeys.rs=). R-2's disposition
+of this table (sanctioned-by-law / re-anchored / forward-rebuilt /
+made-exclusive per pair) is stage B, after the ruling.
+
 * The clip-focus law (#1419, operator ruling 2026-11-25)
 
 Ruling: `https://github.com/D4id4los/taskboard/issues/1419#issuecomment-7172599685`
