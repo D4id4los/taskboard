@@ -6,7 +6,8 @@
 - **Issue**: `#1254` (stacked window-level overlay hosts have no
   cross-host stacking contract)
 - **Branch**: stage A runs on `feat/ui-m3b-1a-overlay-stacking-sweep`
-  (sibling worktree, first commit `022561fb`); stage B runs one
+  (sibling worktree, first commit `468c78e7` — the stage-3 SHA after
+  the ruling-branch rebase); stage B runs one
   branch/PR per chunk off `feat/ui-m3b-round-plans` after the
   stage-A journeys commit lands — the per-chunk branch names are in
   §2 stage B
@@ -145,7 +146,7 @@ sweep feeds the annex); R-3 is amended by the ruling ("one named
 child-panel pattern"; the `AnchorMirror` carve retires). **Stage B is
 dispatchable** — the chunk map is §2 stage B below (B1–B4). Stage A
 (this plan's §2 stage A, untouched) proceeds on its sibling branch
-(`feat/ui-m3b-1a-overlay-stacking-sweep`, first commit `022561fb` —
+(`feat/ui-m3b-1a-overlay-stacking-sweep`, first commit `468c78e7` —
 the mount-order inventory + the stacked-pair truth table landed; the
 behavior-pin journeys commit follows); stage B branches off
 `feat/ui-m3b-round-plans` after the stage-A journeys commit lands, so
@@ -405,19 +406,26 @@ typed notice path per opener for no user value:
 
 | Surface | Opener site (evidence) | Already closes | B3 adds |
 |---|---|---|---|
-| Menu | `UiEffect::OpenMenu` (`src/adapter/effects.rs:105–137`): settles foreign flows, kills the tooltip + dropdowns, resets editing facts | flows, dropdown flyouts, tooltip | the settle disarms the open VM modals (habit-quota, timer-setter, habits-pause, export-dialog, habit-history shell booleans) — the stage-A sweep proved the chord route LIVE (`habits-quota + menu-host` StackedAccepted: the Global chord resolves over the quota's masking head) |
-| Undo picker | `UiEffect::UndoBranchesOpen` (`effects.rs:81–110`): the same trio; already closes the shell menu (sweep-asserted in `shell.rs`) | flows, tooltip, menu, editing facts | the same VM-modal disarm (the sweep's `habits-quota + undo-picker` StackedAccepted row) |
+| Menu | `UiEffect::OpenMenu` (`src/adapter/effects.rs:105–137`): settles foreign flows, kills the tooltip + dropdowns, resets editing facts | flows, dropdown flyouts, tooltip | the settle disarms the open VM modals (habit-quota, timer-setter, habits-pause, export-dialog, habit-history shell booleans) — the stage-3 sweep revision proved the chord route LIVE over the mask-less surfaces (`timer-setter + menu-host` StackedAccepted: the setter arms no key head, so the Global chord resolves over it; the habit-quota's own total mask already blocks its row — `habits-quota + menu-host` is ExclusiveByMask, the settle's quota disarm is defensive) |
+| Undo picker | `UiEffect::UndoBranchesOpen` (`effects.rs:81–110`): the same trio; already closes the shell menu (sweep-asserted in `shell.rs`) | flows, tooltip, menu, editing facts | the same VM-modal disarm (the stage-3 revision's `timer-setter + undo-picker` StackedAccepted row; the quota's row is ExclusiveByMask — its total mask already blocks the chord) |
 | Timer-setter | `on_timers_setter_opened` (`src/adapter/seams/timer.rs:210`) flips only its own flag | nothing | disarm habits-quota + habits-pause on open |
 | Habit-quota | the `(Flow::None, UiEffect::HabitQuotaEdit)` arm (`src/adapter/interpret.rs:805–830`) arms only itself | nothing | disarm timer-setter + habits-pause on arm |
 | Habit-pause | the `(_, UiEffect::HabitPauseOpen)` arm (`interpret.rs:524–536`) + the `on_habits_pause_asked` seam (`seams/habit.rs:177`) arm only themselves | nothing | disarm timer-setter + habit-quota on arm |
 
-Pointer-grammar note: the sweep proved quota vs timer-setter is
-**ExclusiveByPointerGrammar** — the only openers are pointer clicks
-outside the other popover's panel, so the first underlay eats the
-second opener's click and they cannot actually co-open by pointer
-today. The cross-close converts that accidental exclusion into a
-structural adapter invariant and covers any future non-pointer
-opener (the keyboard `HabitQuotaEdit`/`HabitPause` actions, a chord).
+Pointer-grammar note (amended by the stage-3 sweep revision): the
+sweep's stage-A verdict scoped quota vs timer-setter as pointer-
+exclusive — the DIRECT openers are pointer clicks outside the other
+popover's panel, so the first underlay eats the second opener's
+click and they cannot co-open by direct pointer today. The stage-3
+revision found the co-open route LIVE already: the setter arms no
+key mask, so the Global menu/undo-picker chords resolve over it
+(the timer-setter StackedAccepted rows; the menu row's quota arm
+then interposes the quota over the armed setter), and the row is
+re-verdicted StackedAccepted in the inventory. The cross-close
+converts the accidental exclusion into a structural adapter
+invariant and retires exactly those live non-pointer routes — which
+is why B3's settle must cover the timer-setter on every opener row
+of the table above.
 
 1. **TDD steps**: flip the landed stage-A test
    `the_quota_and_setter_families_carry_no_adapter_cross_close` to
@@ -435,11 +443,18 @@ opener (the keyboard `HabitQuotaEdit`/`HabitPause` actions, a chord).
    (no new seams — the arms live inside existing effect/seam
    handlers).
 4. **Gates**: as the shared invariants above.
-5. **UNVERIFIED**: whether the export-dialog/habit-history/other
-   VM-modal OPENERS need symmetric settles (opening export over an
-   armed quota) — the stage-A truth table owns the complete row
-   set; B3 implements exactly the rows the table marks live, and
-   the table's post-B3 re-pin records any row left
+5. **UNVERIFIED** (extended by the stage-3 sweep revision): whether
+   the export-dialog/habit-history/other VM-modal OPENERS need
+   symmetric settles (opening export over an armed quota), and —
+   the revision's addition — the REST of the Global-bound opener
+   family over the armed TIMER-SETTER: the setter arms no key
+   mask, so every Global chord resolves over it (the table pins
+   menu-host and undo-picker; export/palette/the flow chords ride
+   the same route) — B3's settle scope must decide whether those
+   openers join closes-the-other or the two-click stack is
+   accepted for them. The stage-A truth table owns the complete
+   row set; B3 implements exactly the rows the table marks live,
+   and the table's post-B3 re-pin records any row left
    ExclusiveByPointerGrammar deliberately.
 
 #### B4 — the law docs (`docs/ui-m3b-b4-overlay-law`)

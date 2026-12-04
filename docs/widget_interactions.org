@@ -334,17 +334,25 @@ StepperField (no consumer beyond icon pairs), Tabs (SegmentedControl
 Toast (the notification surface exists), a color-picker dialog (the
 swatch row suffices until asked).
 
-* Stacked window-level overlay hosts (#1254 — the law: pending R-1)
+* Stacked window-level overlay hosts (#1254 — the stage-A record; the
+  law text lands in chunk B4)
 
 Intake: =#1254= (found during #1206's diagnosis). This section is the
 M3b overlay-stacking stage-A sweep's record: what TODAY's host grammar
-does when two window-level overlay hosts are up at once. The CONTRACT
-choice for stacked hosts is operator ruling R-1 (options: (a)
-adapter-level mutual exclusion, (b) underlay-click forwarding, (c) the
-documented one-host-per-anchor-family law + re-anchor; the UX plan
-recommends (c)) — **nothing below pre-states the ruling**; the section
-is marked "the law: pending R-1" and the ruling's acceptance lands the
-final law text here.
+does when two window-level overlay hosts are up at once. It was
+written with the law PENDING (the sweep must not pre-state the
+contract it feeds). The operator has SINCE RULED (2026-12-04,
+recorded on the plans branch): **R-1 = the HYBRID** — the five child
+surfaces nest inside the parent's host as ONE standard no-underlay
+child panel, and the independent surfaces (undo picker, menu opened
+over an open surface, the timer-setter / habit-quota / habit-pause
+twins) run one independent overlay at a time; **C-4 = option (a)** —
+a click on the parent's empty space closes ONLY the child. The pair
+table below stays TODAY's mechanism (stage B re-writes its rows to
+the ruled relations — a NestedChild relation joins the vocabulary,
+the StackedAccepted chord rows convert to ExclusiveByAdapter — and
+chunk B4 lands the final law text here); none of the ruled contract
+is in force yet.
 
 The mechanism (today): every window-level host mounts as a key-root
 sibling; later mount = hit-tested first. A non-=on-anchor=
@@ -406,18 +414,39 @@ table with its adapter-source assertions lives in the inventory):
 | modal dialogs | dropdown-host | OrderSanctioned (#813; the only modal-embedded consumer is capture-target) | flyout rows act above the scrim; clicks elsewhere resolve through the flyout's underlay |
 | review walk | walk abort confirm | OrderSanctioned (the sanctioned nested stack) | the confirm's scrim consumes; resolves by its kind |
 | menu-host | fly-out ActionMenu | SharedUnderlay (the fly-out adds no underlay) | the fly-out's dead space falls to the menu host's underlay (dismisses the whole menu) |
-| habits-quota | menu-host / undo-picker | StackedAccepted (Global-bound chords resolve over the quota's masking key head) | the newer host's underlay/scrim consumes: two-click |
-| habits-quota | timer-setter | ExclusiveByPointerGrammar | never co-open through the pointer: the first popover's underlay consumes the second opener's click before it can arm (the opener is inert while armed); no adapter cross-close exists |
+| habits-quota | menu-host / undo-picker | ExclusiveByMask (the stage-3 revision — the journey oracle REFUTED the original sweep's StackedAccepted claim: the quota's arming head is a TOTAL mask, the resolver's visible chain truncates at it, so no Global chord resolves while the quota is armed; the pointer route is underlay-exclusive the same way — no co-open route exists) | no co-open: the chords never resolve; the quota's underlay eats every outside click |
+| timer-setter | menu-host / undo-picker | StackedAccepted (the stage-A revision's finding: the setter arms NO masking key head at all — =scope_stack= has no setter arm — so the same Global chords resolve over the plain view chain; and no takeover arm closes the setter: OpenMenu settles flows/tooltip/dropdown/editing facts only, UndoBranchesOpen only the shell menu) | the newer host's underlay/scrim consumes: two-click |
+| habits-quota | timer-setter | StackedAccepted (the stage-A revision's re-verdict: the DIRECT pointer route is exclusive — each popover's own opener is inert while the other is armed, the pinned =us4_s1= face, and the quota's own mask blocks every chord while the QUOTA is armed — but the menu over the armed SETTER lists the quota row, whose arm re-arms the row subject for its one dispatch, so the quota arms while the setter stays; no adapter cross-close closes the setter) | once the interposed menu closes, the setter (the later mount) consumes the quota panel's clicks: two-click |
 
 Exclusivity laws that keep pairs from co-opening: the flow machine's
 XOR (one Flow at a time: date editor, recur editor, track entries,
 palette, capture, concentration, review walk, drag ghost);
 complementary view gates (track host vs track modal host; labels
 detail vs labels board); the adapter takeovers (OpenMenu closes
-DropdownFacts; UndoBranchesOpen closes the shell menu).
+DropdownFacts; UndoBranchesOpen closes the shell menu). Stage B's
+chunk B3 (the modality rule, closes-the-other over the existing
+seams) retires the whole StackedAccepted chord family — the
+timer-setter rows above included — into ExclusiveByAdapter.
+
+One doorway wrinkle the chord stacks carry (the stage-3 revision's
+record, pinned by the =us4_s2= journey): with the menu or undo
+picker floating over the ARMED setter, bare Escape closes the
+SETTER first — the setter's doorway arm (keyscope special case A)
+runs ahead of the resolver, so the overlying scope's Escape never
+gets a say while the setter is armed — and the overlying surface
+stays armed (its own way out over that stack is the pointer
+outside-click; the post-setter keyboard ladder is not pinned by
+stage A). Chunk B2e/B3's routed child-first ladders restructure
+this stack.
 
 Sweep provenance: the M3b overlay-stacking stage-A sweep (2026-12-04,
-chunk M3b-1a); the journeys pin the four load-bearing verdicts
+chunk M3b-1a), pair-table revised by the stage-3 review (the
+timer-setter chord routes: the setter arms no key mask, so the
+Global-bound menu/undo-picker chords resolve over it, and the
+menu-row quota arm interposes a co-open route — the original sweep's
+ExclusiveByPointerGrammar verdict scoped the exclusivity correctly to
+the direct pointer face but its "no co-open route exists" basis
+overclaimed); the journeys pin the load-bearing verdicts
 (=tests/journeys/m3b_overlay_stacking_journeys.rs=). R-2's disposition
 of this table (sanctioned-by-law / re-anchored / forward-rebuilt /
 made-exclusive per pair) is stage B, after the ruling.
@@ -479,14 +508,18 @@ re-arms that grab verbatim against the hosted-mount grammar and
 asserts the capture still receives the key. Recorded stage-A outcome
 (2026-12-04, the null platform): the probe PASSES — the dead-end does
 NOT reproduce on the hosted-mount grammar, so the residual shrinks to
-"no journey coverage for a path nothing uses" and close-as-resolved
-firms up as the recommendation. A future physical-focus
-chunk (focus rings on rows are user-visible) must cite a fresh UX
-journey plan before a dispatch plan chunks it; the recommended
-operator default is to keep the cursor-only law and hold the issue
-open as under-watch. #1125's "hand mount" vehicle is overtaken by
+"no journey coverage for a path nothing uses". RULED (operator,
+2026-12-04, the M3b menu key-scope plan): **the issue closes once the
+stage-A pin + the physical-grab probe land with the dead-end NOT
+reproduced** — the cursor-only law this section records is the
+closure's law record, and the probe came back clean, so #870 closes
+with this stage (the superseded "keep it under-watch" recommendation
+above the ruling stands recorded on the plans branch). A future
+physical-focus chunk (focus rings on rows are user-visible) must cite
+a fresh UX journey plan before a dispatch plan chunks it — the same
+plan's gate. #1125's "hand mount" vehicle is overtaken by
 events (#1800 hosted the menu on =AnchoredOverlayHost=; no new host
-placement modes) — closure or re-scope is the operator's call.
+placement modes).
 
 * The clip-focus law (#1419, operator ruling 2026-11-25)
 
