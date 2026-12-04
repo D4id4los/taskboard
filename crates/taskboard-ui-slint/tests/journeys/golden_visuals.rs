@@ -2027,6 +2027,95 @@ fn the_action_menu_goldens_hold_across_the_breakpoints() {
     assert_regen_marker();
 }
 
+/// M2b (ruling 43a, D-5/D-7/D-10) — the Labels submenu page over a
+/// board card's context menu: the engine-derived tri-state rows (the
+/// leading swatch + the check/mixed marks; the page is ONLY the
+/// toggle leaves — the D-11 Manage row is DROPPED, operator ruling
+/// 2026-12-04). The capture walks the context menu's families to the LAST
+/// parent (the Labels family renders after the registry families,
+/// before the destructive pin) through the two-tier walk idiom
+/// (`capture_action_menu`'s).
+fn capture_labels_submenu(driver: &mut SlintDriver, width: u32, regen: bool) {
+    let state = Arc::new(ArcSwap::from_pointee(enriched_state()));
+    capture_golden(
+        driver,
+        state,
+        scale_settings(1.0),
+        |driver, handle| {
+            handle.dispatch_action(ActionId::NavFocusBoard);
+            driver.advance_time(0);
+            // The enriched fixture's visible board at mount is `dev`
+            // (the roster lives on the seed board) — the board-bar
+            // segment walks to it, then the card context menu opens
+            // over stack a's first card (the context seam acts on the
+            // press — the driver's right-button press idiom, the
+            // `menu_shell_probe` spelling's seam equivalent).
+            handle.window().invoke_board_bar_segment_activated(1);
+            driver.advance_time(0);
+            handle
+                .window()
+                .invoke_board_task_context_requested(0, 0, 300.0, 300.0);
+            driver.advance_time(0);
+            let keyboard = handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>();
+            assert!(
+                keyboard.get_menu_open(),
+                "typed precondition: the context menu is open"
+            );
+            // Walk to the LAST submenu-parent row (the Labels family's
+            // declaration order — D-5) and invoke it.
+            let entries = keyboard.get_menu_entries();
+            let parent = (0..entries.row_count())
+                .rev()
+                .find(|i| entries.row_data(*i).is_some_and(|row| row.submenu))
+                .expect("the Labels parent renders");
+            for _ in 0..parent {
+                handle.dispatch_action(ActionId::MenuNext);
+            }
+            handle.dispatch_action(ActionId::MenuInvoke);
+            driver.advance_time(0);
+            let page = keyboard.get_menu_submenu_entries();
+            assert!(
+                page.row_count() > 1,
+                "typed precondition: the Labels page is open"
+            );
+            assert!(
+                page.row_data(page.row_count() - 1)
+                    .is_some_and(|row| row.has_swatch),
+                "typed precondition: the page ends on a label leaf (no trailing manage row)"
+            );
+        },
+        &GoldenMeta {
+            fixture: "golden_state_enriched_at(PINNED_NOW)",
+            state: "board card context menu; the Labels submenu page open (swatch + tri-state leaves)",
+            scale: 1.0,
+        },
+        width,
+        &gap_golden_path("labels-submenu", width),
+        regen,
+    );
+}
+
+/// The capture runner for the `labels_submenu` family (M2b): one
+/// driver environment at the breakpoint width (the #1242 law).
+fn run_capture_labels_submenu(width: u32) {
+    pin_utc_zone();
+    let regen = regen_requested();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        move |driver| capture_labels_submenu(driver, width, regen),
+    );
+}
+
+#[test]
+fn the_labels_submenu_golden_holds() {
+    run_capture_labels_submenu(1000);
+    assert_regen_marker();
+}
+
 /// D9 — the plan-next-day view over the enriched fixture: the pool
 /// and the placement boxes for tomorrow.
 fn capture_plan_next_day(driver: &mut SlintDriver, width: u32, regen: bool) {

@@ -491,3 +491,9 @@ name = "board-overflow-1.0-1000"
 fixture = "golden_state_with_stacks(8)"
 state = "board view; 8 stacks overflowing horizontally at 1000px, horizontal scrollbar strip visible (#1365, W-16)"
 axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "labels-submenu-1.0-1000"
+fixture = "golden_state_enriched_at(PINNED_NOW)"
+state = "board card context menu; the Labels submenu page open (swatch + tri-state leaves)"
+axes = { scale = 1.0, width = 1000, height = 900 }
