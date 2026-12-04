@@ -49,6 +49,8 @@ fn one_habit_row() -> ModelRc<HabitCardModel> {
         selected: false,
         anchor: false,
         track_state: TrackCardState::None,
+        // The habit row carries no tracked accent (M2b R-4).
+        tracked: false,
         decorations: ModelRc::new(VecModel::from(std::vec::Vec::new())),
         label_chips: ModelRc::new(VecModel::from(std::vec::Vec::new())),
         label_chips_overflow: 0,

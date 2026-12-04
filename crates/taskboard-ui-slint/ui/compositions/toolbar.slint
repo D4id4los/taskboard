@@ -6,6 +6,7 @@
 
 import { Theme, Typography, RoleText, Tone, Semantic } from "../theme.slint";
 import { IconButton, IconKind } from "../widgets/icon-button.slint";
+import { Icon } from "../widgets/icon.slint";
 import { SegmentedControl } from "../widgets/segmented-control.slint";
 import { Badge } from "../widgets/badge.slint";
 import { ActionChip } from "../widgets/action-chip.slint";
@@ -28,10 +29,25 @@ export component Toolbar inherits Rectangle {
     // (`[Standard, Emacs, Vi]`). Visible at every breakpoint and on
     // kiosk: it drives the two actions the keyboard already has.
     in property <int> switcher-index;
+    // The tracking pill (M2b ruling 41b, D-1): the pushed visibility
+    // rides the model pass (the kiosk gate is adapter-side — the
+    // appliance keeps the status-bar chip); the compact gate is the
+    // mount condition below. The text binds the SAME pushed string
+    // the status chip reads (the "title · elapsed" phrase — no new
+    // string derivation). The stop re-uses the chip-stop route (one
+    // StopTracking path, D-2).
+    in property <bool> tracking-pill-visible: false;
+    in property <string> tracking-pill-text;
     callback menu-clicked();
     callback inbox-clicked();
     callback switcher-board-clicked();
     callback switcher-today-clicked();
+    // slint: tracking-pill-clicked — the pill body routes
+    // `nav.show-tracked` (§7.1: click ≡ key).
+    callback tracking-pill-clicked();
+    // slint: tracking-pill-stop-clicked — aliases the existing
+    // chip-stop callback at the host (one StopTracking route).
+    callback tracking-pill-stop-clicked();
 
     background: Theme.surface;
     height: Theme.space-8;
@@ -95,6 +111,61 @@ export component Toolbar inherits Rectangle {
             pad-left: Theme.space-1;
             pad-right: Theme.space-1;
             invoked => { root.inbox-clicked(); }
+        }
+
+        // The tracking pill (M2b ruling 41b, D-1/D-2): desktop
+        // regular/expansive only (compact and kiosk keep the
+        // status-bar chip — relocate, not duplicate). The body jumps
+        // (`nav.show-tracked`), the trailing square stops (the
+        // status bar's stop grammar verbatim — the D-T16 bare-
+        // TouchArea hazard note: a focused chrome IconButton would
+        // swallow keys).
+        if (root.compact == false && root.tracking-pill-visible): HorizontalLayout {
+            spacing: 0;
+            tracking-pill := ActionChip {
+                // The inbox chip's no-tab-stop grammar.
+                interactive: true;
+                keyboard-activatable: false;
+                text: root.tracking-pill-text;
+                tone: Tone.info;
+                fit-height: true;
+                chip-background: Theme.surface-raised;
+                a11y-label: "Tracked subject, click to jump";
+                description: "Shows what is being tracked; click jumps to it, the square beside it stops";
+                invoked => { root.tracking-pill-clicked(); }
+            }
+            // The stop square — the status bar's stop block port
+            // (`status-bar.slint`'s stop-touch): bare TouchArea, the
+            // a11y button role, the shared IconKind.stop glyph, the
+            // hover lift.
+            pill-stop := TouchArea {
+                min-width: Theme.space-6;
+                min-height: Theme.space-6;
+                accessible-role: AccessibleRole.button;
+                accessible-label: "Stop tracking";
+                accessible-action-default => {
+                    root.tracking-pill-stop-clicked();
+                }
+                clicked => {
+                    root.tracking-pill-stop-clicked();
+                }
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: Theme.space-3;
+                    height: Theme.space-3;
+                    border-radius: Theme.radius-small;
+                    background: pill-stop.has-hover || pill-stop.pressed
+                        ? Theme.surface-hover
+                        : transparent;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        kind: IconKind.stop;
+                        colorize: Theme.text-primary;
+                    }
+                }
+            }
         }
 
         // Round-3 D27d (R3-F33): the always-visible kbd chip left the

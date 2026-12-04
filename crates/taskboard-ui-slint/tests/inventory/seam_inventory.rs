@@ -582,6 +582,7 @@ const SEAM_INVENTORY: &[&str] = &[
     "track_form_start_picked",
     "track_form_start_stepped",
     "tracking_chip_stop_clicked",
+    "tracking_pill_clicked",
     "window_width_changed",
 ];
 

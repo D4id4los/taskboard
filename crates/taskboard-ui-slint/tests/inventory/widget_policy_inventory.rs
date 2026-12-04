@@ -45,7 +45,7 @@ const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visib
 ///   `app-window.slint` × `key-pressed` × 1 — the root key-root capture interception point — the whole-view key tunnel of the keyboard architecture (review §4 trace); structural
 ///   `app-window.slint` × `TouchArea {` × 1 — shell pointer plumbing: window drag/backdrop surfaces and toolbar chrome hosts, not click affordances; the widget policy bans hand-rolled activation widgets, not pointer-drag plumbing (review §5; dropped 8→7 when #1693 retired `undo-picker-backdrop` onto `ModalDialogHost`, 7→6 when Batch 3b #1406 retired `focus-overlay-backdrop` onto `ModalDialogHost`, 6→5 when #1406 retired `menu-backdrop` onto `AnchoredOverlayHost`, 5→1 when #1406 retired the habit-pause four-strip band onto `AnchoredOverlayHost`'s `on-anchor` placement — the remaining site is the board-color swatch)
 ///   `app-window.slint` × `FocusScope {` × 1 — the root key-root scope itself — the single structural keyboard entry (review §4)
-///   `app-window.slint` × `visible:` × 20 — host-chrome visibility echoes (hover/focus indicators, transient overlays) plus the audio chip's forward pair (`audio-chip-visible` binding + property, #1322 — the name carries the substrings; the chip's real visibility gate is the adapter fold, not a `visible:` binding); the mount-not-visible law (guidelines §5) applies to section gating — the residue class #1350 tracks for the views
+///   `app-window.slint` × `visible:` × 22 — host-chrome visibility echoes (hover/focus indicators, transient overlays) plus the audio chip's forward pair (`audio-chip-visible` binding + property, #1322) and the tracking pill's echo pair (M2b ruling 41b: the `tracking-pill-visible` property + the Toolbar mount's forward binding — the names carry the substrings; the pill's real gates are the adapter fold's kiosk bit and the derived `tracking-pill-shown` breakpoint binding, not `visible:` section gating); the mount-not-visible law (guidelines §5) applies to section gating — the residue class #1350 tracks for the views
 ///   `alarm-window.slint` × `key-pressed` × 1 — the structurally-forced duplicated ladder — a separate top-level `Window` is invisible to the `AppWindow` capture (review §4 smell 1; #1360)
 ///   `alarm-window.slint` × `TouchArea {` × 1 — the alarm window's drag/positioning surface (review §4 smell 1; #1360)
 ///   `alarm-window.slint` × `FocusScope {` × 1 — the second window's keyboard scope — structurally forced (see key-pressed; #1360)
@@ -77,6 +77,8 @@ const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visib
 ///   `compositions/track-entries.slint` × `TouchArea {` × 1 — hand-rolled activation-block residue (#1350; review §5 rows 4/5)
 ///   `compositions/track-entries.slint` × `FocusScope {` × 2 — hand-rolled activation-block residue (#1350; review §5 rows 4/5)
 ///   `compositions/tracked-today.slint` × `TouchArea {` × 1 — hand-rolled activation-block residue (#1350; review §5 row 5)
+///   `compositions/toolbar.slint` × `TouchArea {` × 1 — the tracking pill's stop square (M2b ruling 41b, D-2): the status bar's stop block verbatim — the D-T16 bare-TouchArea precedent (a focused chrome `IconButton` would swallow the single key path's keys; the a11y button role + pointer affordance ride the `TouchArea`)
+///   `compositions/toolbar.slint` × `visible:` × 1 — the tracking pill's mount-condition echo (M2b ruling 41b, D-1: `root.tracking-pill-visible` — the name carries the substring; the pill's real gates are the adapter fold's kiosk bit and the compact mount condition, a mount gate not a `visible:`-gated section)
 ///   `views/board-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (focus seam, no key handler — views never see keys)
 ///   `views/plan-next-day-view.slint` × `FocusScope {` × 1 — hand-rolled activation-block residue (#1350; review §5 rows 1/2)
 ///   `views/review-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
@@ -94,7 +96,7 @@ const EXEMPTIONS: &[ExemptionRow] = &[
     ("app-window.slint", "key-pressed", 1),
     ("app-window.slint", "TouchArea {", 1),
     ("app-window.slint", "FocusScope {", 1),
-    ("app-window.slint", "visible:", 20),
+    ("app-window.slint", "visible:", 22),
     ("alarm-window.slint", "key-pressed", 1),
     ("alarm-window.slint", "TouchArea {", 1),
     ("alarm-window.slint", "FocusScope {", 1),
@@ -126,6 +128,8 @@ const EXEMPTIONS: &[ExemptionRow] = &[
     ("compositions/track-entries.slint", "TouchArea {", 1),
     ("compositions/track-entries.slint", "FocusScope {", 2),
     ("compositions/tracked-today.slint", "TouchArea {", 1),
+    ("compositions/toolbar.slint", "TouchArea {", 1),
+    ("compositions/toolbar.slint", "visible:", 1),
     ("views/board-view.slint", "FocusScope {", 1),
     ("views/plan-next-day-view.slint", "FocusScope {", 1),
     ("views/review-view.slint", "FocusScope {", 1),

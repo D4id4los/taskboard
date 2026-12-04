@@ -26,6 +26,16 @@ pub(in crate::adapter) fn install_toolbar_seam(window: &AppWindow, adapter: &Rc<
     bind mut (a, window), args (), {        a.route(&window, ActionId::ViewInbox);
 
     });
+    // The tracking pill's body click routes `nav.show-tracked` (M2b
+    // ruling 41b, D-2 — §7.1: click ≡ key; the pill IS the trigger,
+    // the NavShowTracked palette-only posture). The pill STOP needs
+    // no seam here: the host aliases it onto the existing
+    // `tracking-chip-stop-clicked` callback (one StopTracking route,
+    // D-2).
+    install_seam!(window: window.on_tracking_pill_clicked, adapter: adapter; // slint: tracking-pill-clicked
+    bind mut (a, window), args (), {        a.route(&window, ActionId::NavShowTracked);
+
+    });
     // The view switcher's clicks (round-3 D22): each routes the same
     // registry action the keyboard uses — the leaving-rule settle
     // applies unchanged (a switcher click under a live flow settles

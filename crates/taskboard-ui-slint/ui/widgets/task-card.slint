@@ -104,6 +104,11 @@ export struct TaskCardModel {
     // in the models pass over the open entry's subject — no local
     // state anywhere.
     track-state: TrackCardState,
+    // The tracked-card highlight's fact (M2b ruling 41b, D-4): the
+    // same derivation the control's shown half reads, feeding the
+    // left-edge accent (display-only, both platforms — display is
+    // not an edit verb). No local state anywhere.
+    tracked: bool,
     decorations: [TaskDecoration],
     // The label chips (tag-color plan D-9): the live labels in
     // canonical order, plus the typed overflow count beyond the cap.
@@ -197,6 +202,24 @@ export component TaskCard inherits Rectangle {
     // The D16 address: task title (+ due phrase).
     accessible-label: root.model.due-phrase == "" ? root.model.title
         : "\{root.model.title} (\{root.model.due-phrase})";
+
+    // The tracked-card accent (M2b ruling 41b, D-4): a left-edge bar
+    // in the vocabulary's info-blue, vertically inset by the corner
+    // radius (no `clip`), first child — painted under the content
+    // layout. Distinct from the focus/selection ring above (full
+    // perimeter, Semantic.focus-ring), from the hover lift
+    // (background), and from the anchor (the ring's double width) —
+    // distinct token, distinct geometry. Habit rows carry none (R-4:
+    // their elapsed chip is the running display; the habit surface
+    // supplies tracked: false). Display-only: it renders on kiosk too.
+    if (root.model.tracked && !root.model.done): Rectangle {
+        x: 0;
+        y: Theme.radius-medium;
+        height: parent.height - 2 * Theme.radius-medium;
+        width: Theme.focus-ring-width * 2;
+        border-radius: self.width / 2;
+        background: Semantic.sync-active;
+    }
 
     touch := TouchArea {
         // The D8 card tooltip (round 1): the full title as the label,
