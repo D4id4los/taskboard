@@ -1211,7 +1211,14 @@ pub async fn run_session_with_parts(
     let connectors_configured = !configured.is_empty();
     let sink =
         crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
-    let app = match crate::bootstrap::bootstrap(config, store.clone(), sink).await {
+    let app = match crate::bootstrap::bootstrap(
+        config,
+        store.clone(),
+        sink,
+        crate::ui::FrontendPosture::Headless,
+    )
+    .await
+    {
         Ok(app) => app,
         Err(err) => return crate::commands::report_to(io, &CommandError::from(err)),
     };

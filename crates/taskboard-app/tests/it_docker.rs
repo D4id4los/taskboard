@@ -101,6 +101,7 @@ async fn daemon_journey(cfg: &common::LiveCfg) {
         Arc::new(taskboard_app::secrets::EnvCredentialStore),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("bootstrap");
@@ -207,6 +208,7 @@ async fn shutdown_mid_cycle(cfg: &common::LiveCfg) {
         Arc::new(taskboard_app::secrets::EnvCredentialStore),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("bootstrap");
@@ -844,6 +846,7 @@ async fn v0_1_x_additive_upgrade_boot_settles_offline_without_a_server() {
         Arc::new(taskboard_app::secrets::EnvCredentialStore),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("the v0.1.x db boots");
@@ -892,7 +895,9 @@ async fn it_nextcloud_docker_v0_1_x_additive_upgrade_boot() {
     let Some(cfg) = common::live_docker_config() else {
         return; // skip, never fail: tier not configured
     };
-    common::with_deadline(v0_1_x_additive_upgrade(&cfg))
+    // The posture-carrying boot call grows the journey's future past
+    // the large-futures threshold; the heap pin is the typed fix.
+    Box::pin(common::with_deadline(v0_1_x_additive_upgrade(&cfg)))
         .await
         .expect("test must finish within the live deadline");
 }
@@ -933,6 +938,7 @@ async fn v0_1_x_additive_upgrade(cfg: &common::LiveCfg) {
         Arc::new(taskboard_app::secrets::EnvCredentialStore),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("the v0.1.x db boots");
@@ -1163,6 +1169,7 @@ async fn two_connector_body(
         std::sync::Arc::new(store),
         std::sync::Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await?;
     let mut events = app.system.subscribe();
@@ -1403,6 +1410,7 @@ async fn move_board_body(
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await?;
     let alpha = ConnectorId::from("alpha");
@@ -1659,6 +1667,7 @@ async fn move_to_files_journey(cfg: &common::LiveCfg) {
             Arc::clone(&store),
             Arc::new(taskboard_app::notifications::LogSink),
             taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
     };
 

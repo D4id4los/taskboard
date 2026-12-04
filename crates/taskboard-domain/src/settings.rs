@@ -677,9 +677,10 @@ pub enum ReminderSinkChoice {
 /// `validate()` ladder and the overlay's prove gate refuse an ordering
 /// violation before any mint. `focus` is `None` while the `[focus]`
 /// section is disabled (the `focus_config()` precedent); the
-/// `focus_enabled` flag is carried separately because the apply
-/// registry treats enabling as restart-scoped while a running runtime
-/// honors a live disable.
+/// `focus_enabled` flag is carried separately so the consumers can
+/// distinguish the runtime's parked posture from the timing data —
+/// every knob in this snapshot applies live (the boot arcs consult
+/// the published snapshot per event; ruling 66a, #1768).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 // One bool per independent config knob (the UI lane's

@@ -26,7 +26,7 @@ use crate::config::{AppMode, SinkChoice};
 use crate::escalation::ChimeSink;
 use crate::focus::{FocusBoundary, FocusBoundarySink};
 
-use taskboard_domain::{Notification, NotifierMessage, ReminderRef};
+use taskboard_domain::{AppState, Notification, NotifierMessage, ReminderRef};
 // The health snapshot is presentation-side data (one shared shape for
 // the app actor and the dumb UI); the watch lane is app-owned.
 use taskboard_ui_slint::presentation::DeliveryHealth;
@@ -473,6 +473,24 @@ pub(crate) fn resolve_sink(choice: SinkChoice, mode: AppMode) -> SinkKind {
     }
 }
 
+/// The *live* sink resolution (ruling 66a, #1768 — the per-event
+/// consult): the published snapshot's sink choice resolved against the
+/// frontend posture's effective mode. Same matrix as [`resolve_sink`],
+/// over the domain's live snapshot type — the chime gate and the
+/// boundary surface consult this per demand, never boot-frozen.
+#[must_use]
+pub(crate) fn resolve_sink_kind_live(
+    choice: taskboard_domain::ReminderSinkChoice,
+    posture: crate::ui::FrontendPosture,
+) -> SinkKind {
+    use taskboard_domain::ReminderSinkChoice as Choice;
+    let mode = crate::ui::effective_mode(posture);
+    match (choice, mode) {
+        (Choice::Auto, AppMode::Desktop) | (Choice::Desktop, _) => SinkKind::Desktop,
+        (Choice::Auto, AppMode::Daemon | AppMode::Kiosk) | (Choice::Log, _) => SinkKind::Log,
+    }
+}
+
 /// One delivery-pipeline observation (app-owned, ui-safe data). The
 /// consumer emits one event per sink call around every deliver/withdraw;
 /// observers turn the stream into logs, health, or test pins. Carries
@@ -575,6 +593,81 @@ impl DeliveryObserver for HealthTracker {
     }
 }
 
+/// The live notifier sink (ruling 66a, #1768): one wrapper around the
+/// desktop leg and the log leg that resolves **which** leg serves each
+/// deliver/withdraw from the *published* snapshot's sink choice — a
+/// `reminders.sink` flip reroutes the very next fire, no restart, no
+/// actor respawn. The notifier consumer, the escalation driver's
+/// re-toasts, and the boundary surface share one wrapper (one sink
+/// chain, the D-R13 single-Arc discipline).
+pub(crate) struct LiveNotificationSink {
+    /// The desktop-toast leg: the posture-resolved arc bootstrap
+    /// constructs (under the headless/kiosk hand-overs it may itself
+    /// be the `LogSink` — an explicit desktop choice there keeps
+    /// today's degrade semantics, the D-R13 honor-not-refuse rule).
+    desktop: Arc<dyn NotificationSink>,
+    /// The log-trail leg.
+    log: Arc<dyn NotificationSink>,
+    /// The published settings (the live choice's source).
+    state: Arc<arc_swap::ArcSwap<AppState>>,
+    /// The frontend posture (ruling 36a): the resolution's second
+    /// input, boot-fixed — the frontend never changes in-session.
+    posture: crate::ui::FrontendPosture,
+}
+
+impl std::fmt::Debug for LiveNotificationSink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveNotificationSink")
+            .field("desktop", &self.desktop)
+            .field("log", &self.log)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LiveNotificationSink {
+    /// The boot mount (bootstrap's one construction site): the caller's
+    /// posture-resolved arc is the desktop leg, `LogSink` the log leg;
+    /// the published snapshot picks the leg per call.
+    pub(crate) fn new(
+        desktop: Arc<dyn NotificationSink>,
+        state: Arc<arc_swap::ArcSwap<AppState>>,
+        posture: crate::ui::FrontendPosture,
+    ) -> Self {
+        Self {
+            desktop,
+            log: Arc::new(LogSink),
+            state,
+            posture,
+        }
+    }
+
+    /// The live leg: the published choice resolved against the posture.
+    fn leg(&self) -> &Arc<dyn NotificationSink> {
+        let choice = self.state.load().settings.reminder_sink;
+        match resolve_sink_kind_live(choice, self.posture) {
+            SinkKind::Desktop => &self.desktop,
+            SinkKind::Log => &self.log,
+        }
+    }
+}
+
+impl NotificationSink for LiveNotificationSink {
+    fn deliver<'a>(
+        &'a self,
+        notification: &'a Notification,
+    ) -> Pin<Box<dyn Future<Output = Result<(), NotifyError>> + Send + 'a>> {
+        Box::pin(async move { self.leg().deliver(notification).await })
+    }
+
+    fn withdraw<'a>(
+        &'a self,
+        reminder: &'a ReminderRef,
+        occurrence: &'a DateTime<Utc>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), NotifyError>> + Send + 'a>> {
+        Box::pin(async move { self.leg().withdraw(reminder, occurrence).await })
+    }
+}
+
 /// Spawns the notifier consumer: drains the engine's notification
 /// channel into `sink` until the channel closes (the engine task owns
 /// the only sender clone; its exit closes the channel). Every sink
@@ -670,7 +763,7 @@ pub(crate) fn resolve_boundary_surface(notify: bool, kind: SinkKind) -> Boundary
 }
 
 /// The honest no-op: the `notify = false` mount (and the tests'
-/// baseline). A no-op that cannot fail — the `DisabledChime` pattern.
+/// baseline). A no-op that cannot fail — the typed no-op pattern.
 #[derive(Debug, Default)]
 pub(crate) struct DisabledBoundaries;
 
@@ -765,25 +858,73 @@ impl FocusBoundarySink for DesktopBoundaries {
     }
 }
 
-/// The boot-time boundary mount, resolving the posture matrix exactly
-/// like the reminder sink: `notify = false` ⇒ disabled; the log kind ⇒
-/// log; the desktop kind ⇒ desktop with the passed chime arc (which
-/// bootstrap already mounted through `mount_chime` — the escalation
-/// chime is constructed before the focus spawn site, so the ordering
-/// holds; no second `RodioChime`, ever).
+/// The live boundary surface (ruling 66a's consult, #1768): the pure
+/// per-event fold over the published snapshot — `notify` off
+/// disables, otherwise the live sink kind decides. The boot read dies
+/// with this wrapper: both knobs are consulted per boundary event.
+#[must_use]
+pub(crate) fn live_boundary_surface(
+    snapshot: &taskboard_domain::SettingsSnapshot,
+    posture: crate::ui::FrontendPosture,
+) -> BoundarySurface {
+    resolve_boundary_surface(
+        snapshot.focus_notify,
+        resolve_sink_kind_live(snapshot.reminder_sink, posture),
+    )
+}
+
+/// The live boundary mount (ruling 66a, #1768): one sink that
+/// re-adjudicates the surface **per boundary event** from the
+/// published snapshot (`focus.notify` and the sink choice are both
+/// Live now) — the three strategy impls stay as the per-event bodies.
+/// The chime arc is the process's shared one (bootstrap mounted it
+/// through `mount_chime` before the focus spawn site; no second
+/// `RodioChime`, ever).
 #[must_use]
 pub(crate) fn mount_focus_boundaries(
-    notify: bool,
-    kind: SinkKind,
+    state: Arc<arc_swap::ArcSwap<AppState>>,
+    posture: crate::ui::FrontendPosture,
     chime: Arc<dyn ChimeSink>,
 ) -> Arc<dyn FocusBoundarySink> {
-    match resolve_boundary_surface(notify, kind) {
-        BoundarySurface::Disabled => Arc::new(DisabledBoundaries),
-        BoundarySurface::Log => Arc::new(LogBoundaries),
-        BoundarySurface::Desktop => Arc::new(DesktopBoundaries {
+    Arc::new(LiveBoundaries {
+        state,
+        posture,
+        desktop: DesktopBoundaries {
             chime,
             backend: platform_backend(),
-        }),
+        },
+    })
+}
+
+/// The live boundary sink: re-reads the published snapshot per event
+/// and delegates to the matching strategy body — the honest no-op,
+/// the log trail, or the desktop surface (toast + gentle chime).
+struct LiveBoundaries {
+    state: Arc<arc_swap::ArcSwap<AppState>>,
+    posture: crate::ui::FrontendPosture,
+    desktop: DesktopBoundaries,
+}
+
+impl std::fmt::Debug for LiveBoundaries {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveBoundaries")
+            .field("posture", &self.posture)
+            .finish_non_exhaustive()
+    }
+}
+
+impl FocusBoundarySink for LiveBoundaries {
+    fn boundary<'a>(
+        &'a self,
+        event: &'a FocusBoundary,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(async move {
+            match live_boundary_surface(&self.state.load().settings, self.posture) {
+                BoundarySurface::Disabled => DisabledBoundaries.boundary(event).await,
+                BoundarySurface::Log => LogBoundaries.boundary(event).await,
+                BoundarySurface::Desktop => self.desktop.boundary(event).await,
+            }
+        })
     }
 }
 
@@ -861,7 +1002,7 @@ mod tests {
     }
 
     #[test]
-    fn mount_focus_boundaries_resolves_the_posture_matrix() {
+    fn resolve_boundary_surface_matrix_stands() {
         // notify = false ⇒ disabled, whatever the sink kind.
         assert_eq!(
             resolve_boundary_surface(false, SinkKind::Desktop),
@@ -881,13 +1022,119 @@ mod tests {
             resolve_boundary_surface(true, SinkKind::Desktop),
             BoundarySurface::Desktop
         );
-        // The kiosk matrix (D-FF12): the sink resolves to log, and the
-        // chime arc bootstrap passes is the disabled one — so even a
-        // future kiosk runtime could only ever reach the log surface.
+    }
+
+    /// The live consult's pure matrix (ruling 66a, #1768): the
+    /// published snapshot's `focus_notify` and sink choice + the
+    /// frontend posture decide per event — the kiosk/headless
+    /// postures cap the desktop cell (D-FF12's live form).
+    #[test]
+    fn live_boundary_surface_follows_the_published_snapshot() {
+        use crate::ui::FrontendPosture;
+        use taskboard_domain::ReminderSinkChoice;
+        let base = || taskboard_domain::SettingsSnapshot::default();
+        // Notify off: disabled under every posture and choice.
+        for posture in [
+            FrontendPosture::DesktopUi,
+            FrontendPosture::Kiosk,
+            FrontendPosture::Headless,
+        ] {
+            for choice in [
+                ReminderSinkChoice::Auto,
+                ReminderSinkChoice::Log,
+                ReminderSinkChoice::Desktop,
+            ] {
+                let mut snapshot = base();
+                snapshot.focus_notify = false;
+                snapshot.reminder_sink = choice;
+                assert_eq!(
+                    live_boundary_surface(&snapshot, posture),
+                    BoundarySurface::Disabled,
+                    "notify=false x {choice:?} x {posture:?}"
+                );
+            }
+        }
+        // Notify on: the desktop posture + desktop-resolved choice is
+        // the desktop cell; every kiosk/headless cell caps at log;
+        // the log choice keeps the log trail.
+        let mut snapshot = base();
+        snapshot.focus_notify = true;
+        snapshot.reminder_sink = ReminderSinkChoice::Auto;
         assert_eq!(
-            resolve_boundary_surface(true, resolve_sink(SinkChoice::Auto, AppMode::Kiosk)),
+            live_boundary_surface(&snapshot, FrontendPosture::DesktopUi),
+            BoundarySurface::Desktop
+        );
+        assert_eq!(
+            live_boundary_surface(&snapshot, FrontendPosture::Kiosk),
             BoundarySurface::Log
         );
+        assert_eq!(
+            live_boundary_surface(&snapshot, FrontendPosture::Headless),
+            BoundarySurface::Log
+        );
+        snapshot.reminder_sink = ReminderSinkChoice::Log;
+        assert_eq!(
+            live_boundary_surface(&snapshot, FrontendPosture::DesktopUi),
+            BoundarySurface::Log
+        );
+    }
+
+    /// The live mount follows the published flips (US-64's and
+    /// US-65's boundary halves): notify off ⇒ no surface; the live
+    /// enable publishes ⇒ the next boundary fires the desktop surface;
+    /// the sink flip to log ⇒ the next boundary is the log trail. The
+    /// toast backend and the chime fake are the observables.
+    #[tokio::test]
+    async fn the_live_boundaries_reroute_on_the_published_flips() {
+        use crate::ui::FrontendPosture;
+        use taskboard_domain::{AppState, SettingsSnapshot};
+        let state = Arc::new(arc_swap::ArcSwap::from_pointee(AppState::default()));
+        let chime = Arc::new(RecordingChime::default());
+        let backend = Arc::new(RecordingBackend::default());
+        // The test seam constructor (the `#1369` pattern): the live
+        // wrapper around a recording backend — no platform code.
+        let boundaries = LiveBoundaries {
+            state: Arc::clone(&state),
+            posture: FrontendPosture::DesktopUi,
+            desktop: DesktopBoundaries::with_backend(
+                Arc::clone(&chime) as Arc<dyn ChimeSink>,
+                Arc::clone(&backend) as Arc<dyn ToastBackend>,
+            ),
+        };
+        let event = FocusBoundary::FocusResumed;
+
+        // Boot: notify off (the default snapshot) — the honest no-op.
+        boundaries.boundary(&event).await;
+        assert_eq!(backend.shown().len(), 0, "no toast while notify is off");
+        assert_eq!(chime.chimed.load(Ordering::SeqCst), 0, "no chime");
+
+        // The live enable (+ desktop choice): the next boundary fires
+        // the desktop surface.
+        let enabled = AppState {
+            settings: SettingsSnapshot {
+                focus_notify: true,
+                reminder_sink: taskboard_domain::ReminderSinkChoice::Desktop,
+                ..SettingsSnapshot::default()
+            },
+            ..AppState::default()
+        };
+        state.store(Arc::new(enabled));
+        boundaries.boundary(&event).await;
+        assert_eq!(
+            backend.shown().len(),
+            1,
+            "the enabled notify fires the toast"
+        );
+        assert_eq!(chime.chimed.load(Ordering::SeqCst), 1, "and the chime");
+
+        // The live sink flip to log: the next boundary is the log
+        // trail — neither observable moves.
+        let mut log_sink = state.load().as_ref().clone();
+        log_sink.settings.reminder_sink = taskboard_domain::ReminderSinkChoice::Log;
+        state.store(Arc::new(log_sink));
+        boundaries.boundary(&event).await;
+        assert_eq!(backend.shown().len(), 1, "no second toast");
+        assert_eq!(chime.chimed.load(Ordering::SeqCst), 1, "no second chime");
     }
 
     #[test]
@@ -998,6 +1245,56 @@ mod tests {
                 resolve_sink(choice, mode),
                 expected,
                 "{choice:?} x {mode:?}"
+            );
+        }
+    }
+
+    /// The live matrix (ruling 66a's consult, #1768): the same D-R13
+    /// cells over the published snapshot's choice and the frontend
+    /// posture — the desktop-posture × auto/desktop cells resolve
+    /// Desktop (the #236-trap pair among them), everything else keeps
+    /// the log trail.
+    #[test]
+    fn resolve_sink_kind_live_matrix() {
+        use crate::ui::FrontendPosture;
+        use taskboard_domain::ReminderSinkChoice;
+        let cells = [
+            (
+                ReminderSinkChoice::Auto,
+                FrontendPosture::DesktopUi,
+                SinkKind::Desktop,
+            ),
+            (
+                ReminderSinkChoice::Auto,
+                FrontendPosture::Kiosk,
+                SinkKind::Log,
+            ),
+            (
+                ReminderSinkChoice::Auto,
+                FrontendPosture::Headless,
+                SinkKind::Log,
+            ),
+            (
+                ReminderSinkChoice::Log,
+                FrontendPosture::DesktopUi,
+                SinkKind::Log,
+            ),
+            (
+                ReminderSinkChoice::Desktop,
+                FrontendPosture::DesktopUi,
+                SinkKind::Desktop,
+            ),
+            (
+                ReminderSinkChoice::Desktop,
+                FrontendPosture::Headless,
+                SinkKind::Desktop,
+            ),
+        ];
+        for (choice, posture, expected) in cells {
+            assert_eq!(
+                resolve_sink_kind_live(choice, posture),
+                expected,
+                "{choice:?} x {posture:?}"
             );
         }
     }

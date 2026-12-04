@@ -68,6 +68,7 @@ async fn booted_app(config: &AppConfig, dir: &std::path::Path) -> taskboard_app:
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots")

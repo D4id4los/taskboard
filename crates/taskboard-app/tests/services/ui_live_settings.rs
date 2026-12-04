@@ -34,6 +34,7 @@ async fn forwarder(
         forbidden_store(),
         Arc::new(LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("standalone boot");
@@ -49,6 +50,8 @@ async fn forwarder(
         export: taskboard_app::ui_requests::ExportWorkspace::default(),
         status: crate::ui_settings::in_session_status_source(&app),
         remediation: taskboard_app::status_remediation::RemediationWorkspace::default(),
+        chime: app.chime.clone(),
+        audio_posture: app.audio_posture.clone(),
     };
     let (tx, rx) = tokio::sync::mpsc::channel(8);
     let _join = spawn_ui_request_forwarder(rx, app.engine.shared_state(), workspace);

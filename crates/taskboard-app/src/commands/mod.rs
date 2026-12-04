@@ -1386,7 +1386,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                     move |config, store| async move {
                         let sink = crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
                         let app =
-                            crate::bootstrap::bootstrap(config.clone(), Arc::clone(&store), sink)
+                            crate::bootstrap::bootstrap(config.clone(), Arc::clone(&store), sink, crate::ui::FrontendPosture::Headless)
                                 .await?;
                         let result =
                             crate::commands::boards::rebind_deck_to_deck(
@@ -1414,7 +1414,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 crate::board_move_ceremony::render_text,
                 move |config, store| async move {
                     let sink = crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
-                    let app = crate::bootstrap::bootstrap(config.clone(), Arc::clone(&store), sink).await?;
+                    let app = crate::bootstrap::bootstrap(config.clone(), Arc::clone(&store), sink, crate::ui::FrontendPosture::Headless).await?;
                     let device_json = crate::board_move_ceremony::default_device_json()?;
                     let result = crate::board_move_ceremony::run_on(
                         &app.engine,

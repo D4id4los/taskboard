@@ -33,6 +33,7 @@ async fn k1_second_bootstrap_on_a_live_db_is_instance_locked() {
         Arc::clone(&store),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("first bootstrap");
@@ -42,6 +43,7 @@ async fn k1_second_bootstrap_on_a_live_db_is_instance_locked() {
         store,
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect_err("second bootstrap on the same db");
@@ -70,6 +72,7 @@ async fn k2_lock_is_released_after_shutdown() {
         Arc::clone(&store),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("first bootstrap");
@@ -80,6 +83,7 @@ async fn k2_lock_is_released_after_shutdown() {
         store,
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("bootstrap after shutdown");
@@ -99,6 +103,7 @@ async fn k4_lock_sidecar_is_a_db_sibling() {
         store,
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("bootstrap");
@@ -120,6 +125,7 @@ async fn k5_different_databases_do_not_contend() {
         Arc::clone(&store),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("first db");
@@ -128,6 +134,7 @@ async fn k5_different_databases_do_not_contend() {
         store,
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("second db");
@@ -151,6 +158,7 @@ async fn k6_holder_pid_reads_the_recorded_holder_while_locked() {
         store,
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("boots");

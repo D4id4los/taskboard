@@ -72,7 +72,9 @@ pub async fn run(
         .map(|spec| spec.name);
     let sink =
         crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
-    let app = crate::bootstrap::bootstrap(config, store, sink).await?;
+    let app =
+        crate::bootstrap::bootstrap(config, store, sink, crate::ui::FrontendPosture::Headless)
+            .await?;
     // The one-shot verb owns no `CommandIo` (the `run_core` body shape)
     // — the process lane is stdout, the same lane `println!` used.
     let mut stdout = std::io::stdout();
@@ -557,10 +559,14 @@ mod detach_tests {
         config.validate().expect("valid");
         let store: std::sync::Arc<dyn CredentialStore> =
             std::sync::Arc::new(FixedStore(AppPassword::new("pw")));
-        let app =
-            crate::bootstrap::bootstrap(config, store, Arc::new(crate::notifications::LogSink))
-                .await
-                .expect("boots");
+        let app = crate::bootstrap::bootstrap(
+            config,
+            store,
+            Arc::new(crate::notifications::LogSink),
+            crate::ui::FrontendPosture::Headless,
+        )
+        .await
+        .expect("boots");
 
         assert_eq!(app.detach_connector().await, DetachOutcome::Detached);
 
@@ -832,9 +838,14 @@ mod resurrect_surface_pins {
         config.app.shutdown_timeout_secs = 2;
         config.validate().expect("valid");
         let store: Arc<dyn CredentialStore> = Arc::new(FixedStore(AppPassword::new("pw")));
-        crate::bootstrap::bootstrap(config, store, Arc::new(crate::notifications::LogSink))
-            .await
-            .expect("boots")
+        crate::bootstrap::bootstrap(
+            config,
+            store,
+            Arc::new(crate::notifications::LogSink),
+            crate::ui::FrontendPosture::Headless,
+        )
+        .await
+        .expect("boots")
     }
 
     /// The writer-seam pin (#1229, plan §5/D6): N resurrect events

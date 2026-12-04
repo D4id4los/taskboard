@@ -3,7 +3,8 @@
 //! sound contract pinned at the `ChimeSink` seam — once-on-firing for
 //! every `Insistence::Normal` firing (US-16, US-17, US-19), the
 //! continuous-until-dismissed `Alarm` ladder regression pin (US-18),
-//! and the kiosk `DisabledChime` mount (US-20). All assertions are
+//! and the kiosk mount silencing without ever opening the device
+//! (US-20, the `LiveChime` gated state per #1323). All assertions are
 //! typed call-log facts on fakes; the clock is the injected
 //! `ManualClock` under tokio's paused time (no sleeps, no wall reads).
 
@@ -12,13 +13,14 @@ use std::sync::Arc;
 use chrono::{DateTime, TimeDelta, Utc};
 use tokio::sync::broadcast;
 
-use taskboard_app::config::AppMode;
 use taskboard_app::escalation::{
     self, AudioError, CHIME_EVERY, CHIME_FIRST, CHIME_HI, CHIME_LO, ChimeSink,
     ONE_SHOT_CHIME_VOLUME,
 };
-use taskboard_app::notifications::{NotificationSink, NotifyError, SinkKind};
+use taskboard_app::notifications::{NotificationSink, NotifyError};
+use taskboard_app::ui::FrontendPosture;
 use taskboard_domain::{EngineSignal, Insistence, Notification, ReminderRef};
+use taskboard_ui_slint::presentation::{AudioGateReason, AudioPosture};
 
 const T0: DateTime<Utc> =
     chrono::DateTime::<Utc>::from_timestamp(1_792_000_000, 0).expect("valid instant");
@@ -386,16 +388,29 @@ async fn us16_s2_no_repeat_after_the_firing_tick() {
 }
 
 /// US-16/S1 escape (AC-3): a degraded sink (the open failed at boot)
-/// chimes silently and the toast still fires — degrade-to-visual.
+/// chimes silently and the toast still fires — degrade-to-visual. The
+/// mount's `ChimeMount` bundle carries the typed `Degraded` seed the
+/// posture surfaces render.
 #[tokio::test(start_paused = true)]
 async fn us16_s3_degraded_sink_still_delivers_the_toast() {
-    // The failing open: the typed degrade path mints DisabledChime.
-    let chime = escalation::mount_chime(true, AppMode::Desktop, SinkKind::Desktop, || {
-        Err(AudioError::Open(rodio_error_string()))
-    });
+    // The failing open: the typed degrade path seeds the posture.
+    let clock = Arc::new(taskboard_domain::test_support::ManualClock::default());
+    clock.set(T0);
+    let (posture_tx, posture_rx) = tokio::sync::watch::channel(AudioPosture::default());
+    let mount = escalation::mount_chime(
+        FrontendPosture::DesktopUi,
+        Arc::new(arc_swap::ArcSwap::from_pointee(
+            taskboard_domain::AppState::default(),
+        )),
+        clock,
+        posture_tx,
+        || Err(AudioError::Open(rodio_error_string())),
+    );
+    assert_eq!(mount.posture, AudioPosture::Degraded);
+    assert_eq!(posture_rx.borrow().to_owned(), AudioPosture::Degraded);
     let occurrence = T0 - TimeDelta::hours(1);
     let state = break_state();
-    let (_state, signals_tx, sink, clock, join) = driver(state, chime);
+    let (_state, signals_tx, sink, clock, join) = driver(state, mount.sink);
     clock.set(occurrence);
     wake(&signals_tx).await;
 
@@ -574,25 +589,54 @@ async fn us19_s1_timer_chime_stays_one_shot() {
 
 // -- US-20 -------------------------------------------------------------
 
-/// US-20/S1 (AC-1): mode = Kiosk mounts the `DisabledChime` no-op —
-/// the mount gate skips audio construction entirely (the open closure
-/// is never called) and the returned sink cannot fail.
+/// US-20/S1 (AC-1): the kiosk posture mounts a sink that silences
+/// without ever opening the device — the mount gate skips audio
+/// construction entirely (the counting factory stays at zero) and the
+/// mounted sink answers the typed no-op (the muted contract, now
+/// per-demand through `LiveChime`'s gated state).
 #[test]
-fn us20_s1_kiosk_mounts_the_disabled_chime() {
-    let chime = escalation::mount_chime(false, AppMode::Kiosk, SinkKind::Log, || {
-        panic!("the kiosk gate must never construct an audio sink");
-    });
+fn us20_s1_kiosk_mount_silences_without_opening_the_device() {
+    let open_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let factory_calls = Arc::clone(&open_calls);
+    let clock = Arc::new(taskboard_domain::test_support::ManualClock::default());
+    clock.set(T0);
+    let (posture_tx, posture_rx) = tokio::sync::watch::channel(AudioPosture::default());
+    let mount = escalation::mount_chime(
+        FrontendPosture::Kiosk,
+        Arc::new(arc_swap::ArcSwap::from_pointee(
+            taskboard_domain::AppState::default(),
+        )),
+        clock,
+        posture_tx,
+        move || {
+            factory_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            panic!("the kiosk gate must never construct an audio sink");
+        },
+    );
+    // The mount bundle: the gated posture seed, on the watch too.
+    assert_eq!(
+        mount.posture,
+        AudioPosture::Gated {
+            reason: AudioGateReason::Frontend,
+        }
+    );
+    assert_eq!(
+        posture_rx.borrow().to_owned(),
+        AudioPosture::Gated {
+            reason: AudioGateReason::Frontend,
+        }
+    );
     // The structural posture: the no-op answers Ok for any volume —
     // no rodio construction, no open attempt, silent by design.
     for volume in [0.0, CHIME_LO, ONE_SHOT_CHIME_VOLUME, CHIME_HI] {
         assert!(
-            chime.chime(volume).is_ok(),
+            mount.sink.chime(volume).is_ok(),
             "the mounted no-op never fails the caller at {volume}"
         );
     }
-    // And the open-failure degrade at mount is the same shape.
-    let degraded = escalation::mount_chime(true, AppMode::Desktop, SinkKind::Desktop, || {
-        Err(AudioError::Open(rodio_error_string()))
-    });
-    assert!(degraded.chime(1.0).is_ok());
+    assert_eq!(
+        open_calls.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "the factory stayed at zero calls — no device touched"
+    );
 }

@@ -322,12 +322,14 @@ async fn persisted_binding_of(
     store: &Arc<dyn CredentialStore>,
     board_uuid: uuid::Uuid,
     identity: taskboard_app::bootstrap::BootIdentity,
+    posture: taskboard_app::ui::FrontendPosture,
 ) -> Option<(String, uuid::Uuid)> {
     let app = taskboard_app::bootstrap::bootstrap_in(
         config.clone(),
         Arc::clone(store),
         Arc::new(taskboard_app::notifications::LogSink),
         identity,
+        posture,
     )
     .await
     .expect("boots");
@@ -450,6 +452,7 @@ async fn us1_s3_the_bind_is_the_exact_files_mint_persisted() {
         &j.store,
         board_uuid,
         taskboard_app::bootstrap::BootIdentity::At(j.dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     assert_eq!(
@@ -520,6 +523,7 @@ async fn us2_s1_lane_disabled_refuses_before_any_command_and_the_tree_is_unchang
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("boots");
@@ -584,6 +588,7 @@ async fn us2_s2_already_bound_refuses_typed_and_the_binding_is_untouched() {
         &j.store,
         board_uuid,
         taskboard_app::bootstrap::BootIdentity::At(j.dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     assert_eq!(

@@ -652,7 +652,7 @@ async fn boot_and_serve(
     );
 
     let sink = taskboard_app::bootstrap::resolve_notifier_sink(&config, posture);
-    let app = match bootstrap(config, store.clone(), sink).await {
+    let app = match bootstrap(config, store.clone(), sink, posture).await {
         Ok(app) => Arc::new(app),
         // Boot failures are reported typed (the `--json` envelope on
         // stderr), exactly like every other command — `instance-locked`
@@ -1055,6 +1055,12 @@ async fn run_kiosk(
                             app.config.storage.db_path.clone(),
                         ),
                     },
+                    // The Test chime lane's data (US-62, ruling 36a):
+                    // present on the kiosk workspace too — its UI never
+                    // mounts the button (R-2); the field is data, the
+                    // permission lives in the markup gate.
+                    chime: app.chime.clone(),
+                    audio_posture: app.audio_posture.clone(),
                 },
             );
 

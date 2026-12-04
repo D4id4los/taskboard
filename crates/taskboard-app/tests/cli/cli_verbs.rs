@@ -1541,6 +1541,7 @@ mod ceremonies {
             Arc::clone(&store),
             Arc::new(taskboard_app::notifications::LogSink),
             taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await
         .expect("booted");
@@ -1802,6 +1803,7 @@ async fn boards_move_refuses_unknown_boards() {
         Arc::clone(&store),
         sink,
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("boots");

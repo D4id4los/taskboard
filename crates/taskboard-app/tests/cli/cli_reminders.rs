@@ -538,6 +538,7 @@ async fn r10_session_lane_routes_remind() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");
@@ -793,6 +794,11 @@ fn e2e_config(dir: &std::path::Path, db: &str, default_before: &str) -> AppConfi
     let mut config = standalone_config(dir, db);
     config.reminders.tick_secs = 1;
     config.reminders.default_before = default_before.to_string();
+    // The e-series inject RecordingSink as the desktop leg: an explicit
+    // Desktop choice is honored under any posture (the D-R13
+    // honor-not-refuse rule), so the live wrapper routes the delivery
+    // to the injected sink the tests observe.
+    config.reminders.sink = taskboard_app::config::SinkChoice::Desktop;
     config
 }
 
@@ -800,12 +806,18 @@ fn e2e_config(dir: &std::path::Path, db: &str, default_before: &str) -> AppConfi
 async fn e2e_boot(
     config: AppConfig,
     identity: taskboard_app::bootstrap::BootIdentity,
+    posture: taskboard_app::ui::FrontendPosture,
 ) -> (taskboard_app::App, Arc<RecordingSink>) {
     let sink = Arc::new(RecordingSink::default());
-    let app =
-        taskboard_app::bootstrap::bootstrap_in(config, forbidden_store(), sink.clone(), identity)
-            .await
-            .expect("e2e boots");
+    let app = taskboard_app::bootstrap::bootstrap_in(
+        config,
+        forbidden_store(),
+        sink.clone(),
+        identity,
+        posture,
+    )
+    .await
+    .expect("e2e boots");
     (app, sink)
 }
 
@@ -879,6 +891,7 @@ async fn e1_rule_fires_and_delivers_end_to_end() {
     let (app, sink) = e2e_boot(
         config.clone(),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     let now = chrono::Utc::now();
@@ -947,6 +960,7 @@ async fn e2_delivery_is_at_most_once_across_restarts() {
     let (app, sink) = e2e_boot(
         config.clone(),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     let due = chrono::Utc::now() - chrono::TimeDelta::try_minutes(10).expect("-10m");
@@ -976,6 +990,7 @@ async fn e2_delivery_is_at_most_once_across_restarts() {
     let (app, sink) = e2e_boot(
         config.clone(),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     await_quiet(
@@ -1015,6 +1030,7 @@ async fn e3_disabled_config_stays_silent() {
     let (app, sink) = e2e_boot(
         config.clone(),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     let due = chrono::Utc::now() - chrono::TimeDelta::try_minutes(10).expect("-10m");
@@ -1052,6 +1068,7 @@ async fn e4_default_reminder_fires_at_the_configured_offset() {
     let (app, sink) = e2e_boot(
         config.clone(),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     let due = chrono::Utc::now() - chrono::TimeDelta::try_minutes(5).expect("-5m");
@@ -1190,6 +1207,7 @@ async fn r13_json_envelope_carries_insistence() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");
