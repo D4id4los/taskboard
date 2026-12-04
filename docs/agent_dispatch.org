@@ -25,17 +25,20 @@ earned by a recovered incident. The full narrative:
 
 * 2. The long-command discipline (non-negotiable)
 
-- *The coverage trio never runs inside a subagent.*
+- *No coverage trio outside CI* (operator ruling 2026-12-04).
   =cargo llvm-cov nextest= + quarantine + report runs 10–14 minutes of
   silent compile+test — structurally longer than the inactivity
-  cutoff. A stage-2/stage-3 agent's gate is: the pre-commit hooks
-  (fmt + clippy + slint lint, automatic on every commit) plus
+  cutoff, and a local run (the same three commands, no threshold)
+  never disagreed with a green CI Code Coverage check. A stage-2/stage-3
+  agent's gate is: the pre-commit hooks (fmt + clippy + slint lint,
+  automatic on every commit) plus
   =scripts/run-quality-gates.sh cargo nextest run --workspace= (the
   wrapper's flock-safe arbitrary-command mode, ~4–6 min warm).
-- *The dispatcher owns the full suite*: it runs the complete AGENTS §10
-  sequence in its own session (background + poll, which survives)
-  between stage 2's landing and stage 3's ship — and CI's Code
-  Coverage check runs it authoritatively on the PR regardless.
+- *CI's Code Coverage check is the coverage oracle*: the dispatcher
+  merges on green required checks (Code Coverage included) and does
+  not repeat the trio locally — a local run cost 12–15 minutes and
+  15–47G of disk per merge. Run it by hand only to diagnose a coverage
+  failure on the branch.
 - *The dispatcher owns the CI watch and teardown*: a stage-3 agent's
   scope ENDS at PR-open. =gh pr checks --watch= is 7–16 minutes of
   silence — even backgrounded, an agent that runs out of other duties

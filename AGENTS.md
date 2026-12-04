@@ -188,11 +188,14 @@ implementation specs into the root directory or source folders.
   written after acceptance, never instead of it.
   **Sub-agent dispatch discipline (2026-11-16)**: the orchestrating
   agent follows `docs/agent_dispatch.org`. The two non-negotiables:
-  (1) *the coverage trio never runs inside a subagent* — the ~10–14
-  minute silent run exceeds the subagent inactivity cutoff; subagents
-  gate on pre-commit hooks + flock-wrapped `cargo nextest`, and the
-  dispatcher owns full-suite runs, the CI watch, teardown, and
-  at-merge issue closures (a stage-3 agent's scope ends at PR-open);
+  (1) *subagents gate on pre-commit hooks + flock-wrapped
+  `cargo nextest`*, and the dispatcher owns the CI watch, teardown,
+  and at-merge issue closures (a stage-3 agent's scope ends at
+  PR-open). Nobody runs the coverage trio locally before a merge
+  (operator ruling 2026-12-04): CI's Code Coverage job is the
+  coverage oracle, and a local run — the same three commands with no
+  threshold — only repeated the suite while costing 12–15 minutes and
+  15–47G of disk per merge;
   (2) *the dispatcher verifies each stage's landed state in the
   worktree before dispatching the next* — a stalled or quota-cut
   stage is completed from its landed commits or resumed with context,
@@ -435,6 +438,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo nextest run --workspace
 cargo test --doc --workspace
 cargo deny check
+```
+
+The coverage sequence below is **CI's, not a local gate** (operator
+ruling 2026-12-04): a merge needs a green Code Coverage job on the PR,
+and nobody repeats the trio locally. Run it by hand only when
+diagnosing a coverage-job failure:
+
+```sh
 cargo llvm-cov nextest --workspace --all-features --no-tests=warn --no-report
 scripts/coverage-quarantine-profraw.sh "${CARGO_TARGET_DIR:-target}/llvm-cov-target"
 cargo llvm-cov report --lcov --output-path lcov.info
@@ -442,8 +453,8 @@ rm -rf "${CARGO_TARGET_DIR:-target}/llvm-cov-target"   # local hygiene; the tree
 ```
 
 On a machine where several agents may work in parallel worktrees, run
-that sequence through `scripts/run-quality-gates.sh` instead of pasting
-the commands: the script wraps exactly this block in an exclusive
+those sequences through `scripts/run-quality-gates.sh` instead of pasting
+the commands: the script wraps the full block in an exclusive
 `flock` on a lock file in the main checkout's git dir (shared by every
 worktree via `--git-common-dir`), so only one full suite runs at a time
 and the others block, printing the current holder — three overlapping
