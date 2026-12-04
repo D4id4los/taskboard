@@ -172,3 +172,101 @@ fn the_palette_captures_neither_caption_when_unneeded() {
         }
     });
 }
+
+/// The US-84/S1 fixtures: the task variant (`is_habit: false`) and
+/// the habit variant (`is_habit: true`) over the same probe window.
+fn task_variant_model() -> TaskDetailModel {
+    TaskDetailModel {
+        title: "Suppe fertigkochen".into(),
+        stack_title: "To Do".into(),
+        due_phrase: "in 9h".into(),
+        scheduled_phrase: "tomorrow".into(),
+        tracked_total: "0s".into(),
+        can_done: true,
+        ..Default::default()
+    }
+}
+
+fn habit_variant_models() -> (TaskDetailModel, HabitDetailModel) {
+    let task = TaskDetailModel {
+        is_habit: true,
+        ..Default::default()
+    };
+    let habit = HabitDetailModel {
+        title: "Stretch".into(),
+        nudge_preview: NudgePreviewModel {
+            visible: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    (task, habit)
+}
+
+/// US-84/S1 (ruling 45b, the §5 mount law's task-view half): the
+/// habit variant mounts NONE of the seven task-only rows (exactly one
+/// instance resolves across the two bands — the task variant's), the
+/// hidden nudge preview unmounts (zero instances; one after the flip),
+/// and the push-edge geometry mirrors stay live on the task variant
+/// while reading zero on the habit variant.
+#[test]
+fn us84_s1_habit_variant_unmounts_all_seven_task_rows_and_hidden_nudge_preview() {
+    run_probe(|window| {
+        window.set_task_model(task_variant_model());
+        let (habit_task, habit_model) = habit_variant_models();
+        window.set_habit_task_model(habit_task);
+        window.set_habit_model(habit_model);
+        advance_probe_clock(0);
+
+        for id in [
+            "TaskView::task-header-row",
+            "TaskView::metadata-row",
+            "TaskView::priority-row",
+            "TaskView::effort-row",
+            "TaskView::tracked-row",
+            "TaskView::rule-list",
+            "TaskView::description-section",
+        ] {
+            let elements = find_all_by_id_on(window, id);
+            assert_eq!(
+                elements.len(),
+                1,
+                "{id} must mount exactly once (the task variant); the habit variant unmounts it"
+            );
+        }
+        assert!(
+            find_all_by_id_on(window, "TaskView::nudge-preview").is_empty(),
+            "the hidden nudge preview must stay unmounted"
+        );
+
+        assert!(
+            window.get_task_effort_height() > 0.0,
+            "the task variant's effort row publishes non-zero height"
+        );
+        assert!(
+            window.get_task_description_height() > 0.0,
+            "the task variant's description section publishes non-zero height"
+        );
+        assert_eq!(
+            window.get_habit_effort_height(),
+            0.0,
+            "the habit variant's unmounted effort row reads zero"
+        );
+        assert_eq!(
+            window.get_habit_description_height(),
+            0.0,
+            "the habit variant's unmounted description section reads zero"
+        );
+
+        // The flip: a visible nudge preview mounts exactly one.
+        let mut habit = window.get_habit_model();
+        habit.nudge_preview.visible = true;
+        window.set_habit_model(habit);
+        advance_probe_clock(0);
+        assert_eq!(
+            find_all_by_id_on(window, "TaskView::nudge-preview").len(),
+            1,
+            "the visible nudge preview mounts exactly once"
+        );
+    });
+}

@@ -207,6 +207,11 @@ export component RuleList inherits VerticalLayout {
             invoked => { root.add-preset-clicked(i); }
         }
         custom-field := TippedField {
+            // Default `autofocus: false` (the #1464 safe default,
+            // ruling 45b): this field stays mounted whenever the rule
+            // list mounts — the explicit default is the #1576 root
+            // cause's fix (a mount must never steal the detail
+            // surface's focus).
             placeholder: "Custom offset, e.g. 45m";
             label: "Custom reminder offset";
             help: root.offset-help;

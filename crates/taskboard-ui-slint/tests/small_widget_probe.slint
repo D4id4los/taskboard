@@ -11,6 +11,7 @@ import { IconButton, IconKind } from "../ui/widgets/icon-button.slint";
 import { ToggleStrip } from "../ui/widgets/toggle-strip.slint";
 import { StatusNotice, NoticeShape } from "../ui/widgets/status-notice.slint";
 import { ConfirmStrip, ConfirmStripShape, ConfirmButtonStyle } from "../ui/widgets/confirm-strip.slint";
+import { TippedField } from "../ui/widgets/tipped-field.slint";
 import { ActionChip } from "../ui/widgets/action-chip.slint";
 import { SectionHeader } from "../ui/widgets/section-header.slint";
 import { GhostOpener, GhostOrientation } from "../ui/widgets/ghost-opener.slint";
@@ -123,6 +124,12 @@ export component SmallWidgetProbe inherits Window {
     // The named tokens the min-height law asserts against.
     out property <length> theme-framed-floor: Theme.space-5 + Theme.space-2;
     out property <color> semantic-focus-ring: Semantic.focus-ring;
+    // The US-83 fixtures' mount flags + focused mirrors (push-edge
+    // writes from the conditional mounts' init/changed edges).
+    in-out property <bool> mount-default-tipped: false;
+    in-out property <bool> mount-autofocus-tipped: false;
+    out property <bool> default-tipped-focused: false;
+    out property <bool> autofocus-tipped-focused: false;
 
     // ---- T4: ActionChip ----------------------------------------------
     in-out property <int> chip-invoked-count: 0;
@@ -420,6 +427,27 @@ export component SmallWidgetProbe inherits Window {
         plain-strip := ToggleStrip {
             options: ["Mon", "Tue", "Wed"];
             checked-mask: [false, false, false];
+        }
+
+        // The US-83 fixtures (ruling 45b): the tipped-field autofocus
+        // posture. Separate mount flags keep the two tests
+        // independent — the focused mirrors are push-edge writes
+        // (init + changed), the only addressable shape for elements
+        // inside an `if` conditional.
+        if (root.mount-default-tipped): default-tipped := TippedField {
+            label: "Default tipped";
+            help: "Does not autofocus.";
+            property <bool> watch-focused: self.focused;
+            init => { root.default-tipped-focused = self.focused; }
+            changed watch-focused => { root.default-tipped-focused = self.focused; }
+        }
+        if (root.mount-autofocus-tipped): autofocus-tipped := TippedField {
+            label: "Autofocus tipped";
+            help: "Grabs focus on mount.";
+            autofocus: true;
+            property <bool> watch-focused: self.focused;
+            init => { root.autofocus-tipped-focused = self.focused; }
+            changed watch-focused => { root.autofocus-tipped-focused = self.focused; }
         }
     }
 }

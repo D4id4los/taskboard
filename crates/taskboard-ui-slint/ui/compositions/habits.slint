@@ -373,6 +373,10 @@ export component HabitsSection inherits Rectangle {
             pause-editor := HorizontalLayout {
                 spacing: Theme.space-2;
                 pause-field := TippedField {
+                    // The single-field inline prompt's explicit opt-in
+                    // (#1464, ruling 45b): the Pause click arms
+                    // immediate date typing.
+                    autofocus: true;
                     horizontal-stretch: 1;
                     placeholder: "YYYY-MM-DD";
                     label: "Pause through date";

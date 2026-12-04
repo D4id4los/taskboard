@@ -315,6 +315,36 @@ fn us82_s2_framed_confirm_strip_grows_min_height_for_wrapped_copy() {
     });
 }
 
+/// US-83/S1 (ruling 45b): a `TippedField` mounted with default
+/// properties never steals Slint focus on mount — the silent
+/// `TextField.autofocus: true` inheritance is dead.
+#[test]
+fn us83_s1_tipped_field_defaults_to_no_autofocus() {
+    run_probe(|window| {
+        window.set_mount_default_tipped(true);
+        settle();
+        assert!(
+            !window.get_default_tipped_focused(),
+            "a default TippedField does not grab focus on mount"
+        );
+    });
+}
+
+/// US-83/S2 (ruling 45b): an explicit `autofocus: true` opt-in
+/// forwards to the inner field — the field holds focus immediately
+/// on mount.
+#[test]
+fn us83_s2_tipped_field_forwards_explicit_autofocus_true() {
+    run_probe(|window| {
+        window.set_mount_autofocus_tipped(true);
+        settle();
+        assert!(
+            window.get_autofocus_tipped_focused(),
+            "the explicit autofocus opt-in grabs focus on mount"
+        );
+    });
+}
+
 // ---- T4: ActionChip -------------------------------------------------
 
 /// The swatch chip (the label-chip grammar): the space-3 echo square

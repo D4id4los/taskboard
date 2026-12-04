@@ -72,9 +72,15 @@ export component SectionHeader inherits Rectangle {
             text: root.title;
             vertical-alignment: center;
         }
-        // `visible` (not `if`) so the x-offset seams stay addressable;
-        // layouts skip invisible children, so the paint is the
-        // conditional mount's exact shape.
+        // Kept `visible:` (not `if`) per ruling 45b (#1464) so the
+        // `count-x-out` / `badge-x-out` observation seams stay
+        // unconditionally addressable. On Slint 1.18.1
+        // (`i-slint-core/layout.rs`), `HorizontalLayout` does **not**
+        // filter out invisible children — hidden `count-role` /
+        // `awaiting-badge` still occupy minimal empty-text cells plus
+        // `Theme.space-2` spacing ahead of the trailing
+        // `Rectangle { horizontal-stretch: 1; }` spacer, which absorbs
+        // the reserved space at normal widths.
         count-role := RoleText {
             role: Typography.caption;
             text-color: Theme.text-secondary;

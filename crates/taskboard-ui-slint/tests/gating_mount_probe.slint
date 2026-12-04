@@ -25,6 +25,16 @@ export component GatingMountProbe inherits Window {
     in property <[PaletteRowModel]> palette-rows;
     in property <int> palette-overflow;
 
+    // The US-84 geometry mirrors (ruling 45b): the push-edge
+    // out-properties read per band — the task variant's mounted rows
+    // publish non-zero rects, the habit variant's unmounted rows read
+    // zero.
+    out property <length> task-effort-height: task-instance.effort-rect-height;
+    out property <length> task-description-height: task-instance.description-rect-height;
+    out property <length> habit-effort-height: habit-instance.effort-rect-height;
+    out property <length> habit-description-height: habit-instance.description-rect-height;
+    out property <length> habit-content-height: habit-instance.detail-page-content-height;
+
     // Four disjoint vertical bands (the Theme token ladder's
     // space-15 multiples — no literal dimensions, the token-hook
     // rule): today / task variant / habit variant / palette.

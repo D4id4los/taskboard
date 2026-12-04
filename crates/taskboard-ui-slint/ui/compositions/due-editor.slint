@@ -78,6 +78,11 @@ export component DueEditor inherits VerticalLayout {
     HorizontalLayout {
         spacing: Theme.space-2;
         due-field := TippedField {
+            // The single-field overlay prompt's explicit opt-in
+            // (#1464, ruling 45b): the editor mounts per open —
+            // `field-focus-on-mount` rides transitions only, so the
+            // mount autofocus is what arms immediate date typing.
+            autofocus: true;
             placeholder: root.entry-placeholder;
             label: root.field-label;
             help: root.field-help;
