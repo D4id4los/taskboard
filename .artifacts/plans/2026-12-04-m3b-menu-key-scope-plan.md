@@ -130,6 +130,18 @@ user-visible bar (focus rings are perceivable) and must cite a fresh
 UX journey plan before a dispatch plan chunks it — stated here as the
 gate so nobody improvises one.
 
+**RULED (operator, 2026-12-04) — close if the probe comes back
+clean.** The issue is to be closed once this plan's stage-A pin + the
+physical-grab probe land with the dead-end NOT reproduced (the
+cursor-only law documented in `docs/widget_interactions.org` is the
+closure's law record); if the probe reproduces the dead-end, the
+residual comes back to the operator. This supersedes the
+recommendation recorded above ("keep the issue open as
+`under-watch`") and the open ruling questions of the planning
+disposition comment — both are answered: no re-scoping decision is
+needed, the probe verdict alone decides close vs back-to-operator.
+Stage A (untouched above) is the chunk that lands the evidence.
+
 ## 2. Stages (three-stage dispatch, TDD at the lowest layer)
 
 ### Stage A — the pin + the law doc (dispatchable now, no operator input)

@@ -114,6 +114,23 @@
   RULING**: dispatch only after the UX plan is accepted; the UX plan's
   stories/journeys are the stage-B acceptance contract.
 
+**Ruling status (operator, 2026-12-04) — R-1 STILL OPEN, AWAITING THE
+EXPLANATION.** The operator did not rule; they asked what actually
+happens in our overlay system today and what behaviour causes the
+problem (their stated expectation: the newest overlay is always on
+top and a click outside the topmost overlay closes it). The
+plain-language explanation — the mechanism (every non-`on-anchor`
+host mounts a full-window absorbing underlay; later mount =
+hit-tested first; so a later host's underlay sits ABOVE an earlier
+host's panel and eats clicks aimed at that panel), the per-pair user
+experience today, and what each option (a)/(b)/(c) would make the
+user experience — is written into the UX plan's R-1 preface
+(`2026-12-04-m3b-overlay-stacking-contract-ux-plan.md`, §2 Rulings).
+**Stage B is not dispatched** until the operator rules R-1 on the
+strength of that explanation. Stage A (this plan's §2 stage A,
+untouched) remains dispatchable/underway independently and feeds the
+ruling its sweep evidence. R-2/R-3 stand as written.
+
 ## 2. Stages (three-stage dispatch, TDD at the lowest layer)
 
 ### Stage A — the sweep + the pins (dispatchable now, no ruling)
