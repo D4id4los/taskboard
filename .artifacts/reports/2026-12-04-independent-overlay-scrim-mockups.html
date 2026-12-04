@@ -59,6 +59,7 @@
     --scrim: rgba(11,13,18,.502);        /* Theme.scrim #0b0d1280 */
     --scrim-strong: rgba(11,13,18,.72);  /* option B's implementable fallback (dark) */
     --scrim-blur: rgba(11,13,18,.25);    /* option B's blur mock carries a light tint under the blur */
+    --scrim-invert: rgba(255,255,255,.16); /* option D's LIGHTENING wash (dark palette); the ladder strip varies the alpha inline */
     --shadow: #303545;                   /* Theme.shadow-color = surface-hover */
     --shadow-strong: #0b0d12;            /* option C's deepened shadow ink (proposed) */
   }
@@ -260,6 +261,9 @@
     backdrop-filter: blur(5px) saturate(.75);
     -webkit-backdrop-filter: blur(5px) saturate(.75);
   }
+  /* option D (dark palette): the LIGHTENING wash — a white-ish translucent
+     rectangle. The ladder strip overrides the alpha inline per cell. */
+  .scrim.D { background: var(--scrim-invert); }
 </style>
 </head>
 <body>
@@ -281,13 +285,25 @@
   <strong>How to read this sheet.</strong>
   Section 1 reproduces the <em>current</em> look of the three independent-overlay scenes from the
   Slint source and the theme tokens (no committed golden captures any of the three — see the
-  honesty banner). Sections 2–4 render the three alternatives on the undo-picker scene (the
-  operator's named example) plus, per option, a compact strip on the menu scene. Every block shows
-  the <em>dark</em> and <em>light</em> palette side by side; inside each palette: app scale 1.0 at
-  sheet zoom 1x, scale 1.0 at 2x, and the true kiosk-scale 0.5 at 2x. All dimensions derive from
-  the token values in section 0 (8px dialog radius, 2px focus-ring borders, 28px row pitch, 14px
-  body text, everything × base-scale), so the 0.5 cells are the true 0.5-scale rendering. The
-  numbered decisions for the operator are <a href="#questions">Q1–Q6</a>.
+  honesty banner). Sections 2–4 render the alternatives A–C; section 5 adds option D — the
+  <em>lightening</em> wash for the dark palette (the operator's 2026-12-04 follow-up question,
+  answered with numbers). Every block shows the <em>dark</em> and <em>light</em> palette side by
+  side; inside each palette: app scale 1.0 at sheet zoom 1x, scale 1.0 at 2x, and the true
+  kiosk-scale 0.5 at 2x. All dimensions derive from the token values in section 0 (8px dialog
+  radius, 2px focus-ring borders, 28px row pitch, 14px body text, everything × base-scale), so the
+  0.5 cells are the true 0.5-scale rendering. The numbered decisions for the operator are
+  <a href="#questions">Q1–Q6</a> (Q1 and the light half of Q2 now ruled — see the banner below).
+</div>
+<div class="banner ruled">
+  <strong>Ruled so far (operator, 2026-12-04, feedback items 22–24).</strong>
+  (22) <strong>Light palette = A + C</strong> — the token wash plus the deepened elevation.
+  (23) <strong>Scope = all independent overlays, whenever open</strong> (answers Q1(i); the menu is
+  in scope, so the three <code>action-menu-*.png</code> goldens are accepted into the
+  re-baseline — Q5's default confirmed). (24 = Q6 timing) <strong>unanswered</strong> → the
+  recorded default stands: a separate visual chunk after stage B lands (stage B stays
+  pixel-inert). <strong>Still open: the dark palette</strong> — the operator asks whether a
+  <em>lightening</em> wash would work where the darkening one cannot; section 5 answers with
+  numbers.
 </div>
 <div class="banner honesty">
   <strong>What is measured vs approximated.</strong>
@@ -1316,51 +1332,415 @@ for completeness with the elevation applied).</p>
   </div>
 </div>
 
-<!-- ================= 5. comparison ================= -->
-<h2>5 — The trade-offs side by side (measured)</h2>
+<!-- ================= 5. option D ================= -->
+<h2 id="optD">5 — Option D: palette-dependent wash — a LIGHTENING wash for the dark palette</h2>
+<p class="opt-trade"><strong>The operator's question (2026-12-04, item 22's dark half)</strong>: &ldquo;for the
+dark theme, would the scrim not start working if we made it <em>lighten</em> the background, instead of
+darkening it?&rdquo; <strong>The measured answer: yes on the text axis, with one structural catch.</strong>
+A white-ish translucent rectangle over the dark window raises the backdrop's luminance — and since the
+backdrop's own text is also light (<code>text-primary #e8eaf0</code>), raising the background
+<strong>reduces</strong> the dimmed text's contrast. That is the sign flip option A could never give on dark:
+the darkening wash pushed the backdrop text from 15.03 to 15.69:1 (more legible — no "inactive" cue at all),
+while the lightening wash pulls it down (table below) — honestly stated, <strong>the dimmed text becomes
+LESS legible than today, which is exactly the "close this first" read</strong>.</p>
+<p class="opt-trade"><strong>The structural catch: figure-ground inversion.</strong> The overlay panels (the
+undo-picker dialog <em>and</em> the menu shell — both <code>surface-raised #262a35</code>, luminance 0.0233)
+are only barely lighter than the window (<code>#14161c</code>, luminance 0.0081; silhouette 1.26:1 today).
+A lightening wash pushes the backdrop PAST the panel at a very low alpha — <strong>inversion starts at
+α ≈ 0.09 (white ink) / ≈ 0.10 (text-primary ink)</strong>. Below that the separation collapses (α 0.08:
+silhouette 1.02:1 — worse than today). Above it the backdrop reads as the lighter layer and the panel as a
+dark cutout: the surface-ladder semantics (r2 D35 — live surfaces paint lighter) invert locally, and the
+look drifts toward a "frosted/disabled screen". <strong>This is why option D is specified as D + C</strong>:
+the deepened shadow band + grey rim (option C) re-establishes the panel's elevation by <em>occlusion</em>
+(a dark band under the panel edge) instead of luminance, so the panel keeps its "live surface" read under
+an inverted backdrop.</p>
 <table>
-  <tr><th></th><th>Current (no backdrop)</th><th>A — token tint @ 50.2%</th><th>B — blur (mock only)</th><th>B-fallback — stronger tint</th><th>C — elevation only</th></tr>
-  <tr><td><strong>Dark: backdrop text (was 15.03:1)</strong></td><td class="num">15.03:1 (full "live")</td><td class="num">15.69:1 — <em>no cue</em></td><td class="num">texture cue, strong</td><td class="num">15.82:1 — <em>no cue</em></td><td class="num">15.03:1 — <em>no cue</em></td></tr>
-  <tr><td><strong>Dark: panel silhouette (was 1.26:1)</strong></td><td class="num">1.26:1</td><td class="num">1.32:1</td><td class="num">blur halo, strong</td><td class="num">1.33:1</td><td class="num">1.26:1 + deep shadow band</td></tr>
-  <tr><td><strong>Light: backdrop text (was 12.63:1)</strong></td><td class="num">12.63:1 (full "live")</td><td class="num">3.81:1 — clear "inert" cue</td><td class="num">blur + tint, strong</td><td class="num">2.30:1 — strong but murky</td><td class="num">12.63:1 — <em>no cue</em></td></tr>
-  <tr><td><strong>Light: panel silhouette (was 1.14:1)</strong></td><td class="num">1.14:1</td><td class="num">2.90:1</td><td class="num">high</td><td class="num">4.80:1</td><td class="num">1.14:1 + shadow band</td></tr>
-  <tr><td><strong>Kiosk/low-power cost</strong></td><td>—</td><td>nil (one alpha rect; modals already pay it; these surfaces are desktop-qualified)</td><td>high IF ever enabled (per-pixel re-filter each redraw — and only the Skia renderer can at all; kiosk pays renderer cost app-wide)</td><td>nil (same as A)</td><td>nil (a wider shadow band)</td></tr>
-  <tr><td><strong>Light-palette contrast risk</strong></td><td>panel page-vs-page 1.14:1 silhouette (today's weakness)</td><td>none — improves to 2.90:1</td><td>none</td><td>over-darkening (murk); border token falls to 1.13:1</td><td>silhouette stays 1.14:1 — the shadow does the work alone</td></tr>
-  <tr><td><strong>Focus-overlay interaction (a second independent over the focus overlay's own scrim)</strong></td><td>none</td><td>double-scrim composite ≈ #0D0F14 dark / #535459 light — backdrop text 15.94:1 / 1.67:1; no cap needed</td><td>blur-over-scrim (renderer-dependent semantics — unknown on a future Slint; a probe would be needed)</td><td>same shape as A, darker (#535459 → deeper)</td><td>none — nothing drawn over the focus scrim</td></tr>
-  <tr><td><strong>Goldens touched</strong></td><td>—</td><td><code>action-menu-1.0-{600,1000,1500}.png</code> IF the menu is scrimmed (Q5); zero otherwise (no golden captures the undo picker / timer-setter / menu-over-editor)</td><td>same as A</td><td>same as A</td><td><code>action-menu-*.png</code> IF the menu panel joins the elevation (Q5); zero otherwise</td></tr>
-  <tr><td><strong>Implementation surface</strong></td><td>—</td><td>flip the existing knob (the modal family's <code>scrim</code> arm) on the independent mounts — the smallest possible diff</td><td>Slint 1.19+ bump + Skia renderer feature + a blur token + a probe (a dependency decision, not a styling one)</td><td>one new token (e.g. <code>scrim-strong</code>) + the same knob</td><td>one new token (e.g. <code>shadow-strong</code>) + the host panel's shadow bindings</td></tr>
-  <tr><td><strong>Communicates "close this first"</strong></td><td>no</td><td>yes on light; barely on dark</td><td>yes on both (if it existed)</td><td>yes on light; barely on dark</td><td>weakly on both (lift cue only)</td></tr>
+  <tr><th colspan="6">DARK PALETTE — the lightening-wash ladder (measured, WCAG 2.x relative luminance)</th></tr>
+  <tr><th>α (white ink)</th><th>(a) washed window bg</th><th>(b) panel silhouette vs washed bg</th><th>(c) backdrop <code>text-primary</code> through the wash (today 15.03:1)</th><th>(c) backdrop <code>text-secondary</code> (today 7.91:1)</th><th>(d) figure-ground</th></tr>
+  <tr><td class="num">— today</td><td>#14161c</td><td class="num">1.26:1</td><td class="num">15.03:1</td><td class="num">7.91:1</td><td>panel lighter = live</td></tr>
+  <tr><td class="num">0.08</td><td>#27292E</td><td class="num">1.02:1</td><td class="num">12.10:1</td><td class="num">6.36:1</td><td>separation collapses</td></tr>
+  <tr><td class="num">0.12</td><td>#303237</td><td class="num">1.12:1</td><td class="num">10.66:1</td><td class="num">5.61:1</td><td><strong>inverted</strong> (past α≈0.09)</td></tr>
+  <tr><td class="num">0.16</td><td>#3A3B40</td><td class="num">1.28:1</td><td class="num">9.29:1</td><td class="num">4.88:1</td><td><strong>inverted</strong></td></tr>
+  <tr><td class="num">0.20</td><td>#434549</td><td class="num">1.49:1</td><td class="num">7.99:1</td><td class="num">4.20:1</td><td><strong>inverted</strong></td></tr>
+  <tr><td class="num">0.25</td><td>#4F5055</td><td class="num">1.78:1</td><td class="num">6.69:1</td><td class="num">3.52:1</td><td><strong>inverted</strong></td></tr>
+  <tr><th colspan="6">same ladder with a <code>text-primary</code>-coloured ink (#e8eaf0 — slightly weaker per alpha; inversion starts α≈0.10)</th></tr>
+  <tr><td class="num">0.08 / 0.12 / 0.16 / 0.20 / 0.25</td><td>#25272D / #2D2F35 / #36383E / #3E4046 / #494B51</td><td class="num">1.04 / 1.07 / 1.22 / 1.38 / 1.64:1</td><td class="num">12.41 / 11.12 / 9.74 / 8.61 / 7.25:1</td><td class="num">6.53 / 5.85 / 5.12 / 4.53 / 3.81:1</td><td>same inversion shape</td></tr>
+</table>
+<p class="opt-trade"><strong>Recommended point inside the ladder: α 0.16 (white ink), always paired with C.</strong>
+The white ink is marginally stronger per alpha and simpler to reason about; a <code>text-primary</code>-inked
+token is the palette-derived alternative if you prefer the wash to carry the palette's tint (Q3's token
+question extends to D's ink). At 0.16 the dimmed backdrop text lands at 9.29:1 (a 1.6× legibility drop —
+clearly "inactive" yet still readable), and the D+C shadow band carries the panel. The wash colour/alpha is
+operator-owned tuning exactly like <code>Theme.scrim</code>'s own comment says. <strong>Focus-overlay
+interplay (dark)</strong>: an independent opened over the focus overlay stacks the lightening wash ABOVE the
+focus overlay's darkening scrim and partially <em>cancels</em> it — composite bg <code>#2C2E33</code> at α
+0.12 / <code>#35373C</code> at 0.16 (backdrop text 11.29:1 / 9.90:1 vs 15.69:1 under the focus scrim alone).
+Bounded and rare (a chord over focus mode), but it reads as "the screen brightens when the picker opens" —
+the opposite sign of A's double-darkening; neither is free, D's direction is the more visible one.
+<strong>Kiosk</strong>: identical cost class to A (one alpha-blended rectangle; these surfaces are
+desktop-qualified, the undo picker kiosk-inert outright) — no renderer cost, nothing for the low-power boxes
+to pay. <strong>Token shape</strong>: this must be a per-palette scrim value or a new token used ONLY by the
+independent mounts — pointing the shared <code>Theme.scrim</code> at a lightening value would flip the whole
+dark-palette modal family (capture, labels, export, palette, walk, search, focus) to a lightening backdrop,
+far beyond this ruling's scope (Q3).</p>
+
+<h3>5.1 — D on the dark palette: the alpha ladder (undo-picker scene, approximated from source)</h3>
+<div class="panes">
+  <div class="pane dk"><h4>D — dark: α ladder 0.08 / 0.12 / 0.16 / 0.20 / 0.25 (scale 1.0 — 1x)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">left to right: the five alphas — watch the backdrop text dim while the panel inverts to a dark cutout past α≈0.09</div>
+      <div class="spec" style="display:flex;gap:12px">
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim D" style="background:rgba(255,255,255,.08)"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim D" style="background:rgba(255,255,255,.12)"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim D" style="background:rgba(255,255,255,.16)"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim D" style="background:rgba(255,255,255,.20)"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim D" style="background:rgba(255,255,255,.25)"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">α 0.08 → backdrop text 12.10:1 (subtle cue; the panel's silhouette collapses to 1.02:1) · α 0.12 → 10.66:1, panel now darker than the fog · α 0.16 → 9.29:1 (the recommended point, paired with C) · α 0.20 → 7.99:1 · α 0.25 → 6.69:1 (heavy frost; backdrop text 6.69:1 ≈ the light palette's dimmed 3.81:1 read).</div>
+    </div>
+  </div>
+</div>
+
+<h3>5.2 — D at the recommended α 0.16, all three scenes (dark, approximated from source)</h3>
+<div class="panes">
+  <div class="pane dk"><h4>D @ 0.16 — dark — undo-picker scene (scale 1.0 — 1x, then kiosk 0.5 — 2x)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — washed bg #3A3B40; panel #262a35 now the darker layer; backdrop text 9.29:1</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim D"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">The frost reads: the board recedes to a lighter haze and the panel rides on it as the darker, ring-marked island. The C component below is what keeps it "live".</div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim D"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pane dk"><h4>D @ 0.16 — dark — menu over the editor + the timer-setter twin (scale 1.0 — 1x)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">menu over the editor — both panels share surface-raised, so the numbers are identical (silhouette 1.28:1 inverted; backdrop text 9.29:1)</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(15*var(--u)); white-space:nowrap; overflow:hidden">a very long ascii task title that overflows…</span></div>
+          <div class="td-rows">
+            <div class="td-row"><span class="lab">Stack</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Importance</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Labels</span><div class="fill"></div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="edpanel">
+            <div class="flab">Due date entry</div>
+            <div class="edfield">2026-11-07<span style="margin-left:auto;color:var(--text-secondary)">×</span></div>
+            <div class="fhint">sets 2026-11-07</div>
+          </div>
+          <div class="scrim D"></div>
+          <div class="menupanel">
+            <div class="drow t-body hl"><span class="fill">Edit task</span><span class="kbd">Space</span></div>
+            <div class="drow t-body"><span class="fill">Due today</span><span class="kbd">T</span></div>
+            <div class="drow t-body"><span class="fill">Task actions</span><span class="kbd">›</span></div>
+            <div class="drow t-body"><span class="fill">Quit taskboard</span><span class="kbd">Ctrl+⇧+q</span></div>
+          </div>
+          <div class="flyout">
+            <div class="drow t-body"><span class="fill">Move task up</span></div>
+            <div class="drow t-body hl"><span class="fill">Delete task</span><span class="kbd">Del</span></div>
+            <div class="drow t-body"><span class="fill">Create timer</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">The editor overlay recedes into the frost WITH the task view (it is behind the menu); the takeover read is strong.</div>
+    </div>
+    <div class="cellrow s10 z1"><div class="cell-label">timer-setter popover twin over the board</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim D"></div>
+          <div class="timerpanel">
+            <div class="presets"><span>25m</span><span class="on">50m</span><span>90m</span></div>
+            <div class="tfield t-body mono">00:50</div>
+            <div class="fhint t-cap" style="color:var(--text-secondary);text-align:center">quick presets are quick-fill, not auto-commit</div>
+            <div class="tcommit t-body">Start timer</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h3>5.3 — D + C combined (the recommended dark package): wash @ 0.16 + the deepened shadow + grey rim</h3>
+<div class="panes">
+  <div class="pane dk"><h4>D + C — dark — undo-picker scene (scale 1.0 — 1x and kiosk 0.5 — 2x)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — the shadow band + rim carry the panel's "live surface" read under the inverted backdrop</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim D"></div>
+          <div class="dlg elev">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">The deep ink shadow (#0b0d12, 24px) reads as a dark seam between the panel and the lighter fog — occlusion replaces luminance as the elevation cue. The blue ring stays.</div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim D"></div>
+          <div class="dlg elev">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pane dk"><h4>D + C — dark — menu over the editor (scale 1.0 — 1x)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">the menu + fly-out with the deepened shadow under the lightening wash</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(15*var(--u)); white-space:nowrap; overflow:hidden">a very long ascii task title that overflows…</span></div>
+          <div class="td-rows">
+            <div class="td-row"><span class="lab">Stack</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Importance</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Labels</span><div class="fill"></div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="edpanel">
+            <div class="flab">Due date entry</div>
+            <div class="edfield">2026-11-07<span style="margin-left:auto;color:var(--text-secondary)">×</span></div>
+            <div class="fhint">sets 2026-11-07</div>
+          </div>
+          <div class="scrim D"></div>
+          <div class="menupanel elev">
+            <div class="drow t-body hl"><span class="fill">Edit task</span><span class="kbd">Space</span></div>
+            <div class="drow t-body"><span class="fill">Due today</span><span class="kbd">T</span></div>
+            <div class="drow t-body"><span class="fill">Task actions</span><span class="kbd">›</span></div>
+            <div class="drow t-body"><span class="fill">Quit taskboard</span><span class="kbd">Ctrl+⇧+q</span></div>
+          </div>
+          <div class="flyout elev">
+            <div class="drow t-body"><span class="fill">Move task up</span></div>
+            <div class="drow t-body hl"><span class="fill">Delete task</span><span class="kbd">Del</span></div>
+            <div class="drow t-body"><span class="fill">Create timer</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 6. comparison ================= -->
+<h2>6 — The trade-offs side by side (measured)</h2>
+<table>
+  <tr><th></th><th>Current (no backdrop)</th><th>A — token tint @ 50.2%</th><th>B — blur (mock only)</th><th>B-fallback — stronger tint</th><th>C — elevation only</th><th>D — lightening wash @ 0.16 (dark) / — (light uses A, ruled)</th><th>D + C — the combined dark package</th></tr>
+  <tr><td><strong>Dark: backdrop text (was 15.03:1)</strong></td><td class="num">15.03:1 (full "live")</td><td class="num">15.69:1 — <em>no cue</em></td><td class="num">texture cue, strong</td><td class="num">15.82:1 — <em>no cue</em></td><td class="num">15.03:1 — <em>no cue</em></td><td class="num">9.29:1 — the cue, finally (text becomes LESS legible — the point)</td><td class="num">9.29:1 (same wash)</td></tr>
+  <tr><td><strong>Dark: panel silhouette (was 1.26:1)</strong></td><td class="num">1.26:1</td><td class="num">1.32:1</td><td class="num">blur halo, strong</td><td class="num">1.33:1</td><td class="num">1.26:1 + deep shadow band</td><td class="num">1.28:1 but <strong>INVERTED</strong> (backdrop lighter than the panel past α≈0.09)</td><td class="num">1.28:1 inverted + the shadow band + rim carry the "live" read by occlusion</td></tr>
+  <tr><td><strong>Light: backdrop text (was 12.63:1)</strong></td><td class="num">12.63:1 (full "live")</td><td class="num">3.81:1 — clear "inert" cue <strong>(RULED, item 22)</strong></td><td class="num">blur + tint, strong</td><td class="num">2.30:1 — strong but murky</td><td class="num">12.63:1 — <em>no cue</em> (ruled as C's elevation half)</td><td class="num">— (D is dark-only; light keeps A)</td><td class="num">— (light = A + C, ruled)</td></tr>
+  <tr><td><strong>Light: panel silhouette (was 1.14:1)</strong></td><td class="num">1.14:1</td><td class="num">2.90:1</td><td class="num">high</td><td class="num">4.80:1</td><td class="num">1.14:1 + shadow band</td><td class="num">—</td><td class="num">2.90:1 + shadow band</td></tr>
+  <tr><td><strong>Kiosk/low-power cost</strong></td><td>—</td><td>nil (one alpha rect; modals already pay it; these surfaces are desktop-qualified)</td><td>high IF ever enabled (per-pixel re-filter each redraw — and only the Skia renderer can at all; kiosk pays renderer cost app-wide)</td><td>nil (same as A)</td><td>nil (a wider shadow band)</td><td>nil (same class as A — one alpha rect)</td><td>nil (both halves are cheap)</td></tr>
+  <tr><td><strong>Light-palette contrast risk</strong></td><td>panel page-vs-page 1.14:1 silhouette (today's weakness)</td><td>none — improves to 2.90:1</td><td>none</td><td>over-darkening (murk); border token falls to 1.13:1</td><td>silhouette stays 1.14:1 — the shadow does the work alone</td><td>— (dark-only)</td><td>— (light keeps A+C per the ruling)</td></tr>
+  <tr><td><strong>Dark-palette risks</strong></td><td>no separation beyond ring+shadow</td><td>wash invisible; text gets MORE legible (no cue)</td><td>—</td><td>wash invisible; text 15.82:1</td><td>no "inert" cue on the backdrop</td><td><strong>figure-ground inversion</strong> past α≈0.09 (panel reads as a dark cutout); surface-ladder semantics invert locally; the "frosted/disabled screen" look grows with α</td><td>the same inversion, but the shadow seam + rim re-mark the panel — the recommended mitigation</td></tr>
+  <tr><td><strong>Focus-overlay interaction (a second independent over the focus overlay's own scrim)</strong></td><td>none</td><td>double-scrim composite ≈ #0D0F14 dark / #535459 light — backdrop text 15.94:1 / 1.67:1; no cap needed</td><td>blur-over-scrim (renderer-dependent semantics — unknown on a future Slint; a probe would be needed)</td><td>same shape as A, darker (#535459 → deeper)</td><td>none — nothing drawn over the focus scrim</td><td><strong>partial CANCEL</strong>: the lightening wash sits above the focus scrim — composite bg #2C2E33 @ α0.12 / #35373C @ α0.16 (backdrop text 11.29:1 / 9.90:1 vs 15.69:1) — reads as "the screen brightens"; bounded, rare (chord over focus)</td><td>same cancel + the shadow seam keeps the panel marked</td></tr>
+  <tr><td><strong>Goldens touched</strong></td><td>—</td><td><code>action-menu-1.0-{600,1000,1500}.png</code> — now CONFIRMED in scope by ruling (23) (all independents whenever open); the undo picker / timer-setter / menu-over-editor have no goldens</td><td>same as A</td><td>same as A</td><td><code>action-menu-*.png</code> IF the menu panel joins the elevation — the menu is in scope per (23), and light = A + C means yes</td><td>the same three <code>action-menu</code> goldens (dark half shifts; the light half shifts under A+C)</td><td>same as D</td></tr>
+  <tr><td><strong>Implementation surface</strong></td><td>—</td><td>flip the existing knob (the modal family's <code>scrim</code> arm) on the independent mounts — the smallest possible diff</td><td>Slint 1.19+ bump + Skia renderer feature + a blur token + a probe (a dependency decision, not a styling one)</td><td>one new token (e.g. <code>scrim-strong</code>) + the same knob</td><td>one new token (e.g. <code>shadow-strong</code>) + the host panel's shadow bindings</td><td>one new token (e.g. <code>scrim-invert</code>, dark-palette value; ink = white vs text-primary per Q3) used ONLY by the independent mounts — NOT the shared <code>Theme.scrim</code> (that would flip the whole dark modal family)</td><td>D's token + C's <code>shadow-strong</code></td></tr>
+  <tr><td><strong>Communicates "close this first"</strong></td><td>no</td><td>yes on light; barely on dark</td><td>yes on both (if it existed)</td><td>yes on light; barely on dark</td><td>weakly on both (lift cue only)</td><td><strong>yes on dark</strong> (the only tint sign that dims the light text) — with the inversion caveat</td><td><strong>yes on dark, best of the implementable set</strong></td></tr>
 </table>
 
 <div class="banner ruled">
-  <strong>Recommendation.</strong>
-  Take <strong>A (the existing <code>Theme.scrim</code> token) as the base</strong> — zero new tokens, the
-  modal family's proven wash, an alpha-blend cost the app already pays, and on light it delivers exactly the
-  "close this before doing anything else" read (12.63 → 3.81:1 backdrop flattening, 2.90:1 silhouette).
-  Pair it with <strong>C's deepened elevation as the dark-palette carrier</strong> if you want dark to have
-  more than today's cues — the numbers are blunt that <em>no tint can communicate on the dark palette</em>
-  (the window is already near-black; every tint variant moves the backdrop text contrast UP, not down), so
-  dark's honest options are "accept the subtle wash" (A alone) or "add the lift" (A+C). <strong>B is
-  rejected for this codebase state</strong>: the blur property does not exist in the pinned Slint 1.18.1,
-  and the path to it (1.19+ bump + Skia renderer) is a dependency/platform decision with real kiosk cost —
-  file it to the future, not to this ruling. The visual change itself remains yours to approve (Q1/Q2
-  below); nothing here is wired.
+  <strong>Recommendation (updated for the 2026-12-04 feedback).</strong>
+  <strong>Light palette: RULED — A + C (item 22)</strong>; no further decision needed there. <strong>Dark
+  palette: the recommendation upgrades from "A+C" to "D + C"</strong> — the operator's instinct is
+  measurably right: lightening is the only wash sign that dims the dark palette's light backdrop text
+  (15.03 → 9.29:1 at α 0.16; the darkening wash moved it the wrong way, to 15.69:1), and pairing it with C's
+  deepened shadow + rim is what neutralises the one structural catch (the figure-ground inversion past
+  α ≈ 0.09 — the panel reads as a dark cutout on the lighter fog; the shadow seam re-marks it by occlusion).
+  Recommended dark point: <strong>white ink @ α 0.16</strong> (a <code>text-primary</code>-inked token is the
+  palette-derived alternative; Q3's question extends to D's ink and alpha is operator-owned tuning).
+  Trade-offs stated plainly: the frosted look can read as "disabled/loading" (semantically adjacent to
+  "close me first", but judge the cells); the washed backdrop locally outranks <code>surface-raised</code>
+  on the surface ladder (r2 D35 inverts inside the wash — deliberate, bounded to the independent mounts);
+  the focus-overlay dim partially cancels under it (rare, chord-only). <strong>B stays rejected for this
+  codebase state</strong> (the blur needs the Slint 1.19+ bump + Skia renderer — #1815). The dark half is
+  YOURS to approve (Q2's D/D+C options); nothing here is wired.
 </div>
 
-<!-- ================= 6. questions ================= -->
-<h2 id="questions">6 — What the operator must decide (numbered; answer by number)</h2>
+<!-- ================= 7. questions ================= -->
+<h2 id="questions">7 — What the operator must decide (numbered; answer by number)</h2>
+<p class="meta"><strong>Ruled 2026-12-04 (items 22–24):</strong> Q1 = (i) all independents whenever open (item 23);
+the light half of Q2 = A + C (item 22); Q5's accept-the-re-baseline default follows from Q1(i); Q6/timing
+(item 24) unanswered → the default stands: a separate visual chunk after stage B. <strong>Open: the dark
+half of Q2 (D or D+C now on the menu), Q3's ink/alpha, Q4.</strong></p>
 <table>
   <tr><th>#</th><th>Question</th><th>Options / default if unanswered</th></tr>
-  <tr><td><strong>Q1</strong></td><td><strong>Which surfaces get the backdrop?</strong> The modality-rule set is: the undo picker, the menu (including opened over a plain view — the menu is <em>always</em> over something), and the three popovers (timer-setter, habit-quota, habit-pause).</td><td>(i) all of the set, whenever open (the menu goldens re-baseline); (ii) only when something was actually settled underneath (a "takeover happened" flag — spares the plain-view menu, keeps the three <code>action-menu</code> goldens); (iii) undo picker only (the named example). Default if unanswered: (i).</td></tr>
-  <tr><td><strong>Q2</strong></td><td><strong>Which visual?</strong></td><td>(i) A alone — the token wash, accept its subtlety on dark; (ii) A + C — the wash everywhere, the deepened elevation carrying dark (the recommendation); (iii) C only — no wash at all; (iv) B — the real blur (opens the Slint 1.19+/Skia dependency decision first, Q6). Default if unanswered: keep the current look (no change) — this ask was a mockup, not an approval.</td></tr>
-  <tr><td><strong>Q3</strong></td><td><strong>Token policy if a wash is approved</strong></td><td>(i) reuse <code>Theme.scrim</code> verbatim (zero new tokens; A); (ii) mint <code>scrim-strong</code> for the independents (the B-fallback values); (iii) per-palette mix (token on light, <code>scrim-strong</code> on dark). Default: (i).</td></tr>
+  <tr><td><strong>Q1</strong></td><td><strong>Which surfaces get the backdrop?</strong> The modality-rule set is: the undo picker, the menu (including opened over a plain view — the menu is <em>always</em> over something), and the three popovers (timer-setter, habit-quota, habit-pause).</td><td>(i) all of the set, whenever open (the menu goldens re-baseline); (ii) only when something was actually settled underneath (a "takeover happened" flag — spares the plain-view menu, keeps the three <code>action-menu</code> goldens); (iii) undo picker only (the named example). <strong>RULED 2026-12-04: (i)</strong> — item 23, "all independent overlays whenever open".</td></tr>
+  <tr><td><strong>Q2</strong></td><td><strong>Which visual?</strong></td><td><strong>Light palette: RULED — (ii) A + C</strong> (item 22). <strong>Dark palette — OPEN</strong>: (i) A alone — the token wash, accept its near-invisibility on dark; (ii) A + C — the wash + the deepened elevation (no "inert" cue on the dark backdrop); (iii) C only; (iv) B — the real blur (opens the Slint 1.19+/Skia dependency decision first, #1815); <strong>(v) D — the lightening wash for dark (the recommendation), specified as D + C</strong> (α 0.16 white ink recommended; the alpha/ink is tuning). Default if unanswered: keep the current look on dark (no change) — this ask was a mockup, not an approval.</td></tr>
+  <tr><td><strong>Q3</strong></td><td><strong>Token policy if a wash is approved</strong></td><td>(i) reuse <code>Theme.scrim</code> verbatim for the light wash (zero new tokens; the ruled A half); (ii) mint <code>scrim-strong</code> for the independents (the B-fallback values); (iii) per-palette mix; <strong>(iv) for D: mint <code>scrim-invert</code> (or fold it into <code>scrim</code>'s dark-palette value) used ONLY by the independent mounts — NOT the shared <code>Theme.scrim</code>, which would flip the whole dark modal family (capture, labels, export, palette, walk, search, focus) to a lightening backdrop</strong>; ink choice: white (recommended) vs <code>text-primary</code>-coloured (palette-derived); alpha operator-owned (0.16 recommended). Default: (i) for light + (iv) white @ 0.16 for dark if D is approved.</td></tr>
   <tr><td><strong>Q4</strong></td><td><strong>If C is taken: the shadow tokens</strong></td><td>(i) mint <code>shadow-strong</code> (proposed values dark <code>#0b0d12</code>, light <code>#5f6368</code>; blur 24px = 2× <code>shadow-blur</code>) applied only to the independent panels; (ii) retune the shared <code>shadow-blur</code>/<code>shadow-color</code> for every panel (the modals shift too — a bigger golden blast). Default: (i).</td></tr>
-  <tr><td><strong>Q5</strong></td><td><strong>Golden budget</strong></td><td>A wash or elevation on the menu shifts the three committed <code>action-menu-*.png</code> goldens (the only goldens any option can touch; the undo picker / timer-setter / quota / menu-over-editor have none). Accept the re-baseline, or scope the change to exclude the menu (Q1(ii)/Q1(iii) do that). Default: accept (the goldens then re-baseline in the same PR, cause recorded per golden).</td></tr>
-  <tr><td><strong>Q6</strong></td><td><strong>Timing and the blur future</strong></td><td>(i) ride the visual into stage B's branch (one more commit after B3); (ii) a separate visual chunk after stage B lands (keeps stage B pixel-inert as planned — the stage-B chunks assert zero golden deltas, so (ii) is the plan-compatible default); (iii) also file the Slint 1.19+/Skia blur path as a <code>backlog:</code> issue for a future dependency round. Default: (ii) + (iii).</td></tr>
+  <tr><td><strong>Q5</strong></td><td><strong>Golden budget</strong></td><td>A wash or elevation on the menu shifts the three committed <code>action-menu-*.png</code> goldens (the only goldens any option can touch; the undo picker / timer-setter / quota / menu-over-editor have none). Accept the re-baseline, or scope the change to exclude the menu. <strong>RULED via item 23 (Q1 = i): the menu is in scope → the three goldens re-baseline, cause recorded per golden.</strong></td></tr>
+  <tr><td><strong>Q6</strong></td><td><strong>Timing and the blur future</strong></td><td>(i) ride the visual into stage B's branch (one more commit after B3); (ii) a separate visual chunk after stage B lands (keeps stage B pixel-inert as planned — the stage-B chunks assert zero golden deltas); (iii) also file the Slint 1.19+/Skia blur path as a <code>backlog:</code> issue (done: #1815). <strong>Item 24 (timing): UNANSWERED → the default (ii) + (iii) stands and is recorded in the companion note.</strong></td></tr>
 </table>
 
-<!-- ================= 7. ledger ================= -->
-<h2>7 — Verification ledger (measured vs approximated)</h2>
+<!-- ================= 8. ledger ================= -->
+<h2>8 — Verification ledger (measured vs approximated)</h2>
 <table>
   <tr><th>Element</th><th>Status</th><th>Basis</th></tr>
   <tr><td>Palette + scrim token values (both palettes)</td><td>verbatim</td><td><code>crates/taskboard-ui-slint/ui/theme.slint</code> (<code>scrim: #0b0d1280</code>) and <code>src/palette.rs</code> <code>Palette::LIGHT</code> (<code>scrim: 0x1a1c2280</code>); alpha 0x80 = 50.2%</td></tr>
@@ -1370,6 +1750,9 @@ for completeness with the elevation applied).</p>
   <tr><td>Option A/B-fallback scrim composites and every contrast number</td><td>measured</td><td>WCAG 2.x relative-luminance computation over the exact token values (alpha-composited per CSS/Slint alpha-over semantics); the same arithmetic the M2c sheet's contrast pairs used</td></tr>
   <tr><td>Option B's blur cells</td><td>approximated — <strong>not implementable as shown</strong></td><td>CSS <code>backdrop-filter</code> stand-in; Slint 1.18.1 has no <code>backdrop-blur</code> (added in 1.19; Skia-renderer-only; documented per-redraw pixel cost) — checked in the pinned registry sources <code>i-slint-compiler-1.18.1</code> (absent) vs <code>i-slint-compiler-1.19.1/builtin_elements.rs</code> (present)</td></tr>
   <tr><td>Option C's deepened shadow/rim values</td><td>proposed (not landed tokens)</td><td><code>shadow-strong</code> dark #0b0d12 / light #5f6368, blur 24px — operator tokens to approve (Q4)</td></tr>
+  <tr><td>Option D's lightening-wash ladder (5 alphas × 2 inks) and the α≈0.09/0.10 inversion boundary</td><td>measured</td><td>WCAG 2.x relative luminance over alpha-composited channels: panel (<code>surface-raised</code> #262a35, both the dialog and the MenuShell panel) luminance 0.0233 vs the washed window bg — white ink crosses it at α 0.087, <code>text-primary</code> ink at α 0.097; all ladder numbers (washed bg colours, silhouettes, text contrasts) computed from the exact token values</td></tr>
+  <tr><td>Option D's cells (washes + the D+C shadow seam)</td><td>approximated from source</td><td>the same browser-render caveat as every cell; the wash is a plain rgba rectangle (exactly what a Slint alpha-colour Rectangle paints)</td></tr>
+  <tr><td>Option D's focus-overlay composite (#2C2E33 @ α0.12 / #35373C @ α0.16)</td><td>measured</td><td>white ink alpha-over the focus scrim's output (#0F1117 = the 50.2% dark scrim over #14161c), then over the window bg</td></tr>
   <tr><td>Slint antialiasing at borders/corners at any scale</td><td>approximated</td><td>browser rendering differs from Skia/femtovg by up to half a pixel on curves</td></tr>
 </table>
 
