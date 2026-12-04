@@ -41,7 +41,7 @@ use taskboard_ui_slint::view_state::Flow;
 use taskboard_ui_slint::{KeyboardState, UiSettings};
 
 use crate::habit_surface_journeys::state_habit;
-use crate::small_gated_journeys::seed_daily_recur;
+use crate::journeys_support::seed_daily_recur;
 use crate::support;
 use crate::support::driver::{DriverOptions, JourneyDriver as _, SlintDriver};
 use crate::support::fixture;

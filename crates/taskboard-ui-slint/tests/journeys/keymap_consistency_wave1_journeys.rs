@@ -10,7 +10,8 @@
 
 use crate::habit_surface_journeys::state_habit;
 use crate::habit_tracking_journeys::state_open_entry;
-use crate::small_gated_journeys::{mount_task_detail, past_due, seed_daily_recur};
+use crate::journeys_support::seed_daily_recur;
+use crate::small_gated_journeys::{mount_task_detail, past_due};
 use crate::support;
 use crate::walk_planner_support as planner_support;
 

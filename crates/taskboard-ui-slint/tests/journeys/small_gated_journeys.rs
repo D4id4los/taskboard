@@ -10,6 +10,7 @@
 //! US-5 (the Files row's `poll_secs` field), and US-6 (the degraded-boot
 //! badge).
 
+use crate::journeys_support::seed_daily_recur;
 use crate::support;
 
 use crate::walk_planner_support as planner_support;
@@ -128,25 +129,6 @@ pub(crate) fn mount_task_detail(harness: &mut support::harness::Harness) {
         taskboard_ui_slint::View::TaskDetail,
         "the fixture task owns the detail"
     );
-}
-
-/// A `Daily { every: 2 }` head rule on the fixture task (the recur
-/// editor arms against a recurring task).
-pub(crate) fn seed_daily_recur(
-    state: &mut taskboard_domain::AppState,
-    task: taskboard_domain::TaskId,
-) {
-    let recur = taskboard_domain::RecurRule {
-        series: taskboard_domain::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(42)),
-        anchor: chrono::NaiveDate::from_ymd_opt(2026, 10, 5).expect("fixture date"),
-        pattern: taskboard_domain::RecurPattern::Daily {
-            every: taskboard_domain::EveryDays::new(2).expect("valid interval"),
-        },
-        bound: taskboard_domain::RecurBound::None,
-        continued_from: None,
-        paused_until: None,
-    };
-    state.tasks.get_mut(&task).expect("fixture task").recur = Some(recur);
 }
 
 /// US-2/AC-1 (`us2_s1_outside_click_accepts_recur`): a valid staged
