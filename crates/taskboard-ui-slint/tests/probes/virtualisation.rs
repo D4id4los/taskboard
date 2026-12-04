@@ -331,6 +331,7 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use support::driver::JourneyDriver as _;
+use support::health::detached_audio;
 use support::health::detached_health;
 use taskboard_domain::{AppState, StateCommand};
 use taskboard_ui_slint::actions::ActionId;
@@ -371,6 +372,7 @@ fn mount_board(
         requests_tx,
         UiSettings::default(),
         detached_health(),
+        detached_audio(),
         None,
     )
     .expect("mount succeeds on the testing backend");
@@ -659,6 +661,7 @@ fn the_today_sections_virtualise() {
                 requests_tx,
                 UiSettings::default(),
                 detached_health(),
+                detached_audio(),
                 None,
             )
             .expect("mount succeeds on the testing backend");
@@ -791,6 +794,7 @@ fn a_removal_above_the_today_viewport_leaves_the_rows_resting() {
                 requests_tx,
                 UiSettings::default(),
                 detached_health(),
+                detached_audio(),
                 None,
             )
             .expect("mount succeeds on the testing backend");
@@ -866,6 +870,7 @@ fn mount_today(
         requests_tx,
         UiSettings::default(),
         detached_health(),
+        detached_audio(),
         None,
     )
     .expect("mount succeeds on the testing backend");
@@ -1433,6 +1438,7 @@ fn mount_geo(
         requests_tx,
         UiSettings::default(),
         detached_health(),
+        detached_audio(),
         None,
     )
     .expect("mount succeeds on the testing backend");

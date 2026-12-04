@@ -173,6 +173,12 @@ fn mounted(n: usize, kiosk: bool) -> Bench {
             ..UiSettings::default()
         },
         health,
+        {
+            let (_tx, audio) = tokio::sync::watch::channel(
+                taskboard_ui_slint::presentation::AudioPosture::default(),
+            );
+            audio
+        },
         None,
     )
     .expect("mount succeeds on the null platform");

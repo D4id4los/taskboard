@@ -239,6 +239,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     runtime.spawn(fake_engine(commands_rx, Arc::clone(&state)));
 
+    let (_audio_tx, audio_rx) =
+        tokio::sync::watch::channel(taskboard_ui_slint::presentation::AudioPosture::default());
     let handle = mount(
         state,
         signal_rx,
@@ -247,6 +249,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         requests_tx,
         UiSettings::default(),
         health_rx,
+        audio_rx,
         None,
     )?;
 

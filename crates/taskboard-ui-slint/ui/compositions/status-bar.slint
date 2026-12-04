@@ -101,6 +101,12 @@ export component StatusBar inherits Rectangle {
     // findings, in the chips' row.
     in property <bool> delivery-chip-visible;
     in property <string> delivery-chip;
+    // The audio chip (ruling 37a, #1322, US-61/S1): the delivery
+    // chip's twin — visible only when the posture is user-actionably
+    // bad on this surface (the fold hides the healthy default and the
+    // muted kiosk contract, R-3). Passive, warning-toned.
+    in property <bool> audio-chip-visible;
+    in property <string> audio-chip;
     // The files-sync chip (DR-8 chunk 4, D-FH5): visible while the
     // substrate actor is running (absent receiver = hidden, the
     // golden-stability pin); the fork state renders distinctively
@@ -396,6 +402,17 @@ export component StatusBar inherits Rectangle {
 
             if (root.delivery-chip-visible): SidecarChip {
                 text: root.delivery-chip;
+                text-color: Semantic.warning;
+                flagged: true;
+                badge-tone: Tone.warning;
+            }
+
+            // The audio chip (ruling 37a, #1322): the same passive
+            // SidecarChip posture as the delivery chip — warning-toned,
+            // no click affordance (the fixes are the Settings control
+            // and the sink choice).
+            if (root.audio-chip-visible): SidecarChip {
+                text: root.audio-chip;
                 text-color: Semantic.warning;
                 flagged: true;
                 badge-tone: Tone.warning;

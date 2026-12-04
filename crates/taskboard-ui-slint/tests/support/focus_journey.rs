@@ -11,6 +11,7 @@
 use super::driver::{DriverOptions, JourneyDriver as _, SlintDriver};
 use super::fake_engine::FakeEngine;
 use super::fixture;
+use super::health::detached_audio;
 use super::health::detached_health;
 
 use arc_swap::ArcSwap;
@@ -62,6 +63,7 @@ impl JourneyHarness {
             requests_tx,
             settings,
             detached_health(),
+            detached_audio(),
             None,
         )
         .expect("mount succeeds on the testing backend");

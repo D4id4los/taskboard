@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use slint::{ComponentHandle as _, SharedString};
+use tokio::sync::oneshot;
+
+use super::settings_vm::SettingsOutcome;
 
 use super::Adapter;
 use super::{Notice, paint_files_sync_chip};
@@ -118,6 +121,74 @@ impl Adapter {
         window.set_delivery_chip_visible(chip.is_some());
         window.set_delivery_chip(SharedString::from(chip.unwrap_or_default()));
         true
+    }
+
+    /// The audio-posture drain (ruling 37a, #1322): the delivery
+    /// chip's twin — a changed posture snapshot pushes the status-bar
+    /// chip (hidden on the healthy default and on kiosk, R-3), the
+    /// Settings caption row's visibility, the Test chime button's
+    /// enabled gate, and the `StatusPanel` global's typed posture
+    /// (the slint enum mirror). Returns whether the snapshot changed.
+    pub(crate) fn drain_audio_posture(&mut self, window: &AppWindow) -> bool {
+        if !self.audio_posture.has_changed().unwrap_or(false) {
+            return false;
+        }
+        let posture = self.audio_posture.borrow_and_update().to_owned();
+        let chip = crate::presentation::audio_posture_chip(posture, self.kiosk);
+        window.set_audio_chip_visible(chip.is_some());
+        window.set_audio_chip(SharedString::from(chip.unwrap_or_default()));
+        let settings = window.global::<crate::SettingsModel>();
+        settings.set_audio_gated_visible(crate::presentation::audio_posture_gated(posture));
+        settings.set_audio_note(SharedString::from(crate::presentation::audio_posture_note(
+            posture,
+        )));
+        settings
+            .set_audio_test_chime_enabled(crate::presentation::audio_test_chime_enabled(posture));
+        let panel = window.global::<crate::StatusPanelFacts>();
+        panel.set_audio_posture(match posture {
+            crate::presentation::AudioPosture::Enabled => crate::StatusAudioPosture::Enabled,
+            crate::presentation::AudioPosture::Degraded => crate::StatusAudioPosture::Degraded,
+            crate::presentation::AudioPosture::Gated { .. } => crate::StatusAudioPosture::Gated,
+        });
+        true
+    }
+
+    /// Polls the in-flight Test chime reply (US-62): `false` while
+    /// the demand is still in flight (or none was made). A settled
+    /// outcome folds the settings status line through the one choke
+    /// point — `Played` → ok, `Failed` → the failure posture,
+    /// `Disabled` → no status noise (the typed no-op) and no seam
+    /// fire — and reports whether the caller fires the
+    /// `chime-test-outcome-shown` seam (outside the borrow, the
+    /// re-entrancy law). A closed channel (the forwarder died) folds
+    /// `Failed` (the honest posture; the export-reply escape law).
+    pub(crate) fn poll_chime_test(&mut self, window: &AppWindow) -> bool {
+        use crate::requests::ChimeTestOutcome;
+        let Some(rx) = self.chime_test_reply.as_mut() else {
+            return false;
+        };
+        match rx.try_recv() {
+            Ok(outcome) => {
+                self.chime_test_reply = None;
+                match outcome {
+                    ChimeTestOutcome::Disabled => false,
+                    ChimeTestOutcome::Played => {
+                        self.set_settings_outcome(window, SettingsOutcome::Ok, None);
+                        true
+                    }
+                    ChimeTestOutcome::Failed => {
+                        self.set_settings_outcome(window, SettingsOutcome::Failed, None);
+                        true
+                    }
+                }
+            }
+            Err(oneshot::error::TryRecvError::Empty) => false,
+            Err(oneshot::error::TryRecvError::Closed) => {
+                self.chime_test_reply = None;
+                self.set_settings_outcome(window, SettingsOutcome::Failed, None);
+                true
+            }
+        }
     }
 
     /// The files-sync chip's drain (DR-8 chunk 4, D-FH5): the same

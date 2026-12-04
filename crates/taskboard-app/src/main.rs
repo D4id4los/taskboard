@@ -1077,6 +1077,7 @@ async fn run_kiosk(
                 requests_tx,
                 ui_settings,
                 app.delivery_health.clone(),
+                app.audio_posture.clone(),
                 files_sync_chips,
             ) {
                 Ok(handle) => handle,

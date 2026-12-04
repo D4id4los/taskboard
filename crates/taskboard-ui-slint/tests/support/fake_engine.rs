@@ -1235,6 +1235,7 @@ mod tests {
                     requests_tx,
                     UiSettings::default(),
                     health,
+                    crate::support::health::detached_audio(),
                     None,
                 )
                 .expect("mount succeeds on the testing backend");

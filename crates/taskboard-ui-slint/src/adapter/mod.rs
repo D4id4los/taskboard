@@ -924,6 +924,17 @@ pub(crate) struct Adapter {
     /// beside the two broadcasts — a failure repaints within one
     /// cadence tick, no new thread or task in the UI.
     delivery_health: tokio::sync::watch::Receiver<crate::presentation::DeliveryHealth>,
+    /// The audio-posture lane (ruling 37a, #1322): the delivery-health
+    /// lane's twin — drained beside it, painting the status-bar chip,
+    /// the Settings caption + Test-chime gate, and the `StatusPanel` row
+    /// within one cadence tick.
+    audio_posture: tokio::sync::watch::Receiver<crate::presentation::AudioPosture>,
+    /// The in-flight Test chime's reply half (US-62): `Some` between
+    /// the dispatch and the settled reply; the close seam drops it
+    /// (the export-reply escape law — the app-side play completes or
+    /// refuses independently, the drain consumes the reply). The
+    /// cadence tick polls it non-blocking.
+    chime_test_reply: Option<oneshot::Receiver<crate::requests::ChimeTestOutcome>>,
     /// The files-sync chip lane (DR-8 chunk 4, D-FH5): `None` when the
     /// substrate actor is off — the chip stays hidden.
     files_sync: Option<tokio::sync::watch::Receiver<crate::presentation::FilesSyncChip>>,
@@ -1177,6 +1188,7 @@ pub(crate) fn install(
     status_timer: Rc<slint::Timer>,
     rotation_timer: Rc<slint::Timer>,
     delivery_health: tokio::sync::watch::Receiver<crate::presentation::DeliveryHealth>,
+    audio_posture: tokio::sync::watch::Receiver<crate::presentation::AudioPosture>,
     files_sync: Option<tokio::sync::watch::Receiver<crate::presentation::FilesSyncChip>>,
 ) -> Rc<RefCell<Adapter>> {
     // The remount re-grab timer (the clip-focus law's remount half,
@@ -1419,6 +1431,8 @@ pub(crate) fn install(
         reload_lane: crate::presentation::ConfigReloadPresentation::Quiet,
         journal_degraded: false,
         delivery_health,
+        audio_posture,
+        chime_test_reply: None,
         files_sync,
         export_defaults,
         export_vm: None,

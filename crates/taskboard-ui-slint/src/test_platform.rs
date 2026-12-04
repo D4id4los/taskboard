@@ -255,6 +255,8 @@ mod tests {
         let (state, signals, system, commands, requests) = handover(state);
         let (_health_tx, health) =
             tokio::sync::watch::channel(crate::presentation::DeliveryHealth::default());
+        let (_audio_tx, audio) =
+            tokio::sync::watch::channel(crate::presentation::AudioPosture::default());
         mount(
             state,
             signals,
@@ -263,6 +265,7 @@ mod tests {
             requests,
             UiSettings::default(),
             health,
+            audio,
             None,
         )
         .expect("mount succeeds on the null platform")

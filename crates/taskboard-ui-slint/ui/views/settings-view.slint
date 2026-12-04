@@ -352,15 +352,20 @@ export global SettingsModel {
     in-out property <string> help-reminders: "";
     in-out property <int> sink-index: 0;
     in-out property <bool> sink-env-locked: false;
-    in-out property <bool> sink-on-restart: false;
     in-out property <string> help-sink: "";
+    // The audio posture caption row (ruling 37a, #1322, US-61/S2):
+    // adapter-pushed per drain — visible iff the posture is not
+    // Enabled; the Test chime button's enabled gate (US-62/AC-2) rides
+    // the same drain.
+    in-out property <bool> audio-gated-visible: false;
+    in-out property <string> audio-note: "";
+    in-out property <bool> audio-test-chime-enabled: true;
     // -- the [focus] section's rows (the focus settings editor, #625):
     //    the minutes ride the general text-field grammar (indices
     //    12–15 of the field-edited contract), the bools the segmented
     //    On/Off grammar (commit on pick).
     in-out property <int> focus-enabled-index: 0;
     in-out property <bool> focus-enabled-env-locked: false;
-    in-out property <bool> focus-enabled-on-restart: false;
     in-out property <string> help-focus-enabled: "";
     in-out property <string> focus-work-echo: "";
     in-out property <FieldValidity> validity-focus-work: FieldValidity.neutral;
@@ -392,7 +397,6 @@ export global SettingsModel {
     in-out property <string> help-focus-every: "";
     in-out property <int> focus-notify-index: 0;
     in-out property <bool> focus-notify-env-locked: false;
-    in-out property <bool> focus-notify-on-restart: false;
     in-out property <string> help-focus-notify: "";
     // The Files row's poll cadence field (#1083, W-6): the general
     // fields' echo/validity/error grammar verbatim.
@@ -710,6 +714,11 @@ export component SettingsView inherits FocusScope {
     callback general-focus-lost(int);
     callback reminders-picked(int);
     callback sink-picked(int);
+    // The Test chime button (US-62, ruling 36a/#1703): the diagnostic
+    // demand's dispatch seam — one click, one typed request; the
+    // reply folds through the status line (the export-run precedent).
+    // slint: test-chime-clicked
+    callback test-chime-clicked();
     // The [focus] section's pick seams (#625): the segmented On/Off
     // toggles, commit on pick. The minute rows ride the general
     // seams above (field indices 12..15).
@@ -1657,12 +1666,9 @@ export component SettingsView inherits FocusScope {
                 text: "Overridden by an environment variable; edit the file or the env.";
                 text-color: Semantic.warning;
             }
-            if SettingsModel.focus-enabled-on-restart
-                && !SettingsModel.focus-enabled-env-locked: RoleText {
-                role: Typography.caption;
-                text: "Takes effect at the next restart.";
-                text-color: Theme.text-secondary;
-            }
+            // The restart caption retired (ruling 66a, #1768): the
+            // toggle applies to the running session — the runtime
+            // wakes (or parks) on the publish, no restart.
         }
         GeneralField {
             label: "Focus block (minutes)";
@@ -1801,12 +1807,8 @@ export component SettingsView inherits FocusScope {
                 text: "Overridden by an environment variable; edit the file or the env.";
                 text-color: Semantic.warning;
             }
-            if SettingsModel.focus-notify-on-restart
-                && !SettingsModel.focus-notify-env-locked: RoleText {
-                role: Typography.caption;
-                text: "Takes effect at the next restart.";
-                text-color: Theme.text-secondary;
-            }
+            // The restart caption retired (ruling 66a, #1768): the
+            // next runtime-driven boundary follows the toggle.
         }
 
         // -- reminders ----------------------------------------------------
@@ -1919,10 +1921,32 @@ export component SettingsView inherits FocusScope {
                 text: "Overridden by an environment variable; edit the file or the env.";
                 text-color: Semantic.warning;
             }
-            if SettingsModel.sink-on-restart && !SettingsModel.sink-env-locked: RoleText {
+            // The restart caption retired (ruling 66a, #1768): the
+            // choice reroutes the running session's fired reminders.
+            // The audio posture caption (ruling 37a, #1322, US-61/S2):
+            // visible iff the posture is not Enabled (the healthy
+            // default renders exactly the env-lock caption above);
+            // warning-toned, naming the typed posture.
+            if SettingsModel.audio-gated-visible: RoleText {
                 role: Typography.caption;
-                text: "Takes effect at the next restart.";
-                text-color: Theme.text-secondary;
+                text: SettingsModel.audio-note;
+                text-color: Semantic.warning;
+                wrap: word-wrap;
+            }
+            // The Test chime control (US-62, ruling 36a/#1703): plays
+            // one chime through the mounted arc — and doubles as the
+            // immediate retry for a degraded path. Disabled while the
+            // posture gate has nothing to test; desktop-only by
+            // construction (the settings editor never mounts on kiosk,
+            // R-2). The standard TextButton grammar carries the
+            // keyboard reach (the focus-reach minimum; no dedicated
+            // chord for this rare diagnostic verb).
+            TextButton {
+                label: "Test chime";
+                enabled: SettingsModel.audio-test-chime-enabled;
+                clicked => {
+                    root.test-chime-clicked();
+                }
             }
         }
 

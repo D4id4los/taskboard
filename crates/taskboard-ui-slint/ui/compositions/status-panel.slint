@@ -25,6 +25,17 @@ export enum StatusPanelPosture {
     no-daemon,
 }
 
+// The audio row's typed posture (ruling 37a, #1322): the adapter's
+// `drain_audio_posture` pushes the presentation enum's mirror; the
+// per-variant caption is a pure function below — the panel renders
+// postures, never text oracles. Read-only on kiosk too (R-3: the row
+// is diagnostics; the chip is the kiosk-excluded surface).
+export enum StatusAudioPosture {
+    enabled,
+    gated,
+    degraded,
+}
+
 // One folded reply (W-2): the D-2 fields the panel renders, absent
 // facts as -1 / empty strings. The posture carries the typed rule;
 // `draining` rides it as the display fact beside the holder pid.
@@ -64,6 +75,10 @@ export global StatusPanelFacts {
     };
     in-out property <bool> busy: false;
     in-out property <bool> failure: false;
+    // The audio posture (ruling 37a, #1322): adapter-pushed per drain
+    // (the posture watch's drain, never a polling timer); the row's
+    // caption folds below.
+    in-out property <StatusAudioPosture> audio-posture: enabled;
     // -- the remediation lane (W-1..W-4/W-6) --
     // The adapter-minted permission fold (the trap-a law): `false`
     // on kiosk — the rows render disabled, the seams refuse
@@ -126,6 +141,15 @@ export component StatusPanel inherits Rectangle {
         return "No daemon is serving this database.";
     }
 
+    // The audio row's per-variant caption (US-61/S3): a pure fold over
+    // the pushed enum — the typed posture's display words, never an
+    // asserted text oracle.
+    pure function audio-caption() -> string {
+        StatusPanelFacts.audio-posture == StatusAudioPosture.enabled
+            ? "enabled" : StatusPanelFacts.audio-posture == StatusAudioPosture.gated
+            ? "gated (silent by posture)" : "degraded (open failed — test chime retries)"
+    }
+
     VerticalLayout {
         padding: Theme.space-5;
         spacing: Theme.space-4;
@@ -168,6 +192,17 @@ export component StatusPanel inherits Rectangle {
             label: "Connector";
             visible: StatusPanelFacts.data.connector-present && !StatusPanelFacts.failure;
             value: StatusPanelFacts.data.connector-attached ? "attached" : "detached (logged out)";
+        }
+
+        // The audio posture row (ruling 37a, #1322, US-61/S3):
+        // read-only diagnostics beside the Connector row — always
+        // present (kiosk included, R-3), re-read on Refresh through
+        // the same drain.
+        LabeledValueRow {
+            mode: RowMode.display;
+            label: "Audio";
+            visible: !StatusPanelFacts.failure;
+            value: root.audio-caption();
         }
 
         LabeledValueRow {

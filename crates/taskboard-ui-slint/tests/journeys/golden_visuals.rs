@@ -50,6 +50,7 @@ use crate::support;
 use support::driver::{DriverOptions, JourneyDriver, SlintDriver};
 use support::fixture;
 use support::golden_compare::{self, Rgba8Image};
+use support::health::detached_audio;
 use support::health::detached_health;
 
 use std::path::{Path, PathBuf};
@@ -204,6 +205,7 @@ fn capture_golden(
         requests_tx,
         settings,
         detached_health(),
+        detached_audio(),
         None,
     )
     .expect("mount succeeds on the testing backend");
@@ -467,6 +469,7 @@ fn the_focused_cell_golden_pins_the_ring() {
                     ..UiSettings::default()
                 },
                 detached_health(),
+                detached_audio(),
                 None,
             )
             .expect("mount succeeds on the testing backend");
@@ -620,6 +623,7 @@ fn the_today_extent_channel_covers_its_live_rows_at_half_scale() {
                 requests_tx,
                 scale_settings(0.5),
                 detached_health(),
+                detached_audio(),
                 None,
             )
             .expect("mount succeeds on the testing backend");
@@ -986,6 +990,7 @@ fn capture_task_view(driver: &mut SlintDriver, scale: f64, height: u32, regen: b
             ..UiSettings::default()
         },
         detached_health(),
+        detached_audio(),
         None,
     )
     .expect("mount succeeds on the testing backend");
@@ -1080,6 +1085,7 @@ fn the_focus_overlay_golden_holds() {
                     ..UiSettings::default()
                 },
                 detached_health(),
+                detached_audio(),
                 None,
             )
             .expect("mount succeeds on the testing backend");
@@ -1533,6 +1539,7 @@ fn the_track_entries_golden_holds() {
                     ..UiSettings::default()
                 },
                 detached_health(),
+                detached_audio(),
                 None,
             )
             .expect("mount succeeds on the testing backend");
@@ -2263,6 +2270,7 @@ fn capture_search_palette(driver: &mut SlintDriver, width: u32, regen: bool) {
         requests_tx,
         scale_settings(1.0),
         detached_health(),
+        detached_audio(),
         None,
     )
     .expect("mount succeeds on the testing backend");
@@ -2381,6 +2389,7 @@ fn capture_settings(driver: &mut SlintDriver, width: u32, regen: bool) {
         requests_tx,
         settings,
         detached_health(),
+        detached_audio(),
         None,
     )
     .expect("mount succeeds on the testing backend");
@@ -2517,6 +2526,7 @@ fn capture_alarm_window(driver: &mut SlintDriver, width: u32, regen: bool) {
         requests_tx,
         scale_settings(1.0),
         detached_health(),
+        detached_audio(),
         None,
     )
     .expect("mount succeeds on the testing backend");
@@ -3308,6 +3318,7 @@ fn the_confirm_strip_success_golden_holds() {
                 requests_tx,
                 scale_settings(1.0),
                 detached_health(),
+                detached_audio(),
                 None,
             )
             .expect("mount succeeds on the testing backend");
@@ -3486,6 +3497,7 @@ fn the_search_palette_empty_golden_holds() {
                 requests_tx,
                 scale_settings(1.0),
                 detached_health(),
+                detached_audio(),
                 None,
             )
             .expect("mount succeeds on the testing backend");

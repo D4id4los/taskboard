@@ -436,6 +436,7 @@ const SEAM_INVENTORY: &[&str] = &[
     "settings_scale_released",
     "settings_sink_picked",
     "settings_view_mounted",
+    "test_chime_clicked", // the Test chime button (US-62, #1703/#1322)
     "stack_create_committed",
     "stack_create_edited",
     "stack_task_activated",

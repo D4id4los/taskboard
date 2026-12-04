@@ -172,6 +172,7 @@ fn handover_with(state: taskboard_domain::AppState, keymap: keymap::Keymap) -> H
             ..UiSettings::default()
         },
         health,
+        crate::detached_audio_posture(),
         None,
     )
     .expect("mount succeeds on the null platform");
@@ -749,6 +750,7 @@ fn recur_editor_affordance_hides_on_kiosk() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -1122,6 +1124,7 @@ fn habit_create_kiosk_gates_the_affordance_not_the_rows() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -1410,6 +1413,7 @@ fn the_notification_surface_stays_empty_on_kiosk() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");

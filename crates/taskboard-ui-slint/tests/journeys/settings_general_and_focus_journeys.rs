@@ -46,7 +46,19 @@ fn general_snapshot() -> SettingsSnapshot {
         "focus.long_break_every",
         "focus.notify",
     ] {
-        applies.insert(key.to_owned(), ApplySemantics::on_restart("fixture"));
+        // The fixture's base marks every key OnRestart so badge
+        // mechanism legs can flip single keys to Live; the
+        // ruling-66a trio (#1768) carries the registry's real
+        // verdict — Live — because the deleted restart-caption
+        // properties would otherwise lie about the conversion.
+        applies.insert(
+            key.to_owned(),
+            if matches!(key, "reminders.sink" | "focus.enabled" | "focus.notify") {
+                ApplySemantics::live()
+            } else {
+                ApplySemantics::on_restart("fixture")
+            },
+        );
     }
     SettingsSnapshot {
         day_start_time: chrono::NaiveTime::from_hms_opt(5, 30, 0).expect("t"),
@@ -194,8 +206,8 @@ fn the_apply_badges_follow_the_registry_verdicts() {
                 ApplySemantics::live(),
             );
             snapshot.applies.insert(
-                "reminders.sink".to_owned(),
-                ApplySemantics::on_restart("the sink is one boot arc"),
+                "reminders.enabled".to_owned(),
+                ApplySemantics::on_restart("fixture: the badge mechanism's OnRestart leg"),
             );
             let mut harness = general_harness(state, snapshot);
             harness.press(ActionId::AppSettings);
@@ -207,7 +219,10 @@ fn the_apply_badges_follow_the_registry_verdicts() {
                 "a live key carries no badge"
             );
             assert!(!model().get_day_start_on_restart());
-            assert!(model().get_sink_on_restart(), "a justified key carries it");
+            assert!(
+                model().get_reminders_enabled_on_restart(),
+                "a justified key carries it"
+            );
             assert!(
                 harness.drain_requests().is_empty(),
                 "rendering dispatches nothing"
@@ -661,11 +676,12 @@ fn the_focus_rows_render_the_snapshot() {
             assert_eq!(model().get_focus_chain_index(), 1, "Off renders selected");
             assert_eq!(model().get_focus_notify_index(), 0, "On renders selected");
 
-            // The on-restart captions' facts are pushed per row.
+            // The on-restart captions' facts are pushed per row; the
+            // ruling-66a trio's captions retired (#1768 — the knobs
+            // apply live), so only the fixture's OnRestart rows carry
+            // badges.
             assert!(model().get_focus_work_on_restart());
             assert!(model().get_focus_every_on_restart());
-            assert!(model().get_focus_enabled_on_restart());
-            assert!(model().get_focus_notify_on_restart());
 
             // The promoted keys left the facts: a key renders exactly
             // once, never both editable and read-only (D-FS2).

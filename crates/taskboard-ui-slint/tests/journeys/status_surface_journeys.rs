@@ -15,6 +15,7 @@ use support::driver::{DriverOptions, JourneyDriver as _, SlintDriver};
 use support::fake_engine::FakeEngine;
 use support::fixture;
 use support::focus_journey::JourneyHarness;
+use support::health::detached_audio;
 use support::health::detached_health;
 
 use arc_swap::ArcSwap;
@@ -66,6 +67,7 @@ fn mount_holding_requests(
         requests_tx,
         settings,
         detached_health(),
+        detached_audio(),
         None,
     )
     .expect("mount succeeds on the testing backend");

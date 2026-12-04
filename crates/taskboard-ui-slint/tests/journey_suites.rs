@@ -79,6 +79,8 @@ mod kiosk_and_account_cards_journeys;
 mod labels_and_keymap_parity_journeys;
 #[path = "journeys/labels_palette_journeys.rs"]
 mod labels_palette_journeys;
+#[path = "journeys/m1b_audio_posture_and_live_settings_journeys.rs"]
+mod m1b_audio_posture_and_live_settings_journeys;
 #[path = "journeys/misc_gated_journeys.rs"]
 mod misc_gated_journeys;
 #[path = "inventory/modal_dismiss_reachability.rs"]

@@ -45,7 +45,7 @@ const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visib
 ///   `app-window.slint` × `key-pressed` × 1 — the root key-root capture interception point — the whole-view key tunnel of the keyboard architecture (review §4 trace); structural
 ///   `app-window.slint` × `TouchArea {` × 6 — shell pointer plumbing: window drag/backdrop surfaces and toolbar chrome hosts, not click affordances; the widget policy bans hand-rolled activation widgets, not pointer-drag plumbing (review §5; dropped 8→7 when #1693 retired `undo-picker-backdrop` onto `ModalDialogHost`, 7→6 when Batch 3b #1406 retired `focus-overlay-backdrop` onto `ModalDialogHost`)
 ///   `app-window.slint` × `FocusScope {` × 1 — the root key-root scope itself — the single structural keyboard entry (review §4)
-///   `app-window.slint` × `visible:` × 18 — host-chrome visibility echoes (hover/focus indicators, transient overlays); the mount-not-visible law (guidelines §5) applies to section gating — the residue class #1350 tracks for the views
+///   `app-window.slint` × `visible:` × 20 — host-chrome visibility echoes (hover/focus indicators, transient overlays) plus the audio chip's forward pair (`audio-chip-visible` binding + property, #1322 — the name carries the substrings; the chip's real visibility gate is the adapter fold, not a `visible:` binding); the mount-not-visible law (guidelines §5) applies to section gating — the residue class #1350 tracks for the views
 ///   `alarm-window.slint` × `key-pressed` × 1 — the structurally-forced duplicated ladder — a separate top-level `Window` is invisible to the `AppWindow` capture (review §4 smell 1; #1360)
 ///   `alarm-window.slint` × `TouchArea {` × 1 — the alarm window's drag/positioning surface (review §4 smell 1; #1360)
 ///   `alarm-window.slint` × `FocusScope {` × 1 — the second window's keyboard scope — structurally forced (see key-pressed; #1360)
@@ -71,7 +71,7 @@ const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visib
 ///   `compositions/status-bar.slint` × `TouchArea {` × 2 — bar hover/press plumbing (kiosk posture surfaces)
 ///   `compositions/status-bar.slint` × `FocusScope {` × 1 — the bar's focus host (walk arming)
 ///   `compositions/status-bar.slint` × `visible:` × 1 — status echo; state echo, not section gating
-///   `compositions/status-panel.slint` × `visible:` × 5 — per-row status echoes; state echoes, not section gating
+///   `compositions/status-panel.slint` × `visible:` × 6 — per-row status echoes plus the Audio row's failure-posture hide (#1322 — the row is diagnostics, hidden only when the query failed); state echoes, not section gating
 ///   `compositions/timer-setter.slint` × `FocusScope {` × 1 — the setter's focus host (walk arming)
 ///   `compositions/track-entries.slint` × `TouchArea {` × 1 — hand-rolled activation-block residue (#1350; review §5 rows 4/5)
 ///   `compositions/track-entries.slint` × `FocusScope {` × 2 — hand-rolled activation-block residue (#1350; review §5 rows 4/5)
@@ -81,6 +81,7 @@ const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visib
 ///   `views/review-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
 ///   `views/review-view.slint` × `visible:` × 1 — section echo; state echo, not section gating
 ///   `views/review-walk-overlay.slint` × `visible:` × 1 — walk-card echo; state echo, not section gating
+///   `views/settings-view.slint` × `visible:` × 2 — the audio caption's property-name substrings only (`audio-gated-visible`, #1322): the caption row itself mounts via an `if` conditional, no `visible:` binding exists — the mount-not-visible law holds
 ///   `views/settings-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
 ///   `views/stack-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
 ///   `views/task-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
@@ -92,7 +93,7 @@ const EXEMPTIONS: &[ExemptionRow] = &[
     ("app-window.slint", "key-pressed", 1),
     ("app-window.slint", "TouchArea {", 6),
     ("app-window.slint", "FocusScope {", 1),
-    ("app-window.slint", "visible:", 18),
+    ("app-window.slint", "visible:", 20),
     ("alarm-window.slint", "key-pressed", 1),
     ("alarm-window.slint", "TouchArea {", 1),
     ("alarm-window.slint", "FocusScope {", 1),
@@ -118,7 +119,7 @@ const EXEMPTIONS: &[ExemptionRow] = &[
     ("compositions/status-bar.slint", "TouchArea {", 2),
     ("compositions/status-bar.slint", "FocusScope {", 1),
     ("compositions/status-bar.slint", "visible:", 1),
-    ("compositions/status-panel.slint", "visible:", 5),
+    ("compositions/status-panel.slint", "visible:", 6),
     ("compositions/timer-setter.slint", "FocusScope {", 1),
     ("compositions/track-entries.slint", "TouchArea {", 1),
     ("compositions/track-entries.slint", "FocusScope {", 2),
@@ -128,6 +129,7 @@ const EXEMPTIONS: &[ExemptionRow] = &[
     ("views/review-view.slint", "FocusScope {", 1),
     ("views/review-view.slint", "visible:", 1),
     ("views/review-walk-overlay.slint", "visible:", 1),
+    ("views/settings-view.slint", "visible:", 2),
     ("views/settings-view.slint", "FocusScope {", 1),
     ("views/stack-view.slint", "FocusScope {", 1),
     ("views/task-view.slint", "FocusScope {", 1),

@@ -68,7 +68,7 @@ import {
     SettingsPublishCopy,
 } from "views/settings-view.slint";
 export { SettingsModel, ConnectionRow, ConnectionItem, ConnectionItemKind, SettingsBadgeTone, SettingsRowStatus, SettingsOutcome, ConfigReloadLaneState }
-import { StatusPanel, StatusPanelFacts, StatusPanelData, StatusPanelPosture } from "compositions/status-panel.slint";
+import { StatusPanel, StatusPanelFacts, StatusPanelData, StatusPanelPosture, StatusAudioPosture } from "compositions/status-panel.slint";
 import { TooltipState, TooltipPanel } from "widgets/tooltip.slint";
 import { TaskCard } from "widgets/task-card.slint";
 import { DragState } from "drag-state.slint";
@@ -94,7 +94,7 @@ export { AlarmWindow, AlarmRowModel }
 
 // Re-export the globals so the generated Rust module exposes them
 // (mount/adapter read/write them through the generated accessors).
-export { Theme, Typography, Semantic, Responsive, TooltipState, MenuPanelFacts, StatusPanelFacts, StatusPanelData, StatusPanelPosture, SettingsScrollFacts, SettingsBoardFacts, DragState, FocusScrollHint, FocusFacts, MaskWalkFacts, ScrollPageHint, EditingFacts, EditorScope, TaskViewWalkFacts, TrackPanelFacts, TrackPanelWalkFacts, DropdownConsumer, DropdownFacts, DropdownLadder, PriorityPickerFacts, TimeFieldFacts, TodayAnchorFacts, TimerSetterFacts, HabitPauseFacts, HabitQuotaFacts, HabitAnchorFacts, TodayViewport, TodayClipFacts, TodayLayoutFacts, TryRefocus }
+export { Theme, Typography, Semantic, Responsive, TooltipState, MenuPanelFacts, StatusPanelFacts, StatusPanelData, StatusPanelPosture, StatusAudioPosture, SettingsScrollFacts, SettingsBoardFacts, DragState, FocusScrollHint, FocusFacts, MaskWalkFacts, ScrollPageHint, EditingFacts, EditorScope, TaskViewWalkFacts, TrackPanelFacts, TrackPanelWalkFacts, DropdownConsumer, DropdownFacts, DropdownLadder, PriorityPickerFacts, TimeFieldFacts, TodayAnchorFacts, TimerSetterFacts, HabitPauseFacts, HabitQuotaFacts, HabitAnchorFacts, TodayViewport, TodayClipFacts, TodayLayoutFacts, TryRefocus }
 export { ReviewWalkModel, DialogButtonModel, DialogButtonRole }
 export { BoardBarModel, BoardSegmentModel, BoardBarFacts }
 export { SettingsBoardCopy }
@@ -348,6 +348,17 @@ export component AppWindow inherits Window {
     callback settings-general-focus-lost(int);
     callback settings-reminders-picked(int);
     callback settings-sink-picked(int);
+    // The Test chime button (US-62, ruling 36a/#1703): the view's
+    // diagnostic demand forwarded to the window-root seam (the
+    // adapter installs `on_test_chime_clicked` — the dispatch carries
+    // the typed oneshot).
+    // slint: test-chime-clicked
+    callback test-chime-clicked();
+    // slint: chime-test-outcome-shown — the settled reply's display
+    // fold: the drain invokes it when the typed outcome settles (the
+    // export-outcome-shown twin); the view's status line already
+    // folded the outcome through the SettingsModel push.
+    pure callback chime-test-outcome-shown();
     // The [focus] section's pick seams (the focus settings editor,
     // #625).
     callback settings-focus-enabled-picked(int);
@@ -449,6 +460,12 @@ export component AppWindow inherits Window {
     // it model-side — a state of the world, never a timer).
     in-out property <bool> delivery-chip-visible: false;
     in-out property <string> delivery-chip;
+    // The audio chip (ruling 37a, #1322, US-61/S1): the delivery
+    // chip's twin — visible only when the posture is user-actionably
+    // bad on this surface; the fold hides the healthy default and the
+    // muted kiosk contract (R-3).
+    in-out property <bool> audio-chip-visible: false;
+    in-out property <string> audio-chip;
     // The files-sync chip (DR-8 chunk 4, D-FH5): fed at mount/drain
     // beside the delivery chip; default hidden (no actor at boot).
     in-out property <bool> files-sync-visible: false;
@@ -905,6 +922,7 @@ export component AppWindow inherits Window {
                 general-focus-lost(f) => root.settings-general-focus-lost(f);
                 reminders-picked(i) => root.settings-reminders-picked(i);
                 sink-picked(i) => root.settings-sink-picked(i);
+                test-chime-clicked() => root.test-chime-clicked();
                 focus-enabled-picked(i) => root.settings-focus-enabled-picked(i);
                 focus-chain-picked(i) => root.settings-focus-chain-picked(i);
                 focus-notify-picked(i) => root.settings-focus-notify-picked(i);
@@ -1095,6 +1113,8 @@ export component AppWindow inherits Window {
                 tracking-chip-action-visible: root.tracking-chip-action-visible;
                 delivery-chip-visible: root.delivery-chip-visible;
                 delivery-chip: root.delivery-chip;
+                audio-chip-visible: root.audio-chip-visible;
+                audio-chip: root.audio-chip;
                 files-sync-visible: root.files-sync-visible;
                 files-sync-text: root.files-sync-text;
                 files-sync-state: root.files-sync-state;
