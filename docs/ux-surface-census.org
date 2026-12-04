@@ -1378,6 +1378,30 @@ Origin: =.artifacts/plans/2026-12-03-m1b-audio-posture-and-live-settings-ux-plan
 | R-4 | =settings.*_live= absent outside Settings (the settings editor owns every editable knob — the settings-editor lattice; no per-view audio/focus/sink affordance exists or is wanted) | settings-editor precedent (#1051/#1297) | #1768 |
 | R-5 | Ruling-66a conversion: =reminders.sink=, =focus.enabled= and =focus.notify= apply live — the three "Takes effect at the next restart." captions and their registry =OnRestart= verdicts retired (the boot arcs consult the published snapshot per event); the remaining =OnRestart= editable set is exactly =files_sync.enabled= + =files_sync.anchor= | 2026-12-02 operator ruling 66a | #1768 |
 
+* Medium Batch M2b (2026-12-03) — toolbar tracking pill, tracked-card highlight & the in-menu Labels submenu
+
+Origin: =.artifacts/plans/2026-12-03-m2b-tracking-pill-and-labels-submenu-ux-plan.md=
+(operator rulings 41b/#1707 and 43a/#1104 + #938).
+
+| Capability | Board | TaskDetail | Today | Review | Settings | Capture | CLI |
+|---|---|---|---|---|---|---|---|
+| tracking.pill_jump | E (desktop) (US-1, US-2) | E (desktop) (US-1, US-2) | E (desktop) (US-1, US-2) | E (desktop) (US-1) | E (desktop) (US-1) | — (R-6) | — (R-3) |
+| tracking.pill_stop | E (desktop) (US-3) | E (desktop) (US-3) | E (desktop) (US-3) | E (desktop) (US-3) | E (desktop) (US-3) | — (R-6) | U (existing =track stop=) |
+| task.tracked_highlight | D (both) (US-4) | — (R-5) | D (both) (US-4) | — (R-5) | — (R-5) | — (R-6) | — (R-3) |
+| task.label_toggle_menu | E (desktop; kiosk greyed) (US-5, US-6) | — (R-5) | E (desktop) (US-5, US-6) | — (R-5) | — (R-5) | — (R-6) | U (existing label verbs) |
+
+** Rulings (Medium Batch M2b)
+
+| ID | Ruling | Authority | Home |
+|---|---|---|---|
+| R-1 | =tracking.pill_jump= / =pill_stop= absent on kiosk (the appliance is non-interactive; the status-bar chip remains its tracking display — the D-T16 posture stands) | 2026-12-02 operator ruling 41b | #1707 |
+| R-2 | =tracking.pill_jump= / =pill_stop= absent at the compact breakpoint (the status-bar chip is the narrow-view answer — it survives every breakpoint; no duplicate indicator) | 2026-12-02 operator ruling 41b | #1707 |
+| R-3 | No CLI surface for the pill, the highlight, or the in-menu submenu (chrome and menu presentation; the CLI keeps its existing =track start/stop= and label verbs) | 2026-12-03 UX plan (structural) | this batch |
+| R-4 | Habit rows carry no tracked accent (a habit's running state is already the elapsed chip on the row — D-TU3; a second indicator would duplicate one row's fact) | 2026-12-02 operator ruling 41b | #1707 |
+| R-5 | No card accent or Labels submenu on TaskDetail/Review/Settings (the highlight addresses card surfaces — board cards + today rows; the detail view's label surface is the overlay — chips + =LabelManage=; Review/Settings carry no task cards or task context menus) | 2026-12-02 operator rulings 41b + 43a | #1104, #1707 |
+| R-6 | All four capabilities absent while Capture holds (the capture overlay covers the chrome band and masks the chain; no chrome affordance dispatches under it — the modal law) | 2026-12-03 UX plan (structural, the modal law) | this batch |
+| R-7 | DROPPED (2026-12-04 operator ruling): the ruling-43a design put a trailing =Manage labels…= row INSIDE the Labels submenu (=label.manage= through the existing =ActionId::LabelManage=) to supersede #938's standalone-row idea — the operator rules that a "manage labels" entry on a task's context menu is unnecessary (that interface exists on boards); what they wanted is the toggleable tag checklist as a submenu, which =task.label_toggle_menu= already delivers. The row was removed from the landed submenu (the page carries ONLY the toggle leaves); the labels manager keeps its existing board-surface and detail-view entry points (=LabelManage= unchanged); #938 is closed by the dispatcher as superseded by #1104's submenu without a submenu row | 2026-12-04 operator ruling (supersedes the 2026-12-02 ruling 43a D-11 letter) | #938, #1104 |
+
 * Medium Batch M3a (2026-12-03) — the unified ConfirmStrip, window-level board-delete chrome, TippedField.autofocus & the TaskView conditional mounts
 
 Origin: =.artifacts/plans/2026-12-03-m3a-confirm-strip-and-autofocus-ux-plan.md=
