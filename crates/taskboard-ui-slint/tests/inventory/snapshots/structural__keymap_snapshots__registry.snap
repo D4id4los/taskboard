@@ -209,6 +209,15 @@ expression: rows
   menu_rank: 90
   description: "Shows the task picked in the search palette: selects its board and stack, focuses its card, and scrolls it into view."
   menu_group: view-nav
+- id: nav.show-tracked
+  label: Show tracked subject
+  contexts:
+    - palette
+  category: navigation
+  enabled: true
+  menu_rank: 91
+  description: "Jumps to the tracked subject: a task's board landing focuses its card and scrolls it into view; a habit's lands on Today's habit row."
+  menu_group: ~
 - id: nav.next-control
   label: Next control
   contexts:

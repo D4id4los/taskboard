@@ -306,6 +306,13 @@ pub enum ActionId {
     NavPrevView,
     NavFocusBoard,
     NavShowTask,
+    /// The tracking pill's click-to-jump (M2b ruling 41b, D-3): the
+    /// adapter resolves the open entry's subject via the shared
+    /// `tracking_chip` derivation (chip, pill, badge, and jump can
+    /// never disagree) and mounts the subject's landing. Palette-only
+    /// posture — the `NavShowTask` shape: no preset binding, the row
+    /// never renders in a menu, first class for config overrides.
+    NavShowTracked,
     NavNextControl,
     NavPrevControl,
     ViewScrollUp,
@@ -849,6 +856,7 @@ impl ActionId {
             Self::NavPrevView => "nav.prev-view",
             Self::NavFocusBoard => "nav.focus-board",
             Self::NavShowTask => "nav.show-task",
+            Self::NavShowTracked => "nav.show-tracked",
             Self::NavNextControl => "nav.next-control",
             Self::NavPrevControl => "nav.prev-control",
             Self::ViewScrollUp => "view.scroll-up",
@@ -1379,6 +1387,21 @@ pub const REGISTRY: &[ActionEntry] = &[
         menu_rank: 90,
         description: "Shows the task picked in the search palette: selects its board and stack, focuses its card, and scrolls it into view.",
         menu_group: Some(MenuGroup::ViewNav),
+    },
+    ActionEntry {
+        id: ActionId::NavShowTracked,
+        label: "Show tracked subject",
+        // The `NavShowTask` palette-only posture (M2b D-3): no preset
+        // rows — zero keymap-snapshot impact; the pill body IS the
+        // trigger (§7.1: click ≡ key), the adapter resolves the
+        // subject at dispatch. `menu_group: None` keeps the id off
+        // every menu page and off the root parent walk.
+        contexts: &[ContextId::Palette],
+        category: Category::Navigation,
+        enabled: true,
+        menu_rank: 91,
+        description: "Jumps to the tracked subject: a task's board landing focuses its card and scrolls it into view; a habit's lands on Today's habit row.",
+        menu_group: None,
     },
     ActionEntry {
         id: ActionId::NavNextControl,
@@ -3264,6 +3287,7 @@ mod tests {
             ActionId::NavPrevView,
             ActionId::NavFocusBoard,
             ActionId::NavShowTask,
+            ActionId::NavShowTracked,
             ActionId::NavNextControl,
             ActionId::NavPrevControl,
             ActionId::ViewScrollUp,

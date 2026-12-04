@@ -1241,6 +1241,11 @@ mod tests {
             ActionId::ExportDialogOpen,
             ActionId::ExportDialogClose,
             ActionId::CaptureQuick,
+            // Dated absorption 2026-12-04 (M2b D-3): the tracking
+            // pill's jump id joined group-less — the NavShowTask
+            // palette-only posture (the row never renders in a menu;
+            // the pill body is the trigger).
+            ActionId::NavShowTracked,
             ActionId::LabelOverlayDismiss,
             ActionId::BreakRuleCreate,
             ActionId::BreakRuleRemove,

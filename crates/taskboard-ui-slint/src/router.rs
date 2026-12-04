@@ -254,6 +254,13 @@ pub enum UiEffect {
     /// Inert dispatched outside a palette flow (no preset binds it;
     /// the palette's Return is `menu.invoke`).
     ShowTask,
+    /// `nav.show-tracked` (M2b ruling 41b, D-3): the tracking pill's
+    /// click-to-jump — the adapter resolves the open entry's subject
+    /// through the shared `tracking_chip` derivation and mounts the
+    /// landing (a task's board, a habit's Today ▸ Habits row). The
+    /// Nav settle class (a held edit/move flow settles before the
+    /// jump); kiosk refuses typed, no subject at dispatch is inert.
+    ShowTracked,
     /// The control-navigation walk (round-3 D25): the adapter
     /// re-injects the runtime's tab traversal (Shift-wrapped for the
     /// previous direction) under the walk's re-entrancy guard.
@@ -548,6 +555,7 @@ impl UiEffect {
             | Self::PrevView
             | Self::FocusBoard
             | Self::ShowTask
+            | Self::ShowTracked
             | Self::ControlNext
             | Self::ControlPrev
             | Self::ScrollUp
@@ -2138,6 +2146,7 @@ impl ActionRouter {
             ActionId::NavPrevView => DispatchOutcome::UiEffect(UiEffect::PrevView),
             ActionId::NavFocusBoard => DispatchOutcome::UiEffect(UiEffect::FocusBoard),
             ActionId::NavShowTask => DispatchOutcome::UiEffect(UiEffect::ShowTask),
+            ActionId::NavShowTracked => DispatchOutcome::UiEffect(UiEffect::ShowTracked),
             ActionId::NavNextControl => DispatchOutcome::UiEffect(UiEffect::ControlNext),
             ActionId::NavPrevControl => DispatchOutcome::UiEffect(UiEffect::ControlPrev),
             ActionId::ViewScrollUp => DispatchOutcome::UiEffect(UiEffect::ScrollUp),

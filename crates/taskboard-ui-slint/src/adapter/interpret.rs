@@ -44,8 +44,10 @@ impl Adapter {
         );
         // The show-task retarget arms the hint with the same
         // before/after discipline (round-3 D23 §3.3): `before` reads
-        // the pre-effect focus so the jump always re-arms.
-        let show_task = effect == UiEffect::ShowTask;
+        // the pre-effect focus so the jump always re-arms. M2b D-3:
+        // the tracked jump shares the discipline (the board column/row
+        // seek, or the Today habit slot's).
+        let show_task = matches!(effect, UiEffect::ShowTask | UiEffect::ShowTracked);
         let focus_before = self.view_state.walk_focus();
         let leaving = matches!(
             effect,
@@ -56,6 +58,10 @@ impl Adapter {
                 | UiEffect::BoardNext
                 | UiEffect::BoardPrevious
                 | UiEffect::BoardSelect(_)
+                // The tracked jump is a Nav-class view mount (M2b
+                // D-3): a held edit/move flow settles before the
+                // jump (settle-on-None is a no-op).
+                | UiEffect::ShowTracked
         );
 
         // Leaving the edit field by effect first commits the buffer;
@@ -1289,6 +1295,26 @@ impl Adapter {
                 }
             }
             (Flow::None, UiEffect::ShowTask) => Vec::new(),
+            // nav.show-tracked (M2b ruling 41b, D-3): the pill's
+            // click-to-jump. The subject resolves through the shared
+            // `tracking_chip` derivation — the chip, the pill, the
+            // badge, and the jump can never disagree. Kiosk refuses
+            // typed (the affordance is absent there anyway — defense
+            // in depth, the LabelsOpen gate's shape); a stale/dead
+            // subject is `show_task`'s own empty-outcomes rule or
+            // reconcile's habit re-validation — no new guard.
+            (_, UiEffect::ShowTracked) if self.kiosk => Vec::new(),
+            (_, UiEffect::ShowTracked) => match crate::presentation::tracking_chip(&state) {
+                Some(chip) => match chip.subject {
+                    crate::presentation::RowSubject::Task(task) => {
+                        self.view_state.show_task(&state, task)
+                    }
+                    crate::presentation::RowSubject::Habit(habit) => {
+                        self.view_state.show_habit(habit)
+                    }
+                },
+                None => Vec::new(),
+            },
             // A mode flip with no view meaning stays plain shell
             // state (D10) — e.g. Escape out of an empty insert.
             (Flow::None, UiEffect::SetMode(mode)) => {
