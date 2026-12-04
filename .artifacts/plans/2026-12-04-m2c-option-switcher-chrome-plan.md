@@ -174,6 +174,23 @@ swatch colour). `board-color-picked` dispatch is untouched.
   overdue 5 each, offline 2, Theme.focus-ring 2, Semantic.focus-ring
   3 (2 base + selection-fill), border 5, sync-active 2,
   text-primary×selection-fill 1 = **47**).
+
+  > **Erratum (recorded at stage-3 review, 2026-12-04):** the
+  > itemization above sums to **46**, not the stated 47 — the
+  > `Semantic.focus-ring 3 (2 base + selection-fill)` line is the
+  > omission. D-1's floor table explicitly carries
+  > `focus-ring` × `surface-sunken` (7.43 dark / 4.61 light, NonText)
+  > among "every floor the new tokens add to the pair table", and
+  > D-1's "`surface-sunken` joins `EVERY_SURFACE` (so every ladder leg
+  > above is mechanically enforced)" makes that row a *requirement* —
+  > mechanically satisfiable only by a `Semantic.focus-ring` ladder of
+  > base + sunken + selection-fill (4 legs; the ring the widgets bind
+  > paints adjacent to the sunken track in the approved design). With
+  > the 4-leg ladder the itemization sums to exactly 47, matching the
+  > stated total and the shipped `pairs()` assert. The implementation
+  > (stage 2) took this reading; this note records it as the plan's
+  > intended set, so the D-7 parenthetical reads
+  > `Semantic.focus-ring 4 (2 base + surface-sunken + selection-fill)`.
 - `CHIP_SURFACES` += `surface-sunken` (24 → 32 composite pairs) — the
   chips can now sit on the track inside editors.
 - `the_light_palette_covers_every_declared_token` and
