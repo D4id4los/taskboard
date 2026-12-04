@@ -318,6 +318,23 @@ impl Adapter {
                     description: entry.description.into(),
                     enabled: entry.enabled,
                     submenu: entry.submenu.is_some(),
+                    // The Labels submenu's tri-state + swatch seam
+                    // (M2b D-12): the Rust vocabulary maps at the
+                    // bridge — the check folds onto the 0/1/2 wire
+                    // ints, the swatch through the `swatch_hex`
+                    // mapping (lenient bodies arrive transparent).
+                    // Every other row maps the neutral triple — the
+                    // check mark's dropdown-class law is untouched.
+                    check_state: match entry.check {
+                        None | Some(crate::menu::LabelCheck::Unchecked) => 0,
+                        Some(crate::menu::LabelCheck::Checked) => 1,
+                        Some(crate::menu::LabelCheck::Mixed) => 2,
+                    },
+                    has_swatch: entry.swatch.is_some(),
+                    swatch: entry.swatch.as_ref().map_or(
+                        slint::Color::from_argb_u8(0, 0, 0, 0),
+                        crate::models::swatch_hex,
+                    ),
                     hint: ModelRc::new(slint::VecModel::from(
                         entry
                             .hint

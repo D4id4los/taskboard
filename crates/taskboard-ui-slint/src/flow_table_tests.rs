@@ -19,7 +19,7 @@ use crate::router::{Mode, UiEffect};
 use crate::surfaces::FlowTag;
 use crate::test_platform::on_slint_thread;
 use crate::view_state::{EditSubject, Flow};
-use crate::{UiHandle, UiSettings};
+use crate::{KeyboardState, UiHandle, UiSettings};
 use slint::{ComponentHandle as _, Model as _};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -1856,6 +1856,36 @@ fn rig(state: AppState) -> Rig {
 /// track-form parse anchor `today` (#1214) — derive from the frozen
 /// instant instead of racing the wall clock. Production is unchanged
 /// (every production hand-over passes `None`).
+/// The kiosk variant (M2b D-11/US-5/S4): the same mount with the
+/// settings' kiosk bit — the greyed-affordance law's typed refusal
+/// rides `Adapter::kiosk`, read from these settings at mount.
+fn kiosk_rig(state: AppState) -> Rig {
+    let state = Arc::new(arc_swap::ArcSwap::from_pointee(state));
+    let (commands_tx, commands_rx) = mpsc::channel(64);
+    let (requests_tx, _requests_rx) = mpsc::channel(16);
+    let (_health_tx, health) =
+        tokio::sync::watch::channel(crate::presentation::DeliveryHealth::default());
+    let handle = mount(
+        state,
+        dummy_receiver(),
+        dummy_receiver(),
+        commands_tx,
+        requests_tx,
+        UiSettings {
+            kiosk: true,
+            ..UiSettings::default()
+        },
+        health,
+        crate::detached_audio_posture(),
+        None,
+    )
+    .expect("mount succeeds on the null platform");
+    Rig {
+        handle,
+        commands_rx,
+    }
+}
+
 fn frozen_clock_rig(state: AppState, now: chrono::DateTime<chrono::Utc>) -> Rig {
     let state = Arc::new(arc_swap::ArcSwap::from_pointee(state));
     let (commands_tx, commands_rx) = mpsc::channel(64);
@@ -5294,6 +5324,474 @@ fn the_chip_unassign_dispatches_the_exact_verb() {
         );
         rig.handle.window().invoke_chip_unassign_clicked(5);
         assert_eq!(rig.drain(), 0, "the stale chip index absorbs");
+    });
+}
+
+// -- M2b: the in-menu Labels submenu (ruling 43a, D-5..D-11) ----------
+
+/// The Labels page's row seed: two live labels on `board` — `green`
+/// held by every id in `holders`, `red` held by none (the tri-state's
+/// uniform cells; the mixed cell composes in the multi test).
+fn seed_menu_labels(
+    state: &mut AppState,
+    board: BoardId,
+    holders: &[TaskId],
+) -> (taskboard_domain::LabelId, taskboard_domain::LabelId) {
+    let (green, red) = (
+        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
+        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
+    );
+    let make = |id, title: &str| taskboard_domain::Label {
+        id,
+        remote: None,
+        board,
+        title: title.to_owned(),
+        color: taskboard_domain::Color::new("31cc7c"),
+        deleted: false,
+        clocks: taskboard_domain::LabelClocks {
+            title: BoardClocks::epoch(),
+            color: BoardClocks::epoch(),
+            deleted: BoardClocks::epoch(),
+        },
+        authors: taskboard_domain::entities::LabelAuthors::default(),
+        remote_seen: None,
+    };
+    state.labels.insert(green, make(green, "green"));
+    state.labels.insert(red, make(red, "red"));
+    for id in holders {
+        if let Some(task) = state.tasks.get_mut(id) {
+            task.label_memberships.insert(
+                green,
+                taskboard_domain::entities::MembershipState::Added {
+                    at: BoardClocks::epoch(),
+                },
+            );
+        }
+    }
+    (green, red)
+}
+
+/// The single-subject page's Labels parent index (the tests' address):
+/// the family loop's LAST parent row, right before the pinned delete
+/// (M2b D-5's declaration order).
+fn labels_parent_index(entries: &slint::ModelRc<crate::MenuEntryModel>) -> usize {
+    let mut last_parent = None;
+    for i in 0..entries.row_count() {
+        if entries.row_data(i).is_some_and(|row| row.submenu) {
+            last_parent = Some(i);
+        }
+    }
+    last_parent.expect("the Labels parent renders")
+}
+
+/// US-5/S1+S2 (W-5/W-6, D-8/D-10): the single-subject menu's `Labels ▸`
+/// parent mounts the engine-derived page — one swatch leaf per live
+/// label in canonical order, the check mark riding `check-state` (the
+/// page is ONLY the toggle leaves: the D-11 Manage row is DROPPED,
+/// operator ruling 2026-12-04) — and a leaf toggle
+/// dispatches exactly one command and STAYS OPEN.
+#[test]
+fn the_labels_menu_page_mounts_and_a_leaf_toggles_in_place() {
+    on_slint_thread(|| {
+        let (mut state, fx) = fixture();
+        let [a_id, ..] = fx.tasks;
+        let (green, red) = seed_menu_labels(&mut state, fx.board, &[a_id]);
+        let mut rig = rig(state);
+        let adapter = rig.adapter();
+        adapter.borrow_mut().open_task_context_menu(
+            rig.handle.window(),
+            300.0,
+            300.0,
+            &[],
+            Some(crate::presentation::RowSubject::Task(a_id)),
+        );
+        assert!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open(),
+            "precondition: the task menu is open"
+        );
+
+        // The parent opens the engine-derived page.
+        let parent = labels_parent_index(
+            &rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_entries(),
+        );
+        rig.handle
+            .window()
+            .invoke_menu_entry_invoked(i32::try_from(parent).expect("small index"));
+        let page = rig
+            .handle
+            .window()
+            .global::<KeyboardState>()
+            .get_menu_submenu_entries();
+        assert_eq!(page.row_count(), 2, "one leaf per live label");
+        // Canonical order: green first (minted first), red second; the
+        // check state folds the subject's memberships; the swatch
+        // halves ride every leaf.
+        let leaf0 = page.row_data(0).expect("green row");
+        let leaf1 = page.row_data(1).expect("red row");
+        assert_eq!(leaf0.check_state, 1, "green: the subject holds it");
+        assert!(leaf0.has_swatch, "the leaf mounts the swatch slot");
+        assert_eq!(leaf1.check_state, 0, "red: the subject lacks it");
+        assert!(leaf1.has_swatch, "the leaf mounts the swatch slot");
+
+        // The unchecked leaf toggles: exactly one Assign, menu open.
+        rig.handle.window().invoke_menu_submenu_entry_invoked(1);
+        assert_eq!(
+            rig.drain_commands(),
+            vec![StateCommand::AssignLabel {
+                task: a_id,
+                label: red,
+            }],
+        );
+        assert!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open(),
+            "the menu stays open (D-8)"
+        );
+
+        // The checked leaf toggles the other arm.
+        rig.handle.window().invoke_menu_submenu_entry_invoked(0);
+        assert_eq!(
+            rig.drain_commands(),
+            vec![StateCommand::UnassignLabel {
+                task: a_id,
+                label: green,
+            }],
+        );
+        assert!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open()
+        );
+    });
+}
+
+/// US-6/S1-S3 (W-10, D-6/D-7/D-9): the multi-selection page is
+/// tri-state over the members, and a toggle applies to EVERY member —
+/// a mixed row fills first (Assign x members), a checked row clears
+/// (Unassign x members) — one command per member, the menu stays
+/// open.
+#[test]
+fn the_multi_labels_page_is_tri_state_and_toggles_every_member() {
+    on_slint_thread(|| {
+        let (mut state, fx) = fixture();
+        let [a_id, b_id, ..] = fx.tasks;
+        // green: a holds it, b does not (Mixed over the pair);
+        // red: neither holds it — both join below (Checked).
+        let (green, red) = seed_menu_labels(&mut state, fx.board, &[a_id]);
+        for id in [a_id, b_id] {
+            state
+                .tasks
+                .get_mut(&id)
+                .expect("member")
+                .label_memberships
+                .insert(
+                    red,
+                    taskboard_domain::entities::MembershipState::Added {
+                        at: BoardClocks::epoch(),
+                    },
+                );
+        }
+        let mut rig = rig(state);
+        let adapter = rig.adapter();
+        // The pair selection (the anchor first: a, then b).
+        adapter.borrow_mut().view_state.selection_toggle(a_id);
+        adapter.borrow_mut().view_state.selection_toggle(b_id);
+        adapter.borrow_mut().open_task_context_menu(
+            rig.handle.window(),
+            300.0,
+            300.0,
+            &[],
+            Some(crate::presentation::RowSubject::Task(a_id)),
+        );
+        assert!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open(),
+            "precondition: the multi menu is open"
+        );
+        let parent = labels_parent_index(
+            &rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_entries(),
+        );
+        rig.handle
+            .window()
+            .invoke_menu_entry_invoked(i32::try_from(parent).expect("small index"));
+        let page = rig
+            .handle
+            .window()
+            .global::<KeyboardState>()
+            .get_menu_submenu_entries();
+        assert_eq!(page.row_count(), 2, "one leaf per live label");
+        assert_eq!(
+            page.row_data(0).expect("green").check_state,
+            2,
+            "green folds Mixed over the disagreeing pair"
+        );
+        assert_eq!(
+            page.row_data(1).expect("red").check_state,
+            1,
+            "red folds Checked over the pair"
+        );
+
+        // The mixed row fills: Assign to every member, anchor order.
+        rig.handle.window().invoke_menu_submenu_entry_invoked(0);
+        assert_eq!(
+            rig.drain_commands(),
+            vec![
+                StateCommand::AssignLabel {
+                    task: a_id,
+                    label: green,
+                },
+                StateCommand::AssignLabel {
+                    task: b_id,
+                    label: green,
+                },
+            ],
+            "the mixed row fills (D-9)"
+        );
+        assert!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open()
+        );
+
+        // The checked row clears: Unassign from every member.
+        rig.handle.window().invoke_menu_submenu_entry_invoked(1);
+        assert_eq!(
+            rig.drain_commands(),
+            vec![
+                StateCommand::UnassignLabel {
+                    task: a_id,
+                    label: red,
+                },
+                StateCommand::UnassignLabel {
+                    task: b_id,
+                    label: red,
+                },
+            ],
+        );
+        assert!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open()
+        );
+    });
+}
+
+/// US-5/S4 (W-9, the D-11 greyed posture): on kiosk every Labels page
+/// leaf greys and a toggle attempt dispatches nothing — the typed
+/// refusal is terminal.
+#[test]
+fn the_kiosk_labels_page_greys_and_refuses_typed() {
+    on_slint_thread(|| {
+        let (mut state, fx) = fixture();
+        let [a_id, ..] = fx.tasks;
+        let (_green, _red) = seed_menu_labels(&mut state, fx.board, &[a_id]);
+        let mut rig = kiosk_rig(state);
+        let adapter = rig.adapter();
+        adapter.borrow_mut().open_task_context_menu(
+            rig.handle.window(),
+            300.0,
+            300.0,
+            &[],
+            Some(crate::presentation::RowSubject::Task(a_id)),
+        );
+        assert!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open()
+        );
+        let parent = labels_parent_index(
+            &rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_entries(),
+        );
+        rig.handle
+            .window()
+            .invoke_menu_entry_invoked(i32::try_from(parent).expect("small index"));
+        let page = rig
+            .handle
+            .window()
+            .global::<KeyboardState>()
+            .get_menu_submenu_entries();
+        assert_eq!(page.row_count(), 2, "one leaf per live label");
+        assert!(
+            (0..page.row_count()).all(|i| !page.row_data(i).expect("row").enabled),
+            "kiosk greys the leaves"
+        );
+        // A leaf toggle dispatches nothing (the typed refusal).
+        rig.handle.window().invoke_menu_submenu_entry_invoked(0);
+        assert_eq!(rig.drain_commands(), vec![], "the toggle refuses typed");
+        assert!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open()
+        );
+    });
+}
+
+/// The D-8 re-projection adoption: after the engine round-trip
+/// applies the toggle (the test replicates the apply over the state
+/// Arc and runs the forced pass), the OPEN page's check state flips
+/// in place — the menu stays open at the kept anchor.
+#[test]
+fn the_labels_page_reprojects_the_flip_on_the_round_trip() {
+    on_slint_thread(|| {
+        let (mut state, fx) = fixture();
+        let [a_id, ..] = fx.tasks;
+        let (_green, red) = seed_menu_labels(&mut state, fx.board, &[a_id]);
+        let rig = rig(state);
+        let adapter = rig.adapter();
+        adapter.borrow_mut().open_task_context_menu(
+            rig.handle.window(),
+            300.0,
+            300.0,
+            &[],
+            Some(crate::presentation::RowSubject::Task(a_id)),
+        );
+        let parent = labels_parent_index(
+            &rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_entries(),
+        );
+        rig.handle
+            .window()
+            .invoke_menu_entry_invoked(i32::try_from(parent).expect("small index"));
+        assert_eq!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_submenu_entries()
+                .row_data(1)
+                .expect("red row")
+                .check_state,
+            0,
+            "precondition: red renders unchecked"
+        );
+
+        // The engine's apply: red joins the subject; the pass
+        // re-derives the OPEN page (the refresh-pass adoption).
+        let mut fresh = (*rig.handle.test_state().load_full()).clone();
+        fresh
+            .tasks
+            .get_mut(&a_id)
+            .expect("subject")
+            .label_memberships
+            .insert(
+                red,
+                taskboard_domain::entities::MembershipState::Added {
+                    at: BoardClocks::epoch(),
+                },
+            );
+        rig.handle.test_state().store(std::sync::Arc::new(fresh));
+        adapter.borrow_mut().refresh_forced(rig.handle.window());
+        assert!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open(),
+            "the round trip never closes the page"
+        );
+        assert_eq!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_submenu_entries()
+                .row_data(1)
+                .expect("red row")
+                .check_state,
+            1,
+            "the check state flips in place"
+        );
+    });
+}
+
+/// The D-8 side table dies with the menu (the `apply_close_menu`
+/// reset law): a later, unrelated menu's leaf invoke routes its
+/// action — never a stale label toggle.
+#[test]
+fn the_labels_side_table_dies_with_the_menu() {
+    on_slint_thread(|| {
+        let (mut state, fx) = fixture();
+        let [a_id, ..] = fx.tasks;
+        let (_green, _red) = seed_menu_labels(&mut state, fx.board, &[a_id]);
+        let mut rig = rig(state);
+        let adapter = rig.adapter();
+        adapter.borrow_mut().open_task_context_menu(
+            rig.handle.window(),
+            300.0,
+            300.0,
+            &[],
+            Some(crate::presentation::RowSubject::Task(a_id)),
+        );
+        let parent = labels_parent_index(
+            &rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_entries(),
+        );
+        rig.handle
+            .window()
+            .invoke_menu_entry_invoked(i32::try_from(parent).expect("small index"));
+        // The close walks the real ladder (MenuBack steps the labels
+        // page down to the root, the second closes — the menu-family
+        // effects apply before the flow table, `apply_effect`). The
+        // close leg funnels `apply_close_menu`'s clear — the side
+        // table dies with the menu (the observable: the next menu's
+        // leaf invoke routes an action, not a toggle).
+        adapter
+            .borrow_mut()
+            .apply_effect_for_test(rig.handle.window(), UiEffect::MenuBack);
+        assert!(
+            rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open(),
+            "the step-down keeps the menu open"
+        );
+        adapter
+            .borrow_mut()
+            .apply_effect_for_test(rig.handle.window(), UiEffect::MenuBack);
+        assert!(
+            !rig.handle
+                .window()
+                .global::<KeyboardState>()
+                .get_menu_open()
+        );
+        adapter.borrow_mut().open_task_context_menu(
+            rig.handle.window(),
+            300.0,
+            300.0,
+            &[],
+            Some(crate::presentation::RowSubject::Task(a_id)),
+        );
+        rig.handle.window().invoke_menu_entry_invoked(0);
+        let drained = rig.drain_commands();
+        assert!(
+            drained.iter().all(|command| !matches!(
+                command,
+                StateCommand::AssignLabel { .. } | StateCommand::UnassignLabel { .. }
+            )),
+            "the stale label index never answers a later menu: {drained:?}"
+        );
     });
 }
 

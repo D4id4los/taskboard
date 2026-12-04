@@ -1131,6 +1131,19 @@ impl Adapter {
             self.shell.menu.len = self.menu_entries.len();
             self.sync_menu_models(window);
         }
+        // The Labels page's per-pass adoption (M2b D-8; the #1008
+        // seam's second adoption): while the labels page is open the
+        // ACTIVE page re-derives every pass — the check state is
+        // engine state and must not go stale (the D-1 built-once pin
+        // is waived ONLY for this page; a roster scan is cheap, the
+        // page is small). The named re-projection seam re-derives
+        // exactly the page the user sees, cursor clamped.
+        if self.shell.menu.open
+            && self.menu_kind == MenuKind::Object
+            && self.shell.menu.task_group == Some(crate::menu::TaskMenuGroup::Labels)
+        {
+            self.reproject_open_menu(window);
+        }
         self.push_settings(window);
         // The setter popover's pushed halves (r4 D33): cheap, every
         // pass — the popover reads them only while open.

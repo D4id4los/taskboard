@@ -494,6 +494,14 @@ pub(crate) struct Adapter {
     /// `root_entries` index-resolver pattern; stale indices absorbed).
     /// Empty for every other menu consumer.
     quick_bar_entries: Vec<crate::menu::QuickBarEntry>,
+    /// The OPEN Labels page's row ids (M2b D-8, ruling 43a): mounted
+    /// while the page is open (mount + every re-projection), indexed
+    /// by `invoke_entry`'s labels arm — the row's index IS the label's
+    /// address (the `root_entries` index-resolver pattern). The
+    /// trailing Manage row sits BEYOND the table (its index reads
+    /// `None` and falls through to the leaf routing). Cleared at
+    /// every close (the `apply_close_menu` reset law).
+    menu_label_ids: Vec<taskboard_domain::LabelId>,
     /// The create-focus handoff's armed diff (UX-R8 chunk-5 D-7):
     /// armed by `apply_outcomes`' `CreateTask` arm, consumed once by
     /// the next materialized refresh — zero or >1 new ids clear it
@@ -1295,6 +1303,7 @@ pub(crate) fn install(
         menu_kind: MenuKind::Main,
         menu_subject: MenuSubject::None,
         quick_bar_entries: Vec::new(),
+        menu_label_ids: Vec::new(),
         create_focus_arm: None,
         create_target: None,
         reminder_target: None,

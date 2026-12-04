@@ -42,6 +42,70 @@ mod menu_label_projection_tests {
     use crate::adapter::*;
     use crate::menu::MenuEntry;
 
+    /// The Labels row's seam mapping (M2b D-12): the Rust tri-state
+    /// folds onto the 0/1/2 wire ints, the swatch rides `swatch_hex`
+    /// (lenient bodies arrive transparent), and the neutral triple
+    /// maps for every registry/parent row — the check mark's
+    /// dropdown-class law is untouched.
+    #[test]
+    fn the_menu_label_seam_maps_check_and_swatch() {
+        let rows = vec![
+            MenuEntry {
+                action: None,
+                label: std::borrow::Cow::Owned("green".to_owned()),
+                description: "engine-derived",
+                enabled: true,
+                hint: Vec::new(),
+                submenu: None,
+                check: Some(crate::menu::LabelCheck::Checked),
+                swatch: Some(taskboard_domain::Color::new("31cc7c")),
+            },
+            MenuEntry {
+                action: None,
+                label: std::borrow::Cow::Owned("mixed".to_owned()),
+                description: "engine-derived",
+                enabled: true,
+                hint: Vec::new(),
+                submenu: None,
+                check: Some(crate::menu::LabelCheck::Mixed),
+                swatch: Some(taskboard_domain::Color::new("nothex")),
+            },
+            MenuEntry {
+                action: Some(ActionId::TaskDelete),
+                label: std::borrow::Cow::Borrowed("Delete"),
+                description: "registry",
+                enabled: true,
+                hint: Vec::new(),
+                submenu: None,
+                check: None,
+                swatch: None,
+            },
+        ];
+        let model = Adapter::menu_model(&rows);
+        let checked = model.row_data(0).expect("checked row");
+        assert_eq!(checked.check_state, 1);
+        assert!(checked.has_swatch);
+        assert_ne!(
+            checked.swatch,
+            slint::Color::from_argb_u8(0, 0, 0, 0),
+            "a valid body mints the typed colour"
+        );
+        let mixed = model.row_data(1).expect("mixed row");
+        assert_eq!(mixed.check_state, 2);
+        assert!(mixed.has_swatch, "the lenient colour still mounts the slot");
+        assert_eq!(
+            mixed.swatch,
+            slint::Color::from_argb_u8(0, 0, 0, 0),
+            "a lenient body arrives transparent (the swatch_hex law)"
+        );
+        let plain = model.row_data(2).expect("registry row");
+        assert_eq!(
+            plain.check_state, 0,
+            "a registry row maps the neutral check"
+        );
+        assert!(!plain.has_swatch);
+    }
+
     /// The #1283 pin: an owned (engine-derived) label projects through
     /// the shell model verbatim — structural equality on the
     /// projected value, not text-in-DOM. The borrowed leg keeps

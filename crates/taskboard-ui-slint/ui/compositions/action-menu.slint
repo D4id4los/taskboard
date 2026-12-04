@@ -44,6 +44,16 @@ export struct MenuEntryModel {
     // True for a submenu-parent row (round-1 D6): activating it opens
     // the group's page. Rows are never hand-written (§5.9).
     submenu: bool,
+    // The engine-derived tri-state check (M2b D-7): 0 unchecked,
+    // 1 checked (the row's `selected` glyph), 2 mixed (the dash).
+    // 0 on every registry and parent row — the check mark's
+    // dropdown-class law is untouched.
+    check-state: int,
+    // The label row's swatch halves (M2b D-10): the pushed colour is
+    // already mapped (`swatch_hex` — lenient bodies arrive
+    // transparent); `has-swatch` mounts the leading slot.
+    has-swatch: bool,
+    swatch: color,
 }
 
 export component ActionMenu inherits Rectangle {
@@ -268,6 +278,15 @@ export component ActionMenu inherits Rectangle {
                     highlighted: self.hover-now;
                     hint-keys: entry.hint;
                     submenu: entry.submenu;
+                    // The Labels submenu's row anatomy (M2b D-7/D-10):
+                    // the tri-state folds onto the glyph pair, the
+                    // swatch rides the leading slot — every other
+                    // menu pushes 0/false/transparent and renders
+                    // today's anatomy.
+                    has-swatch: entry.has-swatch;
+                    swatch: entry.swatch;
+                    selected: entry.check-state == 1;
+                    mixed: entry.check-state == 2;
                     // The a11y posture is the instantiation's
                     // (MenuRow's recorded contract): the button role
                     // with the registry label (the element's address,
