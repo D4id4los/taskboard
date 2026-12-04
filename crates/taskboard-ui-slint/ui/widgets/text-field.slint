@@ -163,7 +163,13 @@ export component TextField inherits Rectangle {
         if (root.autofocus) {
             input.focus();
         }
-        if (root.selected-on-focus) {
+        // The selection is a FOCUS affordance (#1808): select only
+        // when the mount actually holds focus (the autofocus grab
+        // above is synchronous — `has-focus` is settled here). An
+        // unfocused mount (the multi-field forms since the 45b
+        // default flip) must never paint a phantom selection on a
+        // field nothing can type into.
+        if (root.selected-on-focus && input.has-focus) {
             input.select-all();
         }
         // The D20 init publish: a field that mounts already holding
