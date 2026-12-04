@@ -10,8 +10,11 @@
   `app-window.slint:1183–1199`, the picker's re-anchor keep-alive);
   the M3b design round (round map in the sibling implementation
   plan).
-- **Status**: DRAFT — carries the operator rulings R-1…R-3 below;
-  dispatch of the contract-changing slice waits for acceptance.
+- **Status**: DRAFT — R-1 is STILL OPEN: the operator asked (2026-12-04)
+  for a plain-language explanation of what actually happens today
+  before deciding (the preface below the rulings heading is that
+  explanation). R-2/R-3 stand as written. Stage B (the
+  contract-changing slice) is not dispatched until R-1 is ruled.
 - **Surfaces touched**: `ui/widgets/anchored-overlay.slint` (the
   dismissal underlay `:250–262`), `ui/widgets/modal-dialog-host.slint`
   (the scrim's dismissal TouchArea `:190–210`), the host mounts in
@@ -59,9 +62,110 @@ path that exists today).
 
 **Rulings** (every deliberate absence + the contract itself):
 
+**R-1 preface — what actually happens in our overlay system today
+(the mechanism, plain language; written for the operator's
+2026-12-04 request, BEFORE any ruling):**
+
+The operator's stated expectation was: the newest overlay is always
+on top, and a click outside the topmost overlay closes it. Here is
+what the code actually does, why that expectation mostly holds, and
+where it breaks.
+
+*The mechanism.* Every window-level overlay host — except the four
+`on-anchor` dismissal strips — mounts, directly underneath its own
+panel, a **full-window invisible "dismissal underlay"**: a
+transparent layer whose only job is "a click landing here closes this
+overlay". Slint hit-tests sibling elements in reverse mount order —
+**later-mounted = hit-tested first** — and paints the same way, so
+the newest host's panel is genuinely on top, both for clicks and for
+pixels. The catch: the newest host's *underlay* is on top too, and
+that underlay spans the entire window. So when two hosts are open at
+once, the later host's underlay sits physically ABOVE the earlier
+host's panel and **eats every click aimed at that panel**: the click
+never reaches the older panel's buttons; it resolves to "dismiss the
+newer overlay".
+
+*What the user experiences today, per known pair* (all pairs on
+`origin/main` @ `d4ef403c`):
+
+1. **Due/scheduled editor + calendar picker (task detail)** — works.
+   Opening the picker does not shade the editor, because of the one
+   hand-carved exception (#1206): the picker is "re-anchored" onto a
+   rectangle mirrored from inside the editor panel, and a keep-alive
+   keeps the picker's underlay from covering the editor's fields
+   (`app-window.slint:1183–1219`). The user types in the editor and
+   picks dates in one sitting; clicks reach whichever surface they
+   land on. Note this pair actually *contradicts* the literal
+   expectation "a click outside the topmost overlay closes it" —
+   clicking an editor field is outside the picker, and it does NOT
+   close the picker; it just works. That contradiction is the fix
+   working as intended.
+2. **Track-entries panel + track-form date grid (time tracking)** —
+   the live instance of the problem. The grid must anchor onto its
+   field inside the panel, so no re-anchor carve is possible: the
+   grid's underlay covers the REST of the panel. With the grid open,
+   the first click on any panel control outside the grid merely
+   dismisses the grid; the control the user actually aimed at needs a
+   second click. Nothing is dead — but everything on the panel is
+   two clicks away while the grid is open.
+3. **Modal dialogs + dropdown flyouts (labels form, settings, detail
+   view)** — works by deliberate mount order (#813): `dropdown-host`
+   is mounted after every modal so a flyout opened from inside a
+   modal paints and hit-tests ABOVE the modal's scrim. The flyout's
+   row clicks land on the flyout; the modal's own dismissal rule owns
+   clicks elsewhere.
+4. **Menu host + fly-out action menu** — no conflict by construction:
+   the fly-out is not a host and carries no underlay of its own; it
+   shares the menu host's single underlay.
+5. **Popover twins (timer-setter vs habit-quota) and the undo picker
+   over open hosts** — believed exclusive (opening one closes the
+   other) at the adapter level, but this is UNVERIFIED; the stage-A
+   sweep's simultaneity table settles whether any of these pairs can
+   actually be open together.
+
+So the expectation holds for pair 1 by a special carve, for pair 3 by
+mount order, and is *half*-true for pair 2: a click outside the
+topmost (the grid) does close the grid — but the click is then
+swallowed instead of also reaching the panel, which is the surprise.
+The system's per-pair behavior today is an accident of mount order
+plus one hand-carved keep-alive, not a written law; that is what
+R-1 decides.
+
+*The options, each described by the user-visible behaviour it
+yields:*
+
+- **(a) Adapter mutual exclusion** — opening a second overlay closes
+  the first. The user never sees two window-level overlays at once,
+  so an aimed click can never be eaten by a sibling underlay.
+  Behaviour cost: pairs that coexist by design die — the editor +
+  picker pair (pair 1) ends: opening the picker closes or blocks the
+  editor; "type and pick in one sitting" stops being possible.
+- **(b) Underlay forwarding to the earlier panel** — a click aimed at
+  an older overlay's panel is delivered to that panel instead of
+  dismissing the newer host. The user gets "clicks act on what they
+  visibly land on": the track-grid case (pair 2) becomes one-click —
+  the aimed control acts immediately, the grid stays open. Behaviour
+  cost: "a click outside the topmost overlay closes it" changes
+  meaning — a click that used to dismiss the newer overlay now acts
+  on the older one, so dismissing the newer overlay by outside click
+  needs a click that lands on neither panel (or the older panel must
+  be careful about what its own clicks mean while covered). The host
+  layer grows hit-test forwarding machinery.
+- **(c) The documented one-host-per-anchor-family law + re-anchor**
+  (the plan's recommendation) — write the law: at most one
+  window-level host per anchor family; stacking needs are met by
+  re-anchoring the newer panel onto the older host's realized rect
+  (the #1206 pattern generalized). The user experiences today's live
+  pairs unchanged: pair 1 keeps working (the carve becomes the law's
+  named pattern); pair 2 keeps its two-click behavior — first click
+  dismisses the grid, second click reaches the panel — pinned and
+  documented as the law's known cost, with the stage-3 walkthrough
+  judging whether that feel is acceptable (a MAJOR finding routes
+  back to the operator, with (b) as the fallback for that pair).
+
 | ID | Ruling | Reason | Home |
 |---|---|---|---|
-| R-1 | THE contract choice for stacked window-level hosts | Option (a) **adapter-level mutual exclusion** — opening a second host closes the first (the editor+picker pair would die as a pair; today they coexist by design). Option (b) **underlay-click forwarding** — an outside click aimed at an older overlay's panel is delivered to that panel instead of dismissing (the host grows a hit-test-through rule; the perceivable change: clicks on a covered older panel act instead of dismissing the newer host). Option (c) **the documented one-host-per-anchor-family law + re-anchor** — the #1206 route generalized: at most one window-level host per anchor family, stacked needs are met by re-anchoring the newer panel onto the older host's realized panel rect (`AnchorMirror` keep-alive, the existing pattern at `app-window.slint:1183–1199`); zero perceivable delta on today's live pairs. RECOMMENDED: (c) — it formalizes what already works, needs no hit-test machinery in the host, and matches the operator's standardise-not-hand-roll direction; (b) is the fallback if the sweep (R-2) finds a pair where re-anchoring cannot express the need (the track-grid pair is that candidate — its grid is anchored INSIDE the older panel, so "don't overlap" is impossible; today's behavior there is "first click dismisses the grid, second click lands", which (c) accepts and documents, (b) would improve, (a) would break) | this plan §3; `docs/widget_interactions.org` (the law's home, landed by the implementation chunk) |
+| R-1 | **STILL OPEN** — the operator asked for the explanation above (the mechanism, the per-pair user experience, and what each option would feel like) before deciding; expected-vs-actual recorded there (2026-12-04) | The operator's stated expectation ("newest on top; a click outside the topmost closes it") holds today only per-pair: by the #1206 re-anchor carve (editor+picker), by mount order (modals+dropdowns), and half-holds for the track pair (the outside click dismisses the grid but is swallowed instead of reaching the panel). Option (a) **adapter-level mutual exclusion** — a second host's opener closes the first (editor+picker coexistence dies). Option (b) **underlay-click forwarding** — a click aimed at an older overlay's panel acts there instead of dismissing the newer host. Option (c) **the documented one-host-per-anchor-family law + re-anchor** — zero perceivable delta on today's live pairs; the track pair's two-click path documented as the known cost. Plan recommendation on record: (c) — it formalizes what already works, needs no hit-test machinery in the host, and matches the standardise-not-hand-roll direction; (b) is the fallback if the sweep (R-2) finds a pair where re-anchoring cannot express the need (the track-grid pair is that candidate — its grid is anchored INSIDE the older panel, so "don't overlap" is impossible) | this plan §3; `docs/widget_interactions.org` (the law's home, landed by the implementation chunk) |
 | R-2 | The sweep verdict: every live stacked pair's disposition under the ruled contract | The implementation chunk's stage A produces the exhaustive pair table (candidates verified on `origin/main`: editor-overlay + date-picker `app-window.slint:1166/:1227`; track-entries panel + track-form grid `:1374/:1512`; modal dialogs + dropdown-host `:1447/:1554/:1616` vs `:2258`; menu-host + fly-out `:1814/:1876`; timer-setter/habit-quota exclusivity `:1299/:1318` — UNVERIFIED adapter-side, the sweep settles). Each pair gets: sanctioned-by-law / re-anchored / forward-rebuilt (only under R-1(b)) / made-exclusive. RECOMMENDED: accept the sweep's table as the contract's annex; changes only where the table marks a defect | sibling implementation plan §Stages stage A |
 | R-3 | Does the picker re-anchoring law generalize into the host API? | Option (a) yes — document the `AnchorMirror`-keep-alive pattern as THE sanctioned stacking tool (a named pattern in `docs/widget_interactions.org` with its probe); zero new host API. Option (b) partially — grow `AnchoredOverlayHost` with an `anchor: sibling-panel` convenience (a new knob; only if the sweep finds ≥2 more re-anchor sites). RECOMMENDED: (a) — one live site does not justify a knob; revisit if the sweep says otherwise | sibling implementation plan |
 
