@@ -131,6 +131,18 @@ const EXEMPT: &[(&str, &str)] = &[
         "modal dismissal surface; the menu closes on Escape",
     ),
     (
+        // The `on-anchor` placement's light-dismiss ring (#1406): the
+        // four strips are the host's own `DismissStrip` bands framing
+        // the anchor rect's complement (one shared component, one
+        // qualified id). The keyboard twin is the surface's Escape
+        // binding (the habit-pause editor's doorway intercept), so a
+        // walk must never tab into a dismissal backstop.
+        "TouchArea:DismissStrip::dismissal",
+        "the on-anchor host's four-strip light-dismiss ring; the \
+         editor closes on Escape — the strips are the host's, not a \
+         site backdrop",
+    ),
+    (
         "TouchArea:ModalDialogHost::dismissal",
         "the modal host's scrim dismissal layer (round-9 W1): the \
          capture dialog closes on Escape — the layer is the host's, \
