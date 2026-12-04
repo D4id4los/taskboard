@@ -12,6 +12,7 @@ import { ToggleStrip } from "../ui/widgets/toggle-strip.slint";
 import { StatusNotice, NoticeShape } from "../ui/widgets/status-notice.slint";
 import { ConfirmStrip, ConfirmStripShape, ConfirmButtonStyle } from "../ui/widgets/confirm-strip.slint";
 import { TippedField } from "../ui/widgets/tipped-field.slint";
+import { TextField } from "../ui/widgets/text-field.slint";
 import { ActionChip } from "../ui/widgets/action-chip.slint";
 import { SectionHeader } from "../ui/widgets/section-header.slint";
 import { GhostOpener, GhostOrientation } from "../ui/widgets/ghost-opener.slint";
@@ -130,6 +131,15 @@ export component SmallWidgetProbe inherits Window {
     in-out property <bool> mount-autofocus-tipped: false;
     out property <bool> default-tipped-focused: false;
     out property <bool> autofocus-tipped-focused: false;
+    // The US-83/S3+S4 fixtures' mount flags (#1808): the four
+    // selection-law mounts — probe/baseline (both mount unfocused,
+    // the flag flipped) and focused-probe/focused-baseline (both
+    // mount focused via the explicit autofocus opt-in). Separate
+    // flags keep the mounts independent.
+    in-out property <bool> mount-selection-probe: false;
+    in-out property <bool> mount-selection-baseline: false;
+    in-out property <bool> mount-selection-focused-probe: false;
+    in-out property <bool> mount-selection-focused-baseline: false;
 
     // ---- T4: ActionChip ----------------------------------------------
     in-out property <int> chip-invoked-count: 0;
@@ -448,6 +458,42 @@ export component SmallWidgetProbe inherits Window {
             property <bool> watch-focused: self.focused;
             init => { root.autofocus-tipped-focused = self.focused; }
             changed watch-focused => { root.autofocus-tipped-focused = self.focused; }
+        }
+
+        // The US-83/S3+S4 fixtures (#1808): the `selected-on-focus`
+        // selection law at the TextField primitive (the property's
+        // only consumer is the init select-all, so the widget renders
+        // identically unless that ran). Four identical mounts — same
+        // buffer, same label, same geometry — differing only in the
+        // two flags the law turns on. The unfocused pair carries the
+        // ruling-45b posture explicitly (`autofocus: false` — the
+        // bare primitive's default is still true, so it must be
+        // silenced here): a mount that never holds focus. The Rust
+        // suite snapshots each mount and byte-compares the field's
+        // own rect crop.
+        if (root.mount-selection-probe): selection-probe := TextField {
+            label: "Selection probe";
+            initial-text: "42";
+            selected-on-focus: true;
+            autofocus: false;
+        }
+        if (root.mount-selection-baseline): selection-baseline := TextField {
+            label: "Selection probe";
+            initial-text: "42";
+            selected-on-focus: false;
+            autofocus: false;
+        }
+        if (root.mount-selection-focused-probe): selection-focused-probe := TextField {
+            label: "Selection probe";
+            initial-text: "42";
+            selected-on-focus: true;
+            autofocus: true;
+        }
+        if (root.mount-selection-focused-baseline): selection-focused-baseline := TextField {
+            label: "Selection probe";
+            initial-text: "42";
+            selected-on-focus: false;
+            autofocus: true;
         }
     }
 }

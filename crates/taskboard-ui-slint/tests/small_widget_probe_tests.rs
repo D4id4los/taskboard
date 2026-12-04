@@ -14,6 +14,7 @@ mod support;
 pub(crate) const HEADLESS_RENDERER: bool = true;
 
 use support::driver::{DriverOptions, advance_probe_clock};
+use support::golden_compare::Rgba8Image;
 
 include!(concat!(env!("OUT_DIR"), "/small_widget_probe.rs"));
 
@@ -341,6 +342,103 @@ fn us83_s2_tipped_field_forwards_explicit_autofocus_true() {
         assert!(
             window.get_autofocus_tipped_focused(),
             "the explicit autofocus opt-in grabs focus on mount"
+        );
+    });
+}
+
+// ---- T3c: TextField selected-on-focus (#1808) ------------------------
+
+/// The four selection-law fixtures' qualified element ids (keep in
+/// step with `small_widget_probe.slint`).
+const SELECTION_PROBE: &str = "SmallWidgetProbe::selection-probe";
+const SELECTION_BASELINE: &str = "SmallWidgetProbe::selection-baseline";
+const SELECTION_FOCUSED_PROBE: &str = "SmallWidgetProbe::selection-focused-probe";
+const SELECTION_FOCUSED_BASELINE: &str = "SmallWidgetProbe::selection-focused-baseline";
+
+/// The selection fixture's window-space rect as physical crop
+/// coordinates (the probe renders at scale 1.0, so logical == physical).
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // UI px
+fn selection_fixture_rect(window: &SmallWidgetProbe, id: &str) -> (u32, u32, u32, u32) {
+    let element = support::driver::find_all_by_id_on(window, id)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("the selection fixture {id} mounts"));
+    let position = element.absolute_position();
+    let size = element.size();
+    (
+        position.x as u32,
+        position.y as u32,
+        size.width as u32,
+        size.height as u32,
+    )
+}
+
+/// Renders the probe window and returns the rect's pixel crop.
+fn crop_window(window: &SmallWidgetProbe, rect: (u32, u32, u32, u32)) -> Rgba8Image {
+    let (x, y, width, height) = rect;
+    let buffer = window
+        .window()
+        .take_snapshot()
+        .expect("the software renderer captures the probe (renderer-presence contract)");
+    let image = Rgba8Image::new(buffer.width(), buffer.height(), buffer.as_bytes().to_vec());
+    let mut data = Vec::with_capacity((width as usize) * (height as usize) * 4);
+    for row in y..y + height {
+        let start = (row as usize * image.width as usize + x as usize) * 4;
+        data.extend_from_slice(&image.data[start..start + (width as usize) * 4]);
+    }
+    Rgba8Image::new(width, height, data)
+}
+
+/// US-83/S3 (#1808): a field mounted UNFOCUSED with
+/// `selected-on-focus` carries no selection — pixel-indistinguishable
+/// from the same mount with the flag off. The property's only
+/// consumer is the init select-all (`text-field.slint` feeds nothing
+/// else), so byte-equality of the two mounts' field crops is the
+/// no-selection fact. The pre-fix defect ran the init select-all
+/// unconditionally, painting a phantom selection highlight on the
+/// never-focused mounts (the recur editor's interval field).
+#[test]
+fn us83_s3_selected_on_focus_without_focus_renders_no_selection() {
+    run_probe(|window| {
+        window.set_mount_selection_probe(true);
+        settle();
+        let probe_crop = crop_window(window, selection_fixture_rect(window, SELECTION_PROBE));
+        window.set_mount_selection_probe(false);
+        window.set_mount_selection_baseline(true);
+        settle();
+        let baseline_crop = crop_window(window, selection_fixture_rect(window, SELECTION_BASELINE));
+        assert_eq!(
+            probe_crop, baseline_crop,
+            "an unfocused selected-on-focus mount renders exactly like the flag-off mount"
+        );
+    });
+}
+
+/// US-83/S4 (#1808): the positive control — a field mounted FOCUSED
+/// (the explicit `autofocus` opt-in) with `selected-on-focus` renders
+/// the selection the flag promises. Both mounts hold focus, so the
+/// focus ring is common; the flag feeds only the init select-all, so
+/// byte-inequality of the two mounts' field crops is the
+/// selection-materialized fact.
+#[test]
+fn us83_s4_selected_on_focus_with_autofocus_renders_the_selection() {
+    run_probe(|window| {
+        window.set_mount_selection_focused_probe(true);
+        settle();
+        let focused_probe_crop = crop_window(
+            window,
+            selection_fixture_rect(window, SELECTION_FOCUSED_PROBE),
+        );
+        window.set_mount_selection_focused_probe(false);
+        window.set_mount_selection_focused_baseline(true);
+        settle();
+        let focused_baseline_crop = crop_window(
+            window,
+            selection_fixture_rect(window, SELECTION_FOCUSED_BASELINE),
+        );
+        assert_ne!(
+            focused_probe_crop, focused_baseline_crop,
+            "the focused selected-on-focus mount renders the selection the flag promises"
         );
     });
 }
