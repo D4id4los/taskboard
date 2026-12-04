@@ -608,6 +608,40 @@ impl FakeEngine {
                         task.done = done.then(chrono::Utc::now);
                     }
                 }
+                // The label verbs' OR-set semantics (M2b D-8; the
+                // domain's membership-guarded arms): assign re-adds
+                // over a remembered tombstone, unassign tombstones —
+                // the inverted directions are the engine's no-ops.
+                StateCommand::AssignLabel { task, label } => {
+                    if let Some(task) = state.tasks.get_mut(&task)
+                        && !matches!(
+                            task.label_memberships.get(&label),
+                            Some(taskboard_domain::entities::MembershipState::Added { .. })
+                        )
+                    {
+                        task.label_memberships.insert(
+                            label,
+                            taskboard_domain::entities::MembershipState::Added {
+                                at: chrono::Utc::now(),
+                            },
+                        );
+                    }
+                }
+                StateCommand::UnassignLabel { task, label } => {
+                    if let Some(task) = state.tasks.get_mut(&task)
+                        && matches!(
+                            task.label_memberships.get(&label),
+                            Some(taskboard_domain::entities::MembershipState::Added { .. })
+                        )
+                    {
+                        task.label_memberships.insert(
+                            label,
+                            taskboard_domain::entities::MembershipState::Removed {
+                                at: chrono::Utc::now(),
+                            },
+                        );
+                    }
+                }
                 // The timers verbs (DR-3/3, D-P13): the planner's
                 // `In` arm mirrors the engine's stamp (now + dur,
                 // `At` verbatim); cancel is terminal-by-deletion.
