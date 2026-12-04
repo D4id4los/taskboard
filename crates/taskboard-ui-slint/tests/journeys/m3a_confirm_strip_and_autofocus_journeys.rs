@@ -22,7 +22,9 @@
 //!   preserve the task-detail keyboard control ladder (the focus
 //!   posture, the F2 title walk, the series chords).
 
-use crate::journeys_support::{label_journey_mount, label_journey_state};
+use crate::journeys_support::{
+    journal_ledger_state, label_journey_mount, label_journey_state, seed_daily_recur,
+};
 use crate::support;
 use crate::undo_picker_journeys_support::{PickerHarness, picker_journey};
 
@@ -545,22 +547,6 @@ fn text_focus(harness: &support::harness::Harness) -> i32 {
         .get_text_focus_count()
 }
 
-/// A `Daily { every: 2 }` head rule on the fixture task (the recur
-/// editor and the pause chord arm against a recurring task).
-fn seed_daily_recur(state: &mut AppState, task: taskboard_domain::TaskId) {
-    let recur = taskboard_domain::RecurRule {
-        series: taskboard_domain::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(42)),
-        anchor: chrono::NaiveDate::from_ymd_opt(2026, 10, 5).expect("fixture date"),
-        pattern: taskboard_domain::RecurPattern::Daily {
-            every: taskboard_domain::EveryDays::new(2).expect("valid interval"),
-        },
-        bound: taskboard_domain::RecurBound::None,
-        continued_from: None,
-        paused_until: None,
-    };
-    state.tasks.get_mut(&task).expect("fixture task").recur = Some(recur);
-}
-
 /// The rule list's first row (the projection the cursor's emphasis
 /// reads).
 fn rule_row_zero(harness: &support::harness::Harness) -> taskboard_ui_slint::RuleRowModel {
@@ -571,22 +557,6 @@ fn rule_row_zero(harness: &support::harness::Harness) -> taskboard_ui_slint::Rul
         .rules
         .row_data(0)
         .expect("the seeded rule row renders")
-}
-
-/// The review journal ledger with exactly one row (the strip leg's
-/// fixture; the tombstone-derive is the fold suite's oracle).
-fn journal_ledger_state() -> (taskboard_domain::ReflectionId, AppState) {
-    let now = chrono::Utc::now();
-    let (_fixture, mut state) = fixture::golden_state_at(now);
-    state.reflection.entries.clear();
-    let attributes = taskboard_domain::ReflectionAttributes {
-        mood: taskboard_domain::reflection::Rating::try_new(3).ok(),
-        energy: None,
-        flags: std::collections::BTreeSet::from([taskboard_domain::HealthFlag::GoodDay]),
-        extra_flags: std::collections::BTreeSet::default(),
-    };
-    let entry_id = fixture::add_reflection(&mut state, "steady day", attributes, now);
-    (entry_id, state)
 }
 
 /// Seeds one tombstoned habit (the restore strip's roster row).

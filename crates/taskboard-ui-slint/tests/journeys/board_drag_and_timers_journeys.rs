@@ -3,7 +3,8 @@
 //! Pointer drag/slop/cancel, kiosk rotation, stack/title create and click-out, timers form and placement, journal ledger, break rules, and timer setter popover journeys.
 
 use crate::journeys_support::{
-    current_view, keyboard, open_setter, rotation_settings, today_section_counts,
+    current_view, journal_ledger_state, keyboard, open_setter, rotation_settings,
+    today_section_counts,
 };
 use crate::support;
 use chrono::TimeDelta;
@@ -13,7 +14,7 @@ use slint::Model as _;
 use support::driver::{DriverOptions, JourneyDriver, SlintDriver};
 use support::fixture;
 use support::harness::Harness;
-use taskboard_domain::{AppState, StateCommand};
+use taskboard_domain::StateCommand;
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::keymap::stroke::parse;
 use taskboard_ui_slint::{FieldValidity, View};
@@ -1207,24 +1208,8 @@ fn an_invoked_disabled_menu_row_sets_the_status_notice() {
 
 // -- T-15 (#798): the journal ledger's editor + staged delete ------------
 
-/// Shared fixture: one live Day entry with known attributes (the
-/// surfacing-card pin's own entry cleared — the ledger pins a single
-/// known row).
-fn journal_ledger_state() -> (taskboard_domain::ReflectionId, AppState) {
-    let now = chrono::Utc::now();
-    let (_fixture, mut state) = fixture::golden_state_at(now);
-    // The surfacing-card pin seeds its own walk entry (the fixture's
-    // fixture-continuity); the ledger journeys pin a known single row.
-    state.reflection.entries.clear();
-    let attributes = taskboard_domain::ReflectionAttributes {
-        mood: taskboard_domain::reflection::Rating::try_new(3).ok(),
-        energy: None,
-        flags: std::collections::BTreeSet::from([taskboard_domain::HealthFlag::GoodDay]),
-        extra_flags: std::collections::BTreeSet::default(),
-    };
-    let entry_id = fixture::add_reflection(&mut state, "steady day", attributes, now);
-    (entry_id, state)
-}
+// The ledger fixture (`journal_ledger_state`) lives in
+// `journeys_support` (shared with the M3a confirm-strip suite).
 
 /// US-9/S2 (T-15, #798): the ledger row activates into the inline
 /// editor seeded from the stored row verbatim.
