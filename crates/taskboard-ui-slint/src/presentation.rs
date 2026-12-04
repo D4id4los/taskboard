@@ -9001,6 +9001,82 @@ pub(crate) fn label_surface_contrast_low(hex: &str, surface_hex: &str) -> bool {
     contrast_ratio(trimmed, surface) < 3.0
 }
 
+/// The toolbar tracking pill's platform gate (M2b ruling 41b, D-1): a
+/// desktop affordance — the kiosk appliance keeps the status-bar chip
+/// (the D-T16 display-only posture, R-1). The breakpoint gate is the
+/// slint side's compact binding (the inbox chip's `compact` gate
+/// shape); the entry-presence fact rides the [`tracking_chip`]
+/// `Option` the models pass already computes.
+#[must_use]
+pub const fn tracking_pill_visible(kiosk: bool) -> bool {
+    !kiosk
+}
+
+/// The tracked-card highlight's fact (M2b ruling 41b, D-4): the card's
+/// task holds THE open entry — [`tracking_badge_visible`]'s exact
+/// predicate family, one derivation with [`tracking_chip`] (the chip,
+/// the pill, the badge, and the highlight can never disagree).
+#[must_use]
+pub fn tracked_card(state: &AppState, task: TaskId) -> bool {
+    tracking_open_task(state) == Some(task)
+}
+
+/// The Labels submenu's per-row input (M2b D-6/D-7): the anchor
+/// subject's board's live labels in canonical id order, each with its
+/// tri-state check fold over the subject list. Minted by
+/// [`label_menu_rows`]; `crate::menu::labels_submenu_page` consumes it.
+#[must_use]
+pub fn label_menu_rows(state: &AppState, subjects: &[TaskId]) -> Vec<crate::menu::LabelRowInput> {
+    // The roster's board (D-6): the ANCHOR member's — under a
+    // multi-selection the first subject is the anchor (the
+    // selection-anchor order the adapter passes); a single-subject
+    // page carries the one member. Board-surface selection is
+    // single-board by scoping; a hypothetical cross-board member
+    // reads `false` on foreign rows (the recorded leniency).
+    let Some(anchor) = subjects.first() else {
+        return Vec::new();
+    };
+    let Some(task) = state.tasks.get(anchor) else {
+        return Vec::new();
+    };
+    let Some(stack) = state.stacks.get(&task.stack) else {
+        return Vec::new();
+    };
+    let board = stack.board;
+    let members: Vec<&taskboard_domain::Task> = subjects
+        .iter()
+        .filter_map(|subject| state.tasks.get(subject))
+        .collect();
+    state
+        .labels
+        .values()
+        .filter(|label| label.board == board && !label.deleted)
+        .map(|label| {
+            let holds = members
+                .iter()
+                .filter(|member| member.live_labels().contains(&label.id))
+                .count();
+            let check = if holds == 0 {
+                crate::menu::LabelCheck::Unchecked
+            } else if holds == members.len() {
+                crate::menu::LabelCheck::Checked
+            } else {
+                crate::menu::LabelCheck::Mixed
+            };
+            crate::menu::LabelRowInput {
+                id: label.id,
+                title: label.title.clone(),
+                color: label.color.clone(),
+                check,
+                // The platform verdict is the adapter's posture, not a
+                // state fact — the projection's caller fills it (the
+                // menu vocabulary stays kiosk-free; D-12's seam law).
+                commandable: true,
+            }
+        })
+        .collect()
+}
+
 /// Activity-oriented main display heading per Day Review walk stage
 /// (#1433, ruling 21a): promotes the current stage's activity into the
 /// overlay's primary display header while `walk_header` stays as
@@ -9024,6 +9100,249 @@ pub fn walk_stage_title(
             }
         },
         WalkStage::Complete => "Day review complete".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tracking_pill_and_labels_rows_tests {
+    use super::*;
+
+    fn id(raw: u128) -> TaskId {
+        TaskId::from_uuid(uuid::Uuid::from_u128(raw))
+    }
+
+    fn label_id(raw: u128) -> taskboard_domain::LabelId {
+        taskboard_domain::LabelId::from_uuid(uuid::Uuid::from_u128(raw))
+    }
+
+    fn epoch() -> DateTime<Utc> {
+        taskboard_domain::BoardClocks::epoch()
+    }
+
+    fn label(raw: u128, board: BoardId, title: &str, deleted: bool) -> taskboard_domain::Label {
+        taskboard_domain::Label {
+            id: label_id(raw),
+            remote: None,
+            board,
+            title: title.to_owned(),
+            color: taskboard_domain::Color::new("31cc7c"),
+            deleted,
+            clocks: taskboard_domain::LabelClocks {
+                title: epoch(),
+                color: epoch(),
+                deleted: epoch(),
+            },
+            authors: taskboard_domain::entities::LabelAuthors::default(),
+            remote_seen: None,
+        }
+    }
+
+    fn clocks_fixture() -> taskboard_domain::TaskClocks {
+        let stamp = epoch();
+        taskboard_domain::TaskClocks {
+            title: stamp,
+            description: stamp,
+            duedate: stamp,
+            scheduled: stamp,
+            done: stamp,
+            position: stamp,
+            effort: stamp,
+            importance: stamp,
+            urgency: stamp,
+            recur: stamp,
+            kind: stamp,
+            archived: stamp,
+            deleted: stamp,
+        }
+    }
+
+    fn task_with_labels(raw: u128, stack: StackId, memberships: &[u128]) -> taskboard_domain::Task {
+        let mut task = taskboard_domain::Task {
+            id: id(raw),
+            remote: None,
+            label_memberships: std::collections::BTreeMap::new(),
+            title: format!("task-{raw}"),
+            description: String::new(),
+            duedate: None,
+            scheduled: None,
+            done: None,
+            stack,
+            order: 0,
+            effort: None,
+            importance: None,
+            urgency: None,
+            recur: None,
+            kind: taskboard_domain::entities::TaskKind::Standard,
+            archived: false,
+            deleted: false,
+            clocks: clocks_fixture(),
+            authors: taskboard_domain::entities::TaskAuthors::default(),
+            remote_seen: None,
+            remote_baseline: None,
+        };
+        for membership in memberships {
+            task.label_memberships.insert(
+                label_id(*membership),
+                taskboard_domain::entities::MembershipState::Added { at: epoch() },
+            );
+        }
+        task
+    }
+
+    /// The two-board fixture: board 10 (stack 11) carries live labels
+    /// 21/22/23 and the tombstone 24; board 20 (stack 12) carries the
+    /// foreign label 25. t1 holds 21+23, t2 holds 21+22 — the tri-state
+    /// fold's every cell over `[t1, t2]`.
+    fn fixture() -> AppState {
+        let mut state = AppState::default();
+        let board_a = BoardId::from_uuid(uuid::Uuid::from_u128(10));
+        let board_b = BoardId::from_uuid(uuid::Uuid::from_u128(20));
+        let stack_a = StackId::from_uuid(uuid::Uuid::from_u128(11));
+        let stack_b = StackId::from_uuid(uuid::Uuid::from_u128(12));
+        let board = |raw: u128| taskboard_domain::Board {
+            id: BoardId::from_uuid(uuid::Uuid::from_u128(raw)),
+            remote: None,
+            title: "board".to_owned(),
+            color: taskboard_domain::Color::new(""),
+            archived: false,
+            deleted: false,
+            clocks: taskboard_domain::BoardClocks {
+                title: epoch(),
+                color: epoch(),
+                archived: epoch(),
+                deleted: epoch(),
+            },
+            authors: taskboard_domain::entities::BoardAuthors::default(),
+            remote_seen: None,
+        };
+        state.boards.insert(board_a, board(10));
+        state.boards.insert(board_b, board(20));
+        let stack = |raw: u128, board: BoardId| taskboard_domain::Stack {
+            id: StackId::from_uuid(uuid::Uuid::from_u128(raw)),
+            remote: None,
+            board,
+            title: "stack".to_owned(),
+            order: 0,
+            archived: false,
+            deleted: false,
+            clocks: taskboard_domain::StackClocks {
+                title: epoch(),
+                order: epoch(),
+                deleted: epoch(),
+            },
+            authors: taskboard_domain::entities::StackAuthors::default(),
+            remote_seen: None,
+        };
+        state.stacks.insert(stack_a, stack(11, board_a));
+        state.stacks.insert(stack_b, stack(12, board_b));
+        for (raw, board, title, deleted) in [
+            (21, board_a, "green", false),
+            (22, board_a, "red", false),
+            (23, board_a, "blue", false),
+            (24, board_a, "gone", true),
+            (25, board_b, "foreign", false),
+            (26, board_a, "idle", false),
+        ] {
+            let row = label(raw, board, title, deleted);
+            state.labels.insert(row.id, row);
+        }
+        state
+            .tasks
+            .insert(id(1), task_with_labels(1, stack_a, &[21, 23]));
+        state
+            .tasks
+            .insert(id(2), task_with_labels(2, stack_a, &[21, 22]));
+        state
+    }
+
+    #[test]
+    fn the_pill_gate_is_desktop_only() {
+        assert!(tracking_pill_visible(false));
+        assert!(!tracking_pill_visible(true));
+    }
+
+    #[test]
+    fn the_tracked_card_reads_the_open_entry_subject() {
+        let mut state = fixture();
+        let now = Utc::now();
+        let entry = taskboard_domain::TimeEntry {
+            id: taskboard_domain::TimeEntryId::from_uuid(uuid::Uuid::now_v7()),
+            task: id(1),
+            task_title: "task-1".to_owned(),
+            start: now - TimeDelta::minutes(12),
+            end: None,
+            created_at: now,
+            updated_at: now,
+            kind: taskboard_domain::tracking::TimeEntryKind::Work,
+            by: None,
+        };
+        state.tracking.entries.insert(entry.id, entry);
+        assert!(tracked_card(&state, id(1)));
+        assert!(!tracked_card(&state, id(2)));
+    }
+
+    #[test]
+    fn the_roster_is_the_anchor_boards_live_labels_in_id_order() {
+        let state = fixture();
+        let rows = label_menu_rows(&state, &[id(1)]);
+        // The tombstone (24) and the foreign-board label (25) drop;
+        // the surviving roster is canonical id order.
+        let ids: Vec<_> = rows.iter().map(|row| row.id).collect();
+        assert_eq!(
+            ids,
+            vec![label_id(21), label_id(22), label_id(23), label_id(26)]
+        );
+    }
+
+    #[test]
+    fn the_single_subject_page_never_folds_mixed() {
+        let state = fixture();
+        for row in label_menu_rows(&state, &[id(1)]) {
+            assert_ne!(
+                row.check,
+                crate::menu::LabelCheck::Mixed,
+                "a single-subject page folds binary states only"
+            );
+        }
+    }
+
+    #[test]
+    fn the_two_member_fold_covers_all_none_and_some() {
+        let state = fixture();
+        let rows = label_menu_rows(&state, &[id(1), id(2)]);
+        let check_of = |raw: u128| {
+            rows.iter()
+                .find(|row| row.id == label_id(raw))
+                .expect("the roster row")
+                .check
+        };
+        // 21: both members hold it → Checked.
+        assert_eq!(check_of(21), crate::menu::LabelCheck::Checked);
+        // 22: only t2 → Mixed (some).
+        assert_eq!(check_of(22), crate::menu::LabelCheck::Mixed);
+        // 23: only t1 → Mixed (some).
+        assert_eq!(check_of(23), crate::menu::LabelCheck::Mixed);
+        // 26: neither member holds it → Unchecked (none).
+        assert_eq!(check_of(26), crate::menu::LabelCheck::Unchecked);
+    }
+
+    #[test]
+    fn an_empty_subject_list_mints_an_empty_page() {
+        let state = fixture();
+        assert_eq!(
+            label_menu_rows(&state, &[]),
+            [] as [crate::menu::LabelRowInput; 0]
+        );
+    }
+
+    #[test]
+    fn a_dead_anchor_mints_an_empty_page() {
+        let state = fixture();
+        let ghost = id(99);
+        assert_eq!(
+            label_menu_rows(&state, &[ghost]),
+            [] as [crate::menu::LabelRowInput; 0]
+        );
     }
 }
 

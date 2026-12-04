@@ -13,6 +13,45 @@ use std::borrow::Cow;
 
 use crate::actions::{ActionId, ContextId, MenuGroup, REGISTRY};
 use crate::keymap::Keymap;
+use taskboard_domain::{Color, LabelId};
+
+/// A label row's tri-state check (M2b D-7, ruling 43a): the label's
+/// assignment fold over the menu's subject list — held by every
+/// subject (`Checked`), by none (`Unchecked`), or by some (`Mixed`).
+/// A single-subject page structurally never folds `Mixed` (the
+/// projection's all/none/some over one member).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LabelCheck {
+    /// No subject holds the label.
+    Unchecked,
+    /// Every subject holds the label.
+    Checked,
+    /// Some subjects hold the label (a multi-selection fold only).
+    Mixed,
+}
+
+/// The Labels submenu's per-row input (M2b D-6/D-7): the projection's
+/// vocabulary — the anchor board's live label in canonical id order,
+/// its tri-state fold, and the platform verdict. Minted by
+/// `presentation::label_menu_rows`; `commandable` is adapter-filled
+/// (the kiosk gate is the adapter's posture, not a state fact — the
+/// D-12 seam law).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelRowInput {
+    /// The label's id — the toggle's dispatch datum (the adapter's
+    /// side table indexes the page's rows).
+    pub id: LabelId,
+    /// The label's title (verbatim from `Label`; the row's text).
+    pub title: String,
+    /// The label's lenient colour (the swatch; lenient bodies render
+    /// transparent at the slint seam via the `swatch_hex` mapping).
+    pub color: Color,
+    /// The tri-state assignment fold over the subject list.
+    pub check: LabelCheck,
+    /// The platform verdict: `false` greys the row (kiosk — the
+    /// greyed-affordance law; the toggle arm refuses typed).
+    pub commandable: bool,
+}
 
 /// One generated menu row (D19, extended by round-1 D5/D7): the
 /// registry entry plus its first chain-visible binding rendered as
@@ -40,6 +79,16 @@ pub struct MenuEntry {
     /// `Some(submenu)` for a submenu-parent row (round-1 D6; UX-R8
     /// chunk-5 D-5 widens the shape with the task families).
     pub submenu: Option<Submenu>,
+    /// The engine-derived check mark (M2b D-7): `Some` only on the
+    /// Labels submenu's label rows — the tri-state fold the slint
+    /// seam maps onto the row's glyph pair (`selected`/`mixed`).
+    /// `None` on every registry and parent row (the check glyph's
+    /// dropdown-class law is untouched).
+    pub check: Option<LabelCheck>,
+    /// The engine-derived swatch (M2b D-10): `Some` only on the
+    /// Labels submenu's label rows — the lenient colour the slint
+    /// seam maps through `swatch_hex`. `None` everywhere else.
+    pub swatch: Option<Color>,
 }
 
 /// A submenu-parent row's target (UX-R8 chunk-5 D-5): the main menu's
@@ -64,6 +113,11 @@ pub enum TaskMenuGroup {
     Reminders,
     Timers,
     Entries,
+    /// The board's label roster (M2b D-5, ruling 43a): the engine-
+    /// derived tri-state page — the one family whose children are not
+    /// registry rows. Declared LAST: the parent renders after the
+    /// other families, before the destructive pin (BF-W-N2).
+    Labels,
 }
 
 impl TaskMenuGroup {
@@ -73,6 +127,7 @@ impl TaskMenuGroup {
         TaskMenuGroup::Reminders,
         TaskMenuGroup::Timers,
         TaskMenuGroup::Entries,
+        TaskMenuGroup::Labels,
     ];
 
     /// The parent row's label (the element's address, D16).
@@ -83,6 +138,7 @@ impl TaskMenuGroup {
             TaskMenuGroup::Reminders => "Reminders",
             TaskMenuGroup::Timers => "Timers",
             TaskMenuGroup::Entries => "Entries",
+            TaskMenuGroup::Labels => "Labels",
         }
     }
 }
@@ -161,6 +217,8 @@ fn row(
             .first_binding_display(entry.id, chain)
             .unwrap_or_default(),
         submenu: None,
+        check: None,
+        swatch: None,
     }
 }
 
@@ -196,6 +254,8 @@ pub fn root_page(
                 enabled: true,
                 hint: Vec::new(),
                 submenu: Some(Submenu::Group(*group)),
+                check: None,
+                swatch: None,
             });
         }
     }
@@ -262,6 +322,13 @@ pub fn task_submenu_page(
     states: &std::collections::BTreeMap<ActionId, bool>,
     family: TaskMenuGroup,
 ) -> Vec<MenuEntry> {
+    // The Labels family is engine-derived (M2b D-5): never a registry
+    // walk — `activate_submenu` composes the page from the subject
+    // roster, and the family loop's cascade reads the caller's
+    // `labels` slice instead of this projection.
+    if family == TaskMenuGroup::Labels {
+        return Vec::new();
+    }
     let ids = task_family_ids(subject, family);
     let mut rows: Vec<(u16, usize, MenuEntry)> = chain_visible(chain)
         .iter()
@@ -286,6 +353,12 @@ pub fn task_submenu_page(
 /// but-blocked rows stay greyed (the states map's `false` override).
 fn task_family_ids(subject: TaskMenuSubject, family: TaskMenuGroup) -> Vec<ActionId> {
     match family {
+        TaskMenuGroup::Labels => {
+            // The engine-derived family (M2b D-5): its children are
+            // label rows, never registry ids — `activate_submenu`
+            // composes the page itself.
+            Vec::new()
+        }
         TaskMenuGroup::Reminders => {
             let mut ids = Vec::new();
             if subject.has_reminder_rules {
@@ -345,7 +418,12 @@ fn task_family_ids(subject: TaskMenuSubject, family: TaskMenuGroup) -> Vec<Actio
 /// `(bar, rows)`. `extra` extends the core section (the today seam's
 /// `TaskDueToday`). Deviation from the plan's signature: the `states`
 /// map rides along — the flow-grey verdicts (`TaskMoveCancel`, the
-/// live pause arm) are state facts the projection must read.
+/// live pause arm) are state facts the projection must read. M2b
+/// D-5/D-6: `labels` is the subject roster's projection — a non-empty
+/// slice renders the `Labels ▸` parent after the other families,
+/// before the delete pin; the habit path and every roster-less
+/// subject pass `&[]` (the parent withholds — the empty-page
+/// cascade).
 #[must_use]
 #[allow(clippy::too_many_lines)] // the verdict table spelled once
 pub fn task_context_page(
@@ -354,6 +432,7 @@ pub fn task_context_page(
     subject: TaskMenuSubject,
     states: &std::collections::BTreeMap<ActionId, bool>,
     extra: &[ActionId],
+    labels: &[LabelRowInput],
 ) -> (Vec<QuickBarEntry>, Vec<MenuEntry>) {
     let bar = task_quick_bar(
         subject.scheduled,
@@ -404,9 +483,17 @@ pub fn task_context_page(
         }
     }
     // One parent per rendered family (the empty-page cascade: a
-    // rule-less subject renders no Reminders ▸ parent at all).
+    // rule-less subject renders no Reminders ▸ parent at all). The
+    // Labels family (M2b D-5) renders on the caller's roster — the
+    // engine-derived page the registry walk cannot know — and joins
+    // after the other families, before the destructive pin.
     for family in TaskMenuGroup::ALL {
-        if task_submenu_page(keymap, chain, subject, states, *family).is_empty() {
+        let rendered = if *family == TaskMenuGroup::Labels {
+            !labels.is_empty()
+        } else {
+            !task_submenu_page(keymap, chain, subject, states, *family).is_empty()
+        };
+        if !rendered {
             continue;
         }
         page.push(MenuEntry {
@@ -416,6 +503,8 @@ pub fn task_context_page(
             enabled: true,
             hint: Vec::new(),
             submenu: Some(Submenu::Task(*family)),
+            check: None,
+            swatch: None,
         });
     }
     if let Some(delete) = delete_row {
@@ -538,6 +627,8 @@ pub fn habit_context_page(
             enabled: true,
             hint: Vec::new(),
             submenu: Some(Submenu::Task(TaskMenuGroup::Convert)),
+            check: None,
+            swatch: None,
         });
     }
     // The staged remove's page rows (H4 D4, #944), destructive-last:
@@ -886,6 +977,70 @@ pub fn object_entries(
         .collect()
 }
 
+/// The Labels submenu's page (M2b D-5/D-7, ruling 43a): one row per
+/// input in canonical order — the swatch + title + tri-state check
+/// leaf (`action: None`; the adapter's side table indexes the rows).
+/// The page carries ONLY the toggle rows: the roster-manage entry is
+/// NOT part of the submenu (D-11 DROPPED by operator ruling
+/// 2026-12-04 — the labels manager stays reachable from its existing
+/// board/detail entry points; a task context menu is not a manager
+/// mount). `kiosk` greys every row (the greyed-affordance law —
+/// reading is passive; the toggle arm refuses typed).
+#[must_use]
+pub fn labels_submenu_page(rows: &[LabelRowInput], kiosk: bool) -> Vec<MenuEntry> {
+    rows.iter()
+        .map(|input| MenuEntry {
+            action: None,
+            label: Cow::Owned(input.title.clone()),
+            description: "Toggles this label on the subject",
+            // The greyed-affordance law: the platform verdict rides
+            // the row (the kiosk posture), never a slint-side gate.
+            enabled: input.commandable && !kiosk,
+            hint: Vec::new(),
+            submenu: None,
+            check: Some(input.check),
+            swatch: Some(input.color.clone()),
+        })
+        .collect()
+}
+
+/// The multi-selection context menu's page (M2b D-5/D-6, ruling 43a):
+/// `object_entries` over the curated multi set (`TASK_CONTEXT_MULTI`
+/// stays the named source of truth), then the `Labels ▸` parent
+/// inserted before the pinned delete row (BF-W-N2 — destructive
+/// last) when the anchor board's roster is non-empty (the
+/// empty-page cascade). `labels` is the anchor-member roster's
+/// projection over the selection.
+#[must_use]
+pub fn multi_context_page(
+    keymap: &Keymap,
+    chain: &[ContextId],
+    ids: &[ActionId],
+    states: &std::collections::BTreeMap<ActionId, bool>,
+    labels: &[LabelRowInput],
+) -> Vec<MenuEntry> {
+    let mut page = object_entries(keymap, chain, ids, states);
+    if labels.is_empty() {
+        return page;
+    }
+    let parent = MenuEntry {
+        action: None,
+        label: Cow::Borrowed(TaskMenuGroup::Labels.label()),
+        description: "Opens this group of actions.",
+        enabled: true,
+        hint: Vec::new(),
+        submenu: Some(Submenu::Task(TaskMenuGroup::Labels)),
+        check: None,
+        swatch: None,
+    };
+    let at = page
+        .iter()
+        .position(|entry| entry.action == Some(ActionId::TaskDelete))
+        .unwrap_or(page.len());
+    page.insert(at, parent);
+    page
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -958,6 +1113,8 @@ mod tests {
                 enabled: true,
                 hint: vec!["Ctrl+Shift+q".to_owned()],
                 submenu: None,
+                check: None,
+                swatch: None,
             },
             "Quit pinned last"
         );
@@ -1883,7 +2040,7 @@ mod tests {
         let chain = [ContextId::Board, ContextId::Global];
         let empty = std::collections::BTreeMap::new();
         let plain = TaskMenuSubject::default();
-        let (_, rows) = task_context_page(&keymap, &chain, plain, &empty, &[]);
+        let (_, rows) = task_context_page(&keymap, &chain, plain, &empty, &[], &[]);
         let ids: Vec<ActionId> = rows.iter().filter_map(|e| e.action).collect();
         assert!(
             !ids.contains(&ActionId::ReminderSnooze)
@@ -1917,7 +2074,7 @@ mod tests {
             tracking_elsewhere: true,
             ..TaskMenuSubject::default()
         };
-        let (bar, rows) = task_context_page(&keymap, &chain, elsewhere, &empty, &[]);
+        let (bar, rows) = task_context_page(&keymap, &chain, elsewhere, &empty, &[], &[]);
         assert!(
             !rows
                 .iter()
@@ -1949,7 +2106,7 @@ mod tests {
             has_reminder_rules: true,
             ..TaskMenuSubject::default()
         };
-        let (_, rows) = task_context_page(&keymap, &chain, subject, &empty, &[]);
+        let (_, rows) = task_context_page(&keymap, &chain, subject, &empty, &[], &[]);
         assert!(
             rows.iter()
                 .any(|e| e.submenu == Some(Submenu::Task(TaskMenuGroup::Convert))),
@@ -1981,7 +2138,7 @@ mod tests {
             is_tracker: true,
             ..TaskMenuSubject::default()
         };
-        let (_, rows) = task_context_page(&keymap, &chain, tracker, &empty, &[]);
+        let (_, rows) = task_context_page(&keymap, &chain, tracker, &empty, &[], &[]);
         let ids: Vec<ActionId> = rows.iter().filter_map(|e| e.action).collect();
         assert!(!ids.contains(&ActionId::TaskComplete));
         assert!(ids.contains(&ActionId::TaskReopen));
@@ -1995,8 +2152,14 @@ mod tests {
         let keymap = standard_keymap();
         let chain = [ContextId::Board, ContextId::Global];
         let empty = std::collections::BTreeMap::new();
-        let (bar, rows) =
-            task_context_page(&keymap, &chain, TaskMenuSubject::default(), &empty, &[]);
+        let (bar, rows) = task_context_page(
+            &keymap,
+            &chain,
+            TaskMenuSubject::default(),
+            &empty,
+            &[],
+            &[],
+        );
         assert!(!bar.is_empty(), "the bar rides the page");
         // Core rows precede the parents; after the first parent only
         // parents and the pinned delete follow.
@@ -2211,6 +2374,7 @@ mod tests {
             TaskMenuSubject::default(),
             &BTreeMap::new(),
             &[],
+            &[],
         );
         assert!(
             task_page
@@ -2279,6 +2443,172 @@ mod tests {
                     "the unbound row invents no hint: {row:?}"
                 ),
             }
+        }
+    }
+
+    /// The Labels family's projection shape (M2b D-5): the parent
+    /// joins after the other families and before the destructive pin;
+    /// the empty roster withholds it entirely (the empty-page
+    /// cascade).
+    #[test]
+    fn the_labels_parent_renders_after_the_families_before_the_delete() {
+        let keymap = standard_keymap();
+        let chain = [ContextId::Board, ContextId::Global];
+        let empty = std::collections::BTreeMap::new();
+        let roster = [label_input(21, "green", LabelCheck::Checked)];
+        let (_, rows) = task_context_page(
+            &keymap,
+            &chain,
+            TaskMenuSubject::default(),
+            &empty,
+            &[],
+            &roster,
+        );
+        let delete_at = rows
+            .iter()
+            .position(|e| e.action == Some(ActionId::TaskDelete))
+            .expect("the delete pin renders");
+        let families: Vec<TaskMenuGroup> = rows[..delete_at]
+            .iter()
+            .filter_map(|e| e.submenu)
+            .map(|sub| match sub {
+                Submenu::Task(family) => family,
+                Submenu::Group(_) => unreachable!("no main-menu parents here"),
+            })
+            .collect();
+        // Declared order holds with Labels LAST (M2b D-5): Convert
+        // withholds for a plain subject (the cascade), the rest
+        // render in order.
+        assert_eq!(
+            families,
+            [
+                TaskMenuGroup::Reminders,
+                TaskMenuGroup::Timers,
+                TaskMenuGroup::Entries,
+                TaskMenuGroup::Labels
+            ],
+            "Labels joins after the registry families"
+        );
+        // The cascade: an empty roster renders no Labels parent.
+        let (_, without) = task_context_page(
+            &keymap,
+            &chain,
+            TaskMenuSubject::default(),
+            &empty,
+            &[],
+            &[],
+        );
+        assert!(
+            without
+                .iter()
+                .all(|e| e.submenu != Some(Submenu::Task(TaskMenuGroup::Labels))),
+            "the empty-roster cascade withholds the Labels parent"
+        );
+    }
+
+    /// The Labels family is engine-derived (M2b D-5): the registry
+    /// walk returns nothing for it (the T-3 contract's boundary —
+    /// the family's children are not registry rows).
+    #[test]
+    fn the_labels_family_page_is_never_a_registry_walk() {
+        let keymap = standard_keymap();
+        let chain = board_chain();
+        let empty = std::collections::BTreeMap::new();
+        let habit = TaskMenuSubject {
+            is_habit: true,
+            ..TaskMenuSubject::default()
+        };
+        for subject in [TaskMenuSubject::default(), habit] {
+            assert_eq!(
+                task_submenu_page(&keymap, &chain, subject, &empty, TaskMenuGroup::Labels),
+                [] as [MenuEntry; 0]
+            );
+        }
+    }
+
+    /// The Labels submenu's page shape (M2b D-7/D-10): one leaf per
+    /// input carrying its check + swatch — the page is ONLY the
+    /// toggle leaves (the D-11 Manage row is DROPPED, operator ruling
+    /// 2026-12-04) — and the desktop page fully enabled.
+    #[test]
+    fn the_labels_submenu_page_composes_leaves() {
+        let inputs = [
+            label_input(21, "green", LabelCheck::Checked),
+            label_input(22, "red", LabelCheck::Unchecked),
+            label_input(23, "blue", LabelCheck::Mixed),
+        ];
+        let page = labels_submenu_page(&inputs, false);
+        assert_eq!(page.len(), inputs.len(), "one leaf per input");
+        for (index, input) in inputs.iter().enumerate() {
+            let leaf = &page[index];
+            assert_eq!(leaf.action, None, "a leaf row never dispatches");
+            assert_eq!(leaf.check, Some(input.check), "the tri-state rides the row");
+            assert_eq!(leaf.swatch, Some(input.color.clone()));
+            assert!(leaf.enabled, "desktop leaves are commandable");
+        }
+    }
+
+    /// The kiosk page greys every leaf (the greyed-affordance law:
+    /// reading is passive, the arm refuses typed — M2b D-11's
+    /// greyed posture, now the leaves alone).
+    #[test]
+    fn the_kiosk_labels_page_greys_every_row() {
+        let inputs = [
+            label_input(21, "green", LabelCheck::Checked),
+            label_input(22, "red", LabelCheck::Unchecked),
+        ];
+        let page = labels_submenu_page(&inputs, true);
+        assert_eq!(page.len(), inputs.len());
+        assert!(
+            page.iter().all(|entry| !entry.enabled),
+            "kiosk greys the leaves"
+        );
+    }
+
+    /// The multi-selection page's Labels parent (M2b D-5/D-6): it
+    /// inserts before the pinned delete row over
+    /// `TASK_CONTEXT_MULTI`, and withholds on an empty roster.
+    #[test]
+    fn the_multi_page_inserts_the_labels_parent_before_the_delete() {
+        let keymap = standard_keymap();
+        let chain = board_chain();
+        let empty = std::collections::BTreeMap::new();
+        let roster = [
+            label_input(21, "green", LabelCheck::Mixed),
+            label_input(22, "red", LabelCheck::Unchecked),
+        ];
+        let page = multi_context_page(&keymap, &chain, TASK_CONTEXT_MULTI, &empty, &roster);
+        let labels_at = page
+            .iter()
+            .position(|e| e.submenu == Some(Submenu::Task(TaskMenuGroup::Labels)))
+            .expect("the Labels parent renders");
+        let delete_at = page
+            .iter()
+            .position(|e| e.action == Some(ActionId::TaskDelete))
+            .expect("the delete pin renders");
+        assert!(
+            labels_at < delete_at,
+            "the parent precedes the destructive pin (BF-W-N2)"
+        );
+        assert_eq!(page.len(), TASK_CONTEXT_MULTI.len() + 1);
+        // The cascade: an empty roster keeps the curated set alone.
+        let bare = multi_context_page(&keymap, &chain, TASK_CONTEXT_MULTI, &empty, &[]);
+        assert_eq!(bare.len(), TASK_CONTEXT_MULTI.len());
+        assert!(
+            bare.iter()
+                .all(|e| e.submenu != Some(Submenu::Task(TaskMenuGroup::Labels)))
+        );
+    }
+
+    /// The row-input fixture: the id addresses the toggle, the title
+    /// is display text (never asserted), the colour is a valid body.
+    fn label_input(raw: u128, title: &str, check: LabelCheck) -> LabelRowInput {
+        LabelRowInput {
+            id: taskboard_domain::LabelId::from_uuid(uuid::Uuid::from_u128(raw)),
+            title: title.to_owned(),
+            color: taskboard_domain::Color::new("31cc7c"),
+            check,
+            commandable: true,
         }
     }
 }
