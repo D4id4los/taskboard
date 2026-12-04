@@ -368,7 +368,7 @@ pub fn mount(
     window
         .global::<Theme>()
         .set_base_scale(settings.scale.get_f32());
-    // The palette push (#1437 D2/D4): the 14 colour tokens join the
+    // The palette push (#1437 D2/D4): the 16 colour tokens join the
     // scale multiplier as the window-construction theme state — the
     // same one-line-per-construction convention (a future second
     // window re-runs it).

@@ -47,7 +47,7 @@ fn extract_colors(source: &str) -> Vec<(String, String, String)> {
 
 /// Parses one `out`/`in-out` `property <color> name: #hex;` line (or
 /// a `Theme.<name>` reference, resolved to the referenced hex). The
-/// `in-out` form is the palette's (#1437 D2): the 14 palette
+/// `in-out` form is the palette's (#1437 D2): the 16 palette
 /// properties are Rust-pushable, so both declaration spellings carry
 /// tokens.
 fn parse_color_property(line: &str) -> Option<(&str, &str)> {
@@ -130,10 +130,25 @@ const BACKGROUND: TokenName = ("Theme", "background");
 const SURFACE: TokenName = ("Theme", "surface");
 const SURFACE_RAISED: TokenName = ("Theme", "surface-raised");
 const SURFACE_HOVER: TokenName = ("Theme", "surface-hover");
+/// The sunken track (M2c option-switcher D-1, #1708): the step below
+/// `background` that option-switcher containers sink to — what the
+/// unselected segments show.
+const SURFACE_SUNKEN: TokenName = ("Theme", "surface-sunken");
+/// The selected option-switcher segment's fill (M2c D-1, #1708): the
+/// per-palette selection anchor — dark ≡ raised's value, light ≡
+/// background's value. The palette data carries the asymmetry;
+/// widgets bind one token.
+const SELECTION_FILL: TokenName = ("Theme", "selection-fill");
 
 /// The surface ladders the pair table expands over — one row per
 /// (foreground × surface) at the ladder's class.
-const EVERY_SURFACE: &[TokenName] = &[BACKGROUND, SURFACE, SURFACE_RAISED, SURFACE_HOVER];
+const EVERY_SURFACE: &[TokenName] = &[
+    BACKGROUND,
+    SURFACE,
+    SURFACE_RAISED,
+    SURFACE_HOVER,
+    SURFACE_SUNKEN,
+];
 /// The base surfaces: backgrounds a foreground can sit on without an
 /// interaction lift onto the raised/hover steps.
 const BASE_SURFACES: &[TokenName] = &[BACKGROUND, SURFACE];
@@ -147,6 +162,9 @@ const PAIR_LADDERS: &[(TokenName, &[TokenName], MinRatio)] = &[
     (("Theme", "text-primary"), EVERY_SURFACE, MinRatio::Body),
     // Large: display/title ride text-primary over the window background.
     (("Theme", "text-primary"), &[BACKGROUND], MinRatio::Large),
+    // M2c D-1: the selected segment's fill carries the primary label —
+    // the selected side of the option-switcher's tone flip.
+    (("Theme", "text-primary"), &[SELECTION_FILL], MinRatio::Body),
     // Hover is a surface: the interactive icon/text colours that lift
     // onto it must stay readable while the hover cue shows.
     (("Theme", "text-secondary"), EVERY_SURFACE, MinRatio::Body),
@@ -162,7 +180,14 @@ const PAIR_LADDERS: &[(TokenName, &[TokenName], MinRatio)] = &[
     (("Semantic", "offline"), BASE_SURFACES, MinRatio::Body),
     // Non-text: focus ring, borders, sync indicator.
     (("Theme", "focus-ring"), BASE_SURFACES, MinRatio::NonText),
-    (("Semantic", "focus-ring"), BASE_SURFACES, MinRatio::NonText),
+    // The Semantic focus ring is the one widgets bind (the M2c segment
+    // ring paints inside the selection, over the sunken track): base
+    // surfaces + the two M2c D-1 selection-side surfaces.
+    (
+        ("Semantic", "focus-ring"),
+        &[BACKGROUND, SURFACE, SURFACE_SUNKEN, SELECTION_FILL],
+        MinRatio::NonText,
+    ),
     // The border's raised/hover legs (#1414; #1450's remediation raised
     // the dark border token to 0x7b8297): the border renders around
     // cards and lifted controls, so every surface it can render on is
@@ -176,8 +201,9 @@ const PAIR_LADDERS: &[(TokenName, &[TokenName], MinRatio)] = &[
 ];
 
 /// The pair table: every text-bearing foreground × every surface it
-/// renders on, plus the non-text pairs — 37 rows, expanded from
-/// [`PAIR_LADDERS`].
+/// renders on, plus the non-text pairs — 47 rows, expanded from
+/// [`PAIR_LADDERS`] (the M2c D-1 growth: `surface-sunken` joins
+/// [`EVERY_SURFACE`] and the selection-side legs join).
 fn pairs() -> Vec<(TokenName<'static>, TokenName<'static>, MinRatio)> {
     let expanded: Vec<_> = PAIR_LADDERS
         .iter()
@@ -200,8 +226,9 @@ fn pairs() -> Vec<(TokenName<'static>, TokenName<'static>, MinRatio)> {
     );
     assert_eq!(
         expanded.len(),
-        37,
-        "pair table size (ladder change → recount)"
+        47,
+        "pair table size (ladder change → recount; the M2c D-1 \
+         expansion's mechanical total — the plan's hand count)"
     );
     expanded
 }
@@ -231,8 +258,10 @@ const CHIP_TONES: &[(&str, TokenName)] = &[
     ("offline", ("Semantic", "offline")),
 ];
 
-/// Every surface the 0.2-alpha `tone-fill` composite can sit on.
-const CHIP_SURFACES: &[TokenName] = &[SURFACE, SURFACE_RAISED, SURFACE_HOVER];
+/// Every surface the 0.2-alpha `tone-fill` composite can sit on
+/// (M2c D-1: `surface-sunken` joins — the chips can sit on the sunken
+/// track inside the editors).
+const CHIP_SURFACES: &[TokenName] = &[SURFACE, SURFACE_RAISED, SURFACE_HOVER, SURFACE_SUNKEN];
 
 /// The `Tone` variant names as declared in the theme file's `Tone`
 /// enum — the same vocabulary the chip markup dispatches on.
@@ -280,6 +309,8 @@ fn light_lookup(name: TokenName) -> String {
         ("Theme", "surface") => hex(p.surface),
         ("Theme", "surface-raised") => hex(p.surface_raised),
         ("Theme", "surface-hover") => hex(p.surface_hover),
+        ("Theme", "surface-sunken") => hex(p.surface_sunken),
+        ("Theme", "selection-fill") => hex(p.selection_fill),
         ("Theme", "text-primary") => hex(p.text_primary),
         ("Theme", "text-secondary") | ("Semantic", "offline") => hex(p.text_secondary),
         ("Theme", "border") => hex(p.border),
@@ -411,6 +442,8 @@ fn extractor_finds_every_declared_theme_token() {
         "Theme.surface",
         "Theme.surface-raised",
         "Theme.surface-hover",
+        "Theme.surface-sunken",
+        "Theme.selection-fill",
         "Theme.text-primary",
         "Theme.text-secondary",
         "Theme.border",
@@ -480,7 +513,29 @@ fn wcag_math_is_sanity_anchored() {
     // Black on white is exactly 21:1.
     assert!((contrast_ratio("000000", "ffffff") - 21.0).abs() < 1e-9);
     // Same colour is exactly 1:1.
-    assert!((contrast_ratio("123456", "123456") - 1.0).abs() < 1e-9);
+    assert!((contrast_ratio("123456", "123456") - 1.0).abs() < 1.0e-9);
+}
+
+/// The D-1 selection pair pin (M2c option-switcher plan 2026-12-04
+/// D-1, #1708): `selection-fill` over `surface-sunken` measures
+/// 1.31:1 dark / 1.29:1 light — the strongest reachable step while
+/// every token-test floor holds (the plan's "why not 3:1"
+/// computation). Pinned exact to 2dp so a future palette tune cannot
+/// silently shrink the pair: state legibility rides this fill step
+/// PLUS the label tone flip, and a shrunk fill step weakens the
+/// composite cue the operator approved.
+#[test]
+fn the_selection_pair_pins_the_d1_numbers() {
+    for (tag, expected) in [(PaletteTag::SlintDefaults, 1.31), (PaletteTag::Light, 1.29)] {
+        let lookup = |name: TokenName| palette_lookup(tag, name);
+        let ratio = contrast_ratio(&lookup(SELECTION_FILL), &lookup(SURFACE_SUNKEN));
+        let rounded = (ratio * 100.0).round() / 100.0;
+        assert_eq!(
+            rounded, expected,
+            "{tag:?}: the selection-fill/surface-sunken pair is {ratio:.4}:1, \
+             off the D-1 pin {expected}:1"
+        );
+    }
 }
 
 #[test]
@@ -535,7 +590,7 @@ fn every_chip_fill_pair_meets_body_minimum() {
         declared.iter().map(String::as_str).collect::<Vec<_>>(),
         "chip tone ladder ↔ declared Tone enum (plan D4 completeness)"
     );
-    // 8 declared tones × 3 chip surfaces, evaluated over both palettes.
+    // 8 declared tones × 4 chip surfaces, evaluated over both palettes.
     let chip_pairs = CHIP_TONES
         .iter()
         .flat_map(|(name, tone_token)| {
@@ -546,7 +601,7 @@ fn every_chip_fill_pair_meets_body_minimum() {
         .collect::<Vec<_>>();
     assert_eq!(
         chip_pairs.len(),
-        24,
+        32,
         "chip pair count (tone/surface change → recount)"
     );
     for (tone, tone_token, surface_token) in chip_pairs {
@@ -591,6 +646,8 @@ fn the_slint_defaults_mirror_the_dark_palette() {
         ("Theme", "surface", dark.surface),
         ("Theme", "surface-raised", dark.surface_raised),
         ("Theme", "surface-hover", dark.surface_hover),
+        ("Theme", "surface-sunken", dark.surface_sunken),
+        ("Theme", "selection-fill", dark.selection_fill),
         ("Theme", "text-primary", dark.text_primary),
         ("Theme", "text-secondary", dark.text_secondary),
         ("Theme", "border", dark.border),

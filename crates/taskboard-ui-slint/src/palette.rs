@@ -6,8 +6,8 @@
 #![allow(clippy::unreadable_literal)]
 #![allow(clippy::cast_possible_truncation)]
 
-//! The palette data (design §2/D1–D2, #1437): the 14 colour tokens —
-//! the 9 `Theme` palette colours plus the 5 `Semantic` state literals —
+//! The palette data (design §2/D1–D2, #1437): the 16 colour tokens —
+//! the 11 `Theme` palette colours plus the 5 `Semantic` state literals —
 //! as Rust data, pushed into the generated `Theme`/`Semantic` globals.
 //!
 //! The two palettes:
@@ -41,7 +41,8 @@
 //! contrast-check → push. None of this module's shape is wasted on
 //! the deferred subsystem — see backlog issue #1441.
 
-/// The 14-colour palette table (design D1). RGB cells are `0xRRGGBB`;
+/// The 16-colour palette table (design D1; the M2c D-1 selection pair
+/// joins it, #1708). RGB cells are `0xRRGGBB`;
 /// hex literals stay unseparated (colour-reading convention — the
 /// lint's allow is deliberate, palette-wide).
 /// the scrim is `0xRRGGBBAA` (translucent wash — never a text
@@ -56,6 +57,21 @@ pub struct Palette {
     pub surface_raised: u32,
     /// The hover step (the token tests' distinctness guard).
     pub surface_hover: u32,
+    /// The sunken track under unselected option-switcher segments
+    /// (M2c D-1, #1708): the step *below* `background` that
+    /// option-switcher containers sink to — the interior track the
+    /// unselected segments show.
+    pub surface_sunken: u32,
+    /// The selected option-switcher segment's fill (M2c D-1, #1708):
+    /// the per-palette selection anchor — dark ≡ `surface_raised`'s
+    /// value (zero dark-side fill change), light ≡ `background`'s
+    /// value (the white island): the "selected pops out of the sunken
+    /// track" metaphor. The pair vs `surface_sunken` measures 1.31:1
+    /// dark / 1.29:1 light, pinned exact to 2dp by
+    /// `token_tests::the_selection_pair_pins_the_d1_numbers` — the
+    /// strongest reachable step while every token-test floor holds.
+    /// The palette data carries the asymmetry; widgets bind one token.
+    pub selection_fill: u32,
     pub text_primary: u32,
     pub text_secondary: u32,
     pub border: u32,
@@ -77,6 +93,8 @@ impl Palette {
         surface: 0x1d2028,
         surface_raised: 0x262a35,
         surface_hover: 0x303545,
+        surface_sunken: 0x101218,
+        selection_fill: 0x262a35,
         text_primary: 0xe8eaf0,
         text_secondary: 0xa6abbd,
         border: 0x7b8297,
@@ -102,6 +120,8 @@ impl Palette {
         surface: 0xf7f8f8,
         surface_raised: 0xeef0f2,
         surface_hover: 0xe2e6ea,
+        surface_sunken: 0xdfe3e8,
+        selection_fill: 0xffffff,
         text_primary: 0x333333,
         text_secondary: 0x5f6368,
         border: 0x6b7280,
@@ -208,9 +228,9 @@ impl ThemeName {
     }
 }
 
-/// Pushes a palette into the generated globals (design D2): the 9
+/// Pushes a palette into the generated globals (design D2): the 11
 /// `Theme` palette properties plus the 5 `Semantic` state literals.
-/// ~14 setter calls — the live-push cost (D4: no window rebuild, no
+/// ~16 setter calls — the live-push cost (D4: no window rebuild, no
 /// restart; the `SetScale` precedent).
 pub(crate) fn apply(window: &crate::AppWindow, palette: &Palette) {
     use crate::Semantic as SemanticGlobal;
@@ -226,6 +246,8 @@ pub(crate) fn apply(window: &crate::AppWindow, palette: &Palette) {
     theme.set_surface(color(palette.surface));
     theme.set_surface_raised(color(palette.surface_raised));
     theme.set_surface_hover(color(palette.surface_hover));
+    theme.set_surface_sunken(color(palette.surface_sunken));
+    theme.set_selection_fill(color(palette.selection_fill));
     theme.set_text_primary(color(palette.text_primary));
     theme.set_text_secondary(color(palette.text_secondary));
     theme.set_border(color(palette.border));
