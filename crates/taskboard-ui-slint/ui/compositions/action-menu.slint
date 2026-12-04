@@ -71,6 +71,13 @@ export component ActionMenu inherits Rectangle {
     // True for the fly-out instance: its facts mirror into the
     // global's flyout-* slots (round-1 D6).
     in property <bool> is-flyout: false;
+    // True for the instance hosted by `AnchoredOverlayHost` (#1406):
+    // the host owns `MenuPanelFacts` from its `panel-*` seams — the
+    // hosted instance's element-local `self.x`/`self.y` are (0, 0)
+    // (the host-panel trap, the flyout-host note), so its mirror must
+    // stay off. Standalone mounts (the fly-out, the menu-shell probe)
+    // keep the default `false` and mirror unchanged.
+    in property <bool> host-managed-facts: false;
     callback invoke-entry(int);
     callback invoke-submenu-entry(int);
     callback level-back();
@@ -117,9 +124,14 @@ export component ActionMenu inherits Rectangle {
     changed width => { self.mirror-facts(); }
     changed height => { self.mirror-facts(); }
 
-    // One mirror for both instances: the fly-out writes the flyout-*
-    // slots, the root panel the plain ones.
+    // One mirror for both standalone instances: the fly-out writes
+    // the flyout-* slots, the root panel the plain ones. The
+    // host-managed instance (#1406) never mirrors — its element-local
+    // origin is the host panel's, not the window's.
     public function mirror-facts() {
+        if (root.host-managed-facts) {
+            return;
+        }
         if (root.is-flyout) {
             MenuPanelFacts.flyout-x = self.x;
             MenuPanelFacts.flyout-y = self.y;

@@ -619,6 +619,160 @@ fn a_mouse_row_invocation_routes_and_closes() {
     });
 }
 
+/// #1406 — the hosted action menu (the hand-rolled `menu-backdrop` +
+/// panel geometry retired onto `AnchoredOverlayHost`): the panel's
+/// width law, its anchor, and the dismissal grammar survive the
+/// migration. The width cap bounds the panel in `[320, 560]` with the
+/// 304 narrow fallback at 320px; a click on the panel's own row
+/// routes (the panel's content rides above the host's dismissal
+/// layer, never displaced by it); a left-click AND a right-press
+/// outside dismiss with zero commands; the fly-out sits left of the
+/// root panel's facts with the facts non-zero (the host-mirrored
+/// geometry, not the host-local `(0, 0)`), and an outside click in
+/// the two-tier state still closes the whole menu.
+#[test]
+#[allow(clippy::too_many_lines)] // the three-geometry walk is the contract's length
+fn action_menu_host_preserves_width_cap_flyout_anchor_and_dismissal() {
+    let (_fixture, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        #[allow(clippy::cast_precision_loss)]
+        for (width, height) in [(1000u32, 900u32), (600, 800), (320, 400)] {
+            #[allow(clippy::cast_precision_loss)]
+            let (win_w, win_h) = (width as f32, height as f32);
+            harness.driver.set_window_size(width, height);
+            harness.press(ActionId::AppMenu);
+            harness.driver.advance_time(0);
+            assert!(keyboard(&*harness).get_menu_open());
+            let (x, y, w, h) = (
+                facts(&*harness).get_x(),
+                facts(&*harness).get_y(),
+                facts(&*harness).get_width(),
+                facts(&*harness).get_height(),
+            );
+            if width == 320 {
+                assert_eq!(w, 304.0, "the narrow fallback spans minus margins");
+            } else {
+                assert!(
+                    (320.0..=560.0).contains(&w),
+                    "the width cap bounds the panel at {width}x{height}: {w}"
+                );
+            }
+            assert!(
+                x >= 8.0 && x + w <= win_w - 8.0 && y >= 8.0 && y + h <= win_h - 8.0,
+                "the anchored panel stays inside the margins at {width}x{height}: \
+                 [{x}, {y}, {}, {}]",
+                x + w,
+                y + h,
+            );
+
+            // The inside leg: the panel's own row receives the click
+            // (a dismissal layer above it would zero the counter). At
+            // the compact narrow geometry the pinned Quit row sits
+            // below the Flickable's fold — the a11y query addresses
+            // the visible rows only (the pre-existing scrolled-a11y
+            // posture; the keyboard walk scrolls it into view) — so
+            // the inside leg runs where the row is addressable.
+            if harness.driver.find_by_label("Quit taskboard").is_some() {
+                let quits_before = harness.handle.quit_requests();
+                harness.driver.click_by_label("Quit taskboard");
+                assert_eq!(
+                    harness.handle.quit_requests(),
+                    quits_before + 1,
+                    "the inside click routed the row, not the dismissal"
+                );
+                assert!(
+                    !keyboard(&*harness).get_menu_open(),
+                    "the row invocation closed the menu"
+                );
+                harness.assert_commands(&[]);
+            }
+
+            // The outside legs: left-click and right-press dismiss
+            // clean (zero commands — the destructive-role law). The
+            // skipped inside leg leaves the menu open — settle it
+            // first (AppMenu is not a menu-chain binding).
+            if keyboard(&*harness).get_menu_open() {
+                harness.stroke(parse("Escape").expect("Escape"));
+                harness.driver.advance_time(0);
+                assert!(!keyboard(&*harness).get_menu_open());
+            }
+            harness.press(ActionId::AppMenu);
+            harness.driver.advance_time(0);
+            assert!(keyboard(&*harness).get_menu_open());
+            // The outside point: left-edge mid-height on the tall
+            // windows, the toolbar band above the panel on the 400px
+            // one (the panel top sits at the hamburger's bottom gap).
+            #[allow(clippy::cast_precision_loss)]
+            let (outside_x, outside_y) = if win_h > 460.0 {
+                (10.0, 450.0)
+            } else {
+                (160.0, 20.0)
+            };
+            harness.driver.click_at(outside_x, outside_y);
+            assert!(
+                !keyboard(&*harness).get_menu_open(),
+                "a left outside click dismisses at {width}x{height}"
+            );
+            harness.assert_commands(&[]);
+
+            harness.press(ActionId::AppMenu);
+            harness.driver.advance_time(0);
+            assert!(keyboard(&*harness).get_menu_open());
+            harness.driver.right_press_at(outside_x, outside_y);
+            harness.driver.advance_time(0);
+            assert!(
+                !keyboard(&*harness).get_menu_open(),
+                "a right outside press dismisses at {width}x{height}"
+            );
+            harness.assert_commands(&[]);
+        }
+
+        // The fly-out leg (regular/expansive only): walk to the first
+        // submenu parent and open the group page.
+        harness.driver.set_window_size(1000, 900);
+        harness.press(ActionId::AppMenu);
+        let parent_index = (0..{
+            let entries = keyboard(&*harness).get_menu_entries();
+            entries.row_count()
+        })
+            .find(|i| {
+                keyboard(&*harness)
+                    .get_menu_entries()
+                    .row_data(*i)
+                    .expect("row")
+                    .submenu
+            })
+            .expect("the root page carries submenu parents");
+        for _ in 0..parent_index {
+            harness.press(ActionId::MenuNext);
+        }
+        harness.press(ActionId::MenuInvoke);
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(&*harness).get_menu_active_group() >= 0,
+            "the group page opened"
+        );
+        assert!(
+            facts(&*harness).get_flyout_width() > 0.0,
+            "the fly-out mounted"
+        );
+        assert!(facts(&*harness).get_x() > 0.0, "the facts are mirrored");
+        assert!(
+            facts(&*harness).get_flyout_x() + facts(&*harness).get_flyout_width()
+                <= facts(&*harness).get_x(),
+            "the fly-out sits left of the root panel"
+        );
+        // An outside click in the two-tier state closes the whole
+        // menu clean.
+        harness.driver.click_at(10.0, 450.0);
+        assert!(
+            !keyboard(&*harness).get_menu_open(),
+            "the outside click closes the two-tier menu"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
 /// Undo v1 surfaces (undo/2, ADR 0019) — J-1: the undo rows grey from
 /// the published `UndoView`: an empty line renders both rows disabled;
 /// a published `can_undo`/`can_redo` view enables them while the menu
