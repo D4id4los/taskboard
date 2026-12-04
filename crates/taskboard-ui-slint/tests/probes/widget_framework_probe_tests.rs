@@ -655,6 +655,167 @@ fn the_closed_hosts_leave_no_anatomy_behind() {
     });
 }
 
+// ---- #1406: the panel width cap and the on-anchor placement arm ----
+
+/// Forces the testing backend's geometry pass after a property push
+/// (the `open_anchored` idiom, minus the open bit).
+fn settle(window: &WidgetFrameworkProbeWindow) {
+    advance_probe_clock(0);
+    window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(1.0, 1.0),
+        });
+    advance_probe_clock(0);
+}
+
+/// Re-arms the on-anchor host for the next band press.
+fn reopen_on_anchor(window: &WidgetFrameworkProbeWindow) {
+    window.set_on_anchor_open(true);
+    settle(window);
+}
+
+/// The width law's cap term (#1406): by default (the effectively
+/// unbounded severing token) content lifts the panel to its natural
+/// width; an explicit `panel-max-width` bounds only that growth term;
+/// the outer viewport margin still wins on narrow windows.
+#[test]
+fn g_anchored_panel_max_width_caps_content_growth_while_default_is_uncapped() {
+    run_probe(|window| {
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1000.0, 900.0));
+        window.set_probe_content_width(700.0);
+        window.set_probe_overlay_preferred(320.0);
+        open_anchored(window);
+        // The default cap leaves the content lift untouched.
+        assert!(
+            (window.get_a_panel_w() - 700.0).abs() < 0.01,
+            "the default cap is unbounded: {}",
+            window.get_a_panel_w()
+        );
+        // The cap bounds the content term; the preferred floor stays.
+        window.set_probe_overlay_max_width(560.0);
+        settle(window);
+        assert!(
+            (window.get_a_panel_w() - 560.0).abs() < 0.01,
+            "the cap bounds the content growth: {}",
+            window.get_a_panel_w()
+        );
+        // The outer viewport margin still wins on narrow windows.
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(320.0, 900.0));
+        settle(window);
+        assert!(
+            (window.get_a_panel_w() - 304.0).abs() < 0.01,
+            "the narrow fallback spans the window minus margins: {}",
+            window.get_a_panel_w()
+        );
+    });
+}
+
+/// The on-anchor placement arm (#1406): the panel pins to the exact
+/// anchor rect (never flips), an inside click passes through the
+/// transparent TouchArea-free panel to the live element beneath, and
+/// each of the four outside bands (plus a right-down) dismisses
+/// exactly once and closes.
+#[test]
+fn g_anchored_on_anchor_places_on_rect_passes_inside_clicks_and_dismisses_on_all_four_strips() {
+    run_probe(|window| {
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1000.0, 900.0));
+        window.set_on_anchor_open(true);
+        settle(window);
+        // The panel is the anchor rect, verbatim.
+        assert_eq!(window.get_oa_panel_x(), window.get_anchor_x());
+        assert_eq!(window.get_oa_panel_y(), window.get_anchor_y());
+        assert_eq!(window.get_oa_panel_w(), window.get_anchor_w());
+        assert_eq!(window.get_oa_panel_h(), window.get_anchor_h());
+        assert!(!window.get_oa_flipped(), "on-anchor never flips");
+        // The inside click passes through to the live anchor control.
+        let cx = window.get_anchor_x() + window.get_anchor_w() / 2.0;
+        let cy = window.get_anchor_y() + window.get_anchor_h() / 2.0;
+        click(window, cx, cy);
+        assert_eq!(
+            window.get_anchor_clicked_count(),
+            1,
+            "the inside click reaches the live anchor control"
+        );
+        assert_eq!(
+            window.get_on_anchor_dismissed_count(),
+            0,
+            "the inside click never dismisses"
+        );
+        assert!(window.get_on_anchor_open(), "the host stays open");
+
+        // Each outside band: the press dismisses exactly once (no
+        // double-fire), the close lands, and the host re-arms for the
+        // next band.
+        let (ax, ay, aw, ah) = (
+            window.get_anchor_x(),
+            window.get_anchor_y(),
+            window.get_anchor_w(),
+            window.get_anchor_h(),
+        );
+        // Above.
+        reopen_on_anchor(window);
+        click(window, cx, ay - 4.0);
+        assert_eq!(window.get_on_anchor_dismissed_count(), 1);
+        assert!(!window.get_on_anchor_open(), "the above strip closes");
+        // Below.
+        reopen_on_anchor(window);
+        click(window, cx, ay + ah + 4.0);
+        assert_eq!(window.get_on_anchor_dismissed_count(), 2);
+        assert!(!window.get_on_anchor_open(), "the below strip closes");
+        // Left.
+        reopen_on_anchor(window);
+        click(window, ax - 4.0, cy);
+        assert_eq!(window.get_on_anchor_dismissed_count(), 3);
+        assert!(!window.get_on_anchor_open(), "the left strip closes");
+        // Right.
+        reopen_on_anchor(window);
+        click(window, ax + aw + 4.0, cy);
+        assert_eq!(window.get_on_anchor_dismissed_count(), 4);
+        assert!(!window.get_on_anchor_open(), "the right strip closes");
+        // Right-down outside (the r4 D2 parity): fires on the down
+        // half, once.
+        reopen_on_anchor(window);
+        right_press(window, 500.0, 500.0);
+        assert_eq!(window.get_on_anchor_dismissed_count(), 5);
+        assert!(!window.get_on_anchor_open(), "the right-down closes");
+    });
+}
+
+/// The closed on-anchor host leaves no dismissal anatomy: with the
+/// host shut, neither an outside click nor a right-down fires
+/// `dismissed` — and after an open/close round-trip the strips are
+/// unmounted with it.
+#[test]
+fn g_anchored_on_anchor_closed_leaves_no_dismiss_strips() {
+    run_probe(|window| {
+        // Never opened: any outside click lands inert.
+        click(window, 500.0, 500.0);
+        assert_eq!(window.get_on_anchor_dismissed_count(), 0);
+        right_press(window, 500.0, 500.0);
+        assert_eq!(window.get_on_anchor_dismissed_count(), 0);
+        // One open/close round-trip through the below strip: the
+        // follow-up click finds no lingering strip.
+        window.set_on_anchor_open(true);
+        settle(window);
+        click(window, 500.0, 500.0);
+        assert_eq!(window.get_on_anchor_dismissed_count(), 1);
+        assert!(!window.get_on_anchor_open());
+        click(window, 500.0, 500.0);
+        assert_eq!(
+            window.get_on_anchor_dismissed_count(),
+            1,
+            "no lingering strips after the close"
+        );
+    });
+}
+
 // ---- W3: the TextButton catalogue (plan §7 step 1; #950) ----------
 // The button grammar's laws on the primitive: the tab stop + the
 // `Return`/`Space` activation (the single keyboard copy), the one gate

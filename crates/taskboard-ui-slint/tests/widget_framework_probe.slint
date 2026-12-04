@@ -31,9 +31,12 @@ export { TooltipState }
 export component WidgetFrameworkProbeWindow inherits Window {
     // The window-default tokens (the token lint forbids literal px
     // outside the theme; the tests read the realized size through the
-    // `win-w`/`win-h` seams).
-    width: Theme.window-default-width;
-    height: Theme.window-default-height;
+    // `win-w`/`win-h` seams). Preferred, never bound `width:`/`height:`
+    // — the AppWindow review invariant: a Window size binding
+    // re-asserts over every platform resize, so the probes that
+    // resize mid-test would read a stale root size.
+    preferred-width: Theme.window-default-width;
+    preferred-height: Theme.window-default-height;
     background: Theme.background;
 
     // ---- Fixture controls (set from Rust) ---------------------------
@@ -56,6 +59,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
     in-out property <length> anchor-h: Theme.space-6;
     in-out property <OverlayPlacement> probe-placement: OverlayPlacement.auto;
     in-out property <length> probe-overlay-preferred: Theme.menu-min-width;
+    in-out property <length> probe-overlay-max-width: Theme.layout-severing-max-width;
     in-out property <length> probe-content-width: Theme.space-15;
     in-out property <length> probe-content-height: Theme.space-7;
 
@@ -86,6 +90,9 @@ export component WidgetFrameworkProbeWindow inherits Window {
     in-out property <int> invoked-count: 0;
     in-out property <int> invoked-index: -1;
     in-out property <int> anchored-dismissed-count: 0;
+    in-out property <bool> on-anchor-open: false;
+    in-out property <int> on-anchor-dismissed-count: 0;
+    in-out property <int> anchor-clicked-count: 0;
     in-out property <int> button-clicked-count: 0;
     in-out property <int> check-toggled-count: 0;
     in-out property <int> check2-toggled-count: 0;
@@ -119,6 +126,13 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <length> a-panel-h: anchored.panel-height;
     out property <bool> a-flipped: anchored.flipped;
     out property <int> a-mask-extent: anchored.mask-extent;
+    // The on-anchor host's seams (#1406): the placed panel rect (the
+    // exact anchor rect) and the flip verdict (always false there).
+    out property <length> oa-panel-x: anchored-on-anchor.panel-x;
+    out property <length> oa-panel-y: anchored-on-anchor.panel-y;
+    out property <length> oa-panel-w: anchored-on-anchor.panel-width;
+    out property <length> oa-panel-h: anchored-on-anchor.panel-height;
+    out property <bool> oa-flipped: anchored-on-anchor.flipped;
     // The sibling stack's witness rects (G-9).
     out property <length> sib0-y: witness0.y;
     out property <length> sib1-y: witness1.y;
@@ -211,6 +225,14 @@ export component WidgetFrameworkProbeWindow inherits Window {
         background: Theme.surface;
         accessible-role: AccessibleRole.button;
         accessible-label: "Anchor";
+        // The on-anchor pass-through witness (#1406): the live
+        // interactive element beneath the host's transparent panel —
+        // an inside click must land here, never on a host absorber.
+        anchor-hit := TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => { root.anchor-clicked-count += 1; }
+        }
     }
     witness-layout := VerticalLayout {
         x: Theme.space-2;
@@ -359,6 +381,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
         viewport-floor: root.viewport-floor;
         placement: root.probe-placement;
         panel-preferred-width: root.probe-overlay-preferred;
+        panel-max-width: root.probe-overlay-max-width;
         walk-stops: 1;
         dismissed => {
             root.anchored-dismissed-count += 1;
@@ -368,6 +391,28 @@ export component WidgetFrameworkProbeWindow inherits Window {
             width: root.probe-content-width;
             height: root.probe-content-height;
             background: Theme.surface-raised;
+        }
+    }
+
+    // ---- The on-anchor proof mount (#1406) ---------------------------
+    // The `on-anchor` placement arm, mounted with empty `@children`:
+    // the panel is a transparent, TouchArea-free rect pinned to the
+    // exact anchor rect, the four light-dismiss strips band its
+    // complement, and an inside click falls through to the fixture's
+    // `anchor-hit` (the pass-through proof at the lowest layer).
+    anchored-on-anchor := AnchoredOverlayHost {
+        open: root.on-anchor-open;
+        placement: OverlayPlacement.on-anchor;
+        anchor-x: root.anchor-x;
+        anchor-y: root.anchor-y;
+        anchor-width: root.anchor-w;
+        anchor-height: root.anchor-h;
+        viewport-width: root.win-w;
+        viewport-floor: root.viewport-floor;
+        walk-stops: 1;
+        dismissed => {
+            root.on-anchor-dismissed-count += 1;
+            root.on-anchor-open = false;
         }
     }
 
