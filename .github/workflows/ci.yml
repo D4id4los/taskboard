@@ -48,6 +48,16 @@ jobs:
           python3 scripts/check_slint_tokens.py --self-test
           python3 scripts/check_slint_tokens.py
 
+      - name: Mockup sheet token check
+        # The AGENTS §7 mockup-sheet rule's drift gate: the committed
+        # template's embedded token block must equal what
+        # scripts/mockup-tokens.py would emit from ui/theme.slint +
+        # src/palette.rs (a palette change that forgot to regenerate
+        # the template fails here). Instant, no build.
+        run: |
+          python3 scripts/mockup-tokens.py --self-test
+          python3 scripts/mockup-tokens.py --check
+
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 

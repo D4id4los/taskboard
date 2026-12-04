@@ -40,3 +40,8 @@ taskboard.toml.local
 
 # Org-mode exports
 *.html
+# ...but the GUI mockup deliverables are tracked (AGENTS §7 mockup-sheet
+# rule): the template and the dated mockup sheets. Committed with plain
+# `git add` — the two 2026-12-04 precedent sheets needed `git add -f`.
+!.artifacts/templates/*.html
+!.artifacts/reports/*-mockups.html
