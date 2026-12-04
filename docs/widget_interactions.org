@@ -422,6 +422,72 @@ chunk M3b-1a); the journeys pin the four load-bearing verdicts
 of this table (sanctioned-by-law / re-anchored / forward-rebuilt /
 made-exclusive per pair) is stage B, after the ruling.
 
+* The single key scope (§5.1) — the key-scope containment law (#870)
+
+Intake: =#870= ("the menu panel mounts outside the single key scope").
+The issue's headline premise is RESOLVED on =origin/main= — this
+section records the law and the pins; stage A changed no behavior.
+
+The law (§5.1): slint's key delivery tunnels the event from the
+focused item's ancestors down (capture) and back up, so the ONE key
+path must wrap the whole tree: =key-root := FocusScope=
+(=app-window.slint=, the window's =forward-focus= target, focused at
+init) contains the chrome, the views, AND every window-level overlay
+host. The scope's own capture arm
+(=capture-key-pressed => intercept-key ? accept : reject=) is the
+single keyboard entry; a host carries no key handlers of its own.
+
+The containment facts, pinned structurally by
+=tests/inventory/menu_key_scope_inventory.rs= (with the stacking
+inventory's mount-order list):
+
+- The menu host block (=if (KeyboardState.menu-open): menu-host :=
+  AnchoredOverlayHost=, PR #1800's hosted menu) sits exactly one brace
+  level inside =key-root= — a sibling of the chrome layout. The
+  issue's "sibling of key-root" shape was the original 2026-10-15
+  layout, superseded when the §5.1 chrome-inside move landed; the
+  claim was already stale when the issue was triaged.
+- EVERY window-level host-family head (=AnchoredOverlayHost=,
+  =ModalDialogHost=, =ActionMenu=, =TooltipPanel=) lives inside the
+  =key-root= span — there are no out-of-scope popups left, so the
+  issue's second option (a documented window key-forward contract for
+  out-of-scope popups) is moot.
+- Consequence: physical slint focus on any element inside the menu
+  panel cannot dead-end the raw keys — the capture tunnel visits the
+  focused row's ancestors, and =key-root= is one of them. The
+  D-M3-era worry (a physical grab "outside the scope" dead-ending raw
+  keys) has no live mis-mount left to attach to.
+
+The menu's keyboard contract: the shell cursor. =:= opens,
+=j=/=k= (and arrows per preset) move =KeyboardState.menu-selected-index=,
+Return invokes, Escape dismisses — raw-key delivery through the root
+capture scope, no slint physical focus involved (pinned by the T25
+unit journey, =keymap_adapter_tests::
+injected_keys_open_navigate_and_invoke_the_menu=, which runs in every
+suite). This is the keyboard-first law's satisfaction record: the
+menu's cursor grammar is a K4 cursor/walk family, and the menu law's
+pointer-side posture is pinned by
+=focus_coverage::menu_has_no_pointer_only_controls=.
+
+The residual question (open, under-watch): physical focus ON menu
+rows. No widget inside the menu panel takes slint physical focus
+today; the D-M3 attempt (a physical grab onto the row scopes, commit
+024dadb3, removed in ab1215fe) failed on the null platform with slint
+resetting focus on unrealized layouts. The stage-A probe
+(=menu_shell_probe.slint= T6 + =probes/menu_shell_probe_tests.rs::the_dm3_grab_never_dead_ends_the_root_capture_on_the_hosted_mount=)
+re-arms that grab verbatim against the hosted-mount grammar and
+asserts the capture still receives the key. Recorded stage-A outcome
+(2026-12-04, the null platform): the probe PASSES — the dead-end does
+NOT reproduce on the hosted-mount grammar, so the residual shrinks to
+"no journey coverage for a path nothing uses" and close-as-resolved
+firms up as the recommendation. A future physical-focus
+chunk (focus rings on rows are user-visible) must cite a fresh UX
+journey plan before a dispatch plan chunks it; the recommended
+operator default is to keep the cursor-only law and hold the issue
+open as under-watch. #1125's "hand mount" vehicle is overtaken by
+events (#1800 hosted the menu on =AnchoredOverlayHost=; no new host
+placement modes) — closure or re-scope is the operator's call.
+
 * The clip-focus law (#1419, operator ruling 2026-11-25)
 
 Ruling: `https://github.com/D4id4los/taskboard/issues/1419#issuecomment-7172599685`
