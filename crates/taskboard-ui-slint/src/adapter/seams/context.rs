@@ -175,7 +175,7 @@ impl Adapter {
                 &state,
                 subject_id.map(crate::presentation::RowSubject::Task),
             );
-            menu::task_context_page(&self.keymap, &self.menu_chain, subject, &states, extra)
+            menu::task_context_page(&self.keymap, &self.menu_chain, subject, &states, extra, &[])
         };
         self.open_context_menu_with(window, x, y, entries, bar);
         // The disarm snapshot (#927): recorded after the opener resets

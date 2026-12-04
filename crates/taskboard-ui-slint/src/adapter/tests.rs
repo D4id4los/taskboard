@@ -56,6 +56,8 @@ mod menu_label_projection_tests {
                 enabled: true,
                 hint: Vec::new(),
                 submenu: None,
+                check: None,
+                swatch: None,
             },
             MenuEntry {
                 action: Some(ActionId::AppExit),
@@ -64,6 +66,8 @@ mod menu_label_projection_tests {
                 enabled: true,
                 hint: Vec::new(),
                 submenu: None,
+                check: None,
+                swatch: None,
             },
         ];
         let model = Adapter::menu_model(&rows);
