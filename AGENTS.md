@@ -210,6 +210,37 @@ implementation specs into the root directory or source folders.
   `scripts/ux-coverage.sh <plan> --gate` as a self-check and stage 3
   re-runs it plus the walkthrough protocol for every UX journey plan;
   the gate is never CI.
+- **GUI design questions → HTML mockup sheet first (2026-12-04
+  operator ruling)**: when an agent must propose visual/UX options to
+  the operator — a look, a chrome treatment, a layout, a
+  palette/contrast decision — it does so with a self-contained HTML
+  mockup sheet built from `.artifacts/templates/mockup-sheet.html` and
+  opened locally by the operator, never as prose-only options ("this
+  gui mockup was excellent, and really allowed me to judge the
+  proposed changes" — the M2c option-switcher sheet). The craft:
+  - start from the template; embed the theme tokens with
+    `python3 scripts/mockup-tokens.py --html` — never hand-copy a
+    colour value (the template's embedded block is drift-gated by
+    `scripts/mockup-tokens.py --check` in the pre-commit hook and CI);
+  - show the CURRENT look as a crop of the committed golden PNG where
+    one exists (`crates/taskboard-ui-slint/tests/goldens/`); label any
+    source-derived rebuild "approximated from source"; label every
+    alternative as an HTML approximation, not a render of the real
+    widget;
+  - show both palettes and the 1.0 / 0.5 scales that matter; give each
+    alternative a label, a one-line trade-off, and the states that
+    differ; include a recommended set and numbered ruling questions
+    phrased for a non-reader of the code;
+  - accompany the sheet with a short `-mockups-report.md` (root causes
+    with `file:line`, token changes per option, the goldens each
+    option would touch); sheet + report live under
+    `.artifacts/reports/YYYY-MM-DD-<topic>-mockups.html` /
+    `-mockups-report.md`, committed on the round's branch; the
+    numbered questions are also posted on the issue.
+  What it is not: not a pre-built widget kit (stale-prone — rejected
+  2026-12-04); never re-baseline goldens for a mockup; a mockup is not
+  acceptance — the operator's pick is recorded as a ruling before the
+  UX journey plan is finalised.
 - Improvement ideas that are out-of-scope are recorded as **GitHub
   Issues** in this repository (the markdown backlog file was migrated
   to issues #109–#290 on 2026-10-17; the entry ↔ issue mapping lives in

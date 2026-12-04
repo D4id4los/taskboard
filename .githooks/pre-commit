@@ -14,6 +14,18 @@ cargo fmt --all -- --check
 echo "[pre-commit] slint token lint"
 python3 scripts/check_slint_tokens.py
 
+# The AGENTS §7 mockup-sheet rule's drift gate (instant, memory-trivial):
+# the committed template's embedded token block must equal what
+# scripts/mockup-tokens.py would emit from ui/theme.slint + palette.rs —
+# a palette change that forgot to regenerate the sheet template fails here.
+# Guarded on the template: the hook also runs in trimmed fixture repos
+# (tests/scripts/commit-clippy-mode-test.sh) that carry neither the
+# template nor the generator; with no template there is nothing to be stale.
+if [ -f .artifacts/templates/mockup-sheet.html ]; then
+  echo "[pre-commit] mockup token freshness"
+  python3 scripts/mockup-tokens.py --check
+fi
+
 # Shellcheck over scripts/*.sh (#907): every gate/harness script is
 # lint-clean by policy; deliberate idioms carry inline `# shellcheck
 # disable=` waivers with recorded rationale. Runs only when the
