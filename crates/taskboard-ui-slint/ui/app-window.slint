@@ -1250,64 +1250,28 @@ export component AppWindow inherits Window {
         // affordance renders disabled there (R-3) and the opener effect
         // is structurally inert.
         // The habit pause editor's outside-click dismissal (D3a W-7,
-        // #1208): the menu-backdrop pattern over a live rect — four
-        // light-dismiss strips band the published editor geometry
-        // (HabitPauseFacts), so the strips receive exactly the pointer
-        // downs the editor's own fields do not absorb. The mount
-        // condition is the window's `habits-pause-open` (the layer can
-        // never linger); each strip routes the existing
-        // habits-pause-cancelled seam — cancel writes nothing (the
-        // destructive-role dismissal law).
-        if (root.habits-pause-open): TouchArea {
-            // above the editor band
-            x: 0; y: 0;
-            width: root.width;
-            height: max(0, HabitPauseFacts.anchor-y);
-            pointer-event(event) => {
-                if (event.kind == PointerEventKind.down
-                        && event.button == PointerEventButton.left) {
-                    root.habits-pause-cancelled();
-                }
-            }
-        }
-        if (root.habits-pause-open): TouchArea {
-            // below the editor band
-            x: 0;
-            y: HabitPauseFacts.anchor-y + HabitPauseFacts.anchor-height;
-            width: root.width;
-            height: max(0, root.height - self.y);
-            pointer-event(event) => {
-                if (event.kind == PointerEventKind.down
-                        && event.button == PointerEventButton.left) {
-                    root.habits-pause-cancelled();
-                }
-            }
-        }
-        if (root.habits-pause-open): TouchArea {
-            // left of the editor, within its band
-            x: 0;
-            y: HabitPauseFacts.anchor-y;
-            width: max(0, HabitPauseFacts.anchor-x);
-            height: HabitPauseFacts.anchor-height;
-            pointer-event(event) => {
-                if (event.kind == PointerEventKind.down
-                        && event.button == PointerEventButton.left) {
-                    root.habits-pause-cancelled();
-                }
-            }
-        }
-        if (root.habits-pause-open): TouchArea {
-            // right of the editor, within its band
-            x: HabitPauseFacts.anchor-x + HabitPauseFacts.anchor-width;
-            y: HabitPauseFacts.anchor-y;
-            width: max(0, root.width - self.x);
-            height: HabitPauseFacts.anchor-height;
-            pointer-event(event) => {
-                if (event.kind == PointerEventKind.down
-                        && event.button == PointerEventButton.left) {
-                    root.habits-pause-cancelled();
-                }
-            }
+        // #1208; #1406): hosted by `AnchoredOverlayHost` in the
+        // `on-anchor` placement — the panel pins to the published
+        // editor geometry (HabitPauseFacts) and the host's four
+        // light-dismiss strips band its exact complement, so the
+        // strips receive exactly the pointer downs the editor's own
+        // fields do not absorb (the editor itself stays inline in the
+        // habits section: the push-down and the Flickable clipping are
+        // the view's). The mount condition is the window's
+        // `habits-pause-open` (the layer can never linger); the
+        // dismissal routes the existing habits-pause-cancelled seam —
+        // cancel writes nothing (the destructive-role dismissal law).
+        if (root.habits-pause-open): habits-pause-host := AnchoredOverlayHost {
+            open: true;
+            placement: OverlayPlacement.on-anchor;
+            anchor-x: HabitPauseFacts.anchor-x;
+            anchor-y: HabitPauseFacts.anchor-y;
+            anchor-width: HabitPauseFacts.anchor-width;
+            anchor-height: HabitPauseFacts.anchor-height;
+            viewport-width: root.width;
+            viewport-floor: status.y;
+            walk-stops: 1;
+            dismissed => root.habits-pause-cancelled();
         }
         if (root.habits-quota-open): AnchoredOverlayHost {
             open: true;

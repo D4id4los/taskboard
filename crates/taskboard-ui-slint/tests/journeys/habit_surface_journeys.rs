@@ -557,6 +557,140 @@ fn us4_s3_commit_path_unregressed() {
     });
 }
 
+/// US-4 (W-7, #1406): the pause editor's light-dismiss band is the
+/// `AnchoredOverlayHost`'s `on-anchor` arm — the panel pins to the
+/// published editor rect, an inside click stays with the editor's own
+/// fields (the inline cancel disarms clean), each of the four outside
+/// bands dismisses with zero commands, a right-press outside dismisses
+/// like every other hosted surface, and Escape still writes nothing.
+#[test]
+#[allow(clippy::too_many_lines)] // the four-band walk is the contract's length
+fn habit_pause_on_anchor_host_preserves_inside_clicks_and_dismisses_on_all_four_outside_bands() {
+    let (_fixture, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    run(state, false, move |harness| {
+        // A fixed roomy geometry: the four-band walk clicks 30px past
+        // the editor's right edge — inside the window at 1000px wide
+        // (the default testing window is narrower; the right band's
+        // complement there is a sliver).
+        harness.driver.set_window_size(1000, 900);
+        harness.driver.advance_time(0);
+        let (ex, ey, ew, eh) = {
+            let window = harness.handle.window();
+            window.invoke_habits_pause_asked(0);
+            harness.driver.advance_time(0);
+            assert!(window.get_habits_pause_open(), "the pause editor mounted");
+            let facts = window.global::<taskboard_ui_slint::HabitPauseFacts>();
+            let rect = (
+                facts.get_anchor_x(),
+                facts.get_anchor_y(),
+                facts.get_anchor_width(),
+                facts.get_anchor_height(),
+            );
+            assert!(
+                rect.2 > 0.0 && rect.3 > 0.0,
+                "the editor published its rect"
+            );
+            rect
+        };
+
+        // The inside leg: a click within the published rect never
+        // dismisses (the on-anchor panel is TouchArea-free), and the
+        // editor's own cancel affordance disarms clean.
+        harness.driver.click_at(ex + ew / 2.0, ey + eh / 2.0);
+        harness.driver.advance_time(0);
+        let (open_after_inside, still_clean) = {
+            let window = harness.handle.window();
+            (
+                window.get_habits_pause_open(),
+                harness.engine.drain().is_empty(),
+            )
+        };
+        assert!(open_after_inside, "the inside click stays with the editor");
+        assert!(still_clean, "the inside click writes nothing");
+        harness.driver.click_by_label("Cancel pause");
+        harness.driver.advance_time(0);
+        let (open_after_cancel, cancel_clean) = {
+            let window = harness.handle.window();
+            (
+                window.get_habits_pause_open(),
+                harness.engine.drain().is_empty(),
+            )
+        };
+        assert!(!open_after_cancel, "the inline cancel disarms the editor");
+        assert!(cancel_clean, "the cancel writes nothing");
+
+        // Each outside band: the press dismisses clean, nothing
+        // dispatched; the editor re-opens for the next band.
+        let band = |harness: &mut Harness, x: f32, y: f32, which: &str| {
+            let window = harness.handle.window();
+            window.invoke_habits_pause_asked(0);
+            harness.driver.advance_time(0);
+            assert!(window.get_habits_pause_open(), "re-armed for {which}");
+            harness.driver.click_at(x, y);
+            harness.driver.advance_time(0);
+            let (open, clean) = (
+                window.get_habits_pause_open(),
+                harness.engine.drain().is_empty(),
+            );
+            assert!(!open, "the {which} band dismisses at ({x}, {y})");
+            assert!(clean, "the {which} dismissal writes nothing");
+        };
+        band(harness, ex + ew / 2.0, ey - 8.0, "above");
+        band(harness, ex + ew / 2.0, ey + eh + 30.0, "below");
+        band(harness, ex - 8.0, ey + eh / 2.0, "left");
+        band(harness, ex + ew + 6.0, ey + eh / 2.0, "right");
+
+        // The right-press parity (r4 D2): a right-button down outside
+        // the rect dismisses too, clean.
+        {
+            let window = harness.handle.window();
+            window.invoke_habits_pause_asked(0);
+            harness.driver.advance_time(0);
+            assert!(
+                window.get_habits_pause_open(),
+                "re-armed for the right-press"
+            );
+        }
+        harness.driver.right_press_at(ex + ew + 6.0, ey + eh / 2.0);
+        harness.driver.advance_time(0);
+        let (open, clean) = {
+            let window = harness.handle.window();
+            (
+                window.get_habits_pause_open(),
+                harness.engine.drain().is_empty(),
+            )
+        };
+        assert!(!open, "a right-press outside dismisses");
+        assert!(clean, "the right-press dismissal writes nothing");
+
+        // Escape still disarms with nothing written (us4_s1's law,
+        // re-verified on the hosted band as the journey's close).
+        {
+            let window = harness.handle.window();
+            window.invoke_habits_pause_asked(0);
+            harness.driver.advance_time(0);
+            assert!(window.get_habits_pause_open(), "re-armed for Escape");
+            for _ in 0..3 {
+                if !window.get_habits_pause_open() {
+                    break;
+                }
+                harness.driver.press_stroke(parse("Escape"));
+                harness.driver.advance_time(0);
+            }
+            assert!(
+                !window.get_habits_pause_open(),
+                "Escape dismisses the pause editor"
+            );
+        }
+        assert!(
+            harness.engine.drain().is_empty(),
+            "the Escape dismissal writes nothing"
+        );
+    });
+}
+
 // -- US-5: the typed quota seed (W-8) -------------------------------
 
 /// US-5/AC-1+2 (W-8): the popover's seed travels the typed path — a
