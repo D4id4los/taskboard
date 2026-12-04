@@ -19,11 +19,18 @@
 //      - width - Theme.space-2]` (the x baseline is `anchor-x`).
 //   4. Width law — caller-side (documented on the host's
 //      `preferred-width`): `min(viewport - 2·space-2,
-//      max(preferred, floor))`. Caps are bounds, never targets (R-6).
+//      max(preferred, floor))`, the floor/`max-width` pair bounding
+//      the content's preferred term (#1406). Caps are bounds, never
+//      targets (R-6).
 //   5. The overlay never intersects the anchor rect when either
 //      placement resolves (assertion G-2).
 //   6. The helper computes only; sibling-order grammar stays at the
 //      mount site.
+//   7. `on-anchor` (#1406) places the panel OVER the live anchor rect
+//      verbatim — no clamps, no flip — drops both the full-window
+//      dismissal and the panel's absorbing dead-space TouchArea, and
+//      rings the anchor rect's complement with four light-dismiss
+//      strips, so fields inside the anchor absorb their own clicks.
 //
 // The host does not depend on `changed absolute-position` for the
 // initial layout pass (the time-field trap, plan §7.3): anchor facts
@@ -69,11 +76,15 @@ export component AnchorMirror {
 }
 
 // The vertical preference: `auto` applies the below-then-flip law;
-// `below`/`above` pin one side (clamped per law 3 either way).
+// `below`/`above` pin one side (clamped per law 3 either way);
+// `on-anchor` places over the live anchor rect with a four-strip
+// light-dismiss ring around it so fields inside the anchor absorb
+// their own clicks (#1406).
 export enum OverlayPlacement {
     auto,
     below,
     above,
+    on-anchor,
 }
 
 // The R-6 menu-width law (#978, the R-6 tokens meeting the flyout
@@ -114,17 +125,52 @@ export component AnchoredOverlay {
         self.below-y + self.overlay-height <= self.viewport-floor;
     out property <bool> flipped: self.placement == OverlayPlacement.above
         || (self.placement == OverlayPlacement.auto && !self.below-fits);
-    // Law 3: the clamp pair.
+    // Law 3: the clamp pair. `on-anchor` (law 7) is exempt from the
+    // clamps: the placed rect IS the anchor rect — clamping it would
+    // misalign the cutout with the live fields underneath (even when
+    // a scrolled inline editor sits near a viewport edge).
     out property <length> computed-y:
-        max(Theme.space-2,
-            min(self.flipped
-                    ? self.anchor-y - self.overlay-height - Theme.space-1
-                    : self.below-y,
-                self.viewport-floor - self.overlay-height - Theme.space-2));
+        self.placement == OverlayPlacement.on-anchor
+            ? self.anchor-y
+            : max(Theme.space-2,
+                  min(self.flipped
+                          ? self.anchor-y - self.overlay-height - Theme.space-1
+                          : self.below-y,
+                      self.viewport-floor - self.overlay-height - Theme.space-2));
     out property <length> computed-x:
-        max(Theme.space-2,
-            min(self.anchor-x,
-                self.viewport-width - self.overlay-width - Theme.space-2));
+        self.placement == OverlayPlacement.on-anchor
+            ? self.anchor-x
+            : max(Theme.space-2,
+                  min(self.anchor-x,
+                      self.viewport-width - self.overlay-width - Theme.space-2));
+}
+
+// The on-anchor light-dismiss strip (#1406): one band of the
+// four-strip ring framing the anchor rect's complement. Fires on the
+// pointer-DOWN half for both buttons — left matches the hand-rolled
+// press-time cancel band it replaces, right matches the host's
+// dismissal parity — and never binds `clicked`, so a press+release
+// cannot double-fire. One component (one qualified element id,
+// `TouchArea:DismissStrip::dismissal`) instead of four copy-pasted
+// TouchAreas at every mount site.
+component DismissStrip inherits Rectangle {
+    // The consumer's gate (the host passes nothing: the strips mount
+    // only while `open`, so the default suffices; a future mount
+    // gating on more than `open` flips the property).
+    in property <bool> enabled: true;
+    callback dismissed();
+    dismissal := TouchArea {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down
+                    && (event.button == PointerEventButton.left
+                        || event.button == PointerEventButton.right)) {
+                root.dismissed();
+            }
+        }
+    }
 }
 
 export component AnchoredOverlayHost inherits Rectangle {
@@ -145,6 +191,12 @@ export component AnchoredOverlayHost inherits Rectangle {
     // Width law 4 (caller-side preferred; the floor/cap tokens
     // bound it). The realized height is the content's.
     in property <length> panel-preferred-width: Theme.menu-min-width;
+    // The optional upper cap on the content-lifted panel width
+    // (#1406): bounds `panel-col.preferred-width` inside
+    // `max(panel-preferred-width, …)`. Default is the effectively
+    // unbounded severing token, so every consumer that does not pass
+    // the knob keeps the pre-#1406 width law bit-identical.
+    in property <length> panel-max-width: Theme.layout-severing-max-width;
     // D-W1-4: the panel body declares its ordered tab-stop count; the
     // host pushes extent/cursor on mount.
     in property <int> walk-stops: 1;
@@ -191,7 +243,11 @@ export component AnchoredOverlayHost inherits Rectangle {
 
     // The dismissal layer first (the later sibling is hit-tested
     // first, so the panel absorbs its own clicks) — the r4 D2 idiom.
-    dismissal := TouchArea {
+    // `on-anchor` (law 7) does not mount it: the four strips below
+    // band the anchor rect's complement instead, and clicks inside
+    // the anchor rect pass through the TouchArea-free panel to the
+    // live fields underneath.
+    if (root.placement != OverlayPlacement.on-anchor): dismissal := TouchArea {
         width: 100%;
         height: 100%;
         enabled: root.open;
@@ -204,21 +260,70 @@ export component AnchoredOverlayHost inherits Rectangle {
         }
     }
 
+    // The on-anchor light-dismiss ring (law 7, #1406): four strips
+    // tiling the exact complement of the anchor rect inside the
+    // window, so a pointer-down (left or right) outside the live
+    // anchor dismisses and everything inside the rect stays with the
+    // underlying fields. Bare `0` in the guards — the token lint's
+    // rule 3 flags a bare `0px` in a layout binding without a theme
+    // token.
+    if (root.placement == OverlayPlacement.on-anchor && root.open): DismissStrip {
+        // above the anchor band
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: max(0, root.anchor-y);
+        dismissed => { root.dismissed(); }
+    }
+    if (root.placement == OverlayPlacement.on-anchor && root.open): DismissStrip {
+        // below the anchor band
+        x: 0;
+        y: root.anchor-y + root.anchor-height;
+        width: root.width;
+        height: max(0, root.height - self.y);
+        dismissed => { root.dismissed(); }
+    }
+    if (root.placement == OverlayPlacement.on-anchor && root.open): DismissStrip {
+        // left of the anchor, within its band
+        x: 0;
+        y: root.anchor-y;
+        width: max(0, root.anchor-x);
+        height: max(0, root.anchor-height);
+        dismissed => { root.dismissed(); }
+    }
+    if (root.placement == OverlayPlacement.on-anchor && root.open): DismissStrip {
+        // right of the anchor, within its band
+        x: root.anchor-x + root.anchor-width;
+        y: root.anchor-y;
+        width: max(0, root.width - self.x);
+        height: max(0, root.anchor-height);
+        dismissed => { root.dismissed(); }
+    }
+
     panel := Rectangle {
         visible: root.open;
         x: helper.computed-x;
         y: helper.computed-y;
         // Width law 4 (caller-side preferred; the content's own
-        // preferred lifts it); height by content — never the
-        // parent-filling default.
-        width: min(root.viewport-width - 2 * Theme.space-2,
-                   max(root.panel-preferred-width, panel-col.preferred-width));
-        height: panel-col.preferred-height;
+        // preferred lifts it, the `panel-max-width` knob caps that
+        // growth); height by content — never the parent-filling
+        // default. `on-anchor` (law 7) pins both to the anchor rect
+        // verbatim (the observation seams report the live rect).
+        width: root.placement == OverlayPlacement.on-anchor
+            ? root.anchor-width
+            : min(root.viewport-width - 2 * Theme.space-2,
+                  max(root.panel-preferred-width,
+                      min(panel-col.preferred-width, root.panel-max-width)));
+        height: root.placement == OverlayPlacement.on-anchor
+            ? root.anchor-height
+            : panel-col.preferred-height;
 
         // The absorbing dead space (the modal host's panel-root law,
         // light-dismiss family edition): an inside click on the
         // panel's non-interactive area never reaches the underlay.
-        TouchArea {
+        // `on-anchor` (law 7) does not mount it — the panel is
+        // TouchArea-free so the underlying fields keep their clicks.
+        if (root.placement != OverlayPlacement.on-anchor): TouchArea {
             width: 100%;
             height: 100%;
         }
