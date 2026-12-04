@@ -1355,6 +1355,29 @@ Origin: =.artifacts/plans/2026-12-03-m1a-today-upcoming-collapsible-and-alarm-sn
 | R-4 | =delivery_prune_age= not promoted (gated on deployment table-size evidence) | 2026-12-03 operator ruling 34a | #201 |
 | R-5 | Per-habit snooze spans not promoted (deferred to per-habit reminder configuration) | 2026-12-03 operator ruling 34a | #959 |
 
+* Medium Batch M1b (2026-12-03) — audio posture surfaces, Test chime & the live settings trio
+
+Origin: =.artifacts/plans/2026-12-03-m1b-audio-posture-and-live-settings-ux-plan.md=
+(operator rulings 36a/#1703, 37a/#1322, 38a/#1323, 66a/#1768).
+
+| Capability | Board | TaskDetail | Today | Review | Settings | Capture | CLI |
+|---|---|---|---|---|---|---|---|
+| audio.posture_display | D (US-61) | — | D (US-61) | — | D (US-61) | — | — |
+| audio.test_chime | — | — | — | — | E (desktop) (US-62) | — | — |
+| settings.focus_enabled_live | — | — | — | — | E (US-63) | — | E (US-63) |
+| settings.focus_notify_live | — | — | — | — | E (US-64) | — | E (US-64) |
+| settings.reminder_sink_live | — | — | — | — | E (US-65) | — | E (US-65) |
+
+** Rulings (Medium Batch M1b)
+
+| ID | Ruling | Authority | Home |
+|---|---|---|---|
+| R-1 | =audio.posture_display= absent on TaskDetail/Review/Capture (a session capability fact, not board/task data; the named surfaces are the status bar — Board/Today only, the StatusPanel's Audio row, counted once under Board's cell, and Settings) | 2026-11-30 #1322 triage | #1322 |
+| R-2 | =audio.test_chime= absent on kiosk and CLI (the kiosk is a passive appliance — the settings editor never mounts there; the CLI =config set= lane carries no audio proof verb) | 2026-12-03 operator ruling 36a | #1703 |
+| R-3 | The posture chip never renders on kiosk (the muted-environment contract: kiosk silence is the designed state, not a defect to advertise; the StatusPanel row still reports the posture on kiosk) | 2026-12-03 UX plan (muted-environment contract, =docs/architecture.org=) | #1322 |
+| R-4 | =settings.*_live= absent outside Settings (the settings editor owns every editable knob — the settings-editor lattice; no per-view audio/focus/sink affordance exists or is wanted) | settings-editor precedent (#1051/#1297) | #1768 |
+| R-5 | Ruling-66a conversion: =reminders.sink=, =focus.enabled= and =focus.notify= apply live — the three "Takes effect at the next restart." captions and their registry =OnRestart= verdicts retired (the boot arcs consult the published snapshot per event); the remaining =OnRestart= editable set is exactly =files_sync.enabled= + =files_sync.anchor= | 2026-12-02 operator ruling 66a | #1768 |
+
 * Appendix: diff against the phase-2 seed
 
 The phase-2 seed (`docs/ux-surface-census.org` at =fb5863ed=, with
