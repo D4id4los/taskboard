@@ -26,6 +26,7 @@ import { InfoTip } from "../widgets/info-tip.slint";
 import { Responsive, Breakpoint } from "../responsive.slint";
 import { IconButton, IconKind } from "../widgets/icon-button.slint";
 import { TextButton } from "../widgets/text-button.slint";
+import { ConfirmStrip, ConfirmButtonStyle } from "../widgets/confirm-strip.slint";
 import { StatusNotice, NoticeShape } from "../widgets/status-notice.slint";
 import { StatusDot } from "../widgets/status-dot.slint";
 export enum SettingsRowStatus {
@@ -1049,27 +1050,18 @@ export component SettingsView inherits FocusScope {
                         }
                     }
                     // The armed remove strip (UX R-2 D-4): the
-                    // consequence names what the removal takes.
-                    if item.armed: HorizontalLayout {
-                        spacing: Theme.space-2;
-                        RoleText {
-                            role: Typography.caption;
-                            text-color: Theme.text-secondary;
-                            text: "Removes this connection and its remote bindings; local boards stay.";
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        TextButton {
-                            label: "Confirm remove";
-                            enabled: !SettingsModel.busy;
-                            clicked => { root.remove-confirmed(index); }
-                        }
-                        TextButton {
-                            label: "Cancel";
-                            enabled: true;
-                            clicked => { root.remove-cancelled(); }
-                        }
+                    // consequence names what the removal takes. The
+                    // ConfirmStrip text grammar (ruling 44b) tints the
+                    // copy danger — the consequence is destructive.
+                    if item.armed: ConfirmStrip {
+                        button-style: ConfirmButtonStyle.text;
+                        destructive: true;
+                        confirm-enabled: !SettingsModel.busy;
+                        message: "Removes this connection and its remote bindings; local boards stay.";
+                        confirm-label: "Confirm remove";
+                        cancel-label: "Cancel";
+                        confirmed => { root.remove-confirmed(index); }
+                        cancelled => { root.remove-cancelled(); }
                     }
                     help-rows := InfoTip {
                         about: item.title;
@@ -1234,26 +1226,17 @@ export component SettingsView inherits FocusScope {
                 }
                 // The armed Stop-Sync strip (UX R-2 D-4): only the
                 // Stop branch arms — Move and Publish stay one-step.
-                if item.armed && item.kind == ConnectionItemKind.files-board: HorizontalLayout {
-                    spacing: Theme.space-2;
-                    RoleText {
-                        role: Typography.caption;
-                        text-color: Theme.text-secondary;
-                        text: "Stops file syncing for this board; the local copies stay.";
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                    }
-                    TextButton {
-                        label: "Confirm stop";
-                        enabled: !SettingsModel.busy;
-                        clicked => { root.files-action-confirmed(index); }
-                    }
-                    TextButton {
-                        label: "Cancel";
-                        enabled: true;
-                        clicked => { root.files-action-cancelled(); }
-                    }
+                // The ConfirmStrip text grammar (ruling 44b) tints the
+                // copy danger.
+                if item.armed && item.kind == ConnectionItemKind.files-board: ConfirmStrip {
+                    button-style: ConfirmButtonStyle.text;
+                    destructive: true;
+                    confirm-enabled: !SettingsModel.busy;
+                    message: "Stops file syncing for this board; the local copies stay.";
+                    confirm-label: "Confirm stop";
+                    cancel-label: "Cancel";
+                    confirmed => { root.files-action-confirmed(index); }
+                    cancelled => { root.files-action-cancelled(); }
                 }
                 if item.kind == ConnectionItemKind.deck: VerticalLayout {
                     spacing: Theme.space-1;
@@ -1359,27 +1342,18 @@ export component SettingsView inherits FocusScope {
                             }
                         }
                         // The armed disconnect strip (UX R-2 D-4): the
-                        // binding severs; the board stays local.
-                        if item.armed && item.kind == ConnectionItemKind.remote && item.bound: HorizontalLayout {
-                            spacing: Theme.space-2;
-                            RoleText {
-                                role: Typography.caption;
-                                text-color: Theme.text-secondary;
-                                text: "Detaches this board from the connection; the board stays local.";
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                                overflow: elide;
-                            }
-                            TextButton {
-                                label: "Confirm disconnect";
-                                enabled: !SettingsModel.busy;
-                                clicked => { root.remove-confirmed(index); }
-                            }
-                            TextButton {
-                                label: "Cancel";
-                                enabled: true;
-                                clicked => { root.remove-cancelled(); }
-                            }
+                        // binding severs; the board stays local. The
+                        // ConfirmStrip text grammar (ruling 44b) tints
+                        // the copy danger.
+                        if item.armed && item.kind == ConnectionItemKind.remote && item.bound: ConfirmStrip {
+                            button-style: ConfirmButtonStyle.text;
+                            destructive: true;
+                            confirm-enabled: !SettingsModel.busy;
+                            message: "Detaches this board from the connection; the board stays local.";
+                            confirm-label: "Confirm disconnect";
+                            cancel-label: "Cancel";
+                            confirmed => { root.remove-confirmed(index); }
+                            cancelled => { root.remove-cancelled(); }
                         }
                         if !item.bound: remote-picker := SettingsPicker {
                             horizontal-stretch: 1;
@@ -1405,27 +1379,19 @@ export component SettingsView inherits FocusScope {
                     }
                     // The armed create-and-bind strip (#820, US-53/S1):
                     // previews the mirrored remote board name before
-                    // creating and binding a local copy.
-                    if item.armed && item.kind == ConnectionItemKind.remote && !item.bound: HorizontalLayout {
-                        spacing: Theme.space-2;
-                        RoleText {
-                            role: Typography.caption;
-                            text-color: Theme.text-secondary;
-                            text: "Creates local board \"" + item.title + "\" bound to this remote.";
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        TextButton {
-                            label: "Confirm create";
-                            enabled: !SettingsModel.busy;
-                            clicked => { root.remove-confirmed(index); }
-                        }
-                        TextButton {
-                            label: "Cancel";
-                            enabled: true;
-                            clicked => { root.remove-cancelled(); }
-                        }
+                    // creating and binding a local copy. Non-destructive
+                    // (the create is reversible — the ConfirmStrip's
+                    // neutral-copy grammar preserves the exact
+                    // semantics).
+                    if item.armed && item.kind == ConnectionItemKind.remote && !item.bound: ConfirmStrip {
+                        button-style: ConfirmButtonStyle.text;
+                        destructive: false;
+                        confirm-enabled: !SettingsModel.busy;
+                        message: "Creates local board \"" + item.title + "\" bound to this remote.";
+                        confirm-label: "Confirm create";
+                        cancel-label: "Cancel";
+                        confirmed => { root.remove-confirmed(index); }
+                        cancelled => { root.remove-cancelled(); }
                     }
                 }
             }

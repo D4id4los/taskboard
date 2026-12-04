@@ -10,7 +10,7 @@ import { Theme, Semantic, Tone, Typography } from "../ui/theme.slint";
 import { IconButton, IconKind } from "../ui/widgets/icon-button.slint";
 import { ToggleStrip } from "../ui/widgets/toggle-strip.slint";
 import { StatusNotice, NoticeShape } from "../ui/widgets/status-notice.slint";
-import { ConfirmStrip } from "../ui/widgets/confirm-strip.slint";
+import { ConfirmStrip, ConfirmStripShape, ConfirmButtonStyle } from "../ui/widgets/confirm-strip.slint";
 import { ActionChip } from "../ui/widgets/action-chip.slint";
 import { SectionHeader } from "../ui/widgets/section-header.slint";
 import { GhostOpener, GhostOrientation } from "../ui/widgets/ghost-opener.slint";
@@ -25,10 +25,11 @@ export { NoticeShape }
 // probe asserts identity, not a pinned literal.
 export component SmallWidgetProbe inherits Window {
     // The #1699 disclosure fixtures' band grew the window by two
-    // space-15 rows (the chips' click probes aim at realized rects —
+    // space-15 rows, the US-82 ConfirmStrip fixtures' band by four
+    // more (the chips' click probes aim at realized rects —
     // everything must stay inside the window).
     width: Theme.space-15 * 8;
-    height: Theme.space-15 * 9;
+    height: Theme.space-15 * 13;
     background: Theme.background;
 
     // Tone-color arms (typed colour equality against the constants).
@@ -103,6 +104,25 @@ export component SmallWidgetProbe inherits Window {
     out property <color> destructive-confirm-color: destructive-strip.confirm-color-out;
     out property <color> convert-message-color: convert-strip.message-color-out;
     out property <color> convert-confirm-color: convert-strip.confirm-color-out;
+    // The US-82 fixtures (ruling 44b): the framed shape's border +
+    // dynamic min-height and the text-button/confirm-visible knobs.
+    in-out property <bool> text-strip-confirm-enabled: true;
+    in-out property <int> text-confirm-count: 0;
+    in-out property <int> text-cancel-count: 0;
+    in-out property <int> pending-cancel-count: 0;
+    out property <color> framed-destructive-message-color: framed-destructive-strip.message-color-out;
+    out property <color> framed-destructive-confirm-color: framed-destructive-strip.confirm-color-out;
+    out property <color> framed-destructive-border-color: framed-destructive-strip.border-color-out;
+    out property <length> framed-destructive-min-height: framed-destructive-strip.strip-min-height-out;
+    out property <bool> framed-restore-wrapping: framed-restore-strip.wrapping-out;
+    out property <color> framed-restore-message-color: framed-restore-strip.message-color-out;
+    out property <color> framed-restore-confirm-color: framed-restore-strip.confirm-color-out;
+    out property <color> framed-restore-border-color: framed-restore-strip.border-color-out;
+    out property <length> framed-restore-min-height: framed-restore-strip.strip-min-height-out;
+    out property <color> text-strip-message-color: text-button-strip.message-color-out;
+    // The named tokens the min-height law asserts against.
+    out property <length> theme-framed-floor: Theme.space-5 + Theme.space-2;
+    out property <color> semantic-focus-ring: Semantic.focus-ring;
 
     // ---- T4: ActionChip ----------------------------------------------
     in-out property <int> chip-invoked-count: 0;
@@ -211,6 +231,57 @@ export component SmallWidgetProbe inherits Window {
             cancel-label: "Cancel conversion";
             confirmed() => { root.convert-confirm-count += 1; }
             cancelled() => { root.convert-cancel-count += 1; }
+        }
+        // The framed destructive fixture (US-82/S1, ruling 44b): the
+        // danger tint on the message and the confirm affordance, the
+        // danger border, and the short-copy floor (US-82/S2's <=
+        // floor leg).
+        framed-destructive-strip := ConfirmStrip {
+            shape: ConfirmStripShape.framed;
+            destructive: true;
+            message: "Deletes this stack and every task in it.";
+            confirm-label: "Confirm framed destroy";
+            cancel-label: "Cancel framed destroy";
+            confirmed() => { root.destructive-confirm-count += 1; }
+            cancelled() => { root.destructive-cancel-count += 1; }
+        }
+        // The framed non-destructive fixture at a narrow width
+        // (US-82/S2): the long consequence wraps to multiple lines
+        // and the dynamic min-height grows past the fixed floor
+        // (the old fixed-height cap's clip is dead).
+        framed-restore-strip := ConfirmStrip {
+            width: Theme.space-15 * 2;
+            shape: ConfirmStripShape.framed;
+            destructive: false;
+            message: "Restores the armed row verbatim: every field, the order, and the timestamps come back exactly as they were before the deletion happened.";
+            confirm-label: "Confirm framed restore";
+            cancel-label: "Cancel framed restore";
+            confirmed() => { root.convert-confirm-count += 1; }
+            cancelled() => { root.convert-cancel-count += 1; }
+        }
+        // The text-button fixture (US-82/S1, the Settings/Status
+        // grammar): the TextButton pair mounts, the busy gate blocks
+        // Confirm while Cancel stays clickable.
+        text-button-strip := ConfirmStrip {
+            button-style: ConfirmButtonStyle.text;
+            destructive: true;
+            confirm-enabled: root.text-strip-confirm-enabled;
+            message: "Removes this connection and its remote bindings; local boards stay.";
+            confirm-label: "Confirm text action";
+            cancel-label: "Cancel text action";
+            confirmed() => { root.text-confirm-count += 1; }
+            cancelled() => { root.text-cancel-count += 1; }
+        }
+        // The pending fixture (the reconcile-pending contract):
+        // Cancel mounts and routes while Confirm is unmounted.
+        pending-strip := ConfirmStrip {
+            destructive: true;
+            confirm-visible: false;
+            message: "Preparing the duplicate preview…";
+            confirm-label: "Confirm pending";
+            cancel-label: "Cancel pending";
+            confirmed() => { root.destructive-confirm-count += 1; }
+            cancelled() => { root.pending-cancel-count += 1; }
         }
 
         // The swatch chip (the label-chip fixture): passive body,

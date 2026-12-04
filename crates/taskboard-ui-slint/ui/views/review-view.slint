@@ -18,6 +18,7 @@ import { EmptyState } from "../widgets/empty-state.slint";
 import { StatBars, StatBarModel } from "../widgets/stat-bars.slint";
 import { IconButton, IconKind } from "../widgets/icon-button.slint";
 import { Tone } from "../theme.slint";
+import { ConfirmStrip } from "../widgets/confirm-strip.slint";
 import { TextField, FieldValidity } from "../widgets/text-field.slint";
 import { RatingScale } from "../widgets/rating-scale.slint";
 import { LabeledValueRow } from "../widgets/labeled-value-row.slint";
@@ -509,28 +510,13 @@ export component ReviewView inherits FocusScope {
                     // The armed-delete strip (T-15, the chunk-2
                     // grammar): mounts under the ledger naming the
                     // consequence; nothing dispatches until Confirm.
-                    if (root.reflection-remove-armed): HorizontalLayout {
-                        spacing: Theme.space-2;
-                        RoleText {
-                            role: Typography.caption;
-                            text-color: Semantic.danger;
-                            text: "Deletes this journal entry; the row tombstones and the edit cannot be undone.";
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        IconButton {
-                            icon: IconKind.check;
-                            tone: Tone.danger;
-                            label: "Confirm delete entry";
-                            clicked => root.reflection-remove-confirmed(0);
-                        }
-                        IconButton {
-                            icon: IconKind.remove;
-                            tone: Tone.neutral;
-                            label: "Cancel delete entry";
-                            clicked => root.reflection-remove-cancelled();
-                        }
+                    if (root.reflection-remove-armed): ConfirmStrip {
+                        destructive: true;
+                        message: "Deletes this journal entry; the row tombstones and the edit cannot be undone.";
+                        confirm-label: "Confirm delete entry";
+                        cancel-label: "Cancel delete entry";
+                        confirmed => root.reflection-remove-confirmed(0);
+                        cancelled => root.reflection-remove-cancelled();
                     }
 
                     // The inline editor (T-15, #798): the journal

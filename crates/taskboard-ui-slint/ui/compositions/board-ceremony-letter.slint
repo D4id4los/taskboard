@@ -13,8 +13,7 @@
 // model counts, D-4's planner preview counts) — the tests assert the
 // mode and the inputs, never letter text (the round law).
 
-import { Theme, Typography, RoleText, Semantic, Tone } from "../theme.slint";
-import { IconButton, IconKind } from "../widgets/icon-button.slint";
+import { ConfirmStrip } from "../widgets/confirm-strip.slint";
 
 // The letter's fold enum (US-1/AC-2, US-2/AC-4, US-3/AC-4): the
 // fold tests assert this enum and the model's typed inputs, never
@@ -80,56 +79,44 @@ export component BoardCeremonyLetter inherits Rectangle {
     callback confirmed();
     callback cancelled();
 
-    min-height: row.preferred-height;
+    min-height: strip.preferred-height;
     // The danger posture: every ceremony letter carries a blast
     // radius (archive's is the smallest — the caption, not counts —
     // but the confirm is still a ceremony verb the engine refuses to
     // invert), so the message reads danger and the confirm sits
-    // danger-toned (the ConfirmStrip destructive grammar).
-    row := HorizontalLayout {
-        spacing: Theme.space-2;
-        RoleText {
-            role: Typography.caption;
-            text-color: Semantic.danger;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-            overflow: elide;
-            text: root.letter.mode == CeremonyLetterMode.archive-caption
-                ? (root.letter.undoable
-                    ? "Archives this board. The archived-boards roster's restore row brings it back; undo reverts it within the undo history's retention window."
-                    : "Archives this board. The archived-boards roster's restore row brings it back — this verb has no undo.")
-                : root.letter.mode == CeremonyLetterMode.reset-counts
-                ? "Clears this board's local content: \{root.letter.stacks} stacks, \{root.letter.tasks} tasks, \{root.letter.labels} labels. The board and its connection survive; a bound board re-materializes on the next pull. This cannot be undone."
-                : root.letter.mode == CeremonyLetterMode.reconcile-preview
-                ? (root.letter.merge-stacks == 0 && root.letter.merge-tasks == 0 && root.letter.merge-labels == 0
-                    ? "No same-title duplicates found — the merge pass is a safe no-op."
-                    : "Merges same-title duplicates: \{root.letter.merge-stacks} stacks, \{root.letter.merge-tasks} tasks, \{root.letter.merge-labels} labels ( \{root.letter.cancelled-ops} queued ops cancel). Survivors keep the local ids. This cannot be undone.")
-                : root.letter.mode == CeremonyLetterMode.reconcile-pending
-                ? "Preparing the duplicate preview…"
-                : "";
-        }
-        if (root.letter.mode != CeremonyLetterMode.none
-                && root.letter.mode != CeremonyLetterMode.reconcile-pending
-                && root.letter.mode != CeremonyLetterMode.reconcile-failed): IconButton {
-            icon: IconKind.check;
-            tone: Tone.danger;
-            label: root.letter.mode == CeremonyLetterMode.archive-caption
-                ? "Confirm archive board"
-                : root.letter.mode == CeremonyLetterMode.reset-counts
-                ? "Confirm reset board"
-                : "Confirm reconcile board";
-            clicked => { root.confirmed(); }
-        }
-        if (root.letter.mode != CeremonyLetterMode.none
-                && root.letter.mode != CeremonyLetterMode.reconcile-failed): IconButton {
-            icon: IconKind.remove;
-            tone: Tone.neutral;
-            label: root.letter.mode == CeremonyLetterMode.archive-caption
-                ? "Cancel archive board"
-                : root.letter.mode == CeremonyLetterMode.reset-counts
-                ? "Cancel reset board"
-                : "Cancel reconcile board";
-            clicked => { root.cancelled(); }
-        }
+    // danger-toned — the ConfirmStrip destructive grammar's exact
+    // inline shape (ruling 44b: the letter delegates to the one
+    // armed-confirm primitive; the pending posture hides the confirm
+    // while the preview request is in flight).
+    strip := ConfirmStrip {
+        destructive: true;
+        message: root.letter.mode == CeremonyLetterMode.archive-caption
+            ? (root.letter.undoable
+                ? "Archives this board. The archived-boards roster's restore row brings it back; undo reverts it within the undo history's retention window."
+                : "Archives this board. The archived-boards roster's restore row brings it back — this verb has no undo.")
+            : root.letter.mode == CeremonyLetterMode.reset-counts
+            ? "Clears this board's local content: \{root.letter.stacks} stacks, \{root.letter.tasks} tasks, \{root.letter.labels} labels. The board and its connection survive; a bound board re-materializes on the next pull. This cannot be undone."
+            : root.letter.mode == CeremonyLetterMode.reconcile-preview
+            ? (root.letter.merge-stacks == 0 && root.letter.merge-tasks == 0 && root.letter.merge-labels == 0
+                ? "No same-title duplicates found — the merge pass is a safe no-op."
+                : "Merges same-title duplicates: \{root.letter.merge-stacks} stacks, \{root.letter.merge-tasks} tasks, \{root.letter.merge-labels} labels ( \{root.letter.cancelled-ops} queued ops cancel). Survivors keep the local ids. This cannot be undone.")
+            : root.letter.mode == CeremonyLetterMode.reconcile-pending
+            ? "Preparing the duplicate preview…"
+            : "";
+        confirm-visible: root.letter.mode != CeremonyLetterMode.none
+            && root.letter.mode != CeremonyLetterMode.reconcile-pending
+            && root.letter.mode != CeremonyLetterMode.reconcile-failed;
+        confirm-label: root.letter.mode == CeremonyLetterMode.archive-caption
+            ? "Confirm archive board"
+            : root.letter.mode == CeremonyLetterMode.reset-counts
+            ? "Confirm reset board"
+            : "Confirm reconcile board";
+        cancel-label: root.letter.mode == CeremonyLetterMode.archive-caption
+            ? "Cancel archive board"
+            : root.letter.mode == CeremonyLetterMode.reset-counts
+            ? "Cancel reset board"
+            : "Cancel reconcile board";
+        confirmed => { root.confirmed(); }
+        cancelled => { root.cancelled(); }
     }
 }

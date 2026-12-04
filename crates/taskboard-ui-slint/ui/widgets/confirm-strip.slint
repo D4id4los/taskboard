@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The confirm-strip primitive (L1, round-9 W5 — the widget
 // inventory's F-7 family, one component): the armed-confirm strip's
-// message + Confirm/Cancel grammar. Exactly the two observed
-// grammars: `destructive` (message danger, confirm danger — the
-// board/timers remove strips) and non-destructive (message
-// secondary, confirm success — the recur convert strip). The
-// consequence message is caller copy; the IconButton labels are
+// message + Confirm/Cancel grammar, now the codebase's ONLY armed-
+// confirm anatomy (ruling 44b, #1463 — the 16 hand-rolled copies
+// retired behind the shape/button-style knobs). The two shape
+// grammars: `inline` (the bare strip — message + pair, the
+// board/timers remove strips) and `framed` (the bordered hover-rect
+// — surface fill, focus-ring-width border, word-wrapped copy, the
+// habits/track-entries/labels-overlay restore strips). The two
+// button styles: `icon` (the IconButton pair) and `text` (the
+// TextButton pair — the Settings/Status strips). The consequence
+// message is caller copy; the affordance labels/descriptions are
 // caller strings so every site's a11y labels stay byte-identical.
 // The mount gate (`if armed`) stays with the consumer — the strip
 // never holds arming state. No chip/header/notice grammar outside
@@ -13,27 +18,73 @@
 
 import { Theme, Typography, RoleText, Tone, Semantic } from "../theme.slint";
 import { IconButton, IconKind } from "icon-button.slint";
+import { TextButton } from "text-button.slint";
+
+export enum ConfirmStripShape {
+    inline,
+    framed,
+}
+
+export enum ConfirmButtonStyle {
+    icon,
+    text,
+}
 
 export component ConfirmStrip inherits Rectangle {
     // The consequence message (the caller's copy, consequence-first).
     in property <string> message;
-    // destructive ⇒ message danger + confirm danger; otherwise
-    // message secondary + confirm success (the two observed
-    // grammars — no third posture exists).
+    // destructive => message danger (Semantic.danger) + confirm danger
+    // (+ framed border Semantic.danger); otherwise message neutral
+    // (Theme.text-secondary) + confirm success (+ framed border
+    // Semantic.focus-ring) — the two observed grammars, no third
+    // posture exists (ruling 44b: every destructive strip's copy
+    // tints danger; no muted secondary destructive copy remains).
     in property <bool> destructive: true;
-    // The two affordances' a11y labels (caller-supplied strings).
+    in property <ConfirmStripShape> shape: ConfirmStripShape.inline;
+    in property <ConfirmButtonStyle> button-style: ConfirmButtonStyle.icon;
+    // Inline elides unless `wrap: true`; framed always word-wraps.
+    in property <bool> wrap: false;
+    // The affordances' a11y labels + hover descriptions (caller
+    // strings; the descriptions arm the tooltip only when set).
     in property <string> confirm-label;
     in property <string> cancel-label;
+    in property <string> confirm-description: "";
+    in property <string> cancel-description: "";
+    // The busy gate (the Settings/Status strips' `!busy` law): false
+    // refuses Confirm while Cancel stays clickable.
+    in property <bool> confirm-enabled: true;
+    // The pending posture (the reconcile-pending contract): false
+    // unmounts Confirm — Cancel mounts alone and routes.
+    in property <bool> confirm-visible: true;
     callback confirmed();
     callback cancelled();
 
-    min-height: strip.preferred-height;
-    // The observation seams (the probe's tone catalogue).
+    background: root.shape == ConfirmStripShape.framed ? Theme.surface-hover : transparent;
+    border-radius: root.shape == ConfirmStripShape.framed ? Theme.radius-small : 0;
+    border-width: root.shape == ConfirmStripShape.framed ? Theme.focus-ring-width : 0;
+    border-color: root.destructive ? Semantic.danger : Semantic.focus-ring;
+    // Ruling 44b: dynamic min-height derived from content so framed
+    // wrapped copy expands vertically instead of clipping at a fixed
+    // height, while preserving the space-5 + space-2 floor for short
+    // copy.
+    min-height: root.shape == ConfirmStripShape.framed
+        ? max(Theme.space-5 + Theme.space-2, strip.preferred-height)
+        : strip.preferred-height;
+
+    // Observation seams for small_widget_probe.
     out property <color> message-color-out: strip.message-out;
     out property <color> confirm-color-out: Semantic.tone-color(root.destructive ? Tone.danger : Tone.success);
+    out property <color> border-color-out: root.border-color;
+    out property <bool> wrapping-out: strip.wrapping-out;
+    out property <length> strip-min-height-out: root.min-height;
 
     strip := HorizontalLayout {
         property <color> message-out: message-text.text-color;
+        property <bool> wrapping-out: message-text.wrap == TextWrap.word-wrap;
+        padding-left: root.shape == ConfirmStripShape.framed ? Theme.space-2 : 0;
+        padding-right: root.shape == ConfirmStripShape.framed ? Theme.space-1 : 0;
+        padding-top: root.shape == ConfirmStripShape.framed ? Theme.space-1 : 0;
+        padding-bottom: root.shape == ConfirmStripShape.framed ? Theme.space-1 : 0;
         spacing: Theme.space-2;
         message-text := RoleText {
             role: Typography.caption;
@@ -43,18 +94,34 @@ export component ConfirmStrip inherits Rectangle {
             text: root.message;
             vertical-alignment: center;
             horizontal-stretch: 1;
-            overflow: elide;
+            wrap: root.shape == ConfirmStripShape.framed || root.wrap
+                ? TextWrap.word-wrap
+                : TextWrap.no-wrap;
+            overflow: TextOverflow.elide;
         }
-        IconButton {
+        if (root.confirm-visible && root.button-style == ConfirmButtonStyle.icon): IconButton {
             icon: IconKind.check;
             tone: root.destructive ? Tone.danger : Tone.success;
             label: root.confirm-label;
+            description: root.confirm-description;
+            enabled: root.confirm-enabled;
             clicked => { root.confirmed(); }
         }
-        IconButton {
+        if (root.button-style == ConfirmButtonStyle.icon): IconButton {
             icon: IconKind.remove;
             tone: Tone.neutral;
             label: root.cancel-label;
+            description: root.cancel-description;
+            clicked => { root.cancelled(); }
+        }
+        if (root.confirm-visible && root.button-style == ConfirmButtonStyle.text): TextButton {
+            label: root.confirm-label;
+            enabled: root.confirm-enabled;
+            clicked => { root.confirmed(); }
+        }
+        if (root.button-style == ConfirmButtonStyle.text): TextButton {
+            label: root.cancel-label;
+            enabled: true;
             clicked => { root.cancelled(); }
         }
     }

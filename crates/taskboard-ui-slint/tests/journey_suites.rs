@@ -81,6 +81,8 @@ mod labels_and_keymap_parity_journeys;
 mod labels_palette_journeys;
 #[path = "journeys/m1b_audio_posture_and_live_settings_journeys.rs"]
 mod m1b_audio_posture_and_live_settings_journeys;
+#[path = "journeys/m3a_confirm_strip_and_autofocus_journeys.rs"]
+mod m3a_confirm_strip_and_autofocus_journeys;
 #[path = "journeys/misc_gated_journeys.rs"]
 mod misc_gated_journeys;
 #[path = "inventory/modal_dismiss_reachability.rs"]

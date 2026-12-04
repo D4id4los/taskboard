@@ -14,6 +14,7 @@
 
 import { Theme, Typography, RoleText, Semantic } from "../theme.slint";
 import { TextButton } from "../widgets/text-button.slint";
+import { ConfirmStrip, ConfirmButtonStyle } from "../widgets/confirm-strip.slint";
 import { LabeledValueRow, RowMode } from "../widgets/labeled-value-row.slint";
 
 // The panel's typed posture (US-2/AC-1/AC-2): the Rust-side fold
@@ -150,6 +151,18 @@ export component StatusPanel inherits Rectangle {
             ? "gated (silent by posture)" : "degraded (open failed — test chime retries)"
     }
 
+    // The armed-confirm strip's consequence caption (W-4, ruling
+    // 44b): a pure fold over the typed remediation kind — the armed
+    // verb's blast radius, consequence-first (display words, never
+    // an asserted text oracle).
+    pure function remediation-consequence() -> string {
+        StatusPanelFacts.remediation-armed == 0
+            ? "Signals the wedged holder process to terminate; the daemon may need a restart."
+            : StatusPanelFacts.remediation-armed == 1
+            ? "Releases the held lock forcibly; the holder loses it without notice."
+            : "Restarts the taskboard daemon; the serving posture drops while it comes back."
+    }
+
     VerticalLayout {
         padding: Theme.space-5;
         spacing: Theme.space-4;
@@ -246,22 +259,23 @@ export component StatusPanel inherits Rectangle {
                 root.status-daemon-restart-requested();
             }
         }
-        // The armed-confirm strip (W-4): the task-delete grammar —
-        // nothing dispatches until Confirm; Cancel always available.
-        if (StatusPanelFacts.remediation-armed >= 0): HorizontalLayout {
-            spacing: Theme.space-3;
-            TextButton {
-                label: "Confirm";
-                enabled: !StatusPanelFacts.remediation-busy;
-                clicked => {
-                    root.status-remediation-armed(0);
-                }
+        // The armed-confirm strip (W-4): the ConfirmStrip text
+        // grammar (ruling 44b) — nothing dispatches until Confirm;
+        // Cancel always available. The consequence caption derives
+        // from the armed row (the typed remediation kind), and the
+        // busy gate rides the strip's confirm-enabled knob.
+        if (StatusPanelFacts.remediation-armed >= 0): ConfirmStrip {
+            button-style: ConfirmButtonStyle.text;
+            destructive: true;
+            confirm-enabled: !StatusPanelFacts.remediation-busy;
+            message: root.remediation-consequence();
+            confirm-label: "Confirm";
+            cancel-label: "Cancel";
+            confirmed => {
+                root.status-remediation-armed(0);
             }
-            TextButton {
-                label: "Cancel";
-                clicked => {
-                    root.status-remediation-armed(1);
-                }
+            cancelled => {
+                root.status-remediation-armed(1);
             }
         }
         // The outcome fold (W-6): display only — the typed kind's

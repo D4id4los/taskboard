@@ -9,6 +9,7 @@
 // callbacks below are the dispatch seams, no key handlers (§5.1).
 
 import { BoardCeremonyLetter, CeremonyLetterModel, CeremonyLetterMode } from "compositions/board-ceremony-letter.slint";
+import { ConfirmStrip } from "widgets/confirm-strip.slint";
 import { Theme, Typography, Semantic, RoleText } from "theme.slint";
 import { Responsive, Breakpoint } from "responsive.slint";
 import {
@@ -730,6 +731,34 @@ export component AppWindow inherits Window {
                 switcher-today-clicked => root.toolbar-switcher-today-clicked();
             }
 
+            // Window-level board-delete & redo confirmation strip
+            // (#1777 + #1463, ruling 44b): mounts in window chrome so
+            // Flow::ConfirmBoardDeleteRedo (armed from Today, Review,
+            // TaskDetail, or any other view via AppRedo or the
+            // UndoBranchPicker) and Flow::ConfirmDelete(Board) are
+            // always immediately visible with Confirm/Cancel
+            // affordances — Escape cancels in place without leaving
+            // the active view.
+            if (root.board-delete-armed): board-delete-banner := Rectangle {
+                background: Theme.surface;
+                min-height: board-delete-banner-layout.preferred-height;
+                board-delete-banner-layout := HorizontalLayout {
+                    padding-left: Theme.space-4;
+                    padding-right: Theme.space-4;
+                    padding-top: Theme.space-1;
+                    padding-bottom: Theme.space-1;
+                    board-delete-confirm-strip := ConfirmStrip {
+                        horizontal-stretch: 1;
+                        destructive: true;
+                        message: root.board-delete-caption;
+                        confirm-label: "Confirm delete board";
+                        cancel-label: "Cancel delete board";
+                        confirmed => root.board-delete-strip-confirmed();
+                        cancelled => root.board-delete-strip-cancelled();
+                    }
+                }
+            }
+
             // The view-stack area (D20 [DEV]): conditional mounting of
             // the three views — the substance of `view-stack`
             // (navigation + focus hand-off) lives in the view-state
@@ -783,12 +812,6 @@ export component AppWindow inherits Window {
                 board-default-preset-clicked() => root.board-default-preset-clicked();
                 stack-create-committed(t) => root.board-stack-create-committed(t);
                 stack-create-edited(t) => root.board-stack-create-edited(t);
-                board-delete-armed: root.board-delete-armed;
-                board-delete-caption: root.board-delete-caption;
-                board-delete-undoable: root.board-delete-undoable;
-                board-delete-remote-restored: root.board-delete-remote-restored;
-                board-delete-confirmed() => root.board-delete-strip-confirmed();
-                board-delete-cancelled() => root.board-delete-strip-cancelled();
                 ceremony-letter: root.ceremony-letter;
                 board-ceremony-confirmed() => root.board-ceremony-confirmed();
                 board-ceremony-cancelled() => root.board-ceremony-cancelled();
