@@ -28,9 +28,19 @@
 | D-8 | **Live per-toggle dispatch**: each toggle sends `AssignLabel`/`UnassignLabel` immediately (one command per member), the menu stays open, and the page re-derives on the engine round-trip. NO batched whole-set commit (no `TaskChanges` labels field); undo granularity = per toggle | The labels overlay's landed contract (`labels_overlay_row_toggled`, engine idempotence owns the rest); `#1104` open question 4 answered |
 | D-9 | Mixed-row toggle direction = **fill**: a mixed/unchecked row assigns to all members; a second toggle (now checked) unassigns from all. The additive direction is the safe default from mixed | The R-3 multi-sensibility precedent (aggregate verbs apply to every member); unassign-all from mixed would be the destructive surprise |
 | D-10 | Row anatomy: `MenuRow` gains a leading swatch slot (`has-swatch`/`swatch`, the `ActionChip` swatch geometry; lenient colours render transparent via the `swatch_hex` mapping) and a `mixed` dash glyph beside the existing `selected` check (`Semantic.success`); keyboard grammar unchanged — Up/Down walk, Return toggles in place (label rows are the menu's first NON-closing leaves), Escape steps back. Left/Right arrow navigation is a non-goal (needs keymap preset rows — filed as backlog) | `#1104`'s product design (checkbox + swatch + name); the menu grammar's zero-new-key-path law |
-| D-11 | The trailing `Manage labels…` row routes the EXISTING `ActionId::LabelManage`: single-subject → the assignment-toggles overlay mount; multi-selection → the roster-only board mount; kiosk greys the row and the existing `LabelsOpen` kiosk gate refuses. This closes `#938` (the roster-manage entry lives INSIDE the submenu; `#1104`'s submenu supersedes `#938`'s standalone-row idea) | The ruling's "trailing `Manage labels…` entry"; both mounts already exist in the `LabelsOpen` arm |
+| D-11 | **DROPPED 2026-12-04 (operator ruling)** — the trailing `Manage labels…` row is REMOVED from this batch. Original decision: the row routes the EXISTING `ActionId::LabelManage` (single-subject → the assignment-toggles overlay mount; multi-selection → the roster-only board mount; kiosk greys the row). Dropped because: the operator finds a "manage labels" entry on a task's context menu unnecessary — that interface exists on boards — and what they wanted from ruling 43a is the toggleable tag checklist as a submenu, which D-5..D-10 already deliver. The labels manager keeps its existing board-surface and detail-view entry points; `#938` is closed by the dispatcher as superseded by `#1104`'s submenu without a submenu row | The 2026-12-04 operator ruling (quote-level reason recorded here and in the UX plan's header amendment, the census M2b R-7) |
 | D-12 | menu.rs stays slint-free: `MenuEntry` gains `check: Option<LabelCheck>` + `swatch: Option<taskboard_domain::Color>`; presentation mints the row data (`label_menu_rows`); `adapter/sync.rs::menu_model` maps to the slint `MenuEntryModel` (new `check-state: int` 0/1/2, `has-swatch: bool`, `swatch: color` via `swatch_hex`) | The `quick_bar_model` precedent (the Rust icon vocabulary maps at the seam, "menu.rs stays slint-free") |
 
+> **Stage-3 erratum (2026-12-04) on D-11**: the single-subject half of
+> the original decision did not hold on the landed tree (the
+> assignment-toggles overlay mount is structurally gated to the
+> task-detail view; a card menu landed the roster-only BOARD mount,
+> pinned by `us7_s1_manage_row_currently_pins_the_roster_mount`) —
+> and the whole decision was then DROPPED by the 2026-12-04 operator
+> ruling: no manage row ships in the submenu at all (the pins test
+> and its kiosk twin were removed with the row; census M2b R-7
+> records the ruling).
+>
 ## 1. Detailed Design by Work Item
 
 All line anchors are on `origin/main` at `75a0b114`.
@@ -55,9 +65,8 @@ every one of the 74 pinned entries (highest pinned line: 8899,
   (D-6/D-7; `commandable` is adapter-filled): roster = the anchor
   subject's board's live labels in id order; check = all/none/some
   over `task.live_labels()`; title/color verbatim from `Label`.
-- `pub const MANAGE_LABELS_ROW_DESCRIPTION: &str` — the Manage row's
-  description string source (the D7 description law: one source, the
-  builder consumes it).
+- (`pub const MANAGE_LABELS_ROW_DESCRIPTION: &str` — DROPPED with
+  D-11, 2026-12-04 operator ruling; never minted on the landed tree.)
 
 Unit tests in the existing `presentation.rs` test modules: the
 tri-state fold (all/none/some over a two-member subject list),
@@ -223,13 +232,11 @@ Nav-class effect.
     -> Vec<MenuEntry>` — one row per input in order:
     `MenuEntry { action: None, label: Cow::Owned(title),
     description: "Toggles this label on the subject", enabled:
-    commandable, hint: Vec::new(), submenu: None, check: Some(check),
-    swatch: Some(color) }`, then the trailing Manage row
-    `MenuEntry { action: Some(ActionId::LabelManage), label: "Manage
-    labels…", description: presentation::MANAGE_LABELS_ROW_DESCRIPTION,
-    enabled: !kiosk, hint: keymap-projected (the same `row()` hint
-    resolution over `ActionId::LabelManage`), submenu: None, check:
-    None, swatch: None }` (D-11);
+    commandable && !kiosk, hint: Vec::new(), submenu: None, check:
+    Some(check), swatch: Some(color) }` — and NOTHING after the
+    leaves (the original text's trailing Manage row is DROPPED with
+    D-11, 2026-12-04 operator ruling; the landed signature has no
+    `keymap`/`chain` parameters — no hint resolution is owed);
   - `task_context_page` (lines 351-425) gains a final parameter
     `labels: &[LabelRowInput]`: the family loop (line 408-420) renders
     the `Labels ▸` parent iff `!labels.is_empty()` (the empty-page
@@ -248,8 +255,9 @@ Nav-class effect.
   zero `scripts/mutation-accepted.txt` entries — free to edit.
 
 Menu.rs tests: the Labels parent's family-order position (last, before
-delete), the empty-roster cascade, the Manage row's trailing position
-and `action == Some(LabelManage)`, the single-subject page's never-
+delete), the empty-roster cascade, the page's leaf-only shape (the
+Manage-row test DROPPED with D-11, 2026-12-04 operator ruling), the
+single-subject page's never-
 mixed invariant, kiosk grey verdicts, and the existing T-3/T-5 family
 contracts extended to the new family.
 
@@ -432,7 +440,8 @@ renders, kiosk included (display-only).
   never renders there).
 - **Recommended NEW golden** (P2): `labels-submenu-1.0-1000.png` —
   the task card context menu with the Labels page invoked (swatch rows
-  + tri-state checks + trailing Manage row). Capture recipe: the
+  + tri-state checks; the trailing Manage row the original text named
+  is DROPPED with D-11, 2026-12-04 operator ruling). Capture recipe: the
   enriched fixture at 1.0/1000, the driver's right-button press on a
   board card (the `menu_shell_probe` idiom — the context seam acts on
   the press), then the two-tier walk idiom (`capture_action_menu`,
@@ -445,12 +454,14 @@ renders, kiosk included (display-only).
 
 1. **Presentation folds** (`presentation.rs`, appended below 9066):
    unit tests then `tracking_pill_visible`, `tracked_card`,
-   `label_menu_rows`, `MANAGE_LABELS_ROW_DESCRIPTION`.
+   `label_menu_rows` (the `MANAGE_LABELS_ROW_DESCRIPTION` item is
+   DROPPED with D-11, 2026-12-04 operator ruling).
 2. **Menu vocabulary** (`menu.rs`): `LabelCheck`, `LabelRowInput`,
    `MenuEntry.check/swatch` (all constructors), `TaskMenuGroup::Labels`,
    `labels_submenu_page`, `task_context_page`'s `labels` parameter,
    `multi_context_page`, the `task_submenu_page` Labels guard — with
-   the menu tests (family order, cascade, trailing Manage, never-mixed,
+   the menu tests (family order, cascade, leaf-only page (the trailing
+   Manage assertions DROPPED with D-11), never-mixed,
    kiosk greys) updated first (the failing-test law: a new failing test
    is as likely a production bug as a test bug).
 3. **Jump machinery**: `view_state::show_habit` + test; then
@@ -489,4 +500,4 @@ renders, kiosk included (display-only).
 | Work item | Issue | Ruling |
 |---|---|---|
 | §1.1-1.4 (pill, jump, stop, relocation, accent) | `#1707` | 41b |
-| §1.5-1.7 (Labels submenu, tri-state, Manage row) | `#1104` + `#938` | 43a (supersedes `#938`'s standalone-row idea — the Manage entry lives inside the submenu) |
+| §1.5-1.7 (Labels submenu, tri-state; the Manage row DROPPED 2026-12-04) | `#1104` + `#938` | 43a (the submenu supersedes `#938`'s standalone-row idea; the Manage entry is DROPPED by the 2026-12-04 operator ruling — `#938` closes as superseded) |
