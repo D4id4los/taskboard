@@ -434,14 +434,14 @@ stateDiagram-v2
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | ui/app-window.slint | `AnchoredOverlayHost` + the nested child panel (editor parent, picker child — the `AnchorMirror` keep-alive retired, the child binds `editor-overlay.panel-*` directly) | — pins EXISTING affordances, nothing new (the pinned seams are task-date-picker-toggled / task-date-day-clicked / date-picker-dismiss-requested; the child-first ladder re-routes the EXISTING `dismissed` seam adapter-side) | — existing seams, re-routed child-first (chunk B2) | — | — no command (presentation flows only) | the pairs are fixed mounts, not list rows | US-1/S1, US-1/S2, US-1/S3 | tests/journeys/m3b_overlay_stacking_journeys.rs::us1_s1_picker_toggle_mounts_reanchored; tests/journeys/m3b_overlay_stacking_journeys.rs::us1_s2_editor_affordance_click_reaches_editor_under_picker; tests/journeys/m3b_overlay_stacking_journeys.rs::us1_s3_day_click_lands_in_the_editor_field |
-| W-2 | ui/app-window.slint + ui/compositions/track-entries.slint | `AnchoredOverlayHost` ×2 parents (panel, modal) + the grid child panel per face | — pins an EXISTING affordance, nothing new (the pinned seams are track-form-grid-toggled / track-form-day-clicked / track-form-grid-dismiss-requested) | — existing seams, re-routed child-first (chunk B2) | — | — no command (presentation flows only) | fixed mounts | US-2/S1, US-2/S2, US-2/S3 | tests/journeys/m3b_overlay_stacking_journeys.rs::us2_s1_grid_toggle_mounts_inside_panel_field; tests/journeys/m3b_overlay_stacking_journeys.rs::us2_s2_panel_click_per_ruled_contract; tests/journeys/m3b_overlay_stacking_journeys.rs::us2_s3_grid_day_click_lands_in_form_field |
-| W-3 | ui/app-window.slint | `ModalDialogHost` (capture) + the target-dropdown child panel; `dropdown-host` stays for the view-level consumers | — pins an EXISTING affordance (the capture combo), nothing new (the P4 child's seams are the existing `DropdownFacts.capture-target` pair) | — existing seams, re-routed child-first (chunk B2) | — | — no command (presentation flows only) | fixed mounts | US-3/S1, US-3/S2, US-3/S3 | tests/journeys/m3b_overlay_stacking_journeys.rs::us3_s1_dropdown_mounts_above_modal_scrim; tests/journeys/m3b_overlay_stacking_journeys.rs::us3_s2_flyout_row_click_reaches_row_above_modal; tests/journeys/m3b_overlay_stacking_journeys.rs::us3_s3_settings_dropdown_twin_behaves_alike |
-| W-4 | docs/widget_interactions.org | — the law doc (no widget) | — | — | — | — display only | n/a | US-4/S1, US-4/S2 (the law statement) | tests/journeys/m3b_overlay_stacking_journeys.rs::us4_s1_exclusive_pair_opener_pinned; tests/journeys/m3b_overlay_stacking_journeys.rs::us4_s2_chord_takeover_closes_armed_vm_modal |
-| W-5 | (adapter-side — src/adapter/effects.rs) | — no widget (the modality rule's adapter invariants) | — no new callback (the rule extends the EXISTING `OpenMenu` effect) | the OpenMenu effect's settle disarms the open VM modals — closes-the-other (chunk B3) | ActionId::AppMenu | — no command (presentation-state flags only) | n/a (flag invariants, not rows) | US-4/S2 | tests/journeys/m3b_overlay_stacking_journeys.rs::us4_s2_chord_takeover_closes_armed_vm_modal |
-| W-5b | (adapter-side — src/adapter/effects.rs) | — no widget (the modality rule's adapter invariants) | — no new callback (the rule extends the EXISTING `UndoBranchesOpen` effect) | the UndoBranchesOpen effect's trio disarms the open VM modals — closes-the-other (chunk B3) | ActionId::AppUndoBranches | — no command (presentation-state flags only) | n/a (flag invariants, not rows) | US-4/S2 | tests/journeys/m3b_overlay_stacking_journeys.rs::us4_s2_chord_takeover_closes_armed_vm_modal |
-| W-5c | (adapter-side — src/adapter/seams/timer.rs, src/adapter/seams/habit.rs, src/adapter/interpret.rs) | — no widget (the modality rule's adapter invariants) | — no new callback (the rules extend the EXISTING opener arms: timers-setter-opened / HabitQuotaEdit / HabitPauseOpen) | the three opener sites gain the pairwise cross-close (disarm the sibling popovers) — closes-the-other (chunk B3) | ActionId::HabitQuotaEdit | — no command (presentation-state flags only) | n/a (flag invariants, not rows) | US-4/S1 | tests/journeys/m3b_overlay_stacking_journeys.rs::us4_s1_exclusive_pair_opener_pinned |
-| W-6 | ui/app-window.slint | `AnchoredOverlayHost` (menu-host) + the C-4(a) knob | — pins the EXISTING `menu-level-back` seam (the routed dead-space knob dispatches it — nothing new) | menu-level-back (existing, unchanged) | — | — no command (presentation flows only) | n/a (fixed mount) | US-5/S1, US-5/S2 | tests/journeys/m3b_overlay_stacking_journeys.rs::us5_s1_menu_root_deadspace_level_back; tests/journeys/m3b_overlay_stacking_journeys.rs::us5_s2_menu_root_deadspace_absorbs_at_root_level |
+| W-1 | ui/app-window.slint | `AnchoredOverlayHost` + the nested child panel (editor parent, picker child — the `AnchorMirror` keep-alive retired, the child binds `editor-overlay.panel-*` directly) | — pins EXISTING affordances, nothing new (the pinned seams are task-date-picker-toggled / task-date-day-clicked / date-picker-dismiss-requested; the child-first ladder re-routes the EXISTING `dismissed` seam adapter-side) | — existing seams, re-routed child-first (chunk B2) | — | — no command (presentation flows only) | the pairs are fixed mounts, not list rows | US-1/S1, US-1/S2, US-1/S3 | crates/taskboard-ui-slint/tests/probes/overlay_migration_probe_tests.rs::us1_s1_picker_toggle_mounts_reanchored; crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us1_s2_editor_affordance_click_reaches_editor_under_picker; crates/taskboard-ui-slint/tests/journeys/task_editors_and_today_journeys.rs::us1_s3_day_click_lands_in_the_editor_field |
+| W-2 | ui/app-window.slint + ui/compositions/track-entries.slint | `AnchoredOverlayHost` ×2 parents (panel, modal) + the grid child panel per face | — pins an EXISTING affordance, nothing new (the pinned seams are track-form-grid-toggled / track-form-day-clicked / track-form-grid-dismiss-requested) | — existing seams, re-routed child-first (chunk B2) | — | — no command (presentation flows only) | fixed mounts | US-2/S1, US-2/S2, US-2/S3 | crates/taskboard-ui-slint/tests/journeys/task_detail_card_and_overlay_journeys.rs::us2_s1_grid_toggle_mounts_inside_panel_field; crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us2_s2_panel_click_per_ruled_contract; crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us2_s3_grid_day_click_lands_in_form_field |
+| W-3 | ui/app-window.slint | `ModalDialogHost` (capture) + the target-dropdown child panel; `dropdown-host` stays for the view-level consumers | — pins an EXISTING affordance (the capture combo), nothing new (the P4 child's seams are the existing `DropdownFacts.capture-target` pair) | — existing seams, re-routed child-first (chunk B2) | — | — no command (presentation flows only) | fixed mounts | US-3/S1, US-3/S2, US-3/S3 | crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us3_s1_dropdown_mounts_above_modal_scrim; crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us3_s2_flyout_row_click_reaches_row_above_modal; crates/taskboard-ui-slint/tests/journeys/planner_and_flyouts_journeys.rs::us3_s3_settings_dropdown_twin_behaves_alike |
+| W-4 | docs/widget_interactions.org | — the law doc (no widget) | — | — | — | — display only | n/a | US-4/S1, US-4/S2 (the law statement) | crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us4_s1_exclusive_pair_opener_pinned; crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us4_s2_chord_takeover_closes_armed_vm_modal |
+| W-5 | (adapter-side — src/adapter/effects.rs) | — no widget (the modality rule's adapter invariants) | — no new callback (the rule extends the EXISTING `OpenMenu` effect) | the OpenMenu effect's settle disarms the open VM modals — closes-the-other (chunk B3) | ActionId::AppMenu | — no command (presentation-state flags only) | n/a (flag invariants, not rows) | US-4/S2 | crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us4_s2_chord_takeover_closes_armed_vm_modal |
+| W-5b | (adapter-side — src/adapter/effects.rs) | — no widget (the modality rule's adapter invariants) | — no new callback (the rule extends the EXISTING `UndoBranchesOpen` effect) | the UndoBranchesOpen effect's trio disarms the open VM modals — closes-the-other (chunk B3) | ActionId::AppUndoBranches | — no command (presentation-state flags only) | n/a (flag invariants, not rows) | US-4/S2 | crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us4_s2_chord_takeover_closes_armed_vm_modal |
+| W-5c | (adapter-side — src/adapter/seams/timer.rs, src/adapter/seams/habit.rs, src/adapter/interpret.rs) | — no widget (the modality rule's adapter invariants) | — no new callback (the rules extend the EXISTING opener arms: timers-setter-opened / HabitQuotaEdit / HabitPauseOpen) | the three opener sites gain the pairwise cross-close (disarm the sibling popovers) — closes-the-other (chunk B3) | ActionId::HabitQuotaEdit | — no command (presentation-state flags only) | n/a (flag invariants, not rows) | US-4/S1 | crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us4_s1_exclusive_pair_opener_pinned |
+| W-6 | ui/app-window.slint | `AnchoredOverlayHost` (menu-host) + the C-4(a) knob | — pins the EXISTING `menu-level-back` seam (the routed dead-space knob dispatches it — nothing new) | menu-level-back (existing, unchanged) | — | — no command (presentation flows only) | n/a (fixed mount) | US-5/S1, US-5/S2 | crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us5_s1_menu_root_deadspace_level_back; crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us5_s2_menu_root_deadspace_absorbs_at_root_level |
 
 All rows are PINS or RE-ROUTES of existing affordances (the template's
 new-or-changed bar is met at the host/document layer — under the
@@ -463,8 +463,9 @@ and the probe tests of chunk B1.
 ## 8. Verification plan
 
 - **Journey tests** (step-ID-named, per-plan file
-  `tests/journeys/m3b_overlay_stacking_journeys.rs`, decade band 26 —
-  sampled unused per the #1250 convention):
+  `crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs`,
+  decade band 26 — sampled unused per the #1250 convention; the §6
+  cells name each step's physical evidence file):
   `us1_s2_editor_affordance_click_reaches_editor_under_picker`,
   `us2_s2_panel_click_per_ruled_contract`,
   `us3_s2_flyout_row_click_reaches_row_above_modal`,
@@ -472,6 +473,39 @@ and the probe tests of chunk B1.
   `us4_s2_chord_takeover_closes_armed_vm_modal`,
   `us5_s1_menu_root_deadspace_level_back`,
   `us5_s2_menu_root_deadspace_absorbs_at_root_level`.
+
+  Stage-2 erratum, rebased onto the ruled plan (2026-12-04, the
+  #1719 precedent — gate-mechanical spellings only, the acceptance
+  semantics untouched): the §6 nominations above name each step's
+  PHYSICAL evidence file (five steps' behavior-bearing evidence lives
+  in other suites' existing pins), and the five nominations whose
+  evidence fn carries a different name bind through the #1285 alias
+  lines (the alias redirects the fn inside the nominated file; the
+  file comes from the §6 cell):
+
+  test-alias: us1_s1_picker_toggle_mounts_reanchored -> crates/taskboard-ui-slint/tests/probes/overlay_migration_probe_tests.rs::om_us2_s2_picker_panel_and_editor_panel_are_disjoint_below
+  test-alias: us1_s3_day_click_lands_in_the_editor_field -> crates/taskboard-ui-slint/tests/journeys/task_editors_and_today_journeys.rs::the_due_picker_journeys_reach_the_boundary
+  test-alias: us2_s1_grid_toggle_mounts_inside_panel_field -> crates/taskboard-ui-slint/tests/journeys/task_detail_card_and_overlay_journeys.rs::om_us1_s1_track_form_grid_opens_without_form_growth
+  test-alias: us2_s2_panel_click_per_ruled_contract -> crates/taskboard-ui-slint/tests/journeys/m3b_overlay_stacking_journeys.rs::us2_s2_panel_click_dismisses_the_grid_first_and_the_second_click_lands
+  test-alias: us3_s3_settings_dropdown_twin_behaves_alike -> crates/taskboard-ui-slint/tests/journeys/planner_and_flyouts_journeys.rs::the_settings_picker_flyout_mounts_below_its_anchor_and_dismisses
+
+  The bindings: US-1/S1's re-anchored mount is the om probe's
+  disjointness pin (the #1206 geometry, probe layer — no journey
+  duplicate); US-1/S3's day click is the due picker's boundary
+  journey's day-cell leg; US-2/S1's grid mount is the om track leg's
+  window-level-mount pin; US-2/S2's journey landed named for its
+  pinned outcome (the two-click path) — the plan's
+  `per_ruled_contract` name presupposes the R-1 ruling, so the alias
+  binds it to the landed name and the journey's doc comment carries
+  the R-1 dependency (the two-click pin flips to the ruled outcome in
+  chunk B2); US-3/S3's settings twin is the settings site's flyout
+  journey (the one generic dropdown host's second consumer site).
+  US-2/S3 landed by stage 2 as the named test (the track grid's day
+  click had no pin anywhere — the journey is the pin). The US-4/S2,
+  US-5/S1 and US-5/S2 nominations name stage-B journeys (chunks B3
+  and B2e) — they read MISSING until those chunks land; the gate's
+  stage-A steady state on this branch is everything else
+  FOUND/BOUND.
 - **Seam tests**: the sweep's structural pins — for every host mount,
   the mount-order list (source-order assertions over
   `app-window.slint`) locks the sanctioned z-order (#813's note
