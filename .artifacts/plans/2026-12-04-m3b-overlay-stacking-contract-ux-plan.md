@@ -13,8 +13,13 @@
 - **Status**: DRAFT — R-1 is STILL OPEN: the operator asked (2026-12-04)
   for a plain-language explanation of what actually happens today
   before deciding (the preface below the rulings heading is that
-  explanation). R-2/R-3 stand as written. Stage B (the
-  contract-changing slice) is not dispatched until R-1 is ruled.
+  explanation). The ruling set now includes **option (d)
+  nested/contained surface / hybrid** (2026-12-04, the option-(d)
+  subsection below the preface; evaluation report:
+  `.artifacts/reports/2026-12-04-overlay-nesting-evaluation-report.md`).
+  R-2/R-3 stand as written. Stage B (the
+  contract-changing slice) is not dispatched until R-1 is ruled
+  among (a)/(b)/(c)/(d)/hybrid.
 - **Surfaces touched**: `ui/widgets/anchored-overlay.slint` (the
   dismissal underlay `:250–262`), `ui/widgets/modal-dialog-host.slint`
   (the scrim's dismissal TouchArea `:190–210`), the host mounts in
@@ -163,9 +168,72 @@ yields:*
   judging whether that feel is acceptable (a MAJOR finding routes
   back to the operator, with (b) as the fallback for that pair).
 
+### Option (d) — nested/contained surface (evaluated 2026-12-04, #1254)
+
+The operator's follow-up question: instead of stacking two independent
+window-level hosts, mount the second surface INSIDE the first overlay's
+contents — one host, one underlay, both surfaces in it. Evaluated in
+`.artifacts/reports/2026-12-04-overlay-nesting-evaluation-report.md`
+(evidence `file:line` on `origin/main` @ `d4ef403c`). Plain-language
+summary:
+
+*What the user would experience.* For the pairs where a user goal
+genuinely needs two overlays live at once — editor + calendar picker,
+track-entries panel/modal + date grid, the time fields' quick lists,
+the capture dialog's target-board combo (the menu fly-out already
+works this way) — the second surface stops being a second window-level
+host. It becomes a no-underlay panel that lives inside the first
+overlay's mount: clicks on the first overlay's controls land there
+DIRECTLY (one click, no underlay in between anymore — today both live
+pairs are two-click on a pointer, see the correction below), and a
+click outside the topmost surface closes the topmost one first. The
+operator's expectation ("newest on top; a click outside it closes it")
+becomes literally true. For everything else — the undo picker, the
+menu over an open surface, the popover twins — nothing is nested: only
+one independent overlay is open at a time (open one closes/settles the
+other, optionally with a visible tint/scrim), which is the behaviour
+the operator accepted for independents.
+
+*Correction to the preface above:* pair 1 (editor + picker) does NOT
+have "clicks reach whichever surface they land on" today — the #1206
+fix is geometry-only, and the probe's own P4 comment
+(`overlay_migration_probe_tests.rs:525–530`) states the raw click path
+with the picker open is "dismissal by design". Both live pairs are
+two-click on a pointer today; pair 1 only avoids the VISUAL overlap
+and keeps the keyboard flow. Consequence for (c)'s "zero perceivable
+delta" claim: it holds for pixels, not for pointer clicks.
+
+*Viable (with conditions):* P1 editor+picker; P2 track panel/modal +
+grid; P3 field quick lists; P4 capture modal + target dropdown; P5
+menu+fly-out (already the pattern). Conditions: one standard
+no-underlay child panel widget (the fly-out construction promoted into
+the family); a mount grammar ("declare the child sibling directly
+after its parent host, same gate"); a child-first dismissal ladder
+routed in the ADAPTER's existing seams (no hit-test forwarding
+machinery); one stage-B behaviour ruling (does a click on the parent
+panel's dead space close the open child — today's underlay says yes).
+
+*Not viable:* independent surfaces (undo picker, menu-over-overlay,
+popover twins — semantically foreign to embed; modality instead);
+any parent that scrolls/clips its content (the round-5 D6 history —
+F9/F14 — is the proof; no overlay-host parent scrolls today, so no
+current pair is excluded, but the VIEW-level dropdown consumers keep
+`dropdown-host` window-level, so the #813 mount law survives for
+them); flow-XOR modals need nothing (already exclusive by the flow
+machine); the walk abort-confirm keeps its two-host shape (its child
+scrim IS the intended modality).
+
+*Stage B gate:* the ruled contract is now chosen among **(a) mutual
+exclusion / (b) underlay forwarding / (c) the anchor-family law /
+(d) nesting for child pairs + modality for independents (the
+recommended hybrid) / a (c)+(d) blend**. Stage B dispatches only
+after that ruling; under (d)/hybrid the stage-B journeys re-pin the
+child pairs to the one-click outcomes and R-3 amends to "one named
+child-panel pattern" (five live sites).
+
 | ID | Ruling | Reason | Home |
 |---|---|---|---|
-| R-1 | **STILL OPEN** — the operator asked for the explanation above (the mechanism, the per-pair user experience, and what each option would feel like) before deciding; expected-vs-actual recorded there (2026-12-04) | The operator's stated expectation ("newest on top; a click outside the topmost closes it") holds today only per-pair: by the #1206 re-anchor carve (editor+picker), by mount order (modals+dropdowns), and half-holds for the track pair (the outside click dismisses the grid but is swallowed instead of reaching the panel). Option (a) **adapter-level mutual exclusion** — a second host's opener closes the first (editor+picker coexistence dies). Option (b) **underlay-click forwarding** — a click aimed at an older overlay's panel acts there instead of dismissing the newer host. Option (c) **the documented one-host-per-anchor-family law + re-anchor** — zero perceivable delta on today's live pairs; the track pair's two-click path documented as the known cost. Plan recommendation on record: (c) — it formalizes what already works, needs no hit-test machinery in the host, and matches the standardise-not-hand-roll direction; (b) is the fallback if the sweep (R-2) finds a pair where re-anchoring cannot express the need (the track-grid pair is that candidate — its grid is anchored INSIDE the older panel, so "don't overlap" is impossible) | this plan §3; `docs/widget_interactions.org` (the law's home, landed by the implementation chunk) |
+| R-1 | **STILL OPEN** — the operator asked for the explanation above (the mechanism, the per-pair user experience, and what each option would feel like) before deciding; expected-vs-actual recorded there (2026-12-04) | The operator's stated expectation ("newest on top; a click outside the topmost closes it") holds today only per-pair: by the #1206 re-anchor carve (editor+picker), by mount order (modals+dropdowns), and half-holds for the track pair (the outside click dismisses the grid but is swallowed instead of reaching the panel). Option (a) **adapter-level mutual exclusion** — a second host's opener closes the first (editor+picker coexistence dies). Option (b) **underlay-click forwarding** — a click aimed at an older overlay's panel acts there instead of dismissing the newer host. Option (c) **the documented one-host-per-anchor-family law + re-anchor** — zero perceivable delta on today's live pairs; the track pair's two-click path documented as the known cost. Plan recommendation on record: (c) — it formalizes what already works, needs no hit-test machinery in the host, and matches the standardise-not-hand-roll direction; (b) is the fallback if the sweep (R-2) finds a pair where re-anchoring cannot express the need (the track-grid pair is that candidate — its grid is anchored INSIDE the older panel, so "don't overlap" is impossible). 2026-12-04 addendum: option **(d) nested/contained surface** evaluated (`.artifacts/reports/2026-12-04-overlay-nesting-evaluation-report.md`, subsection above) — the ruling set is now (a)/(b)/(c)/(d)/hybrid, the hybrid (nest the genuine child pairs; one-independent-overlay-at-a-time modality for the rest) being the operator-framed recommendation | this plan §3; `docs/widget_interactions.org` (the law's home, landed by the implementation chunk) |
 | R-2 | The sweep verdict: every live stacked pair's disposition under the ruled contract | The implementation chunk's stage A produces the exhaustive pair table (candidates verified on `origin/main`: editor-overlay + date-picker `app-window.slint:1166/:1227`; track-entries panel + track-form grid `:1374/:1512`; modal dialogs + dropdown-host `:1447/:1554/:1616` vs `:2258`; menu-host + fly-out `:1814/:1876`; timer-setter/habit-quota exclusivity `:1299/:1318` — UNVERIFIED adapter-side, the sweep settles). Each pair gets: sanctioned-by-law / re-anchored / forward-rebuilt (only under R-1(b)) / made-exclusive. RECOMMENDED: accept the sweep's table as the contract's annex; changes only where the table marks a defect | sibling implementation plan §Stages stage A |
 | R-3 | Does the picker re-anchoring law generalize into the host API? | Option (a) yes — document the `AnchorMirror`-keep-alive pattern as THE sanctioned stacking tool (a named pattern in `docs/widget_interactions.org` with its probe); zero new host API. Option (b) partially — grow `AnchoredOverlayHost` with an `anchor: sibling-panel` convenience (a new knob; only if the sweep finds ≥2 more re-anchor sites). RECOMMENDED: (a) — one live site does not justify a knob; revisit if the sweep says otherwise | sibling implementation plan |
 
