@@ -1,0 +1,1530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>M2c — option-switcher design exploration mockups (#1708)</title>
+<style>
+  /* ================= page scaffold ================= */
+  :root {
+    --page-bg: #eceef1;
+    --page-fg: #24272e;
+    --pane-edge: #c6cad2;
+    --accent: #3a63a8;
+    --defect: #d24d42;
+    --code-bg: #e2e5ea;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 32px 64px;
+    background: var(--page-bg); color: var(--page-fg);
+    font-family: "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI", "Helvetica Neue", sans-serif;
+    font-size: 14px; line-height: 1.45;
+  }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 40px 0 8px; border-bottom: 2px solid var(--pane-edge); padding-bottom: 4px; }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { max-width: 110ch; }
+  code { background: var(--code-bg); padding: 1px 4px; border-radius: 3px; font-size: 12.5px; }
+  .meta { color: #5a5f6a; font-size: 13px; }
+  .banner {
+    border: 1px solid var(--pane-edge); background: #fff; border-left: 4px solid var(--accent);
+    padding: 10px 14px; border-radius: 4px; margin: 14px 0 4px;
+  }
+  .honesty {
+    border-left-color: var(--defect);
+  }
+  table { border-collapse: collapse; margin: 8px 0; background: #fff; }
+  th, td { border: 1px solid var(--pane-edge); padding: 4px 10px; font-size: 13px; text-align: left; }
+  th { background: #f5f6f8; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* ================= panes: dark / light ================= */
+  .panes { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; margin: 10px 0; }
+  .pane {
+    background: #fff; border: 1px solid var(--pane-edge); border-radius: 6px;
+    padding: 12px 14px 14px; min-width: 560px; flex: 1 1 560px;
+  }
+  .pane > h4 { margin: 0 0 10px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: #5a5f6a; }
+  .cellrow { margin: 0 0 14px; }
+  .cellrow .cell-label { font-size: 12px; color: #5a5f6a; margin-bottom: 6px; font-family: ui-monospace, "JetBrains Mono", monospace; }
+
+  /* palette scopes (values = theme.slint boot defaults / palette.rs Palette::LIGHT, verbatim) */
+  .dk {
+    --background: #14161c; --surface: #1d2028; --surface-raised: #262a35; --surface-hover: #303545;
+    --text-primary: #e8eaf0; --text-secondary: #a6abbd; --border: #7b8297; --focus-ring: #7aa2f7;
+    --success: #6fd98b; --scrim: rgba(11,13,18,.5);
+  }
+  .lt {
+    --background: #ffffff; --surface: #f7f8f8; --surface-raised: #eef0f2; --surface-hover: #e2e6ea;
+    --text-primary: #333333; --text-secondary: #5f6368; --border: #6b7280; --focus-ring: #3a63a8;
+    --success: #1d6f3e; --scrim: rgba(26,28,34,.5);
+  }
+  .stage { padding: 18px; border-radius: 4px; background: var(--surface); min-height: 46px; }
+  .stage.on-bg { background: var(--background); }
+
+  /* scale + zoom system: every design px = var(--u); --s = app base-scale, --z = sheet zoom */
+  .s10 { --s: 1; } .s05 { --s: 0.5; }
+  .z1 { --z: 1; } .z2 { --z: 2; }
+  .spec, .stage { --u: calc(var(--s) * var(--z) * 1px); }
+
+  /* ================= shared specimen furniture ================= */
+  .specrow { display: flex; align-items: flex-end; gap: 26px; flex-wrap: wrap; }
+  .spec { position: relative; }
+  .spec .cap {
+    font-size: 11px; color: #5a5f6a; margin-top: 6px; max-width: 34ch; line-height: 1.35;
+    font-family: ui-monospace, "JetBrains Mono", monospace;
+  }
+  .callout { position: absolute; border: 1.5px dashed var(--defect); border-radius: 4px; pointer-events: none; }
+  .callout .tag {
+    position: absolute; top: 0; left: 0;
+    background: var(--defect); color: #fff; font: 700 10px/1 ui-monospace, monospace;
+    padding: 3px 5px; border-radius: 0 0 3px 0; white-space: nowrap;
+  }
+  .statelabel {
+    font-size: 10px; color: #5a5f6a; font-family: ui-monospace, monospace;
+    margin-bottom: 4px; letter-spacing: .03em;
+  }
+  .opt-label { font-weight: 700; font-size: 13px; margin: 0 0 2px; }
+  .opt-trade { font-size: 12.5px; color: #444; margin: 2px 0 8px; max-width: 100ch; }
+  .rec-badge {
+    display: inline-block; background: var(--accent); color: #fff; font: 700 10px/1 ui-monospace, monospace;
+    padding: 3px 6px; border-radius: 3px; margin-left: 6px; vertical-align: 2px;
+  }
+
+  /* ================= text (Typography roles) ================= */
+  .t-body { font-size: calc(14 * var(--u)); line-height: calc(17 * var(--u)); }
+  .t-cap  { font-size: calc(12 * var(--u)); line-height: calc(15 * var(--u)); }
+  .t-sem  { font-weight: 600; }
+
+  /* ================= SegmentedControl ================= */
+  /* container: border 2u, radius 4u, bg surface — segmented-control.slint:50-53 */
+  .seg { position: relative; height: calc(33 * var(--u)); border-radius: calc(4 * var(--u)); }
+  .seg.seg-cur { background: var(--surface); border: calc(2 * var(--u)) solid var(--border); }
+  /* the segment row spans the FULL widget box incl. the border zone (no inset in source,
+     options-layout anchored to the whole Rectangle) → fills paint OVER the ring. Verified
+     against recur-editor-modal-1.0-1000 / settings-light-1.0-1000 pixel samples. */
+  .seg.seg-cur .srow { position: absolute; inset: calc(-2 * var(--u)); display: flex; }
+  .seg.seg-cur .sn { border-radius: calc(4 * var(--u)); } /* source: line 68 reuses radius-small */
+
+  /* option A: continuous outer ring — fills inset by the border, inner-radius recipe */
+  .seg.seg-a { background: var(--surface); border: calc(2 * var(--u)) solid var(--border); }
+  .seg.seg-a .srow { position: absolute; inset: calc(2 * var(--u)); display: flex; }
+  .seg.seg-a .sn { border-radius: calc(2 * var(--u)); } /* radius-small − focus-ring-width */
+
+  /* option B: flat group, hairline dividers, no ring */
+  .seg.seg-b { background: var(--surface); overflow: hidden; }
+  .seg.seg-b .srow { display: flex; position: absolute; inset: 0; }
+  .seg.seg-b .sn { border-radius: calc(4 * var(--u)); }
+  .seg.seg-b .sn + .sn { border-left: calc(1 * var(--u)) solid var(--border); }
+
+  /* option C: sunken track + floating thumb */
+  .seg.seg-c { background: var(--background); padding: calc(4 * var(--u)); height: calc(41 * var(--u)); }
+  .seg.seg-c .srow { display: flex; position: absolute; inset: calc(4 * var(--u)); }
+  .seg.seg-c .sn { border-radius: calc(2 * var(--u)); }
+
+  .sn {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    color: var(--text-secondary); position: relative;
+  }
+  .sn.on { background: var(--surface-raised); color: var(--text-primary); }
+  .sn.hv { background: var(--surface-hover); }
+  .sn.dis { color: var(--border); }
+  /* focus ring: per-segment, inside its own box (source lines 69-70) */
+  .sn.fc::after {
+    content: ""; position: absolute; inset: 0;
+    border: calc(2 * var(--u)) solid var(--focus-ring); border-radius: inherit;
+  }
+  .seg.seg-b .sn.on { border-radius: calc(3 * var(--u)); }
+  .seg.seg-c .sn.on { outline: calc(4 * var(--u)) solid var(--surface); outline-offset: calc(-4 * var(--u)); border-radius: calc(2 * var(--u)); }
+
+  /* ================= ToggleStrip ================= */
+  .tsrow { display: flex; gap: calc(4 * var(--u)); }
+  .slot {
+    width: calc(32 * var(--u)); height: calc(32 * var(--u)); position: relative;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: calc(4 * var(--u)); color: var(--text-secondary);
+  }
+  .slot svg { width: calc(12 * var(--u)); height: calc(12 * var(--u)); display: block; }
+  .slot.hv { background: var(--surface-hover); }
+  .slot.fc::after {
+    content: ""; position: absolute; inset: 0;
+    border: calc(2 * var(--u)) solid var(--focus-ring); border-radius: inherit;
+  }
+  .slot .chk { stroke: var(--text-primary); }        /* Tone.info → text-primary (source: toggle-strip.slint:88) */
+  .slot .chk2 { stroke: var(--text-secondary); }     /* semantic-icon unchecked posture */
+  .slot .chkok { stroke: var(--success); }
+  /* option A: grouped ring container (mirrors seg-a chrome) */
+  .ts-ring { background: var(--surface); border: calc(2 * var(--u)) solid var(--border); border-radius: calc(4 * var(--u)); }
+  .ts-ring .tsrow { padding: calc(2 * var(--u)); }
+  /* option B: outlined chips (CheckBox-grammar rest/checked borders) */
+  .chip { border: calc(1 * var(--u)) solid var(--border); }
+  .chip.on { border-width: calc(2 * var(--u)); border-color: var(--success); }
+  /* option C: sunken track, raised checked thumb */
+  .ts-track { background: var(--background); border-radius: calc(4 * var(--u)); padding: calc(4 * var(--u)); }
+  .ts-track .slot.on { background: var(--surface-raised); }
+
+  /* labelled posture (task-view weekday-strip): caption beside the slot */
+  .ts-lab { display: flex; align-items: center; gap: calc(4 * var(--u)); }
+
+  /* ================= Dropdown ================= */
+  .dd { position: relative; width: calc(240 * var(--u)); }
+  .dd-field {
+    height: calc(25 * var(--u)); background: var(--surface-raised);
+    border-radius: calc(4 * var(--u));
+    display: flex; align-items: center; gap: calc(4 * var(--u));
+    padding: 0 calc(4 * var(--u)) 0 calc(8 * var(--u));
+    color: var(--text-primary); position: relative;
+  }
+  .dd-field .lbl { flex: 1; white-space: nowrap; overflow: hidden; }
+  .dd-field svg { width: calc(12 * var(--u)); height: calc(12 * var(--u)); display: block; }
+  .dd-field .chv { stroke: var(--text-secondary); }
+  /* source: dropdown.slint:551 — ring only while focused AND closed */
+  .dd-field.fc::after {
+    content: ""; position: absolute; inset: 0;
+    border: calc(2 * var(--u)) solid var(--focus-ring); border-radius: inherit;
+  }
+  .dd-field.ring { border: calc(2 * var(--u)) solid var(--border); }        /* option B rest ring */
+  .dd-field.ring.fc::after { inset: calc(-2 * var(--u)); }                  /* blue focus replaces grey, same geometry */
+  .dd-field.dis { color: var(--text-secondary); }
+  .dd-field.dis .chv { stroke: var(--text-secondary); opacity: .6; }
+  /* flyout: MenuShell chrome — menu-shell.slint:29-36 */
+  .dd-fly {
+    position: absolute; left: 0; right: 0; top: calc(29 * var(--u)); z-index: 3;
+    background: var(--surface-raised); border-radius: calc(4 * var(--u));
+    border: calc(2 * var(--u)) solid var(--focus-ring);
+    box-shadow: 0 0 calc(12 * var(--u)) var(--surface-hover);
+    overflow: hidden;
+  }
+  .dd-fly.grey { border-color: var(--border); }
+  .dd-fly.noborder { border-width: 0; }
+  .dd-row {
+    height: calc(32 * var(--u)); display: flex; align-items: center; gap: calc(8 * var(--u));
+    padding: 0 calc(8 * var(--u)); color: var(--text-primary); position: relative;
+  }
+  .dd-row.hv { background: var(--surface-hover); }
+  .dd-row .lbl { flex: 1; white-space: nowrap; overflow: hidden; }
+  .dd-row.sel .lbl { font-weight: 600; }
+  .dd-row.sel svg { width: calc(12 * var(--u)); height: calc(12 * var(--u)); }
+  .dd-row.sel .chk { stroke: var(--text-primary); }
+  .dd-anchorline { position: absolute; left: 0; right: 0; top: calc(25 * var(--u)); height: calc(4 * var(--u)); }
+
+  /* text-field stand-in (the bordered-field neighbour) */
+  .tf {
+    height: calc(33 * var(--u)); background: var(--surface-raised); border-radius: calc(4 * var(--u));
+    display: flex; align-items: center; padding: 0 calc(8 * var(--u)); color: var(--text-secondary);
+    position: relative;
+  }
+  .tf.ok::after {
+    content: ""; position: absolute; inset: 0;
+    border: calc(2 * var(--u)) solid var(--success); border-radius: inherit;
+  }
+</style>
+</head>
+<body>
+
+<h1>M2c — option-switcher design exploration</h1>
+<p class="meta">
+  Design round M2c for <a href="https://github.com/D4id4los/taskboard/issues/1708">issue #1708</a>
+  (SegmentedControl end-segment border gaps, borderless ToggleStrip, dropdown closed/open border
+  discontinuity). Stage-1 mockups only — nothing here is implemented. Committed on
+  <code>feat/ui-m2c-option-switcher-mockups</code> at <code>d4ef403c</code> (origin/main), 2026-12-04.
+  Companion note: <code>.artifacts/reports/2026-12-04-m2c-option-switcher-mockups-report.md</code>.
+</p>
+
+<div class="banner">
+  <strong>How to read this sheet.</strong>
+  Every widget is rebuilt in HTML/CSS from the Slint source and the theme tokens, at real pixel
+  sizes. Each block shows the <em>dark</em> and <em>light</em> palette side by side; inside each
+  palette there are four cells: app scale 1.0 and 0.5, each at sheet zoom 1x and 2x. All
+  dimensions derive from the token values listed below (2px borders, 4px radii, 32px slots,
+  14px body text, everything × base-scale), so the 0.5 cells are the true kiosk-scale rendering,
+  including the sub-pixel hairlines. Defect regions carry dashed red outlines with tags
+  (<code>a1</code>, <code>c2</code>, …) explained under each specimen group. The numbered ruling
+  questions for the operator are <a href="#questions">Q1–Q6</a> at the bottom.
+</div>
+<div class="banner honesty">
+  <strong>What is measured vs approximated.</strong>
+  The <em>current</em> SegmentedControl artifact was verified against the committed goldens by
+  pixel-sampling <code>recur-editor-modal-1.0-1000.png</code> and
+  <code>settings-light-1.0-1000.png</code>: the selected segment&rsquo;s raised fill paints
+  <em>over</em> the container&rsquo;s 2px grey ring and covers it completely along that
+  segment&rsquo;s span (the ring only survives as antialiased slivers at the fill&rsquo;s rounded
+  corners). Dropdown closed-field (no border) and open-flyout (permanent blue 2px ring) chrome is
+  read from source; no committed golden shows an open dropdown, so the flyout render is
+  source-derived, not screen-verified. ToggleStrip renders in no committed golden at all (the
+  recur fixture selects the Daily pattern, which hides the weekly arm). Middle-selected
+  SegmentedControl geometry is source-derived (every golden captures a first- or last-selected
+  control). Slint&rsquo;s exact antialiasing at borders/corners is approximated by the browser&rsquo;s
+  renderer; expect ±half-pixel differences.
+</div>
+
+<!-- ================= token sheet ================= -->
+<h2>0 — Tokens used (theme.slint / src/palette.rs, verbatim)</h2>
+<p>All specimens below are built from only these values. Colours are the palette data pushed at
+window construction; geometry multiplies by <code>base-scale</code> (the app&rsquo;s <code>[ui] scale</code>).</p>
+<table>
+  <tr><th>Token</th><th>Dark (Palette::DARK)</th><th>Light (Palette::LIGHT)</th><th>Role</th></tr>
+  <tr><td><code>background</code></td><td><span class="dk" style="display:inline-block;width:12px;height:12px;background:var(--background);border:1px solid #999;vertical-align:-2px"></span> #14161c</td><td><span class="lt" style="display:inline-block;width:12px;height:12px;background:var(--background);border:1px solid #999;vertical-align:-2px"></span> #ffffff</td><td>window shell / board strip (used as the sunken-track fill in option C)</td></tr>
+  <tr><td><code>surface</code></td><td>#1d2028</td><td>#f7f8f8</td><td>containers; the SegmentedControl container fill</td></tr>
+  <tr><td><code>surface-raised</code></td><td>#262a35</td><td>#eef0f2</td><td>fields, panels, selected paints</td></tr>
+  <tr><td><code>surface-hover</code></td><td>#303545</td><td>#e2e6ea</td><td>hover step</td></tr>
+  <tr><td><code>text-primary</code></td><td>#e8eaf0</td><td>#333333</td><td>selected labels; Tone.info glyphs</td></tr>
+  <tr><td><code>text-secondary</code></td><td>#a6abbd</td><td>#5f6368</td><td>unselected labels, chevrons, unchecked neutral glyphs</td></tr>
+  <tr><td><code>border</code></td><td>#7b8297</td><td>#6b7280</td><td>the grey control ring; disabled segment label colour</td></tr>
+  <tr><td><code>focus-ring</code> (Semantic)</td><td>#7aa2f7</td><td>#3a63a8</td><td>keyboard-focus rings — and, today, the flyout panels&rsquo; permanent chrome</td></tr>
+  <tr><td><code>success</code> (Semantic)</td><td>#6fd98b</td><td>#1d6f3e</td><td>valid fields; checked CheckBox border/check</td></tr>
+</table>
+<table>
+  <tr><th>Geometry token</th><th>Value</th><th>Used for</th></tr>
+  <tr><td><code>radius-small</code></td><td class="num">4px × scale</td><td>every control corner in this family (containers, segments, fields, slots)</td></tr>
+  <tr><td><code>radius-medium</code></td><td class="num">8px × scale</td><td>MenuShell default, date-picker panel</td></tr>
+  <tr><td><code>focus-ring-width</code></td><td class="num">2px × scale</td><td>focus rings <em>and</em> the SegmentedControl container border <em>and</em> the flyout border</td></tr>
+  <tr><td><code>hairline-width</code></td><td class="num">1px × scale</td><td>baseline rules; proposed divider weight in option B</td></tr>
+  <tr><td><code>space-1 / space-2 / space-6</code></td><td class="num">4 / 8 / 32px × scale</td><td>strip gaps, segment label padding, IconButton/CheckBox hit pad, flyout row pitch</td></tr>
+  <tr><td><code>icon-size</code></td><td class="num">12px × scale</td><td>check glyph, chevron</td></tr>
+  <tr><td>Typography.body / caption</td><td>14 / 12px × scale</td><td>segment labels / labelled-posture strip labels</td></tr>
+</table>
+<p class="meta">Derived recipe used by the options: <code>inner radius = radius-small − focus-ring-width = 2px × scale</code>
+(no such token exists today — minting one is part of option A&rsquo;s cost).</p>
+
+<!-- ================= defect a ================= -->
+<h2>1 — Defect (a): SegmentedControl end-segment border gaps</h2>
+<p><strong>What the source does</strong> (<code>ui/widgets/segmented-control.slint:49-71</code>):
+a container Rectangle with a 2px grey ring (<code>Theme.border</code>) at <code>radius-small</code>
+holds equal-stretch segments that each paint their own <code>radius-small</code> background.
+The segment row is anchored to the <em>whole</em> widget box (no inset past the border), and
+Slint paints children <em>over</em> the parent&rsquo;s border. So wherever a segment carries the
+selected <code>surface-raised</code> fill, the grey ring disappears under it for that whole span;
+only at the fill&rsquo;s rounded corners do antialiased slivers of the ring survive. The
+operator reads the surviving ring sections as &ldquo;border suddenly stopping … part of the element
+cut off&rdquo;. Tags: <code>a1</code> ring covered along the selected segment, <code>a2</code> corner
+slivers where the fill&rsquo;s 4px arc cannot follow the ring&rsquo;s inner curve (outer r4 vs inner r2),
+<code>a3</code> the focused segment&rsquo;s blue ring paints over the grey ring with a second,
+differently-coloured border.</p>
+
+<h3>1.1 — Current rendering</h3>
+<div class="panes">
+  <!-- DARK current -->
+  <div class="pane dk">
+    <h4>Dark palette</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — sheet zoom 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-cur" style="width:330px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div>
+          <div class="callout" style="left:0;top:0;width:160px;height:33px"><span class="tag">a1 ring covered · a2 corner slivers</span></div>
+          <div class="cap">settings Connections shape — first segment selected; ring survives only over the unselected span</div></div>
+        <div class="spec"><div class="seg seg-cur" style="width:330px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div>
+          <div class="cap">middle-selected (source-derived; captured by no golden): raised island cuts the ring&rsquo;s top/bottom edges</div></div>
+        <div class="spec"><div class="seg seg-cur" style="width:170px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div>
+          <div class="cap">toolbar Board/Today — last segment selected: ring open at the right end (matches settings-light golden crop)</div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — sheet zoom 2x (hover / focus / disabled states)</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">unselected hover</div><div class="seg seg-cur" style="width:170px"><div class="srow">
+          <div class="sn on t-body">Board</div><div class="sn hv t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">segment focused (keyboard)</div><div class="seg seg-cur" style="width:170px"><div class="srow">
+          <div class="sn on fc t-body">Board</div><div class="sn t-body">Today</div></div></div>
+          <div class="callout" style="left:0;top:0;width:82px;height:66px"><span class="tag">a3: blue ring over grey ring</span></div></div>
+        <div class="spec"><div class="statelabel">middle segment disabled</div><div class="seg seg-cur" style="width:240px"><div class="srow">
+          <div class="sn t-body">Until</div><div class="sn dis t-body">Count</div><div class="sn on t-body">Never</div></div></div></div>
+        <div class="spec"><div class="statelabel">focus on transparent middle segment</div><div class="seg seg-cur" style="width:240px"><div class="srow">
+          <div class="sn on t-body">Daily</div><div class="sn fc t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 (kiosk) — sheet zoom 1x — true rendered size</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-cur" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-cur" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — sheet zoom 2x (inspect the 1px ring / corner slivers)</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-cur" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-cur" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIGHT current -->
+  <div class="pane lt">
+    <h4>Light palette</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — sheet zoom 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-cur" style="width:330px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div>
+          <div class="callout" style="left:0;top:0;width:160px;height:33px"><span class="tag">a1 ring covered · a2 corner slivers</span></div>
+          <div class="cap">verified against settings-light-1.0-1000.png (Keymap/Palette/Focus rows all first-selected — same artifact)</div></div>
+        <div class="spec"><div class="seg seg-cur" style="width:330px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div>
+          <div class="cap">middle-selected (source-derived)</div></div>
+        <div class="spec"><div class="seg seg-cur" style="width:170px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div>
+          <div class="cap">light toolbar switcher — ring open at the right end</div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — sheet zoom 2x (hover / focus / disabled states)</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">unselected hover</div><div class="seg seg-cur" style="width:170px"><div class="srow">
+          <div class="sn on t-body">Board</div><div class="sn hv t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">segment focused (keyboard)</div><div class="seg seg-cur" style="width:170px"><div class="srow">
+          <div class="sn on fc t-body">Board</div><div class="sn t-body">Today</div></div></div>
+          <div class="callout" style="left:0;top:0;width:82px;height:66px"><span class="tag">a3: blue ring over grey ring</span></div></div>
+        <div class="spec"><div class="statelabel">middle segment disabled</div><div class="seg seg-cur" style="width:240px"><div class="srow">
+          <div class="sn t-body">Until</div><div class="sn dis t-body">Count</div><div class="sn on t-body">Never</div></div></div></div>
+        <div class="spec"><div class="statelabel">focus on transparent middle segment</div><div class="seg seg-cur" style="width:240px"><div class="srow">
+          <div class="sn on t-body">Daily</div><div class="sn fc t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 (kiosk) — sheet zoom 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-cur" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-cur" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — sheet zoom 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-cur" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-cur" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h3>1.2 — Alternative directions</h3>
+
+<!-- option A -->
+<div class="panes">
+  <div class="pane dk"><h4>A — continuous outer ring (inset fills + inner-radius recipe) <span class="rec-badge">recommended</span></h4>
+    <p class="opt-trade">Inset the segment row by the 2px border and give segments
+    <code>radius-small − focus-ring-width = 2px</code> corners, so the selected fill meets the
+    ring&rsquo;s inner curve exactly. Trade-off: zero palette cost, smallest visual delta of the three,
+    but it mints a new derived radius token (<code>radius-inner</code> or an in-widget recipe) and
+    the focused segment&rsquo;s blue ring moves <em>inside</em> the grey ring (double cue at focus —
+    see Q2).</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">rest, first selected</div><div class="seg seg-a" style="width:330px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="statelabel">rest, middle selected</div><div class="seg seg-a" style="width:330px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="statelabel">rest, last selected</div><div class="seg seg-a" style="width:170px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states that differ vs current</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">unselected hover</div><div class="seg seg-a" style="width:170px"><div class="srow">
+          <div class="sn on t-body">Board</div><div class="sn hv t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">selected + focused (Q2: inner ring)</div><div class="seg seg-a" style="width:170px"><div class="srow">
+          <div class="sn on fc t-body">Board</div><div class="sn t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">transparent segment focused</div><div class="seg seg-a" style="width:240px"><div class="srow">
+          <div class="sn on t-body">Daily</div><div class="sn fc t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="statelabel">disabled segment</div><div class="seg seg-a" style="width:240px"><div class="srow">
+          <div class="sn t-body">Until</div><div class="sn dis t-body">Count</div><div class="sn on t-body">Never</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-a" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-a" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-a" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-a" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <p class="cap">Pressed state: none exists today (a click picks immediately) — unchanged in every option.</p>
+  </div>
+
+  <div class="pane lt"><h4>A — continuous outer ring (light palette)</h4>
+    <p class="opt-trade">Same recipe on the light palette: ring #6b7280 on surface #f7f8f8 — the
+    2px ring keeps its ≥3.7:1 non-text contrast (pinned by the token tests). The raised fill
+    #eef0f2 now stops at the ring&rsquo;s inner curve; corner slivers die.</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-a" style="width:330px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-a" style="width:330px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="seg seg-a" style="width:170px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">unselected hover</div><div class="seg seg-a" style="width:170px"><div class="srow">
+          <div class="sn on t-body">Board</div><div class="sn hv t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">selected + focused</div><div class="seg seg-a" style="width:170px"><div class="srow">
+          <div class="sn on fc t-body">Board</div><div class="sn t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">transparent segment focused</div><div class="seg seg-a" style="width:240px"><div class="srow">
+          <div class="sn on t-body">Daily</div><div class="sn fc t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="statelabel">disabled segment</div><div class="seg seg-a" style="width:240px"><div class="srow">
+          <div class="sn t-body">Until</div><div class="sn dis t-body">Count</div><div class="sn on t-body">Never</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-a" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-a" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-a" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-a" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- option B -->
+<div class="panes">
+  <div class="pane dk"><h4>B — flat group: no ring, hairline dividers</h4>
+    <p class="opt-trade">Drop the container ring; separate segments with 1px
+    <code>hairline-width</code> rules on the <code>surface</code> track; the selected island stays a
+    full-radius raised fill (corners clipped by the container). Trade-off: the artifact dies because
+    there is no ring to break; the control reads lighter/flatter and loses the &ldquo;one fenced
+    group&rdquo; look; hairlines at 0.5 scale render sub-pixel (0.5px) and may shimmer on cheap kiosk
+    panels; light-palette dividers are fainter than today&rsquo;s ring.</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-b" style="width:330px;height:33px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-b" style="width:330px;height:33px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="seg seg-b" style="width:170px;height:33px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">unselected hover</div><div class="seg seg-b" style="width:170px;height:33px"><div class="srow">
+          <div class="sn on t-body">Board</div><div class="sn hv t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">selected + focused (ring rides the island)</div><div class="seg seg-b" style="width:170px;height:33px"><div class="srow">
+          <div class="sn on fc t-body">Board</div><div class="sn t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">transparent segment focused</div><div class="seg seg-b" style="width:240px;height:33px"><div class="srow">
+          <div class="sn on t-body">Daily</div><div class="sn fc t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="statelabel">disabled segment</div><div class="seg seg-b" style="width:240px;height:33px"><div class="srow">
+          <div class="sn t-body">Until</div><div class="sn dis t-body">Count</div><div class="sn on t-body">Never</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x (hairlines go sub-pixel)</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-b" style="width:165px;height:16px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-b" style="width:85px;height:16px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-b" style="width:165px;height:16px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-b" style="width:85px;height:16px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pane lt"><h4>B — flat group (light palette)</h4>
+    <p class="opt-trade">Light-palette contrast risk is the reason this option exists as a choice,
+    not a default: #6b7280 hairlines on #f7f8f8 carry far less weight than today&rsquo;s 2px ring, and
+    the unselected span reads as empty track. Focus behaves as today (blue ring on the focused
+    segment&rsquo;s own box).</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-b" style="width:330px;height:33px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-b" style="width:330px;height:33px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="seg seg-b" style="width:170px;height:33px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">unselected hover</div><div class="seg seg-b" style="width:170px;height:33px"><div class="srow">
+          <div class="sn on t-body">Board</div><div class="sn hv t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">selected + focused</div><div class="seg seg-b" style="width:170px;height:33px"><div class="srow">
+          <div class="sn on fc t-body">Board</div><div class="sn t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">disabled segment</div><div class="seg seg-b" style="width:240px;height:33px"><div class="srow">
+          <div class="sn t-body">Until</div><div class="sn dis t-body">Count</div><div class="sn on t-body">Never</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-b" style="width:165px;height:16px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-b" style="width:165px;height:16px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- option C -->
+<div class="panes">
+  <div class="pane dk"><h4>C — sunken track + floating thumb</h4>
+    <p class="opt-trade">The container becomes a track painted in <code>background</code> (the one
+    palette step below <code>surface</code>), the selection a raised thumb inset by
+    <code>space-1</code>. Trade-off: introduces a pressed-in metaphor nothing else in the app uses;
+    the track colour must stay distinct on every parent surface (r2 D35 boxes the surface ladder —
+    a new <code>surface-sunken</code> palette entry + contrast-test pass is the honest cost); the
+    control grows 8px taller; focus ring rides the thumb.</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-c" style="width:330px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-c" style="width:330px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+        <div class="spec"><div class="seg seg-c" style="width:170px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">unselected hover</div><div class="seg seg-c" style="width:170px"><div class="srow">
+          <div class="sn on t-body">Board</div><div class="sn hv t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">selected + focused</div><div class="seg seg-c" style="width:170px"><div class="srow">
+          <div class="sn on fc t-body">Board</div><div class="sn t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">disabled segment</div><div class="seg seg-c" style="width:240px"><div class="srow">
+          <div class="sn t-body">Until</div><div class="sn dis t-body">Count</div><div class="sn on t-body">Never</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-c" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-c" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-c" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-c" style="width:85px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pane lt"><h4>C — sunken track + floating thumb (light palette)</h4>
+    <p class="opt-trade">On light, the white track inside a white-ish settings card is the weak
+    point — the thumb (#eef0f2) vs track (#ffffff) separation is fainter than dark; the token
+    tests&rsquo; distinctness guard would need a genuinely new step, not a reuse.</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-c" style="width:330px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+        <div class="spec"><div class="seg seg-c" style="width:170px"><div class="srow">
+          <div class="sn t-body">Board</div><div class="sn on t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">unselected hover</div><div class="seg seg-c" style="width:170px"><div class="srow">
+          <div class="sn on t-body">Board</div><div class="sn hv t-body">Today</div></div></div></div>
+        <div class="spec"><div class="statelabel">selected + focused</div><div class="seg seg-c" style="width:170px"><div class="srow">
+          <div class="sn on fc t-body">Board</div><div class="sn t-body">Today</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-c" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="seg seg-c" style="width:165px"><div class="srow">
+          <div class="sn on t-body">Nextcloud</div><div class="sn t-body">Standalone</div></div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= defect b ================= -->
+<h2>2 — Defect (b): borderless ToggleStrip</h2>
+<p><strong>What the source does</strong> (<code>ui/widgets/toggle-strip.slint:23,82-106</code>):
+the strip <em>is</em> a bare <code>HorizontalLayout</code> — no container Rectangle, no border, no
+background. Each option is a transparent 32px IconButton (<code>icon-button.slint:54-65</code>:
+feedback-only hover fill, focus-only ring); the founding posture shows the check glyph only when
+checked (#1465 ruling 1), in <code>Tone.info → text-primary</code>. Beside any ringed or filled
+control it reads as a different widget family — the operator&rsquo;s &ldquo;don&rsquo;t really belong
+together&rdquo;. The recur editor stacks a SegmentedControl directly above a ToggleStrip in the
+weekly arm (<code>recur-editor.slint:133,165</code>); the habit editor puts a labelled strip beside
+text fields and a SegmentedControl (<code>task-view.slint:676,768,887</code>). Tags:
+<code>b1</code> no chrome at all, <code>b2</code> 32px empty squares read as dead space unchecked.</p>
+<p class="meta">No committed golden shows any ToggleStrip posture (the recur fixture selects Daily;
+no habit-editor golden exists), so the current render below is source-derived.</p>
+
+<h3>2.1 — Current rendering</h3>
+<div class="panes">
+  <div class="pane dk"><h4>Dark palette</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — the recur-editor weekly arm context (source-derived)</div>
+      <div class="stage">
+        <div class="specrow" style="align-items:center">
+          <div class="spec"><div class="seg seg-cur" style="width:220px"><div class="srow">
+            <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div>
+            <div class="cap">SegmentedControl (ringed container)</div></div>
+          <div class="spec"><div class="tsrow">
+            <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot hv"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+          </div>
+          <div class="callout" style="left:calc(-4 * var(--u));top:calc(-4 * var(--u));width:calc(256 * var(--u));height:calc(40 * var(--u))"><span class="tag">b1 + b2</span></div>
+          <div class="cap">ToggleStrip, founder posture — Mo/Tu/We checked (bright glyph), Th..Su empty transparent squares; one slot hovered</div></div>
+        <div class="spec"><div class="tf t-body ok" style="width:150px">1</div>
+          <div class="cap">the valid TextField neighbour: raised fill + green validity ring (the &ldquo;bordered field&rdquo; the strip must sit beside)</div></div>
+        <div class="spec"><div class="slot fc"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="cap">focused slot: blue ring on a bare square</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — the three postures</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">founder (check-only)</div><div class="tsrow">
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        </div></div>
+        <div class="spec"><div class="statelabel">labelled (habit anchor strip)</div><div class="tsrow">
+          <div class="ts-lab"><div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div><span class="t-cap" style="color:var(--text-secondary)">Mon</span></div>
+          <div class="ts-lab"><div class="slot hv"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div><span class="t-cap" style="color:var(--text-secondary)">Tue</span></div>
+          <div class="ts-lab"><div class="slot"></div><span class="t-cap" style="color:var(--text-secondary)">Wed</span></div>
+          <div class="ts-lab"><div class="slot"></div><span class="t-cap" style="color:var(--text-secondary)">Thu</span></div>
+        </div></div>
+        <div class="spec"><div class="statelabel">semantic icons (mode strip)</div><div class="tsrow">
+          <div class="slot"><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" stroke="var(--text-primary)" stroke-width="1.6" fill="none"/></svg></div>
+          <div class="slot"><svg viewBox="0 0 12 12"><rect x="2" y="2.5" width="8" height="7" rx="1" stroke="var(--text-secondary)" stroke-width="1.4" fill="none"/></svg></div>
+          <div class="slot"><svg viewBox="0 0 12 12"><path d="M 2 8 L 6 3.5 L 10 8 Z" stroke="var(--text-secondary)" stroke-width="1.4" fill="none"/></svg></div>
+        </div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage"><div class="specrow" style="align-items:center">
+        <div class="spec"><div class="seg seg-cur" style="width:110px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div></div></div></div>
+        <div class="spec"><div class="tsrow">
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        </div></div>
+        <div class="spec"><div class="tf t-body ok" style="width:75px">1</div></div>
+      </div></div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage"><div class="specrow" style="align-items:center">
+        <div class="spec"><div class="seg seg-cur" style="width:110px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div></div></div></div>
+        <div class="spec"><div class="tsrow">
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        </div></div>
+        <div class="spec"><div class="tf t-body ok" style="width:75px">1</div></div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="pane lt"><h4>Light palette</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage">
+        <div class="specrow" style="align-items:center">
+          <div class="spec"><div class="seg seg-cur" style="width:220px"><div class="srow">
+            <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+          <div class="spec"><div class="tsrow">
+            <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot hv"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+          </div>
+          <div class="callout" style="left:calc(-4 * var(--u));top:calc(-4 * var(--u));width:calc(256 * var(--u));height:calc(40 * var(--u))"><span class="tag">b1 + b2</span></div>
+          <div class="spec"><div class="tf t-body ok" style="width:150px">1</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">founder posture — on light, unchecked slots vanish entirely</div><div class="tsrow">
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        </div></div>
+        <div class="spec"><div class="statelabel">labelled posture</div><div class="tsrow">
+          <div class="ts-lab"><div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div><span class="t-cap" style="color:var(--text-secondary)">Mon</span></div>
+          <div class="ts-lab"><div class="slot"></div><span class="t-cap" style="color:var(--text-secondary)">Tue</span></div>
+          <div class="ts-lab"><div class="slot hv"></div><span class="t-cap" style="color:var(--text-secondary)">Wed</span></div>
+        </div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage"><div class="specrow" style="align-items:center">
+        <div class="spec"><div class="seg seg-cur" style="width:110px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div></div></div></div>
+        <div class="spec"><div class="tsrow">
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        </div></div>
+      </div></div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage"><div class="specrow" style="align-items:center">
+        <div class="spec"><div class="seg seg-cur" style="width:110px"><div class="srow">
+          <div class="sn t-body">Daily</div><div class="sn on t-body">Weekly</div></div></div></div>
+        <div class="spec"><div class="tsrow">
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        </div></div>
+      </div></div>
+    </div>
+  </div>
+</div>
+
+<h3>2.2 — Alternative directions</h3>
+
+<!-- strip A -->
+<div class="panes">
+  <div class="pane dk"><h4>Strip A — grouped ring container (mirrors the segmented chrome)</h4>
+    <p class="opt-trade">Wrap the slots in the same container the segmented control uses (2px grey
+    ring, <code>surface</code> fill, radius-small, slots inset by the border). Trade-off: maximal
+    form coherence in the recur editor; but identical chrome for single-select (segmented) and
+    multi-select (strip) invites &ldquo;same widget, different rules&rdquo; confusion, and adds +4px height
+    per strip (kiosk 0.5: +2px). Shown with 1(a)-A&rsquo;s ring.</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow" style="align-items:center">
+        <div class="spec"><div class="statelabel">founder posture, ringed</div>
+          <div class="ts-ring spec"><div class="tsrow">
+            <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+          </div></div></div>
+        <div class="spec"><div class="statelabel">labelled posture, ringed</div>
+          <div class="ts-ring spec"><div class="tsrow">
+            <div class="ts-lab"><div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div><span class="t-cap" style="color:var(--text-secondary)">Mon</span></div>
+            <div class="ts-lab"><div class="slot"></div><span class="t-cap" style="color:var(--text-secondary)">Tue</span></div>
+            <div class="ts-lab"><div class="slot hv"></div><span class="t-cap" style="color:var(--text-secondary)">Wed</span></div>
+          </div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">hover</div>
+          <div class="ts-ring spec"><div class="tsrow">
+            <div class="slot hv"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"></div></div></div></div>
+        <div class="spec"><div class="statelabel">focus (slot ring inside container)</div>
+          <div class="ts-ring spec"><div class="tsrow">
+            <div class="slot fc"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"></div></div></div></div>
+        <div class="spec"><div class="statelabel">disabled slot</div>
+          <div class="ts-ring spec"><div class="tsrow">
+            <div class="slot"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none" opacity=".5"/></svg></div>
+            <div class="slot"></div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage"><div class="ts-ring spec" style="display:inline-block"><div class="tsrow">
+        <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div></div></div></div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage"><div class="ts-ring spec" style="display:inline-block"><div class="tsrow">
+        <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div></div></div></div>
+  </div>
+
+  <div class="pane lt"><h4>Strip A — grouped ring container (light palette)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow" style="align-items:center">
+        <div class="spec"><div class="statelabel">founder posture, ringed</div>
+          <div class="ts-ring spec"><div class="tsrow">
+            <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+          </div></div></div>
+        <div class="spec"><div class="statelabel">labelled posture, ringed</div>
+          <div class="ts-ring spec"><div class="tsrow">
+            <div class="ts-lab"><div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div><span class="t-cap" style="color:var(--text-secondary)">Mon</span></div>
+            <div class="ts-lab"><div class="slot"></div><span class="t-cap" style="color:var(--text-secondary)">Tue</span></div>
+          </div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">hover</div>
+          <div class="ts-ring spec"><div class="tsrow">
+            <div class="slot hv"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"></div></div></div></div>
+        <div class="spec"><div class="statelabel">focus</div>
+          <div class="ts-ring spec"><div class="tsrow">
+            <div class="slot fc"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot"></div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage"><div class="ts-ring spec" style="display:inline-block"><div class="tsrow">
+        <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div></div></div></div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage"><div class="ts-ring spec" style="display:inline-block"><div class="tsrow">
+        <div class="slot"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div></div></div></div>
+  </div>
+</div>
+
+<!-- strip B -->
+<div class="panes">
+  <div class="pane dk"><h4>Strip B — outlined chip slots (CheckBox grammar) <span class="rec-badge">recommended</span></h4>
+    <p class="opt-trade">Each slot becomes a self-delimited chip: 1px <code>border</code> outline at
+    rest, <code>surface-hover</code> fill on hover, and — mirroring the CheckBox primitive
+    (<code>check-box.slint:64-68</code>) — a 2px <code>success</code> border + success glyph when
+    checked. Trade-off: multi-select reads as chips (the widget law&rsquo;s own words), stays visually
+    distinct from the single-select segmented control, no height penalty; but it swaps the #1465
+    tone-flip glyph (text-primary) for the success colour — a deliberate ruling change (Q3), and
+    seven 1px outlines add line weight to dense forms.</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow" style="align-items:center">
+        <div class="spec"><div class="statelabel">founder posture, chips (Mo..We checked)</div><div class="tsrow">
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div>
+        </div></div>
+        <div class="spec"><div class="statelabel">labelled posture, chips</div><div class="tsrow">
+          <div class="ts-lab"><div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div><span class="t-cap" style="color:var(--text-secondary)">Mon</span></div>
+          <div class="ts-lab"><div class="slot chip"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="1.5" fill="none" opacity="0"/></svg></div><span class="t-cap" style="color:var(--text-secondary)">Tue</span></div>
+          <div class="ts-lab"><div class="slot chip hv"></div><span class="t-cap" style="color:var(--text-secondary)">Wed</span></div>
+        </div></div>
+        <div class="spec"><div class="statelabel">next to the segmented family</div><div class="tsrow">
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip"></div><div class="slot chip"></div>
+        </div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">rest (unchecked)</div><div class="slot chip"></div></div>
+        <div class="spec"><div class="statelabel">hover</div><div class="slot chip hv"></div></div>
+        <div class="spec"><div class="statelabel">checked</div><div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div>
+        <div class="spec"><div class="statelabel">checked + hover</div><div class="slot chip on hv"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div>
+        <div class="spec"><div class="statelabel">focus</div><div class="slot chip fc"></div></div>
+        <div class="spec"><div class="statelabel">checked + focus</div><div class="slot chip on fc"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div>
+        <div class="spec"><div class="statelabel">semantic icon, unchecked</div><div class="slot chip"><svg viewBox="0 0 12 12"><rect x="2" y="2.5" width="8" height="7" rx="1" stroke="var(--text-secondary)" stroke-width="1.4" fill="none"/></svg></div></div>
+        <div class="spec"><div class="statelabel">disabled</div><div class="slot chip" style="opacity:.45"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage"><div class="tsrow">
+        <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot chip"></div><div class="slot chip"></div>
+      </div></div></div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage"><div class="tsrow">
+        <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot chip"></div><div class="slot chip"></div>
+      </div></div></div>
+  </div>
+
+  <div class="pane lt"><h4>Strip B — outlined chips (light palette)</h4>
+    <p class="opt-trade">Light palette: rest outline #6b7280, checked #1d6f3e — both pass the
+    token tests&rsquo; non-text floors; the checked chip is unmistakable at 0.5 scale, which the
+    current bare-glyph posture is not.</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow" style="align-items:center">
+        <div class="spec"><div class="statelabel">founder posture, chips</div><div class="tsrow">
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div>
+        </div></div>
+        <div class="spec"><div class="statelabel">labelled posture, chips</div><div class="tsrow">
+          <div class="ts-lab"><div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div><span class="t-cap" style="color:var(--text-secondary)">Mon</span></div>
+          <div class="ts-lab"><div class="slot chip hv"></div><span class="t-cap" style="color:var(--text-secondary)">Tue</span></div>
+          <div class="ts-lab"><div class="slot chip"></div><span class="t-cap" style="color:var(--text-secondary)">Wed</span></div>
+        </div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">rest</div><div class="slot chip"></div></div>
+        <div class="spec"><div class="statelabel">hover</div><div class="slot chip hv"></div></div>
+        <div class="spec"><div class="statelabel">checked</div><div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div>
+        <div class="spec"><div class="statelabel">focus</div><div class="slot chip fc"></div></div>
+        <div class="spec"><div class="statelabel">checked + focus</div><div class="slot chip on fc"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div>
+        <div class="spec"><div class="statelabel">disabled</div><div class="slot chip" style="opacity:.45"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage"><div class="tsrow">
+        <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div>
+      </div></div></div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage"><div class="tsrow">
+        <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div>
+      </div></div></div>
+  </div>
+</div>
+
+<!-- strip C -->
+<div class="panes">
+  <div class="pane dk"><h4>Strip C — sunken track (pairs with 1-C)</h4>
+    <p class="opt-trade">The slots sit in the same <code>background</code>-painted sunken track as
+    segmented option C; checked slots become raised thumbs. Only coherent if 1(a) also lands on C;
+    inherits C&rsquo;s palette cost (<code>surface-sunken</code> step) and adds the same +8px height.</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage"><div class="specrow" style="align-items:center">
+        <div class="spec"><div class="ts-track spec"><div class="tsrow">
+          <div class="slot on"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot on"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        </div></div></div>
+      </div></div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — states</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">rest (unchecked; secondary glyph in track)</div><div class="ts-track spec"><div class="tsrow">
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div>
+        <div class="spec"><div class="statelabel">hover</div><div class="ts-track spec"><div class="tsrow">
+          <div class="slot hv"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div>
+        <div class="spec"><div class="statelabel">focus</div><div class="ts-track spec"><div class="tsrow">
+          <div class="slot fc"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage"><div class="ts-track spec" style="display:inline-block"><div class="tsrow">
+        <div class="slot on"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div></div></div></div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage"><div class="ts-track spec" style="display:inline-block"><div class="tsrow">
+        <div class="slot on"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div></div></div></div>
+  </div>
+
+  <div class="pane lt"><h4>Strip C — sunken track (light palette)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage"><div class="specrow" style="align-items:center">
+        <div class="spec"><div class="ts-track spec"><div class="tsrow">
+          <div class="slot on"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"><svg viewBox="0 0 12 12"><path class="chk2" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        </div></div></div>
+      </div></div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage"><div class="ts-track spec" style="display:inline-block"><div class="tsrow">
+        <div class="slot on"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div></div></div></div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage"><div class="ts-track spec" style="display:inline-block"><div class="tsrow">
+        <div class="slot on"><svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+        <div class="slot"></div><div class="slot"></div><div class="slot"></div>
+      </div></div></div></div>
+  </div>
+</div>
+
+<!-- ================= defect c ================= -->
+<h2>3 — Defect (c): dropdown closed/open border discontinuity</h2>
+<p><strong>What the source does</strong>: the closed field is a borderless
+<code>surface-raised</code> rounded rect — it carries a border <em>only while focused and closed</em>
+(<code>dropdown.slint:551-553</code>: blue <code>Semantic.focus-ring</code>). The open flyout is a
+<code>MenuShell</code> panel (<code>menu-shell.slint:29-36</code>) with a <em>permanent</em> 2px
+<code>Semantic.focus-ring</code> border, drop shadow, and radius
+(<code>dropdown-flyout.slint:25,46-47</code> pins radius-small). So the same control speaks no
+border language closed and a focus-blue language open — and the blue is never a true focus state:
+the flyout deliberately never holds keyboard focus (<code>dropdown-flyout.slint:7-9</code>), so the
+panel reads as &ldquo;permanently focused&rdquo;. Tags: <code>c1</code> closed/open border-language
+jump, <code>c2</code> focus colour used as permanent chrome.</p>
+
+<h3>3.1 — Current rendering</h3>
+<div class="panes">
+  <div class="pane dk"><h4>Dark palette</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — closed vs open (flyout source-derived: no golden captures it open)</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">closed, at rest</div>
+          <div class="dd spec"><div class="dd-field t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div>
+          <div class="callout" style="left:0;top:0;width:100%;height:25px"><span class="tag">c1: no border at rest</span></div>
+          <div class="cap">verified vs settings-1.0-1000.png (the settings publish picker)</div></div>
+        <div class="spec"><div class="statelabel">open</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div>
+          <div class="callout" style="left:0;top:29px;width:100%;height:102px"><span class="tag">c1 + c2: permanent blue ring</span></div></div>
+        <div class="spec"><div class="statelabel">closed, focused (keyboard walk)</div>
+          <div class="dd spec"><div class="dd-field fc t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div>
+          <div class="cap">field ring suppressed while open (dropdown.slint:551 <code>&amp;&amp; !open</code>) — so open field = no ring, open panel = blue ring</div></div>
+        <div class="spec"><div class="statelabel">disabled / empty (task-view Importance &ldquo;—&rdquo;)</div>
+          <div class="dd spec" style="width:150px"><div class="dd-field dis t-body"><span class="lbl">—</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — the transition seam closeup</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">closed rest</div>
+          <div class="dd spec"><div class="dd-field t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="statelabel">open (rows: rest / hover / selected)</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="dd spec" style="width:120px"><div class="dd-field t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="dd spec" style="width:120px;margin-bottom:calc(60 * var(--u))"><div class="dd-field t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+          <div class="dd-fly"><div class="dd-row t-body"><span class="lbl">dev</span></div><div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+            <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="dd spec" style="width:120px"><div class="dd-field t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="dd spec" style="width:120px;margin-bottom:calc(60 * var(--u))"><div class="dd-field t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+          <div class="dd-fly"><div class="dd-row t-body"><span class="lbl">dev</span></div><div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+            <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pane lt"><h4>Light palette</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">closed, at rest</div>
+          <div class="dd spec"><div class="dd-field t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div>
+          <div class="callout" style="left:0;top:0;width:100%;height:25px"><span class="tag">c1: no border at rest</span></div></div>
+        <div class="spec"><div class="statelabel">open</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div>
+          <div class="callout" style="left:0;top:29px;width:100%;height:102px"><span class="tag">c1 + c2: permanent blue ring</span></div></div>
+        <div class="spec"><div class="statelabel">closed, focused</div>
+          <div class="dd spec"><div class="dd-field fc t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="statelabel">disabled / empty</div>
+          <div class="dd spec" style="width:150px"><div class="dd-field dis t-body"><span class="lbl">—</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="dd spec" style="width:120px"><div class="dd-field t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="dd spec" style="width:120px"><div class="dd-field t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h3>3.2 — Alternative directions</h3>
+
+<!-- dd A -->
+<div class="panes">
+  <div class="pane dk"><h4>DD-A — neutral panel ring (flyout goes grey, field unchanged)</h4>
+    <p class="opt-trade">Re-colour the MenuShell border to <code>Theme.border</code>; the blue stops
+    impersonating focus and joins the segmented family&rsquo;s grey. Trade-off: smallest delta, zero
+    field-mount changes; but the closed/open jump (none → grey ring) remains, and MenuShell is
+    shared — the four time-field quick-lists change with it (Q6 covers the siblings).</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">closed rest (unchanged)</div>
+          <div class="dd spec"><div class="dd-field t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="statelabel">open</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div></div>
+        <div class="spec"><div class="statelabel">closed focused (unchanged)</div>
+          <div class="dd spec"><div class="dd-field fc t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x (open)</div>
+      <div class="stage"><div class="dd spec" style="width:120px;margin-bottom:calc(60 * var(--u))"><div class="dd-field t-body"><span class="lbl">dev</span>
+        <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+        <div class="dd-fly grey"><div class="dd-row t-body"><span class="lbl">dev</span></div><div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+          <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div></div>
+  </div>
+  <div class="pane lt"><h4>DD-A — neutral panel ring (light palette)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">open</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div></div>
+        <div class="spec"><div class="statelabel">closed focused</div>
+          <div class="dd spec"><div class="dd-field fc t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x (open)</div>
+      <div class="stage"><div class="dd spec" style="width:120px;margin-bottom:calc(60 * var(--u))"><div class="dd-field t-body"><span class="lbl">dev</span>
+        <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+        <div class="dd-fly grey"><div class="dd-row t-body"><span class="lbl">dev</span></div><div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+          <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div></div>
+  </div>
+</div>
+
+<!-- dd B -->
+<div class="panes">
+  <div class="pane dk"><h4>DD-B — one ring language (field gains the grey rest ring; flyout grey) <span class="rec-badge">recommended</span></h4>
+    <p class="opt-trade">The closed field wears the same 2px grey ring at rest as the segmented
+    control; keyboard focus swaps grey → blue (the universal focus law); the flyout keeps the grey
+    ring. Open state = field ring + ringed shadow panel: no language jump. Trade-off: the dropdown
+    becomes the family&rsquo;s only always-ringed <em>field</em> (text inputs stay borderless at rest —
+    Q5), and all six field mounts&rsquo; pixels change (~13–15 committed goldens re-blessed; the flyout
+    side alone would touch none — no golden captures a flyout open).</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">closed rest</div>
+          <div class="dd spec"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="statelabel">open</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div></div>
+        <div class="spec"><div class="statelabel">closed focused (grey → blue)</div>
+          <div class="dd spec"><div class="dd-field ring fc t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="statelabel">disabled</div>
+          <div class="dd spec" style="width:150px"><div class="dd-field ring dis t-body"><span class="lbl">—</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">closed rest</div>
+          <div class="dd spec"><div class="dd-field ring t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="statelabel">open</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field ring t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z1"><div class="cell-label">scale 0.5 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="dd spec" style="width:120px"><div class="dd-field ring t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="dd spec" style="width:120px;margin-bottom:calc(60 * var(--u))"><div class="dd-field ring t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+          <div class="dd-fly grey"><div class="dd-row t-body"><span class="lbl">dev</span></div><div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+            <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="dd spec" style="width:120px"><div class="dd-field ring t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="dd spec" style="width:120px;margin-bottom:calc(60 * var(--u))"><div class="dd-field ring t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+          <div class="dd-fly grey"><div class="dd-row t-body"><span class="lbl">dev</span></div><div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+            <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pane lt"><h4>DD-B — one ring language (light palette)</h4>
+    <p class="opt-trade">Light: the rest ring #6b7280 on #eef0f2 passes the ≥3.7:1 non-text floor
+    (token tests). The open panel reads as an extension of the ringed field rather than a new
+    object.</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">closed rest</div>
+          <div class="dd spec"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+        <div class="spec"><div class="statelabel">open</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div></div>
+        <div class="spec"><div class="statelabel">closed focused</div>
+          <div class="dd spec"><div class="dd-field ring fc t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x (open)</div>
+      <div class="stage"><div class="dd spec" style="width:120px;margin-bottom:calc(60 * var(--u))"><div class="dd-field ring t-body"><span class="lbl">dev</span>
+        <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+        <div class="dd-fly grey"><div class="dd-row t-body"><span class="lbl">dev</span></div><div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+          <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div></div>
+  </div>
+</div>
+
+<!-- dd C -->
+<div class="panes">
+  <div class="pane dk"><h4>DD-C — elevation-only flyout (borderless panel, shadow carries the edge)</h4>
+    <p class="opt-trade">Drop the panel border entirely; the open state is separated by the
+    shadow-blur alone. Trade-off: the smoothest closed/open continuity (borderless ↔ borderless);
+    but on the light palette a #eef0f2 panel over #f7f8f8/#ffffff content has almost no painted
+    edge — the soft 12px shadow is the only separator, risky over bright content and on low-contrast
+    kiosk panels; also leaves MenuShell chrome inconsistent with every other overlay.</p>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage specrow">
+        <div class="spec"><div class="statelabel">open (dark: shadow + tonal step suffice)</div>
+          <div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly noborder">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div></div>
+        <div class="spec"><div class="statelabel">closed focused</div>
+          <div class="dd spec"><div class="dd-field fc t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="pane lt"><h4>DD-C — elevation-only flyout (light palette — the risk case)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — panel edge nearly invisible over light content</div>
+      <div class="stage on-bg specrow">
+        <div class="spec"><div class="dd spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd-field t-body"><span class="lbl">dev</span>
+          <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+          <div class="dd-fly noborder">
+            <div class="dd-row t-body"><span class="lbl">dev</span></div>
+            <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+            <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+              <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+          </div></div></div>
+        <div class="spec"><div class="cap">on the white window shell the borderless raised panel (#eef0f2) holds only a soft grey shadow as its edge — squint and it dissolves</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= recommended set ================= -->
+<h2>4 — Recommended set, as a family <span class="rec-badge">1-A + 2-B + 3-DD-B</span></h2>
+<p>One border language for the whole option-switcher family: <strong>grey 2px ring = control
+chrome</strong> (segmented container, chips&rsquo; checked border in success, dropdown field and
+flyout), <strong>blue = keyboard focus only</strong>, <strong>success green = on/valid state</strong>
+(chips and fields already speak it). Kiosk 0.5 and light palette both hold (every ring/border
+colour is token-tested). If you prefer 2-A (ringed strip) over chips, the family reads as below
+with the strip re-chromed instead — that variant&rsquo;s cost is the single/multi affordance confusion
+noted at 2-A.</p>
+<div class="panes">
+  <div class="pane dk"><h4>Dark — the coherent family</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — segmented (1-A) + chips (2-B) + dropdown closed/open (3-DD-B)</div>
+      <div class="stage">
+        <div class="specrow" style="align-items:flex-start; gap:34px">
+          <div class="spec"><div class="seg seg-a" style="width:240px"><div class="srow">
+            <div class="sn on t-body">Daily</div><div class="sn t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div>
+            <div class="cap">pattern segmented — ring continuous at any selection</div></div>
+          <div class="spec"><div class="tsrow">
+            <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot chip on fc"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div>
+          </div>
+          <div class="cap">weekday chips — multi-select, success = on, blue = focus</div></div>
+        </div>
+        <div class="specrow" style="align-items:flex-start; gap:34px; margin-top:14px">
+          <div class="spec"><div class="dd"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div>
+            <div class="cap">dropdown closed — same ring</div></div>
+          <div class="spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div>
+            <div class="cap">open — panel extends the field&rsquo;s ring</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x — the same family at kiosk scale</div>
+      <div class="stage">
+        <div class="specrow" style="align-items:flex-start; gap:18px">
+          <div class="spec"><div class="seg seg-a" style="width:120px"><div class="srow">
+            <div class="sn on t-body">Daily</div><div class="sn t-body">Weekly</div></div></div></div>
+          <div class="spec"><div class="tsrow">
+            <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div>
+          </div></div>
+          <div class="spec" style="margin-bottom:56px"><div class="dd" style="width:120px"><div class="dd-field ring t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey"><div class="dd-row t-body"><span class="lbl">dev</span></div><div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+              <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pane lt"><h4>Light — the coherent family</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="stage">
+        <div class="specrow" style="align-items:flex-start; gap:34px">
+          <div class="spec"><div class="seg seg-a" style="width:240px"><div class="srow">
+            <div class="sn on t-body">Daily</div><div class="sn t-body">Weekly</div><div class="sn t-body">Monthly</div></div></div></div>
+          <div class="spec"><div class="tsrow">
+            <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div>
+          </div></div>
+        </div>
+        <div class="specrow" style="align-items:flex-start; gap:34px; margin-top:14px">
+          <div class="spec"><div class="dd"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div></div></div>
+          <div class="spec" style="margin-bottom:calc(110 * var(--u))"><div class="dd"><div class="dd-field ring t-body"><span class="lbl">Publish a local board…</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey">
+              <div class="dd-row t-body"><span class="lbl">dev</span></div>
+              <div class="dd-row hv t-body"><span class="lbl">legacy</span></div>
+              <div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+                <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            </div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 — 2x</div>
+      <div class="stage">
+        <div class="specrow" style="align-items:flex-start; gap:18px">
+          <div class="spec"><div class="seg seg-a" style="width:120px"><div class="srow">
+            <div class="sn on t-body">Daily</div><div class="sn t-body">Weekly</div></div></div></div>
+          <div class="spec"><div class="tsrow">
+            <div class="slot chip on"><svg viewBox="0 0 12 12"><path class="chkok" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div>
+            <div class="slot chip"></div><div class="slot chip"></div><div class="slot chip"></div>
+          </div></div>
+          <div class="spec" style="margin-bottom:56px"><div class="dd" style="width:120px"><div class="dd-field ring t-body"><span class="lbl">dev</span>
+            <svg viewBox="0 0 12 12"><path class="chv" d="M 2.5 4.5 L 6 8 L 9.5 4.5" stroke-width="1.6" fill="none"/></svg></div>
+            <div class="dd-fly grey"><div class="dd-row t-body"><span class="lbl">dev</span></div><div class="dd-row sel t-body"><span class="lbl">Inbox</span>
+              <svg viewBox="0 0 12 12"><path class="chk" d="M 2 6 L 5 9 L 10 3" stroke-width="2" fill="none"/></svg></div></div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= questions ================= -->
+<h2 id="questions">5 — Questions the operator must rule on</h2>
+<p>Answer with the option letters (e.g. &ldquo;1A, 2B, 3B, 4 field-ring-yes, 5 same-pass&rdquo;). These are
+phrased so they can be answered without reading any code.</p>
+<table>
+  <tr><th>#</th><th>Question</th><th>Choices / notes</th></tr>
+  <tr><td><strong>Q1</strong></td><td>SegmentedControl body: which direction?</td><td><strong>A</strong> keep the grey ring, tuck the selection fill inside it (recommended) · <strong>B</strong> drop the ring, use hairline dividers · <strong>C</strong> sunken track + floating thumb (new palette step, tallest)</td></tr>
+  <tr><td><strong>Q2</strong></td><td>When a segment has keyboard focus, where does the blue ring go? (only if Q1 = A)</td><td><strong>inside</strong> the selection, keeping the grey ring visible as a second cue (recommended; what 1-A mocks show) · <strong>replacing</strong> the grey ring under the focused segment (today&rsquo;s behaviour, kept mechanically simpler)</td></tr>
+  <tr><td><strong>Q3</strong></td><td>ToggleStrip: which direction — and if chips, what does &ldquo;checked&rdquo; look like?</td><td>Direction: <strong>B</strong> outlined chips (recommended) · <strong>A</strong> one ringed container like the segmented control · <strong>C</strong> sunken track (only with Q1 = C). Checked look: <strong>green</strong> border + green check, matching the app&rsquo;s checkboxes (recommended; changes today&rsquo;s bright-white glyph) · keep today&rsquo;s white glyph inside an outlined chip</td></tr>
+  <tr><td><strong>Q4</strong></td><td>Dropdown flyout panel: which border?</td><td><strong>grey ring</strong> — joins the family; blue stays reserved for real focus (recommended) · keep today&rsquo;s always-blue ring · <strong>no border</strong>, shadow only (weakest in the light palette — see the DD-C mocks)</td></tr>
+  <tr><td><strong>Q5</strong></td><td>Dropdown <em>closed</em> field: should it wear the grey ring at rest?</td><td><strong>yes</strong> — one ringed family with the segmented control (recommended; ~13–15 goldens re-blessed) · <strong>no</strong> — stay borderless like text inputs (then the closed/open jump remains, softened only by the flyout going grey; zero goldens move for the flyout change)</td></tr>
+  <tr><td><strong>Q6</strong></td><td>The always-blue ring also lives on the sibling flyout panels — the four time-field quick-lists, the date-picker panel, and the board colour strip. Re-chrome them in the same pass?</td><td><strong>same pass</strong> (recommended if Q4 = grey: one border language everywhere, one re-bless) · <strong>dropdowns only</strong> (siblings keep blue — a visible leftover inconsistency)</td></tr>
+</table>
+
+<h2>6 — Verification ledger</h2>
+<table>
+  <tr><th>Claim</th><th>Status</th><th>Evidence</th></tr>
+  <tr><td>Selected segment fill paints over the container ring; ring survives only as corner slivers</td><td>verified</td><td>pixel samples of <code>recur-editor-modal-1.0-1000.png</code> (border rows #7b8297 over unselected spans, flat #262a35 over the selected span) and the settings-light Keymap crop</td></tr>
+  <tr><td>Ring breaks on BOTH ends (first-selected and last-selected)</td><td>verified</td><td>settings-light (first-selected rows) and the toolbar crop (last-selected Board/Today)</td></tr>
+  <tr><td>Middle-selected island geometry</td><td>approximated from source</td><td>no committed golden captures a middle-selected control</td></tr>
+  <tr><td>Closed dropdown field = borderless raised</td><td>verified</td><td><code>dropdown.slint:551-553</code> + settings-1.0-1000.png field crop</td></tr>
+  <tr><td>Open flyout = permanent 2px focus-blue ring</td><td>verified in source, render approximated</td><td><code>menu-shell.slint:29-36</code>, <code>dropdown-flyout.slint:25,46-47</code>; no golden captures a dropdown open (the date-picker golden shows the sibling date-picker panel with the same chrome)</td></tr>
+  <tr><td>ToggleStrip current look (all three postures)</td><td>approximated from source</td><td><code>toggle-strip.slint</code>, <code>icon-button.slint:54-65</code>; zero ToggleStrip goldens</td></tr>
+  <tr><td>Focus states on segments/slots</td><td>approximated from source</td><td>per-element <code>Semantic.focus-ring</code> borders (segmented-control.slint:69-70, icon-button.slint:58-59, dropdown.slint:551); no golden captures a focused segment</td></tr>
+  <tr><td>Slint antialiasing of borders/corners at any scale</td><td>approximated</td><td>browser rendering differs from Skia/Slint by up to half a pixel on curves</td></tr>
+</table>
+
+<h2>7 — Golden budget note (for whichever direction lands)</h2>
+<p>Per the fbcbc15a golden-budget law (8/255 per-channel compare budgets; the 6190a84c
+chip-costume change re-blessed 22 goldens): the SegmentedControl options touch the toolbar
+switcher on virtually every app-window golden (~70 of 78; icon-probe and alarm-window are exempt,
+kiosk-family rows to verify). ToggleStrip options touch <em>no committed golden</em> (the widget
+appears in none — itself a coverage gap). Dropdown options: flyout-only changes move zero goldens;
+field-ring changes move the settings family (4) and the task-view family (9), plus possibly the two
+0.5/600 board rows if their narrow bar renders the dropdown mode (to verify at implementation).
+The UX journey plan follows the operator&rsquo;s pick, per the round&rsquo;s standing instruction.</p>
+
+<p class="meta">End of sheet — branch <code>feat/ui-m2c-option-switcher-mockups</code>, 2026-12-04.
+Mockups only; no implementation, no cargo runs, no pushes.</p>
+
+</body>
+</html>
