@@ -1137,6 +1137,92 @@ mod tests {
         assert_eq!(chime.chimed.load(Ordering::SeqCst), 1, "no second chime");
     }
 
+    /// The live wrapper's reroute (ruling 66a, #1768 — US-65's
+    /// notifier half, the boundaries flip test's twin): the leg
+    /// follows the published snapshot's choice per call — the log
+    /// choice keeps the recording desktop leg at zero, the live flip
+    /// to desktop routes the next fire into it, and the flip back
+    /// stops it again. Same wrapper arc throughout — no respawn.
+    #[tokio::test]
+    async fn the_live_notifier_sink_reroutes_on_the_published_flips() {
+        use crate::ui::FrontendPosture;
+        use taskboard_domain::{AppState, SettingsSnapshot};
+
+        #[derive(Default)]
+        struct RecordingSink {
+            fires: std::sync::atomic::AtomicUsize,
+        }
+        impl NotificationSink for RecordingSink {
+            fn withdraw<'a>(
+                &'a self,
+                _: &'a ReminderRef,
+                _: &'a chrono::DateTime<chrono::Utc>,
+            ) -> Pin<Box<dyn Future<Output = Result<(), NotifyError>> + Send + 'a>> {
+                Box::pin(async move { Ok(()) })
+            }
+            fn deliver<'a>(
+                &'a self,
+                _: &'a Notification,
+            ) -> Pin<Box<dyn Future<Output = Result<(), NotifyError>> + Send + 'a>> {
+                Box::pin(async move {
+                    self.fires.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                })
+            }
+        }
+        impl std::fmt::Debug for RecordingSink {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct("RecordingSink")
+                    .field("fires", &self.fires.load(Ordering::SeqCst))
+                    .finish_non_exhaustive()
+            }
+        }
+
+        let state = Arc::new(arc_swap::ArcSwap::from_pointee(AppState {
+            settings: SettingsSnapshot {
+                reminder_sink: taskboard_domain::ReminderSinkChoice::Log,
+                ..SettingsSnapshot::default()
+            },
+            ..AppState::default()
+        }));
+        let desktop = Arc::new(RecordingSink::default());
+        let sink = LiveNotificationSink::new(
+            Arc::clone(&desktop) as Arc<dyn NotificationSink>,
+            Arc::clone(&state),
+            FrontendPosture::DesktopUi,
+        );
+        let note = notification(ReminderAnchor::Task(TaskId::from_uuid(
+            uuid::Uuid::from_u128(9),
+        )));
+
+        // Boot: the log choice — the desktop leg never fires.
+        sink.deliver(&note).await.expect("the log leg delivers");
+        assert_eq!(desktop.fires.load(Ordering::SeqCst), 0, "log leg served");
+
+        // The live flip to desktop: the next fire reroutes into the
+        // recording leg.
+        let mut desktop_choice = state.load().as_ref().clone();
+        desktop_choice.settings.reminder_sink = taskboard_domain::ReminderSinkChoice::Desktop;
+        state.store(Arc::new(desktop_choice));
+        sink.deliver(&note).await.expect("the desktop leg delivers");
+        assert_eq!(
+            desktop.fires.load(Ordering::SeqCst),
+            1,
+            "the flip rerouted the fire into the desktop leg"
+        );
+
+        // The flip back to log: the desktop leg stops again.
+        let mut log_choice = state.load().as_ref().clone();
+        log_choice.settings.reminder_sink = taskboard_domain::ReminderSinkChoice::Log;
+        state.store(Arc::new(log_choice));
+        sink.deliver(&note).await.expect("the log leg delivers");
+        assert_eq!(
+            desktop.fires.load(Ordering::SeqCst),
+            1,
+            "the flip back took the desktop leg out of the path"
+        );
+    }
+
     #[test]
     fn body_kind_edges() {
         // At the instant and in the past: the normal one-tick case.
