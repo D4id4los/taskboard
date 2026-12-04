@@ -2,7 +2,7 @@
 
 use slint::ComponentHandle as _;
 
-use taskboard_domain::{AppState, TaskId};
+use taskboard_domain::{AppState, StateCommand, TaskId};
 
 use super::Adapter;
 use super::{HabitMoveSlots, MenuAnchor, MenuKind, MenuSubject, Notice};
@@ -600,6 +600,10 @@ impl Adapter {
         self.focused_habit = None;
         self.menu_row_subject = None;
         self.quick_bar_entries.clear();
+        // The Labels page's side table dies with the menu (M2b D-8;
+        // the #1303 one-shot hygiene's shape): a surviving table would
+        // answer a later, unrelated invoke with a stale label index.
+        self.menu_label_ids.clear();
         // One rule (#1115): a menu close disarms every habit confirm
         // staging — the armed one-shot must not survive a hidden menu
         // (a later confirm on a closed menu is exactly the #1059
@@ -639,6 +643,23 @@ impl Adapter {
                     self.menu_entries =
                         menu::group_page(&self.keymap, &self.menu_chain, &states, group);
                 }
+            }
+            crate::menu::Submenu::Task(crate::menu::TaskMenuGroup::Labels) => {
+                // The Labels page (M2b D-5/D-6/D-8): the engine-derived
+                // family — the subject roster's projection, mounted
+                // with the side table `invoke_entry`'s labels arm
+                // indexes. Kiosk greys the rows in the page builder
+                // (the greyed-affordance law); the toggle arm refuses
+                // typed.
+                self.shell.menu.task_group = Some(crate::menu::TaskMenuGroup::Labels);
+                self.shell.menu.active_group = None;
+                let subjects = self.label_menu_subjects();
+                let rows = {
+                    let state = self.state.load_full();
+                    crate::presentation::label_menu_rows(&state, &subjects)
+                };
+                self.menu_label_ids = rows.iter().map(|row| row.id).collect();
+                self.menu_entries = menu::labels_submenu_page(&rows, self.kiosk);
             }
             crate::menu::Submenu::Task(family) => {
                 self.shell.menu.task_group = Some(family);
@@ -682,6 +703,17 @@ impl Adapter {
         let Some(entry) = page.get(index) else {
             return;
         };
+        // The Labels page's leaves (M2b D-8/D-9): a row toggles IN
+        // PLACE — one command per member dispatches immediately, the
+        // menu stays open, and the engine round-trip re-derives the
+        // page (the #1008 seam's labels adoption). Every row of the
+        // page is a leaf indexed by the side table.
+        if self.shell.menu.task_group == Some(crate::menu::TaskMenuGroup::Labels)
+            && let Some(&label) = self.menu_label_ids.get(index)
+        {
+            self.toggle_menu_label(window, label);
+            return;
+        }
         if let Some(sub) = entry.submenu {
             self.activate_submenu(window, sub);
             return;
@@ -700,6 +732,62 @@ impl Adapter {
             return;
         }
         self.route_menu_action(window, action);
+    }
+
+    /// The open menu's label-toggle subjects (M2b D-6): the single
+    /// subject's page toggles alone; a selection applies to every
+    /// member (the R-3 multi-sensibility precedent — the aggregate
+    /// verb applies to every member). `None` is inert (the menu
+    /// subject died before the invoke — the stale-absorb law).
+    pub(in crate::adapter) fn label_menu_subjects(&self) -> Vec<TaskId> {
+        match &self.menu_subject {
+            MenuSubject::Single(task) => vec![*task],
+            MenuSubject::Selection(members) => members.clone(),
+            MenuSubject::None => Vec::new(),
+        }
+    }
+
+    /// A Labels row's live toggle (M2b D-8/D-9, ruling 43a): the row's
+    /// CURRENT check re-reads over fresh state — `checked_by_all`
+    /// unassigns from every member, otherwise assigns to every member
+    /// (the fill direction: a mixed/unchecked row fills first; a
+    /// second toggle then clears). One command per member (the
+    /// per-toggle undo granularity), the menu stays open, and the
+    /// engine round-trip re-derives the page (the #1008 adoption).
+    /// Kiosk refuses first (typed, the rows already render greyed).
+    pub(in crate::adapter) fn toggle_menu_label(
+        &mut self,
+        window: &AppWindow,
+        label: taskboard_domain::LabelId,
+    ) {
+        if self.kiosk {
+            return;
+        }
+        let subjects = self.label_menu_subjects();
+        if subjects.is_empty() {
+            return;
+        }
+        let state = self.state.load_full();
+        let checked_by_all = subjects.iter().all(|task| {
+            state
+                .tasks
+                .get(task)
+                .is_some_and(|task| task.live_labels().contains(&label))
+        });
+        for task in subjects {
+            let command = if checked_by_all {
+                StateCommand::UnassignLabel { task, label }
+            } else {
+                StateCommand::AssignLabel { task, label }
+            };
+            if self.commands.try_send(command).is_err() {
+                // The chip-unassign logging convention: the drop is
+                // logged, the menu stays, the state is unchanged —
+                // retry is the recovery (the typed backstop).
+                tracing::warn!("label toggle dropped: command channel full or closed");
+            }
+        }
+        self.finish_mutation(window);
     }
 
     /// The refused-commit flag's push (#1221): the field and the
@@ -884,6 +972,28 @@ impl Adapter {
     /// open happens only here).
     pub(in crate::adapter) fn reproject_open_menu(&mut self, window: &AppWindow) {
         if !self.shell.menu.open || self.menu_kind != MenuKind::Object {
+            return;
+        }
+        // The Labels page's adoption (M2b D-8; the #1008 seam's second
+        // adoption): the check state is ENGINE state and must not go
+        // stale — the ACTIVE page re-derives on every pass while the
+        // labels page is open (the D-1 built-once pin is waived ONLY
+        // for this page; a roster scan is cheap, the page is small).
+        if self.shell.menu.task_group == Some(crate::menu::TaskMenuGroup::Labels) {
+            let subjects = self.label_menu_subjects();
+            let rows = {
+                let state = self.state.load_full();
+                crate::presentation::label_menu_rows(&state, &subjects)
+            };
+            self.menu_label_ids = rows.iter().map(|row| row.id).collect();
+            self.menu_entries = menu::labels_submenu_page(&rows, self.kiosk);
+            self.shell.menu.len = self.menu_entries.len();
+            self.shell.menu.selected = self
+                .shell
+                .menu
+                .selected
+                .min(self.menu_entries.len().saturating_sub(1));
+            self.sync_menu_models(window);
             return;
         }
         // The adopted quartet (H2 D4 / H4 D4). Task subjects have not

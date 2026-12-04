@@ -452,6 +452,9 @@ fn us1_s1_action_menu_full_bleed_hit_coverage() {
                 enabled: true,
                 hint: slint::ModelRc::default(),
                 submenu: false,
+                check_state: 0,
+                has_swatch: false,
+                swatch: slint::Color::from_argb_u8(0, 0, 0, 0),
             },
             MenuEntryModel {
                 action: "act.second".into(),
@@ -460,6 +463,9 @@ fn us1_s1_action_menu_full_bleed_hit_coverage() {
                 enabled: true,
                 hint: slint::ModelRc::default(),
                 submenu: false,
+                check_state: 0,
+                has_swatch: false,
+                swatch: slint::Color::from_argb_u8(0, 0, 0, 0),
             },
         ]));
         window.set_action_menu_entries(entries);

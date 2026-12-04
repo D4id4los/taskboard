@@ -33,6 +33,17 @@ export component MenuRow inherits Rectangle {
     in property <bool> highlighted: false;
     // The check glyph (the dropdown class's selected-row law).
     in property <bool> selected: false;
+    // The tri-state's third arm (M2b D-7/D-10): the mixed mark — the
+    // dash beside the check slot. `selected` and `mixed` are never
+    // both true (the page builder guarantees); the a11y posture is
+    // unchanged (the dropdown `selected` glyph's precedent carries no
+    // a11y state either — recorded).
+    in property <bool> mixed: false;
+    // The label row's leading colour swatch (M2b D-10): the ActionChip
+    // swatch geometry (a `space-2` square, `radius-small` corners);
+    // lenient colours render transparent via the `swatch_hex` mapping.
+    in property <bool> has-swatch: false;
+    in property <color> swatch;
     // The submenu affordance: the right chevron (J5 US-3 AC-1).
     in property <bool> submenu: false;
     // The mid-ceremony pulse dot (the r2 D34 marker); wins over the
@@ -160,6 +171,16 @@ export component MenuRow inherits Rectangle {
                 y: (parent.height - self.height) / 2;
             }
         }
+        // The label row's leading swatch (M2b D-10): a conditional
+        // slot like the leading-glyph slot above — absent rows render
+        // nothing and keep today's anatomy byte-identically.
+        if (root.has-swatch): swatch-slot := Rectangle {
+            width: Theme.space-2;
+            height: Theme.space-2;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius-small;
+            background: root.swatch;
+        }
         row-label := RoleText {
             role: root.text-role;
             // The disabled grey (the action menu's law); the enabled
@@ -178,6 +199,19 @@ export component MenuRow inherits Rectangle {
             height: Theme.space-3;
             commands: "M 2 6 L 5 9 L 10 3";
             stroke: Semantic.success;
+            stroke-width: Theme.focus-ring-width;
+            fill: transparent;
+            viewbox-width: 12;
+            viewbox-height: 12;
+        }
+        // The mixed mark (M2b D-7/D-10): the same 12x12 viewbox
+        // grammar as the check — a horizontal dash in the secondary
+        // text tone (some subjects hold the label, some do not).
+        if (root.mixed): mixed-glyph := Path {
+            width: Theme.space-3;
+            height: Theme.space-3;
+            commands: "M 3 6 L 9 6";
+            stroke: Theme.text-secondary;
             stroke-width: Theme.focus-ring-width;
             fill: transparent;
             viewbox-width: 12;

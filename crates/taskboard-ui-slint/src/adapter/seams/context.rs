@@ -115,9 +115,23 @@ impl Adapter {
             // aggregate facts over the selection's members — this is
             // also the H-1 fix (a member right-click, the common
             // selection-covered case, used to open a barless menu).
-            let bar = {
+            // The Labels parent's roster rides the same members (M2b
+            // D-6): the ANCHOR member's board's live labels
+            // (`selection_anchor_order` puts the anchor first), the
+            // tri-state fold over the members; an empty roster
+            // withholds the parent (the empty-page cascade, D-5). The
+            // page composes through `multi_context_page` (the parent
+            // before the pinned delete row).
+            let (bar, entries) = {
                 let state = self.state.load_full();
                 let members = self.view_state.selection_anchor_order(&state);
+                let labels = crate::presentation::label_menu_rows(&state, &members)
+                    .into_iter()
+                    .map(|row| crate::menu::LabelRowInput {
+                        commandable: !self.kiosk,
+                        ..row
+                    })
+                    .collect::<Vec<_>>();
                 let tracker = crate::presentation::tracking_open_task(&state);
                 let tracked_members = members
                     .iter()
@@ -130,14 +144,22 @@ impl Adapter {
                         .is_some_and(|task| task.scheduled.is_some())
                 });
                 let tracking_elsewhere = tracker.is_some_and(|open| !members.contains(&open));
-                menu::multi_quick_bar(
+                let bar = menu::multi_quick_bar(
                     members.len(),
                     any_scheduled,
                     tracked_members,
                     tracking_elsewhere,
-                )
+                );
+                let entries = menu::multi_context_page(
+                    &self.keymap,
+                    &[ContextId::Board, ContextId::Global],
+                    &ids,
+                    &std::collections::BTreeMap::new(),
+                    &labels,
+                );
+                (bar, entries)
             };
-            self.open_context_menu(window, x, y, &ids, bar, &std::collections::BTreeMap::new());
+            self.open_context_menu_with(window, x, y, entries, bar);
             // The disarm snapshot (#927): recorded after the opener
             // resets it — the multi menu disarms when every member
             // vanished.
@@ -175,7 +197,26 @@ impl Adapter {
                 &state,
                 subject_id.map(crate::presentation::RowSubject::Task),
             );
-            menu::task_context_page(&self.keymap, &self.menu_chain, subject, &states, extra, &[])
+            // The Labels parent's roster (M2b D-5/D-6): the subject
+            // task's board's live labels — empty for a habit/absent
+            // subject (the habit path stays untouched, D-5). The
+            // platform verdict rides the rows (the kiosk grey).
+            let labels = subject_id.map(|id| vec![id]).unwrap_or_default();
+            let labels = crate::presentation::label_menu_rows(&state, &labels)
+                .into_iter()
+                .map(|row| crate::menu::LabelRowInput {
+                    commandable: !self.kiosk,
+                    ..row
+                })
+                .collect::<Vec<_>>();
+            menu::task_context_page(
+                &self.keymap,
+                &self.menu_chain,
+                subject,
+                &states,
+                extra,
+                &labels,
+            )
         };
         self.open_context_menu_with(window, x, y, entries, bar);
         // The disarm snapshot (#927): recorded after the opener resets
