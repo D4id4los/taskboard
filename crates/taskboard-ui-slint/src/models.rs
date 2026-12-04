@@ -1054,6 +1054,10 @@ pub fn habit_card(row: &presentation::HabitRow) -> TaskCardModel {
         } else {
             TrackCardState::None
         },
+        // The habit row carries no tracked accent (M2b ruling 41b
+        // R-4): the row's elapsed chip IS the running display — a
+        // second indicator would duplicate one row's fact.
+        tracked: false,
         decorations: ModelRc::new(VecModel::from(decorations)),
         label_chips: ModelRc::new(VecModel::from(std::vec::Vec::new())),
         label_chips_overflow: 0,
@@ -3612,6 +3616,14 @@ fn push_status_bar(
     window.set_tracking_chip_action_visible(
         tracking.is_some() && presentation::tracking_chip_action_visible(kiosk),
     );
+    // The tracking pill (M2b ruling 41b, D-1): the entry-presence
+    // fact + the kiosk gate ride the model push — the compact gate is
+    // the app-window's derived binding (`tracking-pill-shown`). The
+    // pill TEXT binds the chip's pushed string (one derivation; the
+    // wall-minute repaint re-pushes both).
+    window.set_tracking_pill_visible(
+        tracking.is_some() && presentation::tracking_pill_visible(kiosk),
+    );
     // The badge reads the *selected* board's row (design §3.2); the
     // recency caption follows it — the badge's freshness, per board.
     let badge = presentation::sync_badge_for_board(&state.sync, vs.board());
@@ -3830,6 +3842,11 @@ fn task_card_model(
         } else {
             crate::TrackCardState::None
         },
+        // The tracked-card highlight's fact (M2b ruling 41b, D-4):
+        // one fact, two render halves — the play/stop control's shown
+        // state above and the left-edge accent below ride the same
+        // derivation.
+        tracked: tracked_here,
         decorations,
         // The label chips (tag-color plan D-9, US-3): the mirrored
         // slot handle + the typed overflow count.

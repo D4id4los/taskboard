@@ -80,6 +80,17 @@ const EXEMPT: &[(&str, &str)] = &[
          its routed action binding",
     ),
     (
+        // The tracking pill's stop square (M2b ruling 41b, D-2): the
+        // status bar's stop block verbatim (the same bare-TouchArea
+        // D-T16 grammar — a focused chrome FocusScope is a key sink),
+        // one id now.
+        "TouchArea:Toolbar::pill-stop",
+        "the toolbar pill's stop square: chrome chip under the same \
+         D-T16 deviation as `StatusBar::stop-touch` (its verbatim \
+         port); the tracking stop has its routed action binding and \
+         aliases the chip-stop route",
+    ),
+    (
         // The section disclosure toggle (#1699): an AT-operable control
         // (button role + accessible-action-default firing the same
         // `toggled` edge a click does — click ≡ key at the a11y

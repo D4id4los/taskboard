@@ -456,6 +456,14 @@ export component AppWindow inherits Window {
     in-out property <bool> tracking-chip-visible: false;
     in-out property <string> tracking-chip;
     in-out property <bool> tracking-chip-action-visible: false;
+    // The tracking pill (M2b ruling 41b, D-1): the model push carries
+    // the kiosk gate (the appliance never mounts the pill); the
+    // compact gate is this derived binding — the status-bar chip is
+    // the narrow-view answer (relocate, not duplicate: the chip and
+    // its stop hide while the pill shows).
+    in-out property <bool> tracking-pill-visible: false;
+    in-out property <bool> tracking-pill-shown: root.tracking-pill-visible
+        && Responsive.current-breakpoint != Breakpoint.compact;
     // The OS-delivery health chip (round-3 chunk 7, D31): visible
     // while the last delivery attempt failed (a later success clears
     // it model-side — a state of the world, never a timer).
@@ -725,10 +733,16 @@ export component AppWindow inherits Window {
                 inbox-count: root.toolbar-inbox-count;
                 compact: Responsive.current-breakpoint == Breakpoint.compact;
                 switcher-index: root.switcher-index;
+                // The pill (M2b D-1/D-2): the same pushed string the
+                // chip reads; the stop aliases the chip-stop route.
+                tracking-pill-visible: root.tracking-pill-shown;
+                tracking-pill-text: root.tracking-chip;
                 menu-clicked => root.toolbar-menu-clicked();
                 inbox-clicked => root.toolbar-inbox-clicked();
                 switcher-board-clicked => root.toolbar-switcher-board-clicked();
                 switcher-today-clicked => root.toolbar-switcher-today-clicked();
+                tracking-pill-clicked => root.tracking-pill-clicked();
+                tracking-pill-stop-clicked => root.tracking-chip-stop-clicked();
             }
 
             // Window-level board-delete & redo confirmation strip
@@ -1131,9 +1145,14 @@ export component AppWindow inherits Window {
                 timers-chip: root.timers-chip;
                 notice-visible: root.notice-visible;
                 notice-text: root.notice-text;
-                tracking-chip-visible: root.tracking-chip-visible;
+                // The M2b relocation (ruling 41b, D-1): the chip and
+                // its stop hide while the pill shows (desktop
+                // regular/expansive) — compact and kiosk keep the chip
+                // byte-identically (the pill never shows there).
+                tracking-chip-visible: root.tracking-chip-visible && !root.tracking-pill-shown;
                 tracking-chip: root.tracking-chip;
-                tracking-chip-action-visible: root.tracking-chip-action-visible;
+                tracking-chip-action-visible: root.tracking-chip-action-visible
+                    && !root.tracking-pill-shown;
                 delivery-chip-visible: root.delivery-chip-visible;
                 delivery-chip: root.delivery-chip;
                 audio-chip-visible: root.audio-chip-visible;
@@ -2805,6 +2824,10 @@ export component AppWindow inherits Window {
     // TaskTrackStop; the detail view's two verbs route over the
     // focused task.
     pure callback tracking-chip-stop-clicked();
+    // The tracking pill's body click (M2b D-2, W-1): routes
+    // `nav.show-tracked` — the §7.1 action equivalent, the pill IS
+    // the trigger (the NavShowTracked palette-only posture).
+    pure callback tracking-pill-clicked();
     pure callback task-track-start-clicked();
     pure callback task-track-stop-clicked();
     // The task view's done checkbox (r4 D16b): raw-sends the toggled
