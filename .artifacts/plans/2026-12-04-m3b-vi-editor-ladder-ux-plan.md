@@ -9,8 +9,8 @@
   `.artifacts/plans/2026-11-07-ui-r5-keybind-scopes-plan.md` §5 D-KS3,
   deviation 4); the M3b design round (round map in the sibling
   implementation plan).
-- **Status**: DRAFT — carries the operator rulings R-1…R-3 below; the
-  dispatch plan may chunk from it only after acceptance.
+- **Status**: RULED (operator, 2026-12-04) — R-1(a), R-2(a), R-3
+  decided below; the sibling implementation plan is dispatchable.
 - **Surfaces touched**: the description editor (task AND habit
   subjects — `Flow::EditDescription { subject: EditSubject }`), the
   keymap presets (vi only), the key doorway's scope arms
@@ -60,9 +60,9 @@ Scope discipline:
 
 | ID | Ruling | Reason | Home |
 |---|---|---|---|
-| R-1 | The Escape contract inside an armed vi description editor | Option (a) preset-aware: vi's Escape steps Insert→editor-Normal; a second Escape settles (discards) — the vim-true reading; the D-KS2 monopoly doc already anticipates it ("keeping the vi preset's Normal-mode editor ladder reachable"). Option (b) editor-local sub-state: Escape keeps today's discard; an invented chord toggles Normal — no vim-native spelling exists (vim itself uses Esc), so this invents an ad-hoc chord, the shape the operator's standing direction argues against. Option (c) close #691 as conscious deferral (the table stays emacs-effective-only). RECOMMENDED: (a) | this plan §3 US-1/S2; consequence rows in the sibling implementation plan |
-| R-2 | Discard's spelling from editor-Normal (only under R-1(a)) | Option (a) second Escape: the existing `ModeNormal` funnel resolves again from the masked editor-Normal chain and `interpret_description`'s `SetMode(Normal)` arm discards — no new verb, muscle memory preserved (two-step instead of one). Option (b) bind the emacs twin (`Ctrl+c Ctrl+k` → `EditorCommand::Discard`) into the vi editor table. Option (c) no explicit discard from Normal (`i` then Escape for a fresh empty buffer, or focus-loss settle). RECOMMENDED: (a) — zero new chord inventory, and "Escape eventually leaves" survives | this plan US-3 |
-| R-3 | Ladder scope: description editor only | The editor table arms on `Flow::EditDescription` only today; widening to title/create/capture flows re-opens their Escape contracts for no filed need. RECOMMENDED: keep the description editor's scope; generalization is a fresh plan if the ruling lands well | this plan §1 |
+| R-1 | **DECIDED (a)** — preset-aware: Escape inside the armed vi description editor arms editor-Normal, 2026-12-04 | Option (a) was recommended: vi's Escape steps Insert→editor-Normal; the vim-true reading; the D-KS2 monopoly doc already anticipates it ("keeping the vi preset's Normal-mode editor ladder reachable"). Option (b) editor-local sub-state with an invented chord; option (c) conscious deferral — neither taken. Operator wording: "R-1 = (a) Escape inside the armed description editor arms editor-Normal" | this plan §3 US-1/S2; consequence rows in the sibling implementation plan |
+| R-2 | **DECIDED (a)** — a second Escape discards the pending insert, 2026-12-04 | Option (a) was recommended: the existing `ModeNormal` funnel resolves again from the masked editor-Normal chain and `interpret_description`'s `SetMode(Normal)` arm discards — no new verb, muscle memory preserved (two-step instead of one). Options (b) emacs twin chord / (c) no explicit discard — not taken. Operator wording: "R-2 = (a) a second Escape discards the pending insert" | this plan US-3 |
+| R-3 | **DECIDED** — ladder scope: description editor only, 2026-12-04 | The recommendation kept: the editor table arms on `Flow::EditDescription` only today; widening to title/create/capture flows re-opens their Escape contracts for no filed need. Operator wording: "R-3 scope = description editor only (the recommendation)". Generalization stays a fresh plan if ever wanted | this plan §1 |
 
 Consequences of R-1(a) recorded here (they bind the implementation
 plan):

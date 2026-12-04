@@ -4,13 +4,14 @@
 - **Kind**: Stage 1 implementation plan (planning only; Stage 2
   implements under the three-stage dispatch protocol)
 - **Issue**: `#691` (make the vi editor command ladder reachable —
-  Normal mode inside the description editor)
+  Normal mode inside the description editor). **RULED — DISPATCHABLE**
+  (operator, 2026-12-04).
 - **Branch**: `feat/ui-m3b-vi-editor-ladder`
 - **Worktree**: `/home/viktoria/nextcloud/viktoria/programming/taskboard-WT-feat-ui-m3b-vi-editor-ladder`
 - **Base**: `origin/main` @ `d4ef403c`
 - **UX journey plan**: `.artifacts/plans/2026-12-04-m3b-vi-editor-ladder-ux-plan.md`
-  (DRAFT — this chunk is **gated on the operator accepting it**,
-  rulings R-1…R-3; dispatch waits for the acceptance)
+  (**RULED 2026-12-04** — R-1(a)/R-2(a)/R-3 decided; the dispatch gate
+  is satisfied by the recorded rulings)
 - **Round map**: M3b design round, chunk **M3b-3** (user-visible
   verbs), slice 3c. Siblings: M3b-1 (#1254/#870), M3b-2 (#1674),
   M3b-3a/3b (#1446). This slice is independent of 3a/3b (disjoint
@@ -104,16 +105,19 @@
 
 ## 1. Disposition
 
-**NEEDS AN OPERATOR RULING** — new keyboard behavior in an existing
-surface (the vi Escape contract moves; the pinned escape-funnel
-journey is renegotiated). The UX journey plan above must be accepted
-before dispatch (AGENTS.md §7 mandatory mode). Ruling questions:
-the UX plan's R-1 (the Escape contract — recommended (a): preset-aware,
-vi's Escape arms editor-Normal), R-2 (discard's spelling — recommended
-(a): the second Escape), R-3 (scope — recommended: description editor
-only).
+**RULED — DISPATCHABLE** (operator, 2026-12-04):
 
-## 2. Design (the ruled R-1(a)/R-2(a) shape; the (b)/(c) outcomes re-plan, not improvise)
+| Decision | Ruling | Authority |
+|---|---|---|
+| R-1 Escape contract | **DECIDED (a)** — "Escape inside the armed description editor arms editor-Normal" | operator, 2026-12-04 |
+| R-2 discard spelling | **DECIDED (a)** — "a second Escape discards the pending insert" | operator, 2026-12-04 |
+| R-3 scope | **DECIDED** — "description editor only (the recommendation)" | operator, 2026-12-04 |
+
+The design in §2 IS the decided shape; no re-planning branch remains.
+The pinned escape-funnel journey rewrite (§3 step 4) and the D20-pull
+carve proceed as written.
+
+## 2. Design (the DECIDED R-1(a)/R-2(a) shape, operator 2026-12-04)
 
 1. **The doorway arm** (`D-KS4` shape, ahead of the resolver, beside
    `editor_scope_arm` at `sync.rs:410`): a pure predicate
@@ -195,13 +199,19 @@ only).
    `severing_census.rs` (no layout delta; assert unchanged),
    `ui_purity_inventory.rs` (no UI-side logic — the predicate is
    adapter/keyscope Rust; assert unchanged).
-6. **mutation-accepted.txt impact**: the new pure predicate and the
+6. **Golden impact**: zero expected — the feature is key-path only
+   (no `.slint` surface change; the mode pill already renders
+   `Mode::Normal` for the flow's settle state, U-2 pins the echo).
+   The byte-identical golden baseline asserts no PNG drift; any
+   drift names its per-golden cause (none is conceivable without a
+   surface change — a drift is a defect, not a re-baseline).
+7. **mutation-accepted.txt impact**: the new pure predicate and the
    arm are test-covered (the truth tables kill mutants); no accepted
    survivors expected. A new survivor → backlog issue per the lane
    law, never a silent accept.
-7. **Schema/wire/`StateCommand` impact: NONE** (the UX plan §7 —
+8. **Schema/wire/`StateCommand` impact: NONE** (the UX plan §7 —
    `ModeNormal` reuse, no command delta) — no merge hold.
-8. **Verification gates**: pre-commit hooks + flock-wrapped
+9. **Verification gates**: pre-commit hooks + flock-wrapped
    `scripts/run-quality-gates.sh cargo nextest run --workspace` (the
    coverage trio never runs in-subagent — the dispatcher owns the
    full §10 suite); `scripts/ux-coverage.sh
@@ -210,9 +220,8 @@ only).
 
 ## 4. Risks
 
-- **R-1(c) outcome** (conscious deferral): #691 closes with the
-  recorded deferral (the chunk-17 pattern); this plan is struck; the
-  emacs-only reachability fact stays as the issue's closure note.
+- ~~**R-1(c) outcome** (conscious deferral)~~ — DEAD: R-1(a) decided
+  2026-12-04; no deferral branch exists.
 - **The two-Escape muscle memory**: vi users may read the first
   Escape as broken ("nothing happened"). Mitigations already in the
   plan: the mode pill echoes Normal (U-2 pins the echo); the kbd-hint

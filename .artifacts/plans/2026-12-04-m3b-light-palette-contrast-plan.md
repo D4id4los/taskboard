@@ -136,6 +136,13 @@ sign-off before its sub-step dispatches (the issue's own triage
 rule). Ruling-adjacent questions are recorded as §2's decision
 points with recommendations, not as a separate UX plan.
 
+**RULED (operator, 2026-12-04) — unchanged; attribution may
+proceed.** The per-class remediation table still comes to the
+operator for sign-off after attribution (stage 2b stays gated
+exactly as written); the attribution stage (§2 step 1, with 2a if
+U-2 confirms) is dispatchable now. Disposition status:
+**attribution dispatchable; remediation gated on table sign-off**.
+
 ## 2. Stages (three-stage dispatch, TDD at the lowest layer)
 
 1. **TDD step 1 — attribution (U-1/U-2), no production change**:
