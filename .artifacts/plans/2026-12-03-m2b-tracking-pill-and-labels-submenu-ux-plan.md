@@ -22,8 +22,18 @@ snake_case (US-1/S2 -> us1_s2). Cells avoid `|`.
 - **Kind**: UX journey plan — user stories, journeys, flows, wiring
   contract for Medium Batch M2b (toolbar tracking pill with
   click-to-jump + tracked-card highlight; in-menu `Labels ▸` submenu
-  with tri-state multi-select and a trailing `Manage labels…` entry).
-  No implementation decisions beyond the command contract.
+  with tri-state multi-select). No implementation decisions beyond
+  the command contract.
+- **Amendment (2026-12-04, operator ruling)**: the trailing
+  `Manage labels…` entry (US-7) is **DROPPED** from this plan and the
+  batch. The operator finds a "manage labels" entry on a task's
+  context menu unnecessary — that interface exists on boards — and
+  what they wanted from ruling 43a is the toggleable tag checklist as
+  a submenu, which US-5/US-6 already deliver. The labels manager
+  stays reachable from its existing board-surface and detail-view
+  entry points; `#938`'s ask is closed as superseded by the dispatcher
+  without a submenu row. US-7's sections below are removed; the
+  surviving stories are untouched.
 - **Origin**: Operator rulings 41b (`#1707`, 2026-12-02 Design Batch)
   and 43a (`#1104` + `#938`, 2026-12-02 Design Batch — the ruling
   resolves `#938`'s Q4a deferral into this design round), extending
@@ -66,12 +76,10 @@ This batch closes two discoverability gaps:
    gains a `Labels ▸` parent row opening a submenu of the subject
    board's live labels — each row a colour swatch + label title +
    **tri-state check mark** (assigned on all subjects / on none / on
-   some) — where toggling dispatches immediately, the menu stays
-   open, and a **trailing `Manage labels…` entry** opens the labels
-   overlay (assignment-toggles mount over a single subject,
-   roster-only mount over a selection). This is the card-context
-   roster access `#938` asked for; the submenu's Manage entry
-   supersedes `#938`'s standalone-row idea.
+   some) — where toggling dispatches immediately and the menu stays
+   open. (The original text's **trailing `Manage labels…` entry** is
+   DROPPED — 2026-12-04 operator ruling, see the header amendment;
+   the roster manager keeps its existing board/detail entry points.)
 
 **Non-goals** (each with a home):
 
@@ -268,29 +276,18 @@ Header row is a parser contract — do not rename or reorder columns. -->
     everywhere, and a second toggle then clears everywhere) — the
     menu stays open — verified by journey test.
 
-### US-7 — Trailing `Manage labels…` opens the labels overlay
+### US-7 — DROPPED (2026-12-04 operator ruling)
 
-- **Story**: As a desktop user at a card context menu, I want a
-  trailing `Manage labels…` entry inside the Labels submenu so that
-  the roster (create/rename/colour/delete) is reachable from the card
-  without visiting the board menu or the detail view — the `#938`
-  ask.
-- **Platforms**: desktop (kiosk greys the entry; the overlay opener
-  refuses on kiosk — the existing `LabelsOpen` gate)
-- **Entry points**: the `Manage labels…` row (last row of the Labels
-  submenu page); routes the existing `ActionId::LabelManage`
-- **Priority**: P1
-- **Acceptance**:
-  - AC-1: Given a single-subject task menu, When the user activates
-    `Manage labels…`, Then the menu closes and the labels overlay
-    mounts over the subject task (assignment-toggles posture) —
-    verified by journey test.
-  - AC-2: Given a multi-selection menu, When the user activates
-    `Manage labels…`, Then the labels overlay mounts roster-only over
-    the selection's board (no subject task) — verified by journey
-    test.
-  - AC-3: Given kiosk, Then the `Manage labels…` row renders greyed
-    and activating it dispatches nothing — verified by journey test.
+US-7 (a trailing `Manage labels…` entry inside the Labels submenu
+opening the labels overlay) was dropped before landing: the operator
+finds a "manage labels" entry on a task's context menu unnecessary —
+that interface exists on boards — and ruling 43a's want is the
+toggleable tag checklist as a submenu (US-5/US-6), which stands
+without any manage row. The labels manager keeps its existing
+board-surface and detail-view entry points (`ActionId::LabelManage`
+unchanged); `#938`'s standalone-row ask is closed as superseded.
+No journey specs exist for US-7 (the §4 table was removed with the
+story).
 
 ## 4. Journey specs
 
@@ -337,12 +334,8 @@ Header row is a parser contract — do not rename or reorder columns. -->
 | US-6/S2 | Labels submenu label row (mixed or unchecked) | Toggle the row | `StateCommand::AssignLabel` × members | Every member gains the label (fill-first); the row flips to checked after the engine applies; the menu stays open | Kiosk refusal as US-5/S2; a member dying mid-round-trip → its command is the engine's typed no-op |
 | US-6/S3 | Labels submenu label row (checked) | Toggle the row | `StateCommand::UnassignLabel` × members | Every member loses the label; the row flips to unchecked; the menu stays open | As US-6/S2 |
 
-### US-7 — Trailing `Manage labels…` opens the labels overlay
-
-| Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
-|---|---|---|---|---|---|
-| US-7/S1 | Labels submenu `Manage labels…` row (single subject) | Activate the row | `ActionId::LabelManage` | The menu closes; the labels overlay mounts over the subject task (assignment toggles) — the landed `LabelsOpen` arm | Kiosk: row greyed, dispatch refused (the existing kiosk gate) |
-| US-7/S2 | Labels submenu `Manage labels…` row (multi-selection) | Activate the row | `ActionId::LabelManage` | The menu closes; the labels overlay mounts roster-only over the selection's board (no subject) — the landed board-mount arm | No live board at dispatch → typed inert (the arm's refusal) |
+(US-7 had a §4 table here; DROPPED 2026-12-04 with the story — see
+§3.)
 
 ## 5. Interaction flows
 
@@ -365,7 +358,6 @@ flowchart TD
     L -->|US-5/S2 toggle| T["Assign/Unassign in place; menu stays open"]
     L -->|US-6/S2-S3 tri-state toggle| T
     T --> L2["Page re-derives: check state flips"]
-    L -->|US-7/S1-S2| M["Manage labels… → overlay (task or roster mount)"]
     L -->|US-5/S3 Escape| RC2["Back to menu root"]
 ```
 
@@ -379,11 +371,13 @@ flowchart TD
 | W-4 | `crates/taskboard-ui-slint/ui/widgets/task-card.slint` | tracked accent (left-edge bar) | — | — | — | — | — | US-4/S1 | `crates/taskboard-ui-slint/tests/journeys/m2b_tracking_pill_and_labels_journeys.rs::us4_s1_tracked_card_accent_distinct_from_ring` |
 | W-5 | `crates/taskboard-ui-slint/src/menu.rs` (projection) + `crates/taskboard-ui-slint/ui/compositions/action-menu.slint` (rows) | `Labels ▸` parent row + tri-state label rows (`MenuRow` swatch/mixed) | `menu-entry-invoked` | `activate_submenu` labels page | — | — | parent = the task page's family index | US-5/S1 | `crates/taskboard-ui-slint/tests/journeys/m2b_tracking_pill_and_labels_journeys.rs::us5_s1_labels_parent_opens_tri_state_page` |
 | W-6 | `crates/taskboard-ui-slint/src/adapter/` (toggle arm + refresh pass) | label row toggle | `menu-entry-invoked` | `invoke_entry` labels arm + the `#1008` re-projection seam's labels adoption (the compact spelling `menu-submenu-entry-invoked` funnels the same `invoke_entry`) | — | `StateCommand::AssignLabel` ; `StateCommand::UnassignLabel` | label row = the adapter's `menu_label_ids` index (mounted while the page is open) | US-5/S2, US-6/S2, US-6/S3 | `crates/taskboard-ui-slint/tests/journeys/m2b_tracking_pill_and_labels_journeys.rs::us5_s2_toggle_dispatches_and_flips_in_place` |
-| W-7 | `crates/taskboard-ui-slint/ui/compositions/action-menu.slint` | `Manage labels…` trailing row | `menu-entry-invoked` | `invoke_entry` → `route_menu_action` | `ActionId::LabelManage` | — | the labels page's last index | US-7/S1, US-7/S2 | `crates/taskboard-ui-slint/tests/journeys/m2b_tracking_pill_and_labels_journeys.rs::us7_s1_manage_row_routes_overlay_per_subject` |
 | W-8 | `crates/taskboard-ui-slint/src/view_state.rs` (habit landing intent) | — | — | internal (`ShowTracked` interpret arm) | `ActionId::NavShowTracked` | — | — | US-2/S1 | `crates/taskboard-ui-slint/tests/journeys/m2b_tracking_pill_and_labels_journeys.rs::us2_s1_pill_click_habit_lands_today_habits_row` |
-| W-9 | `crates/taskboard-ui-slint/src/menu.rs` (kiosk verdicts) | label rows + Manage row (kiosk greyed) | — | the labels page builder's kiosk posture | — | — | — | US-5/S4 | `crates/taskboard-ui-slint/tests/journeys/m2b_tracking_pill_and_labels_journeys.rs::us5_s4_kiosk_rows_greyed_and_inert` |
+| W-9 | `crates/taskboard-ui-slint/src/menu.rs` (kiosk verdicts) | label leaves (kiosk greyed) | — | the labels page builder's kiosk posture | — | — | — | US-5/S4 | `crates/taskboard-ui-slint/tests/journeys/m2b_tracking_pill_and_labels_journeys.rs::us5_s4_kiosk_rows_greyed_and_inert` |
 | W-10 | `crates/taskboard-ui-slint/src/presentation.rs` (tri-state fold) | tri-state rows over a selection | — | — | — | — | — | US-6/S1 | `crates/taskboard-ui-slint/tests/journeys/m2b_tracking_pill_and_labels_journeys.rs::us6_s1_multi_tri_state_rows` |
-| W-11 | `crates/taskboard-ui-slint/ui/compositions/action-menu.slint` (kiosk grey) | `Manage labels…` row (kiosk) | — | the existing `LabelsOpen` kiosk gate | — | — | — | US-7/S3 | `crates/taskboard-ui-slint/tests/journeys/m2b_tracking_pill_and_labels_journeys.rs::us7_s3_kiosk_manage_row_greyed_and_inert` |
+
+(W-7 and W-11 — the `Manage labels…` trailing row and its kiosk
+grey — were DROPPED 2026-12-04 with US-7, operator ruling; the IDs
+are retired, not renumbered.)
 
 ## 7. Command-contract delta
 
@@ -407,10 +401,12 @@ flowchart TD
   - `us5_s4_kiosk_rows_greyed_and_inert`
   - `us6_s1_multi_tri_state_rows`
   - `us6_s2_s3_multi_toggle_fills_or_clears_all_members`
-  - `us7_s1_manage_row_routes_overlay_per_subject`
-  - `us7_s3_kiosk_manage_row_greyed_and_inert`
-  - Multi-step bindings (US-1/S3, US-5/S3, US-6/S1, US-6/S2, US-6/S3,
-    US-7/S2 ride the paired tests above; the US-6/S2–S3 bindings
+  - (US-7's two journey tests were DROPPED 2026-12-04 with the story —
+    operator ruling; the tests `us7_s1_manage_row_currently_pins_the_roster_mount`
+    and `us7_s3_kiosk_manage_row_greyed_and_inert` were removed from
+    the suite.)
+  - Multi-step bindings (US-1/S3, US-5/S3, US-6/S1, US-6/S2, US-6/S3
+    ride the paired tests above; the US-6/S2–S3 bindings
     disambiguate the bare step tokens against the shared journeys
     corpus):
     bound-test: US-1/S3 -> m2b_tracking_pill_and_labels_journeys.rs::us1_s1_pill_visible_desktop_chip_hidden_compact_kiosk
@@ -418,7 +414,6 @@ flowchart TD
     bound-test: US-6/S1 -> m2b_tracking_pill_and_labels_journeys.rs::us6_s1_multi_tri_state_rows
     bound-test: US-6/S2 -> m2b_tracking_pill_and_labels_journeys.rs::us6_s2_s3_multi_toggle_fills_or_clears_all_members
     bound-test: US-6/S3 -> m2b_tracking_pill_and_labels_journeys.rs::us6_s2_s3_multi_toggle_fills_or_clears_all_members
-    bound-test: US-7/S2 -> m2b_tracking_pill_and_labels_journeys.rs::us7_s1_manage_row_routes_overlay_per_subject
 - **Seam tests**: `on_tracking_pill_clicked` joins `seam_inventory.rs`;
   the existing `on_tracking_chip_stop_clicked`,
   `on_menu_entry_invoked`, `on_menu_submenu_entry_invoked` seams keep
@@ -426,11 +421,11 @@ flowchart TD
 - **Fold/presentation tests** (typed, never label text):
   - `presentation.rs::tracking_pill_visible` (desktop yes, compact/kiosk no, no entry no)
   - `presentation.rs::label_menu_rows` tri-state fold (all / none / some members; single subject never mixed; tombstoned labels dropped; foreign-board labels dropped)
-  - `menu.rs::labels_submenu_page` shape (canonical order, trailing Manage row, kiosk greyed verdicts, empty-roster cascade)
+  - `menu.rs::labels_submenu_page` shape (canonical order, toggle leaves only — no manage row (DROPPED, 2026-12-04 operator ruling), kiosk greyed verdicts)
   - `models.rs` push tests (`tracking-pill-visible`, the card model's `tracked` fact)
 - **Kiosk gates**: `us1_s1_*` (pill absent, chip unchanged),
   `us5_s4_kiosk_rows_greyed_and_inert` (rows greyed, dispatch
-  refused), `us7_s3_kiosk_manage_row_greyed_and_inert`; the card
+  refused); the card
   accent renders on kiosk (display-only, asserted in `us4_s1_*`).
 - **Manual**: accent-vs-ring-vs-hover distinctness at light + dark
   (the stage-3 walkthrough covers it); pill placement feel between the
