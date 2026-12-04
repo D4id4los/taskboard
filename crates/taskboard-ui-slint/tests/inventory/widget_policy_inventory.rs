@@ -54,6 +54,7 @@ const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visib
 ///   `compositions/action-menu.slint` × `visible:` × 1 — row-state echoes (divider/scroll hints); not section gating
 ///   `compositions/board-bar.slint` × `TouchArea {` × 1 — bar drag surface (window move plumbing, not an activation widget)
 ///   `compositions/board-bar.slint` × `visible:` × 1 — degraded-sync badge echo; state echo, not section gating
+///   `compositions/board-ceremony-letter.slint` × `visible:` × 1 — the `ConfirmStrip`'s `confirm-visible:` knob name carries the substring (#1463, ruling 44b — the letter delegates its strip to the widget): the letter's own strip has no `visible:` binding; the mount-not-visible law holds
 ///   `compositions/board-layout.slint` × `TouchArea {` × 6 — card drag-and-drop surfaces (the Flickable/press plumbing of the move gesture) — pointer-drag plumbing, not click affordances
 ///   `compositions/date-picker.slint` × `TouchArea {` × 1 — the grid's cell-press surface rides the widget ladder; host-side scope is the focus host (see `FocusScope` entry)
 ///   `compositions/date-picker.slint` × `FocusScope {` × 1 — the grid-scope keyboard host (the calendar is fully keyboard-operable through the keymap — review §4); structural
@@ -102,6 +103,7 @@ const EXEMPTIONS: &[ExemptionRow] = &[
     ("compositions/action-menu.slint", "visible:", 1),
     ("compositions/board-bar.slint", "TouchArea {", 1),
     ("compositions/board-bar.slint", "visible:", 1),
+    ("compositions/board-ceremony-letter.slint", "visible:", 1),
     ("compositions/board-layout.slint", "TouchArea {", 6),
     ("compositions/date-picker.slint", "TouchArea {", 1),
     ("compositions/date-picker.slint", "FocusScope {", 1),

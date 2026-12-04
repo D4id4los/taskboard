@@ -12,6 +12,7 @@
 import { Theme, Typography, RoleText, Tone, Semantic } from "../theme.slint";
 import { ColourPickerAssembly, PickMode } from "../widgets/colour-pickers.slint";
 import { IconButton, IconKind } from "../widgets/icon-button.slint";
+import { ConfirmStrip, ConfirmStripShape } from "../widgets/confirm-strip.slint";
 import { TooltipState } from "../widgets/tooltip.slint";
 import { TextField, FieldValidity } from "../widgets/text-field.slint";
 import { TextButton } from "../widgets/text-button.slint";
@@ -380,45 +381,24 @@ export component LabelsPanel inherits Rectangle {
             // The armed strip (D-2): the consequence names the
             // detachment before anything dispatches (the r2 grammar's
             // board-view shape) — the armed row's sibling, keyed by
-            // the pushed mirror.
-            if (!root.form-open && root.armed-index >= 0): Rectangle {
-                height: Theme.space-5 + Theme.space-2;
-                border-radius: Theme.radius-small;
-                background: Theme.surface-hover;
-                border-width: Theme.focus-ring-width;
-                border-color: Semantic.danger;
-                HorizontalLayout {
-                    padding-left: Theme.space-2;
-                    padding-right: Theme.space-1;
-                    spacing: Theme.space-2;
-                    RoleText {
-                        role: Typography.caption;
-                        text-color: Theme.text-secondary;
-                        text: "Deletes the label from the board — it detaches from every task that wears it.";
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                    }
-                    IconButton {
-                        icon: IconKind.check;
-                        tone: Tone.danger;
-                        label: "Confirm delete";
-                        description: "Deletes the armed label from the board.";
-                        clicked => {
-                            TooltipState.unhover();
-                            root.delete-clicked(root.armed-index);
-                        }
-                    }
-                    IconButton {
-                        icon: IconKind.remove;
-                        tone: Tone.neutral;
-                        label: "Cancel delete";
-                        description: "Disarms the delete without dispatching.";
-                        clicked => {
-                            TooltipState.unhover();
-                            root.delete-cancelled();
-                        }
-                    }
+            // the pushed mirror. The ConfirmStrip framed destructive
+            // grammar (ruling 44b, #1463) tints the copy danger — the
+            // muted secondary caption was the F-7 drift.
+            if (!root.form-open && root.armed-index >= 0): ConfirmStrip {
+                shape: ConfirmStripShape.framed;
+                destructive: true;
+                message: "Deletes the label from the board — it detaches from every task that wears it.";
+                confirm-label: "Confirm delete";
+                confirm-description: "Deletes the armed label from the board.";
+                cancel-label: "Cancel delete";
+                cancel-description: "Disarms the delete without dispatching.";
+                confirmed => {
+                    TooltipState.unhover();
+                    root.delete-clicked(root.armed-index);
+                }
+                cancelled => {
+                    TooltipState.unhover();
+                    root.delete-cancelled();
                 }
             }
             // The deleted-labels restore section (W-2): mounted only
@@ -434,44 +414,21 @@ export component LabelsPanel inherits Rectangle {
                     text-color: Theme.text-secondary;
                     text: "Deleted labels";
                 }
-                if (root.restore-armed-index >= 0): Rectangle {
-                    height: Theme.space-5 + Theme.space-2;
-                    border-radius: Theme.radius-small;
-                    background: Theme.surface-hover;
-                    border-width: Theme.focus-ring-width;
-                    border-color: Semantic.focus-ring;
-                    HorizontalLayout {
-                        padding-left: Theme.space-2;
-                        padding-right: Theme.space-1;
-                        spacing: Theme.space-2;
-                        RoleText {
-                            role: Typography.caption;
-                            text-color: Theme.text-secondary;
-                            text: "Restores “" + root.deleted-rows[root.restore-armed-index] + "” — it comes back verbatim and can be assigned again.";
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            wrap: word-wrap;
-                        }
-                        IconButton {
-                            icon: IconKind.check;
-                            tone: Tone.success;
-                            label: "Confirm restore";
-                            description: "Restores the armed label.";
-                            clicked => {
-                                TooltipState.unhover();
-                                root.label-restore-requested(root.restore-armed-index);
-                            }
-                        }
-                        IconButton {
-                            icon: IconKind.remove;
-                            tone: Tone.neutral;
-                            label: "Cancel restore";
-                            description: "Disarms the restore without dispatching.";
-                            clicked => {
-                                TooltipState.unhover();
-                                root.label-restore-cancelled();
-                            }
-                        }
+                if (root.restore-armed-index >= 0): ConfirmStrip {
+                    shape: ConfirmStripShape.framed;
+                    destructive: false;
+                    message: "Restores “" + root.deleted-rows[root.restore-armed-index] + "” — it comes back verbatim and can be assigned again.";
+                    confirm-label: "Confirm restore";
+                    confirm-description: "Restores the armed label.";
+                    cancel-label: "Cancel restore";
+                    cancel-description: "Disarms the restore without dispatching.";
+                    confirmed => {
+                        TooltipState.unhover();
+                        root.label-restore-requested(root.restore-armed-index);
+                    }
+                    cancelled => {
+                        TooltipState.unhover();
+                        root.label-restore-cancelled();
                     }
                 }
                 for row[index] in root.deleted-rows: Rectangle {
@@ -509,44 +466,21 @@ export component LabelsPanel inherits Rectangle {
             // names the whole roster; Confirm dispatches one
             // `RestoreLabel` per row (each rides the journal — the
             // per-label undo steps stay honest).
-            if (!root.form-open && root.restore-all-armed): Rectangle {
-                height: Theme.space-5 + Theme.space-2;
-                border-radius: Theme.radius-small;
-                background: Theme.surface-hover;
-                border-width: Theme.focus-ring-width;
-                border-color: Semantic.focus-ring;
-                HorizontalLayout {
-                    padding-left: Theme.space-2;
-                    padding-right: Theme.space-1;
-                    spacing: Theme.space-2;
-                    RoleText {
-                        role: Typography.caption;
-                        text-color: Theme.text-secondary;
-                        text: "Restores all " + root.deleted-rows.length + " deleted labels — each comes back verbatim.";
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                    }
-                    IconButton {
-                        icon: IconKind.check;
-                        tone: Tone.success;
-                        label: "Confirm restore all";
-                        description: "Restores every deleted label.";
-                        clicked => {
-                            TooltipState.unhover();
-                            root.label-restore-all-requested();
-                        }
-                    }
-                    IconButton {
-                        icon: IconKind.remove;
-                        tone: Tone.neutral;
-                        label: "Cancel restore all";
-                        description: "Disarms the bulk restore without dispatching.";
-                        clicked => {
-                            TooltipState.unhover();
-                            root.label-restore-all-cancelled();
-                        }
-                    }
+            if (!root.form-open && root.restore-all-armed): ConfirmStrip {
+                shape: ConfirmStripShape.framed;
+                destructive: false;
+                message: "Restores all " + root.deleted-rows.length + " deleted labels — each comes back verbatim.";
+                confirm-label: "Confirm restore all";
+                confirm-description: "Restores every deleted label.";
+                cancel-label: "Cancel restore all";
+                cancel-description: "Disarms the bulk restore without dispatching.";
+                confirmed => {
+                    TooltipState.unhover();
+                    root.label-restore-all-requested();
+                }
+                cancelled => {
+                    TooltipState.unhover();
+                    root.label-restore-all-cancelled();
                 }
             }
             // The bulk row itself: last in the section; it hides

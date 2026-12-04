@@ -204,6 +204,117 @@ fn the_convert_strip_paints_the_success_grammar() {
     });
 }
 
+/// US-82/S1 (ruling 44b): the danger tint holds in BOTH shapes and
+/// BOTH button styles — inline and framed destructive carry the
+/// danger message + danger confirm (framed adds the danger border);
+/// inline and framed non-destructive carry the secondary message +
+/// success confirm (framed adds the focus-ring border). The
+/// text-button pair routes confirm/cancel, the busy gate blocks
+/// Confirm while Cancel stays clickable, and the `confirm-visible:
+/// false` posture mounts Cancel only (the reconcile-pending
+/// contract).
+#[test]
+fn us82_s1_confirm_strip_danger_tint_holds_in_inline_and_framed_shapes() {
+    run_probe(|window| {
+        settle();
+        // Framed destructive: danger message + danger confirm +
+        // danger border.
+        assert_eq!(
+            window.get_framed_destructive_message_color(),
+            window.get_semantic_danger()
+        );
+        assert_eq!(
+            window.get_framed_destructive_confirm_color(),
+            window.get_semantic_danger()
+        );
+        assert_eq!(
+            window.get_framed_destructive_border_color(),
+            window.get_semantic_danger()
+        );
+        // Framed non-destructive: secondary message + success confirm
+        // + focus-ring border.
+        assert_eq!(
+            window.get_framed_restore_message_color(),
+            window.get_theme_text_secondary()
+        );
+        assert_eq!(
+            window.get_framed_restore_confirm_color(),
+            window.get_semantic_success()
+        );
+        assert_eq!(
+            window.get_framed_restore_border_color(),
+            window.get_semantic_focus_ring()
+        );
+        // Text-button grammar: danger tint on the message (ruling
+        // 44b's Settings/Status gain), the pair routes, and the busy
+        // gate blocks Confirm while Cancel stays clickable.
+        assert_eq!(
+            window.get_text_strip_message_color(),
+            window.get_semantic_danger()
+        );
+        let confirm = support::driver::find_by_label_on(window, "Confirm text action")
+            .expect("the text confirm affordance mounts");
+        let cancel = support::driver::find_by_label_on(window, "Cancel text action")
+            .expect("the text cancel affordance mounts");
+        window.set_text_strip_confirm_enabled(false);
+        confirm.invoke_default_action();
+        settle();
+        assert_eq!(
+            window.get_text_confirm_count(),
+            0,
+            "the disabled confirm refuses clicks"
+        );
+        cancel.invoke_default_action();
+        settle();
+        assert_eq!(
+            window.get_text_cancel_count(),
+            1,
+            "cancel stays clickable while confirm is gated"
+        );
+        window.set_text_strip_confirm_enabled(true);
+        confirm.invoke_default_action();
+        settle();
+        assert_eq!(window.get_text_confirm_count(), 1);
+        // The pending posture: Confirm is unmounted, Cancel mounts
+        // and routes (the BoardCeremonyLetter reconcile-pending
+        // contract).
+        assert!(
+            support::driver::find_by_label_on(window, "Confirm pending").is_none(),
+            "confirm-visible: false leaves no confirm affordance in the tree"
+        );
+        let pending_cancel = support::driver::find_by_label_on(window, "Cancel pending")
+            .expect("the pending cancel affordance mounts");
+        pending_cancel.invoke_default_action();
+        settle();
+        assert_eq!(window.get_pending_cancel_count(), 1);
+        assert_eq!(window.get_destructive_confirm_count(), 0);
+    });
+}
+
+/// US-82/S2 (ruling 44b): a framed strip carrying a long consequence
+/// at a narrow width word-wraps and its dynamic min-height grows
+/// strictly past the `space-5 + space-2` floor, while a short-copy
+/// framed strip holds the floor (no collapse, no clip).
+#[test]
+fn us82_s2_framed_confirm_strip_grows_min_height_for_wrapped_copy() {
+    run_probe(|window| {
+        settle();
+        assert!(
+            window.get_framed_restore_wrapping(),
+            "the narrow framed strip wraps its long copy"
+        );
+        assert!(
+            window.get_framed_restore_min_height() > window.get_theme_framed_floor(),
+            "the wrapped framed strip's min-height expands past the floor (got {})",
+            window.get_framed_restore_min_height(),
+        );
+        assert!(
+            window.get_framed_destructive_min_height() >= window.get_theme_framed_floor(),
+            "the short framed strip holds the floor"
+        );
+    });
+}
+
 // ---- T4: ActionChip -------------------------------------------------
 
 /// The swatch chip (the label-chip grammar): the space-3 echo square

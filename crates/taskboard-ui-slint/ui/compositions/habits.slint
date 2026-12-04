@@ -18,6 +18,7 @@
 
 import { Theme, Typography, RoleText, Tone, Semantic } from "../theme.slint";
 import { IconButton, IconKind } from "../widgets/icon-button.slint";
+import { ConfirmStrip, ConfirmStripShape } from "../widgets/confirm-strip.slint";
 import { TaskCard, TaskCardModel } from "../widgets/task-card.slint";
 import { SegmentedControl } from "../widgets/segmented-control.slint";
 import { FieldValidity, TextField } from "../widgets/text-field.slint";
@@ -581,84 +582,42 @@ export component HabitsSection inherits Rectangle {
                 text-color: Theme.text-secondary;
                 text: "Deleted habits";
             }
-            if (root.restore-armed-index >= 0): Rectangle {
-                height: Theme.space-5 + Theme.space-2;
-                border-radius: Theme.radius-small;
-                background: Theme.surface-hover;
-                border-width: Theme.focus-ring-width;
-                border-color: Semantic.focus-ring;
-                HorizontalLayout {
-                    padding-left: Theme.space-2;
-                    padding-right: Theme.space-1;
-                    spacing: Theme.space-2;
-                    RoleText {
-                        role: Typography.caption;
-                        text-color: Theme.text-secondary;
-                        text: "Restores “" + root.deleted-rows[root.restore-armed-index] + "” — it comes back verbatim and its log is untouched.";
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                    }
-                    IconButton {
-                        icon: IconKind.check;
-                        tone: Tone.success;
-                        label: "Confirm restore";
-                        description: "Restores the armed habit.";
-                        clicked => {
-                            TooltipState.unhover();
-                            root.habit-restore-requested(root.restore-armed-index);
-                        }
-                    }
-                    IconButton {
-                        icon: IconKind.remove;
-                        tone: Tone.neutral;
-                        label: "Cancel restore";
-                        description: "Disarms the restore without dispatching.";
-                        clicked => {
-                            TooltipState.unhover();
-                            root.habit-restore-cancelled();
-                        }
-                    }
+            // The restore strips ride the ConfirmStrip framed grammar
+            // (ruling 44b, #1463): the fixed-height hover-rect twins
+            // retire — the dynamic min-height grows with wrapped copy
+            // instead of clipping it.
+            if (root.restore-armed-index >= 0): ConfirmStrip {
+                shape: ConfirmStripShape.framed;
+                destructive: false;
+                message: "Restores “" + root.deleted-rows[root.restore-armed-index] + "” — it comes back verbatim and its log is untouched.";
+                confirm-label: "Confirm restore";
+                confirm-description: "Restores the armed habit.";
+                cancel-label: "Cancel restore";
+                cancel-description: "Disarms the restore without dispatching.";
+                confirmed => {
+                    TooltipState.unhover();
+                    root.habit-restore-requested(root.restore-armed-index);
+                }
+                cancelled => {
+                    TooltipState.unhover();
+                    root.habit-restore-cancelled();
                 }
             }
-            if (root.restore-all-armed): Rectangle {
-                height: Theme.space-5 + Theme.space-2;
-                border-radius: Theme.radius-small;
-                background: Theme.surface-hover;
-                border-width: Theme.focus-ring-width;
-                border-color: Semantic.focus-ring;
-                HorizontalLayout {
-                    padding-left: Theme.space-2;
-                    padding-right: Theme.space-1;
-                    spacing: Theme.space-2;
-                    RoleText {
-                        role: Typography.caption;
-                        text-color: Theme.text-secondary;
-                        text: "Restores all " + root.deleted-rows.length + " deleted habits — each comes back verbatim.";
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                    }
-                    IconButton {
-                        icon: IconKind.check;
-                        tone: Tone.success;
-                        label: "Confirm restore all";
-                        description: "Restores every deleted habit.";
-                        clicked => {
-                            TooltipState.unhover();
-                            root.habit-restore-all-requested();
-                        }
-                    }
-                    IconButton {
-                        icon: IconKind.remove;
-                        tone: Tone.neutral;
-                        label: "Cancel restore all";
-                        description: "Disarms the bulk restore without dispatching.";
-                        clicked => {
-                            TooltipState.unhover();
-                            root.habit-restore-all-cancelled();
-                        }
-                    }
+            if (root.restore-all-armed): ConfirmStrip {
+                shape: ConfirmStripShape.framed;
+                destructive: false;
+                message: "Restores all " + root.deleted-rows.length + " deleted habits — each comes back verbatim.";
+                confirm-label: "Confirm restore all";
+                confirm-description: "Restores every deleted habit.";
+                cancel-label: "Cancel restore all";
+                cancel-description: "Disarms the bulk restore without dispatching.";
+                confirmed => {
+                    TooltipState.unhover();
+                    root.habit-restore-all-requested();
+                }
+                cancelled => {
+                    TooltipState.unhover();
+                    root.habit-restore-all-cancelled();
                 }
             }
             for row[index] in root.deleted-rows: Rectangle {

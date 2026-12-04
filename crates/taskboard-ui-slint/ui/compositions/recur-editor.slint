@@ -27,6 +27,7 @@ import { FieldValidity } from "../widgets/text-field.slint";
 import { SegmentedControl } from "../widgets/segmented-control.slint";
 import { ToggleStrip } from "../widgets/toggle-strip.slint";
 import { IconButton } from "../widgets/icon-button.slint";
+import { ConfirmStrip } from "../widgets/confirm-strip.slint";
 import { IconKind } from "../widgets/icon.slint";
 
 // The editor's pushed model (the WalkModel shape): every field's
@@ -265,34 +266,21 @@ export component RecurEditor inherits Rectangle {
 
             // -- The stop-repeating strip: disarmed shows the ask,
             //    armed shows the consequence + the confirm/cancel pair
-            //    (the recur row's armed-convert precedent) --
+            //    (the ConfirmStrip's non-destructive grammar — ruling
+            //    44b, the hand-rolled twin retired) --
             if (!root.model.detach-armed): IconButton {
                 icon: IconKind.remove;
                 tone: Tone.neutral;
                 label: "Stop repeating: the series ends, the task stays as an ordinary task";
                 clicked => root.detach-arm-clicked();
             }
-            if (root.model.detach-armed): HorizontalLayout {
-                spacing: Theme.space-2;
-                RoleText {
-                    role: Typography.caption;
-                    text-color: Theme.text-secondary;
-                    text: "The series stops repeating; the task stays as an ordinary task.";
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                }
-                IconButton {
-                    icon: IconKind.check;
-                    tone: Tone.success;
-                    label: "Confirm stop repeating";
-                    clicked => root.detach-confirm-clicked();
-                }
-                IconButton {
-                    icon: IconKind.remove;
-                    tone: Tone.neutral;
-                    label: "Cancel stop repeating";
-                    clicked => root.detach-cancel-clicked();
-                }
+            if (root.model.detach-armed): ConfirmStrip {
+                destructive: false;
+                message: "The series stops repeating; the task stays as an ordinary task.";
+                confirm-label: "Confirm stop repeating";
+                cancel-label: "Cancel stop repeating";
+                confirmed => root.detach-confirm-clicked();
+                cancelled => root.detach-cancel-clicked();
             }
 
             // -- The footer: commit/cancel. The commit button mounts

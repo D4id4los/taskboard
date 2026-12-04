@@ -18,6 +18,7 @@
 
 import { Theme, Typography, Semantic, RoleText, Tone } from "../theme.slint";
 import { IconButton } from "../widgets/icon-button.slint";
+import { ConfirmStrip, ConfirmStripShape } from "../widgets/confirm-strip.slint";
 import { TooltipState } from "../widgets/tooltip.slint";
 import { StatusDot } from "../widgets/status-dot.slint";
 import { PressableRow } from "../widgets/pressable-row.slint";
@@ -496,44 +497,25 @@ export component TrackEntriesPanel inherits Rectangle {
                         text-color: Theme.text-secondary;
                         text: "Deleted entries";
                     }
-                    if (root.restore-armed-index >= 0): Rectangle {
-                        height: Theme.space-5 + Theme.space-2;
-                        border-radius: Theme.radius-small;
-                        background: Theme.surface-hover;
-                        border-width: Theme.focus-ring-width;
-                        border-color: Semantic.focus-ring;
-                        HorizontalLayout {
-                            padding-left: Theme.space-2;
-                            padding-right: Theme.space-1;
-                            spacing: Theme.space-2;
-                            RoleText {
-                                role: Typography.caption;
-                                text-color: Theme.text-secondary;
-                                text: "Restores “" + root.deleted-entry-rows[root.restore-armed-index] + "” — verbatim from the journal, nothing re-typed.";
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                                wrap: word-wrap;
-                            }
-                            IconButton {
-                                icon: IconKind.check;
-                                tone: Tone.success;
-                                label: "Confirm restore";
-                                description: "Restores the armed entry from the journal.";
-                                clicked => {
-                                    TooltipState.unhover();
-                                    root.entry-restore-requested(root.restore-armed-index);
-                                }
-                            }
-                            IconButton {
-                                icon: IconKind.remove;
-                                tone: Tone.neutral;
-                                label: "Cancel restore";
-                                description: "Disarms the restore without dispatching.";
-                                clicked => {
-                                    TooltipState.unhover();
-                                    root.entry-restore-cancelled();
-                                }
-                            }
+                    // The restore strip rides the ConfirmStrip framed
+                    // grammar (ruling 44b, #1463): the fixed-height
+                    // hover-rect retires — the dynamic min-height
+                    // grows with wrapped copy instead of clipping it.
+                    if (root.restore-armed-index >= 0): ConfirmStrip {
+                        shape: ConfirmStripShape.framed;
+                        destructive: false;
+                        message: "Restores “" + root.deleted-entry-rows[root.restore-armed-index] + "” — verbatim from the journal, nothing re-typed.";
+                        confirm-label: "Confirm restore";
+                        confirm-description: "Restores the armed entry from the journal.";
+                        cancel-label: "Cancel restore";
+                        cancel-description: "Disarms the restore without dispatching.";
+                        confirmed => {
+                            TooltipState.unhover();
+                            root.entry-restore-requested(root.restore-armed-index);
+                        }
+                        cancelled => {
+                            TooltipState.unhover();
+                            root.entry-restore-cancelled();
                         }
                     }
                     for row[index] in root.deleted-entry-rows: Rectangle {
