@@ -447,62 +447,54 @@ export component TaskView inherits FocusScope {
 
     // The overlay's anchor (round-3 D10, re-homed by the overlay
     // migration): the armed field's closed cell, window-space — the
-    // cells stay mounted unconditionally now (the in-flow swap is
-    // dead), so the reads are unconditional too. The click-time push
-    // (D-2, the timers idiom) lands the realized geometry into the
-    // facts global in the same handler that opens; the AnchorMirror
-    // below is the keep-alive that keeps the facts live across host
-    // scrolls (the values are stale while the view is unmounted; the
-    // overlay's mount condition is the model's own open flags).
+    // reads are the push targets now (#1464/#1576, ruling 45b): the
+    // task-only rows are `if`-mounted (the habit variant unmounts
+    // them), and root-level bindings cannot name elements inside an
+    // `if` branch — the branch-local mirror edges (the #954
+    // init/changed idiom) push the realized geometry into these
+    // zero-defaulted declarations (the alarm-window unitless-zero
+    // spelling; the habit variant reads exactly these zeros — the
+    // gating-mount probe's typed oracle).
     // The overlay-migration geometry seams (round-9 chunk 5, om probe):
     // the metadata block's realized rects, window-space — the om
     // geometry tests read them across the due/scheduled editor's
     // open/close (the R-7 zero-layout-shift law codified).
-    out property <length> stack-rect-x: stack-column.absolute-position.x;
-    out property <length> stack-rect-y: stack-column.absolute-position.y;
-    out property <length> stack-rect-width: stack-column.width;
-    out property <length> stack-rect-height: stack-column.height;
-    out property <length> state-rect-x: state-column.absolute-position.x;
-    out property <length> state-rect-y: state-column.absolute-position.y;
-    out property <length> state-rect-width: state-column.width;
-    out property <length> state-rect-height: state-column.height;
-    out property <length> effort-rect-x: effort-row.absolute-position.x;
-    out property <length> effort-rect-y: effort-row.absolute-position.y;
-    out property <length> effort-rect-height: effort-row.height;
-    out property <length> description-rect-y: description-section.absolute-position.y;
-    out property <length> description-rect-height: description-section.height;
-
-    // The keep-alive mirror (the #954 AnchorMirror idiom written
-    // once: the init + changed edges are its lore — they fire when
-    // the layout resolves the positions after mount; the click-time
-    // push functions below stay the deterministic open edge).
-    AnchorMirror {
-        source-x: root.task.due-open ? due-column.value-x : scheduled-column.value-x;
-        source-y: root.task.due-open ? due-column.value-y : scheduled-column.value-y;
-        source-width: root.task.due-open ? due-column.value-width : scheduled-column.value-width;
-        source-height: root.task.due-open ? due-column.value-height : scheduled-column.value-height;
-        published(x, y, w, h) => {
-            DatePickerFacts.anchor-x = x;
-            DatePickerFacts.anchor-y = y;
-            DatePickerFacts.anchor-width = w;
-            DatePickerFacts.anchor-height = h;
+    out property <length> stack-rect-x: 0;
+    out property <length> stack-rect-y: 0;
+    out property <length> stack-rect-width: 0;
+    out property <length> stack-rect-height: 0;
+    out property <length> state-rect-x: 0;
+    out property <length> state-rect-y: 0;
+    out property <length> state-rect-width: 0;
+    out property <length> state-rect-height: 0;
+    out property <length> effort-rect-x: 0;
+    out property <length> effort-rect-y: 0;
+    out property <length> effort-rect-height: 0;
+    out property <length> description-rect-y: 0;
+    out property <length> description-rect-height: 0;
+    // The unmount reset (ruling 45b's zero contract): flipping to the
+    // habit variant unmounts the push-edge sources, so the rect
+    // declarations re-zero — no stale-rect dangle (the gating-mount
+    // probe's typed oracle reads exactly these zeros; flipping back
+    // to a task re-mounts the rows and their init/changed edges
+    // re-push).
+    property <bool> watch-habit-flip: root.task.is-habit;
+    changed watch-habit-flip => {
+        if (self.watch-habit-flip) {
+            root.stack-rect-x = 0;
+            root.stack-rect-y = 0;
+            root.stack-rect-width = 0;
+            root.stack-rect-height = 0;
+            root.state-rect-x = 0;
+            root.state-rect-y = 0;
+            root.state-rect-width = 0;
+            root.state-rect-height = 0;
+            root.effort-rect-x = 0;
+            root.effort-rect-y = 0;
+            root.effort-rect-height = 0;
+            root.description-rect-y = 0;
+            root.description-rect-height = 0;
         }
-    }
-    // The click-time anchor pushes (D-2): the opener's realized
-    // geometry into the facts global in the same handler that opens —
-    // the pre-swap-height flip-misbranch is dead because nothing in
-    // the view's layout changes on open.
-    function push-due-anchor() {
-        DatePickerFacts.anchor-x = due-column.value-x;
-        DatePickerFacts.anchor-y = due-column.value-y;
-        DatePickerFacts.anchor-width = due-column.value-width;
-        DatePickerFacts.anchor-height = due-column.value-height;
-    }
-    function push-scheduled-anchor() {
-        DatePickerFacts.anchor-x = scheduled-column.value-x;
-        DatePickerFacts.anchor-y = scheduled-column.value-y;
-        DatePickerFacts.anchor-width = scheduled-column.value-width;
-        DatePickerFacts.anchor-height = scheduled-column.value-height;
     }
 
     // The T2 probe seams (#1504): the page scroll's realized extents
@@ -974,15 +966,16 @@ export component TaskView inherits FocusScope {
                 }
                 // The nudge-schedule preview (#1035, W-13, US-9): a
                 // pure display projection of the drafted shape — no
-                // dispatch, no second derivation. Hidden while the
-                // draft refuses (the neutral state).
-                RoleText {
+                // dispatch, no second derivation. Unmounted while the
+                // draft refuses (the neutral state — the §5 mount
+                // law, ruling 45b: a hidden gate keeps no layout
+                // slot).
+                if (root.habit.nudge-preview.visible): nudge-preview := RoleText {
                     role: Typography.caption;
                     text-color: Theme.text-secondary;
                     text: "Nudges " + root.habit.nudge-preview.day + " "
                           + root.habit.nudge-preview.time + " · snooze "
                           + root.habit.nudge-preview.snooze;
-                    visible: root.habit.nudge-preview.visible;
                 }
                 HorizontalLayout {
                     spacing: Theme.space-2;
@@ -1007,9 +1000,10 @@ export component TaskView inherits FocusScope {
             // it (F15/D16b), tracking at the right end (F11/D16c). No
             // stretch anywhere: the phantom rows of the old back-row +
             // trailing-spacer shape are gone by construction (the
-            // description is THE flexible element, D16d).
-            HorizontalLayout {
-                visible: !root.task.is-habit;
+            // description is THE flexible element, D16d). The row is
+            // `if`-mounted (ruling 45b, #1464/#1576): the habit
+            // variant unmounts it wholesale — no dead band.
+            if (!root.task.is-habit): task-header-row := HorizontalLayout {
                 spacing: Theme.space-3;
                 IconButton {
                     icon: IconKind.chevron-left;
@@ -1026,6 +1020,17 @@ export component TaskView inherits FocusScope {
                 // ActivationStop re-statement's reason is dead). It
                 // stays mounted while the title flow is open: doneness
                 // is independent of the title buffer.
+                //
+                // Deliberately kept on a visibility gate (not `if`,
+                // ruling 45b / #1464): inside the task header's
+                // `HorizontalLayout`, keeping `done-box` mounted when
+                // `can-done == false` (tracker tasks) reserves its
+                // square slot + `Theme.space-3` spacing so the title
+                // column stays horizontally aligned between ordinary
+                // and tracker tasks. On the habit variant
+                // (`is-habit == true`), the enclosing
+                // `task-header-row` unmounts completely via `if`, so
+                // `done-box` leaks zero vertical space there.
                 done-box := CheckBox {
                     visible: root.task.can-done;
                     y: (parent.height - self.height) / 2;
@@ -1066,6 +1071,10 @@ export component TaskView inherits FocusScope {
                 // shared). The checkbox and tracking button stay
                 // mounted around it while editing.
                 if (root.task.edit-open): title-field := TippedField {
+                    // The single-field inline prompt's explicit opt-in
+                    // (#1464, ruling 45b): F2 / the title click arms
+                    // the flow to type into immediately.
+                    autofocus: true;
                     placeholder: "Task title";
                     label: "Task title";
                     help: "The task's name as it appears on the board and lists.";
@@ -1144,9 +1153,106 @@ export component TaskView inherits FocusScope {
             }
 
             // The metadata row (tertiary per D17's demotion table).
-            HorizontalLayout {
-                visible: !root.task.is-habit;
+            // `if`-mounted (ruling 45b, #1464/#1576): the habit
+            // variant unmounts it. Root-level bindings cannot name
+            // elements inside an `if` branch, so the row carries the
+            // push-edge geometry mirrors itself (the #954 init/changed
+            // idiom, branch-local — zero extra layout children, zero
+            // spacing cost): the DatePickerFacts anchor (the
+            // click-time push functions keep the deterministic open
+            // edge; the watches keep the facts live across host
+            // scrolls) and the om probe's stack/state rects.
+            if (!root.task.is-habit): metadata-row := HorizontalLayout {
                 spacing: Theme.space-3;
+                // The click-time anchor pushes (D-2): the opener's
+                // realized geometry into the facts global in the same
+                // handler that opens — the pre-swap-height
+                // flip-misbranch is dead because nothing in the view's
+                // layout changes on open.
+                function push-due-anchor() {
+                    DatePickerFacts.anchor-x = due-column.value-x;
+                    DatePickerFacts.anchor-y = due-column.value-y;
+                    DatePickerFacts.anchor-width = due-column.value-width;
+                    DatePickerFacts.anchor-height = due-column.value-height;
+                }
+                function push-scheduled-anchor() {
+                    DatePickerFacts.anchor-x = scheduled-column.value-x;
+                    DatePickerFacts.anchor-y = scheduled-column.value-y;
+                    DatePickerFacts.anchor-width = scheduled-column.value-width;
+                    DatePickerFacts.anchor-height = scheduled-column.value-height;
+                }
+                function push-stack-rect() {
+                    root.stack-rect-x = stack-column.absolute-position.x;
+                    root.stack-rect-y = stack-column.absolute-position.y;
+                    root.stack-rect-width = stack-column.width;
+                    root.stack-rect-height = stack-column.height;
+                }
+                function push-state-rect() {
+                    root.state-rect-x = state-column.absolute-position.x;
+                    root.state-rect-y = state-column.absolute-position.y;
+                    root.state-rect-width = state-column.width;
+                    root.state-rect-height = state-column.height;
+                }
+                // The keep-alive watches: the init + changed edges are
+                // the #954 AnchorMirror lore (they fire when the layout
+                // resolves the positions after mount).
+                property <length> watch-anchor-x: root.task.due-open ? due-column.value-x : scheduled-column.value-x;
+                property <length> watch-anchor-y: root.task.due-open ? due-column.value-y : scheduled-column.value-y;
+                property <length> watch-anchor-width: root.task.due-open ? due-column.value-width : scheduled-column.value-width;
+                property <length> watch-anchor-height: root.task.due-open ? due-column.value-height : scheduled-column.value-height;
+                property <length> watch-stack-x: stack-column.absolute-position.x;
+                property <length> watch-stack-y: stack-column.absolute-position.y;
+                property <length> watch-stack-width: stack-column.width;
+                property <length> watch-stack-height: stack-column.height;
+                property <length> watch-state-x: state-column.absolute-position.x;
+                property <length> watch-state-y: state-column.absolute-position.y;
+                property <length> watch-state-width: state-column.width;
+                property <length> watch-state-height: state-column.height;
+                init => {
+                    if (root.task.due-open) {
+                        self.push-due-anchor();
+                    } else {
+                        self.push-scheduled-anchor();
+                    }
+                    self.push-stack-rect();
+                    self.push-state-rect();
+                }
+                changed watch-anchor-x => {
+                    if (root.task.due-open) {
+                        self.push-due-anchor();
+                    } else {
+                        self.push-scheduled-anchor();
+                    }
+                }
+                changed watch-anchor-y => {
+                    if (root.task.due-open) {
+                        self.push-due-anchor();
+                    } else {
+                        self.push-scheduled-anchor();
+                    }
+                }
+                changed watch-anchor-width => {
+                    if (root.task.due-open) {
+                        self.push-due-anchor();
+                    } else {
+                        self.push-scheduled-anchor();
+                    }
+                }
+                changed watch-anchor-height => {
+                    if (root.task.due-open) {
+                        self.push-due-anchor();
+                    } else {
+                        self.push-scheduled-anchor();
+                    }
+                }
+                changed watch-stack-x => { self.push-stack-rect(); }
+                changed watch-stack-y => { self.push-stack-rect(); }
+                changed watch-stack-width => { self.push-stack-rect(); }
+                changed watch-stack-height => { self.push-stack-rect(); }
+                changed watch-state-x => { self.push-state-rect(); }
+                changed watch-state-y => { self.push-state-rect(); }
+                changed watch-state-width => { self.push-state-rect(); }
+                changed watch-state-height => { self.push-state-rect(); }
                 // The metadata columns (the W4 absorption, R1–R4):
                 // the display rows and the two clickable closed date
                 // cells are the widget's modes now — the caption/value
@@ -1172,7 +1278,7 @@ export component TaskView inherits FocusScope {
                     stop-description: "Opens the due-date editor.";
                     stop-id: 5;
                     edit-asked() => {
-                        root.push-due-anchor();
+                        metadata-row.push-due-anchor();
                         root.due-edit-opened();
                     }
                     // The per-seam restore claimant (round 5 A2, #1205):
@@ -1204,7 +1310,7 @@ export component TaskView inherits FocusScope {
                     stop-description: "Opens the start-date editor.";
                     stop-id: 6;
                     edit-asked() => {
-                        root.push-scheduled-anchor();
+                        metadata-row.push-scheduled-anchor();
                         root.scheduled-edit-opened();
                     }
                     // The scheduled editor's kind-8 claimant (the due
@@ -1243,8 +1349,7 @@ export component TaskView inherits FocusScope {
             // exclusivity/gates), and the flyout is the window-level
             // generic mount. The in-layout expanding picker block is
             // gone (D-11c: no layout shift — the overlay law's gain).
-            HorizontalLayout {
-                visible: !root.task.is-habit;
+            if (!root.task.is-habit): priority-row := HorizontalLayout {
                 spacing: Theme.space-3;
                 LabeledValueRow {
                     vertical-stretch: 0;
@@ -1352,8 +1457,11 @@ export component TaskView inherits FocusScope {
             // affordance (J3 US-4, chunk 11) rides the widget's
             // caption knobs — the keyboard opener's + clear twin's
             // projection (one tooltip, both verbs).
-            effort-row := LabeledValueRow {
-                visible: !root.task.is-habit;
+            // `if`-mounted (ruling 45b, #1464/#1576); the row carries
+            // the push-edge mirror for the om probe's effort rect
+            // (root-level bindings cannot name `if`-branch elements —
+            // the metadata-row idiom).
+            if (!root.task.is-habit): effort-row := LabeledValueRow {
                 vertical-stretch: 0;
                 mode: RowMode.editor;
                 caption-beside: true;
@@ -1361,8 +1469,21 @@ export component TaskView inherits FocusScope {
                 label: "Effort Estimate";
                 caption-tooltip-text: "The effort estimate: bare digits are minutes, s/m/h components compose.";
                 caption-hint-keys: root.task-effort-hint;
+                // The keep-alive watches (the #954 init/changed
+                // idiom): the realized effort rect, window-space.
+                property <length> watch-effort-x: self.absolute-position.x;
+                property <length> watch-effort-y: self.absolute-position.y;
+                property <length> watch-effort-height: self.height;
+                changed watch-effort-x => { root.effort-rect-x = self.absolute-position.x; }
+                changed watch-effort-y => { root.effort-rect-y = self.absolute-position.y; }
+                changed watch-effort-height => { root.effort-rect-height = self.height; }
                 effort-field := TextField {
                     horizontal-stretch: 1;
+                    // The explicit opt-out (#1464/#1576, ruling 45b):
+                    // the always-on row must never steal focus on
+                    // mount — the keyboard opener focuses it through
+                    // the FocusFacts anchor (kind 6) below.
+                    autofocus: false;
                     // Focusable: the keyboard opener's anchor (J3
                     // US-4, chunk 11) — the BeginEffortEdit fact
                     // writes the anchor-family kind 6; the watcher
@@ -1382,6 +1503,11 @@ export component TaskView inherits FocusScope {
                 // watch shape).
                 property <int> effort-focus-nonce: FocusFacts.nonce;
                 init => {
+                    // The geometry mirror's first-frame leg (the #954
+                    // init/changed idiom — see the watches above).
+                    root.effort-rect-x = self.absolute-position.x;
+                    root.effort-rect-y = self.absolute-position.y;
+                    root.effort-rect-height = self.height;
                     if (FocusFacts.anchor-kind == 6) { effort-field.grab-focus(); }
                 }
                 changed effort-focus-nonce => {
@@ -1486,8 +1612,7 @@ export component TaskView inherits FocusScope {
             // rule a) and the value's a11y data-presence; the row is
             // not itself clickable. Refresh-static while no entry is
             // open — the per-second tick is the adapter's seam.
-            LabeledValueRow {
-                visible: !root.task.is-habit;
+            if (!root.task.is-habit): tracked-row := LabeledValueRow {
                 vertical-stretch: 0;
                 mode: RowMode.display;
                 caption-beside: true;
@@ -1550,9 +1675,11 @@ export component TaskView inherits FocusScope {
 
             // The rule list (chunk 6, D12): mounted inside the editor
             // after the metadata row — extends the editor surface, no
-            // new view family (D-R4).
-            RuleList {
-                visible: !root.task.is-habit;
+            // new view family (D-R4). `if`-mounted (ruling 45b,
+            // #1464/#1576): `RuleList::custom-field` inherits the
+            // TippedField's `autofocus: false` default, so the mount
+            // never steals the detail surface's focus (#1576).
+            if (!root.task.is-habit): rule-list := RuleList {
                 rules: root.task.rules;
                 presets: root.task.rule-presets;
                 hint: root.task.rules-hint;
@@ -1620,6 +1747,10 @@ export component TaskView inherits FocusScope {
                 if (root.task.recur-pause-open): HorizontalLayout {
                     spacing: Theme.space-2;
                     pause-field := TippedField {
+                        // The single-field inline prompt's explicit
+                        // opt-in (#1464, ruling 45b): Ctrl+Shift+y /
+                        // the Pause click arms immediate date typing.
+                        autofocus: true;
                         placeholder: "YYYY-MM-DD";
                         label: "Pause through date";
                         help: "The inclusive pause-through date; the covered members do not exist.";
@@ -1700,9 +1831,22 @@ export component TaskView inherits FocusScope {
             // the layout stretch, not the content (the editor's
             // viewport rides its Flickable — the r3 cycle trap stays
             // fenced by the widget's own geometry contract).
-            description-section := VerticalLayout {
-                visible: !root.task.is-habit;
+            // `if`-mounted (ruling 45b, #1464/#1576); the section
+            // carries the push-edge mirror for the om probe's
+            // description rect (the metadata-row idiom — root-level
+            // bindings cannot name `if`-branch elements).
+            if (!root.task.is-habit): description-section := VerticalLayout {
                 vertical-stretch: 1;
+                // The keep-alive watches (the #954 init/changed
+                // idiom): the realized description rect, window-space.
+                property <length> watch-description-y: self.absolute-position.y;
+                property <length> watch-description-height: self.height;
+                init => {
+                    root.description-rect-y = self.absolute-position.y;
+                    root.description-rect-height = self.height;
+                }
+                changed watch-description-y => { root.description-rect-y = self.absolute-position.y; }
+                changed watch-description-height => { root.description-rect-height = self.height; }
                 // The display branch: the widget's cell mode hosting
                 // the read-only MultiLineEditor (the wrap/height law
                 // the built-in value cannot carry — `value-hosted`).

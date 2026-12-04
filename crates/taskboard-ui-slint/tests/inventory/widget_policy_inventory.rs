@@ -86,7 +86,7 @@ const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visib
 ///   `views/settings-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
 ///   `views/stack-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
 ///   `views/task-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
-///   `views/task-view.slint` × `visible:` × 15 — region echoes (editor insets, banners, scrolled-region hints); the mount-not-visible residue class is #1350's migration list
+///   `views/task-view.slint` × `visible:` × 7 — 6 model-struct field declarations (`*-visible:`/`visible:` names carrying the substring) + the deliberate `done-box` visibility slot (ruling 45b/#1464: the reserved header slot keeps the title column aligned between ordinary and tracker tasks; the habit variant's enclosing row unmounts wholesale) — the 8 deferred `visible:` gates converted to `if` mounts (#1464/#1576, M3a)
 ///   `views/today-view.slint` × `TouchArea {` × 1 — section hover/press plumbing (residue class #1350)
 ///   `views/today-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
 ///   `views/today-view.slint` × `visible:` × 1 — section echoes; state echoes, not section gating
@@ -135,7 +135,7 @@ const EXEMPTIONS: &[ExemptionRow] = &[
     ("views/settings-view.slint", "FocusScope {", 1),
     ("views/stack-view.slint", "FocusScope {", 1),
     ("views/task-view.slint", "FocusScope {", 1),
-    ("views/task-view.slint", "visible:", 15),
+    ("views/task-view.slint", "visible:", 7),
     ("views/today-view.slint", "TouchArea {", 1),
     ("views/today-view.slint", "FocusScope {", 1),
     ("views/today-view.slint", "visible:", 1),

@@ -18,9 +18,12 @@
 // over the input is pinned red by the journeys' geometry assertion.
 //
 // Forwarding boundary: the union of what the tipped sites actually
-// use. `secret`/`autofocus` stay unreached — a field needing them is
-// a bare `TextField` and carries no tip (this wrapper is for tipped
-// fields only).
+// use. `autofocus` is forwarded with the safe default `false`
+// (#1464/#1576, ruling 45b — a mounted tipped field never silently
+// steals focus; single-field inline prompts opt in explicitly);
+// `secret` stays unreached — a field needing it is a bare
+// `TextField` and carries no tip (this wrapper is for tipped fields
+// only).
 
 import { Theme } from "../theme.slint";
 import { TextField, FieldValidity } from "text-field.slint";
@@ -35,6 +38,10 @@ export component TippedField inherits HorizontalLayout {
     in property <string> placeholder;
     in property <string> initial-text;
     in property <bool> selected-on-focus: false;
+    // Safe default (#1464/#1576, ruling 45b): tipped fields never
+    // silently steal focus on conditional mount; single-field inline
+    // prompts opt in explicitly with `autofocus: true`.
+    in property <bool> autofocus: false;
     in property <bool> commit-affordance: false;
     in property <bool> clear-affordance: false;
     in property <FieldValidity> validity: FieldValidity.neutral;
@@ -60,6 +67,7 @@ export component TippedField inherits HorizontalLayout {
         description: root.help;
         initial-text: root.initial-text;
         selected-on-focus: root.selected-on-focus;
+        autofocus: root.autofocus;
         commit-affordance: root.commit-affordance;
         clear-affordance: root.clear-affordance;
         validity: root.validity;

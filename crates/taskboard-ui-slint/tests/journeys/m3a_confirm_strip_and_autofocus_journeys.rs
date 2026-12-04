@@ -29,6 +29,7 @@ use crate::undo_picker_journeys_support::{PickerHarness, picker_journey};
 use support::driver::JourneyDriver as _;
 use support::fixture;
 
+use slint::ComponentHandle as _;
 use slint::Model as _;
 use taskboard_domain::ids::{BoardId, HabitId, JournalId};
 use taskboard_domain::{
@@ -383,6 +384,193 @@ fn us82_s3_migrated_confirm_strips_route_confirm_cancel_and_busy_gates() {
         harness.driver.advance_time(0);
         assert_eq!(harness.engine.drain(), Vec::<StateCommand>::new());
     });
+}
+
+/// US-84/S2 (ruling 45b): the `TaskView` conditional `if` mounts
+/// preserve the task-detail keyboard control ladder — the mount is
+/// focus-silent (`EditingFacts.text_focus_count == 0`: neither
+/// `effort-field`'s explicit opt-out nor `RuleList::custom-field`'s
+/// inherited default steals focus), the F2 title walk and its Escape
+/// discard run through the explicit-autofocus `title-field`, the rule
+/// cursor arms and its Ctrl+Shift+a disarm clears, the Ctrl+Shift+y
+/// series pause opens with the pause field focused, and the
+/// `RecurEditor` / `ExportDialog` mounts stay focus-silent with a
+/// clean zero-command Escape.
+#[test]
+#[allow(clippy::too_many_lines)] // the three legs are one journey spec's
+// evidence (US-84/S2); splitting them would orphan the shared helper reads
+fn us84_s2_task_view_if_mounts_preserve_control_ladder_and_chords() {
+    let (fx, mut state) = fixture::golden_state();
+    let _rule = fixture::add_armed_rule(&mut state, fx.task0, 0x4d33);
+    seed_daily_recur(&mut state, fx.task0);
+    support::harness::run_journey(state, move |harness| {
+        harness.driver.set_window_size(1000, 900);
+        // The detail open over the fixture's first board card (the
+        // shared mount shape).
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            View::TaskDetail,
+            "the fixture task owns the detail"
+        );
+
+        // The mount is focus-silent.
+        assert_eq!(
+            text_focus(harness),
+            0,
+            "neither the effort field nor the rule list's custom field steals focus on mount"
+        );
+
+        // The F2 title walk: the explicit-autofocus title field takes
+        // focus; Escape discards cleanly.
+        harness.press(ActionId::TaskTitleEdit);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().edit_open,
+            "the title edit arms"
+        );
+        assert_eq!(
+            text_focus(harness),
+            1,
+            "the title field's autofocus opt-in holds the one focus"
+        );
+        harness.stroke(stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().edit_open,
+            "Escape discards the title edit"
+        );
+        assert_eq!(text_focus(harness), 0);
+        harness.assert_commands(&[]);
+
+        // The rule cursor: the vertical arms at row 0, the disarm
+        // chord clears.
+        harness.press(ActionId::NavFocusDown);
+        harness.driver.advance_time(0);
+        assert!(
+            rule_row_zero(harness).selected,
+            "the arming stroke lands the cursor on row 0"
+        );
+        harness.stroke(stroke::parse("Ctrl+Shift+a").expect("the disarm chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !rule_row_zero(harness).selected,
+            "the disarm chord clears the cursor"
+        );
+        harness.assert_commands(&[]);
+
+        // The series pause chord: the pause field takes focus on
+        // mount (the explicit opt-in — the typed focus-count seam;
+        // the P5 record: a conditional mount's focus state is not
+        // reliably label-readable, the count is the oracle).
+        harness.stroke(stroke::parse("Ctrl+Shift+y").expect("the pause chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().recur_pause_open,
+            "the chord opens the pause editor"
+        );
+        assert_eq!(
+            text_focus(harness),
+            1,
+            "the pause field's autofocus opt-in holds the focus"
+        );
+        // The focused field owns the strokes (the insert mask); the
+        // pause editor's disarm is the Cancel affordance's seam. (The
+        // pause editor's disarm is not a flow end — the D20 reset
+        // seams don't run here, so the focused field's unmount leaves
+        // the count at its mount value; the recur/export legs below
+        // mount from their own fresh journeys to read clean
+        // postures.)
+        harness.driver.click_by_label("Cancel pause");
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().recur_pause_open,
+            "the cancel affordance disarms the pause editor"
+        );
+        harness.assert_commands(&[]);
+    });
+
+    // The recur editor mounts focus-silent; Escape closes with zero
+    // commands (the fresh mount reads the clean posture).
+    let (fx, mut state) = fixture::golden_state();
+    seed_daily_recur(&mut state, fx.task0);
+    support::harness::run_journey(state, move |harness| {
+        harness.driver.set_window_size(1000, 900);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::SeriesEdit);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_recur_editor_open());
+        assert_eq!(
+            text_focus(harness),
+            0,
+            "none of the multi-field TippedFields steals focus on open"
+        );
+        harness.stroke(stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(!harness.handle.window().get_recur_editor_open());
+        harness.assert_commands(&[]);
+    });
+
+    // The export dialog mounts focus-silent; Escape closes with zero
+    // commands.
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.driver.set_window_size(1000, 900);
+        harness.handle.dispatch_action(ActionId::ExportDialogOpen);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_export_dialog_mounted());
+        assert_eq!(
+            text_focus(harness),
+            0,
+            "none of the filter/destination TippedFields steals focus on open"
+        );
+        harness.stroke(stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(!harness.handle.window().get_export_dialog_mounted());
+        harness.assert_commands(&[]);
+    });
+}
+
+/// The `EditingFacts` focus count (the text field's focus seam — the
+/// mount posture's observable).
+fn text_focus(harness: &support::harness::Harness) -> i32 {
+    harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::EditingFacts>()
+        .get_text_focus_count()
+}
+
+/// A `Daily { every: 2 }` head rule on the fixture task (the recur
+/// editor and the pause chord arm against a recurring task).
+fn seed_daily_recur(state: &mut AppState, task: taskboard_domain::TaskId) {
+    let recur = taskboard_domain::RecurRule {
+        series: taskboard_domain::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(42)),
+        anchor: chrono::NaiveDate::from_ymd_opt(2026, 10, 5).expect("fixture date"),
+        pattern: taskboard_domain::RecurPattern::Daily {
+            every: taskboard_domain::EveryDays::new(2).expect("valid interval"),
+        },
+        bound: taskboard_domain::RecurBound::None,
+        continued_from: None,
+        paused_until: None,
+    };
+    state.tasks.get_mut(&task).expect("fixture task").recur = Some(recur);
+}
+
+/// The rule list's first row (the projection the cursor's emphasis
+/// reads).
+fn rule_row_zero(harness: &support::harness::Harness) -> taskboard_ui_slint::RuleRowModel {
+    harness
+        .handle
+        .window()
+        .get_task_model()
+        .rules
+        .row_data(0)
+        .expect("the seeded rule row renders")
 }
 
 /// The review journal ledger with exactly one row (the strip leg's
