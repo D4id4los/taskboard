@@ -327,15 +327,23 @@ alarm/ — a timer — gets a one-shot completion chime at its fire instant
 t₀ at a named constant volume (0.5; cadence and volume constants are
 named in =escalation.rs=, never config).
 
-*The muted-environment contract (kiosk posture):* audio requires
-Desktop app mode AND a Desktop-resolved notification sink; =auto=
-resolves Desktop only under Desktop mode, so daemon and kiosk
-deployments are structurally silent by design — the log trail is the
-designed channel, and the boot gate emits one structured warn record
-naming mode/sink/gate when audio is gated off. A machine without a
-usable default audio device (headless, no ALSA/Pulse) degrades to
-visual-only for the process lifetime, logged once at boot. Timers and
-alarms intended to sound must run under Desktop mode.
+*The muted-environment contract (kiosk posture):* audio requires the
+=DesktopUi= frontend posture (ruling 36a, #1703 — the delivery
+matrices follow the frontend actually running, not the config's
+=[app] mode= deployment fact) AND a Desktop-resolved notification
+sink; =auto= resolves Desktop only under the desktop posture, so
+daemon and kiosk deployments are structurally silent by design — the
+log trail is the designed channel, and the boot gate emits one
+structured warn record naming mode/sink/gate when audio is gated off.
+A machine without a usable default audio device (headless, no
+ALSA/Pulse) degrades to visual-only *retryably* (#1323, ruling 38a):
+the mounted chime re-attempts the open on the next demand after a
+cool-down, and a successful late re-mount re-publishes =Enabled= on
+the audio-posture watch (ruling 37a, #1322 — the status-bar chip, the
+Settings caption, and the StatusPanel row clear live). The gate itself
+is re-adjudicated per chime against the published settings, so a live
+=reminders.sink= flip re-opens or silences audio in-session. Timers
+and alarms intended to sound must run under the desktop posture.
 
 ** Vocabulary after the multi-board wave
 

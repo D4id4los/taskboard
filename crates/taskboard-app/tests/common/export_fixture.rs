@@ -34,6 +34,7 @@ pub async fn booted(config: AppConfig, store: Arc<dyn CredentialStore>) -> (App,
         store,
         Arc::new(LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("standalone boot");
@@ -73,5 +74,7 @@ pub fn workspace(
             }
         }),
         remediation: taskboard_app::status_remediation::RemediationWorkspace::default(),
+        chime: app.chime.clone(),
+        audio_posture: app.audio_posture.clone(),
     }
 }

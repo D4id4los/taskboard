@@ -1148,6 +1148,27 @@ pub enum UiRequest {
         spec: ExportSpec,
         reply: oneshot::Sender<ExportClipboardOutcome>,
     },
+    /// The Settings "Test chime" control's demand (US-62/S1, ruling
+    /// 36a/#1703): the forwarder consults the audio-posture watch,
+    /// plays one chime at the one-shot volume through the mounted arc
+    /// (a degraded path re-attempts the open first), and replies
+    /// typed. The reply is fire-and-forget-honest (the `StatusQuery`
+    /// arm grammar — never a panic on a dropped receiver).
+    TestChime {
+        reply: oneshot::Sender<ChimeTestOutcome>,
+    },
+}
+
+/// The Test chime's typed outcome (US-62): `Played` — the chime went
+/// through the mounted arc; `Failed` — the open/play refused (the
+/// typed cause stays in the app log); `Disabled` — the posture gate
+/// refused (the button should not have been enabled; the honest
+/// no-op, no status-line noise).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChimeTestOutcome {
+    Played,
+    Disabled,
+    Failed,
 }
 
 #[cfg(test)]

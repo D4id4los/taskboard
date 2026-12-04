@@ -44,7 +44,10 @@
 //!
 //! let store: Arc<dyn secrets::CredentialStore> =
 //!     Arc::new(FixedStore(secrets::AppPassword::new("app-password")));
-//! let app = bootstrap(config, store, Arc::new(LogSink)).await?;
+//! // The fourth argument names the frontend actually running this
+//! // session (ruling 36a, #1703) — the delivery matrices consult it.
+//! use taskboard_app::ui::FrontendPosture;
+//! let app = bootstrap(config, store, Arc::new(LogSink), FrontendPosture::Headless).await?;
 //!
 //! let _state = app.engine.shared_state(); // lock-free UI reads
 //! let outcome = app.shutdown().await;     // graceful, bounded
@@ -657,6 +660,18 @@ pub struct App {
     /// beside the two broadcasts. Cloneable (the watch half pattern);
     /// the tracker's half dies with the notifier consumer.
     pub delivery_health: watch::Receiver<DeliveryHealth>,
+    /// The audio-posture watch's receiver half (ruling 37a, #1322):
+    /// the delivery-health lane's twin — handed to the UI at mount
+    /// beside the health lane; the chip, the Settings caption, and the
+    /// `StatusPanel` row drain it. Cloneable (the watch half pattern);
+    /// the sender half lives in the mounted chime (`LiveChime`), whose
+    /// re-adjudications re-publish.
+    pub audio_posture: watch::Receiver<taskboard_ui_slint::presentation::AudioPosture>,
+    /// The process's one chime arc (ruling 36a, #1703 — the mount
+    /// bundle's arc half): the escalation driver and the focus
+    /// boundaries share it at boot; the Test chime lane consumes it
+    /// through the request forwarder's workspace.
+    pub chime: Arc<dyn crate::escalation::ChimeSink>,
     /// The boot-computed connector-owner set (D-BF5 enforcement point
     /// 2): the configured module connectors plus `files-sync`'s id when
     /// `[files_sync]` is enabled. Computed once at boot; consumers of
@@ -849,6 +864,13 @@ impl App {
             // clone outlives the shutdown tail harmlessly — a closed
             // watch reads the last snapshot).
             delivery_health: _,
+            // The audio-posture lane dies with the process (the
+            // delivery-health twin; a closed watch reads the last
+            // snapshot).
+            audio_posture: _,
+            // The chime arc dies with the process (the escalation
+            // driver holds its own clone, retired above).
+            chime: _,
             // Bookkeeping only: no owner set is consulted at teardown.
             connector_owners: _,
         } = self;
@@ -1109,8 +1131,16 @@ pub async fn bootstrap(
     config: AppConfig,
     credentials: Arc<dyn CredentialStore>,
     notifier_sink: Arc<dyn NotificationSink>,
+    posture: crate::ui::FrontendPosture,
 ) -> Result<App, BootstrapError> {
-    bootstrap_in(config, credentials, notifier_sink, BootIdentity::Platform).await
+    bootstrap_in(
+        config,
+        credentials,
+        notifier_sink,
+        BootIdentity::Platform,
+        posture,
+    )
+    .await
 }
 
 /// [`bootstrap`] with an explicit device-identity home (#1013): the
@@ -1127,6 +1157,7 @@ pub async fn bootstrap_in(
     credentials: Arc<dyn CredentialStore>,
     notifier_sink: Arc<dyn NotificationSink>,
     identity: BootIdentity,
+    posture: crate::ui::FrontendPosture,
 ) -> Result<App, BootstrapError> {
     // The module list derives from the legacy scalar config
     // (synthesis-of-one; the loop body below is the seam a second
@@ -1151,7 +1182,15 @@ pub async fn bootstrap_in(
             SyncBackend::Standalone => unreachable!("standalone synthesizes no connector"),
         })
         .collect();
-    bootstrap_with_modules(config, credentials, notifier_sink, modules, identity).await
+    bootstrap_with_modules(
+        config,
+        credentials,
+        notifier_sink,
+        modules,
+        identity,
+        posture,
+    )
+    .await
 }
 
 /// The boot-time notifier sink: `[reminders] sink` resolved against
@@ -1338,6 +1377,7 @@ async fn bootstrap_with_modules(
     notifier_sink: Arc<dyn NotificationSink>,
     modules: Vec<Arc<dyn crate::connectors::ConnectorModule>>,
     identity: BootIdentity,
+    posture: crate::ui::FrontendPosture,
 ) -> Result<App, BootstrapError> {
     // No `[app] mode` gate here: the core is mode-agnostic, and the
     // REPL (ADR 0011) serves any mode's console. Main's daemon entry
@@ -1351,7 +1391,8 @@ async fn bootstrap_with_modules(
     // resolved Desktop sink, one probe before the actor graph spawns —
     // a toasts-hostile desktop is named at boot instead of at the
     // first failed fire. Log-only; the result is not consumed further.
-    if crate::notifications::resolve_sink(config.reminders.sink, config.app.mode)
+    // The resolution follows the frontend posture (ruling 36a, #1703).
+    if crate::notifications::resolve_sink(config.reminders.sink, crate::ui::effective_mode(posture))
         == crate::notifications::SinkKind::Desktop
     {
         let _ = diagnose_desktop_sink(&DesktopServerProbe).await;
@@ -1449,19 +1490,12 @@ async fn bootstrap_with_modules(
     ));
     let authority = crate::authority::AuthorityHandle::new(authority_state, system.clone());
     let authority_join = crate::authority::spawn_authority(authority.clone(), system.subscribe());
-    // Spawned before the engine: the immediate first tick can notify
-    // during hydration-heavy boots, and ordering the consumer first is
-    // free. The consumer exits when the engine's exit closes the
-    // channel. The delivery-health watch (round-3 chunk 7, D31) rides
-    // the consumer's observation stream: the tracker tallies, the UI
-    // drains the receiver half (the status-bar chip's lane).
+    // The delivery-health watch (round-3 chunk 7, D31): rides the
+    // notifier consumer's observation stream (below, after the engine
+    // spawn — the live wrapper needs the published-state handle); the
+    // tracker tallies, the UI drains the receiver half (the status-bar
+    // chip's lane).
     let (health_tx, delivery_health) = watch::channel(DeliveryHealth::default());
-    let escalation_sink = std::sync::Arc::clone(&notifier_sink);
-    let notifier_join = crate::notifications::spawn_notifier(
-        notifications,
-        notifier_sink,
-        Arc::new(crate::notifications::HealthTracker::new(health_tx)),
-    );
 
     // The boot-time device identity (F1): resolved before the engine
     // spawns, configuration-independent (see `resolve_device_identity`).
@@ -1515,47 +1549,66 @@ async fn bootstrap_with_modules(
         }
     };
 
+    // The notifier consumer: drains the engine's notification channel
+    // until the engine's exit closes it. Spawned right after the engine
+    // (the live wrapper needs the published-state handle): any fire the
+    // engine pushed in between sits in the bounded channel and delivers
+    // within this same boot sequence — no ordering hazard. The
+    // delivery-health watch rides the consumer's observation stream.
+    // The live notifier wrapper (ruling 66a, #1768): the caller's arc
+    // keeps its role as the desktop leg (posture-resolved at
+    // `resolve_notifier_sink` — under the headless/kiosk hand-overs it
+    // may itself be the `LogSink`, keeping the D-R13
+    // honor-not-refuse degrade), `LogSink` is the log leg; the
+    // published snapshot's sink choice picks the leg per call, so a
+    // live `reminders.sink` flip reroutes the notifier consumer, the
+    // escalation driver's re-toasts, and (through its own consult) the
+    // boundary surface — one sink chain, no respawn.
+    let live_notifier = Arc::new(crate::notifications::LiveNotificationSink::new(
+        std::sync::Arc::clone(&notifier_sink),
+        engine.shared_state(),
+        posture,
+    ));
+    let notifier_join = crate::notifications::spawn_notifier(
+        notifications,
+        Arc::clone(&live_notifier) as Arc<dyn NotificationSink>,
+        Arc::new(crate::notifications::HealthTracker::new(health_tx)),
+    );
+
     // The escalation driver (DR-3/4, D-I5): process glue beside the
     // notifier — reads the published-state ArcSwap, acts through the
     // same sink and its own audio seam. Subscribed *before* the
     // connector loop, so no `StateUpdated` can race its first park.
-    // Audio constructs only when the mode is Desktop AND the resolved
-    // sink is Desktop (D-9); a failed open degrades to visual-only,
-    // logged once, never fatal (D-8).
-    let audio_allowed = config.app.mode == crate::config::AppMode::Desktop
-        && crate::notifications::resolve_sink(config.reminders.sink, config.app.mode)
-            == crate::notifications::SinkKind::Desktop;
-    if !audio_allowed {
-        // The muted-environment contract (escalation.rs module docs):
-        // daemon/kiosk are structurally silent by design — the log
-        // trail is the designed channel. This record is the designed
-        // boot-time trail, not a defect signal.
-        tracing::warn!(
-            mode = ?config.app.mode,
-            sink = ?crate::notifications::resolve_sink(config.reminders.sink, config.app.mode),
-            gate = "desktop-mode-and-desktop-sink",
-            "audio disabled by the boot gate: chimes (alarms and timers) are silent under this mode/sink combination"
-        );
-    }
+    // The chime mount (ruling 36a/37a/38a, #1703/#1322/#1323): the
+    // gate consults the frontend posture and the *live* published sink
+    // choice, seeds the audio-posture watch (the UI chip lane's twin
+    // of this health watch), and mounts one always-live chime — a
+    // failed open degrades to visual-only *retryably*, never fatal.
+    let (audio_posture_tx, audio_posture) =
+        tokio::sync::watch::channel(taskboard_ui_slint::presentation::AudioPosture::default());
     // One chime arc for the whole process (issue #600): the escalation
-    // driver and the focus boundary surface share it — no second
-    // `RodioChime`, ever (one audio stream owner, D-4).
-    let chime = crate::escalation::mount_chime(
-        audio_allowed,
-        config.app.mode,
-        crate::notifications::resolve_sink(config.reminders.sink, config.app.mode),
+    // driver, the focus boundary surface, and the Test chime lane
+    // share it — no second `RodioChime`, ever (one audio stream owner,
+    // D-4).
+    let chime_mount = crate::escalation::mount_chime(
+        posture,
+        engine.shared_state(),
+        Arc::new(taskboard_domain::SystemClock),
+        audio_posture_tx,
         || {
             crate::escalation::RodioChime::open()
                 .map(|chime| Arc::new(chime) as Arc<dyn crate::escalation::ChimeSink>)
         },
     );
+    let chime = chime_mount.sink;
     let escalation_join = crate::escalation::spawn_escalation_driver(
         engine.shared_state(),
         // Only the boot-fixed offset travels: the defaults and the
         // day-start time are per-iteration reads of the published
-        // settings (round-5 chunk 5).
+        // settings (round-5 chunk 5). The re-toasts ride the live
+        // wrapper — a live sink flip reroutes them too.
         config.resolved_day_calendar().offset,
-        escalation_sink,
+        Arc::clone(&live_notifier) as Arc<dyn NotificationSink>,
         chime.clone(),
         engine.subscribe(),
         Arc::new(taskboard_domain::SystemClock),
@@ -1566,32 +1619,31 @@ async fn bootstrap_with_modules(
     // clock (never a second time source). Spawned after the escalation
     // driver and *before* the connector loop, so no `StateUpdated`
     // races its first park (the escalation comment's ordering rule).
-    // Opt-in AND not kiosk: a kiosk is a passive appliance — no
-    // auto-transitions; its open entries are display data. The
-    // honest-decision rhetoric mirrors escalation's audio gate: this is
-    // a decided exclusion, pinned by tests, not an oversight. The
-    // boundary surface rides the same sink matrix (notify = false ⇒
-    // disabled; kiosk resolves to log; the chime arc is the process's
-    // shared one, disabled when audio is not allowed).
-    // The timings and the chain knob are no spawn arguments: the
-    // runtime reads them live from the published settings (round-5
-    // chunk 5) — only the spawn decision and the boundary posture are
-    // boot-captured.
-    let focus_join = crate::focus::focus_spawn_decision(config.app.mode, config.focus_config())
-        .map(|_timing| {
-            let boundaries = crate::notifications::mount_focus_boundaries(
-                config.focus.notify,
-                crate::notifications::resolve_sink(config.reminders.sink, config.app.mode),
-                chime.clone(),
-            );
-            crate::focus::spawn_focus_runtime(
-                engine.shared_state(),
-                boundaries,
-                engine.clone(),
-                engine.subscribe(),
-                Arc::new(taskboard_domain::SystemClock),
-            )
-        });
+    // Mode-only spawn (ruling 66a, #1768): every non-kiosk mode spawns
+    // the runtime — parked when the published `focus.enabled` is off,
+    // live-enabled in-session without a respawn; a kiosk is a passive
+    // appliance — no auto-transitions; its open entries are display
+    // data (the D-F13 exclusion, pinned by tests, not an oversight).
+    // The boundary surface is the live consult (`focus.notify` and the
+    // sink choice are both per-event reads of the published snapshot);
+    // the chime arc is the process's shared one.
+    let focus_join = if crate::focus::focus_spawn_decision(config.app.mode) {
+        let boundaries = crate::notifications::mount_focus_boundaries(
+            engine.shared_state(),
+            posture,
+            chime.clone(),
+        );
+        Some(crate::focus::spawn_focus_runtime(
+            engine.shared_state(),
+            boundaries,
+            engine.clone(),
+            engine.subscribe(),
+            system.subscribe(),
+            Arc::new(taskboard_domain::SystemClock),
+        ))
+    } else {
+        None
+    };
 
     // The registry loop (the N=2 exit criterion's seam): one module per
     // configured connector, each spawning over its own command pair. The
@@ -1763,6 +1815,8 @@ async fn bootstrap_with_modules(
         authority_join,
         _lock: lock,
         delivery_health,
+        audio_posture,
+        chime,
         connector_owners,
     })
 }
@@ -2277,6 +2331,7 @@ mod connector_module_tests {
             Arc::new(crate::notifications::LogSink),
             vec![module],
             BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("boot");
@@ -2365,6 +2420,7 @@ mod connector_module_tests {
             Arc::new(crate::notifications::LogSink),
             Vec::new(),
             BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("standalone boot");
@@ -2453,6 +2509,7 @@ mod connector_module_tests {
             Arc::new(crate::notifications::LogSink),
             modules,
             BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("boot");
@@ -2554,6 +2611,7 @@ mod connector_module_tests {
             Arc::new(crate::notifications::LogSink),
             modules,
             BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("boot");
@@ -2639,6 +2697,7 @@ mod connector_module_tests {
             Arc::new(crate::notifications::LogSink),
             Vec::new(),
             BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("boot");
@@ -2698,6 +2757,7 @@ mod connector_module_tests {
             Arc::new(crate::notifications::LogSink),
             Vec::new(),
             BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await;
         match outcome {
@@ -2773,6 +2833,7 @@ mod connector_module_tests {
             Arc::new(crate::notifications::LogSink),
             Vec::new(),
             BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("boot");
@@ -3005,6 +3066,7 @@ mod connector_module_tests {
             Arc::new(crate::notifications::LogSink),
             Vec::new(),
             BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("boot");
@@ -3082,6 +3144,7 @@ mod connector_module_tests {
             refusing_store(),
             Arc::new(crate::notifications::LogSink),
             BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect_err("credential failure surfaces");

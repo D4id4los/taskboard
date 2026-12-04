@@ -79,6 +79,7 @@ async fn booted_workspace(
         Arc::new(FakeCredentialStore::default()),
         Arc::new(LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("standalone boot");
@@ -100,6 +101,8 @@ async fn booted_workspace(
         export: taskboard_app::ui_requests::ExportWorkspace::default(),
         status: crate::ui_settings::in_session_status_source(&app),
         remediation: taskboard_app::status_remediation::RemediationWorkspace::default(),
+        chime: app.chime.clone(),
+        audio_posture: app.audio_posture.clone(),
     };
     (app, workspace)
 }
@@ -2598,6 +2601,7 @@ async fn owned_boot_at(config_write_path: PathBuf, dir: tempfile::TempDir) -> Ow
         Arc::new(FakeCredentialStore::default()),
         Arc::new(LogSink),
         bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("standalone boot");
@@ -2613,6 +2617,8 @@ async fn owned_boot_at(config_write_path: PathBuf, dir: tempfile::TempDir) -> Ow
         export: taskboard_app::ui_requests::ExportWorkspace::default(),
         status: crate::ui_settings::in_session_status_source(&app),
         remediation: taskboard_app::status_remediation::RemediationWorkspace::default(),
+        chime: app.chime.clone(),
+        audio_posture: app.audio_posture.clone(),
     };
     OwnedBootFixture {
         workspace,

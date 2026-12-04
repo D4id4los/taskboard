@@ -256,6 +256,7 @@ async fn u08_the_session_lane_serves_the_undo_verbs() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");
@@ -349,6 +350,7 @@ async fn live_board_titles(config: &AppConfig, dir: &std::path::Path) -> Vec<Str
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("boot");
@@ -579,6 +581,7 @@ async fn u15_session_lane_redo_confirm_before_to_redeletes_board() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");

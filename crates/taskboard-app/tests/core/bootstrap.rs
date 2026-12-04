@@ -172,6 +172,7 @@ async fn eventually(app: &App, pred: impl Fn(&taskboard_domain::AppState) -> boo
 async fn boot(
     config: AppConfig,
     identity: taskboard_app::bootstrap::BootIdentity,
+    posture: taskboard_app::ui::FrontendPosture,
 ) -> (App, PasswordEnv) {
     let guard = env_password();
     let app = bootstrap_in(
@@ -179,6 +180,7 @@ async fn boot(
         Arc::new(taskboard_app::secrets::EnvCredentialStore),
         Arc::new(taskboard_app::notifications::LogSink),
         identity,
+        posture,
     )
     .await
     .expect("bootstrap");
@@ -201,6 +203,7 @@ async fn b1_boot_and_no_board_cycle_through_the_graph() {
     let (app, _env) = boot(
         config_for(&server.uri(), &dir),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
 
@@ -262,6 +265,7 @@ async fn b2_seeded_cycle_pulls_and_authenticates() {
     let (app, _env) = boot(
         config_for(&server.uri(), &dir),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     app.engine
@@ -299,6 +303,7 @@ async fn b3_graceful_shutdown_reopens_the_database() {
         let (app, _env) = boot(
             config_for(&server.uri(), &dir),
             taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await;
         let outcome = app.shutdown().await;
@@ -340,6 +345,7 @@ async fn b4_shutdown_mid_cycle_is_bounded_and_keeps_the_outbox() {
     let (app, _env) = boot(
         config,
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
 
@@ -400,6 +406,7 @@ async fn b5_bootstrap_failure_paths_are_typed() {
         Arc::clone(&store),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect_err("bad url");
@@ -414,6 +421,7 @@ async fn b5_bootstrap_failure_paths_are_typed() {
         missing,
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect_err("no credential");
@@ -436,6 +444,7 @@ async fn b5_bootstrap_failure_paths_are_typed() {
         Arc::clone(&populated),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect_err("db path unusable");
@@ -455,6 +464,7 @@ async fn b5_bootstrap_failure_paths_are_typed() {
         populated,
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect_err("corrupt db");
@@ -480,6 +490,7 @@ async fn b6_desktop_mode_boots_the_core() {
         store,
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("the core boots under any mode");
@@ -512,6 +523,7 @@ async fn b7_restart_continuity_with_validators() {
         let (app, _env) = boot(
             config.clone(),
             taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await;
         app.engine
@@ -561,6 +573,7 @@ async fn b7_restart_continuity_with_validators() {
     let (app, _env) = boot(
         config,
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
 
@@ -621,6 +634,7 @@ async fn b8_standalone_boot_never_touches_credentials_and_serves_commands() {
         Arc::new(common::FakeCredentialStore::default()),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("standalone boot needs no credentials");
@@ -674,6 +688,7 @@ async fn b9_detach_connector_is_graceful_idempotent_and_fails_closed() {
     let (app, _env) = boot(
         config_for(&server.uri(), &dir),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     assert!(app.connector_attached(), "a nextcloud boot has a connector");
@@ -732,6 +747,7 @@ async fn b13_standalone_shutdown_drops_the_parked_reports_sender_before_the_engi
         Arc::new(common::FakeCredentialStore::default()),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("standalone boot needs no credentials");
@@ -769,6 +785,7 @@ async fn b10_standalone_attach_makes_the_engine_live_and_the_report_is_ingested(
         Arc::new(common::FakeCredentialStore::default()),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("standalone boot needs no credentials");
@@ -826,6 +843,7 @@ async fn b11_double_attach_is_refused_typed() {
     let (app, _env) = boot(
         config_for(&server.uri(), &dir),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     assert!(app.connector_attached(), "a nextcloud boot has a connector");
@@ -868,6 +886,7 @@ async fn b12_detach_then_re_attach_round_trips() {
     let (app, _env) = boot(
         config_for(&server.uri(), &dir),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
 
@@ -962,6 +981,11 @@ async fn notifier_join_is_bounded_with_a_delivery_in_flight() {
     config.storage.db_path = Some(dir.path().join("notifier-join.db"));
     config.reminders.tick_secs = 1;
     config.app.shutdown_timeout_secs = 1;
+    // The injected GateSink is the desktop leg: an explicit Desktop
+    // choice is honored under any posture (the D-R13
+    // honor-not-refuse rule), so the live wrapper routes the delivery
+    // into the gate.
+    config.reminders.sink = taskboard_app::config::SinkChoice::Desktop;
     let _env = env_password();
     let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
     let sink = Arc::new(GateSink {
@@ -973,6 +997,7 @@ async fn notifier_join_is_bounded_with_a_delivery_in_flight() {
         Arc::new(FakeCredentialStore::default()),
         sink.clone(),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("boots");
@@ -1072,6 +1097,7 @@ async fn standalone_boot(dir: &tempfile::TempDir) -> App {
         Arc::new(common::FakeCredentialStore::default()),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("standalone boot needs no credentials")
@@ -1178,6 +1204,7 @@ async fn b9_orphaned_binding_refuses_attach_loudly() {
         store,
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect_err("orphaned binding");
@@ -1214,6 +1241,7 @@ async fn b10_mixed_fleet_config_boots_and_covers_its_bindings() {
             store,
             Arc::new(taskboard_app::notifications::LogSink),
             taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await
         .expect("mixed fleet boots");

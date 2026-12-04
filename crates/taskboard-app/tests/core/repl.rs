@@ -370,6 +370,7 @@ async fn r7_dispatch_line_routes_every_verb_family() {
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session core boots");
@@ -609,6 +610,7 @@ async fn r11_select_on_a_standalone_core_surfaces_the_typed_gate() {
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session core boots");
@@ -681,6 +683,7 @@ async fn r12_repl_loop_shuts_the_core_down_before_returning() {
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("boot");
@@ -786,6 +789,7 @@ async fn r12_session_arms_route_success_end_to_end() {
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session core boots");
@@ -1543,6 +1547,7 @@ async fn a_terminate_event_ends_the_session_like_ctrl_d() {
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("boot");
@@ -2218,6 +2223,7 @@ async fn r14_in_session_status_under_standalone_omits_the_connector_fact() {
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session core boots");
@@ -2394,6 +2400,7 @@ async fn boards_list_line_fills_the_remote_board_cache() {
         Arc::clone(&store),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session core boots");

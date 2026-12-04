@@ -820,6 +820,7 @@ mod tests {
             store,
             std::sync::Arc::new(crate::notifications::LogSink),
             crate::bootstrap::BootIdentity::At(dir.to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("boots")
@@ -1360,6 +1361,7 @@ mod tests {
             std::sync::Arc::new(FixedStore),
             std::sync::Arc::new(crate::notifications::LogSink),
             crate::bootstrap::BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("boots");
@@ -1384,6 +1386,7 @@ mod tests {
             std::sync::Arc::new(FixedStore),
             std::sync::Arc::new(crate::notifications::LogSink),
             crate::bootstrap::BootIdentity::At(dir2.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("boots");

@@ -261,6 +261,7 @@ async fn t7_session_lane_routes_timers() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");

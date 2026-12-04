@@ -466,6 +466,7 @@ async fn j14_json_envelopes_on_the_session_lane() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");
@@ -562,6 +563,7 @@ async fn j15_session_lane_matches_the_one_shot_lane() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");
@@ -661,6 +663,7 @@ async fn j16_bare_export_is_byte_compatible_with_explicit_tracking() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");
@@ -1043,6 +1046,7 @@ async fn j20_journal_export_is_raw_under_json() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");

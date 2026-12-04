@@ -645,7 +645,9 @@ pub async fn publish(
 
     let sink =
         crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
-    let app = crate::bootstrap::bootstrap(config, store, sink).await?;
+    let app =
+        crate::bootstrap::bootstrap(config, store, sink, crate::ui::FrontendPosture::Headless)
+            .await?;
     let result = publish_on(&app.engine, &client, board, timeout, &spec.name).await;
     let _ = app.shutdown().await;
     result
@@ -913,7 +915,9 @@ pub async fn publish_to_files(
     files_bind_prelude(&config)?;
     let sink =
         crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
-    let app = crate::bootstrap::bootstrap(config, store, sink).await?;
+    let app =
+        crate::bootstrap::bootstrap(config, store, sink, crate::ui::FrontendPosture::Headless)
+            .await?;
     let result = files_publish_steps(&app.engine, board, timeout).await;
     let _ = app.shutdown().await;
     result
@@ -1085,7 +1089,9 @@ pub async fn select(
 
     let sink =
         crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
-    let app = crate::bootstrap::bootstrap(config, store, sink).await?;
+    let app =
+        crate::bootstrap::bootstrap(config, store, sink, crate::ui::FrontendPosture::Headless)
+            .await?;
     let result = select_on(
         &app,
         entry,

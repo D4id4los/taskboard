@@ -9069,6 +9069,103 @@ pub fn rating_draft_value(draft: &str) -> i32 {
         .map_or(0, |rating| i32::from(rating.get()))
 }
 
+/// The resolved audio posture (ruling 37a, #1322) — the
+/// `DeliveryHealth` lane's twin: a state-of-the-world snapshot the app
+/// publishes on a `tokio::sync::watch`, the UI drains per cadence
+/// tick. `Default` is `Enabled` (the `DeliveryHealth` default's "no
+/// news" twin — an absent lane renders no chrome; the
+/// golden-stability pin).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AudioPosture {
+    /// The chime arc is live and the gate allows chimes.
+    #[default]
+    Enabled,
+    /// The gate refuses chimes, with its typed reason.
+    Gated {
+        /// Why the gate refused (frontend posture or sink choice).
+        reason: AudioGateReason,
+    },
+    /// The gate allows chimes but the device open failed — visual-only
+    /// until a demand-driven retry (or a Test chime) succeeds.
+    Degraded,
+}
+
+/// Why the audio gate refused (#1322): the muted-environment
+/// contract's typed reason pair.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioGateReason {
+    /// Kiosk/headless posture — silence is the designed state.
+    Frontend,
+    /// The live sink choice resolves away from desktop toasts.
+    SinkChoice,
+}
+
+/// The degraded chip's sentence (never asserted in tests — only the
+/// visibility edges are; class-a text producer).
+pub const AUDIO_CHIP_DEGRADED_TEXT: &str =
+    "audio device unavailable — chimes silent until a test chime succeeds";
+
+/// The gated-by-sink chip's sentence (never asserted in tests —
+/// class-a text producer; the `StatusPanel` and the Settings caption
+/// render the typed posture through their own folds).
+pub const AUDIO_CHIP_GATED_TEXT: &str = "audio gated by the sink choice — chimes stay silent";
+
+/// The status-bar chip's fold (#1322, US-61/S1): `Some` (visible) iff
+/// the posture is user-actionably bad on THIS surface — never on
+/// `Enabled`, never on kiosk (`Gated { Frontend }` there is the muted
+/// contract, R-3 — and no kiosk cell can ever show chrome for it).
+#[must_use]
+pub fn audio_posture_chip(posture: AudioPosture, kiosk: bool) -> Option<String> {
+    if kiosk {
+        return None;
+    }
+    match posture {
+        AudioPosture::Enabled
+        | AudioPosture::Gated {
+            reason: AudioGateReason::Frontend,
+        } => None,
+        AudioPosture::Gated {
+            reason: AudioGateReason::SinkChoice,
+        } => Some(AUDIO_CHIP_GATED_TEXT.to_owned()),
+        AudioPosture::Degraded => Some(AUDIO_CHIP_DEGRADED_TEXT.to_owned()),
+    }
+}
+
+/// The Settings caption row's visibility fold (US-61/S2): visible iff
+/// not `Enabled` — the healthy default renders the section exactly as
+/// today.
+#[must_use]
+pub fn audio_posture_gated(posture: AudioPosture) -> bool {
+    posture != AudioPosture::Enabled
+}
+
+/// The Test chime button's enabled fold (US-62/AC-2): `Enabled` and
+/// `Degraded` play (degraded is the retry trigger), `Gated` has
+/// nothing to test.
+#[must_use]
+pub fn audio_test_chime_enabled(posture: AudioPosture) -> bool {
+    matches!(posture, AudioPosture::Enabled | AudioPosture::Degraded)
+}
+
+/// The Settings caption row's sentence (US-61/S2, #1322): names the
+/// typed posture — degraded names the recovery trigger, the gated
+/// reasons name their cause. Never asserted in tests (class-a text
+/// producer); the visibility edge is [`audio_posture_gated`]'s
+/// contract.
+#[must_use]
+pub fn audio_posture_note(posture: AudioPosture) -> &'static str {
+    match posture {
+        AudioPosture::Enabled => "",
+        AudioPosture::Degraded => "audio device unavailable — a test chime retries the open",
+        AudioPosture::Gated {
+            reason: AudioGateReason::Frontend,
+        } => "audio is silent under this frontend's muted posture",
+        AudioPosture::Gated {
+            reason: AudioGateReason::SinkChoice,
+        } => "audio is gated by the notifier sink choice",
+    }
+}
+
 /// Label for the global Inbox entry in the capture target-board picker (#813).
 pub const CAPTURE_INBOX_LABEL: &str = "Inbox (global)";
 
@@ -12809,5 +12906,104 @@ mod target_board_options_tests {
         assert_eq!(pos_b, 1);
         assert_eq!(opts_b[1].board, Some(id_b));
         assert!(opts_b[1].selected);
+    }
+}
+
+#[cfg(test)]
+mod audio_posture_tests {
+    use super::*;
+
+    /// The golden-stability pin: the watch lane's seed is `Enabled`, so
+    /// a session whose lane never publishes renders no chrome (the
+    /// `DeliveryHealth` default's "no news" twin).
+    #[test]
+    fn the_audio_posture_default_is_enabled() {
+        assert_eq!(AudioPosture::default(), AudioPosture::Enabled);
+        assert!(!audio_posture_gated(AudioPosture::default()));
+        assert!(audio_test_chime_enabled(AudioPosture::default()));
+        assert_eq!(audio_posture_chip(AudioPosture::default(), false), None);
+    }
+
+    /// The chip fold's every posture × surface cell: the healthy
+    /// default and the muted-contract gating hide the chip; the
+    /// sink-choice gating and the degrade show it on desktop and never
+    /// on kiosk (R-3). Structural `Option` edges only — the sentences
+    /// are never asserted (AGENTS §5).
+    #[test]
+    fn the_audio_chip_fold_hides_healthy_and_kiosk_gated() {
+        let cells = [
+            (AudioPosture::Enabled, false, None),
+            (AudioPosture::Enabled, true, None),
+            (
+                AudioPosture::Gated {
+                    reason: AudioGateReason::Frontend,
+                },
+                false,
+                None,
+            ),
+            (
+                AudioPosture::Gated {
+                    reason: AudioGateReason::Frontend,
+                },
+                true,
+                None,
+            ),
+            (
+                AudioPosture::Gated {
+                    reason: AudioGateReason::SinkChoice,
+                },
+                false,
+                Some(AUDIO_CHIP_GATED_TEXT.to_owned()),
+            ),
+            (
+                AudioPosture::Gated {
+                    reason: AudioGateReason::SinkChoice,
+                },
+                true,
+                None,
+            ),
+            (
+                AudioPosture::Degraded,
+                false,
+                Some(AUDIO_CHIP_DEGRADED_TEXT.to_owned()),
+            ),
+            (AudioPosture::Degraded, true, None),
+        ];
+        for (posture, kiosk, expected) in cells {
+            assert_eq!(
+                audio_posture_chip(posture, kiosk),
+                expected,
+                "chip cell posture={posture:?} kiosk={kiosk}"
+            );
+        }
+    }
+
+    /// The Settings caption fold: visible iff not `Enabled` (the
+    /// degraded and both gated reasons explain themselves; the healthy
+    /// default is silent chrome).
+    #[test]
+    fn the_settings_caption_follows_the_posture() {
+        assert!(!audio_posture_gated(AudioPosture::Enabled));
+        assert!(audio_posture_gated(AudioPosture::Degraded));
+        assert!(audio_posture_gated(AudioPosture::Gated {
+            reason: AudioGateReason::Frontend
+        }));
+        assert!(audio_posture_gated(AudioPosture::Gated {
+            reason: AudioGateReason::SinkChoice
+        }));
+    }
+
+    /// The Test chime button's enabled gate: `Enabled`/`Degraded` play
+    /// (degraded is the retry trigger), `Gated` has nothing to test.
+    #[test]
+    fn the_test_chime_gate_follows_the_posture() {
+        assert!(audio_test_chime_enabled(AudioPosture::Enabled));
+        assert!(audio_test_chime_enabled(AudioPosture::Degraded));
+        assert!(!audio_test_chime_enabled(AudioPosture::Gated {
+            reason: AudioGateReason::Frontend
+        }));
+        assert!(!audio_test_chime_enabled(AudioPosture::Gated {
+            reason: AudioGateReason::SinkChoice
+        }));
     }
 }

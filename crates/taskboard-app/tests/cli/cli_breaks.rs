@@ -255,6 +255,7 @@ async fn t5_session_lane_serves_the_family() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");

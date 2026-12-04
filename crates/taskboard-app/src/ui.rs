@@ -544,11 +544,17 @@ pub fn settings_snapshot_from_domain(
 /// unjustified `OnRestart` and any drift from the editor's field
 /// lattice.
 ///
-/// Deviation from D3's "empty exception list", recorded: three knobs
-/// cannot honestly apply live without rebuilding boot-glue arcs; a
-/// `Live` badge on a value that does not move is the pretend-live
-/// failure D5 exists to prevent, so they stay `OnRestart` with their
-/// reasons.
+/// Deviation from D3's "empty exception list", as it stands after
+/// ruling 66a (#1768, 2026-12-02): the three former `OnRestart`
+/// entries (`reminders.sink`, `focus.enabled`, `focus.notify`) are
+/// **recorded as converted** — the boot arcs became per-event
+/// consulters of the published settings snapshot (the live sink
+/// wrapper, the always-spawned parked focus runtime, the live boundary
+/// consult), so the knobs move in-session and the pretend-live failure
+/// D5 exists to prevent cannot occur. The remaining `OnRestart`
+/// editable set is exactly `files_sync.enabled` + `files_sync.anchor`
+/// (their spawn/binding boot decisions; substrate wiring fenced to
+/// `#1771`).
 /// The registry-entry shorthands (#1297 dedup): the tuple+Apply shape
 /// repeated at every row folds into these two constructors; the reasons
 /// (the incident-law prose) move verbatim.
@@ -574,12 +580,7 @@ pub fn settings_apply_registry()
         live_entry("reminders.enabled"),
         live_entry("reminders.tick_secs"),
         live_entry("reminders.default_before"),
-        restart_entry(
-            "reminders.sink",
-            "the notifier sink is one boot Arc per process (D-R13); a live swap must \
-             rebuild the sink chain and the escalation/focus posture with it — \
-             deferred to a dedicated chunk",
-        ),
+        live_entry("reminders.sink"),
         live_entry("sync.poll_interval_secs"),
         live_entry("sync.backoff_initial_secs"),
         live_entry("sync.backoff_max_secs"),
@@ -591,23 +592,13 @@ pub fn settings_apply_registry()
         live_entry("reminders.snooze_spans_mins"),
         live_entry("reminders.alarm_window_snooze_mins"),
         live_entry("ui.timer_preset_mins"),
-        restart_entry(
-            "focus.enabled",
-            "the runtime spawn decision is boot-time (focus_spawn_decision); a \
-             boot-disabled runtime cannot be live-enabled without a respawn path — \
-             the live-disable/inert direction applies to an already-spawned runtime, \
-             the asymmetric half is restart-scoped",
-        ),
+        live_entry("focus.enabled"),
         live_entry("focus.work_mins"),
         live_entry("focus.break_mins"),
         live_entry("focus.chain"),
         live_entry("focus.long_break_mins"),
         live_entry("focus.long_break_every"),
-        restart_entry(
-            "focus.notify",
-            "the boundary posture is resolved into the sink arc at boot \
-             (mount_focus_boundaries); it rides the sink's restart semantics",
-        ),
+        live_entry("focus.notify"),
         restart_entry(
             "files_sync.enabled",
             "the files-sync actor spawns at boot (files_sync_spawn_decision); a live \
@@ -955,6 +946,7 @@ pub fn status_source_of(
 /// # Errors
 ///
 /// Bootstrap, mount, and event-loop failures, as typed errors.
+#[allow(clippy::too_many_lines)] // one lifecycle sequence, kept flat (the run_kiosk precedent)
 pub async fn run_desktop(
     config: crate::config::AppConfig,
     config_write_path: std::path::PathBuf,
@@ -971,7 +963,9 @@ pub async fn run_desktop(
     );
     let sink =
         crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::DesktopUi);
-    let app = crate::bootstrap::bootstrap(config, store, sink).await?;
+    let app =
+        crate::bootstrap::bootstrap(config, store, sink, crate::ui::FrontendPosture::DesktopUi)
+            .await?;
 
     // The hand-over (D6): the app keeps the receiver half of the
     // command channel and forwards; the UI never sees an EngineHandle.
@@ -1025,6 +1019,11 @@ pub async fn run_desktop(
                     effects: crate::status_remediation::RemediationEffects::real(db_path),
                 }
             },
+            // The Test chime lane (US-62, ruling 36a): the process's
+            // one chime arc and the posture watch's own receiver — the
+            // arm's gated pre-check reads it.
+            chime: app.chime.clone(),
+            audio_posture: app.audio_posture.clone(),
         },
     );
 
@@ -1251,18 +1250,24 @@ mod tests {
                 "{key} applies live"
             );
         }
+        // The ruling-66a trio (#1768): converted to Live — the boot
+        // arcs consult the published snapshot per event.
         for key in ["reminders.sink", "focus.enabled", "focus.notify"] {
+            assert_eq!(
+                snapshot.applies.get(key).map(|a| a.apply),
+                Some(SectionApply::Live),
+                "{key} applies live (ruling 66a)"
+            );
+        }
+        // The remaining OnRestart editable set: the files-sync spawn /
+        // binding boot decisions (fenced to #1771).
+        for key in ["files_sync.enabled", "files_sync.anchor"] {
             assert_eq!(
                 snapshot.applies.get(key).map(|a| a.apply),
                 Some(SectionApply::OnRestart),
                 "{key} applies at restart (justified)"
             );
         }
-        assert_eq!(
-            snapshot.applies.get("files_sync.anchor").map(|a| a.apply),
-            Some(SectionApply::OnRestart),
-            "files_sync.anchor applies at restart (justified)"
-        );
     }
 
     /// The registry's enforcement (round-5 chunk 5, D-5.6): every

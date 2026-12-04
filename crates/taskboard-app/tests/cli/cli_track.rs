@@ -667,6 +667,7 @@ async fn t11_the_session_lane_routes_track_and_export() {
         store.clone(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");
@@ -1092,6 +1093,7 @@ async fn t15_the_export_payload_bypasses_the_envelope() {
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");
@@ -1132,6 +1134,7 @@ async fn t15_the_export_payload_bypasses_the_envelope() {
             forbidden_store(),
             Arc::new(taskboard_app::notifications::LogSink),
             taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await
         .expect("session boots");
@@ -1160,6 +1163,7 @@ async fn t15_the_export_payload_bypasses_the_envelope() {
         forbidden_store(),
         Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");

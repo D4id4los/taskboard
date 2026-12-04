@@ -279,6 +279,7 @@ fn the_session_lane_routes_the_pdf_leg_to_the_pdf_renderer() {
             store,
             Arc::new(taskboard_app::notifications::LogSink),
             taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await
         .expect("session boots");

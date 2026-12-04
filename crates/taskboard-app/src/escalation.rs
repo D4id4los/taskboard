@@ -24,15 +24,23 @@
 //!
 //! # The muted-environment contract (kiosk posture, D-9/D-6)
 //!
-//! Audio requires Desktop app mode AND a Desktop-resolved notification
-//! sink; `Auto` resolves Desktop only under Desktop mode, so daemon and
-//! kiosk deployments are structurally silent — the log trail is the
-//! designed channel, for alarms, timers, and every reminder chime
-//! alike (#1438's kiosk posture: [`mount_chime`] returns
-//! [`DisabledChime`] there; US-20 pins the mount). A machine without a
-//! usable default audio device (headless, no ALSA/Pulse) degrades to
-//! visual-only for the process lifetime, logged once at boot. Anything
-//! intended to sound must run under Desktop mode.
+//! Audio requires the `DesktopUi` frontend posture AND a
+//! Desktop-resolved notification sink (the per-chime verdict,
+//! [`audio_verdict`]); `Auto` resolves Desktop only under the desktop
+//! posture, so daemon and kiosk deployments are structurally silent —
+//! the log trail is the designed channel, for alarms, timers, and
+//! every reminder chime alike (#1438's kiosk posture: [`mount_chime`]
+//! mounts [`LiveChime`] in its gated state there; US-20 pins the
+//! mount). A machine without a usable default audio device (headless,
+//! no ALSA/Pulse) degrades to visual-only — and, since #1323 (ruling
+//! 38a), the degrade is *retryable*: the mounted chime re-attempts the
+//! open on the next demand after a cool-down, and a successful late
+//! re-mount re-publishes `Enabled` on the posture watch (the
+//! status-bar chip, the Settings caption, and the `StatusPanel` row
+//! clear live). The gate itself is re-adjudicated per chime against
+//! the *live* published settings, so a `reminders.sink` flip (Live,
+//! ruling 66a) re-opens or silences audio in-session. Anything
+//! intended to sound must run under the desktop posture.
 //!
 //! Fences (dispatch §11.3, stage-1 plan §1): no engine change, no new
 //! channel topology, no `SystemEvent`/`EngineSignal` variant — the
@@ -51,8 +59,8 @@ use tokio::sync::broadcast;
 
 use taskboard_domain::{AppState, Clock, EngineSignal, Insistence, Notification, ReminderRef};
 
-use crate::config::AppMode;
 use crate::notifications::{NotificationSink, SinkKind};
+use crate::ui::FrontendPosture;
 
 // -- the ladder's named constants (the one cite site) -----------------
 
@@ -104,23 +112,161 @@ pub trait ChimeSink: Send + Sync + std::fmt::Debug {
     fn chime(&self, volume: f32) -> Result<(), AudioError>;
 }
 
-/// The degrade-to-visual-only impl (D-8): constructed when the real
-/// audio path is unavailable (no Desktop sink, or a failed open). A
-/// no-op that cannot fail — the caller's "typed Ok-ish no-op".
-#[derive(Debug, Default)]
-pub struct DisabledChime;
+/// The mount verdict + observability bundle (ruling 37a's lane, #1322
+/// + #1703 direction c): the arc AND the typed posture travel
+///   together — a bootstrap test asserts both without touching a device.
+#[derive(Debug)]
+pub struct ChimeMount {
+    /// The process's one chime arc (the escalation driver and the
+    /// focus boundary surface share it — one audio stream owner, D-4).
+    pub sink: Arc<dyn ChimeSink>,
+    /// The mount's seed posture: what the watch was set to at boot.
+    pub posture: taskboard_ui_slint::presentation::AudioPosture,
+}
 
-impl ChimeSink for DisabledChime {
-    fn chime(&self, _volume: f32) -> Result<(), AudioError> {
-        Ok(())
+/// The pure audio gate (ruling 36a direction b, #1323): the
+/// DesktopUi-posture ∧ Desktop-resolved-sink cell is allowed; anything
+/// else is `Gated` with its typed reason. Total, unit-tested,
+/// consulted per chime — never boot-frozen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioGate {
+    /// Chimes may play through the mounted arc.
+    Allowed,
+    /// Chimes are refused; the reason is the UI's typed posture.
+    Gated(taskboard_ui_slint::presentation::AudioGateReason),
+}
+
+/// The pure gate matrix: a visible desktop GUI with a
+/// Desktop-resolved sink is the one allowed cell (the #236-trap fix —
+/// the daemon-default config's bare GUI launch is audio-capable);
+/// kiosk and headless postures gate on the frontend, a
+/// log-resolved sink on the live sink choice.
+#[must_use]
+pub fn audio_verdict(posture: FrontendPosture, sink: SinkKind) -> AudioGate {
+    match (posture, sink) {
+        (FrontendPosture::DesktopUi, SinkKind::Desktop) => AudioGate::Allowed,
+        (FrontendPosture::DesktopUi, SinkKind::Log) => {
+            AudioGate::Gated(taskboard_ui_slint::presentation::AudioGateReason::SinkChoice)
+        }
+        (FrontendPosture::Kiosk | FrontendPosture::Headless, _) => {
+            AudioGate::Gated(taskboard_ui_slint::presentation::AudioGateReason::Frontend)
+        }
     }
 }
 
-/// The disabled no-op sink. Construction is the process's one degrade
-/// decision; `chime` never fails afterwards.
-#[must_use]
-pub fn disabled_chime() -> Arc<dyn ChimeSink> {
-    Arc::new(DisabledChime)
+/// The retry cool-down (#1323): a failed open re-attempts at the next
+/// chime demand only after this much time — a device-less machine
+/// must not reopen on every ladder rung. A named constant, never
+/// config (the D-I9 fence).
+pub(crate) const RETRY_COOL_DOWN: TimeDelta = TimeDelta::seconds(30);
+
+/// The live chime (#1323): the process's one always-live chime sink.
+/// Per call it re-adjudicates the gate from the *published* settings
+/// (a live `reminders.sink` flip re-opens or silences audio
+/// in-session), delegates playback to the live inner arc, and — when
+/// the inner arc is missing (gated stretch) or failed — re-attempts
+/// the open on demand: immediately after a gated stretch turned
+/// allowed, otherwise only after [`RETRY_COOL_DOWN`] since the last
+/// failure. Every state change re-publishes the typed posture on the
+/// watch (the chip/caption/panel surfaces update live).
+struct LiveChime {
+    frontend: FrontendPosture,
+    state: Arc<arc_swap::ArcSwap<AppState>>,
+    clock: Arc<dyn Clock>,
+    posture_tx: tokio::sync::watch::Sender<taskboard_ui_slint::presentation::AudioPosture>,
+    open: Box<dyn Fn() -> Result<Arc<dyn ChimeSink>, AudioError> + Send + Sync>,
+    inner: std::sync::Mutex<LiveState>,
+}
+
+/// The live arc's state machine (the muted contract, the degrade, and
+/// the live arc — one enum, honest per event).
+enum LiveState {
+    /// An open, playing inner arc.
+    Live(Arc<dyn ChimeSink>),
+    /// The last open attempt failed; retries wait for the cool-down.
+    Failed { cause: String, since: DateTime<Utc> },
+    /// The gate refused at the last demand (kiosk/headless or the
+    /// sink choice) — no device is held.
+    Gated(taskboard_ui_slint::presentation::AudioGateReason),
+}
+
+impl std::fmt::Debug for LiveChime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveChime")
+            .field("frontend", &self.frontend)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LiveChime {
+    /// Publishes the posture only when it actually changed (a watch
+    /// send bumps the version even for an equal value; the drains are
+    /// cheap but the honest edge is "state changed").
+    fn publish(&self, posture: taskboard_ui_slint::presentation::AudioPosture) {
+        if self.posture_tx.borrow().to_owned() != posture {
+            let _ = self.posture_tx.send(posture);
+        }
+    }
+}
+
+impl ChimeSink for LiveChime {
+    fn chime(&self, volume: f32) -> Result<(), AudioError> {
+        // The per-demand re-adjudication: the published snapshot is the
+        // gate's input, never a boot-frozen fact.
+        let sink_kind = crate::notifications::resolve_sink_kind_live(
+            self.state.load().settings.reminder_sink,
+            self.frontend,
+        );
+        match audio_verdict(self.frontend, sink_kind) {
+            AudioGate::Gated(reason) => {
+                // The muted contract: never open the device; the typed
+                // no-op the caller's log-and-drop contract expects.
+                let mut inner = self
+                    .inner
+                    .lock()
+                    .expect("chime state mutex poisoned by a panic while held");
+                if !matches!(&*inner, LiveState::Gated(gated) if *gated == reason) {
+                    *inner = LiveState::Gated(reason);
+                    self.publish(taskboard_ui_slint::presentation::AudioPosture::Gated { reason });
+                }
+                Ok(())
+            }
+            AudioGate::Allowed => {
+                let mut inner = self
+                    .inner
+                    .lock()
+                    .expect("chime state mutex poisoned by a panic while held");
+                match &*inner {
+                    LiveState::Live(live) => return live.chime(volume),
+                    LiveState::Failed { cause, since } => {
+                        if self.clock.now() - *since < RETRY_COOL_DOWN {
+                            // Still cooling down: the honest typed
+                            // refusal (the caller logs and drops).
+                            return Err(AudioError::Open(cause.clone()));
+                        }
+                    }
+                    // A gated stretch just turned allowed: attempt the
+                    // open immediately (the live-flip recovery leg).
+                    LiveState::Gated(_) => {}
+                }
+                match (self.open)() {
+                    Ok(live) => {
+                        *inner = LiveState::Live(Arc::clone(&live));
+                        self.publish(taskboard_ui_slint::presentation::AudioPosture::Enabled);
+                        live.chime(volume)
+                    }
+                    Err(err) => {
+                        *inner = LiveState::Failed {
+                            cause: err.to_string(),
+                            since: self.clock.now(),
+                        };
+                        self.publish(taskboard_ui_slint::presentation::AudioPosture::Degraded);
+                        Err(err)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The real chime: the two-tone sample buffer is synthesized once at
@@ -203,32 +349,92 @@ impl ChimeSink for RodioChime {
     }
 }
 
-/// The boot-time audio decision (D-9): the real chime only when the
-/// mode is Desktop **and** the resolved sink is Desktop; otherwise (or
-/// on a typed open failure, logged once) the disabled no-op — the
-/// degrade-to-visual-only path. `open` is the construction seam the
-/// tests inject into (the arc indirection keeps [`RodioChime`] — and
-/// rodio itself — out of this public signature).
+/// The boot-time audio mount (ruling 36a/37a/38a, #1703/#1322/#1323):
+/// consults the pure gate over the *live* published sink choice, seeds
+/// the posture watch with the typed verdict, and mounts one
+/// always-live [`LiveChime`] — `Gated` mounts it in the gated state
+/// (never opens the device; the muted contract), `Allowed` makes one
+/// eager open attempt (today's boot behavior): ok → live, seed
+/// `Enabled`; err → failed, seed `Degraded`, the warn record keeps
+/// today's fields (the journald OBS-13 distinguisher survives). `open`
+/// is the construction seam the tests inject into (the arc
+/// indirection keeps [`RodioChime`] — and rodio itself — out of this
+/// public signature).
 pub fn mount_chime(
-    audio_allowed: bool,
-    mode: AppMode,
-    sink: SinkKind,
-    open: impl FnOnce() -> Result<Arc<dyn ChimeSink>, AudioError>,
-) -> Arc<dyn ChimeSink> {
-    if !audio_allowed {
-        return disabled_chime();
-    }
-    match open() {
-        Ok(chime) => chime,
-        Err(err) => {
+    frontend: FrontendPosture,
+    state: Arc<arc_swap::ArcSwap<AppState>>,
+    clock: Arc<dyn Clock>,
+    posture_tx: tokio::sync::watch::Sender<taskboard_ui_slint::presentation::AudioPosture>,
+    open: impl Fn() -> Result<Arc<dyn ChimeSink>, AudioError> + Send + Sync + 'static,
+) -> ChimeMount {
+    let sink_kind =
+        crate::notifications::resolve_sink_kind_live(state.load().settings.reminder_sink, frontend);
+    match audio_verdict(frontend, sink_kind) {
+        AudioGate::Gated(reason) => {
+            // The muted-environment contract (this module's docs): the
+            // gated postures are structurally silent by design — the
+            // log trail is the designed channel. This record is the
+            // designed boot-time trail, not a defect signal.
             tracing::warn!(
-                %err,
-                ?mode,
-                ?sink,
-                "audio unavailable; alarm escalation degrades to visual-only"
+                mode = ?crate::ui::effective_mode(frontend),
+                ?sink_kind,
+                gate = "desktop-posture-and-desktop-sink",
+                "audio disabled by the boot gate: chimes (alarms and timers) are silent under this mode/sink combination"
             );
-            disabled_chime()
+            let _ =
+                posture_tx.send(taskboard_ui_slint::presentation::AudioPosture::Gated { reason });
+            ChimeMount {
+                sink: Arc::new(LiveChime {
+                    frontend,
+                    state,
+                    clock,
+                    posture_tx,
+                    open: Box::new(open),
+                    inner: std::sync::Mutex::new(LiveState::Gated(reason)),
+                }),
+                posture: taskboard_ui_slint::presentation::AudioPosture::Gated { reason },
+            }
         }
+        AudioGate::Allowed => match open() {
+            Ok(live) => {
+                let _ = posture_tx.send(taskboard_ui_slint::presentation::AudioPosture::Enabled);
+                ChimeMount {
+                    sink: Arc::new(LiveChime {
+                        frontend,
+                        state,
+                        clock,
+                        posture_tx,
+                        open: Box::new(open),
+                        inner: std::sync::Mutex::new(LiveState::Live(live)),
+                    }),
+                    posture: taskboard_ui_slint::presentation::AudioPosture::Enabled,
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    %err,
+                    mode = ?crate::ui::effective_mode(frontend),
+                    ?sink_kind,
+                    "audio unavailable; alarm escalation degrades to visual-only"
+                );
+                let _ = posture_tx.send(taskboard_ui_slint::presentation::AudioPosture::Degraded);
+                let since = clock.now();
+                ChimeMount {
+                    sink: Arc::new(LiveChime {
+                        frontend,
+                        state,
+                        clock,
+                        posture_tx,
+                        open: Box::new(open),
+                        inner: std::sync::Mutex::new(LiveState::Failed {
+                            cause: err.to_string(),
+                            since,
+                        }),
+                    }),
+                    posture: taskboard_ui_slint::presentation::AudioPosture::Degraded,
+                }
+            }
+        },
     }
 }
 
@@ -1088,24 +1294,281 @@ mod tests {
 
     // -- M3: the audio seam -------------------------------------------
 
+    /// The typed open-failure class the mount seam feeds (the rodio
+    /// cause string rides along; no rodio type leaks past this shape).
+    fn rodio_error_string() -> String {
+        rodio::stream::DeviceSinkError::NoDevice.to_string()
+    }
+
+    /// The pure gate matrix (US-60/AC-1+AC-2's trap pin): the
+    /// `DesktopUi` ∧ Desktop-sink cell is allowed (the daemon-config ×
+    /// desktop-GUI pair — today covered only implicitly, the issue's
+    /// named verification gap); the log-resolved sink gates on the
+    /// live choice; kiosk and headless gate on the frontend.
     #[test]
-    fn audio_init_failure_degrades_to_visual_only() {
-        // The failing-open seam: the typed NoDevice class mints the
-        // degrade path; the disabled sink is a typed no-op afterwards.
-        let chime = mount_chime(true, AppMode::Desktop, SinkKind::Desktop, || {
-            Err(AudioError::Open(
-                rodio::stream::DeviceSinkError::NoDevice.to_string(),
-            ))
-        });
-        assert!(
-            chime.chime(0.5).is_ok(),
-            "the disabled sink never fails the caller"
+    fn the_audio_verdict_matrix_pins_the_trap_pair() {
+        let cells = [
+            (
+                FrontendPosture::DesktopUi,
+                SinkKind::Desktop,
+                AudioGate::Allowed,
+            ),
+            (
+                FrontendPosture::DesktopUi,
+                SinkKind::Log,
+                AudioGate::Gated(taskboard_ui_slint::presentation::AudioGateReason::SinkChoice),
+            ),
+            (
+                FrontendPosture::Kiosk,
+                SinkKind::Desktop,
+                AudioGate::Gated(taskboard_ui_slint::presentation::AudioGateReason::Frontend),
+            ),
+            (
+                FrontendPosture::Kiosk,
+                SinkKind::Log,
+                AudioGate::Gated(taskboard_ui_slint::presentation::AudioGateReason::Frontend),
+            ),
+            (
+                FrontendPosture::Headless,
+                SinkKind::Desktop,
+                AudioGate::Gated(taskboard_ui_slint::presentation::AudioGateReason::Frontend),
+            ),
+            (
+                FrontendPosture::Headless,
+                SinkKind::Log,
+                AudioGate::Gated(taskboard_ui_slint::presentation::AudioGateReason::Frontend),
+            ),
+        ];
+        for (posture, sink, expected) in cells {
+            assert_eq!(
+                audio_verdict(posture, sink),
+                expected,
+                "{posture:?} x {sink:?}"
+            );
+        }
+    }
+
+    /// A published settings snapshot with the named sink choice (the
+    /// gate's live input).
+    fn sink_state(choice: taskboard_domain::ReminderSinkChoice) -> AppState {
+        let mut state = AppState::default();
+        state.settings.reminder_sink = choice;
+        state
+    }
+
+    /// The mount matrix: the gated seed never invokes the factory (the
+    /// muted contract — no device is touched) and the mounted sink
+    /// answers the typed no-op; the allowed+ok seed delegates the
+    /// first chime to the eager boot open.
+    #[test]
+    fn the_mount_matrix_seeds_the_watch_and_spares_the_device() {
+        let clock = Arc::new(taskboard_domain::test_support::ManualClock::default());
+        clock.set(T0);
+
+        // Gated (kiosk): the factory is never invoked.
+        let open_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let factory_calls = Arc::clone(&open_calls);
+        let (tx, rx) =
+            tokio::sync::watch::channel(taskboard_ui_slint::presentation::AudioPosture::default());
+        let mount = mount_chime(
+            FrontendPosture::Kiosk,
+            Arc::new(arc_swap::ArcSwap::from_pointee(sink_state(
+                taskboard_domain::ReminderSinkChoice::Auto,
+            ))),
+            clock.clone(),
+            tx,
+            move || {
+                factory_calls.fetch_add(1, Ordering::SeqCst);
+                unreachable!("the gated seed never opens the device")
+            },
         );
-        // The gate: not (Desktop ∧ Desktop-sink) never even opens.
-        let gated = mount_chime(false, AppMode::Kiosk, SinkKind::Log, || {
-            unreachable!("the gate skips construction")
-        });
-        assert!(gated.chime(1.0).is_ok());
+        assert_eq!(
+            mount.posture,
+            taskboard_ui_slint::presentation::AudioPosture::Gated {
+                reason: taskboard_ui_slint::presentation::AudioGateReason::Frontend,
+            }
+        );
+        assert_eq!(
+            rx.borrow().to_owned(),
+            taskboard_ui_slint::presentation::AudioPosture::Gated {
+                reason: taskboard_ui_slint::presentation::AudioGateReason::Frontend,
+            }
+        );
+        assert!(
+            mount.sink.chime(ONE_SHOT_CHIME_VOLUME).is_ok(),
+            "the gated mount is the typed no-op — never fails the caller"
+        );
+        assert_eq!(open_calls.load(Ordering::SeqCst), 0, "no device touched");
+
+        // Allowed + ok: the eager boot open feeds the first chime.
+        let inner = Arc::new(RecordingChime::default());
+        let inner_for_factory = Arc::clone(&inner);
+        let open_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let factory_calls = Arc::clone(&open_calls);
+        let (tx, rx) =
+            tokio::sync::watch::channel(taskboard_ui_slint::presentation::AudioPosture::default());
+        let mount = mount_chime(
+            FrontendPosture::DesktopUi,
+            Arc::new(arc_swap::ArcSwap::from_pointee(sink_state(
+                taskboard_domain::ReminderSinkChoice::Desktop,
+            ))),
+            clock,
+            tx,
+            move || {
+                factory_calls.fetch_add(1, Ordering::SeqCst);
+                Ok(Arc::clone(&inner_for_factory) as Arc<dyn ChimeSink>)
+            },
+        );
+        assert_eq!(
+            mount.posture,
+            taskboard_ui_slint::presentation::AudioPosture::Enabled
+        );
+        assert_eq!(
+            rx.borrow().to_owned(),
+            taskboard_ui_slint::presentation::AudioPosture::Enabled
+        );
+        mount
+            .sink
+            .chime(ONE_SHOT_CHIME_VOLUME)
+            .expect("the live arc plays");
+        assert_eq!(
+            chime_calls(&inner),
+            [ONE_SHOT_CHIME_VOLUME],
+            "the chime delegated to the boot open's arc"
+        );
+        assert_eq!(open_calls.load(Ordering::SeqCst), 1, "one eager open");
+    }
+
+    /// The degrade is retryable (#1323, ruling 38a): a failed boot
+    /// open seeds `Degraded` and refuses within the cool-down; after
+    /// it, the next demand re-attempts — success re-publishes
+    /// `Enabled` and later demands delegate without reopening. Manual
+    /// clock, zero sleeps.
+    #[test]
+    fn audio_init_failure_degrades_then_retries_after_the_cool_down() {
+        let fail = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let inner = Arc::new(RecordingChime::default());
+        let inner_for_factory = Arc::clone(&inner);
+        let open_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let factory_calls = Arc::clone(&open_calls);
+        let fail_seam = Arc::clone(&fail);
+        let clock = Arc::new(taskboard_domain::test_support::ManualClock::default());
+        clock.set(T0);
+        let (tx, rx) =
+            tokio::sync::watch::channel(taskboard_ui_slint::presentation::AudioPosture::default());
+        let mount = mount_chime(
+            FrontendPosture::DesktopUi,
+            Arc::new(arc_swap::ArcSwap::from_pointee(sink_state(
+                taskboard_domain::ReminderSinkChoice::Desktop,
+            ))),
+            clock.clone(),
+            tx,
+            move || {
+                factory_calls.fetch_add(1, Ordering::SeqCst);
+                if fail_seam.load(Ordering::SeqCst) {
+                    Err(AudioError::Open(rodio_error_string()))
+                } else {
+                    Ok(Arc::clone(&inner_for_factory) as Arc<dyn ChimeSink>)
+                }
+            },
+        );
+        // The boot failure: the degrade seed and the typed refusal.
+        assert_eq!(
+            mount.posture,
+            taskboard_ui_slint::presentation::AudioPosture::Degraded
+        );
+        assert_eq!(
+            rx.borrow().to_owned(),
+            taskboard_ui_slint::presentation::AudioPosture::Degraded
+        );
+        assert!(
+            mount.sink.chime(0.5).is_err(),
+            "within the cool-down the demand refuses typed"
+        );
+        assert_eq!(
+            chime_calls(&inner),
+            [] as [f32; 0],
+            "no playback reached any arc"
+        );
+
+        // The recovery leg: past the cool-down with the factory
+        // healed, the next demand re-opens and plays.
+        fail.store(false, Ordering::SeqCst);
+        clock.set(T0 + RETRY_COOL_DOWN);
+        mount
+            .sink
+            .chime(ONE_SHOT_CHIME_VOLUME)
+            .expect("the late re-mount plays");
+        assert_eq!(chime_calls(&inner), [ONE_SHOT_CHIME_VOLUME]);
+        assert_eq!(
+            rx.borrow().to_owned(),
+            taskboard_ui_slint::presentation::AudioPosture::Enabled,
+            "the successful late re-mount re-publishes Enabled"
+        );
+        // A further demand delegates to the live arc without another
+        // open attempt.
+        mount.sink.chime(0.25).expect("the live arc plays again");
+        assert_eq!(chime_calls(&inner), [ONE_SHOT_CHIME_VOLUME, 0.25]);
+        assert_eq!(
+            open_calls.load(Ordering::SeqCst),
+            2,
+            "boot attempt + one retry — no reopen while live"
+        );
+    }
+
+    /// The live flip (US-65/AC-1's audio half): a gated mount whose
+    /// published sink choice flips to Desktop opens on the next chime
+    /// demand and re-publishes `Enabled` — the gate is per-demand,
+    /// never boot-frozen.
+    #[test]
+    fn the_gated_to_allowed_live_flip_opens_on_the_next_chime() {
+        let state = Arc::new(arc_swap::ArcSwap::from_pointee(sink_state(
+            taskboard_domain::ReminderSinkChoice::Log,
+        )));
+        let inner = Arc::new(RecordingChime::default());
+        let inner_for_factory = Arc::clone(&inner);
+        let open_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let factory_calls = Arc::clone(&open_calls);
+        let clock = Arc::new(taskboard_domain::test_support::ManualClock::default());
+        clock.set(T0);
+        let (tx, rx) =
+            tokio::sync::watch::channel(taskboard_ui_slint::presentation::AudioPosture::default());
+        let mount = mount_chime(
+            FrontendPosture::DesktopUi,
+            Arc::clone(&state),
+            clock,
+            tx,
+            move || {
+                factory_calls.fetch_add(1, Ordering::SeqCst);
+                Ok(Arc::clone(&inner_for_factory) as Arc<dyn ChimeSink>)
+            },
+        );
+        assert_eq!(
+            mount.posture,
+            taskboard_ui_slint::presentation::AudioPosture::Gated {
+                reason: taskboard_ui_slint::presentation::AudioGateReason::SinkChoice,
+            }
+        );
+        mount
+            .sink
+            .chime(0.5)
+            .expect("the gated state is the typed no-op");
+        assert_eq!(open_calls.load(Ordering::SeqCst), 0, "still gated");
+
+        // The live sink flip: the next demand opens and plays.
+        state.store(Arc::new(sink_state(
+            taskboard_domain::ReminderSinkChoice::Desktop,
+        )));
+        mount
+            .sink
+            .chime(ONE_SHOT_CHIME_VOLUME)
+            .expect("the flip re-opens the device");
+        assert_eq!(open_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(chime_calls(&inner), [ONE_SHOT_CHIME_VOLUME]);
+        assert_eq!(
+            rx.borrow().to_owned(),
+            taskboard_ui_slint::presentation::AudioPosture::Enabled
+        );
     }
 
     // -- M2: the awaiting predicate + the driver loop -----------------
@@ -1281,6 +1744,22 @@ mod tests {
         }
     }
 
+    fn chime_calls(chime: &RecordingChime) -> Vec<f32> {
+        chime.calls.lock().expect("chime records").clone()
+    }
+
+    /// The silent chime fake (the driver journeys' baseline: the
+    /// retired `DisabledChime`'s typed no-op, as a test fake — fakes
+    /// over production no-ops).
+    #[derive(Debug, Default)]
+    struct SilentChime;
+
+    impl ChimeSink for SilentChime {
+        fn chime(&self, _volume: f32) -> Result<(), AudioError> {
+            Ok(())
+        }
+    }
+
     /// The delivered Normal ad-hoc timer state (the timer overlay's
     /// shape: `ReminderRef::Adhoc` ∧ `Insistence::Normal`).
     fn normal_timer_state() -> AppState {
@@ -1354,7 +1833,7 @@ mod tests {
             .expect("a re-toast is due at the opener");
         apply(
             sink.as_ref(),
-            &DisabledChime,
+            &SilentChime,
             EscalationAction::ReToast(action),
         )
         .await;
@@ -1381,7 +1860,7 @@ mod tests {
         let mut memory = LadderMemory::default();
         let outcome = escalation_step(&notes, &mut memory, T0 + TimeDelta::minutes(1));
         for action in outcome.actions {
-            apply(sink.as_ref(), &DisabledChime, action).await;
+            apply(sink.as_ref(), &SilentChime, action).await;
         }
         let records = sink.records.lock().expect("records").clone();
         assert_eq!(records.len(), 2, "withdraw + deliver both attempted");
@@ -1399,7 +1878,7 @@ mod tests {
             Arc::clone(&state),
             utc(),
             Arc::clone(&sink) as Arc<dyn NotificationSink>,
-            disabled_chime(),
+            Arc::new(SilentChime) as Arc<dyn ChimeSink>,
             signals_tx.subscribe(),
             clock.clone(),
         );
@@ -1492,7 +1971,7 @@ mod tests {
             state,
             utc(),
             Arc::clone(&sink) as Arc<dyn NotificationSink>,
-            disabled_chime(),
+            Arc::new(SilentChime) as Arc<dyn ChimeSink>,
             rx,
             clock.clone(),
         );
@@ -1610,7 +2089,7 @@ mod tests {
             state,
             utc(),
             Arc::new(crate::notifications::LogSink) as Arc<dyn NotificationSink>,
-            disabled_chime(),
+            Arc::new(SilentChime) as Arc<dyn ChimeSink>,
             rx,
             clock,
         );

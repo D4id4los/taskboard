@@ -216,6 +216,17 @@ pub struct ConnectionWorkspace {
     /// process-control permission (kiosk `false` — the trap-a law),
     /// and the process-effect seams.
     pub remediation: crate::status_remediation::RemediationWorkspace,
+    /// The Test chime lane (ruling 36a, #1703): the process's one
+    /// chime arc — the demand plays one one-shot chime through it (a
+    /// degraded `LiveChime` re-attempts the open first). Data, not
+    /// permission: the button's enabled gate lives in the UI markup;
+    /// the field exists on the kiosk workspace too (its UI never
+    /// mounts the button, R-2).
+    pub chime: std::sync::Arc<dyn crate::escalation::ChimeSink>,
+    /// The audio-posture watch's receiver (ruling 37a, #1322): the
+    /// Test chime arm's gated pre-check reads it — a settled `Gated`
+    /// posture answers `Disabled` without touching the arc.
+    pub audio_posture: tokio::sync::watch::Receiver<taskboard_ui_slint::presentation::AudioPosture>,
 }
 
 /// Spawns the UI request forwarder: width snapshots merge into the
@@ -270,6 +281,10 @@ pub fn spawn_ui_request_forwarder(
                     answer_status_query(&workspace, reply);
                     continue;
                 }
+                UiRequest::TestChime { reply } => {
+                    test_chime(&workspace, reply);
+                    continue;
+                }
                 settings => {
                     handle_settings(settings, &workspace).await;
                     continue;
@@ -296,6 +311,9 @@ pub fn spawn_ui_request_forwarder(
                     }
                     Ok(Some(UiRequest::StatusQuery { reply })) => {
                         answer_status_query(&workspace, reply);
+                    }
+                    Ok(Some(UiRequest::TestChime { reply })) => {
+                        test_chime(&workspace, reply);
                     }
                     Ok(Some(settings)) => {
                         handle_settings(settings, &workspace).await;
@@ -535,6 +553,42 @@ fn answer_status_query(
     let _ = reply.send(status_snapshot(&view));
 }
 
+/// The Test chime arm (US-62/S1, ruling 36a/#1703): a settled `Gated`
+/// posture answers `Disabled` without touching the arc (the typed
+/// no-op — the button should not have been enabled, and the posture
+/// caption is the explanation); otherwise one chime at the one-shot
+/// volume through the mounted arc — `Played` on Ok, `Failed` on the
+/// typed refusal (the cause stays in the app log; a degraded
+/// `LiveChime` re-attempts the open inside the call). The reply is
+/// fire-and-forget-honest (the lane's contract).
+fn test_chime(
+    workspace: &ConnectionWorkspace,
+    reply: tokio::sync::oneshot::Sender<taskboard_ui_slint::requests::ChimeTestOutcome>,
+) {
+    use taskboard_ui_slint::presentation::AudioPosture;
+    use taskboard_ui_slint::requests::ChimeTestOutcome;
+    if matches!(
+        workspace.audio_posture.borrow().to_owned(),
+        AudioPosture::Gated { .. }
+    ) {
+        tracing::info!("the test chime refused by the posture gate");
+        let _ = reply.send(ChimeTestOutcome::Disabled);
+        return;
+    }
+    let outcome = match workspace
+        .chime
+        .chime(crate::escalation::ONE_SHOT_CHIME_VOLUME)
+    {
+        Ok(()) => ChimeTestOutcome::Played,
+        Err(err) => {
+            tracing::warn!(%err, "the test chime failed");
+            ChimeTestOutcome::Failed
+        }
+    };
+    tracing::info!(?outcome, "the test chime settled");
+    let _ = reply.send(outcome);
+}
+
 /// Dispatches one settings request (never debounced — plan D3). Every
 /// reply is fire-and-forget-honest: a dropped receiver (a stale form)
 /// is at most a log line, never a panic, and persistence is never
@@ -552,6 +606,11 @@ pub async fn handle_settings(request: UiRequest, workspace: &ConnectionWorkspace
         }
         UiRequest::StatusQuery { .. } => {
             unreachable!("status queries take the OP3 arm's own path, never the settings lane")
+        }
+        UiRequest::TestChime { .. } => {
+            unreachable!(
+                "test chime demands take the US-62 arm's own path, never the settings lane"
+            )
         }
         UiRequest::SaveConnection { profile, reply } => {
             let outcome = save_connection(workspace, &profile).await;
@@ -2756,6 +2815,7 @@ mod tests {
             refusing_store(),
             Arc::new(crate::notifications::LogSink),
             crate::bootstrap::BootIdentity::At(dir.path().to_owned()),
+            crate::ui::FrontendPosture::Headless,
         )
         .await
         .expect("standalone boot");
@@ -2786,6 +2846,10 @@ mod tests {
                 }
             }),
             remediation: crate::status_remediation::RemediationWorkspace::default(),
+            // The fixture rides the app's own lanes (the Test chime arm
+            // tests override both fields per case).
+            chime: app.chime.clone(),
+            audio_posture: app.audio_posture.clone(),
         };
         WorkspaceFixture {
             workspace,
@@ -4602,6 +4666,96 @@ mod tests {
         };
         let rendered = format!("{request:?}");
         assert!(!rendered.contains("hunter2-secret"));
+    }
+    /// The Test chime arm's typed replies (US-62, ruling 36a): a live
+    /// posture + counting fake answers `Played` with exactly one arc
+    /// call; a settled `Gated` seed answers `Disabled` without
+    /// touching the arc; a failing fake answers `Failed`. Typed
+    /// outcomes only — never message text.
+    #[tokio::test]
+    async fn the_test_chime_arm_replies_typed_outcomes() {
+        use taskboard_ui_slint::presentation::{AudioGateReason, AudioPosture};
+        use taskboard_ui_slint::requests::ChimeTestOutcome;
+
+        /// The counting fake (the `RecordingChime` pattern): one
+        /// counter, never fails.
+        #[derive(Default)]
+        struct CountingChime(std::sync::atomic::AtomicUsize);
+        impl std::fmt::Debug for CountingChime {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("CountingChime")
+            }
+        }
+        impl crate::escalation::ChimeSink for CountingChime {
+            fn chime(&self, _: f32) -> Result<(), crate::escalation::AudioError> {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+        }
+
+        /// The failing fake: every demand refuses typed.
+        #[derive(Default)]
+        struct FailingChime;
+        impl std::fmt::Debug for FailingChime {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("FailingChime")
+            }
+        }
+        impl crate::escalation::ChimeSink for FailingChime {
+            fn chime(&self, _: f32) -> Result<(), crate::escalation::AudioError> {
+                Err(crate::escalation::AudioError::Open("no device".to_owned()))
+            }
+        }
+
+        let WorkspaceFixture {
+            mut workspace,
+            rest: _rest,
+        } = workspace_fixture(PathBuf::from("chime.json")).await;
+        // The fixture boots Headless, whose mount seeds `Gated { Frontend }`
+        // on the watch — the arm's gated pre-check would refuse every
+        // demand. The live legs seed `Enabled` (the desktop posture's
+        // healthy default); the gated leg overrides below.
+        let (_tx, enabled_rx) = tokio::sync::watch::channel(AudioPosture::default());
+        workspace.audio_posture = enabled_rx;
+
+        // Played: one demand, one arc call.
+        let counting = Arc::new(CountingChime::default());
+        workspace.chime = Arc::clone(&counting) as Arc<dyn crate::escalation::ChimeSink>;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        test_chime(&workspace, tx);
+        assert_eq!(rx.await.expect("the reply lands"), ChimeTestOutcome::Played);
+        assert_eq!(
+            counting.0.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "exactly one arc call"
+        );
+
+        // Disabled: the gated seed refuses without touching the arc.
+        let (_tx, gated_rx) = tokio::sync::watch::channel(AudioPosture::Gated {
+            reason: AudioGateReason::Frontend,
+        });
+        workspace.audio_posture = gated_rx;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        test_chime(&workspace, tx);
+        assert_eq!(
+            rx.await.expect("the reply lands"),
+            ChimeTestOutcome::Disabled
+        );
+        assert_eq!(
+            counting.0.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the gated pre-check never reached the arc"
+        );
+
+        // Failed: the open/play refusal is the typed failure (the
+        // posture back on the healthy seed — the gate must not be the
+        // refusal's source here).
+        let (_tx, enabled_rx) = tokio::sync::watch::channel(AudioPosture::default());
+        workspace.audio_posture = enabled_rx;
+        workspace.chime = Arc::new(FailingChime) as Arc<dyn crate::escalation::ChimeSink>;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        test_chime(&workspace, tx);
+        assert_eq!(rx.await.expect("the reply lands"), ChimeTestOutcome::Failed);
     }
 }
 

@@ -21,6 +21,7 @@ async fn boot(dir: &std::path::Path) -> taskboard_app::App {
         std::sync::Arc::new(EnvCredentialStore),
         std::sync::Arc::new(LogSink),
         BootIdentity::At(dir.to_path_buf()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("bootstrap")

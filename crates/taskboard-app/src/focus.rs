@@ -204,6 +204,28 @@ pub(crate) fn focus_step(
     }
 }
 
+/// One parked wait: wakes on an engine-signal change (`false` — the
+/// loop re-derives), the system bus's `Shutdown` broadcast (`true` —
+/// the graceful exit), or either channel's close (`true` — the
+/// escalation `Closed`-exit semantics). `Lagged` counts as change on
+/// both lanes (the recorded semantics).
+async fn park_or_shutdown(
+    signals: &mut broadcast::Receiver<EngineSignal>,
+    shutdowns: &mut broadcast::Receiver<taskboard_domain::SystemEvent>,
+) -> bool {
+    use taskboard_domain::SystemEvent as E;
+    tokio::select! {
+        r = signals.recv() => match r {
+            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => false,
+            Err(broadcast::error::RecvError::Closed) => true,
+        },
+        r = shutdowns.recv() => match r {
+            Ok(E::Shutdown) | Err(broadcast::error::RecvError::Closed) => true,
+            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => false,
+        },
+    }
+}
+
 /// Spawns the focus-session runtime: parks on the engine-signal
 /// broadcast with no armed timer while no session is live; wakes on
 /// state changes (or its own phase timer, armed only while a phase is
@@ -211,7 +233,13 @@ pub(crate) fn focus_step(
 /// [`EngineHandle::execute`] and completed transitions'
 /// [`FocusBoundary`] events through the sink. Exits when the engine's
 /// broadcast closes (the escalation semantics: `Lagged` counts as
-/// change).
+/// change) **or** on the system bus's `Shutdown` broadcast — the
+/// graceful exit every actor drains on (the config-watcher's
+/// ordering rule): the runtime holds an `EngineHandle` (its command
+/// lane), so its park alone keeps the engine broadcast open and a
+/// broadcast-close-only exit would starve the shutdown drain's
+/// bounded joins until the always-spawned (#1768) parked runtime made
+/// the hazard universal.
 ///
 /// The post-action wake derives from the command *receipt*, not from a
 /// fresh state read — the reply can resolve before the engine's
@@ -223,11 +251,12 @@ pub(crate) fn focus_step(
 ///
 /// The timings and the chain knob are **live reads** of the published
 /// `AppState::settings` per iteration (round-5 chunk 5, D-5.5): a
-/// timing change lands at the next boundary; a live `focus.enabled =
-/// false` parks the runtime inert (no transitions) until re-enabled —
-/// the spawn decision itself stays boot-time
-/// ([`focus_spawn_decision`]), so a boot-disabled runtime cannot be
-/// live-enabled (the registry's justified `OnRestart` half).
+/// timing change lands at the next boundary; a live
+/// `focus.enabled = false` parks the runtime inert (no transitions)
+/// until re-enabled — and, since ruling 66a (#1768), a boot-disabled
+/// runtime spawns parked and live-enables the same way: the spawn
+/// decision ([`focus_spawn_decision`]) is mode-only, `focus.enabled`
+/// applies immediately.
 #[allow(clippy::too_many_lines)] // the park/live/fire loop, one flat shape
 #[must_use]
 pub(crate) fn spawn_focus_runtime(
@@ -235,6 +264,7 @@ pub(crate) fn spawn_focus_runtime(
     boundaries: Arc<dyn FocusBoundarySink>,
     engine: EngineHandle,
     mut signals: broadcast::Receiver<EngineSignal>,
+    mut shutdowns: broadcast::Receiver<taskboard_domain::SystemEvent>,
     clock: Arc<dyn Clock>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
@@ -250,13 +280,11 @@ pub(crate) fn spawn_focus_runtime(
                 // signal lane with NO timer armed; a re-enable
                 // publishes and wakes this park.
                 drop(snapshot);
-                match signals.recv().await {
-                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(broadcast::error::RecvError::Closed) => {
-                        tracing::debug!("focus: signal channel closed, runtime exiting");
-                        return;
-                    }
+                if park_or_shutdown(&mut signals, &mut shutdowns).await {
+                    tracing::debug!("focus: parked exit, runtime exiting");
+                    return;
                 }
+                continue;
             };
             let chain = snapshot.settings.focus_chain;
             let step = focus_step(&snapshot.tracking, &timing, chain, now, &memory);
@@ -266,17 +294,16 @@ pub(crate) fn spawn_focus_runtime(
                     None => {
                         // Idle: park on the signal lane with NO timer
                         // armed.
-                        match signals.recv().await {
-                            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                            Err(broadcast::error::RecvError::Closed) => {
-                                tracing::debug!("focus: signal channel closed, runtime exiting");
-                                return;
-                            }
+                        if park_or_shutdown(&mut signals, &mut shutdowns).await {
+                            tracing::debug!("focus: idle exit, runtime exiting");
+                            return;
                         }
+                        continue;
                     }
                     Some(due) => {
                         // Live, not due: sleep until the deadline,
-                        // interruptible by any state change.
+                        // interruptible by any state change or the
+                        // shutdown broadcast.
                         tokio::select! {
                             () = tokio::time::sleep((due - now).to_std().unwrap_or_default()) => {}
                             r = signals.recv() => match r {
@@ -287,6 +314,15 @@ pub(crate) fn spawn_focus_runtime(
                                     );
                                     return;
                                 }
+                            },
+                            r = shutdowns.recv() => match r {
+                                Ok(taskboard_domain::SystemEvent::Shutdown)
+                                | Err(broadcast::error::RecvError::Closed) => {
+                                    tracing::debug!("focus: shutdown broadcast, runtime exiting");
+                                    return;
+                                }
+                                Ok(_)
+                                | Err(broadcast::error::RecvError::Lagged(_)) => {}
                             },
                         }
                         continue;
@@ -411,18 +447,23 @@ pub(crate) fn spawn_focus_runtime(
                                 return;
                             }
                         },
+                        r = shutdowns.recv() => match r {
+                            Ok(taskboard_domain::SystemEvent::Shutdown)
+                            | Err(broadcast::error::RecvError::Closed) => {
+                                tracing::debug!("focus: shutdown broadcast, runtime exiting");
+                                return;
+                            }
+                            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        },
                     }
                 }
                 None => {
                     // Actions fired without a live next phase (or all
                     // failed): re-derive from published state at the
                     // next signal.
-                    match signals.recv().await {
-                        Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-                        Err(broadcast::error::RecvError::Closed) => {
-                            tracing::debug!("focus: signal channel closed, runtime exiting");
-                            return;
-                        }
+                    if park_or_shutdown(&mut signals, &mut shutdowns).await {
+                        tracing::debug!("focus: post-action exit, runtime exiting");
+                        return;
                     }
                 }
             }
@@ -430,21 +471,18 @@ pub(crate) fn spawn_focus_runtime(
     })
 }
 
-/// The boot-time spawn decision (D-F3/D-F13): the runtime runs only
-/// when focus mode is opted in **and** the run mode is not kiosk. A
-/// kiosk is a passive appliance — no auto-transitions; its open
-/// entries are display data. The overlay (a desktop affordance)
-/// rides the same gate. The `chain`/`notify` knobs never affect the
-/// decision (only the act).
+/// The boot-time spawn decision (D-F3/D-F13, reshaped by ruling 66a /
+/// #1768): the runtime spawns on every non-kiosk mode — parked when
+/// the published `focus.enabled` is off (the loop's `live_focus()`
+/// park is the existing both-directions behavior, so a boot-disabled
+/// runtime live-enables without a respawn), never on a kiosk (a
+/// passive appliance — no auto-transitions; its open entries are
+/// display data; the overlay rides the same gate). The
+/// `chain`/`notify`/timing knobs never affect the decision (only the
+/// act).
 #[must_use]
-pub(crate) fn focus_spawn_decision(
-    mode: crate::config::AppMode,
-    focus: Option<FocusTiming>,
-) -> Option<FocusTiming> {
-    if mode == crate::config::AppMode::Kiosk {
-        return None;
-    }
-    focus
+pub(crate) fn focus_spawn_decision(mode: crate::config::AppMode) -> bool {
+    mode != crate::config::AppMode::Kiosk
 }
 
 #[cfg(test)]
@@ -756,30 +794,23 @@ mod tests {
     }
 
     #[test]
-    fn the_spawn_decision_excludes_kiosk_and_the_disabled_mode() {
-        let t = Some(timing());
-        assert_eq!(
-            focus_spawn_decision(crate::config::AppMode::Kiosk, t),
-            None,
+    fn the_spawn_decision_excludes_only_kiosk() {
+        // The kiosk exclusion ruling (D-F13) stands: the appliance
+        // never spawns the runtime.
+        assert!(
+            !focus_spawn_decision(crate::config::AppMode::Kiosk),
             "kiosk never spawns the runtime"
         );
-        assert_eq!(
-            focus_spawn_decision(crate::config::AppMode::Desktop, None),
-            None,
-            "disabled never spawns"
-        );
-        assert_eq!(
-            focus_spawn_decision(crate::config::AppMode::Daemon, None),
-            None,
-            "disabled never spawns on the daemon either"
+        // Ruling 66a (#1768): the enabled leg left the decision — the
+        // runtime spawns parked on every non-kiosk mode, so a
+        // boot-disabled session live-enables without a respawn.
+        assert!(
+            focus_spawn_decision(crate::config::AppMode::Desktop),
+            "desktop spawns (parked when focus.enabled is off)"
         );
         assert!(
-            focus_spawn_decision(crate::config::AppMode::Desktop, t).is_some(),
-            "desktop + enabled spawns"
-        );
-        assert!(
-            focus_spawn_decision(crate::config::AppMode::Daemon, t).is_some(),
-            "daemon + enabled spawns (R-7: the CLI observes via track status)"
+            focus_spawn_decision(crate::config::AppMode::Daemon),
+            "daemon spawns (R-7: the CLI observes via track status)"
         );
     }
 
@@ -829,6 +860,7 @@ mod tests {
         EngineHandle,
         Arc<arc_swap::ArcSwap<AppState>>,
         Arc<taskboard_domain::test_support::ManualClock>,
+        tokio::sync::broadcast::Sender<taskboard_domain::SystemEvent>,
     ) {
         let clock = Arc::new(taskboard_domain::test_support::ManualClock::default());
         clock.set(T0);
@@ -858,7 +890,7 @@ mod tests {
         // scope for the engine's lifetime — fine for a journey.
         let _ = report_tx;
         let state = engine.shared_state();
-        (engine, state, clock)
+        (engine, state, clock, system_tx)
     }
 
     /// The advance-both lockstep: the fake wall clock moves, the
@@ -957,7 +989,7 @@ mod tests {
     /// resumes and the (now overdue) hand-off fires at the next step.
     #[tokio::test(start_paused = true)]
     async fn a_live_disable_parks_the_runtime_and_a_re_enable_resumes() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -967,6 +999,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         start_work(&engine, task).await;
@@ -1008,12 +1041,68 @@ mod tests {
         runtime.abort();
     }
 
+    /// A boot-disabled runtime is parked inert; a live enable applies
+    /// without a respawn (ruling 66a, #1768): the runtime spawned
+    /// before any enable wakes on the published `focus.enabled = true`
+    /// and the overdue hand-off fires at the next step — the
+    /// registry's `Live` verdict made honest by the always-spawned
+    /// runtime.
+    #[tokio::test(start_paused = true)]
+    async fn a_boot_disabled_runtime_live_enables_without_a_respawn() {
+        let (engine, state, clock, system_tx) = harness().await;
+        let timing = timing();
+        let sink = recording_sink();
+        let task = live_task(&engine).await;
+        // Boot: the harness seeds the default snapshot — focus disabled.
+        let runtime = spawn_focus_runtime(
+            Arc::clone(&state),
+            sink.clone(),
+            engine.clone(),
+            engine.subscribe(),
+            system_tx.subscribe(),
+            clock.clone() as Arc<dyn Clock>,
+        );
+        start_work(&engine, task).await;
+
+        // Parked: the work deadline passes with no hand-off and no
+        // boundary action.
+        tick(&clock, T0 + TimeDelta::minutes(25) + TimeDelta::seconds(5)).await;
+        let snapshot = state.load();
+        let open = open_entries(&snapshot);
+        assert_eq!(open.len(), 1);
+        assert_eq!(
+            open[0].kind,
+            TimeEntryKind::Work,
+            "no transition while parked: the work entry is still open"
+        );
+        assert!(sink.recorded().is_empty(), "no boundary fired while parked");
+
+        // The live enable publishes: the overdue hand-off fires at the
+        // next step, through the boundaries fake.
+        apply_focus(&engine, timing, false).await;
+        tick(&clock, T0 + TimeDelta::minutes(25) + TimeDelta::seconds(7)).await;
+        let snapshot = state.load();
+        let open = open_entries(&snapshot);
+        assert_eq!(open.len(), 1);
+        assert_eq!(
+            open[0].kind,
+            TimeEntryKind::Respite,
+            "the live enable resumed the runtime — no restart, no respawn"
+        );
+        assert_eq!(
+            sink.recorded().len(),
+            1,
+            "exactly the break-began boundary fired"
+        );
+        runtime.abort();
+    }
+
     /// A timing change lands at the next boundary: the work block
     /// shortened live from 25 to 10 minutes hands off at +10, never
     /// waiting for the spawn-time 25.
     #[tokio::test(start_paused = true)]
     async fn a_timing_change_lands_at_the_next_boundary() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let sink = recording_sink();
         let task = live_task(&engine).await;
         apply_focus(&engine, timing(), false).await;
@@ -1022,6 +1111,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         start_work(&engine, task).await;
@@ -1049,7 +1139,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_focus_session_hands_off_to_the_break_at_the_deadline() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -1059,6 +1149,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
 
@@ -1102,7 +1193,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn the_break_ends_into_idle_at_its_deadline() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -1112,6 +1203,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         start_work(&engine, task).await;
@@ -1145,7 +1237,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_externally_stopped_session_is_never_reopened() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -1155,6 +1247,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         start_work(&engine, task).await;
@@ -1185,7 +1278,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_foreign_start_re_anchors_the_session() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task_a = live_task(&engine).await;
@@ -1196,6 +1289,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         start_work(&engine, task_a).await;
@@ -1233,7 +1327,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_manual_respite_derives_the_break_phase() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -1243,6 +1337,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         // The user opens a respite manually (the CLI's `--kind respite`).
@@ -1367,6 +1462,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         tokio::time::advance(std::time::Duration::from_secs(1)).await;
@@ -1415,7 +1511,7 @@ mod tests {
         // window: across the hand-off (and an extra signal wake racing
         // it), exactly one Respite row ever exists (correctness, not a
         // ceiling).
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -1425,6 +1521,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         start_work(&engine, task).await;
@@ -1459,7 +1556,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn the_fourth_break_is_long_and_runs_the_long_length() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -1469,6 +1566,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
 
@@ -1517,7 +1615,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn chain_on_resumes_focus_after_every_break() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -1527,6 +1625,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         start_work(&engine, task).await;
@@ -1588,7 +1687,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_externally_stopped_break_never_chains() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -1598,6 +1697,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         start_work(&engine, task).await;
@@ -1635,7 +1735,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_foreign_start_during_a_break_supersedes_the_pending_chain() {
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task_a = live_task(&engine).await;
@@ -1646,6 +1746,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         start_work(&engine, task_a).await;
@@ -1791,6 +1892,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
 
@@ -1836,7 +1938,7 @@ mod tests {
         // minutes in and starts the next block: within the process the
         // cycle reset still holds (the inference-only walk would
         // misplace it — the memory-vs-history pin, journey form).
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -1846,6 +1948,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
 
@@ -2006,6 +2109,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         tokio::time::advance(std::time::Duration::from_secs(1)).await;
@@ -2055,7 +2159,7 @@ mod tests {
         // The signal-spam tick pattern across a hand-off AND a chain
         // resume: deliveries == the real transition count, never more
         // (correctness, not a ceiling).
-        let (engine, state, clock) = harness().await;
+        let (engine, state, clock, system_tx) = harness().await;
         let timing = timing();
         let sink = recording_sink();
         let task = live_task(&engine).await;
@@ -2065,6 +2169,7 @@ mod tests {
             sink.clone(),
             engine.clone(),
             engine.subscribe(),
+            system_tx.subscribe(),
             clock.clone() as Arc<dyn Clock>,
         );
         start_work(&engine, task).await;
@@ -2096,8 +2201,11 @@ mod tests {
         let clock = Arc::new(taskboard_domain::test_support::ManualClock::default());
         // The only sender died at the binding: the broadcast is already
         // closed, so the runtime's first park answers `Closed` and the
-        // task exits (the escalation Closed-exit shape).
+        // task exits (the escalation Closed-exit shape). The Shutdown
+        // lane stays quiet — its sender lives for the test's scope.
         let (_, rx) = broadcast::channel::<EngineSignal>(8);
+        let (system_tx, system_rx) = tokio::sync::broadcast::channel(8);
+        let _keep_system_tx = system_tx;
         let engine = {
             // A closed-inbox handle is unreachable here; the runtime
             // parks before ever touching the engine, so a placeholder
@@ -2109,7 +2217,7 @@ mod tests {
                 Arc::new(InMemoryRepository::default());
             let (sync_out, _sync_in) = tokio::sync::mpsc::channel(8);
             let (report_tx, report_rx) = tokio::sync::mpsc::channel(8);
-            let (system_tx, system_rx) = tokio::sync::broadcast::channel(8);
+            let (boot_system_tx, boot_system_rx) = tokio::sync::broadcast::channel(8);
             let (notifier, _notifications) = tokio::sync::mpsc::channel(64);
             let (engine, _join) = taskboard_state::spawn_state_engine(
                 repo,
@@ -2117,8 +2225,8 @@ mod tests {
                 clock.clone() as Arc<dyn Clock>,
                 sync_out,
                 report_rx,
-                system_tx.clone(),
-                system_rx,
+                boot_system_tx.clone(),
+                boot_system_rx,
                 notifier,
                 taskboard_domain::SettingsSnapshot::default(),
                 taskboard_state::DayRollConfig::disabled(),
@@ -2127,12 +2235,17 @@ mod tests {
             .await
             .expect("engine boots");
             let _ = report_tx;
-            let _ = system_tx;
             engine
         };
         apply_focus(&engine, timing(), false).await;
-        let runtime =
-            spawn_focus_runtime(state, recording_sink(), engine, rx, clock as Arc<dyn Clock>);
+        let runtime = spawn_focus_runtime(
+            state,
+            recording_sink(),
+            engine,
+            rx,
+            system_rx,
+            clock as Arc<dyn Clock>,
+        );
         tokio::time::timeout(std::time::Duration::from_secs(1), runtime)
             .await
             .expect("the runtime exits on Closed")

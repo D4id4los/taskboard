@@ -257,6 +257,7 @@ pub(crate) async fn standalone_boot_fixture(tag: &str) -> StandaloneFixture {
         refusing_store(),
         Arc::new(crate::notifications::LogSink),
         crate::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        crate::ui::FrontendPosture::Headless,
     )
     .await
     .expect("standalone boot");

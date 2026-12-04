@@ -63,13 +63,18 @@ fn config_for(dir: &tempfile::TempDir) -> AppConfig {
 
 /// Boots a standalone core with a dashboard that would never be
 /// consulted for credentials.
-async fn boot(config: AppConfig, identity: taskboard_app::bootstrap::BootIdentity) -> App {
+async fn boot(
+    config: AppConfig,
+    identity: taskboard_app::bootstrap::BootIdentity,
+    posture: taskboard_app::ui::FrontendPosture,
+) -> App {
     let store: Arc<dyn CredentialStore> = Arc::new(FakeCredentialStore::default());
     bootstrap_in(
         config,
         store,
         Arc::new(taskboard_app::notifications::LogSink),
         identity,
+        posture,
     )
     .await
     .expect("standalone boot")
@@ -92,6 +97,7 @@ async fn w1_the_dashboard_journey_over_the_real_server() {
     let app = boot(
         config,
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
 
@@ -284,6 +290,7 @@ async fn w2_a_generated_token_never_secures_a_lan_bind() {
     let app = boot(
         config,
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
 
@@ -309,6 +316,7 @@ async fn w2_a_generated_token_never_secures_a_lan_bind() {
     let app = boot(
         config,
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
     // The explicit token is decodable; the bind itself may still fail
@@ -344,6 +352,7 @@ async fn w3_a_disabled_table_spawns_nothing() {
     let app = boot(
         config,
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
 
@@ -378,6 +387,7 @@ async fn w4_the_generated_token_persists_beside_the_db() {
     let app = boot(
         config,
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
 
@@ -411,6 +421,7 @@ async fn w5_a_conflicting_bind_is_the_typed_refusal() {
     let app = boot(
         config,
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await;
 

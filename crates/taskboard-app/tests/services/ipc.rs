@@ -64,6 +64,7 @@ async fn serve_with_config(
             store.clone(),
             Arc::new(taskboard_app::notifications::LogSink),
             taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await
         .expect("core boots"),
@@ -572,6 +573,7 @@ async fn served_nextcloud(
             store.clone(),
             Arc::new(taskboard_app::notifications::LogSink),
             taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await
         .expect("core boots"),
@@ -755,6 +757,7 @@ async fn served_with_config_file(
             store.clone(),
             Arc::new(taskboard_app::notifications::LogSink),
             taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await
         .expect("core boots"),
@@ -792,6 +795,7 @@ async fn served_with_store(
             store.clone(),
             Arc::new(taskboard_app::notifications::LogSink),
             taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await
         .expect("core boots"),
@@ -1045,6 +1049,7 @@ async fn served_with_core(
             store.clone(),
             Arc::new(taskboard_app::notifications::LogSink),
             taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
+            taskboard_app::ui::FrontendPosture::Headless,
         )
         .await
         .expect("core boots"),

@@ -259,6 +259,7 @@ async fn session_lane_unknown_habit_edit_exits_one() {
         store.clone(),
         std::sync::Arc::new(taskboard_app::notifications::LogSink),
         taskboard_app::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
     )
     .await
     .expect("session boots");
