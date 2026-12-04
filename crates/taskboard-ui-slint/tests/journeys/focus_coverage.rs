@@ -123,7 +123,11 @@ const EXEMPT: &[(&str, &str)] = &[
         "modal dismissal surface; the flyout closes on Escape",
     ),
     (
-        "TouchArea:AppWindow::menu-backdrop",
+        // The menu rides the `AnchoredOverlayHost` now (#1406): the
+        // hand-rolled `menu-backdrop` is the host's dismissal underlay
+        // (the same id as the timer-setter/dropdown entries above),
+        // not a site backdrop.
+        "TouchArea:AnchoredOverlayHost::dismissal",
         "modal dismissal surface; the menu closes on Escape",
     ),
     (
@@ -1730,7 +1734,7 @@ fn menu_has_no_pointer_only_controls() {
         assert_modal_scan(
             &mounted,
             "ActionMenu",
-            &["TouchArea:AppWindow::menu-backdrop"],
+            &["TouchArea:AnchoredOverlayHost::dismissal"],
         );
     });
 }

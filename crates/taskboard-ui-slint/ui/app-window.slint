@@ -1808,74 +1808,74 @@ export component AppWindow inherits Window {
         }
     }
 
-        // The D2 outside-click dismissal layer (round 1): a full-window
-        // TouchArea declared AFTER the chrome and BEFORE the menu
-        // panel — the later sibling is hit-tested first, so the layer
-        // receives exactly the clicks the panel does not absorb (probe
-        // P1). No visual. A stolen hamburger click lands here too and
-        // converges on the same full close.
-        if (KeyboardState.menu-open): menu-backdrop := TouchArea {
-            width: 100%;
-            height: 100%;
-            init => TooltipState.unhover();
-            clicked => root.menu-dismiss-requested();
-            // The right-click dismissal (r4 D2): the card's
-            // pointer-event idiom, closing on the down half.
-            pointer-event(event) => {
-                if (event.kind == PointerEventKind.down
-                        && event.button == PointerEventButton.right) {
-                    root.menu-dismiss-requested();
-                }
-            }
-        }
-
         // The generated menu host (§5.9): keyed to the shell's menu
         // state, no key handlers of its own. Mounting dismisses any
         // pending tooltip (the menu is the modal context now).
-        if (KeyboardState.menu-open): ActionMenu {
-            init => TooltipState.unhover();
-            // Round-1 D4: right-aligned under the hamburger, bounded on
-            // all four edges. The width expression is the probe-settled
-            // shape (P2/P2b): floor 320·scale, cap 560·scale over the
-            // natural preferred width, narrow fallback = window minus
-            // margins — one expression, since `width` and `min-width`
-            // cannot coexist. The x/y clamps keep the panel inside the
-            // window (status bar included) at any size.
-            width: min(root.width - 2 * Theme.space-2,
-                       max(320px * Theme.base-scale,
-                           min(self.preferred-width, Theme.dialog-max-width)));
-            // The anchor rect: the hamburger, or the context menu's
-            // pointer point (round-1 D13) — same clamp formula.
-            x: max(Theme.space-2,
-                   min((KeyboardState.menu-pointer-anchored
-                            ? KeyboardState.menu-pointer-x - self.width / 2
-                            : toolbar.menu-anchor-x + toolbar.menu-anchor-width - self.width),
-                       root.width - self.width - Theme.space-2));
-            y: max(Theme.space-2,
-                   min((KeyboardState.menu-pointer-anchored
-                            ? KeyboardState.menu-pointer-y + Theme.space-1
-                            : toolbar.menu-anchor-y + toolbar.menu-anchor-height + Theme.space-1),
-                       status.y - self.height - Theme.space-1));
-            // Usability D6: fill only the space between the anchor and
-            // the status bar; the Flickable inside scrolls the overflow.
-            // The cap reads the anchor, not the final y — no cycle.
-            available-height: max(0px,
-                status.y - (KeyboardState.menu-pointer-anchored
-                            ? KeyboardState.menu-pointer-y
-                            : toolbar.menu-anchor-y + toolbar.menu-anchor-height)
-                    - Theme.space-1 - 2 * Theme.space-2);
-            entries: KeyboardState.menu-entries;
-            submenu-entries: KeyboardState.menu-submenu-entries;
-            quick-bar: KeyboardState.menu-quick-bar;
-            selected-index: KeyboardState.menu-selected-index;
-            root-selected-index: KeyboardState.menu-root-selected-index;
-            active-group: KeyboardState.menu-active-group;
-            compact: Responsive.current-breakpoint == Breakpoint.compact;
-            invoke-entry(index) => root.menu-entry-invoked(index);
-            invoke-submenu-entry(index) => root.menu-submenu-entry-invoked(index);
-            // slint: menu-quick-bar-invoked (the Rust seam on_menu_quick_bar_invoked)
-            invoke-quick-bar(index) => root.menu-quick-bar-invoked(index);
-            level-back() => root.menu-level-back();
+        // #1406: hosted by `AnchoredOverlayHost` — the hand-rolled
+        // `menu-backdrop` and the panel's width/x/y expressions are
+        // the host's now. The width law rides the host's
+        // `panel-preferred-width`/`panel-max-width` pair term-for-term
+        // (floor 320·scale, cap 560·scale over the natural preferred
+        // width, narrow fallback = window minus margins — the
+        // probe-settled P2/P2b shape); `placement: below` pins the
+        // panel under the anchor rect (the hamburger, or the context
+        // menu's pointer point — round-1 D13) with the host's clamp
+        // pair keeping it inside the window at any size; the host's
+        // dismissal underlay is the D2 outside-click close and the r4
+        // D2 right-click close, and its `panel-*` observation seams
+        // feed `MenuPanelFacts` (the journeys' containment oracle).
+        if (KeyboardState.menu-open): menu-host := AnchoredOverlayHost {
+            open: true;
+            anchor-x: KeyboardState.menu-pointer-anchored
+                ? KeyboardState.menu-pointer-x - self.panel-width / 2
+                : toolbar.menu-anchor-x + toolbar.menu-anchor-width - self.panel-width;
+            anchor-y: KeyboardState.menu-pointer-anchored
+                ? KeyboardState.menu-pointer-y
+                : toolbar.menu-anchor-y;
+            anchor-width: KeyboardState.menu-pointer-anchored ? 0 : toolbar.menu-anchor-width;
+            anchor-height: KeyboardState.menu-pointer-anchored ? 0 : toolbar.menu-anchor-height;
+            viewport-width: root.width;
+            viewport-floor: status.y;
+            placement: OverlayPlacement.below;
+            panel-preferred-width: 320px * Theme.base-scale;
+            panel-max-width: Theme.dialog-max-width;
+            walk-stops: 1;
+            init => {
+                TooltipState.unhover();
+                MenuPanelFacts.x = self.panel-x;
+                MenuPanelFacts.y = self.panel-y;
+                MenuPanelFacts.width = self.panel-width;
+                MenuPanelFacts.height = self.panel-height;
+            }
+            changed panel-x => { MenuPanelFacts.x = self.panel-x; }
+            changed panel-y => { MenuPanelFacts.y = self.panel-y; }
+            changed panel-width => { MenuPanelFacts.width = self.panel-width; }
+            changed panel-height => { MenuPanelFacts.height = self.panel-height; }
+            dismissed => root.menu-dismiss-requested();
+            ActionMenu {
+                host-managed-facts: true;
+                // Usability D6: fill only the space between the anchor
+                // and the status bar; the Flickable inside scrolls the
+                // overflow. The cap reads the anchor, not the final y —
+                // no cycle.
+                available-height: max(0px,
+                    status.y - (KeyboardState.menu-pointer-anchored
+                                ? KeyboardState.menu-pointer-y
+                                : toolbar.menu-anchor-y + toolbar.menu-anchor-height)
+                        - Theme.space-1 - 2 * Theme.space-2);
+                entries: KeyboardState.menu-entries;
+                submenu-entries: KeyboardState.menu-submenu-entries;
+                quick-bar: KeyboardState.menu-quick-bar;
+                selected-index: KeyboardState.menu-selected-index;
+                root-selected-index: KeyboardState.menu-root-selected-index;
+                active-group: KeyboardState.menu-active-group;
+                compact: Responsive.current-breakpoint == Breakpoint.compact;
+                invoke-entry(index) => root.menu-entry-invoked(index);
+                invoke-submenu-entry(index) => root.menu-submenu-entry-invoked(index);
+                // slint: menu-quick-bar-invoked (the Rust seam on_menu_quick_bar_invoked)
+                invoke-quick-bar(index) => root.menu-quick-bar-invoked(index);
+                level-back() => root.menu-level-back();
+            }
         }
 
         // The fly-out (round-1 D6, regular/expansive): the active
