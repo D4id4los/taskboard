@@ -1838,6 +1838,7 @@ fn rig(state: AppState) -> Rig {
         requests_tx,
         UiSettings::default(),
         health,
+        crate::detached_audio_posture(),
         None,
     )
     .expect("mount succeeds on the null platform");
@@ -1869,6 +1870,7 @@ fn frozen_clock_rig(state: AppState, now: chrono::DateTime<chrono::Utc>) -> Rig 
             ..UiSettings::default()
         },
         health,
+        crate::detached_audio_posture(),
         None,
     )
     .expect("mount succeeds on the null platform");
@@ -1898,6 +1900,7 @@ fn keyed_rig(state: AppState, keymap: crate::keymap::Keymap, preset: crate::keym
             ..UiSettings::default()
         },
         health,
+        crate::detached_audio_posture(),
         None,
     )
     .expect("mount succeeds on the null platform");
@@ -2344,6 +2347,7 @@ fn guard_rig(state: AppState, settings: UiSettings) -> Rig {
         requests_tx,
         settings,
         health,
+        crate::detached_audio_posture(),
         None,
     )
     .expect("mount succeeds on the null platform");
@@ -2647,6 +2651,7 @@ fn the_seconds_gate_arms_on_unfired_timers_only() {
                     ..UiSettings::default()
                 },
                 health,
+                crate::detached_audio_posture(),
                 None,
             )
             .expect("mount succeeds on the null platform");
@@ -2686,6 +2691,7 @@ fn the_seconds_gate_stays_false_on_kiosk() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -2986,6 +2992,7 @@ fn the_header_hint_projections_follow_the_mounted_verb() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -3634,6 +3641,7 @@ fn focus_rig(mut state: AppState, fx: &Fixture, kiosk: bool) -> Rig {
             ..UiSettings::default()
         },
         health,
+        crate::detached_audio_posture(),
         None,
     )
     .expect("mount succeeds on the null platform");
@@ -3765,6 +3773,7 @@ fn the_focus_action_gates_on_kiosk_and_on_the_disabled_mode() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -4559,6 +4568,7 @@ fn the_kiosk_gate_refuses_the_entries_open() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -4713,6 +4723,7 @@ fn the_kiosk_tracked_section_aggregates_all_live_boards() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");

@@ -1041,6 +1041,7 @@ pub async fn run_desktop(
         requests_tx,
         ui_settings,
         app.delivery_health.clone(),
+        app.audio_posture.clone(),
         files_sync_chips,
     )?;
 

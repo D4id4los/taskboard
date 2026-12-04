@@ -367,11 +367,11 @@ pub const HELP_ALARM_WINDOW_SNOOZE: &str =
 pub const HELP_TIMER_PRESETS: &str =
     "The timer setter's quick presets, comma-separated whole minutes, 1 to 6 entries.";
 pub const HELP_REMINDERS: &str =
-    "Whether the reminder engine runs at all. Edited values apply at the next restart.";
-pub const HELP_SINK: &str = "Which notifier delivers fired reminders: auto resolves by app mode.";
+    "Whether the reminder engine runs at all. The change applies immediately.";
+pub const HELP_SINK: &str = "Which notifier delivers fired reminders: auto resolves by app mode. The change applies immediately.";
 // The `[focus]` section's rows (the focus settings editor, #625).
 pub const HELP_FOCUS_ENABLED: &str =
-    "Whether the pomodoro focus runtime runs. Edited values apply at the next restart.";
+    "Whether the pomodoro focus runtime runs. The change applies immediately.";
 pub const HELP_FOCUS_WORK_MINS: &str =
     "The focus-block length in whole minutes, 1 to 240. Type it and press Return.";
 pub const HELP_FOCUS_BREAK_MINS: &str = "The short-break length in whole minutes, 1 to 240.";

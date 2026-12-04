@@ -178,6 +178,7 @@ pub const TOOLTIP_DELAY_MS: u64 = 600;
 /// reminders §7 time repaint) and the wall-second boundary (r4 D17's
 /// per-second tick, gated on [`adapter::Adapter`]'s
 /// `seconds_surfaces_active`), and refreshes when anything fired.
+#[allow(clippy::too_many_lines)] // the cadence tick: one flat pass, every drain in lane order
 pub(crate) fn start_repaint_driver(
     handle: &UiHandle,
     mut signals: broadcast::Receiver<EngineSignal>,
@@ -258,6 +259,13 @@ pub(crate) fn start_repaint_driver(
             if adapter.borrow_mut().drain_files_sync(&window) {
                 signal_dirty = true;
             }
+            // The audio-posture drain (ruling 37a, #1322): the same
+            // non-blocking poll — a changed posture snapshot repaints
+            // the chip, the Settings caption, and the StatusPanel row
+            // within the tick.
+            if adapter.borrow_mut().drain_audio_posture(&window) {
+                signal_dirty = true;
+            }
             // The mount auto-listings' drain (round-6 D-6.7): the
             // same non-blocking poll — a settled listing fills the
             // connector's rows and refreshes.
@@ -279,6 +287,14 @@ pub(crate) fn start_repaint_driver(
             // law).
             if adapter.borrow_mut().poll_export_run() {
                 window.invoke_export_outcome_shown();
+            }
+            // The Test chime reply drain (US-62, ruling 36a): the same
+            // non-blocking poll — a settled typed outcome folds the
+            // settings status line and the `chime-test-outcome-shown`
+            // seam fires outside the adapter borrow (the re-entrancy
+            // law).
+            if adapter.borrow_mut().poll_chime_test(&window) {
+                window.invoke_chime_test_outcome_shown();
             }
             // The preview/copy reply drains (the D2 preview plan
             // W-3): the same non-blocking polls — a settled reply

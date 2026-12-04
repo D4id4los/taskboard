@@ -15,6 +15,7 @@ use crate::support;
 use support::driver::{DriverOptions, JourneyDriver as _, SlintDriver};
 use support::fake_engine::FakeEngine;
 use support::fixture;
+use support::health::detached_audio;
 use support::health::detached_health;
 
 use arc_swap::ArcSwap;
@@ -69,6 +70,7 @@ impl CeremonyHarness {
             requests_tx,
             settings,
             detached_health(),
+            detached_audio(),
             None,
         )
         .expect("mount succeeds on the testing backend");

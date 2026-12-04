@@ -7027,6 +7027,7 @@ mod tests {
             requests_tx,
             settings,
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform")

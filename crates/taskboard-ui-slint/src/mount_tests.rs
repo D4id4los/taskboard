@@ -136,6 +136,7 @@ fn the_files_sync_chip_drains_and_stays_hidden_without_the_lane() {
                         tokio::sync::watch::channel(crate::presentation::DeliveryHealth::default());
                     health
                 },
+                crate::detached_audio_posture(),
                 None,
             )
             .expect("mount succeeds on the null platform");
@@ -155,6 +156,7 @@ fn the_files_sync_chip_drains_and_stays_hidden_without_the_lane() {
             requests_tx,
             UiSettings::default(),
             health_rx,
+            crate::detached_audio_posture(),
             Some(chip_rx),
         )
         .expect("mount succeeds on the null platform");
@@ -203,6 +205,7 @@ fn the_connector_episode_seam_surfaces_the_resurrect_notice() {
             requests_tx,
             UiSettings::default(),
             health_rx,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -236,6 +239,7 @@ fn us5_ac3_stale_one_shot_clears_at_flow_end() {
             requests_tx,
             UiSettings::default(),
             health_rx,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -302,6 +306,7 @@ fn us2_ac3_subjectless_convert_surfaces_no_target() {
             requests_tx,
             UiSettings::default(),
             health_rx,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -351,6 +356,7 @@ fn the_repaint_driver_refreshes_on_health_change() {
             requests_tx,
             UiSettings::default(),
             health_rx,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -397,6 +403,7 @@ fn mount_pushes_the_configured_scale_into_the_theme() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -417,6 +424,7 @@ fn mount_defaults_the_theme_scale_to_one() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -439,6 +447,7 @@ fn width_push_maps_the_breakpoint() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -504,6 +513,7 @@ fn us2_s4_the_alarm_window_snooze_honors_the_published_setting() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -559,6 +569,7 @@ fn the_alarm_lanes_mount_iff_not_kiosk() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -576,6 +587,7 @@ fn the_alarm_lanes_mount_iff_not_kiosk() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -604,6 +616,7 @@ fn us5_s2_the_alarm_window_keyboard_walk_selects_and_dismisses() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -659,6 +672,7 @@ fn us6_s3_the_alarm_window_keys_snooze_and_cancel() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -701,6 +715,7 @@ fn the_alarm_pass_opens_and_pushes_rows_and_closes() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -762,6 +777,7 @@ fn mount_produces_a_hidden_window_instance() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -790,6 +806,7 @@ fn mount_without_rotation_arms_nothing() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -814,6 +831,7 @@ fn mount_applies_the_kiosk_fullscreen_profile() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -893,6 +911,7 @@ fn mount_applies_seeded_widths_before_first_refresh() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -924,6 +943,7 @@ fn mount_without_the_kiosk_flag_stays_windowed() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -962,6 +982,7 @@ fn the_capture_emits_exactly_the_changed_snapshots() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -1069,6 +1090,7 @@ fn the_kiosk_capture_never_samples() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -1112,6 +1134,7 @@ fn the_desktop_mount_restores_the_stored_geometry() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -1130,6 +1153,7 @@ fn the_desktop_mount_restores_the_stored_geometry() {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -1160,6 +1184,7 @@ fn the_kiosk_mount_never_restores_geometry() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -1195,6 +1220,7 @@ fn the_geometry_journey_restores_then_persists_a_move() {
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -1243,6 +1269,7 @@ fn the_alarm_pass_consumes_the_placement_latch_once_and_the_null_platform_stays_
                 ..UiSettings::default()
             },
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");

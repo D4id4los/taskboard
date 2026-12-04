@@ -235,6 +235,7 @@ mod ui_small_inventory_tests {
             requests_tx,
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");
@@ -769,6 +770,7 @@ mod ui_small_inventory_tests {
             requests_tx.clone(),
             UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");

@@ -329,6 +329,17 @@ impl UiHandle {
     }
 }
 
+/// A default-seeded detached audio-posture receiver (its sender
+/// dropped): the hand-over the in-crate mount tests that don't
+/// exercise the posture lane use (the `detached_health` twin's
+/// in-crate spelling).
+#[cfg(test)]
+pub(crate) fn detached_audio_posture()
+-> tokio::sync::watch::Receiver<crate::presentation::AudioPosture> {
+    let (_tx, rx) = tokio::sync::watch::channel(crate::presentation::AudioPosture::default());
+    rx
+}
+
 /// Creates the window and applies the theme state (theme init is a
 /// window-construction step, §3.1): registers the bundled fonts
 /// (idempotent), instantiates [`AppWindow`] on the platform's backend,
@@ -347,6 +358,7 @@ pub fn mount(
     requests: mpsc::Sender<requests::UiRequest>,
     settings: UiSettings,
     delivery_health: tokio::sync::watch::Receiver<crate::presentation::DeliveryHealth>,
+    audio_posture: tokio::sync::watch::Receiver<crate::presentation::AudioPosture>,
     files_sync: Option<tokio::sync::watch::Receiver<crate::presentation::FilesSyncChip>>,
 ) -> Result<UiHandle, UiMountError> {
     fonts::register_bundled_fonts();
@@ -450,6 +462,7 @@ pub fn mount(
         Rc::clone(&status_timer),
         Rc::clone(&rotation_timer),
         delivery_health,
+        audio_posture,
         files_sync,
     );
     let tooltip_timer = install_tooltip_delay(&window);
@@ -685,6 +698,38 @@ impl UiHandle {
             self.adapter.borrow_mut().drain_delivery_health(&window)
         } else {
             false
+        }
+    }
+
+    /// One audio-posture drain (ruling 37a, #1322): the same
+    /// non-blocking watch poll the repaint timer runs every cadence
+    /// tick, painting the chip/caption/button-gate trio and the
+    /// `StatusPanel` row. Public for the component journeys (the
+    /// [`UiHandle::drain_delivery_health`] precedent): the test plays
+    /// the app half by sending on the watch, then drives the drain.
+    pub fn drain_audio_posture(&self) -> bool {
+        if let Some(window) = self.window.as_weak().upgrade() {
+            self.adapter.borrow_mut().drain_audio_posture(&window)
+        } else {
+            false
+        }
+    }
+
+    /// The Test chime reply drain (US-62, ruling 36a): the same
+    /// non-blocking poll the repaint timer runs after
+    /// [`Self::drain_export_run`]. A settled typed outcome folds into
+    /// the settings status line (`Played` → ok, `Failed` → failure;
+    /// `Disabled` folds no noise) and the `chime-test-outcome-shown`
+    /// seam fires outside the adapter borrow (the re-entrancy law).
+    /// Public for the component journeys (the established
+    /// [`UiHandle`]-seam pattern): the test plays the app half by
+    /// answering a drained request's oneshot, then drives the drain.
+    pub fn drain_chime_test(&self) {
+        if let Some(window) = self.window.as_weak().upgrade() {
+            let settled = self.adapter.borrow_mut().poll_chime_test(&window);
+            if settled {
+                window.invoke_chime_test_outcome_shown();
+            }
         }
     }
 

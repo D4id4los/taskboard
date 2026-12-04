@@ -35,6 +35,7 @@ fn handover_vi() -> (UiHandle, mpsc::Receiver<StateCommand>) {
             ..UiSettings::default()
         },
         health,
+        crate::detached_audio_posture(),
         None,
     )
     .expect("mount succeeds on the null platform");
@@ -126,6 +127,7 @@ fn complete_keystroke_sends_the_exact_command() {
             requests_tx,
             UiSettings::default(), // standard preset
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");

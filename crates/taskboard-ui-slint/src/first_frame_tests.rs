@@ -61,6 +61,7 @@ fn mount_emits_exactly_one_structured_first_frame_event() {
             requests_tx,
             crate::UiSettings::default(),
             health,
+            crate::detached_audio_posture(),
             None,
         )
         .expect("mount succeeds on the null platform");

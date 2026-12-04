@@ -249,8 +249,9 @@ impl Adapter {
     /// the settings outcome routes through here — assign outcome +
     /// detail, drive the auto-clear timer (a pending op stops it; a
     /// terminal outcome re-arms it), then push. No outcome write may
-    /// bypass it.
-    fn set_settings_outcome(
+    /// bypass it. (`pub(crate)`: the Test chime reply drain in
+    /// `notices.rs` folds through the same choke point, US-62.)
+    pub(crate) fn set_settings_outcome(
         &mut self,
         window: &AppWindow,
         outcome: SettingsOutcome,
@@ -1221,22 +1222,13 @@ impl Adapter {
         };
         global.set_sink_index(sink_index);
         global.set_sink_env_locked(vm.snapshot.env_overridden.contains("reminders.sink"));
-        global.set_sink_on_restart(
-            vm.snapshot
-                .applies
-                .get("reminders.sink")
-                .is_some_and(|a| a.apply == crate::requests::SectionApply::OnRestart),
-        );
+        // The restart caption retired (ruling 66a, #1768): the sink
+        // applies live, so no `sink-on-restart` push exists — the row
+        // renders like every other live row.
         // The focus choice echoes (commit-on-pick, the reminders
         // grammar): index 0 = On, 1 = Off.
         global.set_focus_enabled_index(i32::from(!vm.snapshot.focus_enabled));
         global.set_focus_enabled_env_locked(vm.snapshot.env_overridden.contains("focus.enabled"));
-        global.set_focus_enabled_on_restart(
-            vm.snapshot
-                .applies
-                .get("focus.enabled")
-                .is_some_and(|a| a.apply == crate::requests::SectionApply::OnRestart),
-        );
         global.set_focus_chain_index(i32::from(!vm.snapshot.focus_chain));
         global.set_focus_chain_env_locked(vm.snapshot.env_overridden.contains("focus.chain"));
         global.set_focus_chain_on_restart(
@@ -1247,12 +1239,8 @@ impl Adapter {
         );
         global.set_focus_notify_index(i32::from(!vm.snapshot.focus_notify));
         global.set_focus_notify_env_locked(vm.snapshot.env_overridden.contains("focus.notify"));
-        global.set_focus_notify_on_restart(
-            vm.snapshot
-                .applies
-                .get("focus.notify")
-                .is_some_and(|a| a.apply == crate::requests::SectionApply::OnRestart),
-        );
+        // The restart caption retired with the sink's (ruling 66a):
+        // both knobs apply live.
         let rows: Vec<crate::SettingsFactRow> = vm
             .snapshot
             .facts
@@ -2679,6 +2667,33 @@ impl Adapter {
         );
     }
 
+    /// The Test chime button's dispatch seam (US-62/S1, ruling
+    /// 36a/#1703): one `UiRequest::TestChime` with its typed oneshot —
+    /// the receiver is stashed for the cadence tick's
+    /// `poll_chime_test` fold. The button's enabled gate lives in the
+    /// markup (`audio-test-chime-enabled`); a Disabled outcome folds
+    /// no status noise (the posture caption is the explanation).
+    pub(crate) fn settings_test_chime_clicked(&mut self, window: &AppWindow) {
+        if self.chime_test_reply.is_some() {
+            // One demand in flight: a second click is absorbed (the
+            // lane's one-at-a-time shape — the reply is the settle).
+            return;
+        }
+        let (reply, reply_rx) = oneshot::channel();
+        let sent = self
+            .requests
+            .try_send(UiRequest::TestChime { reply })
+            .is_ok();
+        if sent {
+            self.chime_test_reply = Some(reply_rx);
+            tracing::debug!("test chime dispatched");
+        } else {
+            // The lane is closed/full: the honest typed failure (the
+            // same posture a closed reply channel folds).
+            self.set_settings_outcome(window, SettingsOutcome::Failed, None);
+        }
+    }
+
     /// The general fields' focus-loss seam (the scale field's
     /// grammar): a Return-less edit never dispatches — the staged
     /// draft dies and the echo re-renders from the committed value.
@@ -3092,6 +3107,13 @@ pub(in crate::adapter) fn install_settings_seams(
                 return;
             };
             a.settings_sink_picked(&window, index);
+
+        });
+    }
+    {
+        install_seam!(window: window.on_test_chime_clicked, adapter: adapter; // slint: test-chime-clicked
+        bind mut (a, window), args (), {
+            a.settings_test_chime_clicked(&window);
 
         });
     }

@@ -44,6 +44,11 @@ pub struct Harness {
     /// chip's seed must stay a live change).
     pub files_tx:
         Option<tokio::sync::watch::Sender<taskboard_ui_slint::presentation::FilesSyncChip>>,
+    /// The audio-posture watch's sender half (ruling 37a, #1322): the
+    /// posture journeys push a typed posture, then drive
+    /// `handle.drain_audio_posture()` (the `files_tx` precedent — the
+    /// sender stays alive on the harness).
+    pub audio_tx: tokio::sync::watch::Sender<taskboard_ui_slint::presentation::AudioPosture>,
     /// The request lane's receiver half (the tests drain it directly —
     /// the `FakeEngine` pattern, minus the engine). Drained by the
     /// width journeys (round-1 T-10–T-12); the request-lane plumbing
@@ -145,6 +150,10 @@ impl Harness {
         let state = Arc::new(ArcSwap::from_pointee(state));
         let (commands, engine) = FakeEngine::channel(Arc::clone(&state));
         let (requests_tx, requests_rx) = tokio::sync::mpsc::channel(16);
+        // The posture lane's live pair (the files_tx precedent): the
+        // sender rides the harness, the receiver hands over at mount.
+        let (audio_tx, audio_rx) =
+            tokio::sync::watch::channel(taskboard_ui_slint::presentation::AudioPosture::default());
         let handle = taskboard_ui_slint::mount(
             state,
             dummy_receiver(),
@@ -153,6 +162,7 @@ impl Harness {
             requests_tx,
             settings,
             detached_health(),
+            audio_rx,
             files_sync,
         )
         .expect("mount succeeds on the testing backend");
@@ -162,6 +172,7 @@ impl Harness {
             engine,
             guard: Guard::default(),
             files_tx: None,
+            audio_tx,
             requests_rx: std::sync::Mutex::new(Some(requests_rx)),
         };
         harness.driver.bind(&harness.handle);
