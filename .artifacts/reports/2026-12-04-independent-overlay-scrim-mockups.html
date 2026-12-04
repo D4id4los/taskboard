@@ -1,0 +1,1381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>#1254 — independent-overlay scrim mockups (the operator's mockup-first ask)</title>
+<style>
+  /* ================= page scaffold ================= */
+  :root {
+    --page-bg: #eceef1;
+    --page-fg: #24272e;
+    --pane-edge: #c6cad2;
+    --accent: #3a63a8;
+    --defect: #d24d42;
+    --ok: #1d6f3e;
+    --code-bg: #e2e5ea;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 32px 64px;
+    background: var(--page-bg); color: var(--page-fg);
+    font-family: "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI", "Helvetica Neue", sans-serif;
+    font-size: 14px; line-height: 1.45;
+  }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 40px 0 8px; border-bottom: 2px solid var(--pane-edge); padding-bottom: 4px; }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { max-width: 112ch; }
+  code { background: var(--code-bg); padding: 1px 4px; border-radius: 3px; font-size: 12.5px; }
+  .meta { color: #5a5f6a; font-size: 13px; }
+  .banner {
+    border: 1px solid var(--pane-edge); background: #fff; border-left: 4px solid var(--accent);
+    padding: 10px 14px; border-radius: 4px; margin: 14px 0 4px;
+  }
+  .banner.honesty { border-left-color: var(--defect); }
+  .banner.ruled { border-left-color: var(--ok); }
+  table { border-collapse: collapse; margin: 8px 0; background: #fff; }
+  th, td { border: 1px solid var(--pane-edge); padding: 4px 10px; font-size: 13px; text-align: left; vertical-align: top; }
+  th { background: #f5f6f8; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* ================= panes: dark / light ================= */
+  .panes { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; margin: 10px 0; }
+  .pane {
+    background: #fff; border: 1px solid var(--pane-edge); border-radius: 6px;
+    padding: 12px 14px 14px; min-width: 620px; flex: 1 1 620px;
+  }
+  .pane > h4 { margin: 0 0 10px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: #5a5f6a; }
+  .cellrow { margin: 0 0 14px; }
+  .cellrow .cell-label {
+    font-size: 12px; color: #5a5f6a; margin-bottom: 6px;
+    font-family: ui-monospace, "JetBrains Mono", monospace;
+  }
+
+  /* palette scopes — values are theme.slint boot defaults / palette.rs Palette::LIGHT, verbatim */
+  .dk {
+    --background: #14161c; --surface: #1d2028; --surface-raised: #262a35; --surface-hover: #303545;
+    --text-primary: #e8eaf0; --text-secondary: #a6abbd; --border: #7b8297; --focus-ring: #7aa2f7;
+    --success: #6fd98b; --danger: #eb8680;
+    --scrim: rgba(11,13,18,.502);        /* Theme.scrim #0b0d1280 */
+    --scrim-strong: rgba(11,13,18,.72);  /* option B's implementable fallback (dark) */
+    --scrim-blur: rgba(11,13,18,.25);    /* option B's blur mock carries a light tint under the blur */
+    --shadow: #303545;                   /* Theme.shadow-color = surface-hover */
+    --shadow-strong: #0b0d12;            /* option C's deepened shadow ink (proposed) */
+  }
+  .lt {
+    --background: #ffffff; --surface: #f7f8f8; --surface-raised: #eef0f2; --surface-hover: #e2e6ea;
+    --text-primary: #333333; --text-secondary: #5f6368; --border: #6b7280; --focus-ring: #3a63a8;
+    --success: #1d6f3e; --danger: #a03a32;
+    --scrim: rgba(26,28,34,.502);        /* Theme.scrim #1a1c2280 */
+    --scrim-strong: rgba(26,28,34,.66);  /* option B's implementable fallback (light) */
+    --scrim-blur: rgba(26,28,34,.12);    /* option B's blur mock carries a light tint under the blur */
+    --shadow: #e2e6ea;                   /* Theme.shadow-color = surface-hover */
+    --shadow-strong: #5f6368;            /* option C's deepened shadow ink (proposed) */
+  }
+
+  /* scale + zoom system: every design px = var(--u); --s = app base-scale, --z = sheet zoom */
+  .s10 { --s: 1; } .s05 { --s: 0.5; }
+  .z1 { --z: 1; } .z2 { --z: 2; }
+  .spec, .spec * { --u: calc(var(--s) * var(--z) * 1px); }
+
+  .spec { position: relative; }
+  .spec .cap {
+    font-size: 11px; color: #5a5f6a; margin-top: 6px; max-width: 60ch; line-height: 1.35;
+    font-family: ui-monospace, "JetBrains Mono", monospace;
+  }
+  .callout { position: absolute; border: 1.5px dashed var(--defect); border-radius: 4px; pointer-events: none; z-index: 60; }
+  .callout .tag {
+    position: absolute; top: 0; left: 0;
+    background: var(--defect); color: #fff; font: 700 10px/1 ui-monospace, monospace;
+    padding: 3px 5px; border-radius: 0 0 3px 0; white-space: nowrap;
+  }
+  .statelabel {
+    font-size: 10px; color: #5a5f6a; font-family: ui-monospace, monospace;
+    margin-bottom: 4px; letter-spacing: .03em;
+  }
+  .opt-label { font-weight: 700; font-size: 13px; margin: 0 0 2px; }
+  .opt-trade { font-size: 12.5px; color: #444; margin: 2px 0 8px; max-width: 110ch; }
+  .rec-badge {
+    display: inline-block; background: var(--accent); color: #fff; font: 700 10px/1 ui-monospace, monospace;
+    padding: 3px 6px; border-radius: 3px; margin-left: 6px; vertical-align: 2px;
+  }
+  .ni-badge {
+    display: inline-block; background: var(--defect); color: #fff; font: 700 10px/1 ui-monospace, monospace;
+    padding: 3px 6px; border-radius: 3px; margin-left: 6px; vertical-align: 2px;
+  }
+
+  /* ================= typography roles ================= */
+  .t-title { font-size: calc(20 * var(--u)); font-weight: 700; }
+  .t-head  { font-size: calc(16 * var(--u)); font-weight: 600; }
+  .t-body  { font-size: calc(14 * var(--u)); line-height: calc(17 * var(--u)); }
+  .t-cap   { font-size: calc(12 * var(--u)); line-height: calc(15 * var(--u)); }
+  .t-sem   { font-weight: 600; }
+  .mono { font-family: ui-monospace, "JetBrains Mono", monospace; }
+  .kbd {
+    border: calc(1 * var(--u)) solid var(--border); border-radius: calc(3 * var(--u));
+    padding: 0 calc(4 * var(--u)); font-size: calc(11 * var(--u)); color: var(--text-secondary);
+    font-family: ui-monospace, "JetBrains Mono", monospace; white-space: nowrap;
+  }
+
+  /* ================= the shared backdrop (a faithful Today/board slice) ================= */
+  /* window: background token; toolbar/content/status: surface ladder per r2 D35 */
+  .app {
+    position: relative; width: calc(460 * var(--u)); height: calc(312 * var(--u));
+    background: var(--background); overflow: hidden;
+    border: calc(1 * var(--u)) solid var(--pane-edge);
+    font-size: calc(14 * var(--u)); color: var(--text-primary);
+  }
+  .tb {
+    height: calc(40 * var(--u)); background: var(--surface);
+    display: flex; align-items: center; gap: calc(8 * var(--u)); padding: 0 calc(12 * var(--u));
+  }
+  .tb .seg {
+    margin-left: auto; display: flex; border: calc(1.4 * var(--u)) solid var(--border);
+    border-radius: calc(4 * var(--u)); overflow: hidden; background: var(--surface);
+  }
+  .tb .seg span { padding: calc(4 * var(--u)) calc(10 * var(--u)); color: var(--text-secondary); }
+  .tb .seg span.on { background: var(--surface-raised); color: var(--text-primary); }
+  .tb .chip {
+    min-width: calc(56 * var(--u)); height: calc(16 * var(--u)); background: var(--surface-raised);
+    border-radius: calc(3 * var(--u)); color: var(--text-secondary); font-size: calc(11 * var(--u));
+    display: flex; align-items: center; justify-content: center;
+  }
+  .content { padding: calc(10 * var(--u)) calc(12 * var(--u)); display: flex; flex-direction: column; gap: calc(8 * var(--u)); }
+  .card { background: var(--surface); border-radius: calc(4 * var(--u)); padding: calc(8 * var(--u)) calc(10 * var(--u)); }
+  .card .done { color: var(--success); }
+  .card .sub { color: var(--text-secondary); font-size: calc(12 * var(--u)); }
+  .card .rowlabel { color: var(--text-secondary); font-size: calc(12 * var(--u)); }
+  .statusbar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: calc(24 * var(--u));
+    background: var(--surface); display: flex; align-items: center; gap: calc(6 * var(--u));
+    padding: 0 calc(10 * var(--u)); color: var(--text-primary); font-size: calc(12 * var(--u));
+  }
+  .statusbar .dot { width: calc(12 * var(--u)); height: calc(12 * var(--u)); border-radius: 50%; background: var(--surface-hover); }
+  .statusbar .right { margin-left: auto; color: var(--text-secondary); }
+
+  /* the task-detail backdrop variant (the menu-over-editor scene) */
+  .td-rows { padding: calc(8 * var(--u)) calc(12 * var(--u)); display: flex; flex-direction: column; gap: calc(8 * var(--u)); }
+  .td-row { display: flex; gap: calc(10 * var(--u)); align-items: center; }
+  .td-row .lab { color: var(--text-secondary); width: calc(80 * var(--u)); font-size: calc(12 * var(--u)); }
+  .td-row .fill { flex: 1; height: calc(18 * var(--u)); background: var(--surface); border-radius: calc(3 * var(--u)); }
+
+  /* ================= overlay panels ================= */
+  /* the modal-family dialog panel (modal-dialog-host.slint:186-260): surface-raised,
+     radius-medium 8, 2px focus-ring border, drop-shadow 12px shadow-color */
+  .dlg {
+    position: absolute; background: var(--surface-raised);
+    border: calc(2 * var(--u)) solid var(--focus-ring); border-radius: calc(8 * var(--u));
+    box-shadow: 0 0 calc(12 * var(--u)) var(--shadow);
+    width: calc(360 * var(--u));
+    left: calc(50 * var(--u)); top: calc(58 * var(--u));
+    overflow: hidden; z-index: 10;
+  }
+  .dlg .dhead {
+    padding: calc(5 * var(--u)) calc(10 * var(--u)) calc(2 * var(--u));
+    color: var(--text-secondary); font-size: calc(11 * var(--u)); text-transform: uppercase; letter-spacing: .05em;
+  }
+  .drow {
+    height: calc(28 * var(--u)); display: flex; align-items: center; gap: calc(8 * var(--u));
+    padding: 0 calc(10 * var(--u)); color: var(--text-primary);
+  }
+  .drow .fill { flex: 1; white-space: nowrap; overflow: hidden; }
+  .drow.hl { background: var(--surface-hover); }
+  /* option C: the deepened elevation (shadow-blur doubled + a deep-ink shadow + the grey outer ring) */
+  .dlg.elev {
+    box-shadow: 0 calc(6 * var(--u)) calc(24 * var(--u)) var(--shadow-strong);
+    outline: calc(1 * var(--u)) solid var(--border); outline-offset: calc(-1 * var(--u));
+  }
+
+  /* the menu host panel (ActionMenu on AnchoredOverlayHost, 320px preferred) */
+  .menupanel {
+    position: absolute; background: var(--surface-raised);
+    border: calc(2 * var(--u)) solid var(--focus-ring); border-radius: calc(8 * var(--u));
+    box-shadow: 0 0 calc(12 * var(--u)) var(--shadow);
+    width: calc(180 * var(--u)); left: calc(30 * var(--u)); top: calc(40 * var(--u));
+    z-index: 10; overflow: hidden;
+  }
+  .flyout {
+    position: absolute; background: var(--surface-raised);
+    border: calc(2 * var(--u)) solid var(--focus-ring); border-radius: calc(8 * var(--u));
+    box-shadow: 0 0 calc(12 * var(--u)) var(--shadow);
+    width: calc(170 * var(--u)); left: calc(220 * var(--u)); top: calc(40 * var(--u));
+    z-index: 10; overflow: hidden;
+  }
+  .flyout.elev, .menupanel.elev, .timerpanel.elev {
+    box-shadow: 0 calc(6 * var(--u)) calc(24 * var(--u)) var(--shadow-strong);
+    outline: calc(1 * var(--u)) solid var(--border); outline-offset: calc(-1 * var(--u));
+  }
+
+  /* the due-editor overlay panel (DueEditor on AnchoredOverlayHost, panel-width 420) */
+  .edpanel {
+    position: absolute; background: var(--surface-raised);
+    border: calc(2 * var(--u)) solid var(--focus-ring); border-radius: calc(8 * var(--u));
+    box-shadow: 0 0 calc(12 * var(--u)) var(--shadow);
+    width: calc(230 * var(--u)); left: calc(200 * var(--u)); top: calc(52 * var(--u));
+    padding: calc(8 * var(--u)); z-index: 5;
+  }
+  .edpanel .flab { color: var(--text-secondary); font-size: calc(11 * var(--u)); }
+  .edfield {
+    margin-top: calc(4 * var(--u)); height: calc(24 * var(--u)); background: var(--surface);
+    border: calc(1.4 * var(--u)) solid var(--success); border-radius: calc(4 * var(--u));
+    display: flex; align-items: center; padding: 0 calc(6 * var(--u)); color: var(--text-primary);
+    font-family: ui-monospace, "JetBrains Mono", monospace; font-size: calc(12 * var(--u));
+  }
+  .edpanel .fhint { color: var(--text-secondary); font-size: calc(11 * var(--u)); margin-top: calc(4 * var(--u)); }
+
+  /* the timer-setter popover (AnchoredOverlayHost, panel-width-narrow 300) */
+  .timerpanel {
+    position: absolute; background: var(--surface-raised);
+    border: calc(2 * var(--u)) solid var(--focus-ring); border-radius: calc(8 * var(--u));
+    box-shadow: 0 0 calc(12 * var(--u)) var(--shadow);
+    width: calc(190 * var(--u)); left: calc(120 * var(--u)); top: calc(44 * var(--u));
+    padding: calc(8 * var(--u)); z-index: 10;
+  }
+  .presets { display: flex; gap: calc(6 * var(--u)); }
+  .presets span {
+    flex: 1; text-align: center; border: calc(1.4 * var(--u)) solid var(--border);
+    border-radius: calc(4 * var(--u)); padding: calc(3 * var(--u)) 0; color: var(--text-primary); font-size: calc(12 * var(--u));
+  }
+  .presets span.on { background: var(--surface-hover); border-color: var(--focus-ring); }
+  .tfield {
+    margin-top: calc(6 * var(--u)); height: calc(24 * var(--u)); background: var(--surface);
+    border-radius: calc(4 * var(--u)); display: flex; align-items: center; justify-content: center;
+    color: var(--text-primary); font-family: ui-monospace, "JetBrains Mono", monospace;
+  }
+  .tcommit {
+    margin-top: calc(6 * var(--u)); height: calc(24 * var(--u)); border-radius: calc(4 * var(--u));
+    background: var(--surface-hover); color: var(--text-primary); display: flex;
+    align-items: center; justify-content: center; font-weight: 600;
+  }
+
+  /* ================= the scrim layers ================= */
+  .scrim { position: absolute; inset: 0; z-index: 8; }
+  .scrim.A  { background: var(--scrim); }         /* the Theme.scrim token, verbatim */
+  .scrim.Bf { background: var(--scrim-strong); }  /* option B's implementable fallback */
+  /* option B as mocked: CSS backdrop-filter — NOT implementable on Slint 1.18.1
+     (no backdrop-blur property; added in Slint 1.19, Skia renderer only).
+     Shown for comparison only. */
+  .scrim.Bmock {
+    background: var(--scrim-blur);
+    backdrop-filter: blur(5px) saturate(.75);
+    -webkit-backdrop-filter: blur(5px) saturate(.75);
+  }
+</style>
+</head>
+<body>
+
+<h1>#1254 — independent-overlay backdrop (scrim) mockups</h1>
+<p class="meta">
+  The operator's 2026-12-04 mockup-first ask on the M3b overlay-stacking ruling (issue
+  <a href="https://github.com/D4id4los/taskboard/issues/1254">#1254</a>): see a translucent/blurred
+  backdrop for the <strong>independent</strong> overlays (e.g. the undo picker) that would
+  communicate &ldquo;close this before doing anything else&rdquo;. Stage-1 design artefact committed on
+  <code>feat/ui-m3b-round-plans</code>; the stacking-contract ruling itself (R-1 hybrid, C-4a) is
+  recorded in
+  <code>.artifacts/plans/2026-12-04-m3b-overlay-stacking-contract-ux-plan.md</code>. Companion note:
+  <code>.artifacts/reports/2026-12-04-independent-overlay-scrim-mockups-report.md</code>.
+  <strong>This sheet proposes; nothing is approved yet.</strong>
+</p>
+
+<div class="banner">
+  <strong>How to read this sheet.</strong>
+  Section 1 reproduces the <em>current</em> look of the three independent-overlay scenes from the
+  Slint source and the theme tokens (no committed golden captures any of the three — see the
+  honesty banner). Sections 2–4 render the three alternatives on the undo-picker scene (the
+  operator's named example) plus, per option, a compact strip on the menu scene. Every block shows
+  the <em>dark</em> and <em>light</em> palette side by side; inside each palette: app scale 1.0 at
+  sheet zoom 1x, scale 1.0 at 2x, and the true kiosk-scale 0.5 at 2x. All dimensions derive from
+  the token values in section 0 (8px dialog radius, 2px focus-ring borders, 28px row pitch, 14px
+  body text, everything × base-scale), so the 0.5 cells are the true 0.5-scale rendering. The
+  numbered decisions for the operator are <a href="#questions">Q1–Q6</a>.
+</div>
+<div class="banner honesty">
+  <strong>What is measured vs approximated.</strong>
+  All three current-look scenes are <strong>approximated from source</strong>: no committed golden
+  captures the undo picker, the timer-setter, or the menu-over-editor state (the golden corpus
+  holds the menu panels themselves — <code>action-menu-1.0-*.png</code> — and the editor+picker
+  pair <code>due-editor-datepicker-1.0-1000.png</code>, used here as chrome references). Panel
+  chrome (surface-raised fill, 8px radius, 2px focus-ring border, 12px surface-hover shadow) and
+  the scrim token values are verbatim from
+  <code>modal-dialog-host.slint</code>/<code>menu-shell.slint</code>/<code>theme.slint</code>/<code>palette.rs</code>;
+  row heights and scene compositions are approximations at the tokens' real sizes (MenuRow height
+  is consumer-set; this sheet uses a uniform 28px row and content-sized captions). Slint's
+  antialiasing is approximated by the browser's renderer — expect ±half-pixel differences. The
+  blur cell in section 3 is <strong>doubly approximate</strong>: CSS <code>backdrop-filter</code>
+  stands in for a property Slint 1.18.1 does not have.
+</div>
+
+<!-- ================= 0. tokens ================= -->
+<h2>0 — Tokens used (theme.slint / src/palette.rs, verbatim)</h2>
+<table>
+  <tr><th>Token</th><th>Dark (Palette::DARK)</th><th>Light (Palette::LIGHT)</th><th>Role here</th></tr>
+  <tr><td><code>background</code></td><td>#14161c</td><td>#ffffff</td><td>the window shell the overlays float over</td></tr>
+  <tr><td><code>surface</code></td><td>#1d2028</td><td>#f7f8f8</td><td>toolbar/cards/status bar (the backdrop's furniture)</td></tr>
+  <tr><td><code>surface-raised</code></td><td>#262a35</td><td>#eef0f2</td><td>every overlay panel's fill (dialog + menu + popovers)</td></tr>
+  <tr><td><code>surface-hover</code></td><td>#303545</td><td>#e2e6ea</td><td>hover step; <code>Theme.shadow-color</code> (the panels' shadow ink) and the cursor-row fill</td></tr>
+  <tr><td><code>text-primary</code> / <code>text-secondary</code></td><td>#e8eaf0 / #a6abbd</td><td>#333333 / #5f6368</td><td>panel and backdrop text</td></tr>
+  <tr><td><code>border</code></td><td>#7b8297</td><td>#6b7280</td><td>the grey ring (option C's outer rim; kbd chips)</td></tr>
+  <tr><td><code>focus-ring</code> (Semantic)</td><td>#7aa2f7</td><td>#3a63a8</td><td>the overlay panels' permanent 2px chrome ring</td></tr>
+  <tr><td><code>scrim</code></td><td><span class="dk" style="display:inline-block;width:12px;height:12px;background:var(--scrim);border:1px solid #999;vertical-align:-2px"></span> #0b0d12 @ 50.2% (0x80)</td><td><span class="lt" style="display:inline-block;width:12px;height:12px;background:var(--scrim);border:1px solid #999;vertical-align:-2px"></span> #1a1c22 @ 50.2% (0x80)</td><td>the modal family's existing wash — option A reuses it as-is</td></tr>
+  <tr><td><code>shadow-blur</code></td><td colspan="2" style="text-align:center">12px × scale</td><td>the panels' elevation shadow (option C doubles it)</td></tr>
+</table>
+<p class="meta">Geometry: <code>radius-medium</code> 8px (dialog/menu panels), <code>focus-ring-width</code> 2px (panel rings),
+rows at a uniform 28px pitch (MenuRow height is consumer-set — approximated), <code>menu-max-width</code> 360px (the undo
+picker's <code>body-preferred-width</code>), <code>panel-width-narrow</code> 300px → drawn 190px here for the in-sheet window,
+<code>panel-width</code> 420px → drawn 230px. The 0.5 cells are the true kiosk-scale rendering of the same tokens.</p>
+
+<!-- ================= 1. current ================= -->
+<h2>1 — The current look: independent overlays have NO backdrop</h2>
+<p><strong>What the source does</strong>: the undo picker mounts on
+<code>ModalDialogHost { scrim: false }</code> (<code>app-window.slint:1903–1905</code> — the comment names the
+invisible light-dismiss backdrop), and the <code>AnchoredOverlayHost</code> family (menu host, timer-setter,
+habit-quota/pause) mounts no scrim at all — the light-dismiss family draws its full-window <em>invisible</em>
+dismissal underlay (<code>anchored-overlay.slint:250–262</code>) and nothing else. So today every independent
+overlay floats over a fully live-looking app: the only separation cues are the panel's own 2px blue ring,
+its 12px shadow, and the pointer behaviour (the underlay eats the first outside click). Tags:
+<code>c1</code> the panel — the only elevated element; <code>c2</code> the backdrop's controls remain at full
+contrast (nothing marks them inert; a click there merely dismisses).</p>
+
+<!-- ============ scene: undo picker over the board ============ -->
+<h3>1.1 — Scene A: the undo picker over the board (today)</h3>
+<div class="panes">
+  <div class="pane dk"><h4>Dark palette — current</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+        <div class="callout" style="left:calc(55*var(--u));top:calc(62*var(--u));width:calc(352*var(--u));height:calc(196*var(--u))"><span class="tag">c1 panel</span></div>
+        <div class="callout" style="left:calc(8*var(--u));top:calc(150*var(--u));width:calc(36*var(--u));height:calc(48*var(--u))"><span class="tag">c2 full-contrast backdrop</span></div>
+      </div>
+      <div class="cap">The picker floats over a fully live-looking board: no wash, no dim — the blue ring + shadow are the only elevation cues.</div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x — the chrome at token sizes</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pane lt"><h4>Light palette — current</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+        <div class="callout" style="left:calc(55*var(--u));top:calc(62*var(--u));width:calc(352*var(--u));height:calc(196*var(--u))"><span class="tag">c1 panel</span></div>
+        <div class="callout" style="left:calc(8*var(--u));top:calc(150*var(--u));width:calc(36*var(--u));height:calc(48*var(--u))"><span class="tag">c2 full-contrast backdrop</span></div>
+      </div>
+      <div class="cap">On light the silhouette problem is at its worst: panel #eef0f2 over page #ffffff is a 1.14:1 silhouette — the ring + shadow carry everything.</div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ scene: menu over the editor ============ -->
+<h3>1.2 — Scene B: the menu opened over the due-editor overlay (today)</h3>
+<div class="panes">
+  <div class="pane dk"><h4>Dark — current</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(15*var(--u)); white-space:nowrap; overflow:hidden">a very long ascii task title that overflows…</span></div>
+          <div class="td-rows">
+            <div class="td-row"><span class="lab">Stack</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Importance</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Labels</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Tracked</span><div class="fill"></div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="edpanel">
+            <div class="flab">Due date entry</div>
+            <div class="edfield">2026-11-07<span style="margin-left:auto;color:var(--text-secondary)">×</span></div>
+            <div class="fhint">sets 2026-11-07</div>
+          </div>
+          <div class="menupanel">
+            <div class="drow t-body hl"><span class="fill">Edit task</span><span class="kbd">Space</span></div>
+            <div class="drow t-body"><span class="fill">Due today</span><span class="kbd">T</span></div>
+            <div class="drow t-body"><span class="fill">Schedule…</span><span class="kbd">F11</span></div>
+            <div class="drow t-body"><span class="fill">Undo branches…</span><span class="kbd">Ctrl+⇧+e</span></div>
+            <div class="drow t-body"><span class="fill">Task actions</span><span class="kbd">›</span></div>
+            <div class="drow t-body"><span class="fill">Quit taskboard</span><span class="kbd">Ctrl+⇧+q</span></div>
+          </div>
+          <div class="flyout">
+            <div class="drow t-body"><span class="fill">Move task up</span></div>
+            <div class="drow t-body"><span class="fill">Move task down</span></div>
+            <div class="drow t-body hl"><span class="fill">Delete task</span><span class="kbd">Del</span></div>
+            <div class="drow t-body"><span class="fill">Add reminder</span></div>
+            <div class="drow t-body"><span class="fill">Create timer</span></div>
+          </div>
+        </div>
+        <div class="callout" style="left:calc(34*var(--u));top:calc(44*var(--u));width:calc(352*var(--u));height:calc(180*var(--u))"><span class="tag">menu + fly-out, backdrop untouched</span></div>
+      </div>
+      <div class="cap">The menu is itself an independent surface: opened over the editor overlay it stacks with no wash — every panel below stays at full contrast while the menu's underlay makes it click-dead.</div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(15*var(--u)); white-space:nowrap; overflow:hidden">a very long ascii task title that…</span></div>
+          <div class="td-rows">
+            <div class="td-row"><span class="lab">Stack</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Importance</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Labels</span><div class="fill"></div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="edpanel">
+            <div class="flab">Due date entry</div>
+            <div class="edfield">2026-11-07<span style="margin-left:auto;color:var(--text-secondary)">×</span></div>
+            <div class="fhint">sets 2026-11-07</div>
+          </div>
+          <div class="menupanel">
+            <div class="drow t-body hl"><span class="fill">Edit task</span><span class="kbd">Space</span></div>
+            <div class="drow t-body"><span class="fill">Due today</span><span class="kbd">T</span></div>
+            <div class="drow t-body"><span class="fill">Task actions</span><span class="kbd">›</span></div>
+            <div class="drow t-body"><span class="fill">Quit taskboard</span><span class="kbd">Ctrl+⇧+q</span></div>
+          </div>
+          <div class="flyout">
+            <div class="drow t-body"><span class="fill">Move task up</span></div>
+            <div class="drow t-body hl"><span class="fill">Delete task</span><span class="kbd">Del</span></div>
+            <div class="drow t-body"><span class="fill">Create timer</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pane lt"><h4>Light — current</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(15*var(--u)); white-space:nowrap; overflow:hidden">a very long ascii task title that overflows…</span></div>
+          <div class="td-rows">
+            <div class="td-row"><span class="lab">Stack</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Importance</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Labels</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Tracked</span><div class="fill"></div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="edpanel">
+            <div class="flab">Due date entry</div>
+            <div class="edfield">2026-11-07<span style="margin-left:auto;color:var(--text-secondary)">×</span></div>
+            <div class="fhint">sets 2026-11-07</div>
+          </div>
+          <div class="menupanel">
+            <div class="drow t-body hl"><span class="fill">Edit task</span><span class="kbd">Space</span></div>
+            <div class="drow t-body"><span class="fill">Due today</span><span class="kbd">T</span></div>
+            <div class="drow t-body"><span class="fill">Schedule…</span><span class="kbd">F11</span></div>
+            <div class="drow t-body"><span class="fill">Undo branches…</span><span class="kbd">Ctrl+⇧+e</span></div>
+            <div class="drow t-body"><span class="fill">Task actions</span><span class="kbd">›</span></div>
+            <div class="drow t-body"><span class="fill">Quit taskboard</span><span class="kbd">Ctrl+⇧+q</span></div>
+          </div>
+          <div class="flyout">
+            <div class="drow t-body"><span class="fill">Move task up</span></div>
+            <div class="drow t-body"><span class="fill">Move task down</span></div>
+            <div class="drow t-body hl"><span class="fill">Delete task</span><span class="kbd">Del</span></div>
+            <div class="drow t-body"><span class="fill">Add reminder</span></div>
+            <div class="drow t-body"><span class="fill">Create timer</span></div>
+          </div>
+        </div>
+        <div class="callout" style="left:calc(34*var(--u));top:calc(44*var(--u));width:calc(352*var(--u));height:calc(180*var(--u))"><span class="tag">menu + fly-out, backdrop untouched</span></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(15*var(--u)); white-space:nowrap; overflow:hidden">a very long ascii task title that…</span></div>
+          <div class="td-rows">
+            <div class="td-row"><span class="lab">Stack</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Importance</span><div class="fill"></div></div>
+            <div class="td-row"><span class="lab">Labels</span><div class="fill"></div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="edpanel">
+            <div class="flab">Due date entry</div>
+            <div class="edfield">2026-11-07<span style="margin-left:auto;color:var(--text-secondary)">×</span></div>
+            <div class="fhint">sets 2026-11-07</div>
+          </div>
+          <div class="menupanel">
+            <div class="drow t-body hl"><span class="fill">Edit task</span><span class="kbd">Space</span></div>
+            <div class="drow t-body"><span class="fill">Due today</span><span class="kbd">T</span></div>
+            <div class="drow t-body"><span class="fill">Task actions</span><span class="kbd">›</span></div>
+            <div class="drow t-body"><span class="fill">Quit taskboard</span><span class="kbd">Ctrl+⇧+q</span></div>
+          </div>
+          <div class="flyout">
+            <div class="drow t-body"><span class="fill">Move task up</span></div>
+            <div class="drow t-body hl"><span class="fill">Delete task</span><span class="kbd">Del</span></div>
+            <div class="drow t-body"><span class="fill">Create timer</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ scene: the timer-setter popover twin ============ -->
+<h3>1.3 — Scene C: the timer-setter popover twin over the board (today)</h3>
+<div class="panes">
+  <div class="pane dk"><h4>Dark — current</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="timerpanel">
+            <div class="presets"><span>25m</span><span class="on">50m</span><span>90m</span></div>
+            <div class="tfield t-body mono">00:50</div>
+            <div class="fhint t-cap" style="color:var(--text-secondary);text-align:center">quick presets are quick-fill, not auto-commit</div>
+            <div class="tcommit t-body">Start timer</div>
+          </div>
+        </div>
+        <div class="callout" style="left:calc(124*var(--u));top:calc(48*var(--u));width:calc(182*var(--u));height:calc(132*var(--u))"><span class="tag">popover, no wash</span></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="timerpanel">
+            <div class="presets"><span>25m</span><span class="on">50m</span><span>90m</span></div>
+            <div class="tfield t-body mono">00:50</div>
+            <div class="fhint t-cap" style="color:var(--text-secondary);text-align:center">quick-fill, not auto-commit</div>
+            <div class="tcommit t-body">Start timer</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pane lt"><h4>Light — current</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="timerpanel">
+            <div class="presets"><span>25m</span><span class="on">50m</span><span>90m</span></div>
+            <div class="tfield t-body mono">00:50</div>
+            <div class="fhint t-cap" style="color:var(--text-secondary);text-align:center">quick presets are quick-fill, not auto-commit</div>
+            <div class="tcommit t-body">Start timer</div>
+          </div>
+        </div>
+        <div class="callout" style="left:calc(124*var(--u));top:calc(48*var(--u));width:calc(182*var(--u));height:calc(132*var(--u))"><span class="tag">popover, no wash</span></div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="timerpanel">
+            <div class="presets"><span>25m</span><span class="on">50m</span><span>90m</span></div>
+            <div class="tfield t-body mono">00:50</div>
+            <div class="fhint t-cap" style="color:var(--text-secondary);text-align:center">quick-fill, not auto-commit</div>
+            <div class="tcommit t-body">Start timer</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 2. option A ================= -->
+<h2 id="optA">2 — Option A: a translucent tint scrim (the existing <code>Theme.scrim</code> token)</h2>
+<p class="opt-label">The wash the modal dialogs already wear, drawn under every independent overlay.
+<span class="rec-badge">RECOMMENDED (light) · BASE (dark)</span></p>
+<p class="opt-trade"><strong>Values</strong>: reuse <code>Theme.scrim</code> verbatim — dark
+<code>#0b0d12 @ 0x80</code> (50.2% alpha), light <code>#1a1c22 @ 0x80</code>. Zero new tokens; the modal
+family's proven look. <strong>Measured contrast (WCAG 2.x relative luminance)</strong>:</p>
+<table>
+  <tr><th>Measurement</th><th>Dark</th><th>Light</th></tr>
+  <tr><td>Backdrop's own text, before → under the wash</td><td class="num">15.03:1 → 15.69:1</td><td class="num">12.63:1 → 3.81:1</td></tr>
+  <tr><td>Panel silhouette (<code>surface-raised</code> vs what shows through)</td><td class="num">1.26:1 → 1.32:1</td><td class="num">1.14:1 → 2.90:1</td></tr>
+  <tr><td>Panel's <code>text-primary</code> vs what shows through (figure-ground)</td><td class="num">15.03:1 → 15.69:1</td><td class="num">12.63:1 → 3.81:1</td></tr>
+  <tr><td>Panel ring (<code>focus-ring</code> 2px) vs what shows through</td><td class="num">≈4.9:1</td><td class="num">≈1.5:1 (the ring is dark-on-dark there — the shadow carries light)</td></tr>
+</table>
+<p class="opt-trade"><strong>The honest finding this option must carry</strong>: on the dark palette the tint
+is <em>nearly invisible</em> — the window is already darker than the wash can push it, so the backdrop text's
+contrast actually <em>rises</em> (15.03 → 15.69:1) and the silhouette moves 1.26 → 1.32:1. The "close this
+first" cue on dark is weak under ANY tint (see the table in §5). On light it works exactly as the modals
+prove: the backdrop visibly flattens (12.63 → 3.81:1). <strong>Trade-offs</strong>: kiosk cost ≈ nil (one
+alpha-blended rectangle; the modal family already pays it — and these surfaces are desktop-qualified, the
+undo picker is kiosk-inert outright); light-palette contrast good; the focus-overlay interaction: a second
+independent opened over the focus overlay double-scrims (composite ≈ <code>#0D0F14</code> dark /
+<code>#535459</code> light — backdrop text 15.94:1 / 1.67:1; acceptable, no cap needed); goldens: the three
+<code>action-menu-*.png</code> goldens shift IF the menu counts as a scrimmed independent (Q5).</p>
+
+<div class="panes">
+  <div class="pane dk"><h4>A — dark (token tint @ 50.2%)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — the wash barely reads on this palette (measured above)</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim A"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">Look closely: the backdrop is a hair darker (bg #14161c → #0F1117). That is the whole effect on dark.</div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim A"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim A"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pane lt"><h4>A — light (token tint @ 50.2%)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — the modal-proven wash</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim A"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">The backdrop visibly recedes (page text 12.63 → 3.81:1); the panel reads as the one live island (silhouette 2.90:1).</div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim A"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim A"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- the strip on the menu scene -->
+<h3>2.1 — Option A on the menu scene (compact strip, scale 1.0 — 1x)</h3>
+<div class="panes">
+  <div class="pane dk" style="min-width:520px;flex:1 1 520px"><h4>A — dark, menu over the editor</h4>
+    <div class="spec">
+      <div class="app">
+        <div class="tb"><span class="t-title" style="font-size:calc(15*var(--u)); white-space:nowrap; overflow:hidden">a very long ascii task title that overflows…</span></div>
+        <div class="td-rows">
+          <div class="td-row"><span class="lab">Stack</span><div class="fill"></div></div>
+          <div class="td-row"><span class="lab">Importance</span><div class="fill"></div></div>
+          <div class="td-row"><span class="lab">Labels</span><div class="fill"></div></div>
+        </div>
+        <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+        <div class="edpanel">
+          <div class="flab">Due date entry</div>
+          <div class="edfield">2026-11-07<span style="margin-left:auto;color:var(--text-secondary)">×</span></div>
+          <div class="fhint">sets 2026-11-07</div>
+        </div>
+        <div class="scrim A"></div>
+        <div class="menupanel">
+          <div class="drow t-body hl"><span class="fill">Edit task</span><span class="kbd">Space</span></div>
+          <div class="drow t-body"><span class="fill">Due today</span><span class="kbd">T</span></div>
+          <div class="drow t-body"><span class="fill">Task actions</span><span class="kbd">›</span></div>
+          <div class="drow t-body"><span class="fill">Quit taskboard</span><span class="kbd">Ctrl+⇧+q</span></div>
+        </div>
+        <div class="flyout">
+          <div class="drow t-body"><span class="fill">Move task up</span></div>
+          <div class="drow t-body hl"><span class="fill">Delete task</span><span class="kbd">Del</span></div>
+          <div class="drow t-body"><span class="fill">Create timer</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="cap">Note the editor panel under the wash: it recedes too (it is "behind" the menu). On dark the effect is again minimal.</div>
+  </div>
+  <div class="pane lt" style="min-width:520px;flex:1 1 520px"><h4>A — light, menu over the editor</h4>
+    <div class="spec">
+      <div class="app">
+        <div class="tb"><span class="t-title" style="font-size:calc(15*var(--u)); white-space:nowrap; overflow:hidden">a very long ascii task title that overflows…</span></div>
+        <div class="td-rows">
+          <div class="td-row"><span class="lab">Stack</span><div class="fill"></div></div>
+          <div class="td-row"><span class="lab">Importance</span><div class="fill"></div></div>
+          <div class="td-row"><span class="lab">Labels</span><div class="fill"></div></div>
+        </div>
+        <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+        <div class="edpanel">
+          <div class="flab">Due date entry</div>
+          <div class="edfield">2026-11-07<span style="margin-left:auto;color:var(--text-secondary)">×</span></div>
+          <div class="fhint">sets 2026-11-07</div>
+        </div>
+        <div class="scrim A"></div>
+        <div class="menupanel">
+          <div class="drow t-body hl"><span class="fill">Edit task</span><span class="kbd">Space</span></div>
+          <div class="drow t-body"><span class="fill">Due today</span><span class="kbd">T</span></div>
+          <div class="drow t-body"><span class="fill">Task actions</span><span class="kbd">›</span></div>
+          <div class="drow t-body"><span class="fill">Quit taskboard</span><span class="kbd">Ctrl+⇧+q</span></div>
+        </div>
+        <div class="flyout">
+          <div class="drow t-body"><span class="fill">Move task up</span></div>
+          <div class="drow t-body hl"><span class="fill">Delete task</span><span class="kbd">Del</span></div>
+          <div class="drow t-body"><span class="fill">Create timer</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="cap">The whole stack below the menu (task view + editor overlay) recedes together — the "menu is the mode now" takeover reads at a glance.</div>
+  </div>
+</div>
+
+<!-- ================= 3. option B ================= -->
+<h2 id="optB">3 — Option B: a blur/desaturate scrim — <span class="ni-badge">NOT IMPLEMENTABLE AS SHOWN on Slint 1.18.1</span></h2>
+<p class="opt-trade"><strong>The honest state of the art (evidence-checked in the pinned registry sources)</strong>:
+Slint gained a <code>backdrop-blur</code> property in <strong>1.19</strong> — it does not exist in the 1.18.1
+compiler this workspace pins (<code>i-slint-compiler-1.18.1</code> has no <code>backdrop</code> symbol at all;
+<code>i-slint-compiler-1.19.1/builtin_elements.rs</code> documents it: Rectangle-only, and
+<em>&ldquo;Currently only supported by the Skia renderer; other renderers draw the rectangle without the
+blur&rdquo;</em> plus <em>&ldquo;Blurring is expensive: it re-reads and filters every pixel beneath the
+rectangle each time the area is redrawn&rdquo;</em>). This app uses Slint's <strong>default features</strong>
+— the <code>femtovg</code> + <code>software</code> renderers — so a real blur needs BOTH a Slint 1.19+ bump
+AND enabling the Skia renderer feature: a dependency + platform decision far beyond a scrim (Skia is a heavy
+dependency; the kiosk low-power boxes pay renderer cost app-wide). The first cell below mocks what a blur
+<em>would look like</em> (CSS <code>backdrop-filter</code>) — treat it as a picture of a possible future, not
+a proposal implementable today. The second cell is B's <strong>implementable equivalent on 1.18.1</strong>:
+a stronger tint (dark <code>#0b0d12 @ 72%</code>, light <code>#1a1c22 @ 66%</code>) — which the measurements
+show still barely moves dark (silhouette 1.33:1) while over-darkening light (page text 12.63 → 2.30:1, murkier
+than the modals' proven look).</p>
+
+<h3>3.1 — B as mocked (CSS blur stand-in) and B's implementable fallback (stronger tint)</h3>
+<div class="panes">
+  <div class="pane dk"><h4>B — dark: blur mock (future) | stronger-tint fallback (1.18.1-real)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — LEFT: blur as mocked (not implementable) · RIGHT: 72% tint (implementable, still near-invisible on dark)</div>
+      <div class="spec" style="display:flex;gap:18px">
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim Bmock"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim Bf"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">LEFT is a browser-only picture: Slint 1.18.1 cannot blur what is behind a rectangle. RIGHT (72% ink) measurably silhouettes 1.33:1 on dark — the tint channel saturates.</div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x — blur mock | 72% tint</div>
+      <div class="spec" style="display:flex;gap:18px">
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim Bmock"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim Bf"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pane lt"><h4>B — light: blur mock (future) | stronger-tint fallback (1.18.1-real)</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x — LEFT: blur as mocked · RIGHT: 66% tint (implementable; heavier than the modals' look)</div>
+      <div class="spec" style="display:flex;gap:18px">
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim Bmock"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim Bf"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">RIGHT: the 66% tint pushes the page to near-murk (text 12.63 → 2.30:1, silhouette 4.80:1) — stronger than the modal look; the token's 50.2% is the tuned point.</div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec" style="display:flex;gap:18px">
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim Bmock"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+        <div class="app" style="flex:1">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="scrim Bf"></div>
+          <div class="dlg">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 4. option C ================= -->
+<h2 id="optC">4 — Option C: no scrim — a stronger elevation on the independent panel itself</h2>
+<p class="opt-trade"><strong>The shape</strong>: keep the backdrop untouched; deepen the panel's own elevation —
+shadow-blur doubled (12 → 24px), the shadow ink darkened to a new <code>shadow-strong</code> token (dark
+<code>#0b0d12</code>, light <code>#5f6368</code> — proposed values, Q4's token question), plus a 1px grey
+(<code>Theme.border</code>) inner rim alongside the blue ring. <strong>Measured</strong>: backdrop text
+contrast unchanged (15.03:1 dark / 12.63:1 light); panel silhouette unchanged vs the page but the perceived
+"lift" increases. <strong>Trade-offs</strong>: cheapest to render (a bigger shadow band, no full-screen
+layer at all); zero double-scrim interaction with the focus overlay (nothing is drawn over it); BUT the
+"close this first" communication is the weakest of the three — nothing marks the backdrop inert, which is
+exactly the cue the operator asked to see; and on light a shadow barely reads (light pages give shadows
+little contrast — #5f6368 ink helps, see the cells); goldens: the <code>action-menu-*.png</code> goldens
+shift only if the menu panel joins the elevation change (Q5's scope question again — the menu is drawn here
+for completeness with the elevation applied).</p>
+
+<div class="panes">
+  <div class="pane dk"><h4>C — dark: deepened shadow + grey rim, backdrop untouched</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg elev">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">On dark a deeper shadow reads as a glow-gap around the panel — modest but real.</div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg elev">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg elev">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pane lt"><h4>C — light: deepened shadow + grey rim, backdrop untouched</h4>
+    <div class="cellrow s10 z1"><div class="cell-label">scale 1.0 — 1x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg elev">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">On light the darker shadow ink finally gives the panel a visible lift — but the backdrop's controls stay at full "live" contrast.</div>
+    </div>
+    <div class="cellrow s10 z2"><div class="cell-label">scale 1.0 — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+            <div class="card"><div class="rowlabel">Tracked</div><div class="t-body">task-1</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg elev">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cellrow s05 z2"><div class="cell-label">scale 0.5 (kiosk scale) — 2x</div>
+      <div class="spec">
+        <div class="app">
+          <div class="tb"><span class="t-title" style="font-size:calc(16*var(--u))">Today</span>
+            <div class="seg"><span>Board</span><span class="on">Today</span></div><div class="chip mono">0</div></div>
+          <div class="content">
+            <div class="card"><div class="done t-body t-sem">Day review: done ✓</div><div class="sub">2026-12-04 reviewed.</div></div>
+          </div>
+          <div class="statusbar"><span class="dot"></span>Idle<span class="right">task-1 · 12m</span></div>
+          <div class="dlg elev">
+            <div class="dhead t-cap">Undo history</div>
+            <div class="drow t-body hl"><span class="fill">Undo</span></div>
+            <div class="drow t-body"><span class="fill">Redo</span></div>
+            <div class="dhead t-cap">Undo steps</div>
+            <div class="drow t-body"><span class="fill">Undo — set due date on task-1</span><span class="kbd">⏎</span></div>
+            <div class="drow t-body hl"><span class="fill">Undo — moved task-1 to Today</span><span class="kbd">⏎</span></div>
+            <div class="dhead t-cap">Branches</div>
+            <div class="drow t-body"><span class="fill">Branch — before the quota edit</span><span class="kbd">⏎</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 5. comparison ================= -->
+<h2>5 — The trade-offs side by side (measured)</h2>
+<table>
+  <tr><th></th><th>Current (no backdrop)</th><th>A — token tint @ 50.2%</th><th>B — blur (mock only)</th><th>B-fallback — stronger tint</th><th>C — elevation only</th></tr>
+  <tr><td><strong>Dark: backdrop text (was 15.03:1)</strong></td><td class="num">15.03:1 (full "live")</td><td class="num">15.69:1 — <em>no cue</em></td><td class="num">texture cue, strong</td><td class="num">15.82:1 — <em>no cue</em></td><td class="num">15.03:1 — <em>no cue</em></td></tr>
+  <tr><td><strong>Dark: panel silhouette (was 1.26:1)</strong></td><td class="num">1.26:1</td><td class="num">1.32:1</td><td class="num">blur halo, strong</td><td class="num">1.33:1</td><td class="num">1.26:1 + deep shadow band</td></tr>
+  <tr><td><strong>Light: backdrop text (was 12.63:1)</strong></td><td class="num">12.63:1 (full "live")</td><td class="num">3.81:1 — clear "inert" cue</td><td class="num">blur + tint, strong</td><td class="num">2.30:1 — strong but murky</td><td class="num">12.63:1 — <em>no cue</em></td></tr>
+  <tr><td><strong>Light: panel silhouette (was 1.14:1)</strong></td><td class="num">1.14:1</td><td class="num">2.90:1</td><td class="num">high</td><td class="num">4.80:1</td><td class="num">1.14:1 + shadow band</td></tr>
+  <tr><td><strong>Kiosk/low-power cost</strong></td><td>—</td><td>nil (one alpha rect; modals already pay it; these surfaces are desktop-qualified)</td><td>high IF ever enabled (per-pixel re-filter each redraw — and only the Skia renderer can at all; kiosk pays renderer cost app-wide)</td><td>nil (same as A)</td><td>nil (a wider shadow band)</td></tr>
+  <tr><td><strong>Light-palette contrast risk</strong></td><td>panel page-vs-page 1.14:1 silhouette (today's weakness)</td><td>none — improves to 2.90:1</td><td>none</td><td>over-darkening (murk); border token falls to 1.13:1</td><td>silhouette stays 1.14:1 — the shadow does the work alone</td></tr>
+  <tr><td><strong>Focus-overlay interaction (a second independent over the focus overlay's own scrim)</strong></td><td>none</td><td>double-scrim composite ≈ #0D0F14 dark / #535459 light — backdrop text 15.94:1 / 1.67:1; no cap needed</td><td>blur-over-scrim (renderer-dependent semantics — unknown on a future Slint; a probe would be needed)</td><td>same shape as A, darker (#535459 → deeper)</td><td>none — nothing drawn over the focus scrim</td></tr>
+  <tr><td><strong>Goldens touched</strong></td><td>—</td><td><code>action-menu-1.0-{600,1000,1500}.png</code> IF the menu is scrimmed (Q5); zero otherwise (no golden captures the undo picker / timer-setter / menu-over-editor)</td><td>same as A</td><td>same as A</td><td><code>action-menu-*.png</code> IF the menu panel joins the elevation (Q5); zero otherwise</td></tr>
+  <tr><td><strong>Implementation surface</strong></td><td>—</td><td>flip the existing knob (the modal family's <code>scrim</code> arm) on the independent mounts — the smallest possible diff</td><td>Slint 1.19+ bump + Skia renderer feature + a blur token + a probe (a dependency decision, not a styling one)</td><td>one new token (e.g. <code>scrim-strong</code>) + the same knob</td><td>one new token (e.g. <code>shadow-strong</code>) + the host panel's shadow bindings</td></tr>
+  <tr><td><strong>Communicates "close this first"</strong></td><td>no</td><td>yes on light; barely on dark</td><td>yes on both (if it existed)</td><td>yes on light; barely on dark</td><td>weakly on both (lift cue only)</td></tr>
+</table>
+
+<div class="banner ruled">
+  <strong>Recommendation.</strong>
+  Take <strong>A (the existing <code>Theme.scrim</code> token) as the base</strong> — zero new tokens, the
+  modal family's proven wash, an alpha-blend cost the app already pays, and on light it delivers exactly the
+  "close this before doing anything else" read (12.63 → 3.81:1 backdrop flattening, 2.90:1 silhouette).
+  Pair it with <strong>C's deepened elevation as the dark-palette carrier</strong> if you want dark to have
+  more than today's cues — the numbers are blunt that <em>no tint can communicate on the dark palette</em>
+  (the window is already near-black; every tint variant moves the backdrop text contrast UP, not down), so
+  dark's honest options are "accept the subtle wash" (A alone) or "add the lift" (A+C). <strong>B is
+  rejected for this codebase state</strong>: the blur property does not exist in the pinned Slint 1.18.1,
+  and the path to it (1.19+ bump + Skia renderer) is a dependency/platform decision with real kiosk cost —
+  file it to the future, not to this ruling. The visual change itself remains yours to approve (Q1/Q2
+  below); nothing here is wired.
+</div>
+
+<!-- ================= 6. questions ================= -->
+<h2 id="questions">6 — What the operator must decide (numbered; answer by number)</h2>
+<table>
+  <tr><th>#</th><th>Question</th><th>Options / default if unanswered</th></tr>
+  <tr><td><strong>Q1</strong></td><td><strong>Which surfaces get the backdrop?</strong> The modality-rule set is: the undo picker, the menu (including opened over a plain view — the menu is <em>always</em> over something), and the three popovers (timer-setter, habit-quota, habit-pause).</td><td>(i) all of the set, whenever open (the menu goldens re-baseline); (ii) only when something was actually settled underneath (a "takeover happened" flag — spares the plain-view menu, keeps the three <code>action-menu</code> goldens); (iii) undo picker only (the named example). Default if unanswered: (i).</td></tr>
+  <tr><td><strong>Q2</strong></td><td><strong>Which visual?</strong></td><td>(i) A alone — the token wash, accept its subtlety on dark; (ii) A + C — the wash everywhere, the deepened elevation carrying dark (the recommendation); (iii) C only — no wash at all; (iv) B — the real blur (opens the Slint 1.19+/Skia dependency decision first, Q6). Default if unanswered: keep the current look (no change) — this ask was a mockup, not an approval.</td></tr>
+  <tr><td><strong>Q3</strong></td><td><strong>Token policy if a wash is approved</strong></td><td>(i) reuse <code>Theme.scrim</code> verbatim (zero new tokens; A); (ii) mint <code>scrim-strong</code> for the independents (the B-fallback values); (iii) per-palette mix (token on light, <code>scrim-strong</code> on dark). Default: (i).</td></tr>
+  <tr><td><strong>Q4</strong></td><td><strong>If C is taken: the shadow tokens</strong></td><td>(i) mint <code>shadow-strong</code> (proposed values dark <code>#0b0d12</code>, light <code>#5f6368</code>; blur 24px = 2× <code>shadow-blur</code>) applied only to the independent panels; (ii) retune the shared <code>shadow-blur</code>/<code>shadow-color</code> for every panel (the modals shift too — a bigger golden blast). Default: (i).</td></tr>
+  <tr><td><strong>Q5</strong></td><td><strong>Golden budget</strong></td><td>A wash or elevation on the menu shifts the three committed <code>action-menu-*.png</code> goldens (the only goldens any option can touch; the undo picker / timer-setter / quota / menu-over-editor have none). Accept the re-baseline, or scope the change to exclude the menu (Q1(ii)/Q1(iii) do that). Default: accept (the goldens then re-baseline in the same PR, cause recorded per golden).</td></tr>
+  <tr><td><strong>Q6</strong></td><td><strong>Timing and the blur future</strong></td><td>(i) ride the visual into stage B's branch (one more commit after B3); (ii) a separate visual chunk after stage B lands (keeps stage B pixel-inert as planned — the stage-B chunks assert zero golden deltas, so (ii) is the plan-compatible default); (iii) also file the Slint 1.19+/Skia blur path as a <code>backlog:</code> issue for a future dependency round. Default: (ii) + (iii).</td></tr>
+</table>
+
+<!-- ================= 7. ledger ================= -->
+<h2>7 — Verification ledger (measured vs approximated)</h2>
+<table>
+  <tr><th>Element</th><th>Status</th><th>Basis</th></tr>
+  <tr><td>Palette + scrim token values (both palettes)</td><td>verbatim</td><td><code>crates/taskboard-ui-slint/ui/theme.slint</code> (<code>scrim: #0b0d1280</code>) and <code>src/palette.rs</code> <code>Palette::LIGHT</code> (<code>scrim: 0x1a1c2280</code>); alpha 0x80 = 50.2%</td></tr>
+  <tr><td>Dialog panel chrome (fill, 8px radius, 2px focus-ring border, 12px <code>surface-hover</code> shadow)</td><td>verbatim from source, render approximated</td><td><code>ui/widgets/modal-dialog-host.slint</code> (panel block) — the undo picker mounts on this host with <code>scrim: false</code> (<code>ui/app-window.slint:1903–1905</code>)</td></tr>
+  <tr><td>Menu + fly-out panel chrome (MenuShell: same ring/shadow, radius-medium)</td><td>verbatim from source, render approximated</td><td><code>ui/widgets/menu-shell.slint:29-36</code>; the <code>action-menu-1.0-*.png</code> goldens used as the visual reference</td></tr>
+  <tr><td>All three scene compositions (backdrop slices, row labels, panel contents)</td><td>approximated from source</td><td>no committed golden captures the undo picker, the timer-setter, or the menu-over-editor state; rows drawn at the tokens' real sizes with a uniform 28px pitch (MenuRow height is consumer-set)</td></tr>
+  <tr><td>Option A/B-fallback scrim composites and every contrast number</td><td>measured</td><td>WCAG 2.x relative-luminance computation over the exact token values (alpha-composited per CSS/Slint alpha-over semantics); the same arithmetic the M2c sheet's contrast pairs used</td></tr>
+  <tr><td>Option B's blur cells</td><td>approximated — <strong>not implementable as shown</strong></td><td>CSS <code>backdrop-filter</code> stand-in; Slint 1.18.1 has no <code>backdrop-blur</code> (added in 1.19; Skia-renderer-only; documented per-redraw pixel cost) — checked in the pinned registry sources <code>i-slint-compiler-1.18.1</code> (absent) vs <code>i-slint-compiler-1.19.1/builtin_elements.rs</code> (present)</td></tr>
+  <tr><td>Option C's deepened shadow/rim values</td><td>proposed (not landed tokens)</td><td><code>shadow-strong</code> dark #0b0d12 / light #5f6368, blur 24px — operator tokens to approve (Q4)</td></tr>
+  <tr><td>Slint antialiasing at borders/corners at any scale</td><td>approximated</td><td>browser rendering differs from Skia/femtovg by up to half a pixel on curves</td></tr>
+</table>
+
+<p class="meta" style="margin-top:24px">#1254 stage-1 design artefact · branch <code>feat/ui-m3b-round-plans</code> ·
+companion note <code>.artifacts/reports/2026-12-04-independent-overlay-scrim-mockups-report.md</code> ·
+stacking-contract ruling record: <code>.artifacts/plans/2026-12-04-m3b-overlay-stacking-contract-ux-plan.md</code> §2.</p>
+
+</body>
+</html>
