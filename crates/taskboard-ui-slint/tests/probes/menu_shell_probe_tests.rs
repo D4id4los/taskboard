@@ -530,3 +530,58 @@ fn us1_s2_disabled_menu_row_hover_without_invoke() {
         );
     });
 }
+
+// ---- T6: the D-M3 physical-grab probe (#870 stage A's evidence) -----
+
+/// Dispatches one raw key press through the window's real delivery
+/// path (the journey driver's injection shape, scoped to the probe).
+fn dispatch_key_press(window: &MenuShellProbe, key: &str) {
+    window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+            text: slint::SharedString::from(key),
+        });
+}
+
+/// `#870` stage A's U-1 evidence: the D-M3 grab (the ui-r8 US-3/W-3
+/// attempt — an init grab plus a nonce re-grab onto a menu row scope,
+/// removed in round-9 chunk 17) against the hosted-mount grammar on
+/// the null platform. The probe mounts the host fresh (the grab fires
+/// in the mount frame), settles the layout, and delivers one raw key.
+///
+/// The LAW assertion: the root capture ALWAYS sees the key — the
+/// capture tunnel visits the focused item's ancestors (§5.1), so a
+/// physically focused row inside the key scope never dead-ends the
+/// single key path. A zero capture count would be the D-M3 dead-end
+/// reproduced on the hosted mount — the finding that routes back to
+/// the operator (this assert fails loudly; it is never weakened).
+/// The grab's stickiness is recorded, not judged: either outcome
+/// feeds #870's residual ruling.
+///
+/// Recorded outcome (2026-12-04, this box, the null platform): the
+/// probe PASSES — the capture receives the raw key with the grab
+/// armed (observed with and without the root scope's init focus), so
+/// the D-M3 dead-end does NOT reproduce on the hosted-mount grammar
+/// and the #870 residual shrinks per the M3b menu key-scope plan's
+/// stage-A step 2 (close-as-resolved is the firming recommendation).
+#[test]
+fn the_dm3_grab_never_dead_ends_the_root_capture_on_the_hosted_mount() {
+    run_probe(|window| {
+        window.set_grab_host_open(true);
+        settle(window);
+        let grab_stuck = window.get_grab_row_focused();
+
+        dispatch_key_press(window, "j");
+        advance_probe_clock(0);
+        let capture_saw = window.get_grab_capture_count();
+        let row_saw = window.get_grab_row_key_count();
+
+        assert!(
+            capture_saw >= 1,
+            "the raw key never reached the root capture with the D-M3 \
+             grab armed (grab stuck: {grab_stuck}, row's own handler \
+             saw: {row_saw}) — the #870 dead-end reproduces on the \
+             hosted-mount grammar"
+        );
+    });
+}

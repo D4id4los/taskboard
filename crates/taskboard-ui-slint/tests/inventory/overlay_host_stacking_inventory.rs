@@ -45,7 +45,7 @@ fn blanked_rust(relative: &str) -> Blanked {
 /// source — the whole window-level host family mounts inside it, so
 /// every scan below is bounded by it (imports and the pre-chrome
 /// declarations can never vote).
-fn key_root_span(src: &Blanked) -> (usize, usize) {
+pub(crate) fn key_root_span(src: &Blanked) -> (usize, usize) {
     let marker = "key-root := FocusScope";
     let head = src
         .text
@@ -74,7 +74,7 @@ fn block_after(src: &Blanked, at: usize) -> (usize, usize) {
 /// of `Name {` occurrences). Only the four window-level host-family
 /// names are scanned — plain elements inside panels are out of
 /// boundary, and the import block lives outside key-root.
-fn host_heads(src: &Blanked, span: (usize, usize), name: &str) -> Vec<usize> {
+pub(crate) fn host_heads(src: &Blanked, span: (usize, usize), name: &str) -> Vec<usize> {
     let mut out = Vec::new();
     let mut from = span.0;
     while let Some(rel) = src.text[from..span.1].find(name) {

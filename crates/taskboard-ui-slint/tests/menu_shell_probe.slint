@@ -295,4 +295,81 @@ export component MenuShellProbe inherits Window {
             root.action-menu-invoke-count += 1;
         }
     }
+
+    // ---- T6: the D-M3 physical-grab fixture (#870 stage A's probe) ------
+    // The hosted-mount grammar replica: a root key scope (the §5.1
+    // capture-tunnel observation point) wrapping an AnchoredOverlayHost
+    // whose panel row carries the D-M3 grab VERBATIM (the ui-r8
+    // US-3/W-3 attempt: an init grab plus a nonce re-grab onto the
+    // row scope — removed from the ActionMenu in round-9 chunk 17).
+    // The probe records whether the grab sticks across the layout
+    // realization and whether a raw key still reaches the root
+    // capture — EVIDENCE for #870's residual ruling, never a fix
+    // (the production markup stays untouched).
+    //
+    // The WHOLE subtree is mount-gated (the T4 discipline: a mounted
+    // window-level subtree shadows the sibling fixtures' pointer
+    // fixtures — "the later sibling's underlay would otherwise shadow
+    // the earlier one's"); arming `grab-host-open` mounts it fresh,
+    // which puts the row's init grab exactly in the mount frame (the
+    // D-M3 "same frame the menu opens" shape).
+    in-out property <bool> grab-host-open: false;
+    in-out property <int> grab-rows-focus-nonce: 0;
+    // The keys the root capture tunnel consumed (any phase).
+    in-out property <int> grab-capture-count: 0;
+    // The keys the grabbed row scope saw on its own handler.
+    in-out property <int> grab-row-key-count: 0;
+    // The grab's stickiness (the null platform's layout-realization
+    // question, the D-M3 failure mode) — mirrored from inside the
+    // mount-gated subtree (the element id is conditional).
+    in-out property <bool> grab-row-focused: false;
+
+    if (root.grab-host-open): probe-key-root := FocusScope {
+        width: 100%;
+        height: 100%;
+        capture-key-pressed(event) => {
+            root.grab-capture-count += 1;
+            // The observer never consumes: delivery continues to the
+            // focused item exactly as the app-window's reject does.
+            reject
+        }
+        grab-host := AnchoredOverlayHost {
+            open: root.grab-host-open;
+            anchor-x: Theme.space-15;
+            anchor-y: Theme.space-15;
+            anchor-width: Theme.space-6 * 3;
+            anchor-height: Theme.space-6;
+            viewport-width: root.width;
+            viewport-floor: root.height;
+            panel-preferred-width: Theme.space-15 * 2;
+            walk-stops: 1;
+            dismissed => { }
+            probe-grab-row := FocusScope {
+                width: 100%;
+                height: 100%;
+                // The grab's stickiness mirror (the window-level
+                // property reads it; the element id is conditional).
+                changed has-focus => {
+                    root.grab-row-focused = self.has-focus;
+                }
+                // The D-M3 grab verbatim (024dadb3's row scope):
+                // the mount grabs the row scope, the nonce re-grabs.
+                init => {
+                    self.focus();
+                }
+                property <int> watch-rows-focus: root.grab-rows-focus-nonce;
+                changed watch-rows-focus => {
+                    self.focus();
+                }
+                key-pressed(event) => {
+                    root.grab-row-key-count += 1;
+                    reject
+                }
+                Rectangle {
+                    background: Theme.surface-raised;
+                }
+            }
+        }
+    }
 }
+
