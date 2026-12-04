@@ -2,7 +2,7 @@
 // The theme module: the *only* place colours, font attributes, and
 // base-dimension arithmetic live (design §3.1). Everything is defined
 // against `base-scale`, the root multiplier pushed from `[ui] scale` at
-// window construction. The 14 `in-out` colour literals below are the
+// window construction. The 16 `in-out` colour literals below are the
 // DARK palette's pre-push boot defaults (#1437 D2): the authoritative
 // palette data lives in Rust (`src/palette.rs`, `Palette::DARK`
 // verbatim + `Palette::LIGHT`), pushed at window construction and
@@ -45,7 +45,16 @@ export global Theme {
     // panels, selected paints). There is no raised-again step: any new
     // paint above `surface-raised` must stay distinct from
     // `surface-hover`'s guard below, which boxes the arithmetic (the
-    // r2 visual-identity plan §2.1).
+    // r2 visual-identity plan §2.1). The ladder also sinks one step
+    // below `background` (M2c D-1, #1708): `surface-sunken` is the
+    // sunken interior track of option-switcher containers (what the
+    // unselected segments show), and `selection-fill` is the selected
+    // segment's fill — the per-palette selection anchor (dark ≡
+    // surface-raised's value, light ≡ background's value: the
+    // "selected pops out of the sunken track" metaphor; the pair vs
+    // the track measures 1.31:1 dark / 1.29:1 light, pinned by the
+    // token tests). The palette data carries the asymmetry; widgets
+    // bind one token.
     in-out property <color> background: #14161c;
     in-out property <color> surface: #1d2028;
     in-out property <color> surface-raised: #262a35;
@@ -54,6 +63,12 @@ export global Theme {
     // surface→surface-raised step against both parents (locked by the
     // token tests' distinctness guard).
     in-out property <color> surface-hover: #303545;
+    // The sunken track (M2c D-1, #1708): one step *below* background —
+    // option-switcher containers sink to it, and the unselected
+    // segments show it while the selected segment pops out with
+    // `selection-fill`.
+    in-out property <color> surface-sunken: #101218;
+    in-out property <color> selection-fill: #262a35;
     in-out property <color> text-primary: #e8eaf0;
     in-out property <color> text-secondary: #a6abbd;
     in-out property <color> border: #7b8297;
@@ -132,6 +147,11 @@ export global Theme {
 
     // ---- Radii & focus ------------------------------------------------
     out property <length> radius-small: 4px * base-scale;
+    // The inner-radius recipe (M2c D-1, #1708): a selection fill inset
+    // by the focus ring meets the ring's inner curve exactly at
+    // `radius-small − focus-ring-width` — no corner sliver between
+    // fill and ring.
+    out property <length> radius-inner: Theme.radius-small - Theme.focus-ring-width;
     out property <length> radius-medium: 8px * base-scale;
     out property <length> focus-ring-width: 2px * base-scale;
 
