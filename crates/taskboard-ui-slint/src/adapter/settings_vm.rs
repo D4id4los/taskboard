@@ -53,6 +53,14 @@ pub(in crate::adapter) struct StatusPanelVm {
 
 #[derive(Debug, Default)]
 pub(in crate::adapter) struct SettingsVm {
+    /// The last `OnRestart` knob commit's deferred-application fact
+    /// (#819, US-57): stamped at the `Snapshot` reply's settle from
+    /// the committed key's registry verdict (the reply's own
+    /// `applies` map — the app is the authority); cleared by the next
+    /// send (one outstanding edit's fact) and never armed by a non-Ok
+    /// fold. Mirrored onto `SettingsModel.restart-pending` at the
+    /// push.
+    pub(in crate::adapter) restart_pending: bool,
     pub(in crate::adapter) draft: ConnectionDraft,
     pub(in crate::adapter) rows: Vec<ConnectorInfo>,
     /// Connector name → down-override (the `ConnectorLost`/
@@ -180,6 +188,10 @@ impl SettingsVm {
             tracing::warn!("request channel full or closed; settings op dropped");
             return false;
         }
+        // The marker's clear (US-57/S3, #819): one outstanding edit's
+        // fact — the next commit's send disarms the previous one's
+        // restart marker (never a stale banner).
+        self.restart_pending = false;
         self.pending = Some(kind);
         busy_target.clone_into(&mut self.busy_target);
         self.replies.push(reply);
@@ -442,6 +454,50 @@ impl GeneralField {
                 .map(u32::to_string)
                 .collect::<Vec<_>>()
                 .join(", "),
+        }
+    }
+}
+
+impl requests::Field {
+    /// The dotted config key each editor `Field` writes (#819): the
+    /// apply registry's and the reply snapshot's `applies` map's
+    /// comparison term — the same keys the app-side registry uses.
+    /// The connection-form fields never ride an editor writer (an
+    /// empty key matches no `applies` entry, so the verdict fold
+    /// stays typed-false for them by construction).
+    pub(in crate::adapter) fn dotted_key(self) -> &'static str {
+        match self {
+            Self::DayStart => "preferences.day_start_time",
+            Self::RemindersEnabled => "reminders.enabled",
+            Self::TickSecs => "reminders.tick_secs",
+            Self::ReminderSink => "reminders.sink",
+            Self::ReminderBefore => "reminders.default_before",
+            Self::PollInterval => "sync.poll_interval_secs",
+            Self::BackoffInitial => "sync.backoff_initial_secs",
+            Self::BackoffMax => "sync.backoff_max_secs",
+            Self::DueSoonDays => "ui.due_soon_days",
+            // The #1697/#1698 time-constant rows (M1a): the same
+            // dotted spellings the app-side apply registry keys them
+            // by (the settings-overlay registry is the comparison
+            // term's source).
+            Self::UpcomingDays => "ui.upcoming_days",
+            Self::ReviewWindowShortDays => "ui.review_window_short_days",
+            Self::ReviewWindowLongDays => "ui.review_window_long_days",
+            Self::TimerPresetMins => "ui.timer_preset_mins",
+            Self::SnoozePostponeMins => "reminders.snooze_postpone_mins",
+            Self::SnoozeSpansMins => "reminders.snooze_spans_mins",
+            Self::AlarmWindowSnoozeMins => "reminders.alarm_window_snooze_mins",
+            Self::FocusEnabled => "focus.enabled",
+            Self::FocusWorkMins => "focus.work_mins",
+            Self::FocusBreakMins => "focus.break_mins",
+            Self::FocusChain => "focus.chain",
+            Self::FocusLongBreakMins => "focus.long_break_mins",
+            Self::FocusLongBreakEvery => "focus.long_break_every",
+            Self::FocusNotify => "focus.notify",
+            Self::FilesSyncEnabled => "files_sync.enabled",
+            Self::FilesPollSecs => "files_sync.poll_secs",
+            // The connection-form fields never ride the editor writers.
+            Self::Name | Self::ServerUrl | Self::Username | Self::Password | Self::Scale => "",
         }
     }
 }

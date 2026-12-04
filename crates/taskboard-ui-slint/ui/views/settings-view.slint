@@ -405,6 +405,11 @@ export global SettingsModel {
     // The ConfigReload lane's typed state (US-4, R-3): adapter-folded
     // from the broadcast; display-only.
     in-out property <ConfigReloadLaneState> reload-lane-state: ConfigReloadLaneState.none;
+    // The deferred-application marker (US-57/S2, #819): the last
+    // committed knob's registry verdict is `OnRestart` — the strip
+    // renders the fact beside the outcome (one element, the whole
+    // knob family). The next send and any non-Ok fold clear it.
+    in-out property <bool> restart-pending: false;
 }
 
 
@@ -793,6 +798,16 @@ export component SettingsView inherits FocusScope {
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;
+            }
+            // The deferred-application marker (US-57/S2, #819): the
+            // standing "restart" word on the shared `Badge` primitive
+            // (the facts-row badge's own word) beside the Ok outcome —
+            // one element for the whole knob family; cleared with the
+            // next send or a non-Ok fold, never a stale banner.
+            if SettingsModel.restart-pending
+                    && SettingsModel.last-outcome == SettingsOutcome.ok: Badge {
+                text: "restart";
+                tone: Tone.info;
             }
         }
 
