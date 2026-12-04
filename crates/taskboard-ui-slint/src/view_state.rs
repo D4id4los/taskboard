@@ -2148,6 +2148,20 @@ impl ViewState {
         vec![FlowOutcome::RefreshNow]
     }
 
+    /// `nav.show-tracked`'s habit landing (M2b ruling 41b, US-2): the
+    /// `focus_today` + `activate_habit_row` composition — the walk
+    /// landing's exclusivity law in one intent (the habit row becomes
+    /// THE walk focus; a focused task cursor clears). The intent takes
+    /// no state: a stale habit id is inert through reconcile's
+    /// cursor re-validation (the `show_task` stale rule's habit arm —
+    /// no new guard, the plan's recorded shape).
+    pub fn show_habit(&mut self, habit: taskboard_domain::HabitId) -> Vec<FlowOutcome> {
+        self.replace_root(ViewId::Today);
+        self.focused_habit = Some(habit);
+        self.focused_task = None;
+        vec![FlowOutcome::RefreshNow]
+    }
+
     /// The toolbar view switcher's pushed index (round-3 D22): the
     /// `[Board, Today]` segment order. The deeper views are the board
     /// branch (`nav.focus-board` returns from them), and while
@@ -8923,6 +8937,34 @@ mod settings_surface_tests {
         assert_eq!(vs.view(), ViewId::Board);
         assert_eq!(vs.board(), Some(b1));
         assert_eq!(vs.focused_task(), Some(ta));
+    }
+
+    /// `nav.show-tracked`'s habit landing (M2b ruling 41b, US-2): the
+    /// Today mount carries the habit row as THE walk focus and the
+    /// exclusivity law clears a focused task cursor — from any view.
+    #[test]
+    fn show_habit_mounts_today_with_the_habit_walk_focus() {
+        let (state, _, _, _, [ta, ..]) = two_board_fixture();
+        let habit = taskboard_domain::HabitId::from_uuid(uuid::Uuid::from_u128(0x4001));
+
+        // From Board with a focused task: the landing swaps both
+        // halves (the exclusivity law in one intent).
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.show_task(&state, ta);
+        assert_eq!(vs.focused_task(), Some(ta), "the fixture's precondition");
+        assert_eq!(vs.show_habit(habit), vec![FlowOutcome::RefreshNow]);
+        assert_eq!(vs.view(), ViewId::Today);
+        assert_eq!(vs.focused_habit(), Some(habit));
+        assert_eq!(vs.focused_task(), None, "the task cursor clears");
+
+        // From Settings: the same retarget, no per-source branching.
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        vs.open_settings();
+        assert_eq!(vs.show_habit(habit), vec![FlowOutcome::RefreshNow]);
+        assert_eq!(vs.view(), ViewId::Today);
+        assert_eq!(vs.focused_habit(), Some(habit));
     }
 
     #[test]

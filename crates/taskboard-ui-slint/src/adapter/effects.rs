@@ -339,6 +339,7 @@ impl Adapter {
             | UiEffect::PrevView
             | UiEffect::FocusBoard
             | UiEffect::ShowTask
+            | UiEffect::ShowTracked
             | UiEffect::ControlNext
             | UiEffect::ControlPrev
             | UiEffect::ScrollUp

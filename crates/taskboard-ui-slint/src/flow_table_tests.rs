@@ -377,7 +377,9 @@ fn key_of(effect: &UiEffect) -> EK {
         UiEffect::BeginDateEdit { .. } => EK::BeginDateEdit,
         UiEffect::BeginDescriptionEdit => EK::BeginDescriptionEdit,
         UiEffect::BeginEffortEdit => EK::BeginEffortEdit,
-        UiEffect::ShowTask => EK::ShowTask,
+        // The tracked jump (M2b D-3) shares the show-task matrix
+        // key: the Nav-class view mount, no pair overrides.
+        UiEffect::ShowTask | UiEffect::ShowTracked => EK::ShowTask,
         UiEffect::ControlNext => EK::ControlNext,
         UiEffect::ControlPrev => EK::ControlPrev,
         UiEffect::ScrollUp => EK::ScrollUp,
@@ -1761,6 +1763,7 @@ fn all_effects(fx: &Fixture) -> Vec<UiEffect> {
         },
         UiEffect::BeginDescriptionEdit,
         UiEffect::ShowTask,
+        UiEffect::ShowTracked,
         UiEffect::ControlNext,
         UiEffect::ControlPrev,
         UiEffect::ScrollUp,
@@ -3106,6 +3109,7 @@ fn dismiss_class(effect: &UiEffect) -> DismissClass {
         // surface like the settings opener.
         | UiEffect::OpenPlanNextDay
         | UiEffect::ShowTask
+        | UiEffect::ShowTracked
         | UiEffect::InvokeSelected
         // The notification verbs: the menu-family placement — the
         // walk/verb arm mutates no mounted surface beyond the
@@ -3333,6 +3337,7 @@ fn walk_effects(fx: &Fixture, second: BoardId) -> Vec<UiEffect> {
         UiEffect::OpenSettings,
         UiEffect::OpenStatusPanel,
         UiEffect::ShowTask,
+        UiEffect::ShowTracked,
         UiEffect::InvokeSelected,
         // AnchorOrModal
         UiEffect::OpenMenu,
@@ -3436,6 +3441,27 @@ fn seed_effect_precondition(
             a.test_seed_palette(vec![taskboard_domain::SearchTarget::Task(second_task)]);
             a.shell.palette = true;
         }
+        // The pill jump's precondition (M2b D-3): the fixture's open
+        // entry gives the arm a subject — the jump lands on the
+        // subject's board (a view-identity swap, the walk's partition
+        // observes the dismissal).
+        UiEffect::ShowTracked => {
+            let mut fresh = (*live.load_full()).clone();
+            let now = BoardClocks::epoch();
+            let entry = taskboard_domain::TimeEntry {
+                id: taskboard_domain::TimeEntryId::from_uuid(uuid::Uuid::now_v7()),
+                task: second_task,
+                task_title: "second-task".to_owned(),
+                start: now,
+                end: None,
+                created_at: now,
+                updated_at: now,
+                kind: taskboard_domain::tracking::TimeEntryKind::Work,
+                by: None,
+            };
+            fresh.tracking.entries.insert(entry.id, entry);
+            live.store(std::sync::Arc::new(fresh));
+        }
         // The board steps don't wrap (the ends hold): stepping needs
         // a neighbour — FocusBoard seeds off-Board, BoardPrevious
         // seeds off the first canonical board (the walk fixture's
@@ -3469,9 +3495,11 @@ fn every_view_swapping_effect_dismisses_the_tooltip_and_every_preserving_effect_
         // The status panel's toggle (OP3 W-1) joined the IdentitySwap
         // section (the settings opener's row — the mounted-view swap).
         let sections = [
-            (0, 13, DismissClass::IdentitySwap),
-            (13, 21, DismissClass::AnchorOrModal),
-            (21, effects.len(), DismissClass::Survive),
+            // ShowTracked joined the IdentitySwap section (M2b D-3,
+            // the show-task row's mount class).
+            (0, 14, DismissClass::IdentitySwap),
+            (14, 22, DismissClass::AnchorOrModal),
+            (22, effects.len(), DismissClass::Survive),
         ];
         for (start, end, class) in sections {
             for effect in &effects[start..end] {
