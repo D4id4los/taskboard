@@ -1,21 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! The M3b overlay-stacking journeys (#1254 stage A): the raw-pointer
-//! click-consumption pins over the window-level host stacks — the
-//! sweep's behavior halves on the real `AppWindow`.
+//! and raw-chord pins over the window-level host stacks — the sweep's
+//! behavior halves on the real `AppWindow`.
 //!
 //! The pointer facts these journeys pin are the HOST GRAMMAR's
 //! today-outcomes (the dismissal underlay of a later-mounted host is
-//! hit-tested before every earlier host's panel), which the
-//! recommended ruling R-1(c) would make the permanent contract. If
-//! the operator rules R-1(b) (underlay-click forwarding) for a pair,
-//! THAT pair's journey is re-pinned to the forwarded outcome in the
-//! same commit that lands the rule — none of these pins is a
-//! limitation pin, and none may be weakened to pass.
+//! hit-tested before every earlier host's panel). The operator has
+//! since RULED R-1 (2026-12-04, the hybrid: the child surfaces nest,
+//! the independents run one at a time) and C-4(a): stage B's chunks
+//! flip the pinned outcomes those rulings replace and re-pin the
+//! flipping journeys in the same commits. The flip-target pins carry
+//! `currently_pins` names and read as stage-A debt until then
+//! (`us1_s2` flips in B2a, `us2_s2` in B2b, the
+//! `us4_s2_currently_pins_the_setter_menu_stack` and
+//! `us4_s2_currently_pins_the_setter_undo_picker_stack` outcomes in
+//! B3; `us4_s1`'s raw two-click face is re-pinned only if B3's routed
+//! ladder moves it). No pin may be weakened to pass.
 //!
 //! Pair table: `tests/inventory/overlay_host_stacking_inventory.rs`;
 //! doc annex: `docs/widget_interactions.org` ("Stacked window-level
-//! overlay hosts", law pending R-1).
+//! overlay hosts", the stage-A record — the law text lands in B4).
 
 use crate::journeys_support::{open_setter, press_preset, state_habit};
 use crate::support;
@@ -47,6 +52,25 @@ fn point_of(harness: &mut Harness, label: &str) -> (f32, f32) {
     support::driver::centre(element)
 }
 
+/// The `KeyboardState` menu mount bit (the `us4_s2` chord legs' read).
+fn menu_open(harness: &Harness) -> bool {
+    harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::KeyboardState>()
+        .get_menu_open()
+}
+
+/// The `KeyboardState` undo-picker mount bit (the `us4_s2` chord
+/// legs' read).
+fn undo_picker_open(harness: &Harness) -> bool {
+    harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::KeyboardState>()
+        .get_undo_picker_open()
+}
+
 // -- US-1: the editor + picker pair (the #1206 contract face) ----------
 // (The picker-mount re-anchoring's geometry pins live at the probe
 // layer — the om suite's `om_us2_s2_*` disjointness / keep-alive
@@ -59,6 +83,11 @@ fn point_of(harness: &mut Harness, label: &str) -> (f32, f32) {
 /// picker drops, the editor and its typed buffer stay armed, and the
 /// SECOND click at the same point reaches the affordance (the
 /// staged clear routes `edited("")`).
+///
+/// STAGE-A DEBT PIN: the ruled hybrid (R-1, 2026-12-04) nests the
+/// picker as the editor host's child panel, and the raw path then
+/// delivers the click DIRECTLY (one click) — chunk B2a flips this
+/// outcome and re-pins the journey.
 #[test]
 fn us1_s2_editor_affordance_click_reaches_editor_under_picker() {
     let (_fixture, state) = fixture::journey_state();
@@ -129,12 +158,17 @@ fn us1_s2_editor_affordance_click_reaches_editor_under_picker() {
 /// anchor, uncovered by G-2) resolves through the grid's dismissal
 /// underlay — the grid drops and the toggle does NOT act — and the
 /// SECOND click at the same point reaches the panel's toggle (the
-/// grid re-opens). Under the recommended R-1(c) this two-click path
-/// IS the ruled outcome and this pin is permanent; under R-1(b) the
-/// outcome changes and this journey is re-pinned in the ruling's
-/// commit.
+/// grid re-opens).
+///
+/// STAGE-A DEBT PIN (`currently_pins`, AGENTS §5): the operator has
+/// ruled R-1 = the hybrid + C-4(a) (2026-12-04) — under the ruled
+/// contract this click reaches the aimed panel control DIRECTLY (one
+/// click, the nested child panel), and the UX plan's US-2/S2
+/// acceptance names exactly that flip. Chunk B2b re-pins this
+/// journey to the ruled outcome in its own commit; until then this
+/// pins the two-click path the ruling retires.
 #[test]
-fn us2_s2_panel_click_dismisses_the_grid_first_and_the_second_click_lands() {
+fn us2_s2_panel_click_currently_pins_dismiss_then_second_click_lands() {
     let (_fx, state) = fixture::golden_state();
     support::harness::run_journey(state, move |harness| {
         press_preset(&mut *harness, Preset::Standard, ActionId::NavFocusDown);
@@ -340,7 +374,11 @@ fn us3_s2_flyout_row_click_reaches_row_above_modal() {
 /// deterministic dismissal of the armed setter (its bare-Escape
 /// doorway arm), the SAME click arms the quota — no dead zone. The
 /// exclusivity is the pointer grammar's, never an adapter
-/// cross-close (the inventory's scans).
+/// cross-close (the inventory's scans) — scoped to the DIRECT opener
+/// face: the chord route over the armed setter (the `us4_s2` pin)
+/// interposes an indirect co-open, which chunk B3's closes-the-other
+/// retires; B3 re-pins this journey only if its routed ladder moves
+/// the raw two-click face.
 #[test]
 fn us4_s1_exclusive_pair_opener_pinned() {
     let (_fx, mut state) = fixture::journey_state();
@@ -379,6 +417,200 @@ fn us4_s1_exclusive_pair_opener_pinned() {
             harness.handle.window().get_habits_quota_open(),
             "the same click arms the quota once the setter is gone \
              (no dead zone)"
+        );
+    });
+}
+
+/// `us4_s2` (the stage-A record of the CHORD ROUTES over armed
+/// independent popovers — the stage-3 review's sweep revision, the
+/// journey oracle that refuted the original sweep's quota claim):
+/// the resolution walks the mask-truncated chain (`visible_chain`,
+/// D11/D12), so the two armed popovers split. This journey pins the
+/// QUOTA face; the setter face is the sibling journey's.
+///
+/// The habit QUOTA arms a TOTAL mask (`ContextId::HabitQuota` is in
+/// every preset's masks list; the visible chain truncates to
+/// `[HabitQuota]`) — the Global-bound menu and undo-picker chords
+/// CANNOT resolve over it: the quota is keyboard-exclusive with
+/// every chord-opened host (the pair table's `ExclusiveByMask` rows;
+/// the pointer route is underlay-exclusive the same way). These
+/// outcomes are the mask law, not a takeover gap — chunk B3 does not
+/// flip them.
+#[test]
+fn us4_s2_currently_pins_the_quota_mask_blocks_the_chords() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // Arm the quota (the card's quota-phrase affordance), then
+        // NEITHER Global chord resolves — no menu, no picker, the
+        // quota stays armed and owns the keyboard.
+        let quota_point = point_of(harness, "0/2");
+        harness.driver.click_at(quota_point.0, quota_point.1);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_habits_quota_open());
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "the menu chord never resolves over the armed quota (the \
+             total mask truncates the chain below HabitQuota)"
+        );
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+e").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            !undo_picker_open(harness),
+            "the undo-picker chord never resolves over the armed \
+             quota (the same mask truncation)"
+        );
+        assert!(harness.handle.window().get_habits_quota_open());
+        // The quota's own dismissal (its mask head's Escape binding).
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(!harness.handle.window().get_habits_quota_open());
+    });
+}
+
+/// `us4_s2` (the stage-A record of the CHORD ROUTES over armed
+/// independent popovers — the SETTER face, the menu stack): the timer
+/// SETTER arms NO mask at all — the Global-bound menu chord resolves
+/// over the plain view chain, and neither takeover closes it: the
+/// menu stacks above it and the two-click grammar consumes its clicks
+/// (the pair table's `StackedAccepted` rows; the menu-row quota arm
+/// that interposes the quota-over-armed-setter route rides exactly
+/// this stack — its subject routing is pinned at the unit layer's
+/// `route_menu_action` tests, one behavior one layer).
+///
+/// The stack also carries a DOORWAY wrinkle the journey records: with
+/// the menu floating over the armed setter, bare Escape closes the
+/// SETTER first (the setter's doorway arm runs ahead of the resolver,
+/// so the overlying scope's Escape never gets a say while the setter
+/// is armed) and the overlying surface stays armed — its way out over
+/// the stack is the pointer outside-click.
+///
+/// STAGE-A DEBT PIN (`currently_pins`, AGENTS §5): chunk B3's
+/// closes-the-other settle disarms the armed setter BEFORE the
+/// chord's host mounts — the non-takeover outcomes flip to
+/// `ExclusiveByAdapter` and B3 re-pins them.
+#[test]
+fn us4_s2_currently_pins_the_setter_menu_stack() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // The menu chord resolves over the armed setter, and neither
+        // the open nor the close touches it. (The close leg is the
+        // pointer outside-click: the menu's own total mask blocks a
+        // second chord while it is open, and the bare-Escape doorway
+        // wrinkle is the next leg's subject.)
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            menu_open(harness),
+            "the menu chord resolves over the mask-less setter"
+        );
+        assert!(
+            harness.handle.window().get_timer_setter_open(),
+            "the menu's takeover never closes the armed setter (the \
+             StackedAccepted co-open)"
+        );
+        harness.driver.click_at(2.0, 2.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "the outside click dismisses the menu (its host's \
+             underlay)"
+        );
+        assert!(
+            harness.handle.window().get_timer_setter_open(),
+            "the menu dismissal never touches the armed setter"
+        );
+
+        // The doorway-arm wrinkle (the stage-3 revision's recorded
+        // fact): with the menu floating over the armed setter, bare
+        // Escape closes the SETTER first — the setter's doorway arm
+        // (keyscope's special case A) runs ahead of the resolver, so
+        // the menu scope's Escape never gets a say while the setter
+        // is armed. Chunk B2e/B3's routed child-first ladder
+        // restructures this stack; this pin records today's grammar.
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(menu_open(harness));
+        assert!(harness.handle.window().get_timer_setter_open());
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "bare Escape closes the armed setter ahead of the menu \
+             scope (the doorway arm's precedence)"
+        );
+        assert!(menu_open(harness), "the first Escape leaves the menu armed");
+        harness.driver.click_at(2.0, 2.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "the outside click dismisses the menu over the stack"
+        );
+    });
+}
+
+/// The `us4_s2` UNDO-PICKER face: the same mask-less resolution as the
+/// menu stack — the chord resolves over the armed setter, the
+/// takeover never closes it, and the doorway wrinkle hands the first
+/// Escape to the setter. STAGE-A DEBT PIN (`currently_pins`, AGENTS
+/// §5): chunk B3 flips the non-takeover outcomes.
+#[test]
+fn us4_s2_currently_pins_the_setter_undo_picker_stack() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+e").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            undo_picker_open(harness),
+            "the undo-picker chord resolves over the armed setter"
+        );
+        assert!(
+            harness.handle.window().get_timer_setter_open(),
+            "the picker's takeover never closes the armed setter (the \
+             StackedAccepted co-open)"
+        );
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "bare Escape closes the armed setter ahead of the picker \
+             scope (the doorway arm's precedence)"
+        );
+        assert!(
+            undo_picker_open(harness),
+            "the first Escape leaves the picker armed"
+        );
+        harness.driver.click_at(2.0, 2.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !undo_picker_open(harness),
+            "the outside click dismisses the picker over the stack"
         );
     });
 }
