@@ -250,17 +250,47 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
   =compositions/timers.slint=. The positioned TimeField hint keeps
   its own geometry (recorded exception).
 - *Confirm strip* — =widgets/confirm-strip.slint::ConfirmStrip=
-  (chunk 16; inventory F-7 — the four armed strips unified): the
+  (chunk 16; inventory F-7; M3a ruling 44b — the ONLY armed-confirm
+  anatomy, all 16 hand-rolled copies retired, #1463): the
   consequence sentence + confirm/cancel pair in one anatomy.
-  =message=, =destructive= (danger confirm + the tone the strip
-  publishes; =false= gives success), =confirm-label=, =cancel-label=;
-  intents =confirmed()=/=cancelled()=. Usage rule: an armed
+  =message=; =destructive= (ruling 44b's danger tint: =true= paints
+  the message and the confirm affordance =Semantic.danger= — framed
+  adds the danger border; =false= gives the neutral
+  =Theme.text-secondary= message + =Tone.success= confirm + the
+  =Semantic.focus-ring= framed border); =shape=
+  (=ConfirmStripShape=, =inline= — the bare strip, / =framed= — the
+  bordered hover-rect with word-wrapped copy and the DYNAMIC
+  =min-height = max(space-5 + space-2, preferred-height)= so
+  multi-line consequence copy expands instead of clipping at the
+  old fixed floor); =button-style= (=ConfirmButtonStyle=, =icon= —
+  the IconButton pair, / =text= — the TextButton pair, the
+  Settings/Status strips); =wrap= (inline elides unless set; framed
+  always word-wraps); =confirm-label=, =cancel-label=,
+  =confirm-description=, =cancel-description= (hover-tip/AT
+  descriptions); =confirm-enabled= (the busy gate: false refuses
+  Confirm while Cancel stays clickable), =confirm-visible= (the
+  pending posture: false mounts Cancel alone — the reconcile-pending
+  contract); intents =confirmed()=/=cancelled()=. The mount gate
+  (=if armed=) stays with the consumer. Usage rule: an armed
   irreversible action always routes through a =ConfirmStrip= (or an
   =edit=-kind modal for drafts); destructive confirmation never
-  rides outside-click or autofocus. Consumers:
-  =compositions/board-layout.slint= (column delete),
-  =views/task-view.slint= (recur convert),
-  =compositions/timers.slint= (break-rule remove).
+  rides outside-click or autofocus, and its copy never renders the
+  muted secondary colour. Consumers (20; zero hand-rolled copies
+  remain): =app-window.slint= (window-level board delete + redo,
+  #1777), =views/board-view.slint= (task multi-delete),
+  =compositions/board-ceremony-letter.slint= (archive/reset/
+  reconcile/pending delegate), =compositions/board-layout.slint=
+  (column delete), =views/task-view.slint= (recur convert),
+  =compositions/timers.slint= (break-rule remove),
+  =views/review-view.slint= (journal delete),
+  =compositions/recur-editor.slint= (stop repeating),
+  =views/settings-view.slint= x4 (remove connection / Stop-Sync /
+  disconnect remote / create-and-bind), =compositions/status-panel.slint=
+  (remediation), =compositions/habits.slint= x2 (restore one/all),
+  =compositions/track-entries.slint= (restore entry),
+  =compositions/labels-overlay.slint= x3 (delete label / restore
+  one/all). The =track-entries.slint= two-click trash icon is NOT a
+  strip (D-TS5) and stays.
 - *Ghost opener* — =widgets/ghost-opener.slint::GhostOpener=
   (chunk 16; inventory #22 / Q-E ruling — the mechanism unified, the
   two shapes kept on purpose as board affordance identity):
@@ -277,7 +307,16 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
 ** Already-centralized primitives (no contracts here; file headers carry them)
 
 TextField / TippedField / TimeField (=widgets/text-field.slint=,
-=tipped-field.slint=, =time-field.slint=), MultiLineEditor,
+=tipped-field.slint=, =time-field.slint=; the TippedField forwards
+=autofocus= with the safe default =false= — M3a ruling 45b,
+=#1464=/#1576: a mounted tipped field never silently steals focus
+(inheriting the bare TextField's =autofocus: true= was the #1576
+focus-theft root cause); single-field inline prompts opt in
+explicitly — =TaskView::title-field=, =TaskView::pause-field=,
+=DueEditor::due-field=, =HabitsSection::pause-field= — while the
+multi-field forms (=RuleList::custom-field=, the =RecurEditor= six,
+the =ExportDialog= five) and =TaskView::effort-field= (a bare
+=TextField= opt-out) keep the no-theft default), MultiLineEditor,
 SegmentedControl, IconButton (above), Badge (above), ListRow,
 TaskCard, EmptyState, StatusDot, KbdHint, PlusGlyph, Icon
 (=widgets/icon.slint= — the =IconKind= vocabulary gate; the gate
