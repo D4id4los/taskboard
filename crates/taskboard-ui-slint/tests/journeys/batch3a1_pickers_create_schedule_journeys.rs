@@ -11,7 +11,7 @@ use slint::{ComponentHandle as _, Model as _};
 use support::driver::JourneyDriver as _;
 use support::fixture;
 
-use taskboard_domain::{AppState, BoardId, StateCommand};
+use taskboard_domain::{AppState, StateCommand};
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::{DropdownConsumer, DropdownFacts, UiSettings};
 
@@ -22,26 +22,9 @@ fn pinned_settings() -> UiSettings {
     }
 }
 
-fn two_board_state() -> (AppState, BoardId, BoardId, i32) {
-    let (_fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
-    let board_a = taskboard_domain::order::live_boards(&state)[0].id;
-    let board_b = BoardId::from_uuid(uuid::Uuid::from_u128(0xB3A1_0002));
-    let mut second = state.boards[&board_a].clone();
-    second.id = board_b;
-    "Zeta Project".clone_into(&mut second.title);
-    state.boards.insert(board_b, second);
-    let live = taskboard_domain::order::live_boards(&state);
-    let board_b_pos = live
-        .iter()
-        .position(|b| b.id == board_b)
-        .expect("board_b is live");
-    let board_b_capture_idx = i32::try_from(board_b_pos + 1).expect("fits i32");
-    (state, board_a, board_b, board_b_capture_idx)
-}
-
 #[test]
 fn us51_s1_capture_default_commits_to_inbox_with_zero_extra_keystrokes() {
-    let (state, _board_a, _board_b, _idx) = two_board_state();
+    let (state, _board_a, _board_b, _idx) = crate::journeys_support::two_board_state_pinned();
     support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), |h| {
         h.driver.advance_time(0);
         h.handle.dispatch_action(ActionId::CaptureQuick);
@@ -73,7 +56,7 @@ fn us51_s1_capture_default_commits_to_inbox_with_zero_extra_keystrokes() {
 
 #[test]
 fn us51_s2_capture_picker_selects_live_board_and_preserves_draft() {
-    let (state, _board_a, board_b, board_b_idx) = two_board_state();
+    let (state, _board_a, board_b, board_b_idx) = crate::journeys_support::two_board_state_pinned();
     support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
         h.driver.advance_time(0);
         h.handle.dispatch_action(ActionId::CaptureQuick);
@@ -121,7 +104,7 @@ fn us51_s2_capture_picker_selects_live_board_and_preserves_draft() {
 
 #[test]
 fn us51_s3_capture_target_stays_sticky_across_commits_and_returns_to_inbox() {
-    let (state, _board_a, board_b, board_b_idx) = two_board_state();
+    let (state, _board_a, board_b, board_b_idx) = crate::journeys_support::two_board_state_pinned();
     support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
         h.driver.advance_time(0);
         h.handle.dispatch_action(ActionId::CaptureQuick);
@@ -173,7 +156,8 @@ fn us51_s3_capture_target_stays_sticky_across_commits_and_returns_to_inbox() {
 
 #[test]
 fn us51_s4_capture_escape_and_vanished_board_reset_to_inbox() {
-    let (mut state, _board_a, board_b, board_b_idx) = two_board_state();
+    let (mut state, _board_a, board_b, board_b_idx) =
+        crate::journeys_support::two_board_state_pinned();
     let initial = state.clone();
     support::harness::run_journey_no_escape_with_settings(initial, pinned_settings(), move |h| {
         h.driver.advance_time(0);
@@ -261,7 +245,8 @@ fn us52_s1_habit_create_single_board_hides_picker_and_uses_d4_default() {
 
 #[test]
 fn us52_s2_habit_create_multi_board_picker_commits_to_picked_board() {
-    let (state, _board_a, board_b, board_b_capture_idx) = two_board_state();
+    let (state, _board_a, board_b, board_b_capture_idx) =
+        crate::journeys_support::two_board_state_pinned();
     // Habit picker has no Inbox row, so its index is capture_idx - 1.
     let board_b_habit_idx = board_b_capture_idx - 1;
     support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
@@ -308,7 +293,8 @@ fn us52_s2_habit_create_multi_board_picker_commits_to_picked_board() {
 
 #[test]
 fn us52_s3_habit_create_escape_and_vanished_board_revalidate() {
-    let (mut state, _board_a, board_b, board_b_capture_idx) = two_board_state();
+    let (mut state, _board_a, board_b, board_b_capture_idx) =
+        crate::journeys_support::two_board_state_pinned();
     let board_b_habit_idx = board_b_capture_idx - 1;
     let initial = state.clone();
     support::harness::run_journey_no_escape_with_settings(initial, pinned_settings(), move |h| {

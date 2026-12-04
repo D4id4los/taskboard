@@ -769,3 +769,27 @@ pub(crate) fn journal_ledger_state() -> (taskboard_domain::ReflectionId, AppStat
     let entry_id = fixture::add_reflection(&mut state, "steady day", attributes, now);
     (entry_id, state)
 }
+
+/// The capture journey's second live board ("Zeta Project"), the
+/// batch3a1 picker fixture's builder — the capture-target dropdown's
+/// non-inbox row, clock-pinned at the fixture's `PINNED_NOW` (the
+/// batch3a1 date-picker legs' oracle; the dropdown legs reuse the
+/// builder verbatim and assert only flag/index outcomes). Shared by
+/// the batch3a1 suite and the m3b overlay journeys (the copy-paste
+/// dedupe, `#1817`'s `SonarCloud` verdict).
+pub(crate) fn two_board_state_pinned() -> (AppState, BoardId, BoardId, i32) {
+    let (_fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    let board_a = taskboard_domain::order::live_boards(&state)[0].id;
+    let board_b = BoardId::from_uuid(uuid::Uuid::from_u128(0xB3A1_0002));
+    let mut second = state.boards[&board_a].clone();
+    second.id = board_b;
+    "Zeta Project".clone_into(&mut second.title);
+    state.boards.insert(board_b, second);
+    let live = taskboard_domain::order::live_boards(&state);
+    let board_b_pos = live
+        .iter()
+        .position(|b| b.id == board_b)
+        .expect("board_b is live");
+    let board_b_capture_idx = i32::try_from(board_b_pos + 1).expect("fits i32");
+    (state, board_a, board_b, board_b_capture_idx)
+}
