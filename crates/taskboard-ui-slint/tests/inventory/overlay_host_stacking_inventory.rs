@@ -10,13 +10,15 @@
 //! earlier host's panel.
 //!
 //! Stage A pins the CURRENT behavior where it is the sanctioned
-//! grammar; the contract choice itself is the operator ruling R-1
-//! (pending) and is deliberately NOT stated here as law — the table's
-//! `relation` column names today's mechanism, not the ruled contract.
+//! grammar; the table's `relation` column names today's mechanism,
+//! never the ruled contract. (The operator has since ruled R-1 —
+//! 2026-12-04, the hybrid — and stage B's chunks re-write the rows
+//! to the ruled relations; until each flip lands, this table stays
+//! the record of what actually runs.)
 //! The behavior halves live in the sibling journeys
 //! (`m3b_overlay_stacking_journeys`); the doc annex lives in
 //! `docs/widget_interactions.org` ("Stacked window-level overlay
-//! hosts", marked "the law: pending R-1").
+//! hosts", the stage-A record — the law text lands in chunk B4).
 //!
 //! Structural scanning only (no platform init) — `source_scan`'s
 //! blanked-source matcher, so comments and string literals never
@@ -273,18 +275,31 @@ fn every_window_level_host_mounts_in_the_swept_source_order() {
 ///   other opens (the modal-takeover arms) — asserted against the
 ///   adapter source below.
 /// - `ExclusiveByPointerGrammar`: no adapter cross-close exists (the
-///   scans below prove its absence) and no co-open route exists: the
-///   only openers are pointer clicks at sites OUTSIDE the other
-///   host's absorbing area, so the first host's underlay consumes
-///   the second opener's click (the light-dismiss law) before the
-///   second host can arm. The sweep's settled verdict on the M3b
-///   plan's fact-7 candidate (quota vs timer setter): NOT
-///   exclusive-by-adapter.
-/// - `StackedAccepted`: a co-open route exists (a Global-bound chord
-///   resolving over the older host's masking key head), and the
-///   later host's underlay/scrim consumes clicks aimed at the older
-///   host's panel (two-click path) — today's grammar, the R-1
-///   evidence.
+///   scans below prove its absence) and neither popover's OWN opener
+///   can run while the other is armed: every opener is a pointer
+///   click at a site OUTSIDE the other host's absorbing area, so the
+///   first host's underlay consumes the second opener's click (the
+///   light-dismiss law) before the second host can arm. Scoped to
+///   the direct opener face: a co-open may still arrive INDIRECTLY,
+///   through a chord-opened host interposed above both (see
+///   `StackedAccepted` — the quota vs timer-setter row is the
+///   instance).
+/// - `ExclusiveByMask` (the stage-3 revision's relation): the older
+///   host's arming key head is a TOTAL mask (`presets.rs`'s masks
+///   list) — the resolver's visible chain truncates at it
+///   (`Keymap::visible_chain`, D11/D12), so no Global-bound chord
+///   resolves while it is armed, and the pointer route is
+///   underlay-exclusive the same way: no co-open route exists at
+///   all.
+/// - `StackedAccepted`: a co-open route exists — a Global-bound
+///   chord resolving over the older host's chain (the host arms NO
+///   mask, so the chain keeps `Global`) — and the later host's
+///   underlay/scrim consumes clicks aimed at the older host's panel
+///   (two-click path) — today's grammar, the R-1 evidence. The route
+///   may also run INTERPOSED through the chord-opened host: the menu
+///   over the armed setter lists the quota row, whose arm re-arms
+///   the row subject for the one dispatch, so the quota arms while
+///   the setter stays.
 ///
 /// Single-host complements recorded by the sweep (not pair rows):
 /// the habit-pause host mounts `on-anchor` (its four light-dismiss
@@ -349,33 +364,74 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
         "the abort confirm mounts only while the walk is open (its \
          gate is the walk's open bit AND abort-confirm)",
     ),
-    // The chord route: the menu opens over the quota popover (the
-    // Global chord resolves over the quota's masking key head).
+    // The quota's TOTAL mask (the stage-3 revision's re-verdict of
+    // the original sweep's StackedAccepted claim — the journey
+    // oracle refuted it): the resolver's visible chain truncates at
+    // the HabitQuota head, so no Global chord resolves while the
+    // quota is armed, and the pointer route is underlay-exclusive
+    // the same way (the hamburger click dismisses the quota). No
+    // co-open route exists.
     (
         "habits-quota",
         "menu-host",
-        "StackedAccepted",
-        "AppMenu's Global chord resolves over [HabitQuota, ViInsert, \
-         Global]; the menu's underlay consumes the quota's clicks \
-         (two-click)",
+        "ExclusiveByMask",
+        "the quota's arming head HabitQuota is a total mask \
+         (presets' masks list; visible_chain truncates to \
+         [HabitQuota]) — AppMenu's Global chord never resolves; the \
+         pointer route eats the hamburger click (the quota's \
+         underlay)",
     ),
-    // The chord route: the undo picker opens over the quota popover.
     (
         "habits-quota",
         "undo-picker",
-        "StackedAccepted",
-        "AppUndoBranches' Global chord resolves over the quota's \
-         masking head; the picker's invisible scrim consumes the \
-         quota's clicks (two-click)",
+        "ExclusiveByMask",
+        "the same total-mask truncation blocks AppUndoBranches; the \
+         picker's only opener is the chord, so no route exists",
     ),
-    // The exclusivity rows.
+    // The chord route over the SETTER (the stage-3 review's sweep
+    // revision): the setter arms no masking key head at all, so the
+    // same Global chords resolve over the plain view chain — and no
+    // takeover arm closes the setter. The two rows below are the
+    // pinned instances; EVERY Global-bound opener rides the same
+    // route (export dialog, palette, the flow chords — each a newer
+    // overlay over the armed setter), the full enumeration owned by
+    // the implementation plan's B3 UNVERIFIED row.
+    (
+        "timer-setter",
+        "menu-host",
+        "StackedAccepted",
+        "AppMenu's Global chord resolves over the setter (no mask \
+         exists to retain or block it); the OpenMenu settle never \
+         touches the setter — the menu's underlay consumes the \
+         setter's clicks (two-click)",
+    ),
+    (
+        "timer-setter",
+        "undo-picker",
+        "StackedAccepted",
+        "AppUndoBranches' Global chord resolves over the setter; the \
+         UndoBranchesOpen arm closes only the shell menu — the \
+         picker's invisible scrim consumes the setter's clicks \
+         (two-click)",
+    ),
+    // The exclusivity row (the stage-3 revision's re-verdict): the
+    // direct opener route is exclusive, but the menu-over-armed-
+    // setter interposes a co-open route — riding the SETTER's
+    // masklessness, never the quota's (its own mask blocks every
+    // chord while IT is armed).
     (
         "habits-quota",
         "timer-setter",
-        "ExclusiveByPointerGrammar",
-        "no adapter cross-close exists (the scans below) and the only \
-         openers are pointer clicks outside the other popover's \
-         panel: the first underlay consumes the second opener's click",
+        "StackedAccepted",
+        "the DIRECT pointer route is exclusive (each popover's own \
+         opener is inert while the other is armed — the pinned \
+         us4_s1 face; no adapter cross-close exists, the scans \
+         below), and the quota's own mask blocks every chord while \
+         the quota is armed — but the menu over the armed SETTER \
+         lists the quota row whose arm re-arms the row subject for \
+         its one dispatch: the quota arms while the setter stays \
+         (the journey pins the chord stack; B3's closes-the-other \
+         converts this row to ExclusiveByAdapter)",
     ),
     (
         "track-entries-host",
@@ -405,7 +461,7 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
-const RELATION_VOCABULARY: [&str; 9] = [
+const RELATION_VOCABULARY: [&str; 10] = [
     "ReAnchored",
     "AnchoredInsideOlder",
     "OrderSanctioned",
@@ -413,6 +469,7 @@ const RELATION_VOCABULARY: [&str; 9] = [
     "ExclusiveByFlow",
     "ExclusiveByMountCondition",
     "ExclusiveByAdapter",
+    "ExclusiveByMask",
     "ExclusiveByPointerGrammar",
     "StackedAccepted",
 ];
@@ -539,6 +596,65 @@ fn the_quota_and_setter_families_carry_no_adapter_cross_close() {
         count(&interpret, "set_timer_setter_open"),
         0,
         "the quota popover's arming pass never closes the timer setter"
+    );
+}
+
+/// The chord-route rows' settled basis (the stage-3 review's sweep
+/// revision). The SETTER arms no masking key head — the
+/// `TimerSetter` context token exists nowhere in the scope stack's
+/// inputs (`actions.rs`'s `ContextId` enum, `shell.rs`'s arming
+/// facts, `keyscope.rs`'s mask arms) — so the Global-bound menu and
+/// undo-picker chords resolve over the armed setter. The QUOTA arms
+/// a TOTAL mask — `ContextId::HabitQuota` sits in every preset's
+/// masks list, so `Keymap::visible_chain` (the resolution walk,
+/// D11/D12, pinned at the keymap layer) truncates the chain at it
+/// and the same chords never resolve over the quota. Both presets
+/// bind the chords in the `Global` context. Together with the
+/// cross-close absence scan above, this is the routes' structural
+/// record; B3's closes-the-other settle converts the setter rows to
+/// `ExclusiveByAdapter` and flips the absence scan.
+#[test]
+fn the_setter_arms_no_key_mask_so_the_global_chords_resolve() {
+    // No TimerSetter context variant, no shell arming fact, no
+    // keyscope mask arm: the scope stack over the armed setter is
+    // the plain view chain, whose tail keeps Global.
+    for file in ["actions.rs", "shell.rs", "keyscope.rs"] {
+        let src = blanked_rust(file);
+        assert_eq!(
+            count(&src, "TimerSetter"),
+            0,
+            "{file} carries no TimerSetter context token (the setter \
+             arms no masking key head)"
+        );
+    }
+    // The presets bind both chords in the Global context (the route
+    // the resolution walks).
+    let presets = blanked_rust("keymap/presets.rs");
+    for action in ["ActionId::AppMenu", "ActionId::AppUndoBranches"] {
+        let at = presets
+            .text
+            .find(action)
+            .unwrap_or_else(|| panic!("{action} is bound in the presets"));
+        let end = (at + 200).min(presets.text.len());
+        let after = &presets.text[at..end];
+        assert!(
+            after.contains("ContextId::Global"),
+            "{action}'s binding row names ContextId::Global (the \
+             chord resolves over any chain that retains Global)"
+        );
+    }
+    // The quota's arming head is a total mask (the truncation's
+    // input: the visible chain stops at it, so the Global tail never
+    // resolves while the quota is armed).
+    let masks_at = presets
+        .text
+        .find("fn masks")
+        .expect("the presets' masks list exists");
+    let masks_body = block_after(&presets, masks_at);
+    assert!(
+        presets.text[masks_body.0..masks_body.1].contains("ContextId::HabitQuota"),
+        "the presets' masks list carries ContextId::HabitQuota (the \
+         quota popover's arming head is a total mask)"
     );
 }
 
