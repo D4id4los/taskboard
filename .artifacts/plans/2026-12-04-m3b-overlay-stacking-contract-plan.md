@@ -172,11 +172,37 @@ ruling its sweep evidence. R-2/R-3 stand as written.
 
 ### Stage B — the ruled contract (gated on R-1/R-3 acceptance)
 
-- **R-1(c) (recommended)**: land the law section's final text (the
-  ruled option + the pair annex + the re-anchor pattern per R-3(a));
-  fix whatever the sweep marked defective (each fix is its own
-  journey-pinned change with the inventory deltas named per the UX
-  plan §6); no host API growth under R-3(a).
+**Ruling scope update (2026-12-04): the R-1 ruling is now among
+(a)/(b)/(c)/(d)/hybrid** — option (d), the nested/contained surface,
+was evaluated in
+`.artifacts/reports/2026-12-04-overlay-nesting-evaluation-report.md`
+and appended to the UX plan's R-1 preface. Stage B dispatches only
+after the operator rules among the five.
+
+- **R-1(c) (previously recommended; (d)/hybrid now also on the
+  table)**: land the law section's final text (the ruled option + the
+  pair annex + the re-anchor pattern per R-3(a)); fix whatever the
+  sweep marked defective (each fix is its own journey-pinned change
+  with the inventory deltas named per the UX plan §6); no host API
+  growth under R-3(a).
+- **R-1(d)/hybrid (nesting for the child pairs + modality for the
+  independents)**: one standard no-underlay child panel widget (the
+  fly-out construction promoted into the `anchored-overlay.slint`
+  family), the child-sibling mount grammar, the child-first ladder
+  routed in the existing adapter seams (no hit-test forwarding
+  machinery), the C-4 dead-space ruling, the #1206 carve retired
+  (P1 binds the parent host's rect directly), and the child pairs'
+  journeys re-pinned to the one-click outcomes — see the evaluation
+  report §2/§4 for the per-pair conditions and the retirement list.
+- **R-1(d)/hybrid (nesting for the child pairs + modality for the
+  independents)**: one standard no-underlay child panel widget (the
+  fly-out construction promoted into the `anchored-overlay.slint`
+  family), the child-sibling mount grammar, the child-first ladder
+  routed in the existing adapter seams (no hit-test forwarding
+  machinery), the C-4 dead-space ruling, the #1206 carve retired
+  (P1 binds the parent host's rect directly), and the child pairs'
+  journeys re-pinned to the one-click outcomes — see the evaluation
+  report §2/§4 for the per-pair conditions and the retirement list.
 - **R-1(b)**: grow `anchored-overlay.slint`'s host with the
   forwarding rule (underlay click hit-tests through to an older
   host's panel before resolving to dismissal) + `modal-dialog-host.slint`'s
