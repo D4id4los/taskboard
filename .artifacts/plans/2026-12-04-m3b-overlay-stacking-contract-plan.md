@@ -291,6 +291,25 @@ seam resolves child-open first: close the child via its EXISTING
 dismiss seam, else the parent's own resolution — C-3, no new Rust
 seams), flip that pair's pins, keep goldens byte-identical.
 
+**B2a erratum (stage-2/3 finding, 2026-12-05)**: for the editor
+pair the ladder is routed AT THE MOUNT SITE, per the B1 mount
+grammar — the editor host's `dismissed` resolves child-first in
+Slint (picker open → `date-picker-dismiss-requested()`, else
+`date-editor-focus-lost()`); the Rust `date-editor-focus-lost`
+seam is ALSO the `DueEditor` field's own focus-lost, so routing
+adapter-side there dropped the default-open picker on every field
+focus move. B2b–e take their route from the B1 widget header
+("the mount site routes `child-dismissed` to the child's dismiss
+seam"): a parent whose dismissal seam is its own alone may route
+adapter-side; one that shares a focus-lost seam routes at the mount.
+Two more B1-grammar facts B2a established: the unit carries the
+parent's gate and the child its own open bit (the B1 header — not
+"the editor's gate AND the picker flag" on one element), and a
+child rooted at a click-to-focus `FocusScope` turns that off at the
+mount (`DatePicker.grid-focus-on-click: false`) so its dead-space
+press falls through to the parent's layers instead of moving focus
+and settling the parent.
+
 - **B2a — P1 editor + picker (`fix/ui-m3b-b2a-editor-picker-child`)**:
   declare the picker as `ChildOverlayPanel` directly after
   `editor-overlay` (gate: the editor's gate AND

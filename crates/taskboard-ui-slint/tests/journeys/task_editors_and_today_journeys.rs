@@ -271,14 +271,48 @@ fn click_away_commits_parseable_and_discards_junk() {
         harness.press(ActionId::NavFocusDown);
         harness.press(ActionId::NavNextView);
         harness.press(ActionId::NavNextView);
+        // The click-away under the C-4(a) child-first ladder (M3b
+        // B2a, #1254): while the picker (the editor host's nested
+        // child) is open, the FIRST outside click closes only the
+        // child — the editor stays armed, buffer intact, nothing
+        // dispatches — and the next one reaches the rule's settle.
+        let click_away = |harness: &mut Harness| {
+            // Outside every panel for both editors: the window's
+            // top-left corner (the point (600, 450) this journey used
+            // before lands INSIDE the scheduled editor's picker — a
+            // click the nested child now delivers to its own rows).
+            let picker_open = harness.handle.window().get_task_model().date_picker_open;
+            let (x, y) = (2.0, 2.0);
+            harness.driver.click_at(x, y);
+            harness.driver.advance_time(0);
+            if picker_open {
+                {
+                    let window = harness.handle.window();
+                    assert!(
+                        !window.get_task_model().date_picker_open,
+                        "the first outside click closes the child"
+                    );
+                    assert!(
+                        window.get_task_model().due_open || window.get_task_model().scheduled_open,
+                        "the first outside click closes ONLY the child"
+                    );
+                }
+                assert!(
+                    harness.engine.drain().is_empty(),
+                    "closing the child dispatches nothing"
+                );
+                harness.driver.click_at(600.0, 450.0);
+                harness.driver.advance_time(0);
+            }
+        };
         // (a) Junk: the click-away discards — no command, the
         // editor collapses, the prior due survives a reopen.
         harness.driver.click_by_label("Edit due date");
         harness.driver.advance_time(0);
         harness.clear_seeded();
         harness.type_text("soon");
-        harness.driver.click_at(600.0, 450.0);
-        harness.driver.advance_time(0);
+        click_away(&mut *harness);
+
         harness.assert_commands(&[]);
         assert!(
             !harness.handle.window().get_task_model().due_open,
@@ -308,8 +342,8 @@ fn click_away_commits_parseable_and_discards_junk() {
         harness.driver.advance_time(0);
         harness.clear_seeded();
         harness.type_text("2030-02-14");
-        harness.driver.click_at(600.0, 450.0);
-        harness.driver.advance_time(0);
+        click_away(&mut *harness);
+
         harness.assert_commands(&[StateCommand::UpdateTask {
             id: fixture.task1,
             changes: taskboard_domain::TaskChanges {
@@ -328,8 +362,8 @@ fn click_away_commits_parseable_and_discards_junk() {
         harness.driver.advance_time(0);
         harness.driver.click_by_label("Clear");
         harness.driver.advance_time(0);
-        harness.driver.click_at(600.0, 450.0);
-        harness.driver.advance_time(0);
+        click_away(&mut *harness);
+
         harness.assert_commands(&[]);
         assert!(
             !harness.handle.window().get_task_model().due_open,
@@ -345,8 +379,8 @@ fn click_away_commits_parseable_and_discards_junk() {
         harness.driver.click_by_label("Edit start date");
         harness.driver.advance_time(0);
         harness.type_text("soon");
-        harness.driver.click_at(600.0, 450.0);
-        harness.driver.advance_time(0);
+        click_away(&mut *harness);
+
         harness.assert_commands(&[]);
         assert!(
             !harness.handle.window().get_task_model().scheduled_open,
@@ -355,8 +389,8 @@ fn click_away_commits_parseable_and_discards_junk() {
         harness.driver.click_by_label("Edit start date");
         harness.driver.advance_time(0);
         harness.type_text("2030-03-01");
-        harness.driver.click_at(600.0, 450.0);
-        harness.driver.advance_time(0);
+        click_away(&mut *harness);
+
         harness.assert_commands(&[StateCommand::UpdateTask {
             id: fixture.task1,
             changes: taskboard_domain::TaskChanges {
@@ -1038,11 +1072,13 @@ fn the_due_picker_journeys_reach_the_boundary() {
 }
 
 /// Round-3 D10 (acceptance d, review focus c) — the overlay: the
-/// picker mounts at window level and pushes nothing (the metadata
-/// row's y is unchanged while it is open), and the dismissal layer's
-/// outside click drops the picker only — the editor stays armed with
-/// its seeded buffer, nothing dispatches, and Escape still ends the
-/// whole editor.
+/// picker mounts as the editor host's nested child panel and pushes
+/// nothing (the metadata row's y is unchanged while it is open), and
+/// an outside click drops the picker only (the ruled C-4(a) child-first
+/// ladder, M3b B2a — #1254) — the editor stays armed with its seeded
+/// buffer, nothing dispatches, and Escape still ends the whole editor.
+/// (Until M3b B2a the r4 D24 settle rode this same click: the picker
+/// and the editor collapsed together.)
 #[test]
 fn the_picker_overlay_dismisses_without_disturbing_the_editor() {
     let (fixture, mut state) = fixture::journey_state();
@@ -1069,10 +1105,10 @@ fn the_picker_overlay_dismisses_without_disturbing_the_editor() {
         };
         let y_open = caption(&*harness);
 
-        // Outside click (r4 D24, superseding the round-3 D10
-        // picker-only rule): the editor settles per the rule — the
-        // seeded buffer is parseable, so click-away ≡ done: the
-        // same instant re-commits and the editor collapses.
+        // Outside click (the C-4(a) child-first ladder): with the
+        // child open the parent's underlay closes ONLY the child —
+        // the editor stays armed with its seeded buffer and nothing
+        // dispatches.
         harness.driver.click_at(600.0, 450.0);
         harness.driver.advance_time(0);
         assert!(
@@ -1084,17 +1120,11 @@ fn the_picker_overlay_dismisses_without_disturbing_the_editor() {
             y_open,
             "the metadata row's y is unchanged — the picker pushes nothing"
         );
-        harness.assert_commands(&[StateCommand::UpdateTask {
-            id: fixture.task1,
-            changes: taskboard_domain::TaskChanges {
-                duedate: Some(Some(window_end_utc(2030, 1, 31))),
-                ..taskboard_domain::TaskChanges::default()
-            },
-        }]);
         assert!(
-            !harness.handle.window().get_task_model().due_open,
-            "the editor collapsed on the settle"
+            harness.handle.window().get_task_model().due_open,
+            "the outside click closes only the child: the editor stays armed"
         );
+        harness.assert_commands(&[]);
     });
 }
 

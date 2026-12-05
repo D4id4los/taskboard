@@ -61,6 +61,12 @@
 //   - The unit's Rectangle paints nothing and carries no TouchArea:
 //     the host's underlay is the unit's one pointer surface outside
 //     the panels.
+//   - A child whose root is a click-to-focus `FocusScope` must turn
+//     that off at the mount (B2a: `DatePicker.grid-focus-on-click:
+//     false`): otherwise a press on the child's own dead space moves
+//     focus INSTEAD of falling through — and the parent field's
+//     `focus-lost` settles the parent under a click that landed
+//     inside the child.
 //
 // GEOMETRY. The `AnchoredOverlay` helper places the panel with the
 // host's laws verbatim (below-first, the above flip, the clamps, the

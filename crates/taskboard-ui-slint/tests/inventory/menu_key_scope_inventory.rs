@@ -67,6 +67,7 @@ fn every_window_level_host_head_lives_inside_the_key_scope() {
         "ModalDialogHost",
         "ActionMenu",
         "TooltipPanel",
+        "ChildOverlayPanel",
     ] {
         let mut from = 0usize;
         while let Some(rel) = src.text[from..].find(family) {
@@ -95,6 +96,7 @@ fn every_window_level_host_head_lives_inside_the_key_scope() {
         "ModalDialogHost",
         "ActionMenu",
         "TooltipPanel",
+        "ChildOverlayPanel",
     ] {
         inside += host_heads(&src, span, family).len();
     }

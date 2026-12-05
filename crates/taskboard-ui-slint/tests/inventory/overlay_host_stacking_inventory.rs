@@ -73,8 +73,8 @@ fn block_after(src: &Blanked, at: usize) -> (usize, usize) {
 }
 
 /// A host-family instantiation head inside `span` (the byte offsets
-/// of `Name {` occurrences). Only the four window-level host-family
-/// names are scanned — plain elements inside panels are out of
+/// of `Name {` occurrences). The window-level host-family names are
+/// scanned — plain elements inside panels are out of
 /// boundary, and the import block lives outside key-root.
 pub(crate) fn host_heads(src: &Blanked, span: (usize, usize), name: &str) -> Vec<usize> {
     let mut out = Vec::new();
@@ -108,8 +108,9 @@ fn count(src: &Blanked, needle: &str) -> usize {
 const SWEPT_ORDER: &[&str] = &[
     // M1: the due/scheduled editor (task-detail gate).
     "AnchoredOverlayHost",
-    // M2: the date picker, re-anchored on the editor panel (#1206).
-    "AnchoredOverlayHost",
+    // M2: the date picker, the editor host's nested child panel
+    // (#1206 — the ruled R-1 mount, M3b B2a; no underlay of its own).
+    "ChildOverlayPanel",
     // The habit pause editor (the on-anchor placement).
     "AnchoredOverlayHost",
     // The habit quota popover.
@@ -191,6 +192,7 @@ fn every_window_level_host_mounts_in_the_swept_source_order() {
         "ModalDialogHost",
         "ActionMenu",
         "TooltipPanel",
+        "ChildOverlayPanel",
     ] {
         for at in host_heads(&src, span, name) {
             heads.push((at, name));
@@ -251,6 +253,13 @@ fn every_window_level_host_mounts_in_the_swept_source_order() {
 /// vocabulary is today's mechanism (stage A pins reality; the RULED
 /// contract is R-1, pending — nothing here pre-empts it):
 ///
+/// - `NestedChild` (the ruled R-1 relation, M3b stage B): the newer
+///   surface is the older host's `ChildOverlayPanel` — a sibling in
+///   the parent's gated mount unit, declared after the parent host,
+///   bound to the parent's realized panel rect directly. No underlay
+///   of its own: clicks on the parent panel reach it in one click,
+///   and the parent's underlay/dead space close only the child
+///   (child-first, C-4(a)).
 /// - `ReAnchored`: the newer host anchors on the older host's
 ///   realized panel rect (the #1206 keep-alive) — the newer panel is
 ///   disjoint from the older panel by construction (G-2), the newer
@@ -313,11 +322,13 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     (
         "editor-overlay",
         "date-picker",
-        "ReAnchored",
-        "the picker mounts on DatePickerFacts.picker-anchor-* (the \
-         editor panel's mirrored rect); the underlay consumes \
-         editor-panel clicks (two-click), the affordances act through \
-         the seam",
+        "NestedChild",
+        "the picker is the editor host's nested ChildOverlayPanel in \
+         the same gated mount unit, bound to editor-overlay.panel-* \
+         directly (the #1206 re-anchor law, no facts round trip); it \
+         mounts no underlay, so an editor-panel click reaches the \
+         editor in ONE click, and the parent's underlay/dead space \
+         close only the child (the C-4(a) ladder)",
     ),
     // The discriminating pair (US-2): track panel + grid.
     (
@@ -538,7 +549,8 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
-const RELATION_VOCABULARY: [&str; 10] = [
+const RELATION_VOCABULARY: [&str; 11] = [
+    "NestedChild",
     "ReAnchored",
     "AnchoredInsideOlder",
     "OrderSanctioned",
@@ -574,11 +586,12 @@ fn the_stacked_pair_truth_table_carries_the_swept_relations() {
 }
 
 #[test]
-fn the_reanchored_and_inside_older_pairs_read_their_anchor_mirrors() {
+fn the_nested_child_pair_binds_its_parent_directly_and_the_inside_older_pair_reads_its_mirror() {
     let src = blanked_ui("app-window.slint");
 
-    // The #1206 keep-alive: the editor overlay's mount publishes its
-    // realized panel rect into the picker-anchor facts.
+    // The #1206 pair is the ruled nested mount (M3b B2a): the editor
+    // overlay's mount carries the C-4(a) knob and publishes NO
+    // picker-anchor keep-alive.
     let editor_at = src
         .text
         .find("editor-overlay := AnchoredOverlayHost")
@@ -586,27 +599,60 @@ fn the_reanchored_and_inside_older_pairs_read_their_anchor_mirrors() {
     let editor_block = block_after(&src, editor_at);
     let editor_body = &src.text[editor_block.0..editor_block.1];
     assert!(
-        editor_body.contains("AnchorMirror") && editor_body.contains("picker-anchor-x"),
-        "the editor mount publishes the picker-anchor keep-alive (#1206)"
+        editor_body.contains("child-open:") && editor_body.contains("child-dismissed =>"),
+        "the editor host carries the C-4(a) knob and its route"
+    );
+    assert!(
+        !editor_body.contains("AnchorMirror") && !src.text.contains("picker-anchor-x"),
+        "the #1206 facts round trip is retired"
+    );
+    let facts = blanked_ui("menu-facts.slint");
+    assert!(
+        !facts.text.contains("picker-anchor-x"),
+        "the DatePickerFacts global carries no picker-anchor half"
     );
 
-    // The M2 picker mount reads the published rect, inside its own
-    // host mount.
-    let picker_read = src
-        .text
-        .find("DatePickerFacts.picker-anchor-x")
-        .expect("the picker mount reads the published rect");
-    let mount_head = src.text[..picker_read]
-        .rfind("AnchoredOverlayHost {")
-        .expect("the picker mount head precedes the anchor read");
-    assert!(
-        mount_head > editor_at,
-        "the picker mount sits AFTER the editor mount (the underlay \
-         order the pair's verdict rides)"
+    // The picker child: declared AFTER the editor host, inside the
+    // same gated mount unit (siblings), bound to the parent's
+    // realized panel rect directly.
+    assert_eq!(
+        count(&src, "ChildOverlayPanel {"),
+        1,
+        "exactly one child panel is mounted window-level so far (the editor pair)"
     );
+    let unit_at = src.text[..editor_at]
+        .rfind("editor-unit := Rectangle")
+        .expect("the editor + picker mount unit exists");
+    let unit_block = block_after(&src, unit_at);
+    let unit_body = &src.text[unit_block.0..unit_block.1];
+    let child_rel = unit_body
+        .find("ChildOverlayPanel {")
+        .expect("the picker child panel is declared in the editor's mount unit");
+    let host_rel = unit_body
+        .find("editor-overlay := AnchoredOverlayHost")
+        .expect("the editor host is declared in its mount unit");
+    assert!(
+        child_rel > host_rel,
+        "the child is declared after its parent host (paints and hit-tests above)"
+    );
+    let child_block = block_after(&src, unit_block.0 + child_rel);
+    let child_body = &src.text[child_block.0..child_block.1];
+    for binding in [
+        "anchor-x: editor-overlay.panel-x;",
+        "anchor-y: editor-overlay.panel-y;",
+        "anchor-width: editor-overlay.panel-width;",
+        "anchor-height: editor-overlay.panel-height;",
+        "open: root.task-model.date-picker-open;",
+    ] {
+        assert!(
+            child_body.contains(binding),
+            "the child panel binds `{binding}` directly"
+        );
+    }
 
     // The track grid mount reads the date-row mirror (the anchor
-    // INSIDE the panel — the discriminating pair's mechanism).
+    // INSIDE the panel — the discriminating pair's mechanism, until
+    // chunk B2b nests it).
     let grid_at = src
         .text
         .find("track-grid-host := AnchoredOverlayHost")
@@ -616,6 +662,60 @@ fn the_reanchored_and_inside_older_pairs_read_their_anchor_mirrors() {
     assert!(
         grid_body.contains("form-grid-anchor-x") && grid_body.contains("DatePicker"),
         "the grid mount anchors at the panel's date-row mirror"
+    );
+}
+
+/// The editor pair's child-first ladder (M3b B2a): the parent
+/// host's underlay route (`dismissed`) resolves the open child first
+/// onto the picker's existing dismiss seam, and only otherwise the
+/// editor's settle seam; the adapter's picker-dismiss seam is the
+/// child rung alone — it drops the picker and never settles.
+#[test]
+fn the_editor_pair_dismissal_resolves_child_first() {
+    let src = blanked_ui("app-window.slint");
+    let editor_at = src
+        .text
+        .find("editor-overlay := AnchoredOverlayHost")
+        .expect("the editor overlay mount exists");
+    let editor_block = block_after(&src, editor_at);
+    let editor_body = &src.text[editor_block.0..editor_block.1];
+    let route = editor_body
+        .find("dismissed => {")
+        .expect("the editor host's underlay route is a block");
+    let gate = editor_body[route..]
+        .find("root.task-model.date-picker-open")
+        .expect("the route resolves the open child first");
+    let child = editor_body[route..]
+        .find("root.date-picker-dismiss-requested()")
+        .expect("the child rung routes to the picker's dismiss seam");
+    let parent = editor_body[route..]
+        .find("root.date-editor-focus-lost()")
+        .expect("the parent rung routes to the editor's settle seam");
+    assert!(
+        gate < child && child < parent,
+        "child-first: the open-child gate, the child's dismiss seam, then the parent's settle"
+    );
+
+    let due = blanked_rust("adapter/seams/due.rs");
+    let dismiss_at = due
+        .text
+        .find("window.on_date_picker_dismiss_requested")
+        .expect("the picker-dismiss seam is installed");
+    let dismiss_block = block_after(&due, dismiss_at);
+    let dismiss_body = &due.text[dismiss_block.0..dismiss_block.1];
+    assert!(
+        dismiss_body.contains("drop_date_picker(") && !dismiss_body.contains("settle_date_editor("),
+        "the child rung closes only the picker — it never settles the editor"
+    );
+    let focus_at = due
+        .text
+        .find("window.on_date_editor_focus_lost")
+        .expect("the focus-lost seam is installed");
+    let focus_block = block_after(&due, focus_at);
+    let focus_body = &due.text[focus_block.0..focus_block.1];
+    assert!(
+        focus_body.contains("settle_date_editor(") && !focus_body.contains("drop_date_picker("),
+        "the field's own focus loss keeps the settle funnel (never a child drop)"
     );
 }
 

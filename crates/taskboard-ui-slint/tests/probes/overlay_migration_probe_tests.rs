@@ -366,7 +366,7 @@ fn om_us2_s1_arming_the_editor_closes_the_picker_and_vice_versa() {
         settle_geometry(window);
         assert!(
             window.get_picker_open(),
-            "the armed picker realizes its host"
+            "the armed picker opens its child panel"
         );
         assert!(
             !window.get_editor_open(),
@@ -374,7 +374,7 @@ fn om_us2_s1_arming_the_editor_closes_the_picker_and_vice_versa() {
         );
         assert!(
             window.get_picker_panel_width() > 0.0,
-            "the picker host realizes a panel"
+            "the child picker panel realizes"
         );
     });
 }
@@ -520,13 +520,10 @@ fn om_us2_s2_the_field_band_stays_outside_the_picker_panel() {
     });
 }
 
-/// `om_us2_s2`'s staged-clear leg (P4, symptom 2, typed outcome):
-/// with the picker open, the clear affordance's activation routes one
-/// `edited("")` through the probe's payload counter. The light-dismiss
-/// grammar (an outside click dismisses the picker first — r4 D24)
-/// makes the *raw* click path dismissal by design, so the pin drives
-/// the §7.1 click-equivalence seam; the raw-path reachability is
-/// P1/P3's disjointness itself.
+/// `om_us2_s2`'s staged-clear leg (P4, typed outcome): with the
+/// picker open, the clear affordance's activation routes one
+/// `edited("")` through the probe's payload counter — driven through
+/// the §7.1 click-equivalence seam.
 #[test]
 fn om_us2_s2_the_clear_affordance_routes_the_staged_empty_edit_with_the_picker_open() {
     run_probe(|window| {
@@ -543,6 +540,128 @@ fn om_us2_s2_the_clear_affordance_routes_the_staged_empty_edit_with_the_picker_o
     });
 }
 
+/// `us1_s1_picker_toggle_mounts_nested_child` (M3b B2a, US-1/S1 —
+/// the #1206 pair as the ruled nested mount): with the editor armed
+/// and the picker open, the picker is the editor host's CHILD — its
+/// open bit drives the host's `child-open` knob, it carries no
+/// dismissal underlay of its own, and its panel is disjoint from the
+/// editor host's realized panel (below arm), anchored on it directly.
+#[test]
+fn us1_s1_picker_toggle_mounts_nested_child() {
+    run_probe(|window| {
+        clip_fixture(window, false);
+        let editor = editor_panel(window);
+        let picker = picker_panel(window);
+        assert!(
+            window.get_picker_open() && window.get_editor_child_open(),
+            "the open picker arms the editor host's child-open knob"
+        );
+        assert!(
+            editor.w > 0.0 && editor.h > 0.0,
+            "the editor panel realizes"
+        );
+        assert!(
+            picker.w > 0.0 && picker.h > 0.0,
+            "the child picker panel realizes"
+        );
+        assert!(
+            picker.disjoint(&editor),
+            "the child picker covers the editor panel \
+             (picker {picker:?} vs editor {editor:?})"
+        );
+        // Closing the child: the knob releases with it.
+        window.set_task(TaskDetailModel {
+            due_open: true,
+            date_picker_open: false,
+            date_caption: "December".into(),
+            date_syntax_hint: "YYYY-MM-DD or +Nd".into(),
+            ..subject_model(true)
+        });
+        settle_geometry(window);
+        assert!(
+            !window.get_picker_open() && !window.get_editor_child_open(),
+            "toggling the picker closed unmounts the child and releases the knob"
+        );
+        assert!(
+            window.get_editor_open() && window.get_editor_panel_width() > 0.0,
+            "the parent editor stays realized"
+        );
+    });
+}
+
+/// `om_us2_s2`'s raw-click leg (M3b B2a, US-1/S2 — the ruled one-click
+/// outcome): with the picker open, ONE raw pointer click aimed at the
+/// editor's clear affordance reaches the affordance — the child
+/// mounts no underlay, so nothing consumes the click — and nothing
+/// dismisses.
+#[test]
+fn om_us2_s2_one_raw_click_on_the_editor_affordance_reaches_it_with_the_picker_open() {
+    run_probe(|window| {
+        clip_fixture(window, true);
+        let clear = support::driver::find_by_label_on(window, "Clear")
+            .expect("the clear affordance mounts on the focused, non-empty field");
+        let pos = clear.absolute_position();
+        let size = clear.size();
+        let center = (pos.x + size.width / 2.0, pos.y + size.height / 2.0);
+        support::driver::pointer_click_at(window.window(), center.0, center.1);
+        assert_eq!(
+            window.get_date_edited_empty_count(),
+            1,
+            "the first raw click reaches the clear affordance (one-click path)"
+        );
+        assert_eq!(
+            window.get_picker_dismissed_count() + window.get_date_editor_settle_count(),
+            0,
+            "the affordance's click neither dismisses the child nor the parent"
+        );
+    });
+}
+
+/// `om_us2_s2`'s outside-click leg (M3b B2a, US-1/S3 — the C-4(a)
+/// child-first ladder): with the picker open, a raw click outside the
+/// editor panel resolves on the PARENT's underlay and closes only the
+/// child — the parent's own settle seam never fires. With the picker
+/// closed the same click settles the parent.
+#[test]
+fn om_us2_s2_outside_click_with_the_picker_open_closes_only_the_child() {
+    run_probe(|window| {
+        clip_fixture(window, false);
+        // Outside both panels, inside the window.
+        support::driver::pointer_click_at(window.window(), 5.0, 5.0);
+        settle_geometry(window);
+        assert_eq!(
+            window.get_picker_dismissed_count(),
+            1,
+            "the child dismisses"
+        );
+        assert_eq!(
+            window.get_date_editor_settle_count(),
+            0,
+            "the parent's settle does not fire while the child is open"
+        );
+
+        // Dead space on the editor panel: the host's routed knob.
+        let editor = editor_panel(window);
+        let picker = picker_panel(window);
+        let x = editor.x + editor.w - 5.0;
+        // The panel's bottom strip, away from the field row.
+        let y = editor.y + editor.h - 3.0;
+        let point = Rect::read(x, y, 0.0, 0.0);
+        assert!(
+            !point.disjoint(&editor) && point.disjoint(&picker),
+            "the dead-space point lies on the editor panel, outside the child"
+        );
+        support::driver::pointer_click_at(window.window(), x, y);
+        settle_geometry(window);
+        assert_eq!(
+            window.get_picker_dismissed_count(),
+            2,
+            "the knob closes the child"
+        );
+        assert_eq!(window.get_date_editor_settle_count(), 0, "never the parent");
+    });
+}
+
 /// `om_us2_s2`'s keep-alive leg (P5): the picker anchor re-publishes
 /// when the editor panel's source moves while the picker is open —
 /// the mirror's `changed` edge (the R3 echo-growth analogue: a
@@ -553,9 +672,8 @@ fn om_us2_s2_the_picker_anchor_tracks_the_moved_editor_panel() {
         clip_fixture(window, false);
         let before = picker_panel(window);
         // Move the closed-cell anchor: the editor host re-places its
-        // panel (the same keep-alive chain a scroll/echo-growth
-        // re-layout drives), the M1 mirror re-publishes, the picker
-        // re-places.
+        // panel (the same re-layout a scroll/echo-growth drives); the
+        // child's direct sibling binding re-places the picker.
         let facts = window.global::<DatePickerFacts>();
         facts.set_anchor_x(400.0);
         settle_geometry(window);
@@ -563,7 +681,7 @@ fn om_us2_s2_the_picker_anchor_tracks_the_moved_editor_panel() {
         let picker = picker_panel(window);
         assert!(
             (picker.x - editor.x).abs() <= 1.0,
-            "the picker anchor did not re-publish: picker x {} vs editor x {} \
+            "the child did not track its anchor: picker x {} vs editor x {} \
              (moved from {})",
             picker.x,
             editor.x,
