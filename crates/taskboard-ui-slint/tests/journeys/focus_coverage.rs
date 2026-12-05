@@ -142,6 +142,19 @@ const EXEMPT: &[(&str, &str)] = &[
         "modal dismissal surface; the menu closes on Escape",
     ),
     (
+        // The C-4(a) child-first dead space (#1254, M3b B1): the host
+        // panel's own absorbing layer. It carries a `clicked` handler
+        // from B1 on — while `child-open` holds, a click on the
+        // parent's empty space closes only the nested child panel —
+        // so the scan counts it interactive. Dismissal-class, like
+        // the underlay above: the keyboard twin is the child's Escape
+        // / dismiss binding, and a walk must never tab into it.
+        "TouchArea:AnchoredOverlayHost::deadspace",
+        "the anchored host panel's absorbing dead space (the C-4(a) \
+         child-first route); the nested child closes on Escape — the \
+         layer is the host's, not a site control",
+    ),
+    (
         // The `on-anchor` placement's light-dismiss ring (#1406): the
         // four strips are the host's own `DismissStrip` bands framing
         // the anchor rect's complement (one shared component, one

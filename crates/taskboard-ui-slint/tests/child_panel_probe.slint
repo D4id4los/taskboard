@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The child-panel probe (#1254, M3b B1): an `AnchoredOverlayHost`
+// parent and a `ChildOverlayPanel` child declared directly after it —
+// the ruled hybrid's mount grammar (R-1), in one gated mount unit —
+// on plain fixture geometry. The child's anchor is bound to the
+// parent's realized row rect (the direct sibling binding the grammar
+// prescribes); the placement facts are injected from Rust. The
+// `cp_b1` catalogue's pointer-routing and geometry assertions read
+// the typed root seams (`probes/child_panel_probe_tests.rs`), which
+// an id inside a conditional mount cannot bind directly (the Slint
+// visibility rule the widget header records) — the mirrors below
+// publish them via the #954 `AnchorMirror` idiom. Every intent lands
+// in a counter. No text assertions, no clocks.
+
+import { Theme } from "../ui/theme.slint";
+import {
+    AnchorMirror,
+    AnchoredOverlay,
+    AnchoredOverlayHost,
+    OverlayPlacement,
+} from "../ui/widgets/anchored-overlay.slint";
+import { ChildOverlayPanel } from "../ui/widgets/child-overlay-panel.slint";
+
+export component ChildPanelProbe inherits Window {
+    width: Theme.window-default-width;
+    height: Theme.window-default-height;
+    background: Theme.background;
+
+    // ---- Fixture controls (set from Rust) ---------------------------
+    // The mount gates: the parent's presentation gate and the child's
+    // own open flag.
+    in property <bool> parent-open: true;
+    in property <bool> child-open: false;
+    // The C-4(a) host knob (defaults false — the default posture).
+    in property <bool> host-child-open: false;
+    in property <bool> child-scrim: false;
+    // The parent host's anchor facts.
+    in property <length> anchor-x: Theme.space-15;
+    in property <length> anchor-y: Theme.space-15 / 2;
+    in property <length> anchor-width: Theme.space-15 * 2;
+    in property <length> anchor-height: Theme.space-15 / 3;
+    // The child's placement facts (the geometry leg varies them).
+    in property <length> child-anchor-x: parent-row-x;
+    in property <length> child-anchor-y: parent-row-y;
+    in property <length> child-anchor-width: parent-row-width;
+    in property <length> child-anchor-height: parent-row-height;
+    in property <OverlayPlacement> child-placement: OverlayPlacement.auto;
+    in property <length> child-preferred-width: Theme.space-15 * 2;
+    in property <length> viewport-floor: root.height;
+
+    // ---- Intent counters (read from Rust) ---------------------------
+    in-out property <int> parent-dismissed-count: 0;
+    in-out property <int> child-dismissed-count: 0;
+    in-out property <int> child-row-clicked-count: 0;
+    in-out property <int> parent-row-clicked-count: 0;
+
+    // ---- Observation mirrors ----------------------------------------
+    // The mirrors the mount unit publishes its realized rects into
+    // (window space): the parent panel, its interactive row, the
+    // child panel, and the geometry oracle's output.
+    in-out property <length> parent-panel-x: 0;
+    in-out property <length> parent-panel-y: 0;
+    in-out property <length> parent-panel-width: 0;
+    in-out property <length> parent-panel-height: 0;
+    in-out property <length> parent-row-x: 0;
+    in-out property <length> parent-row-y: 0;
+    in-out property <length> parent-row-width: 0;
+    in-out property <length> parent-row-height: 0;
+    in-out property <length> child-panel-x: 0;
+    in-out property <length> child-panel-y: 0;
+    in-out property <length> child-panel-width: 0;
+    in-out property <length> child-panel-height: 0;
+    in-out property <bool> child-flipped: false;
+    in-out property <length> reference-x: 0;
+    in-out property <length> reference-y: 0;
+    in-out property <bool> reference-flipped: false;
+
+    // The mount unit (C-2): the parent host, then its child directly
+    // after it, both under the parent's gate; the child carries its
+    // own open flag on its `open` bit (the widget header's grammar).
+    if (root.parent-open): pair := Rectangle {
+        width: 100%;
+        height: 100%;
+
+        parent-host := AnchoredOverlayHost {
+            anchor-x: root.anchor-x;
+            anchor-y: root.anchor-y;
+            anchor-width: root.anchor-width;
+            anchor-height: root.anchor-height;
+            viewport-width: root.width;
+            viewport-floor: root.viewport-floor;
+            panel-preferred-width: Theme.space-15 * 4;
+            child-open: root.host-child-open;
+            dismissed => { root.parent-dismissed-count += 1; }
+            child-dismissed => { root.child-dismissed-count += 1; }
+
+            // The parent's interactive control band.
+            parent-row := Rectangle {
+                height: Theme.space-15 / 3;
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    clicked => { root.parent-row-clicked-count += 1; }
+                }
+            }
+            // The parent panel's dead space: a fixed band under the row,
+            // wide and tall enough for the child to sit inside it.
+            Rectangle {
+                min-height: Theme.space-15 * 2;
+                max-height: Theme.space-15 * 2;
+            }
+        }
+
+        child := ChildOverlayPanel {
+            open: root.child-open;
+            anchor-x: root.child-anchor-x;
+            anchor-y: root.child-anchor-y;
+            anchor-width: root.child-anchor-width;
+            anchor-height: root.child-anchor-height;
+            viewport-width: root.width;
+            viewport-floor: root.viewport-floor;
+            placement: root.child-placement;
+            panel-preferred-width: root.child-preferred-width;
+            scrim: root.child-scrim;
+            dismissed => { root.child-dismissed-count += 1; }
+
+            Rectangle {
+                height: Theme.space-15 + Theme.space-2;
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    clicked => { root.child-row-clicked-count += 1; }
+                }
+            }
+        }
+
+        // The geometry oracle (a zero-size element — it computes, it
+        // does not render): the bare `AnchoredOverlay` helper fed the
+        // child's anchor and realized size.
+        reference := AnchoredOverlay {
+            anchor-x: root.child-anchor-x;
+            anchor-y: root.child-anchor-y;
+            anchor-width: root.child-anchor-width;
+            anchor-height: root.child-anchor-height;
+            viewport-width: root.width;
+            viewport-floor: root.viewport-floor;
+            overlay-width: child.panel-width;
+            overlay-height: child.panel-height;
+            placement: root.child-placement;
+        }
+
+        // The observation mirrors (#954 idiom): the realized rects
+        // and the oracle's output, published into the root's seams.
+        AnchorMirror {
+            source-x: parent-host.panel-x;
+            source-y: parent-host.panel-y;
+            source-width: parent-host.panel-width;
+            source-height: parent-host.panel-height;
+            published(x, y, w, h) => {
+                root.parent-panel-x = x;
+                root.parent-panel-y = y;
+                root.parent-panel-width = w;
+                root.parent-panel-height = h;
+            }
+        }
+        AnchorMirror {
+            source-x: parent-host.panel-x + parent-row.x;
+            source-y: parent-host.panel-y + parent-row.y;
+            source-width: parent-row.width;
+            source-height: parent-row.height;
+            published(x, y, w, h) => {
+                root.parent-row-x = x;
+                root.parent-row-y = y;
+                root.parent-row-width = w;
+                root.parent-row-height = h;
+            }
+        }
+        AnchorMirror {
+            source-x: child.panel-x;
+            source-y: child.panel-y;
+            source-width: child.panel-width;
+            source-height: child.panel-height;
+            published(x, y, w, h) => {
+                root.child-panel-x = x;
+                root.child-panel-y = y;
+                root.child-panel-width = w;
+                root.child-panel-height = h;
+            }
+        }
+        AnchorMirror {
+            source-x: reference.computed-x;
+            source-y: reference.computed-y;
+            source-width: 0;
+            source-height: 0;
+            published(x, y, w, h) => {
+                root.reference-x = x;
+                root.reference-y = y;
+            }
+        }
+        Rectangle {
+            width: 0;
+            height: 0;
+            property <bool> child-verdict: child.flipped;
+            property <bool> reference-verdict: reference.flipped;
+            init => {
+                root.child-flipped = self.child-verdict;
+                root.reference-flipped = self.reference-verdict;
+            }
+            changed child-verdict => { root.child-flipped = self.child-verdict; }
+            changed reference-verdict => { root.reference-flipped = self.reference-verdict; }
+        }
+    }
+}

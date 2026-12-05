@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The standard child-panel widget (#1254, M3b B1 — the ruled R-1
+// hybrid's C-1): the second surface of a nested overlay pair. The
+// menu fly-out's construction, promoted into the widget library —
+// one host, one underlay, both surfaces in one mount unit.
+//
+// THE NO-UNDERLAY LAW. Unlike `AnchoredOverlayHost`, this component
+// mounts no dismissal underlay and no absorbing dead space: a click
+// that does not land on the child's own rows falls through to
+// whatever sits beneath — the parent panel's dead-space TouchArea, or
+// the parent host's underlay outside the parent panel. The child owns
+// its rows' clicks; the parent's layers own everything else.
+//
+// THE MOUNT GRAMMAR (C-2). A `ChildOverlayPanel` is a window-space
+// SIBLING declared directly after its parent host (an
+// `AnchoredOverlayHost` or a `ModalDialogHost`), never inside the
+// host's own contents and never at a distance. Slint does not let a
+// sibling name an id declared inside an `if (…): id := …` element
+// (verified on 1.18: "Cannot access id"), so "directly after" is
+// realized as ONE GATED MOUNT UNIT — a plain full-size Rectangle
+// under the parent's presentation gate, holding the parent host and
+// then the child, where the two ARE siblings and can bind to each
+// other:
+//
+//     if (parent-open): unit := Rectangle {
+//         width: 100%;
+//         height: 100%;
+//         parent := AnchoredOverlayHost {
+//             child-open: child-flag;
+//             child-dismissed => { …the child's existing dismiss seam… }
+//             …
+//         }
+//         ChildOverlayPanel {
+//             open: child-flag;
+//             anchor-x: parent.panel-x;   // the direct sibling binding
+//             …
+//         }
+//     }
+//
+//   - Gate: the unit carries the parent's presentation gate; the
+//     child carries its own open flag on `open` (the host protocol's
+//     `open` bit — a closed child is not painted and not hit-tested),
+//     so the child can never outlive its parent and a closed child
+//     never lingers on screen.
+//   - Order: declared after the parent, so the later sibling paints
+//     and hit-tests above the parent panel — nothing sits between the
+//     parent's controls and the pointer any more.
+//   - Anchor: bound to the parent's realized geometry directly
+//     (`parent.panel-*`, or a row's rect) — no facts-global round
+//     trip.
+//   - The C-4(a) knob: the parent host's `child-open` mirrors the
+//     child's open flag and its `child-dismissed` routes to the
+//     child's EXISTING dismiss seam, so a click on the parent's empty
+//     space closes only the child (outside click closes the topmost).
+//     KNOWN LIMITS of the B1 knob (the route exists on
+//     `AnchoredOverlayHost` alone): a `ModalDialogHost` parent's panel
+//     root absorbs the click and the child stays open (#1823), and a
+//     grandchild over a `ChildOverlayPanel` falls through to the
+//     grandparent's route (#1822) — the chunk that first mounts either
+//     shape resolves it.
+//   - The unit's Rectangle paints nothing and carries no TouchArea:
+//     the host's underlay is the unit's one pointer surface outside
+//     the panels.
+//
+// GEOMETRY. The `AnchoredOverlay` helper places the panel with the
+// host's laws verbatim (below-first, the above flip, the clamps, the
+// `on-anchor` carve-out, the width law) — the child's placed rect is
+// the host's placement for the same anchor and size. The panel body
+// is `@children` (the mount site's rows); chrome belongs to the
+// mount site exactly as it does on the host.
+//
+// This widget is presentation only: no focus, no walk-mask arming,
+// no dismissal routing of its own beyond the optional `scrim` arm.
+
+import { Theme } from "../theme.slint";
+import { AnchoredOverlay, OverlayPlacement } from "anchored-overlay.slint";
+
+export component ChildOverlayPanel inherits Rectangle {
+    // Window-space mount: the panel fills its parent (the window's
+    // overlay root) so its coordinates are window coordinates; it
+    // paints nothing of its own.
+    width: 100%;
+    height: 100%;
+
+    // The anchor facts (the parent's realized geometry, bound
+    // directly by the sibling mount).
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> anchor-width;
+    in property <length> anchor-height;
+    // The usable viewport, injected from the mount site — the same
+    // facts the parent host receives.
+    in property <length> viewport-width;
+    in property <length> viewport-floor;
+    in property <OverlayPlacement> placement: OverlayPlacement.auto;
+    // The host's width law, verbatim (anchored-overlay.slint law 4).
+    in property <length> panel-preferred-width: Theme.menu-min-width;
+    in property <length> panel-max-width: Theme.layout-severing-max-width;
+    // The open bit: the child's own open flag (the mount grammar
+    // above) — a closed panel is not painted and not hit-tested.
+    in property <bool> open: true;
+
+    // The optional `scrim` arm — the modal-child shape (a child whose
+    // parent must NOT stay interactable): when on, a full-surface
+    // dismissal layer mounts below the panel and an outside click
+    // emits `dismissed` instead of falling through. It paints
+    // nothing: the translucent/blurred backdrop is an undecided
+    // visual (#1254's scrim mockups) and is not this widget's to
+    // rule. Default off — the light-dismiss child, the no-underlay
+    // law's shape. No M3b pair mounts it.
+    in property <bool> scrim: false;
+
+    // The `scrim` arm's light-dismiss intent (no emitter without the
+    // arm: the no-underlay child is dismissed by its parent's
+    // layers).
+    callback dismissed();
+
+    // The observation seams (the host's pair): the placed panel rect
+    // and the helper's flip verdict.
+    out property <length> panel-x: panel.x;
+    out property <length> panel-y: panel.y;
+    out property <length> panel-width: panel.width;
+    out property <length> panel-height: panel.height;
+    out property <bool> flipped: helper.flipped;
+
+    if (root.scrim && root.open): TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.dismissed(); }
+    }
+
+    panel := Rectangle {
+        visible: root.open;
+        x: helper.computed-x;
+        y: helper.computed-y;
+        // Width law 4 (the host's binding verbatim); height by
+        // content. `on-anchor` pins both to the anchor rect.
+        width: root.placement == OverlayPlacement.on-anchor
+            ? root.anchor-width
+            : min(root.viewport-width - 2 * Theme.space-2,
+                  max(root.panel-preferred-width,
+                      min(panel-col.preferred-width, root.panel-max-width)));
+        height: root.placement == OverlayPlacement.on-anchor
+            ? root.anchor-height
+            : panel-col.preferred-height;
+
+        // No dead-space TouchArea: the panel is transparent to the
+        // pointer wherever the mount site's rows do not absorb.
+
+        // The geometry calculator (a zero-size element, not a layout
+        // child — it computes, it does not render).
+        helper := AnchoredOverlay {
+            anchor-x: root.anchor-x;
+            anchor-y: root.anchor-y;
+            anchor-width: root.anchor-width;
+            anchor-height: root.anchor-height;
+            viewport-width: root.viewport-width;
+            viewport-floor: root.viewport-floor;
+            overlay-width: panel.width;
+            overlay-height: panel.height;
+            placement: root.placement;
+        }
+
+        panel-col := VerticalLayout {
+            width: 100%;
+            height: 100%;
+
+            @children
+        }
+    }
+}
