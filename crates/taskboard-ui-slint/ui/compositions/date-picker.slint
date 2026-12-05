@@ -53,6 +53,17 @@ export component DatePicker inherits Rectangle {
             grid-scope.focus();
         }
     }
+    // The grid scope's click-to-focus switch (M3b B2a, #1254): with
+    // the default, a press that lands on nothing interactive inside
+    // this panel (the padding, a blank cell) moves focus into the
+    // grid. A NESTED mount — the editor host's `ChildOverlayPanel`
+    // — turns it off: the no-underlay law (`child-overlay-panel.slint`)
+    // wants such a press to fall through to the parent's layers, and
+    // a focus move would instead fire the editor field's `focus-lost`
+    // settle (the editor collapses under a click that landed INSIDE
+    // the picker). The window-level fly-out mount (the track-entries
+    // form) keeps the default: nothing of its own sits beneath.
+    in property <bool> grid-focus-on-click: true;
     // The picker's intents: the int code space is the CLICK seams'
     // vocabulary (day cells, month/time IconButtons) — the keyboard
     // drives the grid through the registry's `picker.*` actions
@@ -113,6 +124,7 @@ export component DatePicker inherits Rectangle {
 
     grid-scope := FocusScope {
         focus-on-tab-navigation: true;
+        focus-on-click: root.grid-focus-on-click;
         accessible-role: AccessibleRole.button;
         accessible-label: "Calendar grid";
         init => {

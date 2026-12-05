@@ -13,7 +13,8 @@ import { TaskView, TaskDetailModel } from "../ui/views/task-view.slint";
 import { DueEditor } from "../ui/compositions/due-editor.slint";
 import { DatePicker, DueDayModel } from "../ui/compositions/date-picker.slint";
 import { DatePickerFacts } from "../ui/menu-facts.slint";
-import { AnchoredOverlayHost, AnchorMirror } from "../ui/widgets/anchored-overlay.slint";
+import { AnchoredOverlayHost } from "../ui/widgets/anchored-overlay.slint";
+import { ChildOverlayPanel } from "../ui/widgets/child-overlay-panel.slint";
 
 export { DueDayModel, DatePickerFacts }
 
@@ -56,22 +57,18 @@ export component OverlayMigrationProbe inherits Window {
     out property <length> facts-anchor-y: DatePickerFacts.anchor-y;
     out property <length> facts-anchor-width: DatePickerFacts.anchor-width;
     out property <length> facts-anchor-height: DatePickerFacts.anchor-height;
-    // The picker-anchor half (#1206): the editor panel's mirrored
-    // rect the M2 mount reads.
-    out property <length> facts-picker-anchor-x: DatePickerFacts.picker-anchor-x;
-    out property <length> facts-picker-anchor-y: DatePickerFacts.picker-anchor-y;
-    out property <length> facts-picker-anchor-width: DatePickerFacts.picker-anchor-width;
-    out property <length> facts-picker-anchor-height: DatePickerFacts.picker-anchor-height;
-    // The placed picker panel's realized rect (the host's seams).
-    out property <length> picker-panel-x: picker-host.panel-x;
-    out property <length> picker-panel-y: picker-host.panel-y;
-    out property <length> picker-panel-width: picker-host.panel-width;
-    out property <length> picker-panel-height: picker-host.panel-height;
-    out property <bool> picker-flipped: picker-host.flipped;
+    // The placed child picker panel's realized rect (the panel's seams).
+    out property <length> picker-panel-x: picker-panel.panel-x;
+    out property <length> picker-panel-y: picker-panel.panel-y;
+    out property <length> picker-panel-width: picker-panel.panel-width;
+    out property <length> picker-panel-height: picker-panel.panel-height;
+    out property <bool> picker-flipped: picker-panel.flipped;
     // The fold row's open-bit seams (#1027): each host's gate read
     // directly, so the exclusivity pin asserts the hosts themselves.
     out property <bool> editor-open: editor-host.open;
-    out property <bool> picker-open: picker-host.open;
+    out property <bool> editor-child-open: editor-host.child-open;
+    // The child carries its own open bit (the mount grammar).
+    out property <bool> picker-open: picker-panel.open;
     out property <length> editor-panel-x: editor-host.panel-x;
     out property <length> editor-panel-y: editor-host.panel-y;
     out property <length> editor-panel-width: editor-host.panel-width;
@@ -87,84 +84,77 @@ export component OverlayMigrationProbe inherits Window {
         date-picker-toggled() => { }
     }
 
-    // M1 — the due/scheduled editor as a true overlay (the swap's
-    // replacement; the app window's mount grammar verbatim).
-    // Probe-mount shape: the hosts stay mounted unconditionally with
-    // the `open` bit as the gate — the probe reads the realized
-    // geometry through two-way mirrors even while closed (the
-    // widget_framework_probe pattern).
-    editor-host := AnchoredOverlayHost {
-        open: root.task.due-open || root.task.scheduled-open;
-        anchor-x: DatePickerFacts.anchor-x;
-        anchor-y: DatePickerFacts.anchor-y;
-        anchor-width: DatePickerFacts.anchor-width;
-        anchor-height: DatePickerFacts.anchor-height;
-        viewport-width: root.width;
-        viewport-floor: root.viewport-floor;
-        panel-preferred-width: 420px * Theme.base-scale;
-        walk-stops: 1;
-        // The D-3 edit-kind law: outside click resolves to save —
-        // the same settle seam the field's focus loss rides.
-        dismissed => { root.date-editor-settle-count += 1; }
-        // The picker-anchor mirror (#1206): the app window's M1
-        // mount grammar verbatim — the realized panel rect publishes
-        // as the M2 anchor. The probe mounts the editor
-        // unconditionally, so the mirror is live for every fixture;
-        // production's conditional M1 mount gives the same liveness
-        // over the picker-open window.
-        AnchorMirror {
-            source-x: editor-host.panel-x;
-            source-y: editor-host.panel-y;
-            source-width: editor-host.panel-width;
-            source-height: editor-host.panel-height;
-            published(x, y, w, h) => {
-                DatePickerFacts.picker-anchor-x = x;
-                DatePickerFacts.picker-anchor-y = y;
-                DatePickerFacts.picker-anchor-width = w;
-                DatePickerFacts.picker-anchor-height = h;
+    // The editor + picker mount unit (M3b B2a, the B1 mount grammar):
+    // ONE gated unit holding the editor host and its child picker
+    // panel as siblings — the app window's mount grammar. Probe-mount
+    // shape: the unit stays mounted unconditionally with the hosts'
+    // `open` bits as the gates — the probe reads the realized
+    // geometry through the seams even while closed.
+    editor-unit := Rectangle {
+        width: 100%;
+        height: 100%;
+        editor-host := AnchoredOverlayHost {
+            open: root.task.due-open || root.task.scheduled-open;
+            child-open: root.task.date-picker-open;
+            anchor-x: DatePickerFacts.anchor-x;
+            anchor-y: DatePickerFacts.anchor-y;
+            anchor-width: DatePickerFacts.anchor-width;
+            anchor-height: DatePickerFacts.anchor-height;
+            viewport-width: root.width;
+            viewport-floor: root.viewport-floor;
+            panel-preferred-width: 420px * Theme.base-scale;
+            walk-stops: 1;
+            // The D-3 edit-kind law: outside click resolves to save —
+            // the same settle seam the field's focus loss rides. The
+            // child-first ladder (C-4a): with the picker open, the
+            // parent's underlay and dead space close the child only.
+            dismissed => {
+                if (root.task.date-picker-open) {
+                    root.picker-dismissed-count += 1;
+                } else {
+                    root.date-editor-settle-count += 1;
+                }
+            }
+            child-dismissed => { root.picker-dismissed-count += 1; }
+            DueEditor {
+                field-label: root.task.due-open ? "Due date entry" : "Start date entry";
+                field-help: "The task's deadline. Type a date, a relative offset like +2d, or use the calendar button.";
+                initial-text: root.task.due-open ? root.task.due-text : root.task.scheduled-text;
+                echo: root.task.due-open ? root.task.due-echo : root.task.scheduled-echo;
+                field-focus-on-mount: root.task.date-field-focus;
+                validity: root.task.date-validity;
+                syntax-hint: root.task.date-syntax-hint;
+                clear-affordance: true;
+                edited(text) => {
+                    root.date-edited-count += 1;
+                    if (text == "") { root.date-edited-empty-count += 1; }
+                }
+                accepted(text) => { root.date-accepted-count += 1; }
+                focus-lost() => { root.date-editor-settle-count += 1; }
+                picker-toggled() => { }
             }
         }
-        DueEditor {
-            field-label: root.task.due-open ? "Due date entry" : "Start date entry";
-            field-help: "The task's deadline. Type a date, a relative offset like +2d, or use the calendar button.";
-            initial-text: root.task.due-open ? root.task.due-text : root.task.scheduled-text;
-            echo: root.task.due-open ? root.task.due-echo : root.task.scheduled-echo;
-            field-focus-on-mount: root.task.date-field-focus;
-            validity: root.task.date-validity;
-            syntax-hint: root.task.date-syntax-hint;
-            clear-affordance: true;
-            edited(text) => {
-                root.date-edited-count += 1;
-                if (text == "") { root.date-edited-empty-count += 1; }
+
+        // The picker — the editor host's nested child panel (#1206's
+        // contract, the ruled R-1 hybrid): no underlay of its own,
+        // anchored on the editor panel's realized rect by the direct
+        // sibling binding (the AnchorMirror round trip is retired).
+        picker-panel := ChildOverlayPanel {
+            open: root.task.date-picker-open;
+            anchor-x: editor-host.panel-x;
+            anchor-y: editor-host.panel-y;
+            anchor-width: editor-host.panel-width;
+            anchor-height: editor-host.panel-height;
+            viewport-width: root.width;
+            viewport-floor: root.viewport-floor;
+            panel-preferred-width: 280px * Theme.base-scale;
+            DatePicker {
+                caption: root.task.date-caption;
+                grid: root.task.date-grid;
+                focus-on-mount: root.task.date-grid-focus;
+                picker-key(k) => { }
+                day-clicked(c) => { }
             }
-            accepted(text) => { root.date-accepted-count += 1; }
-            focus-lost() => { root.date-editor-settle-count += 1; }
-            picker-toggled() => { }
         }
     }
-
-    // M2 — the date picker on the host (the hand clamp/flip's
-    // replacement; the dismissal keeps the picker-only drop).
-    picker-host := AnchoredOverlayHost {
-        open: root.task.date-picker-open;
-        // The re-anchored picker (#1206): the editor panel's mirrored
-        // rect, not the closed cell — the M2 mount grammar verbatim.
-        anchor-x: DatePickerFacts.picker-anchor-x;
-        anchor-y: DatePickerFacts.picker-anchor-y;
-        anchor-width: DatePickerFacts.picker-anchor-width;
-        anchor-height: DatePickerFacts.picker-anchor-height;
-        viewport-width: root.width;
-        viewport-floor: root.viewport-floor;
-        panel-preferred-width: 280px * Theme.base-scale;
-        walk-stops: 1;
-        dismissed => { root.picker-dismissed-count += 1; }
-        DatePicker {
-            caption: root.task.date-caption;
-            grid: root.task.date-grid;
-            focus-on-mount: root.task.date-grid-focus;
-            picker-key(k) => { }
-            day-clicked(c) => { }
-        }
-    }
-
 }

@@ -149,21 +149,13 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     });
 
     install_seam!(window: window.on_date_picker_dismiss_requested, adapter: adapter; // slint: date-picker-dismiss-requested
-    bind mut (a, window), args (), {        // Outside click (r4 D24, superseding the round-3 D10
-    // picker-only rule): the editor settles per the rule —
-    // parseable commits, empty/junk discards — and the picker
-    // drops with it. In the picker phase the buffer mirrors the
-    // picker, so click-away ≡ done, consistent with the field
-    // phase.
-    settle_date_editor(&mut a, &window);
-    let picker_dropped = a
-        .view_state
-        .date_editor_mut()
-        .and_then(|editor| editor.picker.take())
-        .is_some();
-    if picker_dropped {
-        a.refresh_forced(&window);
-    }
+    bind mut (a, window), args (), {        // The child-first ladder's child rung (M3b B2a, #1254, the ruled
+    // C-4(a)): the editor host's `dismissed` (an outside click) and
+    // its routed dead-space knob (`child-dismissed`) both land here
+    // while the picker — the host's nested child panel — is open, and
+    // close ONLY the picker: the editor and its buffer stay armed
+    // (the r4 D24 rule). No settle.
+    drop_date_picker(&mut a, &window);
 
     });
 
@@ -570,6 +562,31 @@ fn bare_stamp_for_field(field: crate::view_state::DateField) -> taskboard_domain
         crate::view_state::DateField::Due => taskboard_domain::BareDateStamp::DayEnd,
         crate::view_state::DateField::Scheduled => taskboard_domain::BareDateStamp::DayStart,
     }
+}
+
+/// The picker-only drop (the child-first ladder's top rung, M3b B2a,
+/// #1254): takes the open date picker off the armed editor and
+/// nothing else — the flow, the buffer and the focus stay. `true` =
+/// a picker was open and dropped. The ladder's ROUTE lives at the
+/// mount site (the editor host's `dismissed` resolves child-first in
+/// Slint): this funnel is the child rung alone, never the field's
+/// own focus loss (that keeps `settle_date_editor`).
+///
+/// The drop also consumes the one-shot focus-steal latch: the
+/// toggle's open arm arms it against the grab around its own click,
+/// and the outside click that drops the picker ENDS that hand-over —
+/// a latch left armed would swallow the NEXT genuine settle (the
+/// following outside click could no longer close the editor).
+pub(in crate::adapter) fn drop_date_picker(a: &mut Adapter, window: &AppWindow) -> bool {
+    let Some(editor) = a.view_state.date_editor_mut() else {
+        return false;
+    };
+    if editor.picker.take().is_none() {
+        return false;
+    }
+    editor.focus_steal = false;
+    a.refresh_forced(window);
+    true
 }
 
 /// The D24 settle funnel (r4 D24): the one commit/discard rule for

@@ -20,7 +20,7 @@
 //! doc annex: `docs/widget_interactions.org` ("Stacked window-level
 //! overlay hosts", the stage-A record — the law text lands in B4).
 
-use crate::journeys_support::{open_setter, press_preset, state_habit};
+use crate::journeys_support::{open_setter, press_preset, state_habit, window_end_utc};
 use crate::support;
 use slint::ComponentHandle as _;
 use slint::Model as _;
@@ -75,17 +75,13 @@ fn undo_picker_open(harness: &Harness) -> bool {
 // tests; the journey layer adds the raw-click consumption, not a
 // duplicate.)
 
-/// `us1_s2` (the #1206 regression pin, in the contract's terms): with
-/// the picker open, a raw click aimed at the editor's clear
-/// affordance resolves through the picker's dismissal underlay — the
-/// picker drops, the editor and its typed buffer stay armed, and the
-/// SECOND click at the same point reaches the affordance (the
-/// staged clear routes `edited("")`).
-///
-/// STAGE-A DEBT PIN: the ruled hybrid (R-1, 2026-12-04) nests the
-/// picker as the editor host's child panel, and the raw path then
-/// delivers the click DIRECTLY (one click) — chunk B2a flips this
-/// outcome and re-pins the journey.
+/// `us1_s2` (US-1/S2, the ruled contract — M3b B2a): the picker is
+/// the editor host's nested child panel (no underlay of its own), so
+/// with the picker open ONE raw click aimed at the editor's clear
+/// affordance reaches the affordance directly — the staged clear
+/// routes `edited("")` on the first click, the editor stays armed,
+/// and nothing dismisses. (Stage A pinned the two-click path through
+/// the picker's window-level underlay; chunk B2a flipped it.)
 #[test]
 fn us1_s2_editor_affordance_click_reaches_editor_under_picker() {
     let (_fixture, state) = fixture::journey_state();
@@ -114,37 +110,102 @@ fn us1_s2_editor_affordance_click_reaches_editor_under_picker() {
             let window = harness.handle.window();
             assert!(window.get_task_model().date_picker_open);
             assert!(window.get_task_model().due_open, "the editor is armed");
+            assert_eq!(window.get_task_model().due_text, "2030-03-01");
         }
 
-        // Click 1: the picker's underlay consumes it (the picker
-        // drops; nothing else acts).
+        // ONE click: the child mounts no underlay, so the pointer
+        // path delivers it to the affordance.
         harness.driver.click_at(clear_point.0, clear_point.1);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        assert!(
+            window.get_task_model().due_text.is_empty(),
+            "the first click reaches the clear affordance (the staged \
+             clear routed edited(\"\"))"
+        );
+        assert!(
+            window.get_task_model().due_open,
+            "the affordance's click is never a dismissal: the editor stays armed"
+        );
+        assert!(
+            window.get_task_model().date_picker_open,
+            "the affordance's click never closes the child"
+        );
+    });
+}
+
+/// `us1_s3` (US-1/S3's ladder leg, the ruled C-4(a) — M3b B2a): with
+/// the picker open, a raw click OUTSIDE the editor panel closes only
+/// the child (the editor host's underlay resolves child-first); the
+/// editor and its typed buffer stay armed. The click that follows,
+/// with the child gone, settles the editor (the pre-M3b law).
+#[test]
+fn us1_s3_outside_click_closes_only_the_picker_then_settles_the_editor() {
+    let (fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_task_model().date_picker_open);
+        harness.driver.click_by_label("Calendar");
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(!harness.handle.window().get_task_model().date_picker_open);
+        harness.clear_seeded();
+        harness.type_text("2030-03-01");
+        harness.driver.click_by_label("Calendar");
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_task_model().date_picker_open);
+        assert_eq!(
+            harness.handle.window().get_task_model().due_text,
+            "2030-03-01"
+        );
+        harness.engine.drain();
+
+        // Click 1, outside the editor panel (the window's top-left
+        // corner, above the detail surface's field rows).
+        harness.driver.click_at(2.0, 2.0);
         harness.driver.advance_time(0);
         {
             let window = harness.handle.window();
             assert!(
                 !window.get_task_model().date_picker_open,
-                "the raw click on the editor panel resolves to the \
-                 picker's dismissal (the underlay law's two-click path)"
+                "the outside click closes the child"
             );
-            assert!(window.get_task_model().due_open, "the editor stays armed");
+            assert!(
+                window.get_task_model().due_open,
+                "the outside click closes ONLY the child: the editor stays armed"
+            );
             assert_eq!(
                 window.get_task_model().due_text,
                 "2030-03-01",
-                "the consumed click never reached the affordance: the \
-                 typed buffer is intact"
+                "the typed buffer survives the child's dismissal"
+            );
+            assert!(
+                harness.engine.drain().is_empty(),
+                "closing the child dispatches nothing"
             );
         }
 
-        // Click 2: the same point now reaches the affordance.
-        harness.driver.click_at(20.0, 20.0);
+        // Click 2, the same point: the child is gone, so the parent
+        // resolves — the parseable buffer commits.
+        harness.driver.click_at(2.0, 2.0);
         harness.driver.advance_time(0);
-        let window = harness.handle.window();
         assert!(
-            window.get_task_model().due_text.is_empty(),
-            "the second click reaches the clear affordance (the staged \
-             clear routed edited(\"\"))"
+            !harness.handle.window().get_task_model().due_open,
+            "the second outside click settles the editor"
         );
+        harness.assert_commands(&[taskboard_domain::StateCommand::UpdateTask {
+            id: fixture.task1,
+            changes: taskboard_domain::TaskChanges {
+                duedate: Some(Some(window_end_utc(2030, 3, 1))),
+                ..taskboard_domain::TaskChanges::default()
+            },
+        }]);
     });
 }
 
@@ -732,5 +793,185 @@ fn us4_s2_chord_takeover_closes_armed_vm_modal() {
             "bare Escape reaches the picker's own scope and closes it"
         );
         assert!(!harness.handle.window().get_habits_pause_open());
+    });
+}
+
+/// The "Calendar grid" scope's realized window-space origin and size
+/// (the picker panel's rect: the grid scope is the picker's root).
+fn picker_grid_origin(harness: &Harness) -> (f32, f32) {
+    let grid = harness
+        .driver
+        .find_by_label("Calendar grid")
+        .expect("the picker's grid scope mounts while the picker is open");
+    let origin = grid.absolute_position();
+    (origin.x, origin.y)
+}
+
+/// The reading-order index of the grid's first blank cell (the
+/// model's flat grid and the mounted `day-cell` repetition share the
+/// order).
+fn first_blank_cell(harness: &Harness) -> Option<usize> {
+    harness
+        .handle
+        .window()
+        .get_task_model()
+        .date_grid
+        .iter()
+        .flat_map(|row| row.iter().collect::<Vec<_>>())
+        .position(|cell| cell.blank)
+}
+
+/// The scheduled editor with a junk buffer and its default-open
+/// picker — the mount the dead-space legs address (the due editor's
+/// picker sits below the detail's field rows; this one lies over
+/// them). Returns the harness seeded.
+fn scheduled_editor_with_junk(harness: &mut Harness) {
+    harness.press(ActionId::NavFocusDown);
+    harness.press(ActionId::NavFocusDown);
+    harness.press(ActionId::NavNextView);
+    harness.press(ActionId::NavNextView);
+    harness.driver.click_by_label("Edit start date");
+    harness.driver.advance_time(0);
+    harness.type_text("soon");
+    let window = harness.handle.window();
+    assert!(
+        window.get_task_model().scheduled_open && window.get_task_model().date_picker_open,
+        "the scheduled editor arms with its default-open picker"
+    );
+    assert_eq!(
+        window.get_task_model().scheduled_text,
+        "soon",
+        "the junk buffer is typed"
+    );
+    assert!(
+        harness.engine.drain().is_empty(),
+        "typing junk dispatches nothing"
+    );
+}
+
+/// The armed-with-junk oracle after a press inside the picker's dead
+/// space: the child closes, the editor and its buffer stay, nothing
+/// dispatches.
+fn assert_child_only_closed(harness: &mut Harness) {
+    harness.driver.advance_time(0);
+    {
+        let window = harness.handle.window();
+        assert!(
+            !window.get_task_model().date_picker_open,
+            "the dead-space click closes the child"
+        );
+        assert!(
+            window.get_task_model().scheduled_open,
+            "a click INSIDE the picker never settles the editor"
+        );
+        assert_eq!(
+            window.get_task_model().scheduled_text,
+            "soon",
+            "the junk buffer survives — it is not click-away"
+        );
+    }
+    assert!(
+        harness.engine.drain().is_empty(),
+        "closing the child dispatches nothing"
+    );
+}
+
+/// `us1_s3`, the child's own dead space (the C-4(a) ladder, M3b B2a —
+/// the stage-3 review's find): a press on the picker panel's padding
+/// falls through the no-underlay child to the editor host's layers and
+/// closes ONLY the child. (With the grid scope's click-to-focus on, the
+/// same press moved focus into the grid and the field's `focus-lost`
+/// settled the editor — junk discarded under a click inside the picker.)
+#[test]
+fn us1_s3_picker_padding_click_closes_only_the_picker() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        scheduled_editor_with_junk(harness);
+        let (x, y) = picker_grid_origin(harness);
+        harness.driver.click_at(x + 2.0, y + 2.0);
+        assert_child_only_closed(harness);
+    });
+}
+
+/// `us1_s3`, the blank-cell leg of the same ladder: a blank grid cell
+/// mounts no live touch area, so the press is the picker's dead space —
+/// it closes ONLY the child and leaves the junk buffer armed.
+#[test]
+fn us1_s3_blank_cell_click_closes_only_the_picker() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        scheduled_editor_with_junk(harness);
+        let index = first_blank_cell(harness).expect("the grid mounts blank cells");
+        let cells = harness.driver.find_all_by_id("DatePicker::day-cell");
+        let point = support::driver::centre(
+            cells
+                .get(index)
+                .unwrap_or_else(|| panic!("day cell {index} mounts")),
+        );
+        harness.driver.click_at(point.0, point.1);
+        assert_child_only_closed(harness);
+    });
+}
+
+/// The walk mask with the nested picker open (the stage-3 review's
+/// pin on the retired picker-host arming, #1254): the mask is armed by
+/// the `EditDate` flow alone (the adapter's site table) and its extent
+/// is the degenerate one — the editor host's `walk-stops: 1` and the
+/// grid scope's own push agree — in BOTH phases (the field's and the
+/// grid's). A clamped control walk therefore never leaves the editor
+/// unit, with or without the window-level picker host that used to
+/// re-arm the same facts at its mount.
+#[test]
+fn us1_the_editor_unit_holds_the_degenerate_walk_mask_with_the_picker_open() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        let facts = |harness: &Harness| {
+            let mask = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::MaskWalkFacts>();
+            (mask.get_armed(), mask.get_extent(), mask.get_cursor())
+        };
+        let grid_holds_focus = |harness: &Harness| {
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid()
+        };
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "the picker is default-open"
+        );
+        assert!(!grid_holds_focus(harness), "the field phase");
+        assert_eq!(
+            facts(harness),
+            (true, 1, 0),
+            "the field phase: armed, degenerate extent"
+        );
+        // The phase step back: the grid takes focus (the Down-in-field
+        // hand-over), the editor and its picker stay.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Down").expect("Down"));
+        harness.driver.advance_time(0);
+        assert!(grid_holds_focus(harness), "the grid phase");
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().due_open && window.get_task_model().date_picker_open,
+                "the hand-over keeps the editor unit open"
+            );
+        }
+        assert_eq!(
+            facts(harness),
+            (true, 1, 0),
+            "the grid phase: armed, degenerate extent"
+        );
+        harness.assert_commands(&[]);
     });
 }

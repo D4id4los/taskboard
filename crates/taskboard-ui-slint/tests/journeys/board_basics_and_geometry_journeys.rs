@@ -465,10 +465,10 @@ fn every_task_view_cell_and_chip_carries_its_info_tip() {
 /// `2026-11-03-ui-r4-taskview-focus-stage3-report.md` §5). The
 /// functional legs ride the settings sweep's grammar: hover arms the
 /// delay, the mock clock's 600 ms shows the panel with a populated
-/// description slot (content never asserted), moving away hides —
-/// except at the two date-editor sites, where the test currently
-/// pins the picker overlay's hover precedence instead (see the leg
-/// comment below for the mechanism and the tripwire).
+/// description slot (content never asserted), moving away hides. The
+/// two date-editor sites joined the grammar in M3b B2a (#1254): the
+/// picker is the editor host's nested child panel with no underlay,
+/// so the tip square hovers while the editor is open.
 #[test]
 #[allow(clippy::too_many_lines)] // the five site legs are the contract's length
 fn every_task_view_field_editor_carries_its_info_tip() {
@@ -570,53 +570,37 @@ fn every_task_view_field_editor_carries_its_info_tip() {
                 1,
                 "{field_label}: exactly one square trails the field in its row"
             );
-            let (tip, _) = pairs.remove(0);
+            let tip = pairs.remove(0).0;
 
-            // The functional legs. The three non-picker sites ride
-            // the settings sweep's grammar: hover arms, the delay
-            // shows, the description slot is populated, away
-            // hides. The two date-editor sites currently pin a
-            // limitation instead: the adapter's typing-first
-            // default-open mounts the window-level picker overlay
-            // for the editor's whole life, and its dismissal
-            // layer (r4 D2) sits on top of everything — any click
-            // settles the editor (r4 D24), so no click path
-            // hovers the tip while the editor is open. The help
-            // still reaches AT users via the field's
-            // accessible-description; reworking the overlay is
-            // r4-surface territory, not this chunk's. The pin
-            // asserts the precedence as the live contract — a
-            // future change that frees the hover flips the first
-            // assertion red, which is the intended tripwire.
-            let picker_leg = cell == "Edit due date" || cell == "Edit start date";
+            // The functional legs: every site rides the settings
+            // sweep's grammar — hover arms, the delay shows, the
+            // description slot is populated, away hides. The two
+            // date-editor sites joined the grammar in M3b B2a
+            // (#1254): the picker is the editor host's nested child
+            // panel with no underlay of its own, so nothing sits on
+            // top of the tip square while the editor is open (the
+            // stage-A pin — the window-level picker's dismissal layer
+            // outranking the hover — retired with it).
             let (x, y) = support::driver::centre(tip);
             harness.driver.hover_at(x, y);
-            if picker_leg {
-                assert!(
-                    !tooltip_state(&*harness).get_pending(),
-                    "{field_label}: the picker overlay's dismissal layer outranks the tip hover"
-                );
-                harness.driver.hover_at(4.0, 4.0);
-            } else {
-                assert!(
-                    tooltip_state(&*harness).get_pending(),
-                    "{field_label}'s hover armed the delay"
-                );
-                harness.driver.advance_time(600);
-                assert!(
-                    tooltip_state(&*harness).get_visible(),
-                    "{field_label} showed"
-                );
-                assert_ne!(
-                    tooltip_state(&*harness).get_description(),
-                    "",
-                    "{field_label}'s description slot is populated"
-                );
-                harness.driver.hover_at(4.0, 4.0);
-                harness.driver.advance_time(0);
-                assert!(!tooltip_state(&*harness).get_pending());
-                assert!(!tooltip_state(&*harness).get_visible());
-            }
+            assert!(
+                tooltip_state(&*harness).get_pending(),
+                "{field_label}'s hover armed the delay"
+            );
+            harness.driver.advance_time(600);
+            assert!(
+                tooltip_state(&*harness).get_visible(),
+                "{field_label} showed"
+            );
+            assert_ne!(
+                tooltip_state(&*harness).get_description(),
+                "",
+                "{field_label}'s description slot is populated"
+            );
+            harness.driver.hover_at(4.0, 4.0);
+            harness.driver.advance_time(0);
+            assert!(!tooltip_state(&*harness).get_pending());
+            assert!(!tooltip_state(&*harness).get_visible());
         });
     }
 }
