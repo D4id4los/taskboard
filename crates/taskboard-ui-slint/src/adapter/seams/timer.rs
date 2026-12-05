@@ -8,6 +8,7 @@ use slint::{ComponentHandle as _, SharedString};
 use super::Adapter;
 use crate::AppWindow;
 use crate::actions::ActionId;
+use crate::adapter::IndependentPopover;
 use crate::adapter::install_seam;
 
 /// The timers surface's seams (DR-3/3, D-I8): the form's commit
@@ -205,7 +206,10 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     bind mut (a, window), args (), {        // D3 (#1306): the panel mounts conditionally (its preset
     // in-out dies with it), but the window-root two-way mirror
     // outlives the panel — the open seam reseeds it (the
-    // focus-nonce seam's spelling).
+    // focus-nonce seam's spelling). B3 (the modality rule, #1254):
+    // the setter closes its armed siblings (quota, pause editor)
+    // before it arms — one independent overlay at a time.
+    a.settle_sibling_popovers(&window, Some(IndependentPopover::TimerSetter));
     window.set_timer_setter_preset_index(0);
     window.set_timer_setter_open(true);
     a.refresh_forced(&window);

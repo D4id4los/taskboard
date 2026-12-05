@@ -8,6 +8,7 @@ use slint::{ComponentHandle as _, SharedString};
 use taskboard_domain::{AppState, TaskId};
 
 use super::Adapter;
+use super::IndependentPopover;
 use super::{CreateFocusHandoff, FlowKind, FocusHandover, Notice, Resolve};
 use crate::AppWindow;
 use crate::actions::ActionId;
@@ -532,6 +533,9 @@ impl Adapter {
             (_, UiEffect::HabitPauseOpen) if self.kiosk => Vec::new(),
             (_, UiEffect::HabitPauseOpen) => {
                 if let Some(habit) = self.effective_habit() {
+                    // B3 (the modality rule): the pause editor closes
+                    // its armed siblings before it arms.
+                    self.settle_sibling_popovers(window, Some(IndependentPopover::HabitPause));
                     self.habit_pause_target = Some(habit);
                     self.habit_pause_open = true;
                     self.refresh_forced(window);
@@ -829,6 +833,9 @@ impl Adapter {
                         // the kind phrase is the row's own (the picker
                         // is locked to the current kind — the inline
                         // edit is a one-number edit).
+                        // B3 (the modality rule): the quota popover
+                        // closes its armed siblings before it arms.
+                        self.settle_sibling_popovers(window, Some(IndependentPopover::HabitQuota));
                         self.habit_quota_count = quota;
                         window.set_habits_quota_kind_phrase(SharedString::from(phrase));
                         window.set_habits_quota_open(true);

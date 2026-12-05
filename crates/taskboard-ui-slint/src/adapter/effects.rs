@@ -93,6 +93,11 @@ impl Adapter {
                 self.settle_foreign_flow_for_modal(window);
                 Self::dismiss_tooltip(window);
                 Self::reset_editing_facts(window);
+                // B3 (the modality rule, #1254): the mask-less
+                // independent popovers (timer-setter, habits-pause)
+                // close before the picker mounts — the chord resolves
+                // over them, so the takeover must reach them.
+                self.settle_sibling_popovers(window, None);
                 // The picker's selectable-row count (#1227, I-1): the
                 // two reflex rows plus the projection's rows — the
                 // cursor machinery's wrapping bound (the shell stores
@@ -119,6 +124,10 @@ impl Adapter {
                 // and the mask must not outlive the surface that
                 // armed them.
                 Self::reset_editing_facts(window);
+                // B3 (the modality rule, #1254): an armed independent
+                // popover closes before the menu mounts (the quota's
+                // own total mask already blocks the chord — defensive).
+                self.settle_sibling_popovers(window, None);
                 // The projection is computed for the pre-menu chain
                 // (the active context's actions, §5.9); the menu
                 // context itself masks the chain once open (D11).

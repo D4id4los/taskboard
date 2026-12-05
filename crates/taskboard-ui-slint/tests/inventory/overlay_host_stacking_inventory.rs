@@ -282,8 +282,8 @@ fn every_window_level_host_mounts_in_the_swept_source_order() {
 ///   light-dismiss law) before the second host can arm. Scoped to
 ///   the direct opener face: a co-open may still arrive INDIRECTLY,
 ///   through a chord-opened host interposed above both (see
-///   `StackedAccepted` — the quota vs timer-setter row is the
-///   instance).
+///   `StackedAccepted`; the stage-A quota vs timer-setter instance is
+///   retired by chunk B3's `ExclusiveByAdapter` arms).
 /// - `ExclusiveByMask` (the stage-3 revision's relation): the older
 ///   host's arming key head is a TOTAL mask (`presets.rs`'s masks
 ///   list) — the resolver's visible chain truncates at it
@@ -399,20 +399,21 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     (
         "timer-setter",
         "menu-host",
-        "StackedAccepted",
-        "AppMenu's Global chord resolves over the setter (no mask \
-         exists to retain or block it); the OpenMenu settle never \
-         touches the setter — the menu's underlay consumes the \
-         setter's clicks (two-click)",
+        "ExclusiveByAdapter",
+        "chunk B3 (the modality rule): AppMenu's Global chord resolves \
+         over the mask-less setter, and the OpenMenu takeover's \
+         settle_sibling_popovers disarms the setter BEFORE the menu \
+         mounts — the stack the stage-A sweep recorded no longer \
+         exists (the journey us4_s2 pins the close)",
     ),
     (
         "timer-setter",
         "undo-picker",
-        "StackedAccepted",
-        "AppUndoBranches' Global chord resolves over the setter; the \
-         UndoBranchesOpen arm closes only the shell menu — the \
-         picker's invisible scrim consumes the setter's clicks \
-         (two-click)",
+        "ExclusiveByAdapter",
+        "chunk B3: AppUndoBranches' Global chord resolves over the \
+         mask-less setter, and the UndoBranchesOpen takeover's \
+         settle_sibling_popovers disarms the setter before the picker \
+         mounts (the journey us4_s2 pins the close)",
     ),
     // The exclusivity row (the stage-3 revision's re-verdict): the
     // direct opener route is exclusive, but the menu-over-armed-
@@ -422,16 +423,92 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     (
         "habits-quota",
         "timer-setter",
+        "ExclusiveByAdapter",
+        "chunk B3 (the modality rule): each opener's \
+         settle_sibling_popovers disarms the armed sibling (the \
+         setter's open seam closes the quota; the quota's arming arm \
+         closes the setter — the us4_s1 journey pins both arms). \
+         The direct pointer route stays underlay-exclusive, and the \
+         stage-A interposed route (the menu over the armed setter \
+         listing the quota row) is retired with the timer-setter + \
+         menu-host row above",
+    ),
+    // The modality rule's pairwise arms B3 adds (no stage-A row: the
+    // direct openers are pointer-exclusive and neither popover arms a
+    // key mask, so no chord route ran over them).
+    (
+        "timer-setter",
+        "habits-pause",
+        "ExclusiveByAdapter",
+        "chunk B3: the setter's open seam disarms the pause editor; \
+         the pause opener's seam arm disarms the setter (both legs \
+         pinned by the us4_s1 journey; the HabitPauseOpen effect arm \
+         over the setter rests on the source scan only)",
+    ),
+    (
+        "habits-quota",
+        "habits-pause",
+        "ExclusiveByAdapter",
+        "chunk B3: the quota's arming arm disarms the pause editor and \
+         the pause opener's seam arm disarms the quota (the us4_s1 \
+         journey pins the first and the HabitPauseOpen EFFECT arm over \
+         the quota; the seam arm over the quota rests on the source \
+         scan only)",
+    ),
+    (
+        "habits-pause",
+        "menu-host",
+        "ExclusiveByAdapter",
+        "chunk B3: the pause editor arms no key mask (the setter's \
+         shape), so the chord resolves over it — the OpenMenu \
+         takeover's settle disarms it before the menu mounts (the \
+         us4_s2 journey pins both halves)",
+    ),
+    (
+        "habits-pause",
+        "undo-picker",
+        "ExclusiveByAdapter",
+        "chunk B3: the same mask-less chord route — the \
+         UndoBranchesOpen takeover's settle disarms the pause editor \
+         (the us4_s2 journey pins both halves)",
+    ),
+    // DELIBERATELY LEFT NON-EXCLUSIVE (chunk B3, for the operator's
+    // ruling — the plan's UNVERIFIED item): the armed timer-setter
+    // and the armed pause editor carry no key mask, so every other
+    // Global-bound opener rides the same route the two rows above
+    // closed. B3 implements exactly the rows the stage-A table marked
+    // live and invents no behaviour for the rest.
+    (
+        "timer-setter",
+        "palette",
         "StackedAccepted",
-        "the DIRECT pointer route is exclusive (each popover's own \
-         opener is inert while the other is armed — the pinned \
-         us4_s1 face; no adapter cross-close exists, the scans \
-         below), and the quota's own mask blocks every chord while \
-         the quota is armed — but the menu over the armed SETTER \
-         lists the quota row whose arm re-arms the row subject for \
-         its one dispatch: the quota arms while the setter stays \
-         (the journey pins the chord stack; B3's closes-the-other \
-         converts this row to ExclusiveByAdapter)",
+        "LEFT FOR THE OPERATOR (B3 did not rule it): the palette chord \
+         resolves over the mask-less setter; B3's settle covers only \
+         the menu and the undo-picker",
+    ),
+    (
+        "timer-setter",
+        "export-dialog",
+        "StackedAccepted",
+        "LEFT FOR THE OPERATOR (B3 did not rule it): the export-dialog \
+         chord resolves over the mask-less setter; B3's settle covers \
+         only the menu and the undo-picker",
+    ),
+    (
+        "timer-setter",
+        "flow chords (capture, focus overlay, review walk)",
+        "StackedAccepted",
+        "LEFT FOR THE OPERATOR (B3 did not rule it): the flow chords \
+         resolve over the mask-less setter; B3's settle covers only \
+         the menu and the undo-picker",
+    ),
+    (
+        "habits-pause",
+        "other Global-bound openers (palette, export, flow chords)",
+        "StackedAccepted",
+        "LEFT FOR THE OPERATOR (B3 did not rule it): the pause editor \
+         is mask-less like the setter; only the menu and the \
+         undo-picker take it over",
     ),
     (
         "track-entries-host",
@@ -574,29 +651,106 @@ fn the_adapter_takeovers_close_the_named_hosts() {
     );
 }
 
-/// The `ExclusiveByPointerGrammar` row's settled verdict: no adapter
-/// seam closes one popover family when the other arms (the M3b
-/// plan's fact-7 TO VERIFY row — the sweep's answer is the ABSENCE).
+/// The modality rule's structural record (#1254 stage B, chunk B3 —
+/// the operator's 2026-12-04 ruling: one independent overlay at a
+/// time, CLOSES-THE-OTHER everywhere, never refuse). Every opener of
+/// the independent popover family settles its armed siblings through
+/// the one funnel (`settle_sibling_popovers`, `sync.rs`), and the
+/// funnel disarms each of the three popovers through its existing
+/// dismissal funnel. This is the flipped stage-A absence scan: the
+/// behaviour halves are the sibling journeys' pins (`us4_s1`,
+/// `us4_s2`); this scan asserts the arms exist at each opener site
+/// (the `HabitPauseOpen` effect arm over the armed setter is the one
+/// arm with no journey leg of its own — the seam arm of the same
+/// opener is pinned, and both arms run the one funnel).
 #[test]
-fn the_quota_and_setter_families_carry_no_adapter_cross_close() {
+fn the_independent_popover_openers_cross_close_their_siblings() {
+    let funnel = blanked_rust("adapter/sync.rs");
+    let funnel_at = funnel
+        .text
+        .find("fn settle_sibling_popovers")
+        .expect("the sibling-settle funnel exists");
+    let funnel_block = block_after(&funnel, funnel_at);
+    let funnel_body = &funnel.text[funnel_block.0..funnel_block.1];
+    for disarm in [
+        "disarm_timer_setter(",
+        "disarm_habit_quota(",
+        "disarm_habit_pause(",
+    ] {
+        assert!(
+            funnel_body.contains(disarm),
+            "the settle funnel closes every independent popover ({disarm})"
+        );
+    }
+
+    // Each opener arm runs the funnel, keeping itself.
     let timer = blanked_rust("adapter/seams/timer.rs");
-    assert_eq!(
-        count(&timer, "set_habits_quota_open"),
-        0,
-        "the timer setter's seams never close the quota popover"
+    let setter_at = timer
+        .text
+        .find("on_timers_setter_opened")
+        .expect("the setter's open seam exists");
+    let setter_block = block_after(&timer, setter_at);
+    let setter_body = &timer.text[setter_block.0..setter_block.1];
+    assert!(
+        setter_body.contains("settle_sibling_popovers")
+            && setter_body.contains("IndependentPopover::TimerSetter"),
+        "the setter's open seam settles its siblings (quota, pause)"
     );
+    assert!(
+        setter_body.find("settle_sibling_popovers")
+            < setter_body.find("set_timer_setter_open(true)"),
+        "the settle runs before the setter arms itself"
+    );
+
     let habit = blanked_rust("adapter/seams/habit.rs");
-    assert_eq!(
-        count(&habit, "set_timer_setter_open"),
-        0,
-        "the habit quota's seams never close the timer setter"
+    let pause_at = habit
+        .text
+        .find("on_habits_pause_asked")
+        .expect("the pause editor's open seam exists");
+    let pause_block = block_after(&habit, pause_at);
+    let pause_body = &habit.text[pause_block.0..pause_block.1];
+    assert!(
+        pause_body.contains("settle_sibling_popovers")
+            && pause_body.contains("IndependentPopover::HabitPause"),
+        "the pause seam settles its siblings (setter, quota)"
     );
+
     let interpret = blanked_rust("adapter/interpret.rs");
-    assert_eq!(
-        count(&interpret, "set_timer_setter_open"),
-        0,
-        "the quota popover's arming pass never closes the timer setter"
-    );
+    for (opener, keep) in [
+        (
+            "(_, UiEffect::HabitPauseOpen) =>",
+            "IndependentPopover::HabitPause",
+        ),
+        (
+            "(Flow::None, UiEffect::HabitQuotaEdit) =>",
+            "IndependentPopover::HabitQuota",
+        ),
+    ] {
+        let at = interpret
+            .text
+            .find(opener)
+            .unwrap_or_else(|| panic!("the opener arm {opener} exists"));
+        let block = block_after(&interpret, at);
+        assert!(
+            interpret.text[block.0..block.1].contains(keep),
+            "the {opener} arm settles its siblings through the funnel"
+        );
+    }
+
+    // The two chord-opened hosts extend their takeover trio.
+    let effects = blanked_rust("adapter/effects.rs");
+    for opener in ["UiEffect::UndoBranchesOpen =>", "UiEffect::OpenMenu =>"] {
+        let at = effects
+            .text
+            .find(opener)
+            .unwrap_or_else(|| panic!("the effect arm {opener} exists"));
+        let block = block_after(&effects, at);
+        let body = &effects.text[block.0..block.1];
+        assert!(
+            body.contains("settle_sibling_popovers"),
+            "the {opener} arm's takeover settles the armed popovers"
+        );
+    }
 }
 
 /// The chord-route rows' settled basis (the stage-3 review's sweep
@@ -610,9 +764,9 @@ fn the_quota_and_setter_families_carry_no_adapter_cross_close() {
 /// D11/D12, pinned at the keymap layer) truncates the chain at it
 /// and the same chords never resolve over the quota. Both presets
 /// bind the chords in the `Global` context. Together with the
-/// cross-close absence scan above, this is the routes' structural
-/// record; B3's closes-the-other settle converts the setter rows to
-/// `ExclusiveByAdapter` and flips the absence scan.
+/// opener cross-close scan above, this is the routes' structural
+/// record; chunk B3's closes-the-other settle converts the setter
+/// rows to `ExclusiveByAdapter` (the scan above is its flipped form).
 #[test]
 fn the_setter_arms_no_key_mask_so_the_global_chords_resolve() {
     // No TimerSetter context variant, no shell arming fact, no

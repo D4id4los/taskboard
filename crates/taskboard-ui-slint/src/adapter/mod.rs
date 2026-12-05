@@ -83,6 +83,16 @@ pub(crate) enum MenuAnchor {
     Pointer(f32, f32),
 }
 
+/// The independent popover family the modality rule ranges over
+/// (#1254 chunk B3): one independent overlay at a time, an opener
+/// closes its armed siblings (`Adapter::settle_sibling_popovers`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::adapter) enum IndependentPopover {
+    TimerSetter,
+    HabitQuota,
+    HabitPause,
+}
+
 /// The open menu's kind (UX-R8 chunk-5 D-1, N-11; restated #1008):
 /// the main menu's pages re-derive on every refresh pass (round-3
 /// D27c's re-grey). An object/context menu's model is built once at
