@@ -67,6 +67,16 @@ fn adapter_source() -> String {
 /// installs per GUI
 /// round, so this list changes on purpose when a new seam lands, and
 /// both test sides force the list to stay honest).
+///
+/// A host-layer knob, deliberately unlisted until a mount routes it:
+/// `child-dismissed` is `AnchoredOverlayHost`'s C-4(a) child-first
+/// route (#1254, M3b B1) — the panel's dead-space click emits it
+/// while `child-open` holds. No mount carries it yet, so the adapter
+/// installs nothing; the first pair that mounts a `ChildOverlayPanel`
+/// (B2) binds the knob at its mount site to an EXISTING dismiss seam
+/// (C-3: no new Rust install). Should a pair ever need a
+/// Rust-side install for it, the install joins this list in
+/// the same commit (both sides of the census then apply).
 const SEAM_INVENTORY: &[&str] = &[
     // The alarm window's window-local seams (#1308 W-2/W-3, round 6)
     // are deliberately unlisted: they are not adapter installs — the

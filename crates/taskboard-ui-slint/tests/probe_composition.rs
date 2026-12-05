@@ -46,6 +46,8 @@ mod board_click_out_probe_tests;
 mod board_empty_stub_probe_tests;
 #[path = "probes/board_window_max_probe_tests.rs"]
 mod board_window_max_probe_tests;
+#[path = "probes/child_panel_probe_tests.rs"]
+mod child_panel_probe_tests;
 #[path = "probes/colour_picker_assembly_probe_tests.rs"]
 mod colour_picker_assembly_probe_tests;
 #[path = "probes/columns_seek_probe_tests.rs"]

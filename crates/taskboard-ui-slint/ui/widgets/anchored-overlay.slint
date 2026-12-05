@@ -32,6 +32,14 @@
 //      rings the anchor rect's complement with four light-dismiss
 //      strips, so fields inside the anchor absorb their own clicks.
 //
+// The C-4(a) child-first knob (#1254, M3b B1): a host whose panel
+// carries a nested child (`ChildOverlayPanel`, declared directly after
+// the host — that widget's header states the mount grammar) binds
+// `child-open` to the child's open flag and routes `child-dismissed`
+// to the child's existing dismiss seam. A click on the panel's empty
+// space then closes ONLY the child (outside click closes the topmost);
+// with `child-open` false the dead space absorbs exactly as before.
+
 // The host does not depend on `changed absolute-position` for the
 // initial layout pass (the time-field trap, plan §7.3): anchor facts
 // ride ordinary property bindings — the caller mirrors them into the
@@ -209,6 +217,13 @@ export component AnchoredOverlayHost inherits Rectangle {
     // The open bit (the ModalDialogHost contract: mount sites keep
     // the `if (flag): Host { open: flag; }` protocol).
     in property <bool> open: true;
+    // The C-4(a) knob: true while a nested child panel is open over
+    // this host's panel. Default false — a childless host's dead space
+    // keeps absorbing silently (the byte-identical default).
+    in property <bool> child-open: false;
+    // Emitted by a click on the panel's dead space while `child-open`
+    // holds; the mount site routes it to the child's dismiss seam.
+    callback child-dismissed();
 
     // D-W1-4: opening arms the walk mask; the consumption edge
     // clamps the adapter's focus-index push into the declared stops.
@@ -323,9 +338,16 @@ export component AnchoredOverlayHost inherits Rectangle {
         // panel's non-interactive area never reaches the underlay.
         // `on-anchor` (law 7) does not mount it — the panel is
         // TouchArea-free so the underlying fields keep their clicks.
-        if (root.placement != OverlayPlacement.on-anchor): TouchArea {
+        // With the C-4(a) knob on, the click closes only the child —
+        // which makes this an interactive touch (it carries a
+        // `clicked` handler), so it is NAMED: the focus-coverage
+        // scan exempts it by id as a dismissal-class surface.
+        if (root.placement != OverlayPlacement.on-anchor): deadspace := TouchArea {
             width: 100%;
             height: 100%;
+            clicked => {
+                if (root.child-open) { root.child-dismissed(); }
+            }
         }
 
         // The geometry calculator (a zero-size element, not a layout
