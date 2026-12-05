@@ -10,6 +10,7 @@ use slint::{ComponentHandle as _, ModelRc, SharedString};
 use taskboard_domain::{AppState, StateCommand};
 
 use super::Adapter;
+use super::IndependentPopover;
 use super::settings_vm::to_stroke;
 use super::{FocusHandover, FocusOrigin, FocusSeam, MenuAnchor, OriginAnchor};
 use crate::actions::{ActionId, ContextId, REGISTRY};
@@ -771,6 +772,51 @@ impl Adapter {
         self.habit_pause_target = None;
         window.set_habits_pause_open(false);
         self.refresh_forced(window);
+    }
+
+    /// The timer setter's take-over dismissal (r4 D33's dismissal
+    /// shape): the draft clears with the panel, the flag drops, the
+    /// pass pushes — the B3 sibling settle runs it.
+    pub(in crate::adapter) fn disarm_timer_setter(&mut self, window: &AppWindow) {
+        self.clear_timer_setter();
+        window.set_timer_setter_open(false);
+        self.refresh_forced(window);
+    }
+
+    /// The modality rule for the independent popovers (#1254 chunk B3,
+    /// the operator's 2026-12-04 ruling: one independent overlay at a
+    /// time, CLOSES-THE-OTHER — never refuse). The opener named by
+    /// `keep` disarms every OTHER armed popover of the family through
+    /// each one's existing dismissal funnel (drafts die with their
+    /// panel), before the opener arms itself. Unarmed popovers cost
+    /// nothing here. The chord-opened hosts (`OpenMenu`,
+    /// `UndoBranchesOpen`) run the same funnel with `keep: None`.
+    pub(in crate::adapter) fn settle_sibling_popovers(
+        &mut self,
+        window: &AppWindow,
+        keep: Option<IndependentPopover>,
+    ) {
+        let mut closed = false;
+        if keep != Some(IndependentPopover::TimerSetter) && window.get_timer_setter_open() {
+            self.disarm_timer_setter(window);
+            closed = true;
+        }
+        if keep != Some(IndependentPopover::HabitQuota) && self.shell.habit_quota {
+            self.disarm_habit_quota(window);
+            closed = true;
+        }
+        if keep != Some(IndependentPopover::HabitPause) && self.habit_pause_open {
+            self.disarm_habit_pause(window);
+            closed = true;
+        }
+        // The taken-over popover's panel unmounted with the keyboard
+        // focus inside it (the runtime fires no loss event — the flow
+        // funnels' known shape): the focus-origin restore lands on the
+        // opener's element, else the active view scope takes the
+        // focus back, so the takeover host's own key grammar resolves.
+        if closed && !self.exit_focus_handoff(window) {
+            window.invoke_refocus_view();
+        }
     }
 
     /// The quota popover's push (W-5, #961): the stepper draft and its

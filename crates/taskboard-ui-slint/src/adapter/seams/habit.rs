@@ -9,6 +9,7 @@ use crate::AppWindow;
 use crate::actions::ActionId;
 
 use super::Adapter;
+use crate::adapter::IndependentPopover;
 use crate::adapter::install_seam;
 
 /// The −1 recovery's one-shot target (UX R-2 D-3, #786): the row's
@@ -173,6 +174,9 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
         return;
     };
     a.focused_habit = Some(habit);
+    // B3 (the modality rule, #1254): the pause editor closes its
+    // armed siblings (setter, quota) before it arms.
+    a.settle_sibling_popovers(&window, Some(IndependentPopover::HabitPause));
     a.habit_pause_target = Some(habit);
     a.habit_pause_open = true;
     a.refresh_forced(&window);
