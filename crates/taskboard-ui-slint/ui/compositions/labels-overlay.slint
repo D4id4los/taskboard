@@ -14,7 +14,7 @@ import { ColourPickerAssembly, PickMode } from "../widgets/colour-pickers.slint"
 import { IconButton, IconKind } from "../widgets/icon-button.slint";
 import { ConfirmStrip, ConfirmStripShape } from "../widgets/confirm-strip.slint";
 import { TooltipState } from "../widgets/tooltip.slint";
-import { TextField, FieldValidity } from "../widgets/text-field.slint";
+import { TextField } from "../widgets/text-field.slint";
 import { TextButton } from "../widgets/text-button.slint";
 import { MaskWalkFacts } from "../mask-walk-facts.slint";
 
@@ -38,7 +38,8 @@ export component LabelsPanel inherits Rectangle {
     // due-editor's rule).
     in property <bool> form-open: false;
     in property <string> form-title: "";
-    // The colour field's pushed halves (tag-color UX plan D-5, #839):
+    // The colour field's pushed halves (tag-color UX plan D-5, #839),
+    // forwarded to the shared `ColourPickerAssembly`'s entry row:
     // the user's draft (the field reads it on mount and on a swatch
     // click — never push-ward while typing, the title's
     // mount-only-read rule), the draft's typed validity (the invalid
@@ -252,7 +253,7 @@ export component LabelsPanel inherits Rectangle {
                 changed watch-mask-nonce => {
                     if (MaskWalkFacts.armed) {
                         if (MaskWalkFacts.focus-index == 1) { title-field.grab-focus(); }
-                        else if (MaskWalkFacts.focus-index == 2) { colour-field.grab-focus(); }
+                        else if (MaskWalkFacts.focus-index == 2) { palette.focus-colour-field(); }
                         else if (MaskWalkFacts.focus-index == 3) { palette.focus-sv(); }
                         else if (MaskWalkFacts.focus-index == 4) { palette.focus-hue(); }
                         else if (MaskWalkFacts.focus-index == 5) { palette.focus-grid(); }
@@ -272,71 +273,18 @@ export component LabelsPanel inherits Rectangle {
                     }
                     edited(text) => root.title-edited(text);
                 }
-                HorizontalLayout {
-                    spacing: Theme.space-2;
-                    colour-field := TextField {
-                        // The free-form colour draft (tag-color plan
-                        // D-5): mount-only read of `form-colour` — the
-                        // push never re-seeds a field the user is
-                        // typing in; a swatch click re-seeds the exact
-                        // value below (AC-4's letter).
-                        placeholder: "Colour (six hex digits)";
-                        label: "Label colour";
-                        description: "Six hex digits, e.g. 31cc7c — or pick a swatch.";
-                        commit-affordance: true;
-                        initial-text: root.form-colour;
-                        // The typed invalid echo (US-1/AC-2): the
-                        // field's border carries the draft's validity
-                        // — no hint text, the typed fact only.
-                        validity: root.colour-valid
-                            ? FieldValidity.valid
-                            : FieldValidity.invalid;
-                        accepted(text) => {
-                            root.colour-edited(text);
-                            root.form-commit-requested();
-                        }
-                        edited(text) => root.colour-edited(text);
-                        // The swatch re-seed (D-5): the swatch arm's
-                        // forced refresh lands here — the field's text
-                        // takes the swatch's exact value (AC-4).
-                        property <int> watch-swatch-selected: root.swatch-selected;
-                        changed watch-swatch-selected => {
-                            self.text = root.form-colour;
-                        }
-                    }
-                    // The draft's preview echo (D-5): transparent when
-                    // the draft is invalid (the `swatch_hex` hygiene).
-                    // Grown to the 32 px target (labels-palette §3.3:
-                    // the picked tone legible at the field); the
-                    // mount-only-read rule is untouched.
-                    Rectangle {
-                        width: Theme.space-6;
-                        height: Theme.space-6;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: Theme.radius-small;
-                        background: root.colour-preview;
-                        border-width: Theme.hairline-width;
-                        border-color: Theme.border;
-                    }
-                    if (root.colour-valid && root.colour-low-contrast): low-contrast-warning := RoleText {
-                        role: Typography.caption;
-                        text-color: Semantic.warning;
-                        text: "Low contrast (< 3:1)";
-                        vertical-alignment: center;
-                    }
-                }
-                // The colour section (labels-palette design §3.3, the
-                // shared `ColourPickerAssembly`'s `both` posture —
-                // operator ruling 4): the enlarged picker pair (SV
-                // area above the full-width hue bar, §3.1/§3.2), then
-                // the palette grid, reading as one section. Replaces
-                // the hand-rolled `ColourPicker` miniatures mount and
-                // chunk 2's grid-only interim. The widget owns the
-                // geometry — no length is bound here. The projection
-                // properties and the three gesture callbacks travel
-                // verbatim (§3.6: zero seam delta); the colour field's
-                // `swatch-selected` re-seed edge fires unchanged (the
-                // adapter still pushes the pair).
+                // The colour section (labels-palette design §3.3; the
+                // one-to-one assembly law, operator ruling 2026-12-04):
+                // ONE mount of the shared `ColourPickerAssembly` in
+                // its `both` posture — the hex-entry row (field,
+                // preview echo, low-contrast caption), the picker pair
+                // (SV area above the full-width hue bar, §3.1/§3.2),
+                // then the palette grid. The widget owns the geometry
+                // and the strings (their defaults are this form's) —
+                // no length and no label is bound here. The draft
+                // halves, the projection and the five callbacks are
+                // forwarded verbatim (the adapter's seams are
+                // unchanged).
                 palette := ColourPickerAssembly {
                     mode: PickMode.both;
                     swatches: root.swatches;
@@ -345,9 +293,15 @@ export component LabelsPanel inherits Rectangle {
                     sat: root.picker-sat;
                     val: root.picker-val;
                     hue-colour: root.picker-hue-colour;
+                    draft-text: root.form-colour;
+                    draft-valid: root.colour-valid;
+                    preview-colour: root.colour-preview;
+                    low-contrast: root.colour-low-contrast;
                     swatch-clicked(index) => root.swatch-clicked(index);
                     hue-picked(h) => root.hue-picked(h);
                     sat-val-picked(s, v) => root.sat-val-picked(s, v);
+                    colour-typed(text) => root.colour-edited(text);
+                    colour-commit-requested() => { root.form-commit-requested(); }
                 }
                 // The commit/discard pair on its own row (design §3.4):
                 // they were pinned into the overflowing swatch row —

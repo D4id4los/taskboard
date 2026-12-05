@@ -105,10 +105,18 @@ fn tab_to_grid(window: &ColourPickerAssemblyProbe) {
     }
 }
 
-/// Cell (col, row)'s click centre at the full 32 px / 4 px lattice:
-/// the grid sits at y 104 (pair 64 + spacing 8 + bar 24 + spacing 8).
+/// The entry row's height above the picker pair at base-scale 1.0:
+/// the row is the field's natural height (its 17 px caption line +
+/// 2 · space-2 = 33 px — it overtops the 32 px preview echo) plus
+/// the 8 px section spacing.
+const ENTRY_ROW: f32 = 41.0;
+/// The grid's top edge at the full-width mount: entry row 41 + pair
+/// 64 + spacing 8 + bar 24 + spacing 8.
+const GRID_TOP: f32 = 145.0;
+
+/// Cell (col, row)'s click centre at the full 32 px / 4 px lattice.
 fn cell_centre(col: f32, row: f32) -> (f32, f32) {
-    (col * 36.0 + 16.0, 104.0 + row * 36.0 + 16.0)
+    (col * 36.0 + 16.0, GRID_TOP + row * 36.0 + 16.0)
 }
 
 /// T1 — the mapping pin: every cell dispatches its exact flat
@@ -234,10 +242,11 @@ fn the_roving_cursor_initialises_moves_and_activates() {
 #[test]
 fn the_picker_pair_spans_the_full_width_with_the_bar_below() {
     run_probe(|window| {
-        // The SV band (y 0–64): its right extreme reads saturation ≈ 1
-        // — the surface reaches the mount's full width (the ≥ 2/3 law
-        // at the 344 px mount, report §3.2).
-        click(window, 343.0, 32.0);
+        // The SV band (y 41–105, under the entry row): its right
+        // extreme reads saturation ≈ 1 — the surface reaches the
+        // mount's full width (the ≥ 2/3 law at the 344 px mount,
+        // report §3.2).
+        click(window, 343.0, ENTRY_ROW + 32.0);
         assert_eq!(window.global::<AssemblyProbe>().get_sv_picks(), 1);
         assert!(
             (window.global::<AssemblyProbe>().get_last_sat() - 343.0 / 344.0).abs() < 0.01,
@@ -248,10 +257,10 @@ fn the_picker_pair_spans_the_full_width_with_the_bar_below() {
             "the SV surface spans the 64 px band height (val maps the pointer y)"
         );
 
-        // The hue bar (y 72–96, BELOW the SV band — ruling 1): its
-        // centre reads 180° — a click at y 84 only reaches it when the
-        // band sits under the square.
-        click(window, 172.0, 84.0);
+        // The hue bar (y 113–137, BELOW the SV band — ruling 1): its
+        // centre reads 180° — a click at y 125 only reaches it when
+        // the band sits under the square.
+        click(window, 172.0, ENTRY_ROW + 84.0);
         assert_eq!(window.global::<AssemblyProbe>().get_hue_picks(), 1);
         assert!(
             (window.global::<AssemblyProbe>().get_last_hue() - 180.0).abs() < 0.5,
@@ -259,7 +268,7 @@ fn the_picker_pair_spans_the_full_width_with_the_bar_below() {
         );
 
         // The SV band keeps its own seam apart from the bar's.
-        click(window, 86.0, 16.0);
+        click(window, 86.0, ENTRY_ROW + 16.0);
         assert_eq!(window.global::<AssemblyProbe>().get_sv_picks(), 2);
         assert!(
             (window.global::<AssemblyProbe>().get_last_sat() - 0.25).abs() < 0.01,
@@ -292,7 +301,11 @@ fn cells_compress_to_the_24px_floor_and_never_below() {
         // the last cell's centre at that compressed lattice (pitch
         // w + the 4 px gap) receives the click.
         let w = (264.0 - 32.0) / 9.0;
-        click(window, 8.0 * (w + 4.0) + w / 2.0, 104.0 + 2.0 * 36.0 + 16.0);
+        click(
+            window,
+            8.0 * (w + 4.0) + w / 2.0,
+            GRID_TOP + 2.0 * 36.0 + 16.0,
+        );
         assert_eq!(
             window.global::<AssemblyProbe>().get_last_clicked(),
             26,
@@ -306,7 +319,7 @@ fn cells_compress_to_the_24px_floor_and_never_below() {
         // sub-24 px cell would put that point outside the grid.
         window.global::<AssemblyProbe>().set_mount_width(200.0);
         advance_probe_clock(0);
-        click(window, 8.0 * 28.0 + 12.0, 104.0 + 2.0 * 36.0 + 16.0);
+        click(window, 8.0 * 28.0 + 12.0, GRID_TOP + 2.0 * 36.0 + 16.0);
         assert_eq!(
             window.global::<AssemblyProbe>().get_last_clicked(),
             26,
@@ -331,8 +344,9 @@ fn grid_only_mode_unmounts_the_picker() {
         advance_probe_clock(0);
 
         // The pair's former surfaces dispatch nothing (the grid now
-        // occupies y 0–104 — its own cell still answers).
-        click(window, 16.0, 16.0);
+        // occupies y 41–145, under the entry row — its own cell still
+        // answers).
+        click(window, 16.0, ENTRY_ROW + 16.0);
         assert_eq!(window.global::<AssemblyProbe>().get_clicks(), 1);
         assert_eq!(window.global::<AssemblyProbe>().get_last_clicked(), 0);
         assert_eq!(window.global::<AssemblyProbe>().get_sv_picks(), 0);
@@ -365,15 +379,15 @@ fn free_only_mode_unmounts_the_grid() {
 
         // The grid's former cell (row 2's lattice, below the pair)
         // dispatches nothing — the grid is gone, not hidden.
-        click(window, 16.0, 150.0);
+        click(window, 16.0, GRID_TOP + 2.0 * 36.0 + 16.0);
         assert_eq!(window.global::<AssemblyProbe>().get_clicks(), 0);
 
-        // The pair keeps its seams: the SV band answers (now at the
-        // top of the mount — it covers the former first-row lattice,
-        // y 0–64), the bar below it.
-        click(window, 172.0, 32.0);
+        // The pair keeps its seams: the SV band answers (at the top
+        // of the mount under the entry row — it covers the former
+        // first-row lattice, y 41–105), the bar below it.
+        click(window, 172.0, ENTRY_ROW + 32.0);
         assert_eq!(window.global::<AssemblyProbe>().get_sv_picks(), 1);
-        click(window, 172.0, 92.0);
+        click(window, 172.0, ENTRY_ROW + 92.0);
         assert_eq!(window.global::<AssemblyProbe>().get_hue_picks(), 1);
 
         // No grid tab stop exists: after Tabs the cursor never arms
@@ -386,6 +400,59 @@ fn free_only_mode_unmounts_the_grid() {
         advance_probe_clock(0);
         assert_eq!(window.get_cursor(), 0);
         assert_eq!(window.global::<AssemblyProbe>().get_clicks(), 0);
+    });
+}
+
+/// T8 — the hex-entry row's contract (M3b chunk 1, the one-to-one
+/// assembly law): every typed edit leaves via `colour-typed` verbatim
+/// (never push-ward), the field's accept funnel emits the typed text
+/// FIRST and then the commit request (the consumer's seam reads the
+/// committed draft), and the armed-swatch push re-seeds the field's
+/// text with the exact draft.
+#[test]
+fn the_entry_row_forwards_typed_edits_then_the_commit_and_reseeds() {
+    run_probe(|window| {
+        assert_eq!(
+            window.get_field_text().as_str(),
+            "31cc7c",
+            "the field reads the draft on mount"
+        );
+
+        // Focus the field by pointer (the caret lands at the
+        // field's end) and type — the edits append to the seed.
+        click(window, 100.0, ENTRY_ROW / 2.0);
+        for ch in "a1b2c3".chars() {
+            for pressed in [true, false] {
+                key(window, &ch.to_string(), pressed);
+            }
+            advance_probe_clock(0);
+        }
+        assert_eq!(
+            window.global::<AssemblyProbe>().get_draft().as_str(),
+            "31cc7ca1b2c3",
+            "each typed edit leaves via `colour-typed` verbatim"
+        );
+        assert_eq!(window.global::<AssemblyProbe>().get_commits(), 0);
+
+        // Return: the typed text precedes the commit request.
+        press(window, "\n");
+        advance_probe_clock(0);
+        assert_eq!(window.global::<AssemblyProbe>().get_commits(), 1);
+        assert_eq!(
+            window.global::<AssemblyProbe>().get_log().as_str(),
+            "T31cc7ca;T31cc7ca1;T31cc7ca1b;T31cc7ca1b2;T31cc7ca1b2c;T31cc7ca1b2c3;T31cc7ca1b2c3;C;",
+            "the accept funnel types the text, then requests the commit"
+        );
+
+        // The armed-swatch push re-seeds the field's text.
+        window.global::<AssemblyProbe>().set_draft("000000".into());
+        window.global::<AssemblyProbe>().set_swatch_selected(5);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_field_text().as_str(),
+            "000000",
+            "the re-seed edge takes the exact draft value"
+        );
     });
 }
 

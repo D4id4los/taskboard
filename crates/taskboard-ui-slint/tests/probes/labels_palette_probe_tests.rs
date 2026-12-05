@@ -352,8 +352,10 @@ fn applied_label_chip_on_task_view_binds_the_label_title() {
 
 /// US-5/S1 (#1445): typing a valid hex colour with < 3:1 contrast against
 /// the card surface sets `label_overlay_colour_low_contrast` and mounts
-/// `LabelsPanel::low-contrast-warning` while keeping form commit enabled
-/// (non-blocking); a high-contrast colour clears the warning.
+/// the shared assembly's caption
+/// (`ColourPickerAssembly::low-contrast-warning`) while keeping form
+/// commit enabled (non-blocking); a high-contrast colour clears the
+/// warning.
 #[test]
 fn us5_s1_labels_low_contrast_warning_non_blocking() {
     let (_fx, state) = fixture::golden_state();
@@ -399,7 +401,7 @@ fn us5_s1_labels_low_contrast_warning_non_blocking() {
             assert!(
                 !harness
                     .driver
-                    .find_all_by_id("LabelsPanel::low-contrast-warning")
+                    .find_all_by_id("ColourPickerAssembly::low-contrast-warning")
                     .is_empty(),
                 "warning caption must mount for low-contrast colour"
             );
@@ -420,7 +422,7 @@ fn us5_s1_labels_low_contrast_warning_non_blocking() {
             assert!(
                 harness
                     .driver
-                    .find_all_by_id("LabelsPanel::low-contrast-warning")
+                    .find_all_by_id("ColourPickerAssembly::low-contrast-warning")
                     .is_empty(),
                 "warning caption must unmount for high-contrast colour"
             );

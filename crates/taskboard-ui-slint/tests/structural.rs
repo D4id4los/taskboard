@@ -18,6 +18,8 @@ mod support;
 mod alarm_window_structural;
 #[path = "inventory/bench_fixture_contract.rs"]
 mod bench_fixture_contract;
+#[path = "inventory/colour_assembly_structural.rs"]
+mod colour_assembly_structural;
 #[path = "inventory/icon_mapping.rs"]
 mod icon_mapping;
 #[path = "inventory/inventory_common.rs"]
