@@ -2,19 +2,26 @@
 // The colour-picking assembly (labels-palette design report
 // .artifacts/reports/2026-11-28-labels-palette-design-report.md §3.7,
 // operator ruling 4): the ONE place that owns the layout of every
-// colour-picking element — the free picker pair (SV tone area above
-// the hue bar, §3.1/§3.2) and the colour×tone swatch grid (§2) —
-// re-used wherever colour is picked. The labels overlay dialog is the
-// first consumer (dispatch chunks 2–3); the board picker migrates in
-// the deferred round (#1620).
+// colour-picking element — the hex-entry row (field, preview echo,
+// low-contrast caption), the free picker pair (SV tone area above the
+// hue bar, §3.1/§3.2) and the colour×tone swatch grid (§2) —
+// re-used wherever colour is picked. One-to-one assembly law
+// (operator ruling 2026-12-04, #1446/#1620): every consumer mounts
+// THIS component — labels form, board colour strip, any future
+// element — and only data differs; the no-duplication inventory
+// (`tests/inventory/colour_assembly_structural.rs`) enforces it. The
+// labels overlay dialog is the first consumer.
 //
 // Pure presentation (AGENTS §1): the widget holds NO truth and does
-// NO colour math. The flat 27-colour model (`col·3+row`, ladder-major,
+// NO colour math — the entry row included (its draft text, validity,
+// preview colour and low-contrast fact are pushed halves). The flat
+// 27-colour model (`col·3+row`, ladder-major,
 // `presentation::derived_swatches()`) and the hue/sat/val projection
 // arrive via properties; every gesture leaves via the callbacks
 // verbatim — `swatch-clicked(int)` / `hue-picked(float)` /
-// `sat-val-picked(float, float)` are the identical seams the overlay
-// forwards today (zero adapter delta, report §3.6). `mode` unmounts
+// `sat-val-picked(float, float)` / `colour-typed(string)` /
+// `colour-commit-requested()`; the consumer's seam owns the write.
+// `mode` unmounts
 // (never hides) the non-selected half — a hidden picker drag surface
 // would still be a focus trap.
 //
@@ -25,11 +32,13 @@
 // floor and never below. The picker pair spans the container's full
 // width by the layout's stretch (no width binding — see plan D-1).
 
-import { Theme, Semantic } from "../theme.slint";
+import { RoleText, Semantic, Theme, Typography } from "../theme.slint";
+import { FieldValidity, TextField } from "text-field.slint";
 
 // The assembly's posture: which halves are mounted. `both` is the
 // labels form's posture (§3.3: the picker pair, then the grid, one
-// colour section); the board strip consumes `grid-only` (#1620).
+// colour section). The posture governs the gesture halves only — the
+// hex-entry row is the assembly's own, mounted in every posture.
 export enum PickMode {
     grid-only,
     free-only,
@@ -67,12 +76,36 @@ export component ColourPickerAssembly inherits Rectangle {
     // Which halves are mounted (unmount, not hide — see the header).
     in property <PickMode> mode: PickMode.both;
 
+    // The entry row's pushed halves (the consumer's draft state,
+    // never mutated here): the draft text (read on mount and on the
+    // swatch re-seed edge below — never push-ward while typing), its
+    // typed validity (the field's invalid echo), the preview echo
+    // (transparent when invalid) and the non-blocking WCAG SC 1.4.11
+    // fact (< 3:1 against the consumer's surface; commit stays open).
+    in property <string> draft-text: "";
+    in property <bool> draft-valid: true;
+    in property <color> preview-colour: transparent;
+    in property <bool> low-contrast: false;
+    // The mount-site strings — data, defaulted to the labels form's
+    // wording: the grid's accessible label and the field's
+    // label / placeholder / description.
+    in property <string> grid-label: "Label colour palette";
+    in property <string> field-label: "Label colour";
+    in property <string> field-placeholder: "Colour (six hex digits)";
+    in property <string> field-description: "Six hex digits, e.g. 31cc7c — or pick a swatch.";
+
     // The gestures, forwarded verbatim (§3.6): the grid's cell click /
     // keyboard activation and the pair's drags, clicks and nudges all
     // re-emit the projected value; the consumer's seam owns the write.
     callback swatch-clicked(int);
     callback hue-picked(float);
     callback sat-val-picked(float, float);
+    // The entry row: every edit (the `edited` half) and the field's
+    // accept funnel (Return) — the accept emits `colour-typed` with
+    // the accepted text first, then the commit request, so the
+    // consumer's seam reads the committed draft.
+    callback colour-typed(string);
+    callback colour-commit-requested();
 
     // The keyboard nudge steps: the bar wraps modulo 360; the SV area
     // clamps to the unit band (the predecessor's grammar, unchanged).
@@ -89,6 +122,10 @@ export component ColourPickerAssembly inherits Rectangle {
     // cells to read, so the scope mirrors it here).
     property <bool> grid-focused;
 
+    // The entry field's live text — an observation seam (probes read
+    // the re-seed edge's effect; consumers never write).
+    out property <string> colour-field-text: colour-field.text;
+
     // The grid's focus hand-off seam (chunk 2): the grid's FocusScope
     // lives inside a conditional mount, so a consumer (the labels
     // overlay's mask-walk stop) cannot name it — a nonce bump through
@@ -100,6 +137,8 @@ export component ColourPickerAssembly inherits Rectangle {
     // constraint, same nonce shape, one seam per stop.
     in-out property <int> sv-focus-nonce;
     in-out property <int> hue-focus-nonce;
+    // The entry row's field is the fourth nonce seam.
+    in-out property <int> field-focus-nonce;
 
     // The consumer-facing half of the nonce seams: focus the grid's
     // single tab stop or one of the picker pair's stops (the mask
@@ -112,6 +151,9 @@ export component ColourPickerAssembly inherits Rectangle {
     }
     public function focus-hue() {
         root.hue-focus-nonce += 1;
+    }
+    public function focus-colour-field() {
+        root.field-focus-nonce += 1;
     }
 
     // Grid keyboard grammar helpers (flat = col·3 + row).
@@ -131,6 +173,61 @@ export component ColourPickerAssembly inherits Rectangle {
 
     VerticalLayout {
         spacing: Theme.space-2;
+
+        // ── The hex-entry row: the field, the preview echo, and the
+        // conditional low-contrast caption (valid draft only).
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            colour-field := TextField {
+                placeholder: root.field-placeholder;
+                label: root.field-label;
+                description: root.field-description;
+                commit-affordance: true;
+                initial-text: root.draft-text;
+                // The typed invalid echo: the field's border carries
+                // the draft's validity — no hint text, the typed fact.
+                validity: root.draft-valid
+                    ? FieldValidity.valid
+                    : FieldValidity.invalid;
+                accepted(text) => {
+                    root.colour-typed(text);
+                    root.colour-commit-requested();
+                }
+                edited(text) => root.colour-typed(text);
+                // The swatch re-seed: the consumer's armed-swatch
+                // push lands here — the field's text takes the exact
+                // draft value.
+                property <int> watch-swatch-selected: root.swatch-selected;
+                changed watch-swatch-selected => {
+                    self.text = root.draft-text;
+                }
+                // The nonce seam's consuming half: a bump lands
+                // keyboard focus on the field.
+                property <int> watch-field-focus-nonce: root.field-focus-nonce;
+                changed watch-field-focus-nonce => {
+                    self.grab-focus();
+                }
+            }
+            // The preview echo: transparent when the draft is invalid
+            // (the `swatch_hex` hygiene); grown to the 32 px target
+            // (labels-palette §3.3: the picked tone legible at the
+            // field).
+            Rectangle {
+                width: Theme.space-6;
+                height: Theme.space-6;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-small;
+                background: root.preview-colour;
+                border-width: Theme.hairline-width;
+                border-color: Theme.border;
+            }
+            if (root.draft-valid && root.low-contrast): low-contrast-warning := RoleText {
+                role: Typography.caption;
+                text-color: Semantic.warning;
+                text: "Low contrast (< 3:1)";
+                vertical-alignment: center;
+            }
+        }
 
         // ── The free picker pair (§3.1/§3.2): SV area above, hue bar
         // below, both spanning the container's full width (the layout
@@ -303,7 +400,7 @@ export component ColourPickerAssembly inherits Rectangle {
             width: 100%;
             focus-on-tab-navigation: true;
             accessible-role: AccessibleRole.table;
-            accessible-label: "Label colour palette";
+            accessible-label: root.grid-label;
             // The focus hand-off's consuming half (see the property):
             // a nonce bump lands keyboard focus on this scope — the
             // mask walk's stop-seam shape (the overlay's

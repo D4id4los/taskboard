@@ -12,9 +12,10 @@
 // figures the tests dispatch against:
 //
 //   mount width 344 = space-8·5 + space-5 (the 360 px dialog's inner
-//   width); both halves mounted: SV band y 0–64, hue bar y 72–96,
-//   grid y 104–208 with 32 px cells / 4 px gaps (cell (col,row) at
-//   x = col·36 … +32, y = 104 + row·36 … +32).
+//   width); both halves mounted, under the hex-entry row (y 0–33 +
+//   the 8 px section spacing): SV band y 41–105, hue bar y 113–137,
+//   grid y 145–249 with 32 px cells / 4 px gaps (cell (col,row) at
+//   x = col·36 … +32, y = 145 + row·36 … +32).
 
 import { Theme } from "../ui/theme.slint";
 import { ColourPickerAssembly, PickMode } from "../ui/widgets/colour-pickers.slint";
@@ -30,7 +31,14 @@ export global AssemblyProbe {
     in-out property <PickMode> mode: PickMode.both;
     in-out property <[color]> swatches;
     in-out property <int> swatch-selected: -1;
+    // Seeded: `initial-text` is a mount-only read, so the probe
+    // mounts with its draft already set.
+    in-out property <string> draft: "31cc7c";
     in-out property <float> val: 0.8;
+    in-out property <int> commits: 0;
+    // The typed/commit interleaving log: `T<text>` per `colour-typed`,
+    // `C` per commit — the accept funnel's ordering pin.
+    in-out property <string> log: "";
     // The mount width: 344 px at scale 1.0 (space-8·5 + space-5);
     // the compression probes push narrower mounts through it.
     in-out property <length> mount-width: Theme.space-8 * 5 + Theme.space-5;
@@ -51,6 +59,7 @@ export component ColourPickerAssemblyProbe inherits Window {
             height: 100%;
             mode: AssemblyProbe.mode;
             val: AssemblyProbe.val;
+            draft-text: AssemblyProbe.draft;
             swatches: AssemblyProbe.swatches;
             swatch-selected: AssemblyProbe.swatch-selected;
             swatch-clicked(index) => {
@@ -66,10 +75,20 @@ export component ColourPickerAssemblyProbe inherits Window {
                 AssemblyProbe.last-sat = s;
                 AssemblyProbe.last-val = v;
             }
+            colour-typed(text) => {
+                AssemblyProbe.draft = text;
+                AssemblyProbe.log += "T" + text + ";";
+            }
+            colour-commit-requested() => {
+                AssemblyProbe.commits += 1;
+                AssemblyProbe.log += "C;";
+            }
         }
     }
 
     // The observation seam: the widget's roving-cursor out property,
     // readable from Rust as a plain root property.
     out property <int> cursor: assembly.cursor;
+    // The entry field's live text: the re-seed edge's observable half.
+    out property <string> field-text: assembly.colour-field-text;
 }
