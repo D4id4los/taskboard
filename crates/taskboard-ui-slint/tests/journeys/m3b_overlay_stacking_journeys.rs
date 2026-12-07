@@ -20,7 +20,9 @@
 //! doc annex: `docs/widget_interactions.org` ("Stacked window-level
 //! overlay hosts", the stage-A record — the law text lands in B4).
 
-use crate::journeys_support::{open_setter, press_preset, state_habit, walk_open, window_end_utc};
+use crate::journeys_support::{
+    local_midnight, open_setter, press_preset, state_habit, walk_open, window_end_utc,
+};
 use crate::support;
 use slint::ComponentHandle as _;
 use slint::Model as _;
@@ -913,16 +915,16 @@ fn us1_s3_blank_cell_click_closes_only_the_picker() {
     });
 }
 
-/// The walk mask with the nested picker open (the stage-3 review's
-/// pin on the retired picker-host arming, #1254): the mask is armed by
-/// the `EditDate` flow alone (the adapter's site table) and its extent
-/// is the degenerate one — the editor host's `walk-stops: 1` and the
-/// grid scope's own push agree — in BOTH phases (the field's and the
-/// grid's). A clamped control walk therefore never leaves the editor
-/// unit, with or without the window-level picker host that used to
-/// re-arm the same facts at its mount.
+/// The walk mask with the nested picker open (#1829, the operator's
+/// 2026-12-07 ruling — flipped from the stage-3 review's degenerate
+/// pin, #1254): the mask is armed by the `EditDate` flow alone (the
+/// adapter's site table) and the editor unit declares TWO stops while
+/// the picker is open — the host's `walk-stops` binding (stop 0 the
+/// field, stop 1 the grid). The facts follow the phase: the cursor
+/// re-publishes to the stop that took focus (the mask-walk-facts
+/// host-owned law, the track-entries rows' per-stop idiom).
 #[test]
-fn us1_the_editor_unit_holds_the_degenerate_walk_mask_with_the_picker_open() {
+fn us1_the_editor_unit_declares_two_walk_stops_with_the_picker_open() {
     let (_fixture, state) = fixture::journey_state();
     support::harness::run_journey(state, move |harness| {
         let facts = |harness: &Harness| {
@@ -952,8 +954,8 @@ fn us1_the_editor_unit_holds_the_degenerate_walk_mask_with_the_picker_open() {
         assert!(!grid_holds_focus(harness), "the field phase");
         assert_eq!(
             facts(harness),
-            (true, 1, 0),
-            "the field phase: armed, degenerate extent"
+            (true, 2, 0),
+            "the field phase: armed, two stops, the field's cursor"
         );
         // The phase step back: the grid takes focus (the Down-in-field
         // hand-over), the editor and its picker stay.
@@ -969,10 +971,406 @@ fn us1_the_editor_unit_holds_the_degenerate_walk_mask_with_the_picker_open() {
         }
         assert_eq!(
             facts(harness),
-            (true, 1, 0),
-            "the grid phase: armed, degenerate extent"
+            (true, 2, 1),
+            "the grid phase: armed, two stops, the grid's cursor"
         );
         harness.assert_commands(&[]);
+    });
+}
+
+/// #1829 rule 1 (the operator's 2026-12-07 ruling): Tab from the date
+/// field with the picker open walks INTO the unit — the grid takes
+/// focus, and the typed buffer is kept intact: the editor and its
+/// picker stay armed and nothing dispatches.
+#[test]
+fn us1_tab_walks_from_the_date_field_into_the_open_picker_grid() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "the picker is default-open"
+        );
+        harness.type_text("2");
+        harness.driver.advance_time(0);
+        let buffer_before = harness
+            .handle
+            .window()
+            .get_task_model()
+            .due_text
+            .to_string();
+
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Tab").expect("Tab"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid(),
+            "the grid took focus"
+        );
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().due_open && window.get_task_model().date_picker_open,
+                "the walk keeps the editor unit armed"
+            );
+            assert_eq!(
+                window.get_task_model().due_text.as_str(),
+                buffer_before.as_str(),
+                "the typed buffer survives the hand-over"
+            );
+        }
+        harness.assert_commands(&[]);
+        let mask = harness
+            .handle
+            .window()
+            .global::<taskboard_ui_slint::MaskWalkFacts>();
+        assert_eq!(
+            (mask.get_armed(), mask.get_extent(), mask.get_cursor()),
+            (true, 2, 1),
+            "the mask facts followed the walk onto the grid stop"
+        );
+    });
+}
+
+/// #1829 rule 3 (the operator's 2026-12-07 ruling): Shift+Tab from the
+/// grid walks back to the date text field and the picker STAYS open —
+/// the buffer intact, nothing dispatches.
+#[test]
+fn us1_shift_tab_walks_from_the_grid_back_to_the_field() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        harness.type_text("2");
+        harness.driver.advance_time(0);
+        let buffer_before = harness
+            .handle
+            .window()
+            .get_task_model()
+            .due_text
+            .to_string();
+        // Into the grid phase via the Down-in-field hand-over (the
+        // phase-step machinery the ruling builds on).
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Down").expect("Down"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid(),
+            "the grid phase holds"
+        );
+
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Shift+Tab").expect("Shift+Tab"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid(),
+            "the field holds focus again"
+        );
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().due_open && window.get_task_model().date_picker_open,
+                "the picker stays open through the backwards step"
+            );
+            assert_eq!(
+                window.get_task_model().due_text.as_str(),
+                buffer_before.as_str(),
+                "the typed buffer survives the return"
+            );
+        }
+        harness.assert_commands(&[]);
+        let mask = harness
+            .handle
+            .window()
+            .global::<taskboard_ui_slint::MaskWalkFacts>();
+        assert_eq!(
+            (mask.get_armed(), mask.get_extent(), mask.get_cursor()),
+            (true, 2, 0),
+            "the mask facts followed the walk back onto the field stop"
+        );
+    });
+}
+
+/// #1829 rule 2 (the operator's 2026-12-07 ruling): Tab from the
+/// grid's last stop closes the picker and moves focus OUT of the
+/// editor unit — no wrap inside the unit — and the walk-away settles
+/// through the one commit/discard funnel (the D-3 walk-away letter:
+/// the parseable seeded buffer commits).
+#[test]
+fn us1_tab_from_the_grid_settles_and_exits_the_editor_unit() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // Into the grid phase; the seeded buffer is the parseable
+        // field value.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Down").expect("Down"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Tab").expect("Tab"));
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the picker closed with the unit"
+            );
+            assert!(
+                !window.get_task_model().due_open,
+                "the editor settled — the unit is gone, no wrap inside it"
+            );
+        }
+        assert!(
+            !harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid(),
+            "no unit stop holds focus"
+        );
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Edit start date"),
+            "the traversal landed on the unit's NEXT outside stop (the \
+                scheduled field follows the editor unit)"
+        );
+        // The parseable seeded buffer committed through the funnel.
+        let settled = vec![taskboard_domain::StateCommand::UpdateTask {
+            id: fixture.task1,
+            changes: taskboard_domain::TaskChanges {
+                duedate: Some(Some(window_end_utc(2030, 1, 31))),
+                ..taskboard_domain::TaskChanges::default()
+            },
+        }];
+        harness.assert_commands(settled.as_slice());
+    });
+}
+
+/// #1829 rule 4 (the operator's 2026-12-07 ruling): Shift+Tab from the
+/// field with the picker open keeps today's semantics — the editor
+/// settles (the field's focus loss funnel: the parseable seeded buffer
+/// commits) and focus moves backwards.
+#[test]
+fn us1_shift_tab_from_the_field_settles_backwards() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Shift+Tab").expect("Shift+Tab"));
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the picker closed with the settled editor"
+            );
+            assert!(!window.get_task_model().due_open, "the editor settled");
+        }
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Edit due date"),
+            "the settle routing lands focus on the unit's opener — the \
+                backwards move (today's semantics, the pre-#1829 pin)"
+        );
+        let settled = vec![taskboard_domain::StateCommand::UpdateTask {
+            id: fixture.task1,
+            changes: taskboard_domain::TaskChanges {
+                duedate: Some(Some(window_end_utc(2030, 1, 31))),
+                ..taskboard_domain::TaskChanges::default()
+            },
+        }];
+        harness.assert_commands(settled.as_slice());
+    });
+}
+
+/// #1829's field parity (the issue names the due/scheduled editor
+/// pair): the scheduled unit walks the same two stops — the mask arms
+/// for the scheduled editor too (`FocusSeam::ScheduledEditor` in the
+/// site table), and the junk buffer survives both directions.
+#[test]
+fn us1_the_scheduled_editor_unit_walks_two_stops_too() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        let facts = |harness: &Harness| {
+            let mask = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::MaskWalkFacts>();
+            (mask.get_armed(), mask.get_extent(), mask.get_cursor())
+        };
+        let grid_holds_focus = |harness: &Harness| {
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid()
+        };
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit start date");
+        harness.driver.advance_time(0);
+        harness.type_text("soon");
+        harness.driver.advance_time(0);
+        assert_eq!(
+            facts(harness),
+            (true, 2, 0),
+            "the scheduled unit arms the mask with two stops"
+        );
+
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Tab").expect("Tab"));
+        harness.driver.advance_time(0);
+        assert!(grid_holds_focus(harness), "the grid took focus");
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .get_task_model()
+                .scheduled_text
+                .as_str(),
+            "soon",
+            "the junk buffer survives the forwards step"
+        );
+        assert_eq!(facts(harness), (true, 2, 1), "the grid stop's cursor");
+
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Shift+Tab").expect("Shift+Tab"));
+        harness.driver.advance_time(0);
+        assert!(!grid_holds_focus(harness), "the field holds focus again");
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().scheduled_open && window.get_task_model().date_picker_open,
+                "the picker stays open through the backwards step"
+            );
+            assert_eq!(
+                window.get_task_model().scheduled_text.as_str(),
+                "soon",
+                "the junk buffer survives the return"
+            );
+        }
+        harness.assert_commands(&[]);
+    });
+}
+
+/// #1829's ruled loop composed with the grid's own arrow grammar:
+/// a grid arrow leaves the per-key focus-steal latch armed (r4 D24's
+/// entry set guards the panel's click grabs), and the ruled Shift+Tab
+/// return hands the field back WITHOUT firing a settle — a latch left
+/// riding would swallow the NEXT genuine settle (the drop funnel's
+/// recorded hazard, `drop_date_picker`). The return clears the stale
+/// latch: the following Shift+Tab settles (rule 4), commits the
+/// picker-edited buffer through the one funnel, and moves focus
+/// backwards off the unit.
+#[test]
+fn us1_the_ruled_walk_back_clears_the_grid_latch_for_the_next_settle() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        let grid_holds_focus = |harness: &Harness| {
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid()
+        };
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // Into the grid phase; one arrow steps the selection (and
+        // leaves the per-key steal latch armed) — the buffer follows
+        // the picker's live sync onto the moved date.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Down").expect("Down"));
+        harness.driver.advance_time(0);
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Left").expect("Left"));
+        harness.driver.advance_time(0);
+        // Rule 3: back to the field, the picker stays open.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Shift+Tab").expect("Shift+Tab"));
+        harness.driver.advance_time(0);
+        assert!(
+            !grid_holds_focus(harness),
+            "the field holds focus again after the return"
+        );
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "the picker stays open through the return"
+        );
+        // Rule 4: the editor settles — the stale latch must not
+        // swallow it — and focus moves backwards off the unit.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Shift+Tab").expect("Shift+Tab"));
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the picker closed with the settled editor"
+            );
+            assert!(!window.get_task_model().due_open, "the editor settled");
+        }
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Edit due date"),
+            "the settle routing lands focus on the unit's opener — the \
+                backwards move (today's semantics, rule 4's letter)"
+        );
+        // The picker-edited buffer committed through the funnel: the
+        // arrow's live-synced bare date (the seeded buffer stays
+        // date-only — the picker's time is None), so the bare-date
+        // DayEnd mint applies (#1764).
+        let settled = vec![taskboard_domain::StateCommand::UpdateTask {
+            id: fixture.task1,
+            changes: taskboard_domain::TaskChanges {
+                duedate: Some(Some(window_end_utc(2030, 1, 30))),
+                ..taskboard_domain::TaskChanges::default()
+            },
+        }];
+        harness.assert_commands(settled.as_slice());
     });
 }
 

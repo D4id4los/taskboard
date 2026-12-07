@@ -12,6 +12,7 @@
 // (R-c).
 
 import { Theme, Typography, RoleText, Semantic, Tone } from "../theme.slint";
+import { MaskWalkFacts } from "../mask-walk-facts.slint";
 import { StatusNotice } from "../widgets/status-notice.slint";
 import { FieldValidity } from "../widgets/text-field.slint";
 import { TippedField } from "../widgets/tipped-field.slint";
@@ -52,6 +53,17 @@ export component DueEditor inherits VerticalLayout {
     changed field-focus-on-mount => {
         if (root.field-focus-on-mount) {
             due-field.grab-focus();
+        }
+    }
+    // The editor unit's field stop's cursor re-publish (#1829, the
+    // ruled two-stop walk): every focus GAIN on the field pushes the
+    // stop-0 cursor (the mask-walk-facts host-owned law — the
+    // track-entries rows' per-stop idiom; the mounted unit is always
+    // the armed site, so the push has no foreign-site reader).
+    property <bool> field-has-focus: due-field.focused;
+    changed field-has-focus => {
+        if (self.field-has-focus) {
+            MaskWalkFacts.cursor = 0;
         }
     }
     // The push re-seed (r4 D25's live sync; R-c's probe shape): the

@@ -1208,6 +1208,18 @@ export component AppWindow inherits Window {
             editor-unit := Rectangle {
                 width: 100%;
                 height: 100%;
+                // The unit's stop census (#1829, the ruled 2026-12-07
+                // walk): the field (stop 0) and, while the child
+                // picker is open, the calendar grid (stop 1). The host
+                // arms at mount only, so the open/close flips re-arm
+                // the mask's two facts here (the extent re-push keeps
+                // the clamp census truthful; the cursor re-seeds to
+                // the field stop).
+                property <bool> watch-picker-walk: root.task-model.date-picker-open;
+                changed watch-picker-walk => {
+                    MaskWalkFacts.extent = editor-overlay.walk-stops;
+                    MaskWalkFacts.cursor = 0;
+                }
                 editor-overlay := AnchoredOverlayHost {
                     open: true;
                     child-open: root.task-model.date-picker-open;
@@ -1218,7 +1230,7 @@ export component AppWindow inherits Window {
                     viewport-width: root.width;
                     viewport-floor: status.y;
                     panel-preferred-width: Theme.panel-width;
-                    walk-stops: 1;
+                    walk-stops: root.task-model.date-picker-open ? 2 : 1;
                     // The child-first ladder: an outside click closes
                     // the open child first; only with the child closed
                     // does it settle the editor (the D-3 law).
@@ -1272,6 +1284,12 @@ export component AppWindow inherits Window {
                         // instead of moving focus into the grid, which
                         // would settle the editor.
                         grid-focus-on-click: false;
+                        // The unit's stop census (#1829): the grid is
+                        // stop 1 of the editor unit's two stops — the
+                        // HOST owns the arm (the grid pushes no extent
+                        // of its own) and the grid's focus moves
+                        // re-publish the stop-1 cursor.
+                        mask-stop: 1;
                         caption: root.task-model.date-caption;
                         time-text: root.task-model.date-time-text;
                         grid: root.task-model.date-grid;
