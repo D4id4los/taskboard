@@ -392,7 +392,19 @@ impl Adapter {
         {
             let facts = window.global::<crate::EditingFacts>();
             let text_focus = facts.get_text_focus_count();
-            if text_focus > 0 && self.shell.mode != Mode::Insert {
+            // The armed editor's Normal carve (M3b-3c, #691, R-1(a)):
+            // while the armed vi description editor rests at Normal,
+            // the engage pull does not fire — the mode would snap
+            // back to Insert and the ladder would starve again. The
+            // same predicate arms the `EditorNormal` mask head, so
+            // the two machines move in lockstep.
+            let editor_normal_rest = crate::keyscope::editor_normal_rests(
+                self.view_state.flow(),
+                self.shell.mode,
+                self.preset,
+                facts.get_editor_focus_count() > 0,
+            );
+            if text_focus > 0 && self.shell.mode != Mode::Insert && !editor_normal_rest {
                 self.shell.apply(&UiEffect::SetMode(Mode::Insert), 0);
                 self.sync(window);
             } else if text_focus == 0
@@ -421,6 +433,34 @@ impl Adapter {
             ) {
                 Self::set_feedback(window, KeyFeedback::None);
                 return false;
+            }
+        }
+        // The armed editor's Normal arm (M3b-3c, #691, R-1(a)
+        // 2026-12-04): the first bare Escape inside the armed vi
+        // description editor arms editor-Normal — the mode flips in
+        // the shell mirror, the resolver is NOT fed, the flow and the
+        // focus stay untouched, and the ladder arms. Fires after the
+        // monopoly (Escape is never monopolizable), beside the editor
+        // scope's own arm; the `!prefix_pending` clause is the
+        // monopoly's precedent (a pending keymap prefix owns the
+        // stroke). The `(ModeNormal, ViInsert, Escape)` row keeps its
+        // spelling — the interception is doorway-side and
+        // state-conditional, and the SECOND Escape resolves the mask
+        // head's own rung (R-2(a)).
+        {
+            let facts = window.global::<crate::EditingFacts>();
+            if crate::keyscope::editor_normal_arms(
+                self.view_state.flow(),
+                self.shell.mode,
+                self.preset,
+                facts.get_editor_focus_count() > 0,
+                stroke,
+                self.resolver.has_pending(),
+            ) {
+                self.shell.apply(&UiEffect::SetMode(Mode::Normal), 0);
+                Self::set_feedback(window, KeyFeedback::None);
+                self.sync(window);
+                return true;
             }
         }
         // The editor scope's table (D-δ2/D-KS3), then the retired
