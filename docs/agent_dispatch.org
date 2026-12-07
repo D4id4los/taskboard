@@ -176,6 +176,21 @@ state*, never re-dispatched blind — resumption from landed commits
 cost minutes; blind re-dispatch costs hours and can duplicate or
 contradict landed work.
 
+*Evidence handoff (operator ruling 2026-12-07)*: the verification is
+also forwarded. The stage-3 prompt carries stage 2's evidence block —
+the exact gate commands it ran with their pass/fail counts, the test
+names added or flipped, the goldens touched and why, and a facts digest
+of what the implementer decided (file:line per decision). The reviewer
+does not re-run a command whose evidence block it holds, and does not
+re-read a document the digest summarises, unless it doubts a specific
+result — then it names the doubt and re-runs that one thing. A reviewer
+that re-runs everything costs 30–60 minutes per chunk and finds nothing
+the evidence did not already show
+(.artifacts/reports/2026-12-07-subagent-slowness-investigation-report.md,
+§4 cause 5). The evidence block is a claim by the implementer, not
+proof: the dispatcher's own worktree verification above still happens
+first.
+
 * 4. Resume over redo
 
 A stopped agent that retains context (inactivity, quota) is resumed
@@ -225,6 +240,18 @@ landed-state summary, not a from-scratch prompt.
   the shape the worktree-doctor's containment removal targets (the
   grace window in =scripts/worktree-doctor.sh= is the backstop, not
   the rule).
+- *Pre-warm before stage 2 (operator ruling 2026-12-07)*: a fresh branch
+  starts with a cold scheme-D target dir, and a cold test-profile compile
+  of this workspace costs 7.5–8.5 minutes — paid inside the agent's run
+  as dead waiting, once per new branch. The dispatcher pays it instead,
+  right after =git worktree add= and before the stage-2 agent is spawned:
+  =CARGO_TARGET_DIR=/var/tmp/taskboard-target/<branch-slug>
+  scripts/memory-gate.sh cargo nextest run --workspace --no-run= (held
+  through the gate lock, so it never overlaps another heavy command).
+  The agent then starts on a warm dir. The branch target dir survives
+  worktree teardown, so a resumed or re-branched chunk is often warm
+  already — check with a first incremental build rather than assuming
+  either way.
 - The house AGENTS §8 worktree rules all apply; additionally, from the
   rollout's one environment incident: after ANY unexpected worktree
   anomaly (a foreign stash surfacing, a checkout of an unexpected
