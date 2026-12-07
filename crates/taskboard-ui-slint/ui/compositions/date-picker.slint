@@ -71,6 +71,14 @@ export component DatePicker inherits Rectangle {
     // `DatePicker` context arms, and the preset's keys resolve. No
     // `Key.*` literals live in this file any more.
     callback picker-key(int);
+    // The grid's mask stop (#1829, the ruled two-stop editor unit):
+    // 0 — the degenerate self-hosted shape (the window-level mounts:
+    // the grid IS the whole extent, so its init arms it, exactly the
+    // round-3 D25 push); N > 0 — the grid is stop N of its parent
+    // unit's extent and the HOST owns the arm (the nested B2a editor
+    // unit mounts `mask-stop: 1`), so the init stays silent and the
+    // grid's focus moves re-publish the stop-N cursor only.
+    in property <int> mask-stop: 0;
     // The grid focus seam (round-3 D25): arms/disarms the
     // `DatePicker` keymap context exactly with the grid's focus.
     callback grid-focus-changed(bool);
@@ -133,9 +141,14 @@ export component DatePicker inherits Rectangle {
             }
             // The walk clamp's host half (US-2/W-2, D-W2): the mask
             // holds this grid — the degenerate extent keeps the walk
-            // on it.
-            MaskWalkFacts.extent = 1;
-            MaskWalkFacts.cursor = 0;
+            // on it. Only the SELF-HOSTED shape arms here
+            // (`mask-stop: 0`); a nested unit's grid (`mask-stop: N`)
+            // is one stop of its host's extent — the host owns the
+            // arm (the editor unit's mount-side re-push, #1829).
+            if (root.mask-stop == 0) {
+                MaskWalkFacts.extent = 1;
+                MaskWalkFacts.cursor = 0;
+            }
         }
         // The consumption edge: the adapter's clamped stop arrives
         // through the `mask-focus` seam's nonce.
@@ -148,10 +161,16 @@ export component DatePicker inherits Rectangle {
         }
         // The focus seam (round-3 D25): the derived property +
         // `changed` is the proven mechanism-A idiom (the focus_seam
-        // probe's FocusScope leg).
+        // probe's FocusScope leg). The gain half re-publishes the
+        // cursor to this grid's stop (the mask-walk-facts host-owned
+        // law — the track-entries rows' per-stop idiom, #1829's
+        // two-stop unit reads the cursor per phase).
         property <bool> grid-has-focus: self.has-focus;
         changed grid-has-focus => {
             root.grid-focus-changed(self.grid-has-focus);
+            if (self.grid-has-focus) {
+                MaskWalkFacts.cursor = root.mask-stop;
+            }
         }
 
         panel := VerticalLayout {

@@ -362,6 +362,25 @@ pub fn due_down_arms(edit_date_flow: bool, stroke: crate::keymap::Stroke) -> boo
     edit_date_flow && is_bare(stroke) && stroke.named_name() == Some("Down")
 }
 
+/// The date editor's Tab arm (#1829, the operator's 2026-12-07
+/// ruling): while the `EditDate` flow holds, the bare Tab pair is the
+/// editor unit's walk — Tab forwards, Shift+Tab backwards (the shift
+/// is the direction bit; every other modifier never arms). The
+/// stateful mechanics stay in the adapter; the arm here is only the
+/// declaration of which stroke under which fact fires it. Consumed in
+/// the special-scope arms ahead of the resolver exactly like
+/// [`due_down_arms`]: the insert-mode chain binds neither stroke (the
+/// recorded `walk_to` idiom — a ladder step onto a field makes the
+/// walk stroke the native Tab), so a keymap row could never see them.
+#[must_use]
+pub fn due_tab_walks(edit_date_flow: bool, stroke: crate::keymap::Stroke) -> bool {
+    edit_date_flow
+        && !stroke.ctrl
+        && !stroke.alt
+        && !stroke.meta
+        && stroke.named_name() == Some("Tab")
+}
+
 /// No modifier at all (the retired arms compared against the bare
 /// parsed stroke).
 const fn is_bare(stroke: crate::keymap::Stroke) -> bool {

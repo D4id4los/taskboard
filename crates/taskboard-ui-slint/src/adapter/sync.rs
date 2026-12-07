@@ -14,7 +14,7 @@ use super::IndependentPopover;
 use super::settings_vm::to_stroke;
 use super::{FocusHandover, FocusOrigin, FocusSeam, MenuAnchor, OriginAnchor};
 use crate::actions::{ActionId, ContextId, REGISTRY};
-use crate::adapter::seams::{habit_open_entry, habit_undo_target};
+use crate::adapter::seams::{habit_open_entry, habit_undo_target, settle_date_editor};
 use crate::menu::MenuEntry;
 use crate::resolver::Resolution;
 use crate::router::{ActionRouter, DispatchOutcome, Mode, UiEffect};
@@ -741,6 +741,78 @@ impl Adapter {
                 self.open_due_picker(window, true);
             }
             return Some(true);
+        }
+        // The editor unit's Tab walk (#1829, the operator's
+        // 2026-12-07 ruling): with the picker open, the bare Tab pair
+        // walks the unit's two stops — the field's Tab hands focus to
+        // the grid (the Down arm's twin: the typed buffer is kept, the
+        // settle funnel is latched against the field's focus loss),
+        // the grid's Shift+Tab hands back (the picker stays open; no
+        // latch rides — a set-and-left latch would swallow the NEXT
+        // genuine settle, the drop funnel's recorded hazard, and no
+        // focus loss fires on this move anyway). The other two cells
+        // keep the ruling's letters: the grid's Tab settles through
+        // the one commit/discard funnel — clearing the grid phase's
+        // own steal latch first (the arrows set it per key; a
+        // walk-away is genuine) — and steps the traversal to the next
+        // stop outside the unit; the field's Shift+Tab is today's
+        // native fall-through (the field's focus loss settles). All
+        // consumed ahead of the resolver like the Down arm: the
+        // insert-mode chain binds neither stroke, so a keymap row
+        // could never see them.
+        if crate::keyscope::due_tab_walks(
+            matches!(self.view_state.flow(), Flow::EditDate { .. }),
+            stroke,
+        ) {
+            let picker_open = self
+                .view_state
+                .date_editor()
+                .is_some_and(|editor| editor.picker.is_some());
+            let grid_phase = self.shell.date_picker_grid;
+            if picker_open {
+                if !stroke.shift && !grid_phase {
+                    // The field → grid hand-over: the Down arm's body.
+                    if let Some(editor) = self.view_state.date_editor_mut() {
+                        editor.focus_steal = true;
+                    }
+                    self.focus_handover = FocusHandover::Grid;
+                    self.refresh_forced(window);
+                    return Some(true);
+                }
+                if stroke.shift && grid_phase {
+                    // The grid → field hand-over: the one-shot flag
+                    // moves the field back in; the picker stays open.
+                    // The grid keys' per-key steal latch (r4 D24's
+                    // entry set) is stale here — the click grab it
+                    // guards never happened on the keyboard path, and
+                    // this hand-over fires no settle (a gain has no
+                    // funnel) — so it is cleared: a latch left riding
+                    // would swallow the NEXT genuine settle (the drop
+                    // funnel's recorded hazard).
+                    if let Some(editor) = self.view_state.date_editor_mut() {
+                        editor.focus_steal = false;
+                    }
+                    self.focus_handover = FocusHandover::Field;
+                    self.refresh_forced(window);
+                    return Some(true);
+                }
+                if !stroke.shift && grid_phase {
+                    // The ruled exit: settle (the picker dies with the
+                    // flow), then the walk's traversal re-injection
+                    // carries focus to the next stop outside the unit
+                    // (the walk tail's unmasked branch, verbatim).
+                    if let Some(editor) = self.view_state.date_editor_mut() {
+                        editor.focus_steal = false;
+                    }
+                    settle_date_editor(self, window);
+                    let flag = self.walk_reentry.clone();
+                    Self::dispatch_traversal(window, &flag, false, &self.walk_timer);
+                    return Some(true);
+                }
+                // The field's Shift+Tab (backwards, field phase):
+                // today's semantics, per the ruling — fall through to
+                // the native traversal; the field's focus loss settles.
+            }
         }
         None
     }
@@ -1562,10 +1634,11 @@ impl Adapter {
 
     /// Whether the control walk clamps (US-2/W-2, D-W2): the masked
     /// host set is the census's modal hosts — the palette, capture,
-    /// timer setter, focus overlay, track entries, due editor, recur
-    /// editor, and labels overlay. The action menu and the review walk
-    /// own their key grammars outright (their row walks are not the
-    /// control walk), so they stay off this list.
+    /// timer setter, focus overlay, track entries, due editor,
+    /// scheduled editor (#1829: the due editor's twin field walks the
+    /// same unit), recur editor, and labels overlay. The action menu
+    /// and the review walk own their key grammars outright (their row
+    /// walks are not the control walk), so they stay off this list.
     pub(in crate::adapter) fn mask_armed(&self, window: &AppWindow) -> bool {
         matches!(
             self.open_focus_site(window),
@@ -1576,6 +1649,7 @@ impl Adapter {
                     | FocusSeam::FocusOverlay
                     | FocusSeam::TrackEntries
                     | FocusSeam::DueEditor
+                    | FocusSeam::ScheduledEditor
                     | FocusSeam::RecurEditor
                     | FocusSeam::LabelsOverlay
             )
