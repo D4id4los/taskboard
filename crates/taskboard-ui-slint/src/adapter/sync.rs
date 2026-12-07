@@ -1563,9 +1563,10 @@ impl Adapter {
     /// Whether the control walk clamps (US-2/W-2, D-W2): the masked
     /// host set is the census's modal hosts — the palette, capture,
     /// timer setter, focus overlay, track entries, due editor, recur
-    /// editor, and labels overlay. The action menu and the review walk
-    /// own their key grammars outright (their row walks are not the
-    /// control walk), so they stay off this list.
+    /// editor, labels overlay, and (with the free-form mount,
+    /// #1446/#1620) the board colour strip. The action menu and the
+    /// review walk own their key grammars outright (their row walks
+    /// are not the control walk), so they stay off this list.
     pub(in crate::adapter) fn mask_armed(&self, window: &AppWindow) -> bool {
         matches!(
             self.open_focus_site(window),
@@ -1576,8 +1577,15 @@ impl Adapter {
                     | FocusSeam::FocusOverlay
                     | FocusSeam::TrackEntries
                     | FocusSeam::DueEditor
-                    | FocusSeam::RecurEditor
-                    | FocusSeam::LabelsOverlay
+                | FocusSeam::RecurEditor
+                | FocusSeam::LabelsOverlay
+                // The board colour strip joins the masked sites with
+                // its free-form mount (#1446/#1620, M3b chunk 2): the
+                // assembly's four stops (entry field, picker pair,
+                // grid) are a mask-walk extent — the entry field is a
+                // TextInput, which the synthetic traversal never
+                // reaches (the labels form's own masked-site law).
+                | FocusSeam::BoardColorPick
             )
         )
     }

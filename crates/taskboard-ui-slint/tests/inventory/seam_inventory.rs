@@ -196,10 +196,17 @@ const SEAM_INVENTORY: &[&str] = &[
     "stack_delete_strip_confirmed",
     "stack_delete_strip_cancelled",
     "board_bar_segment_activated",
-    // The board color strip's pair (UX R-4 D-1, #791): a swatch
-    // click commits the exact SetBoardColor, the dismissal disarms.
+    // The board color strip's seams (UX R-4 D-1, #791; the free-form
+    // mount #1446/#1620, M3b chunk 2): a swatch click commits the
+    // exact SetBoardColor, the dismissal disarms, and the assembly's
+    // entry-row/picker gestures re-mint the adapter-owned draft (the
+    // labels form's draft shape) with the Return funnel the commit.
     "board_color_picked",
     "board_color_strip_dismissed",
+    "board_color_typed",
+    "board_color_hue_picked",
+    "board_color_sat_val_picked",
+    "board_color_commit_requested",
     "board_body_activated",
     "board_body_context_requested",
     "board_card_drag_armed",

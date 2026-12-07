@@ -781,6 +781,18 @@ pub struct LabelFormPush {
     pub color: String,
 }
 
+/// The board colour strip's draft push (the M3b free-form mount,
+/// #1446/#1620): the adapter-owned draft string — presentation state,
+/// never a `StateCommand`. The derived halves (validity, preview,
+/// low-contrast fact, the picker pair's projection) are computed in
+/// the fold over this string, the labels form's draft shape.
+#[derive(Debug, Clone, Default)]
+pub struct BoardColorDraftPush {
+    /// The draft hex body (no `#`) — the field reads it on mount and
+    /// on the swatch re-seed edge only (never push-ward while typing).
+    pub draft: String,
+}
+
 /// The effort row's push (the overlay migration, M9): the always-on
 /// field's text seed — the armed buffer when the user typed, the
 /// subject's stored text form otherwise. There is no open flag any
@@ -1302,6 +1314,7 @@ pub fn push(
     recur: crate::models::RecurRowPush,
     priority: crate::models::PriorityPickerPush,
     label_form: Option<&crate::models::LabelFormPush>,
+    board_color: Option<&crate::models::BoardColorDraftPush>,
     effort: Option<&crate::models::EffortEditorPush<'_>>,
     label_armed_index: i32,
     break_rule_armed_index: i32,
@@ -1425,6 +1438,7 @@ pub fn push(
         now,
         calendar,
         models,
+        board_color,
     );
     mutations += push_today(
         window,
@@ -2252,6 +2266,7 @@ fn push_board(
     now: DateTime<Utc>,
     calendar: taskboard_domain::DayCalendar,
     models: &mut PushModels,
+    board_color: Option<&crate::models::BoardColorDraftPush>,
 ) -> usize {
     let flow = vs.flow().clone();
     // The insertion indicator's aim (UX-R8 D-2): resolved once per
@@ -2371,6 +2386,49 @@ fn push_board(
             })
             .map_or(-1, |p| i32::try_from(p).unwrap_or(i32::MAX)),
     );
+    // The strip's entry-row pushed halves (the M3b free-form mount,
+    // #1446/#1620): the draft string (mount-only read — never
+    // push-ward while typing), its typed validity, the preview echo
+    // (invalid → transparent, the `swatch_hex` hygiene), the
+    // non-blocking low-contrast fact (the labels surface's twin), and
+    // the picker pair's projection of the last-valid draft (the
+    // no-clobber law: the push happens only when the draft mints).
+    // Absent draft → the defaults (the strip is the armed flow's own
+    // presentation state; there is no stale resurrection).
+    let strip_open = matches!(flow, Flow::BoardColorPick { board } if Some(board) == vs.board());
+    let draft = board_color
+        .filter(|_| strip_open)
+        .map_or(String::new(), |push| push.draft.clone());
+    window.set_board_color_strip_draft(SharedString::from(draft.clone()));
+    let draft_valid = taskboard_domain::Color::parse(&draft).is_ok();
+    window.set_board_color_strip_valid(draft_valid);
+    window.set_board_color_strip_preview(swatch_hex(&taskboard_domain::Color::new(draft.clone())));
+    let surface_raised = window.global::<crate::Theme>().get_surface_raised();
+    let surface_hex = format!(
+        "{:02x}{:02x}{:02x}",
+        surface_raised.red(),
+        surface_raised.green(),
+        surface_raised.blue()
+    );
+    window.set_board_color_strip_low_contrast(presentation::label_surface_contrast_low(
+        &draft,
+        &surface_hex,
+    ));
+    if let Some((hue, sat, val)) = presentation::hex_to_hsv(&draft) {
+        // The slint projection properties are `float` (f32); the
+        // picker's nudges re-mint through the f64 seams, so the
+        // one-way 1e-7-scale narrowing is invisible at the byte grid
+        // (the labels fold's note).
+        #[allow(clippy::cast_possible_truncation)] // see the note above
+        let narrow = |v: f64| v as f32;
+        window.set_board_color_strip_hue(narrow(hue));
+        window.set_board_color_strip_sat(narrow(sat));
+        window.set_board_color_strip_val(narrow(val));
+        // The SV square's base fill: the pure hue colour (s = v = 1).
+        let pure_hue = presentation::hsv_to_hex(hue, 1.0, 1.0);
+        window
+            .set_board_color_strip_hue_colour(swatch_hex(&taskboard_domain::Color::new(&pure_hue)));
+    }
     // The armed board-delete strip's window-level fact (UX R-2 D-2):
     // the board-bar region's strip mounts while the board is the
     // armed subject.
@@ -5930,6 +5988,7 @@ mod tests {
                 &due,
                 crate::models::RecurRowPush::default(),
                 crate::models::PriorityPickerPush::default(),
+                None,
                 None,
                 None,
                 -1,

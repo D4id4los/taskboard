@@ -799,6 +799,16 @@ impl Adapter {
         ) {
             self.label_form = None;
         }
+        // The board colour strip's draft dies with its flow (the same
+        // rule, the M3b free-form mount): any pass that reads a
+        // non-BoardColorPick flow clears it — no stale draft
+        // resurrection across the flow's lifetime.
+        if !matches!(
+            self.view_state.flow(),
+            crate::view_state::Flow::BoardColorPick { .. }
+        ) {
+            self.board_color_draft = None;
+        }
         let priority = crate::models::PriorityPickerPush {
             open: self.priority_open,
         };
@@ -810,6 +820,12 @@ impl Adapter {
                 title: form.title.clone(),
                 color: form.color.clone(),
             });
+        let board_color =
+            self.board_color_draft
+                .as_ref()
+                .map(|draft| crate::models::BoardColorDraftPush {
+                    draft: draft.clone(),
+                });
         // M9: the always-on effort row's seed — the armed buffer when
         // the user typed (the lazy editor exists), the subject's
         // stored text form otherwise (empty when unset). The field is
@@ -1058,6 +1074,7 @@ impl Adapter {
             recur,
             priority,
             label_form.as_ref(),
+            board_color.as_ref(),
             effort_editor.as_ref(),
             label_armed_index,
             break_rule_armed_index,

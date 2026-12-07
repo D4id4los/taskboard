@@ -156,12 +156,14 @@ pub(in crate::adapter) fn install_delete_strip_seams(
     });
 }
 
-/// The board color strip's seams (UX R-4 D-1, #791): a swatch click
-/// commits the armed board's exact `SetBoardColor` through the flow
-/// (the palette's hex — never free text) and closes the strip; the
-/// dismissal (the underlay's click) ends the flow with nothing
-/// dispatched. A stale index against an older palette pass is
-/// absorbed silently.
+/// The board color strip's seams (UX R-4 D-1, #791; the free-form
+/// mount #1446/#1620, M3b chunk 2): a swatch click commits the armed
+/// board's exact `SetBoardColor` through the flow and closes the
+/// strip; the dismissal (the underlay's click) ends the flow with
+/// nothing dispatched; the assembly's entry-row/picker gestures
+/// re-mint the adapter-owned draft, and the Return funnel commits it
+/// (an invalid draft is the typed inert). A stale index against an
+/// older palette pass is absorbed silently.
 pub(in crate::adapter) fn install_board_color_seams(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
@@ -180,6 +182,63 @@ pub(in crate::adapter) fn install_board_color_seams(
     install_seam!(window: window.on_board_color_strip_dismissed, adapter: adapter; // slint: board-color-strip-dismissed
     bind mut (a, window), args (), {        let outcomes = a.view_state.cancel_board_color();
     a.apply_outcomes(&window, &outcomes);
+    });
+    // The free-form entry's seams (the M3b mount, #1446/#1620; the
+    // labels form's draft shape — the draft lives adapter-side beside
+    // the flow, presentation state, never a `StateCommand`): every
+    // typed edit or picker nudge re-mints the draft buffer, then the
+    // forced refresh re-echoes the validity/preview/projection halves
+    // (the field's text is mount-only-read, so the refresh cannot
+    // fight the caret). A stale flow (the strip disarmed between the
+    // gesture and the seam) is absorbed silently.
+    install_seam!(window: window.on_board_color_typed, adapter: adapter;
+    bind mut (a, window), args (text), {        if matches!(a.view_state.flow(), crate::view_state::Flow::BoardColorPick { .. }) {
+            a.board_color_draft = Some(text.to_string());
+            a.refresh_forced(&window);
+        }
+
+    });
+    // The picker's draft-write seams (the labels twins, journey plan
+    // `…-schedule-colour-ux-plan.md` D-3): the projected value is
+    // quantized through the mint's conversion (`hsv_to_hex`, the
+    // 6-hex shape); the untouched axes ride the last-valid draft's
+    // own reading. No command: the Return funnel is the commit.
+    install_seam!(window: window.on_board_color_hue_picked, adapter: adapter;
+    bind mut (a, window), args (hue), {        let hue = f64::from(hue);
+        if matches!(a.view_state.flow(), crate::view_state::Flow::BoardColorPick { .. }) {
+            let draft = a.board_color_draft.clone().unwrap_or_default();
+            let (_, sat, val) =
+                crate::presentation::hex_to_hsv(&draft).unwrap_or((hue, 1.0, 1.0));
+            a.board_color_draft = Some(crate::presentation::hsv_to_hex(hue, sat, val));
+            a.refresh_forced(&window);
+        }
+
+    });
+    install_seam!(window: window.on_board_color_sat_val_picked, adapter: adapter;
+    bind mut (a, window), args (sat, val), {        let (sat, val) = (f64::from(sat), f64::from(val));
+        if matches!(a.view_state.flow(), crate::view_state::Flow::BoardColorPick { .. }) {
+            let draft = a.board_color_draft.clone().unwrap_or_default();
+            let (hue, _, _) =
+                crate::presentation::hex_to_hsv(&draft).unwrap_or((0.0, sat, val));
+            a.board_color_draft = Some(crate::presentation::hsv_to_hex(hue, sat, val));
+            a.refresh_forced(&window);
+        }
+
+    });
+    // The entry field's Return funnel: a valid draft commits the
+    // exact `SetBoardColor` and ends the flow (the commit clears the
+    // draft with it); an invalid draft is the typed inert — nothing
+    // dispatches, the strip stays open (the labels form's
+    // invalid-colour inert's twin).
+    install_seam!(window: window.on_board_color_commit_requested, adapter: adapter;
+    bind mut (a, window), args (), {        let Some(draft) = a.board_color_draft.clone() else {
+            return;
+        };
+        if taskboard_domain::Color::parse(&draft).is_err() {
+            return; // the typed inert
+        }
+        let outcomes = a.view_state.commit_board_color(draft.as_str());
+        a.apply_outcomes(&window, &outcomes);
     });
 }
 

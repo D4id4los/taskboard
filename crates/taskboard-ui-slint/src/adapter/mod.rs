@@ -698,6 +698,13 @@ pub(crate) struct Adapter {
     /// on every pass where the overlay flow is gone (the
     /// buffers-never-outlive rule).
     label_form: Option<LabelFormState>,
+    /// The board colour strip's free-form draft (the M3b mount,
+    /// #1446/#1620): presentation state beside the flow — seeded from
+    /// the armed board's colour at arm time, re-minted by the entry
+    /// row and the picker pair's seams, cleared on every pass where
+    /// the flow is gone (the buffers-never-outlive rule). Never a
+    /// `StateCommand` — only a validated commit dispatches.
+    board_color_draft: Option<String>,
     /// The armed delete row (UX R-3 D-2, #789): the label id the
     /// consequence-naming strip renders for — `DeleteLabel` is
     /// `NotUndoable(RestoreClass)`, so staging is the r2 grammar's
@@ -1392,6 +1399,7 @@ pub(crate) fn install(
         capture_target: None,
         habit_create_board: None,
         label_form: None,
+        board_color_draft: None,
         label_delete_armed: None,
         effort_editor: None,
         walk_abort_armed: false,

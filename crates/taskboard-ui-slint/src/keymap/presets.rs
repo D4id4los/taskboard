@@ -454,6 +454,23 @@ const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::BoardColorPick,
         &["Escape"],
     ),
+    // The strip's control walk (the M3b free-form mount, #1446/#1620):
+    // the assembly's four stops (entry field, SV area, hue bar, grid)
+    // ride the mask walk — Tab/Shift+Tab step the host's declared
+    // extent while the strip is mounted (the labels context's
+    // Tab/Shift+Tab pair's twin; without the pair the raw Tab falls
+    // through to slint's native traversal, which the entry field's
+    // TextInput never joins — the walk strands before the field).
+    (
+        ActionId::NavNextControl,
+        ContextId::BoardColorPick,
+        &["Tab"],
+    ),
+    (
+        ActionId::NavPrevControl,
+        ContextId::BoardColorPick,
+        &["Shift+Tab"],
+    ),
 ];
 
 /// Emacs `Ctrl+g` modal dismissal alternates (#1742, #1743, #1744, #1745):

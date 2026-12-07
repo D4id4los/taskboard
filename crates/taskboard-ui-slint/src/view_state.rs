@@ -4973,12 +4973,14 @@ impl ViewState {
         vec![FlowOutcome::RefreshNow]
     }
 
-    /// The picker's commit half (UX R-4 D-1): dispatches the exact
-    /// `SetBoardColor` over the armed board with the swatch's hex
-    /// (the shared palette's vocabulary — never free text) and ends
-    /// the flow. The verb is `NotUndoable(BoardCeremony)`, so the
-    /// picker's own re-openability is the mis-pick recovery — the
-    /// recorded reason no armed-confirm stage applies.
+    /// The picker's commit half (UX R-4 D-1; the M3b free-form mount
+    /// widened the vocabulary, #1446/#1620): dispatches the exact
+    /// `SetBoardColor` over the armed board with the committed hex —
+    /// the swatch grid's palette body or the entry row's validated
+    /// free-form draft (the seam mints validity at the boundary) —
+    /// and ends the flow. The verb is `NotUndoable(BoardCeremony)`,
+    /// so the picker's own re-openability is the mis-pick recovery —
+    /// the recorded reason no armed-confirm stage applies.
     pub fn commit_board_color(&mut self, swatch: &str) -> Vec<FlowOutcome> {
         let Flow::BoardColorPick { board } = self.flow().clone() else {
             return Vec::new();

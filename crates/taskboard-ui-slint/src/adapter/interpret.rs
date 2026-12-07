@@ -1354,8 +1354,9 @@ impl Adapter {
             // (no view mutation; the walk's clamp consumes it in this
             // table's post-tail), never a settle trigger. The masked
             // set is the clamp's host census: the palette, capture,
-            // focus overlay, entries family, recur editor, and labels
-            // overlay.
+            // focus overlay, entries family, recur editor, labels
+            // overlay, and (with the free-form mount, #1446/#1620)
+            // the board colour strip.
             (
                 Flow::Palette { .. }
                 | Flow::Capture
@@ -1363,7 +1364,11 @@ impl Adapter {
                 | Flow::TrackEntries { .. }
                 | Flow::TrackEntryForm { .. }
                 | Flow::EditRecur { .. }
-                | Flow::Labels { .. },
+                | Flow::Labels { .. }
+                // The board colour strip joins the masked set with its
+                // free-form mount (#1446/#1620, M3b chunk 2): the
+                // assembly's four stops are the mask walk's extent.
+                | Flow::BoardColorPick { .. },
                 UiEffect::ControlNext | UiEffect::ControlPrev,
             ) => Vec::new(),
             // Round 3 (W-SM-b): the wildcard arm is gone. Every
@@ -2222,7 +2227,21 @@ impl Adapter {
             UiEffect::BoardCreate => self.view_state.begin_create_board(),
             UiEffect::BoardDelete => self.view_state.delete_board(state),
             UiEffect::BoardRename => self.view_state.begin_rename_board(state),
-            UiEffect::BoardColorEdit => self.view_state.begin_board_color(state),
+            UiEffect::BoardColorEdit => {
+                // The draft seeds at arm time from the armed board's
+                // stored colour (the re-arm guard's twin: an already
+                // armed strip keeps its live draft — the typed no-op).
+                let already_armed = matches!(self.view_state.flow(), Flow::BoardColorPick { .. });
+                let outcomes = self.view_state.begin_board_color(state);
+                if !already_armed
+                    && !outcomes.is_empty()
+                    && let Some(armed) = self.view_state.board()
+                    && let Some(board) = state.boards.get(&armed)
+                {
+                    self.board_color_draft = Some(board.color.as_str().to_owned());
+                }
+                outcomes
+            }
             UiEffect::BoardDefaultPreset => {
                 // The dispatch-time empty-board gate (UX R-4 D-5,
                 // #795): the CTA renders only on the empty-board leg,
