@@ -126,6 +126,22 @@ export component ColourPickerAssembly inherits Rectangle {
     // the re-seed edge's effect; consumers never write).
     out property <string> colour-field-text: colour-field.text;
 
+    // The gesture re-seed (the board strip's US-3/S1, and the labels
+    // form's picker twins): a draft-text change while the field does
+    // not hold focus re-seeds the field's text — the picker pair's
+    // re-mints (a drag drops focus on the picker scopes) and the
+    // consumer's own arm-time seed keep the field honest without ever
+    // fighting the caret (a focused field is the user typing; its own
+    // echo passes through the same push untouched). The swatch edge
+    // above stays the focused-consumer's path (the T8 contract: an
+    // explicit swatch adoption re-seeds even under the caret).
+    property <bool> field-not-focused: !colour-field.focused;
+    changed draft-text => {
+        if (self.field-not-focused) {
+            colour-field.text = self.draft-text;
+        }
+    }
+
     // The grid's focus hand-off seam (chunk 2): the grid's FocusScope
     // lives inside a conditional mount, so a consumer (the labels
     // overlay's mask-walk stop) cannot name it — a nonce bump through

@@ -162,6 +162,15 @@ pub(in crate::adapter) fn install_delete_strip_seams(
 /// dismissal (the underlay's click) ends the flow with nothing
 /// dispatched. A stale index against an older palette pass is
 /// absorbed silently.
+///
+/// The free-form entry's seams (#1446, the assembly mount's chunk 2;
+/// the labels form's draft twins in `task.rs`): every typed edit and
+/// every picker gesture writes the adapter-owned draft and re-echoes
+/// the pushed halves through the forced refresh — nothing dispatches
+/// (the commit is the funnel); the commit request validates the draft
+/// at the boundary (the domain mint's law: `Color::parse`) and routes
+/// it through the view state's `commit_board_color` — an invalid draft
+/// refuses with the strip staying armed (US-2 AC-2).
 pub(in crate::adapter) fn install_board_color_seams(
     window: &AppWindow,
     adapter: &Rc<RefCell<Adapter>>,
@@ -180,6 +189,61 @@ pub(in crate::adapter) fn install_board_color_seams(
     install_seam!(window: window.on_board_color_strip_dismissed, adapter: adapter; // slint: board-color-strip-dismissed
     bind mut (a, window), args (), {        let outcomes = a.view_state.cancel_board_color();
     a.apply_outcomes(&window, &outcomes);
+    });
+    // slint: board-color-typed
+    install_seam!(window: window.on_board_color_typed, adapter: adapter;
+    bind mut (a, window), args (text), {        if let Some(draft) = a.board_color_draft.as_mut() {
+            draft.text = text.to_string();
+            a.refresh_forced(&window);
+        }
+
+    });
+    // The picker's draft-write seams (the labels twins' shape, the
+    // journey plan `…-board-colour-entry-ux-plan.md` W-4/W-5): the
+    // projected value is quantized through the conversion the mint
+    // owns (`hsv_to_hex`) into the draft buffer, then the forced
+    // refresh re-projects the picker — the draft string is the single
+    // truth, the picker its projection. No command: the commit is the
+    // funnel.
+    // slint: board-color-hue-picked
+    install_seam!(window: window.on_board_color_hue_picked, adapter: adapter;
+    bind mut (a, window), args (hue), {        let hue = f64::from(hue);
+        if let Some(draft) = a.board_color_draft.as_mut() {
+            // The untouched axes ride the last-valid draft's own
+            // reading (the projection is only ever re-projected).
+            let (_, sat, val) =
+                crate::presentation::hex_to_hsv(&draft.text).unwrap_or((hue, 1.0, 1.0));
+            draft.text = crate::presentation::hsv_to_hex(hue, sat, val);
+            a.refresh_forced(&window);
+        }
+
+    });
+    // slint: board-color-sat-val-picked
+    install_seam!(window: window.on_board_color_sat_val_picked, adapter: adapter;
+    bind mut (a, window), args (sat, val), {        let (sat, val) = (f64::from(sat), f64::from(val));
+        if let Some(draft) = a.board_color_draft.as_mut() {
+            let (hue, _, _) =
+                crate::presentation::hex_to_hsv(&draft.text).unwrap_or((0.0, sat, val));
+            draft.text = crate::presentation::hsv_to_hex(hue, sat, val);
+            a.refresh_forced(&window);
+        }
+
+    });
+    // The field's accept funnel's commit half: the draft validates at
+    // the boundary (an invalid draft never dispatches — the strip
+    // stays armed), a valid draft dispatches the exact `SetBoardColor`
+    // and ends the flow (US-2/S2).
+    // slint: board-color-commit-requested
+    install_seam!(window: window.on_board_color_commit_requested, adapter: adapter;
+    bind mut (a, window), args (), {        let Some(text) = a.board_color_draft.as_ref().map(|d| d.text.clone()) else {
+            return; // a stale funnel echo against a disarmed strip
+        };
+        if taskboard_domain::Color::parse(&text).is_err() {
+            return; // the typed refusal — nothing dispatches
+        }
+        let outcomes = a.view_state.commit_board_color(&text);
+        a.apply_outcomes(&window, &outcomes);
+
     });
 }
 

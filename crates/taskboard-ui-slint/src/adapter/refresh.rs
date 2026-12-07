@@ -799,6 +799,33 @@ impl Adapter {
         ) {
             self.label_form = None;
         }
+        // The board colour draft's lifetime law (#1446; the labels
+        // form's rule above): any pass that reads a non-pick flow
+        // clears it; a pick pass seeds it from the armed board's own
+        // colour on the arm and re-seeds over a re-arm to a different
+        // board (the self-heal mirror — a stale draft can never
+        // resurrect over a swapped subject, the settle law's
+        // no-stale-draft-resurrection shape).
+        match self.view_state.flow() {
+            crate::view_state::Flow::BoardColorPick { board } => {
+                let needs_seed = self
+                    .board_color_draft
+                    .as_ref()
+                    .is_none_or(|draft| draft.board != *board);
+                if needs_seed {
+                    let text = state
+                        .boards
+                        .get(board)
+                        .map(|b| b.color.as_str().to_owned())
+                        .unwrap_or_default();
+                    self.board_color_draft = Some(crate::adapter::BoardColorDraft {
+                        board: *board,
+                        text,
+                    });
+                }
+            }
+            _ => self.board_color_draft = None,
+        }
         let priority = crate::models::PriorityPickerPush {
             open: self.priority_open,
         };
@@ -1058,6 +1085,9 @@ impl Adapter {
             recur,
             priority,
             label_form.as_ref(),
+            self.board_color_draft
+                .as_ref()
+                .map(|draft| draft.text.as_str()),
             effort_editor.as_ref(),
             label_armed_index,
             break_rule_armed_index,

@@ -198,8 +198,18 @@ const SEAM_INVENTORY: &[&str] = &[
     "board_bar_segment_activated",
     // The board color strip's pair (UX R-4 D-1, #791): a swatch
     // click commits the exact SetBoardColor, the dismissal disarms.
+    // The free-form entry's seams (#1446, the assembly mount's chunk
+    // 2; the labels form's draft twins): every typed edit and every
+    // picker gesture re-mints the adapter-owned draft (nothing
+    // dispatches), and the commit funnel routes the validated draft
+    // through the view state's commit_board_color (an invalid draft
+    // refuses, the strip stays armed).
     "board_color_picked",
     "board_color_strip_dismissed",
+    "board_color_typed",
+    "board_color_hue_picked",
+    "board_color_sat_val_picked",
+    "board_color_commit_requested",
     "board_body_activated",
     "board_body_context_requested",
     "board_card_drag_armed",

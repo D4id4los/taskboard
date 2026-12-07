@@ -1708,9 +1708,12 @@ impl Adapter {
     /// host set is the census's modal hosts — the palette, capture,
     /// timer setter, focus overlay, track entries, due editor,
     /// scheduled editor (#1829: the due editor's twin field walks the
-    /// same unit), recur editor, and labels overlay. The action menu
-    /// and the review walk own their key grammars outright (their row
-    /// walks are not the control walk), so they stay off this list.
+    /// same unit), recur editor, labels overlay, and the board colour
+    /// strip (#1446: the #1745 mask context's surface — the walk's
+    /// masked landing is the only path to its entry field, which is not
+    /// a native tab stop, the #1203 grammar). The action menu and the
+    /// review walk own their key grammars outright (their row walks are
+    /// not the control walk), so they stay off this list.
     pub(in crate::adapter) fn mask_armed(&self, window: &AppWindow) -> bool {
         matches!(
             self.open_focus_site(window),
@@ -1724,6 +1727,7 @@ impl Adapter {
                     | FocusSeam::ScheduledEditor
                     | FocusSeam::RecurEditor
                     | FocusSeam::LabelsOverlay
+                    | FocusSeam::BoardColorPick
             )
         )
     }
