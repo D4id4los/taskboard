@@ -32,6 +32,10 @@ fn handover_vi() -> (UiHandle, mpsc::Receiver<StateCommand>) {
         requests_tx,
         UiSettings {
             keymap: vi_keymap(),
+            // The seed matches the keymap (a real install applies
+            // both together; the editor-Normal arm reads the preset
+            // seed — M3b-3c, #691).
+            keymap_preset: Preset::Vi,
             ..UiSettings::default()
         },
         health,
@@ -265,5 +269,115 @@ fn insert_intent_opens_the_create_row_and_escape_returns() {
         assert!(commands.try_recv().is_err(), "opening dispatches nothing");
         press(&handle, "\u{1b}");
         assert!(!keyboard.get_vi_insert(), "mode.normal returned");
+    });
+}
+
+/// M3b-3c (#691, R-1(a)/R-2(a) 2026-12-04) — the armed vi editor's
+/// Escape ladder, end to end through the key doorway: the first
+/// Escape arms editor-Normal (the editor stays mounted and focused;
+/// nothing dispatches), the D20 pull stays carved so the ladder
+/// answers across the refresh passes (`x` deletes forward — the mode
+/// RESTED at Normal, U-3), `i` returns to Insert and printables type
+/// again, and the second Escape discards through the existing
+/// `ModeNormal` funnel with zero commands (one step further away for
+/// vi — the standard/emacs one-Escape contract is untouched).
+#[test]
+fn the_armed_vi_editor_arms_normal_and_escapes_twice_to_discard() {
+    on_slint_thread(|| {
+        let (handle, mut commands) = handover_vi();
+        // The same geometry realism as the insert-intent pin: the
+        // wrap's clip law evaluates focus visibility geometrically.
+        handle
+            .window()
+            .window()
+            .set_size(slint::WindowSize::from(slint::LogicalSize::new(
+                1000.0_f32, 900.0_f32,
+            )));
+        let state = view_component_tests::fixture_state();
+        let task = state
+            .tasks
+            .keys()
+            .next()
+            .copied()
+            .expect("the fixture's first task");
+        handle.state.store(state.into());
+        handle.refresh();
+        view_component_tests::open_task_detail(&handle, task);
+        // The real key path: vi's `e` at the detail (TaskDetail
+        // context) arms the editor — the same delivery a real
+        // backend shows, whose mount-time focus grab survives.
+        press(&handle, "e");
+        let facts = handle.window.global::<crate::EditingFacts>();
+        assert!(
+            handle.window.get_task_model().description_edit_open,
+            "the description editor armed"
+        );
+        assert_eq!(facts.get_editor_focus_count(), 1, "the editor holds focus");
+
+        // The insert phase: the ladder letters are printables the
+        // monopoly keeps with the field (the pinned law, kept).
+        press(&handle, "h");
+        press(&handle, "i");
+        let scope = handle.window.global::<crate::EditorScope>();
+        assert_eq!(scope.get_buffer_mirror(), "hi", "typing landed");
+
+        // R-1(a): the first Escape arms editor-Normal — the flow and
+        // the focus stay; nothing dispatches.
+        press(&handle, "\u{1b}");
+        assert!(
+            handle.window.get_task_model().description_edit_open,
+            "the first Escape arms editor-Normal, never settles"
+        );
+        assert_eq!(
+            facts.get_editor_focus_count(),
+            1,
+            "the editor keeps focus across the arm"
+        );
+        assert!(commands.try_recv().is_err(), "the arm dispatches nothing");
+
+        // U-3's law: the mode RESTED at Normal across the refresh
+        // passes — the D20 pull did not re-fire, so the ladder
+        // answers (`h` steps the caret back one; `x` then deletes
+        // forward through the editor table).
+        press(&handle, "h");
+        assert_eq!(
+            scope.get_cursor_offset(),
+            1,
+            "h moved the caret through the resting editor-Normal"
+        );
+        press(&handle, "x");
+        assert_eq!(
+            scope.get_buffer_mirror(),
+            "h",
+            "x deleted forward through the resting editor-Normal"
+        );
+
+        // `i` returns to Insert; bare printables type again.
+        press(&handle, "i");
+        press(&handle, "z");
+        assert_eq!(
+            scope.get_buffer_mirror(),
+            "hz",
+            "the monopoly re-engaged after i"
+        );
+
+        // R-2(a): Escape from the armed INSERT phase arms once more
+        // (R-1(a) is state-conditional, not once-per-edit), and the
+        // next Escape — from editor-Normal — discards through the
+        // existing funnel: zero commands, the editor unmounts.
+        press(&handle, "\u{1b}");
+        assert!(
+            handle.window.get_task_model().description_edit_open,
+            "Escape from insert arms editor-Normal again"
+        );
+        press(&handle, "\u{1b}");
+        assert!(
+            !handle.window.get_task_model().description_edit_open,
+            "the Escape from editor-Normal discarded"
+        );
+        assert!(
+            commands.try_recv().is_err(),
+            "the discard dispatches nothing"
+        );
     });
 }
