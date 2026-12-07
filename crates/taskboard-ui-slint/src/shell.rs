@@ -147,6 +147,7 @@ impl KeymapShell {
             chain: &[],
             stroke: None,
             at_key_doorway: false,
+            preset: crate::keymap::Preset::Standard,
         })
     }
 

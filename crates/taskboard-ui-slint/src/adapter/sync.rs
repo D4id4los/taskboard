@@ -392,7 +392,20 @@ impl Adapter {
         {
             let facts = window.global::<crate::EditingFacts>();
             let text_focus = facts.get_text_focus_count();
-            if text_focus > 0 && self.shell.mode != Mode::Insert {
+            // The editor-Normal carve (M3b-3c, #691): while the armed
+            // vi description editor RESTS at Normal, the pull does
+            // not fire — otherwise it would snap the mode back to
+            // Insert and starve the ladder again. The exemption is
+            // the mask predicate's facts (the same oracle the
+            // `scope_stack` head reads), so the two machines cannot
+            // drift; every other armed-editor state still pulls.
+            let editor_normal_rests = crate::keyscope::editor_normal_mask_arms(
+                &self.view_state.flow().clone(),
+                self.shell.mode,
+                self.preset,
+                facts.get_editor_focus_count() > 0,
+            );
+            if text_focus > 0 && self.shell.mode != Mode::Insert && !editor_normal_rests {
                 self.shell.apply(&UiEffect::SetMode(Mode::Insert), 0);
                 self.sync(window);
             } else if text_focus == 0
@@ -422,6 +435,16 @@ impl Adapter {
                 Self::set_feedback(window, KeyFeedback::None);
                 return false;
             }
+        }
+        // The editor-Normal arm (M3b-3c, #691, R-1(a)): a bare Escape
+        // inside the armed vi description editor arms editor-Normal —
+        // ahead of the resolver, beside the D-KS4 arms; the editor
+        // stays mounted and focused, the resolver is not fed, and the
+        // flow is untouched (the raw shell write, never the interpret
+        // funnel — the funnel's `SetMode(Normal)` arm is the DISCARD,
+        // which is the SECOND Escape's reading, not this one's).
+        if self.editor_normal_arm(window, stroke) {
+            return true;
         }
         // The editor scope's table (D-δ2/D-KS3), then the retired
         // special cases' scope arms (D-KS4) — each ends the intercept
@@ -558,7 +581,13 @@ impl Adapter {
                 return true;
             }
             EditorCommand::EnterInsert => {
-                self.apply_effect(window, UiEffect::SetMode(Mode::Insert));
+                // The `i` rung (M3b-3c, #691): the raw shell write —
+                // the D20-pull spelling, not the funnel. The funnel's
+                // `(EditDescription, SetMode(Insert))` arm is the
+                // named inert, so an apply_effect here would leave the
+                // shell resting at Normal and the ladder armed.
+                self.shell.apply(&UiEffect::SetMode(Mode::Insert), 0);
+                self.sync(window);
                 return true;
             }
             _ => {}
@@ -595,6 +624,33 @@ impl Adapter {
         scope.set_command_generation(scope.get_command_generation() + 1);
         self.editor_cursor = edit.cursor;
         self.editor_cursor_seen = mirror;
+        true
+    }
+
+    /// The editor-Normal doorway arm (M3b-3c, #691, R-1(a)): the
+    /// pure predicate's adapter half — when a bare Escape hits the
+    /// armed vi description editor in Insert, the mode flips to
+    /// Normal through the raw shell write (the D20 pull's spelling:
+    /// `shell.apply`, never the interpret funnel), the chain resyncs,
+    /// and the intercept ends consumed. The editor stays mounted and
+    /// focused; the mask head now arms in `scope_stack`, and the
+    /// ladder letters reach `editor_scope_arm` because the monopoly
+    /// declines at `mode != Insert`.
+    fn editor_normal_arm(&mut self, window: &AppWindow, stroke: crate::keymap::Stroke) -> bool {
+        let facts = window.global::<crate::EditingFacts>();
+        let arms = crate::keyscope::editor_normal_arms(
+            &self.view_state.flow().clone(),
+            self.shell.mode,
+            self.preset,
+            facts.get_editor_focus_count() > 0,
+            stroke,
+            self.resolver.has_pending(),
+        );
+        if !arms {
+            return false;
+        }
+        self.shell.apply(&UiEffect::SetMode(Mode::Normal), 0);
+        self.sync(window);
         true
     }
 
@@ -1856,6 +1912,7 @@ impl Adapter {
             chain: &chain,
             stroke,
             at_key_doorway,
+            preset: self.preset,
         })
     }
 

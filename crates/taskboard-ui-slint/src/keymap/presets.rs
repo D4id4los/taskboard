@@ -134,6 +134,11 @@ impl Preset {
             // the keyboard exactly as a modal should (the window's
             // own key grammar consumes; nothing underneath fires).
             ContextId::AlarmWindow,
+            // The editor-Normal mask (M3b-3c, #691): the armed
+            // description editor's Normal phase — a total mask whose
+            // Escape rung is the ruled second-Escape discard; the
+            // vi-Normal app grammar must not leak into the editor.
+            ContextId::EditorNormal,
         ]
     }
 }
@@ -454,6 +459,15 @@ const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::BoardColorPick,
         &["Escape"],
     ),
+    // The editor-Normal mask's dismiss rung (M3b-3c, #691, R-2(a)):
+    // the armed vi description editor's SECOND Escape discards
+    // through the existing `SetMode(Normal)` funnel. Bound on every
+    // preset for symmetry (the UX plan W-5), but the mask head only
+    // arms under vi (`keyscope::editor_normal_mask_arms`) —
+    // standard/emacs editors never rest at Normal (the D20 pull
+    // keeps firing there). NO Return row: the field's `accepted`
+    // funnel owns commit; the resolver yields it.
+    (ActionId::ModeNormal, ContextId::EditorNormal, &["Escape"]),
 ];
 
 /// Emacs `Ctrl+g` modal dismissal alternates (#1742, #1743, #1744, #1745):

@@ -41,6 +41,7 @@ use taskboard_ui_slint::view_state::Flow;
 use taskboard_ui_slint::{KeyboardState, UiSettings};
 
 use crate::habit_surface_journeys::state_habit;
+use crate::journeys_support::press_preset;
 use crate::journeys_support::seed_daily_recur;
 use crate::support;
 use crate::support::driver::{DriverOptions, JourneyDriver as _, SlintDriver};
@@ -187,6 +188,7 @@ enum ModalSurface {
     HabitHistory,
     HabitQuota,
     HabitEditor,
+    DescriptionEditor,
 }
 
 const ALL_MODAL_SURFACES: &[ModalSurface] = &[
@@ -210,6 +212,10 @@ const ALL_MODAL_SURFACES: &[ModalSurface] = &[
     ModalSurface::HabitHistory,
     ModalSurface::HabitQuota,
     ModalSurface::HabitEditor,
+    // M3b-3c (#691): the flow-mounted description editor joins the
+    // enforced set — its Normal-phase mask (vi) / insert chain
+    // (standard/emacs) must keep a raw-stroke dismiss reachable.
+    ModalSurface::DescriptionEditor,
 ];
 
 /// An explicit, issue-tracked exemption for a known modal-reachability
@@ -252,7 +258,13 @@ impl ModalSurface {
             Self::ReviewWalk | Self::ReviewPlanner => &[ActionId::ReviewWalkBack],
             Self::Labels => &[ActionId::LabelOverlayDismiss],
             Self::ExportDialog => &[ActionId::ExportDialogClose],
-            Self::Capture | Self::DueEditor | Self::RecurEditor => &[ActionId::ModeNormal],
+            // The description editor's dismiss is the ruled funnel
+            // (M3b-3c #691): under vi the mask's rung (the SECOND
+            // Escape), under standard/emacs the ViInsert row — the
+            // same ModeNormal reading as the text-flow trio.
+            Self::Capture | Self::DueEditor | Self::RecurEditor | Self::DescriptionEditor => {
+                &[ActionId::ModeNormal]
+            }
             Self::BoardColorPick => &[ActionId::TaskMoveCancel],
             // Presentation-only doorway-arm / host overlays (no ActionId).
             Self::TimerSetter => &[],
@@ -283,6 +295,7 @@ impl ModalSurface {
     /// Evaluates the surface's scope stack against a Board Normal-mode base.
     /// Returns `None` only for `TimerSetter`, which uses an explicit
     /// pre-resolver doorway intercept arm (`keyscope::timer_setter_dismisses`).
+    #[allow(clippy::too_many_lines)] // one arm per surface, kept flat like probe_raw_stroke_once
     fn scope_stack_over_board(self) -> Option<Vec<ContextId>> {
         if self == Self::TimerSetter {
             return None;
@@ -367,18 +380,43 @@ impl ModalSurface {
                 shell.view = Some(ContextId::TaskDetail);
                 &[]
             }
+            // M3b-3c (#691): the state that actually RESTS at Normal
+            // is vi-only (standard/emacs editors are pulled back to
+            // Insert), so the mask head arms here — the chain reads
+            // `[EditorNormal, Global]` on every preset (the rung is
+            // bound per preset for symmetry).
+            Self::DescriptionEditor => {
+                shell.mode = Mode::Normal;
+                shell.view = Some(ContextId::TaskDetail);
+                &[]
+            }
             Self::TimerSetter | Self::AlarmWindow => unreachable!("handled above"),
         };
 
-        let no_flow = Flow::None;
+        let no_flow = if self == Self::DescriptionEditor {
+            Flow::EditDescription {
+                subject: taskboard_ui_slint::view_state::EditSubject::Task(
+                    taskboard_domain::TaskId::from_uuid(uuid::Uuid::now_v7()),
+                ),
+            }
+        } else {
+            Flow::None
+        };
+        let editor_focus = self == Self::DescriptionEditor;
+        let preset = if editor_focus {
+            Preset::Vi
+        } else {
+            Preset::Standard
+        };
         Some(scope_stack(&ScopeInputs {
             shell: &shell,
             picker_open: false,
-            editor_focus: false,
+            editor_focus,
             flow: &no_flow,
             chain,
             stroke: Some(parse("Escape")),
             at_key_doorway: true,
+            preset,
         }))
     }
 }
@@ -1117,6 +1155,57 @@ fn probe_raw_stroke_once(
                 harness.driver.advance_time(0);
                 let closed =
                     harness.handle.window().get_current_view() == taskboard_ui_slint::View::Today;
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::DescriptionEditor => {
+            // M3b-3c (#691): the flow-mounted editor's ruled ladder —
+            // under vi the FIRST Escape arms editor-Normal (the editor
+            // stays open) and the SECOND discards; under
+            // standard/emacs one Escape discards. Zero commands either
+            // way (the funnel dispatches nothing).
+            let (_fx, state) = fixture::journey_state();
+            run_with_preset(state, preset, true, move |harness| {
+                press_preset(&mut *harness, preset, ActionId::NavFocusDown);
+                press_preset(&mut *harness, preset, ActionId::NavFocusDown);
+                press_preset(&mut *harness, preset, ActionId::NavNextView);
+                press_preset(&mut *harness, preset, ActionId::NavNextView);
+                harness.driver.click_by_label("Edit description");
+                harness.driver.advance_time(0);
+                assert!(
+                    harness
+                        .handle
+                        .window()
+                        .get_task_model()
+                        .description_edit_open,
+                    "the description editor opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                // The ruled Insert→Normal rung (vi): the editor stays
+                // mounted — one more Escape reads as the discard.
+                if preset == Preset::Vi
+                    && harness
+                        .handle
+                        .window()
+                        .get_task_model()
+                        .description_edit_open
+                {
+                    harness.stroke(stroke);
+                    harness.driver.advance_time(0);
+                }
+                let closed = !harness
+                    .handle
+                    .window()
+                    .get_task_model()
+                    .description_edit_open;
                 record_outcome(
                     &out,
                     surface,

@@ -1718,7 +1718,8 @@ impl crate::UiHandle {
                 | ContextId::NotificationSurface
                 | ContextId::ViNormal
                 | ContextId::ViInsert
-                | ContextId::Editor,
+                | ContextId::Editor
+                | ContextId::EditorNormal,
             ) => return,
         };
         {

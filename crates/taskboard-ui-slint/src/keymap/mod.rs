@@ -1644,6 +1644,11 @@ mod tests {
                     // The alarm window (T-22, #805): the newest modal
                     // surface masks like its peers.
                     ContextId::AlarmWindow,
+                    // The editor-Normal mask (M3b-3c, #691): the armed
+                    // description editor's Normal phase — a total mask
+                    // whose Escape rung is the ruled second-Escape
+                    // discard (the head itself arms under vi only).
+                    ContextId::EditorNormal,
                 ],
                 "every modal surface masks; nothing else does"
             );

@@ -135,6 +135,16 @@ pub enum ContextId {
     /// resolver in `intercept`), never keymap rows; the context rides
     /// the stack head so the resolver's chain shape stays total.
     Editor,
+    /// The armed description editor's NORMAL-phase mask (M3b-3c,
+    /// #691): armed exactly while `Flow::EditDescription` holds with
+    /// editor focus and the mode rests at `Normal` under the vi
+    /// preset (`keyscope::editor_normal_mask_arms`). A total mask
+    /// like `Palette`: its own `Escape → ModeNormal` rung is the
+    /// ruled second-Escape discard (R-2(a)), the vi ladder letters
+    /// ride the editor command tables ahead of the resolver, and
+    /// everything else starves — vi's app-Normal grammar (`Z Q`, `:`,
+    /// `u`) must not leak into the editor.
+    EditorNormal,
 }
 
 impl ContextId {
@@ -170,6 +180,7 @@ impl ContextId {
             Self::Labels => "labels",
             Self::ReviewWalk => "review-walk",
             Self::Editor => "editor",
+            Self::EditorNormal => "editor-normal",
         }
     }
 }

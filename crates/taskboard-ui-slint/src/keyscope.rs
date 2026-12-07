@@ -45,6 +45,11 @@ pub struct ScopeInputs<'a> {
     /// The pending stroke at the key doorway (`None` everywhere else —
     /// refresh-pass hint chains never arm the deltas).
     pub stroke: Option<crate::keymap::Stroke>,
+    /// The active keymap preset (M3b-3c, #691): the editor-Normal
+    /// mask arms under vi only — standard/emacs editors never rest at
+    /// Normal (the D20 pull keeps firing there), so the mask must
+    /// read the same oracle its doorway arm does.
+    pub preset: crate::keymap::Preset,
     /// Whether the caller is the key doorway (`intercept`). The two
     /// deltas arm ONLY there: resolution happens at the doorway, so
     /// that is the only place a new context can change outcomes; the
@@ -82,6 +87,16 @@ impl ScopeInputs<'_> {
     #[must_use]
     pub fn field_phase_head_arms(&self) -> bool {
         self.at_key_doorway && self.picker_field_phase() && !self.field_phase_head_exempt()
+    }
+
+    /// The editor-Normal mask head's arming predicate (M3b-3c, #691):
+    /// [`editor_normal_mask_arms`] over the pulled facts. Unlike the
+    /// D-δ deltas this is a MASK, not a hint — it arms on refresh
+    /// passes too, so the hint projection reads the masked chain
+    /// (the modal-mask precedent), never vi's app-Normal grammar.
+    #[must_use]
+    pub fn editor_normal_mask(&self) -> bool {
+        editor_normal_mask_arms(self.flow, self.shell.mode, self.preset, self.editor_focus)
     }
 }
 
@@ -189,6 +204,17 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
         ];
     }
     let mut chain = Vec::with_capacity(5);
+    // The editor-Normal mask (M3b-3c, #691): while the armed vi
+    // description editor rests at Normal, the mask heads the chain —
+    // its Escape rung is the ruled second-Escape discard, and
+    // everything else starves (vi's app-Normal grammar must not leak
+    // into the editor; the ladder letters ride the editor command
+    // tables ahead of the resolver). A mask, not a D-δ hint: it arms
+    // on refresh passes too so the hint projection reads the masked
+    // chain (the modal-mask precedent).
+    if inputs.editor_normal_mask() {
+        return vec![ContextId::EditorNormal, ContextId::Global];
+    }
     // D-δ2: the editor element scope rides the head (non-masking,
     // keymap-unbound — its verbs are the command tables, not rows).
     // Doorway-only: the refresh-pass hint chains stay byte-legacy.
@@ -272,6 +298,56 @@ pub fn monopoly_declines(
         && !stroke.alt
         && !stroke.meta
         && stroke.is_monopolizable()
+}
+
+/// The editor-Normal doorway arm (M3b-3c, #691; UX ruling R-1(a)):
+/// a bare Escape inside the ARMED vi description editor arms
+/// editor-Normal — the mode flips, the editor stays mounted and
+/// focused, the resolver is not fed, the flow is untouched. The
+/// positive row is the ruled contract; every negative row guards a
+/// today-path (a non-vi preset's one-Escape discard, a pending
+/// prefix's ownership, a chorded Escape's unbound fall-through).
+/// Consulted ahead of the resolver, beside the other `D-KS4`-shaped
+/// arms — no new key machinery, the `Mode`/funnel/mask stack end to
+/// end.
+#[must_use]
+pub fn editor_normal_arms(
+    flow: &crate::view_state::Flow,
+    mode: crate::router::Mode,
+    preset: crate::keymap::Preset,
+    editor_focus: bool,
+    stroke: crate::keymap::Stroke,
+    prefix_pending: bool,
+) -> bool {
+    mode == crate::router::Mode::Insert
+        && matches!(flow, crate::view_state::Flow::EditDescription { .. })
+        && editor_focus
+        && preset == crate::keymap::Preset::Vi
+        && !prefix_pending
+        && is_bare(stroke)
+        && stroke.named_name() == Some("Escape")
+}
+
+/// The editor-Normal mask's arming half (M3b-3c, #691): armed exactly
+/// while the armed vi description editor holds focus and the mode
+/// RESTS at Normal. Shares its predicate family with
+/// [`editor_normal_arms`] so the two machines cannot drift: the mask
+/// head in [`scope_stack`] rides it, and the D20 insert pull's
+/// exemption reads the same facts (otherwise the pull would snap the
+/// mode back to Insert and starve the ladder again). Standard and
+/// emacs never arm it — their editors never rest at Normal (the pull
+/// keeps firing there), so their one-Escape contracts stand.
+#[must_use]
+pub fn editor_normal_mask_arms(
+    flow: &crate::view_state::Flow,
+    mode: crate::router::Mode,
+    preset: crate::keymap::Preset,
+    editor_focus: bool,
+) -> bool {
+    mode == crate::router::Mode::Normal
+        && matches!(flow, crate::view_state::Flow::EditDescription { .. })
+        && editor_focus
+        && preset == crate::keymap::Preset::Vi
 }
 
 // The retired special cases (D-KS4), as declarative arms evaluated
@@ -554,8 +630,10 @@ pub struct EditorEdit {
 /// (no newline join); C-d deletes one character, never the region.
 /// Motions keep the mark (the emacs region semantics: a motion after
 /// C-Space extends the region); the region-consuming commands clear
-/// it. Commit/Discard/EnterInsert are no-ops here (they ride the
-/// adapter's funnels).
+/// it. Commit/Discard/EnterInsert produce no edit here (they ride the
+/// adapter's funnels — under editor-Normal, `EnterInsert` IS the
+/// ruled `i` rung: the adapter's funnel flips the mode back to
+/// Insert, M3b-3c #691).
 #[must_use]
 pub fn apply_editor_command(state: &EditorState<'_>, command: EditorCommand) -> EditorEdit {
     let buffer = state.buffer;
@@ -756,6 +834,7 @@ mod tests {
             chain: &[],
             stroke: None,
             at_key_doorway: false,
+            preset: crate::keymap::Preset::Standard,
         }
     }
 
@@ -897,6 +976,7 @@ mod tests {
             chain: &tags,
             stroke: None,
             at_key_doorway: false,
+            preset: crate::keymap::Preset::Standard,
         };
         assert_eq!(
             scope_stack(&i),
@@ -934,6 +1014,7 @@ mod tests {
             chain: &tags,
             stroke: None,
             at_key_doorway: false,
+            preset: crate::keymap::Preset::Standard,
         };
         assert_eq!(
             scope_stack(&i),
@@ -1489,6 +1570,214 @@ mod tests {
         assert!(activation_reserved(true, false, false, space));
         assert!(!activation_reserved(true, false, false, chord_space));
     }
+    /// M3b-3c (#691) — the editor-Normal ARM truth table (the
+    /// doorway's first-Escape intercept, R-1(a)): arms exactly when
+    /// the armed vi description editor rests in Insert and a BARE
+    /// Escape arrives with no pending keymap prefix. Every negative
+    /// row is a guard: a non-vi preset, a non-editor flow, an
+    /// unfocused editor, a chorded Escape, a pending prefix, or the
+    /// mode already resting at Normal must all fall through to
+    /// today's paths.
+    #[test]
+    fn the_editor_normal_arm_truth_table() {
+        use crate::keymap::Preset;
+        use crate::router::Mode;
+        use crate::view_state::{EditSubject, Flow};
+        let task = taskboard_domain::TaskId::from_uuid(uuid::Uuid::now_v7());
+        let editing = Flow::EditDescription {
+            subject: EditSubject::Task(task),
+        };
+        let escape = crate::keymap::stroke::parse("Escape").expect("parses");
+        let ctrl_escape = crate::keymap::stroke::parse("Ctrl+Escape").expect("parses");
+        let x = crate::keymap::stroke::parse("x").expect("parses");
+        let arms = |flow: &Flow,
+                    mode: Mode,
+                    preset: Preset,
+                    editor_focus: bool,
+                    stroke,
+                    prefix_pending: bool| {
+            editor_normal_arms(flow, mode, preset, editor_focus, stroke, prefix_pending)
+        };
+        // The positive row: armed vi editor, Insert, bare Escape.
+        assert!(arms(
+            &editing,
+            Mode::Insert,
+            Preset::Vi,
+            true,
+            escape,
+            false
+        ));
+        // Habit subject arms identically (the flow is subject-blind).
+        let habit = Flow::EditDescription {
+            subject: EditSubject::Habit(taskboard_domain::HabitId::from_uuid(uuid::Uuid::now_v7())),
+        };
+        assert!(arms(&habit, Mode::Insert, Preset::Vi, true, escape, false));
+        // Preset negatives: standard and emacs keep the one-Escape funnel.
+        assert!(!arms(
+            &editing,
+            Mode::Insert,
+            Preset::Standard,
+            true,
+            escape,
+            false
+        ));
+        assert!(!arms(
+            &editing,
+            Mode::Insert,
+            Preset::Emacs,
+            true,
+            escape,
+            false
+        ));
+        // Mode negatives: the arm is the Insert→Normal rung only.
+        assert!(!arms(
+            &editing,
+            Mode::Normal,
+            Preset::Vi,
+            true,
+            escape,
+            false
+        ));
+        // Flow negatives: every other text flow keeps its contract (R-3).
+        assert!(!arms(
+            &Flow::None,
+            Mode::Insert,
+            Preset::Vi,
+            true,
+            escape,
+            false
+        ));
+        assert!(!arms(
+            &Flow::EditTitle {
+                subject: EditSubject::Task(task)
+            },
+            Mode::Insert,
+            Preset::Vi,
+            true,
+            escape,
+            false
+        ));
+        // Focus negative: an unarmed editor never arms.
+        assert!(!arms(
+            &editing,
+            Mode::Insert,
+            Preset::Vi,
+            false,
+            escape,
+            false
+        ));
+        // Prefix negative: a pending keymap prefix owns the stroke (U-1).
+        assert!(!arms(
+            &editing,
+            Mode::Insert,
+            Preset::Vi,
+            true,
+            escape,
+            true
+        ));
+        // Stroke negatives: bare Escape only.
+        assert!(!arms(
+            &editing,
+            Mode::Insert,
+            Preset::Vi,
+            true,
+            ctrl_escape,
+            false
+        ));
+        assert!(!arms(&editing, Mode::Insert, Preset::Vi, true, x, false));
+    }
+
+    /// M3b-3c (#691) — the editor-Normal MASK truth table (the pull
+    /// carve's exemption and the `scope_stack` head share it, R-2(a)):
+    /// armed exactly while the armed vi description editor holds
+    /// focus and the mode rests at Normal.
+    #[test]
+    fn the_editor_normal_mask_truth_table() {
+        use crate::keymap::Preset;
+        use crate::router::Mode;
+        use crate::view_state::{EditSubject, Flow};
+        let task = taskboard_domain::TaskId::from_uuid(uuid::Uuid::now_v7());
+        let editing = Flow::EditDescription {
+            subject: EditSubject::Task(task),
+        };
+        let mask = |flow: &Flow, mode: Mode, preset: Preset, editor_focus: bool| {
+            editor_normal_mask_arms(flow, mode, preset, editor_focus)
+        };
+        assert!(mask(&editing, Mode::Normal, Preset::Vi, true));
+        // The blast-radius guards: every non-vi, non-editor,
+        // non-Normal state must keep the D20 pull firing.
+        assert!(!mask(&editing, Mode::Insert, Preset::Vi, true));
+        assert!(!mask(&editing, Mode::Normal, Preset::Standard, true));
+        assert!(!mask(&editing, Mode::Normal, Preset::Emacs, true));
+        assert!(!mask(&Flow::None, Mode::Normal, Preset::Vi, true));
+        assert!(!mask(&editing, Mode::Normal, Preset::Vi, false));
+    }
+
+    /// M3b-3c (#691) — the mask head rides the `scope_stack` while the
+    /// armed vi description editor rests at Normal (the second
+    /// Escape's dismiss rung resolves from it; vi's Normal app grammar
+    /// starves behind the mask).
+    #[test]
+    fn the_editor_normal_mask_heads_the_scope_stack() {
+        use crate::keymap::Preset;
+        use crate::router::Mode;
+        use crate::view_state::{EditSubject, Flow};
+        let task = taskboard_domain::TaskId::from_uuid(uuid::Uuid::now_v7());
+        let editing = Flow::EditDescription {
+            subject: EditSubject::Task(task),
+        };
+        let shell = KeymapShell {
+            mode: Mode::Normal,
+            view: Some(ContextId::TaskDetail),
+            ..KeymapShell::default()
+        };
+        let inputs = ScopeInputs {
+            shell: &shell,
+            picker_open: false,
+            editor_focus: true,
+            flow: &editing,
+            chain: &[],
+            stroke: None,
+            at_key_doorway: true,
+            preset: Preset::Vi,
+        };
+        assert_eq!(
+            scope_stack(&inputs),
+            vec![ContextId::EditorNormal, ContextId::Global],
+            "the mask heads the chain and starves vi's Normal grammar"
+        );
+        // Standard never rests at Normal with editor focus (the pull
+        // keeps firing there) — the legacy chain reads through.
+        let standard = ScopeInputs {
+            preset: Preset::Standard,
+            ..inputs
+        };
+        assert_eq!(
+            scope_stack(&standard),
+            vec![
+                ContextId::Editor,
+                ContextId::TaskDetail,
+                ContextId::ViNormal,
+                ContextId::Global
+            ]
+        );
+        // The Insert phase keeps the insert chain (the editor head +
+        // ViInsert), byte-legacy.
+        let insert_shell = KeymapShell {
+            mode: Mode::Insert,
+            view: Some(ContextId::TaskDetail),
+            ..KeymapShell::default()
+        };
+        let insert = ScopeInputs {
+            shell: &insert_shell,
+            ..inputs
+        };
+        assert_eq!(
+            scope_stack(&insert),
+            vec![ContextId::Editor, ContextId::ViInsert, ContextId::Global]
+        );
+    }
+
     /// T-E1 — the editor tables map the preset grammars verbatim
     /// (D-KS3): the emacs dispatch list, the vi deliberate strip, and
     /// the standard preset's empty table (native editing only).

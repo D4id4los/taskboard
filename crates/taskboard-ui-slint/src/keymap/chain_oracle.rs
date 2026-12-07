@@ -110,6 +110,7 @@ fn shell_modal_chains() -> [(&'static str, KeymapShell); 6] {
 /// Enumerates every reachable context stack by driving production
 /// [`scope_stack`] across all shell/flow/mode/view/picker combinations, plus
 /// the standalone top-level `[ContextId::AlarmWindow]` chain.
+#[allow(clippy::too_many_lines)] // the enumeration is deliberately flat: one labeled block per chain family
 fn all_reachable_chains() -> Vec<NamedChain> {
     let mut seen: BTreeSet<Vec<ContextId>> = BTreeSet::new();
     let mut chains = Vec::new();
@@ -181,6 +182,33 @@ fn all_reachable_chains() -> Vec<NamedChain> {
         }
     }
 
+    // 5b. The editor-Normal mask (M3b-3c, #691): the armed vi
+    //     description editor resting at Normal — `[EditorNormal,
+    //     Global]`. Enumerated once (the chain itself is
+    //     preset-blind in the coverage set; the MASK arms under vi
+    //     only, which is the production fact the entry records).
+    {
+        let task = taskboard_domain::TaskId::from_uuid(uuid::Uuid::now_v7());
+        let editing = Flow::EditDescription {
+            subject: crate::view_state::EditSubject::Task(task),
+        };
+        let shell = KeymapShell {
+            mode: Mode::Normal,
+            view: Some(ContextId::TaskDetail),
+            ..KeymapShell::default()
+        };
+        push_stack(
+            "editor-normal (vi)".to_owned(),
+            scope_stack(&base_inputs_for_preset(
+                &shell,
+                &editing,
+                &[],
+                true,
+                Preset::Vi,
+            )),
+        );
+    }
+
     // 6. Normal-mode chains (`[DatePicker?] [view?] [ViNormal, Global]`).
     for date_picker_grid in [false, true] {
         let no_view_shell = KeymapShell {
@@ -217,6 +245,18 @@ fn base_inputs<'a>(
     chain: &'a [FlowTag],
     editor_focus: bool,
 ) -> ScopeInputs<'a> {
+    base_inputs_for_preset(shell, flow, chain, editor_focus, Preset::Standard)
+}
+
+/// The preset-aware form (M3b-3c, #691): the editor-Normal mask arms
+/// under vi only, so its enumeration entry drives the vi preset.
+fn base_inputs_for_preset<'a>(
+    shell: &'a KeymapShell,
+    flow: &'a Flow,
+    chain: &'a [FlowTag],
+    editor_focus: bool,
+    preset: Preset,
+) -> ScopeInputs<'a> {
     ScopeInputs {
         shell,
         picker_open: false,
@@ -225,6 +265,7 @@ fn base_inputs<'a>(
         chain,
         stroke: None,
         at_key_doorway: editor_focus,
+        preset,
     }
 }
 

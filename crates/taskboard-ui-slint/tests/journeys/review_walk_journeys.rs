@@ -1803,12 +1803,18 @@ fn a_pending_prefix_owns_the_printable_that_follows_it() {
     );
 }
 
-/// The vi preset's editor pin (D-KS2/D-KS3): while typing in the
+/// The vi preset's editor pin (D-KS2/D-KS3), REWRITTEN for the ruled
+/// ladder (M3b-3c, #691; R-1(a)/R-2(a) 2026-12-04 — the old pin
+/// `the_vi_editor_keeps_its_printables_and_the_escape_funnel` claimed
+/// a one-Escape discard that R-1(a) replaces; every law of the old
+/// pin survives here in strengthened form): while typing in the
 /// description editor (insert), the home-row ladder letters are
 /// printables the monopoly keeps with the field — they type, never
-/// move; Escape keeps the existing discard funnel (NOT rebound).
+/// move; the FIRST Escape arms editor-Normal (the editor stays
+/// mounted, nothing dispatches); the SECOND Escape keeps the discard
+/// funnel (zero commands, the editor unmounts).
 #[test]
-fn the_vi_editor_keeps_its_printables_and_the_escape_funnel() {
+fn the_vi_editor_printables_insert_escape_arms_normal_and_escape_escape_discards() {
     let (_fixture, state) = fixture::journey_state();
     let vi = taskboard_ui_slint::keymap::Preset::Vi;
     support::harness::run_journey_with_settings(
@@ -1845,12 +1851,23 @@ fn the_vi_editor_keeps_its_printables_and_the_escape_funnel() {
             harness.driver.advance_time(0);
             harness.assert_commands(&[]);
             assert!(
+                harness
+                    .handle
+                    .window()
+                    .get_task_model()
+                    .description_edit_open,
+                "the first Escape armed editor-Normal — the editor stays mounted"
+            );
+            harness.stroke(parse("Escape").expect("Escape"));
+            harness.driver.advance_time(0);
+            harness.assert_commands(&[]);
+            assert!(
                 !harness
                     .handle
                     .window()
                     .get_task_model()
                     .description_edit_open,
-                "Escape kept the discard funnel"
+                "the second Escape kept the discard funnel"
             );
         },
     );
