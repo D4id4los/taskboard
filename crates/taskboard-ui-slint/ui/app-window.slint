@@ -9,6 +9,7 @@
 // callbacks below are the dispatch seams, no key handlers (§5.1).
 
 import { BoardCeremonyLetter, CeremonyLetterModel, CeremonyLetterMode } from "compositions/board-ceremony-letter.slint";
+import { ColourPickerAssembly, PickMode } from "widgets/colour-pickers.slint";
 import { ConfirmStrip } from "widgets/confirm-strip.slint";
 import { Theme, Typography, Semantic, RoleText } from "theme.slint";
 import { Responsive, Breakpoint } from "responsive.slint";
@@ -173,10 +174,25 @@ export global UiStatus {
 export component AppWindow inherits Window {
     // The board color strip (UX R-4 D-1, #791): the mount flag, the
     // shared palette, and the current color's ring index — all
-    // pushed per pass (the models push's halves).
+    // pushed per pass (the models push's halves). The free-form entry
+    // halves (#1446, the one-to-one assembly law) ride the same fold:
+    // the draft string (the field reads it on mount and on the
+    // widget's re-seed edge — never push-ward while typing), its typed
+    // validity, the preview echo (transparent when invalid), the
+    // non-blocking WCAG SC 1.4.11 fact, and the picker's projection of
+    // the last valid draft (an invalid intermediate never reaches
+    // them).
     in-out property <bool> board-color-strip-open: false;
     in-out property <[color]> board-color-swatches: [];
     in-out property <int> board-color-strip-selected: -1;
+    in-out property <string> board-color-strip-draft: "";
+    in-out property <bool> board-color-strip-draft-valid: true;
+    in-out property <color> board-color-strip-preview: transparent;
+    in-out property <bool> board-color-strip-low-contrast: false;
+    in-out property <float> board-color-strip-hue: 0;
+    in-out property <float> board-color-strip-sat: 0;
+    in-out property <float> board-color-strip-val: 0;
+    in-out property <color> board-color-strip-hue-colour: transparent;
 
     background: Theme.background;
     title: "taskboard";
@@ -1720,15 +1736,27 @@ export component AppWindow inherits Window {
     // flyouts hosted inside modal dialogs paint and hit-test above the
     // modal scrim.
     // The board color strip (UX R-4 D-1, #791): the dismissal
-    // underlay first, the swatch panel after — the dropdown group's
+    // underlay first, the panel after — the dropdown group's
     // sibling rule (the later sibling absorbs its own clicks, the
     // underlay receives exactly the outside clicks). The panel hangs
     // below the bar's mirrored anchor, clamped into the window.
     // D-9b (round-9 W6, #954): the color strip joins the family — the
     // hand backdrop and the clamp expressions are the host's now (the
     // G-4 probe's law tests). The strip pins below (no flip leg — the
-    // old expression's law) with the window bottom as the floor, and
-    // its explicit size rides the host's width/height law.
+    // old expression's law) with the window bottom as the floor.
+    // #1446/#1620 (the one-to-one assembly law, operator ruling
+    // 2026-12-04): the panel body is ONE mount of the shared
+    // `ColourPickerAssembly` in its `both` posture — the identical
+    // widget the labels form mounts; only data differs (the board's
+    // roster, armed ring, draft halves, projection, strings) and the
+    // five callbacks forward verbatim. The hand-rolled swatch row, the
+    // explicit height law, and the #1416 shadow waiver retired with
+    // the mount (the widget owns the geometry; the host's width law
+    // lifts the panel to the assembly's preferred — the U-1 probe
+    // journey pins the realized posture). The walk-stops count is the
+    // assembly's four stops (field, SV, hue, grid — the D-W1-4
+    // declared count; the strip's walk is the unmasked synthetic
+    // traversal, the widget's own tab stops serve it).
     if (root.board-color-strip-open): board-color-host := AnchoredOverlayHost {
         open: true;
         anchor-x: BoardBarFacts.anchor-x;
@@ -1738,42 +1766,66 @@ export component AppWindow inherits Window {
         viewport-width: root.width;
         viewport-floor: root.height;
         placement: OverlayPlacement.below;
-        panel-preferred-width: 6 * Theme.space-4 + 5 * Theme.space-2 + 2 * Theme.space-2;
-        walk-stops: 1;
+        walk-stops: 4;
         dismissed => root.board-color-strip-dismissed();
         Rectangle {
-            height: Theme.space-4 + 2 * Theme.space-2;
             background: Theme.surface-raised;
             border-radius: Theme.radius-small;
             border-width: Theme.focus-ring-width;
             border-color: Semantic.focus-ring;
-            // Waiver (#1416): the tight 8px blur is deliberate here —
-            // this is the 24px-tall inline board-colour strip, not a
-            // floating overlay; the tokenized `Theme.shadow-blur` (12px
-            // × base-scale) would wash a micro element into its
-            // background. The floating flyouts (menu-shell,
-            // date-picker, search-palette, recur-editor, focus-overlay,
-            // modal-dialog-host) carry the token.
-            drop-shadow-blur: Theme.space-2;
+            drop-shadow-blur: Theme.shadow-blur;
             drop-shadow-color: Theme.surface-hover;
-        HorizontalLayout {
-            padding: Theme.space-2;
-            spacing: Theme.space-2;
-            for swatch[index] in root.board-color-swatches: Rectangle {
-                width: Theme.space-4;
-                height: self.width;
-                y: (parent.height - self.height) / 2;
-                border-radius: Theme.radius-small;
-                background: swatch;
-                border-width: root.board-color-strip-selected == index
-                    ? Theme.focus-ring-width : 0;
-                border-color: Semantic.focus-ring;
-                TouchArea {
-                    mouse-cursor: MouseCursor.pointer;
-                    clicked => root.board-color-picked(index);
+            // The walk clamp's host half (US-2/W-2, D-W2; the labels
+            // panel's landing shape): the strip is the mask — its four
+            // stops are the assembly's nonce hand-offs, in the walk's
+            // reading order (field, SV, hue, grid — the D-W1-4 extent
+            // the host's `walk-stops` declares).
+            property <int> watch-mask-nonce: MaskWalkFacts.nonce;
+            changed watch-mask-nonce => {
+                if (MaskWalkFacts.armed) {
+                    if (MaskWalkFacts.focus-index == 0) { strip-assembly.focus-colour-field(); }
+                    else if (MaskWalkFacts.focus-index == 1) { strip-assembly.focus-sv(); }
+                    else if (MaskWalkFacts.focus-index == 2) { strip-assembly.focus-hue(); }
+                    else if (MaskWalkFacts.focus-index == 3) { strip-assembly.focus-grid(); }
                 }
             }
-        }
+            // The arm-time focus landing (the labels panel's post-mount
+            // height-transition grab — a fresh conditional
+            // instantiation's init grab does not take, the recorded
+            // Slint negative): the field is the strip's typing-first
+            // stop. The one-shot latch keeps a later height change (the
+            // caption row mounting over a low-contrast pick) from
+            // stealing focus back from the picker scopes.
+            property <bool> arm-focus-landed: false;
+            changed height => {
+                if (!self.arm-focus-landed) {
+                    self.arm-focus-landed = true;
+                    strip-assembly.focus-colour-field();
+                }
+            }
+            VerticalLayout {
+                padding: Theme.space-2;
+                strip-assembly := ColourPickerAssembly {
+                    mode: PickMode.both;
+                    swatches: root.board-color-swatches;
+                    swatch-selected: root.board-color-strip-selected;
+                    hue: root.board-color-strip-hue;
+                    sat: root.board-color-strip-sat;
+                    val: root.board-color-strip-val;
+                    hue-colour: root.board-color-strip-hue-colour;
+                    draft-text: root.board-color-strip-draft;
+                    draft-valid: root.board-color-strip-draft-valid;
+                    preview-colour: root.board-color-strip-preview;
+                    low-contrast: root.board-color-strip-low-contrast;
+                    grid-label: "Board colour palette";
+                    field-label: "Board colour";
+                    swatch-clicked(index) => root.board-color-picked(index);
+                    hue-picked(h) => root.board-color-hue-picked(h);
+                    sat-val-picked(s, v) => root.board-color-sat-val-picked(s, v);
+                    colour-typed(text) => root.board-color-typed(text);
+                    colour-commit-requested() => root.board-color-commit-requested();
+                }
+            }
         }
     }
     // M3 (overlay migration): the time-field quick-list flyout's ONE
@@ -2591,8 +2643,18 @@ export component AppWindow inherits Window {
     // The board color strip (UX R-4 D-1, #791): a swatch click
     // commits the exact SetBoardColor and closes; a dismissal (the
     // underlay click, Escape's route) closes with nothing dispatched.
+    // The free-form entry's seams (#1446, the assembly mount): every
+    // typed edit and every picker gesture re-mints the adapter-side
+    // draft (nothing dispatches — the commit is the funnel); the
+    // commit request routes the draft through the view state's
+    // `commit_board_color` (an invalid draft refuses, the strip stays
+    // armed).
     pure callback board-color-picked(int);
     pure callback board-color-strip-dismissed();
+    pure callback board-color-typed(string);
+    pure callback board-color-hue-picked(float);
+    pure callback board-color-sat-val-picked(float, float);
+    pure callback board-color-commit-requested();
     // The stack-rename field (r2 D21): per-column mirror/commit.
     pure callback board-stack-rename-committed(int, string);
     pure callback board-stack-rename-edited(int, string);

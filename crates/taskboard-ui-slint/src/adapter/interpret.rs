@@ -1354,8 +1354,11 @@ impl Adapter {
             // (no view mutation; the walk's clamp consumes it in this
             // table's post-tail), never a settle trigger. The masked
             // set is the clamp's host census: the palette, capture,
-            // focus overlay, entries family, recur editor, and labels
-            // overlay.
+            // focus overlay, entries family, recur editor, labels
+            // overlay, and the board colour strip (#1446 — the #1745
+            // mask context's surface; its entry field is reachable
+            // only through the mask walk's landing, the #1203
+            // grammar).
             (
                 Flow::Palette { .. }
                 | Flow::Capture
@@ -1363,7 +1366,8 @@ impl Adapter {
                 | Flow::TrackEntries { .. }
                 | Flow::TrackEntryForm { .. }
                 | Flow::EditRecur { .. }
-                | Flow::Labels { .. },
+                | Flow::Labels { .. }
+                | Flow::BoardColorPick { .. },
                 UiEffect::ControlNext | UiEffect::ControlPrev,
             ) => Vec::new(),
             // Round 3 (W-SM-b): the wildcard arm is gone. Every
