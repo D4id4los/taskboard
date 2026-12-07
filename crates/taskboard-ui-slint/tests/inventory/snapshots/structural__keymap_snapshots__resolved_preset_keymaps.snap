@@ -693,6 +693,12 @@ expression: rows
     - context: board-color-pick
       bindings:
         - sequence:
+            - Tab
+          action: nav.next-control
+        - sequence:
+            - Shift+Tab
+          action: nav.prev-control
+        - sequence:
             - Escape
           action: task.move.cancel
     - context: undo-picker
@@ -1639,6 +1645,12 @@ expression: rows
     - context: board-color-pick
       bindings:
         - sequence:
+            - Tab
+          action: nav.next-control
+        - sequence:
+            - Shift+Tab
+          action: nav.prev-control
+        - sequence:
             - Escape
           action: task.move.cancel
         - sequence:
@@ -2279,6 +2291,12 @@ expression: rows
           action: menu.dismiss
     - context: board-color-pick
       bindings:
+        - sequence:
+            - Tab
+          action: nav.next-control
+        - sequence:
+            - Shift+Tab
+          action: nav.prev-control
         - sequence:
             - Escape
           action: task.move.cancel

@@ -43,19 +43,18 @@ const ASSEMBLY_CALLBACKS: &[&str] = &[
 /// The sanctioned consumers: ui/-relative file → mount-site count.
 /// A new consumer adds its row here (the ruling's "any future element
 /// … must reuse the same assembly" is enforced by this list).
-const SANCTIONED_MOUNTS: &[(&str, usize)] = &[("compositions/labels-overlay.slint", 1)];
+const SANCTIONED_MOUNTS: &[(&str, usize)] = &[
+    ("app-window.slint", 1),
+    ("compositions/labels-overlay.slint", 1),
+];
 
 /// Colour-picking pattern hits outside the widget file that are still
 /// tolerated, each with its recorded cause: ui/-relative file, the
 /// pattern, the live count, the cause. The empty list is the steady
 /// state — a row is deleted in the commit that retires its site.
-const SANCTIONED_RESIDUE: &[(&str, &str, usize)] = &[(
-    "app-window.slint",
-    "for swatch[index] in",
-    1,
-    // The hand-rolled board colour strip (`board-color-host`, plan
-    // fact 4): chunk 2 (the board strip mount) retires it.
-)];
+/// Empty since chunk 2 (#1446): the board strip's hand-rolled swatch
+/// row retired with the assembly mount, completing the consumer set.
+const SANCTIONED_RESIDUE: &[(&str, &str, usize)] = &[];
 
 /// The colour-picking patterns, counted over the blanked source:
 /// the HSV surface / hue ramp tokens, a per-swatch activation grid,

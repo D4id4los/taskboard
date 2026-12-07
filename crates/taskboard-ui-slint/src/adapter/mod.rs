@@ -212,6 +212,19 @@ pub(crate) struct LabelFormState {
     pub color: String,
 }
 
+/// The board colour strip's free-form draft (#1446, the assembly
+/// mount's chunk 2): the armed board it belongs to and the user's
+/// colour draft string (the labels form's draft shape — the picker's
+/// projection re-mints through the same conversions the mint owns).
+/// Presentation state only: it dies with its flow and never rides a
+/// `StateCommand` (the commit reads it at the funnel and dispatches
+/// the exact `SetBoardColor`).
+#[derive(Debug, Clone)]
+pub(crate) struct BoardColorDraft {
+    pub board: taskboard_domain::BoardId,
+    pub text: String,
+}
+
 /// The status bar's transient notice line (#130): presentation text
 /// plus expiry. Never blocking — a passive line wherever the status
 /// bar renders.
@@ -698,6 +711,12 @@ pub(crate) struct Adapter {
     /// on every pass where the overlay flow is gone (the
     /// buffers-never-outlive rule).
     label_form: Option<LabelFormState>,
+    /// The board colour strip's free-form draft (#1446, the
+    /// `BoardColorDraft` doc): seeded from the armed board's colour on
+    /// the arm pass (re-seeded over a re-arm to a different board),
+    /// written by the typed/picker seams, cleared on every pass where
+    /// the flow is gone (the buffers-never-outlive rule).
+    board_color_draft: Option<BoardColorDraft>,
     /// The armed delete row (UX R-3 D-2, #789): the label id the
     /// consequence-naming strip renders for — `DeleteLabel` is
     /// `NotUndoable(RestoreClass)`, so staging is the r2 grammar's
@@ -1392,6 +1411,7 @@ pub(crate) fn install(
         capture_target: None,
         habit_create_board: None,
         label_form: None,
+        board_color_draft: None,
         label_delete_armed: None,
         effort_editor: None,
         walk_abort_armed: false,

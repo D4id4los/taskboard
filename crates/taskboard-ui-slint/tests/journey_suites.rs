@@ -85,6 +85,8 @@ mod m1b_audio_posture_and_live_settings_journeys;
 mod m2b_tracking_pill_and_labels_journeys;
 #[path = "journeys/m3a_confirm_strip_and_autofocus_journeys.rs"]
 mod m3a_confirm_strip_and_autofocus_journeys;
+#[path = "journeys/m3b_board_colour_entry_journeys.rs"]
+mod m3b_board_colour_entry_journeys;
 #[path = "journeys/m3b_overlay_stacking_journeys.rs"]
 mod m3b_overlay_stacking_journeys;
 #[path = "journeys/m3b_vi_editor_ladder_journeys.rs"]
