@@ -242,6 +242,10 @@ impl Adapter {
             //    under the overlay).
             (_, UiEffect::BeginCapture) => {
                 Self::dismiss_tooltip(window);
+                // B3b (the modality rule, #1254): an armed independent
+                // popover closes before the capture overlay mounts (the
+                // chord resolves over the mask-less setter/pause).
+                self.settle_sibling_popovers(window, None);
                 // T-31 (#814): a live flow's replacement announces
                 // itself (the kept arm's own replace, the resolver's
                 // twin).
@@ -264,6 +268,10 @@ impl Adapter {
             }
             (_, UiEffect::ToggleFocusMode) => {
                 Self::dismiss_tooltip(window);
+                // B3b (the modality rule, #1254): an armed independent
+                // popover closes before the overlay mounts (the toggle
+                // resolves over the mask-less setter/pause).
+                self.settle_sibling_popovers(window, None);
                 self.view_state.open_focus_mode()
             }
             // -- the time-entries overlay (r4 chunk 10, D-TS2) --
@@ -685,6 +693,10 @@ impl Adapter {
                 // modal-takeover half of the r2 D13 rule — the tip
                 // dies into the overlay (the BeginCapture shape).
                 Self::dismiss_tooltip(window);
+                // B3b (the modality rule, #1254): an armed independent
+                // popover closes before the palette mounts (the chord
+                // resolves over the mask-less setter/pause).
+                self.settle_sibling_popovers(window, None);
                 self.view_state.open_palette()
             }
             // The title action with no flow (round-3 W-SM-d): arms
@@ -1124,6 +1136,11 @@ impl Adapter {
             // are the flowless cells only (the pair matrix's law).
             (Flow::None, UiEffect::ExportDialogOpen) if self.export_vm.is_some() => Vec::new(),
             (Flow::None, UiEffect::ExportDialogOpen) => {
+                // B3b (the modality rule, #1254): an armed independent
+                // popover closes before the dialog mounts — defensive
+                // (the dialog's own total mask keeps it exclusive once
+                // armed; the menu/settings opener routes settle first).
+                self.settle_sibling_popovers(window, None);
                 self.export_vm = Some(crate::export_dialog::ExportVm::seeded(
                     &self.export_defaults,
                 ));
@@ -1169,6 +1186,10 @@ impl Adapter {
             // due, else the current day window (the evening review
             // before the boundary).
             (Flow::None, UiEffect::OpenReviewWalk) => {
+                // B3b (the modality rule, #1254): an armed independent
+                // popover closes before the walk mounts (the chord
+                // resolves over the mask-less setter/pause).
+                self.settle_sibling_popovers(window, None);
                 let reference = self.walk_reference(&state);
                 let cadence = taskboard_domain::ReviewCadence::Day;
                 self.view_state.open_review_walk(cadence, reference)

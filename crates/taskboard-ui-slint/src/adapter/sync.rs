@@ -790,7 +790,12 @@ impl Adapter {
     /// each one's existing dismissal funnel (drafts die with their
     /// panel), before the opener arms itself. Unarmed popovers cost
     /// nothing here. The chord-opened hosts (`OpenMenu`,
-    /// `UndoBranchesOpen`) run the same funnel with `keep: None`.
+    /// `UndoBranchesOpen`) run the same funnel with `keep: None` — and
+    /// so does every remaining Global-bound opener (chunk B3b, the
+    /// operator's no-exceptions ruling: the palette, the export
+    /// dialog, and the flow chords — capture, the focus overlay, the
+    /// review walk — each resolves over the mask-less setter/pause, so
+    /// each settles before it arms).
     pub(in crate::adapter) fn settle_sibling_popovers(
         &mut self,
         window: &AppWindow,
