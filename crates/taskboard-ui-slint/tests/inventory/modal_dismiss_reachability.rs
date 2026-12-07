@@ -187,6 +187,7 @@ enum ModalSurface {
     HabitHistory,
     HabitQuota,
     HabitEditor,
+    DescriptionEditor,
 }
 
 const ALL_MODAL_SURFACES: &[ModalSurface] = &[
@@ -210,6 +211,10 @@ const ALL_MODAL_SURFACES: &[ModalSurface] = &[
     ModalSurface::HabitHistory,
     ModalSurface::HabitQuota,
     ModalSurface::HabitEditor,
+    // M3b-3c (#691): the armed description editor resting at
+    // editor-Normal — the flow-mounted pattern (the scope reads the
+    // flow + the editor focus + the preset, never a shell boolean).
+    ModalSurface::DescriptionEditor,
 ];
 
 /// An explicit, issue-tracked exemption for a known modal-reachability
@@ -252,7 +257,12 @@ impl ModalSurface {
             Self::ReviewWalk | Self::ReviewPlanner => &[ActionId::ReviewWalkBack],
             Self::Labels => &[ActionId::LabelOverlayDismiss],
             Self::ExportDialog => &[ActionId::ExportDialogClose],
-            Self::Capture | Self::DueEditor | Self::RecurEditor => &[ActionId::ModeNormal],
+            // M3b-3c (#691): the editor-Normal mask's own dismiss rung
+            // joins the ModeNormal family (the second Escape discards
+            // through the ModeNormal funnel).
+            Self::Capture | Self::DueEditor | Self::RecurEditor | Self::DescriptionEditor => {
+                &[ActionId::ModeNormal]
+            }
             Self::BoardColorPick => &[ActionId::TaskMoveCancel],
             // Presentation-only doorway-arm / host overlays (no ActionId).
             Self::TimerSetter => &[],
@@ -283,6 +293,7 @@ impl ModalSurface {
     /// Evaluates the surface's scope stack against a Board Normal-mode base.
     /// Returns `None` only for `TimerSetter`, which uses an explicit
     /// pre-resolver doorway intercept arm (`keyscope::timer_setter_dismisses`).
+    #[allow(clippy::too_many_lines)] // one arm per modal surface, kept flat
     fn scope_stack_over_board(self) -> Option<Vec<ContextId>> {
         if self == Self::TimerSetter {
             return None;
@@ -367,22 +378,37 @@ impl ModalSurface {
                 shell.view = Some(ContextId::TaskDetail);
                 &[]
             }
+            // M3b-3c (#691): the armed editor's editor-Normal rest
+            // state — the flow-mounted pattern: the mask arms from the
+            // flow + the editor focus + the vi preset (the rest
+            // predicate), never a shell boolean. The detail root is
+            // the underlying view the mask replaces.
+            Self::DescriptionEditor => {
+                shell.view = Some(ContextId::TaskDetail);
+                &[FlowTag::EditDescription]
+            }
             Self::TimerSetter | Self::AlarmWindow => unreachable!("handled above"),
         };
 
         let no_flow = Flow::None;
+        let edit_flow = Flow::EditDescription {
+            subject: taskboard_ui_slint::view_state::EditSubject::Task(
+                taskboard_domain::TaskId::from_uuid(uuid::Uuid::now_v7()),
+            ),
+        };
+        let (flow, editor_focus, preset) = match self {
+            Self::DescriptionEditor => (&edit_flow, true, Preset::Vi),
+            _ => (&no_flow, false, Preset::Standard),
+        };
         Some(scope_stack(&ScopeInputs {
             shell: &shell,
             picker_open: false,
-            editor_focus: false,
-            flow: &no_flow,
+            editor_focus,
+            flow,
             chain,
             stroke: Some(parse("Escape")),
             at_key_doorway: true,
-            // No legacy surface reads the preset (the editor-Normal
-            // mask needs vi AND an armed description flow — neither
-            // exists in these synthetic states).
-            preset: Preset::Standard,
+            preset,
         }))
     }
 }
@@ -1017,6 +1043,58 @@ fn probe_raw_stroke_once(
                     .window()
                     .global::<KeyboardState>()
                     .get_undo_picker_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::DescriptionEditor => {
+            // M3b-3c (#691): the armed description editor's
+            // preset-shaped dismissal spelling — under vi the first
+            // Escape ARMS editor-Normal (the editor stays mounted;
+            // the intermediate state is asserted, never skipped) and
+            // the second Escape discards; under Standard/Emacs one
+            // Escape discards today-style. Zero commands in every
+            // preset (the discard dispatches nothing).
+            let (_fx, state) = fixture::golden_state();
+            run_with_preset(state, preset, true, move |harness| {
+                open_task_detail(harness);
+                harness
+                    .handle
+                    .dispatch_action(ActionId::TaskDescriptionEdit);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness
+                        .handle
+                        .window()
+                        .get_task_model()
+                        .description_edit_open,
+                    "description editor opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                if preset == Preset::Vi {
+                    assert!(
+                        harness
+                            .handle
+                            .window()
+                            .get_task_model()
+                            .description_edit_open,
+                        "the first Escape armed editor-Normal (still mounted)"
+                    );
+                    harness.stroke(stroke);
+                    harness.driver.advance_time(0);
+                }
+                let closed = !harness
+                    .handle
+                    .window()
+                    .get_task_model()
+                    .description_edit_open;
                 record_outcome(
                     &out,
                     surface,
