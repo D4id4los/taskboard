@@ -456,6 +456,64 @@ fn the_entry_row_forwards_typed_edits_then_the_commit_and_reseeds() {
     });
 }
 
+/// T9 — the picker re-mint's re-seed edge (M3b chunk 2, UX plan
+/// US-3/S1+S2): a consumer-side draft push (the adapter's nudge
+/// re-mint) re-seeds the field's text while the field does NOT hold
+/// focus, so the accept funnel commits the CURRENT draft — never a
+/// stale one; a push arriving while the field holds focus never
+/// re-seeds it (the caret law: typing owns the buffer).
+#[test]
+fn the_remint_push_reseeds_the_unfocused_field_and_the_funnel_commits_it() {
+    run_probe(|window| {
+        assert_eq!(
+            window.get_field_text().as_str(),
+            "31cc7c",
+            "the field reads the draft on mount"
+        );
+
+        // The mount-time autofocus holds the field; a real picker
+        // gesture takes focus first (the SV click focuses the SV
+        // scope before its seam fires), so the re-mint's push lands
+        // on an unfocused field.
+        click(window, 100.0, ENTRY_ROW + 32.0);
+        window
+            .global::<AssemblyProbe>()
+            .set_draft(slint::SharedString::from("a1b2c3"));
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_field_text().as_str(),
+            "a1b2c3",
+            "an unfocused field follows the re-minted draft"
+        );
+
+        // Return in the field commits the CURRENT draft: the accept
+        // funnel's typed text is the re-seeded value, not a stale one
+        // (the probe's commit log is the callback-order observation).
+        click(window, 100.0, ENTRY_ROW / 2.0);
+        press(window, "\n");
+        advance_probe_clock(0);
+        assert_eq!(window.global::<AssemblyProbe>().get_commits(), 1);
+        assert_eq!(
+            window.global::<AssemblyProbe>().get_log().as_str(),
+            "Ta1b2c3;C;",
+            "the funnel types the re-minted draft, then requests the commit"
+        );
+
+        // The caret law's other face: a push landing while the field
+        // holds focus (Return leaves it focused; the funnel's own
+        // echo must not fight the caret) never re-seeds the buffer.
+        window
+            .global::<AssemblyProbe>()
+            .set_draft(slint::SharedString::from("999999"));
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_field_text().as_str(),
+            "a1b2c3",
+            "a focused field is never push-ward re-seeded"
+        );
+    });
+}
+
 /// US-6/S1 (#1503): `sv-scope` exposes a live `accessible-description`
 /// that updates whenever `val` changes (announcing the brightness axis
 /// alongside the 1-D `accessible-value` saturation axis).

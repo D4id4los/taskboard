@@ -201,6 +201,20 @@ export component ColourPickerAssembly inherits Rectangle {
                 changed watch-swatch-selected => {
                     self.text = root.draft-text;
                 }
+                // The picker re-mint's re-seed: a draft push landing
+                // while the field does NOT hold focus re-seeds the
+                // text (a picker nudge re-mints the draft adapter-side;
+                // the SV/hue gesture already moved focus off the
+                // field), so the accept funnel commits the CURRENT
+                // colour — never a stale field text. A push landing
+                // while the field holds focus never re-seeds it:
+                // typing owns the buffer (the caret law).
+                property <string> watch-draft-text: root.draft-text;
+                changed watch-draft-text => {
+                    if (!self.focused) {
+                        self.text = root.draft-text;
+                    }
+                }
                 // The nonce seam's consuming half: a bump lands
                 // keyboard focus on the field.
                 property <int> watch-field-focus-nonce: root.field-focus-nonce;

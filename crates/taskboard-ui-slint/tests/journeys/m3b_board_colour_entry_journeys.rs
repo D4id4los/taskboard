@@ -22,6 +22,7 @@ use support::fixture;
 use support::harness::{Harness, focus_stop};
 
 use slint::ComponentHandle as _;
+use slint::Model as _;
 
 use taskboard_domain::StateCommand;
 use taskboard_ui_slint::actions::ActionId;
@@ -56,6 +57,24 @@ fn arm_strip(harness: &mut Harness) {
     );
 }
 
+/// US-1/S1 (UX plan §4) — the board context menu's "Change colour" row
+/// arms the strip: the action dispatch mounts `board-color-host` over
+/// the armed-selected board and drains nothing (the opener is a UI
+/// effect, never a `StateCommand`).
+#[test]
+fn us1_s1_menu_row_arms_the_board_colour_strip() {
+    let (_fx, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness: &mut Harness| {
+        harness.press(ActionId::BoardColorEdit);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_board_color_strip_open(),
+            "the strip mounts on the menu row's action"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
 /// US-1/S2 (UX plan §4) — a palette-grid cell click dispatches the
 /// exact `SetBoardColor` and closes the strip (the re-pin on the
 /// mount: the same journey the hand-rolled strip pinned, now through
@@ -88,6 +107,96 @@ fn us1_s2_swatch_click_dispatches_exact_set_board_color() {
         assert!(
             !harness.handle.window().get_board_color_strip_open(),
             "the commit closes the strip"
+        );
+    });
+}
+
+/// US-1/S3 (UX plan §4) — the board bar echoes the recolour: the
+/// committed swatch lands in the segment model's colour on the same
+/// pass's fold (display only — the bar's `swatch_hex` render of the
+/// stored colour; the segment is addressed by its fixture title, never
+/// asserted as text).
+#[test]
+fn us1_s3_board_bar_echoes_the_recolour() {
+    let (_fx, state) = fixture::journey_state();
+    let title = state
+        .boards
+        .values()
+        .next()
+        .expect("fixture board")
+        .title
+        .clone();
+    support::harness::run_journey(state, move |harness: &mut Harness| {
+        arm_strip(harness);
+        let rect = focus_stop(harness, GRID_LABEL);
+        let cell_w = ((rect.2 - 8.0 * 4.0) / 9.0).clamp(24.0, 32.0);
+        let cell_h = ((rect.3 - 2.0 * 4.0) / 3.0).clamp(24.0, 32.0);
+        let x = rect.0 + 1.0 * (cell_w + 4.0) + cell_w / 2.0;
+        let y = rect.1 + cell_h / 2.0;
+        harness.driver.click_at(x, y);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_board_color_strip_open(),
+            "the commit closes the strip"
+        );
+        // The engine round-trip: the fake applies the drained command
+        // and triggers the deterministic refresh (the settle is the
+        // fake's application step) — the fold then carries the stored
+        // colour into the bar segment.
+        harness.engine.settle(&harness.handle);
+
+        let derived = presentation::derived_swatches();
+        let bar = harness.handle.window().get_board_bar_model();
+        let echo = (0..bar.segments.row_count())
+            .map(|i| bar.segments.row_data(i).expect("a bar segment"))
+            .find(|segment| segment.title.as_str() == title.as_str())
+            .expect("the armed board's segment");
+        assert_eq!(
+            echo.color,
+            parse_hex_color(&derived[3]),
+            "the bar segment echoes the committed swatch"
+        );
+    });
+}
+
+/// US-1/S4 (UX plan §4) — an outside click dismisses through the
+/// host's absorbing underlay with nothing dispatched: the armed flow
+/// ends (the dismissal seam's cancel) and the typed draft dies with it.
+#[test]
+fn us1_s4_outside_click_cancels_with_nothing_dispatched() {
+    let (_fx, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness: &mut Harness| {
+        // A fixed geometry (the menu dismissal journey's recipe), so
+        // the outside point is deterministic.
+        harness.driver.set_window_size(1000, 900);
+        arm_strip(harness);
+        harness
+            .handle
+            .window()
+            .invoke_board_color_typed(slint::SharedString::from("31cc7c"));
+        harness.driver.advance_time(0);
+
+        // The panel anchors below the board bar; the window's left
+        // edge, mid-height, is outside it — the underlay consumes the
+        // press and fires the dismissal seam (the `below` placement
+        // mounts the full-window absorbing TouchArea; every other
+        // host's underlay is inert while closed).
+        harness.driver.click_at(10.0, 450.0);
+        harness.driver.advance_time(0);
+
+        assert!(
+            !harness.handle.window().get_board_color_strip_open(),
+            "the outside click dismisses the strip"
+        );
+        harness.assert_commands(&[]);
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .get_board_color_strip_draft()
+                .to_string(),
+            "",
+            "the draft died with the flow"
         );
     });
 }
@@ -177,6 +286,50 @@ fn us2_s2_return_with_invalid_draft_is_the_typed_inert() {
     });
 }
 
+/// US-2/S3 (UX plan §4) — the board bar echoes the typed recolour: the
+/// committed draft lands in the segment model's colour. The input
+/// rides the seams (`us2_s2` owns the accept funnel's key path; this
+/// step's behavior is the fold's echo, isolated from every input-path
+/// question); the segment is addressed by its fixture title.
+#[test]
+fn us2_s3_board_bar_echoes_the_typed_recolour() {
+    let (_fx, state) = fixture::journey_state();
+    let title = state
+        .boards
+        .values()
+        .next()
+        .expect("fixture board")
+        .title
+        .clone();
+    support::harness::run_journey(state, move |harness: &mut Harness| {
+        arm_strip(harness);
+        let window = harness.handle.window();
+        window.invoke_board_color_typed(slint::SharedString::from("31cc7c"));
+        harness.driver.advance_time(0);
+        window.invoke_board_color_commit_requested();
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_board_color_strip_open(),
+            "the commit closes the strip"
+        );
+        // The engine round-trip (the settle is the fake's application
+        // step) — the fold then carries the stored colour into the bar
+        // segment.
+        harness.engine.settle(&harness.handle);
+
+        let bar = harness.handle.window().get_board_bar_model();
+        let echo = (0..bar.segments.row_count())
+            .map(|i| bar.segments.row_data(i).expect("a bar segment"))
+            .find(|segment| segment.title.as_str() == title.as_str())
+            .expect("the armed board's segment");
+        assert_eq!(
+            echo.color,
+            parse_hex_color("31cc7c"),
+            "the bar segment echoes the typed colour"
+        );
+    });
+}
+
 /// US-3/S1 (UX plan §4) — a picker nudge re-mints the draft without
 /// dispatching: the hue pick writes the projected hex (the untouched
 /// axes ride the last-valid draft's own reading) into the draft, the
@@ -211,6 +364,60 @@ fn us3_s1_picker_nudge_remints_draft_without_dispatch() {
             "the preview follows the remint"
         );
         harness.assert_commands(&[]);
+    });
+}
+
+/// US-3/S2 (UX plan §4) — Return commits the PICKED colour: after a
+/// picker nudge re-mints the draft, the field's displayed text follows
+/// the re-mint (the re-seed edge), so the entry field's Return funnel
+/// dispatches the exact `SetBoardColor` with the minted body — never a
+/// stale field text. The gesture path is the real one: the SV click
+/// (which moves focus off the field before the seam fires), the walk
+/// wrap back onto the field, a pointer re-focus, then raw Return.
+#[test]
+fn us3_s2_return_commits_the_picked_colour() {
+    let (_fx, state) = fixture::journey_state();
+    let board = state.boards.values().next().expect("fixture board").id;
+    support::harness::run_journey(state, move |harness: &mut Harness| {
+        arm_strip(harness);
+        let seeded = "31cc7c";
+        harness.type_text(seeded);
+        harness.driver.advance_time(0);
+
+        // The picker nudge: a real SV click at the band's centre (the
+        // click focuses the SV scope — the field loses focus before
+        // the seam re-mints the draft).
+        let (sx, sy, sw, sh) = focus_stop(harness, SV_LABEL);
+        harness.driver.click_at(sx + sw / 2.0, sy + sh / 2.0);
+        harness.driver.advance_time(0);
+        let (hue, _, _) = presentation::hex_to_hsv(seeded).expect("the typed body is a minted hex");
+        let reminted = presentation::hsv_to_hex(hue, 0.5, 0.5);
+        assert_ne!(reminted, seeded, "the centre nudge moves off the seed");
+
+        // The walk wrap lands the entry field (stop 0); the pointer
+        // re-focus makes it a normal text-focus gain, and raw Return
+        // is the field's own accept funnel.
+        for _ in 0..3 {
+            harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+            harness.driver.advance_time(0);
+        }
+        let (fx, fy, fw, fh) = harness
+            .driver
+            .focused_rect()
+            .expect("the wrap lands the entry field");
+        harness.driver.click_at(fx + fw / 2.0, fy + fh / 2.0);
+        harness.driver.advance_time(0);
+        harness.stroke(stroke::parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+
+        harness.assert_commands(&[StateCommand::SetBoardColor {
+            board,
+            color: taskboard_domain::Color::new(&reminted),
+        }]);
+        assert!(
+            !harness.handle.window().get_board_color_strip_open(),
+            "the commit closes the strip"
+        );
     });
 }
 
@@ -310,7 +517,10 @@ fn u1_probe_assembly_both_posture_fits_the_strip_host_without_severing() {
         // label-addressable; the entry field is a TextInput (the
         // focus lands on its primitive, which carries no accessible
         // label), so its stop is verified by behaviour: the wrap Tab
-        // lands the field, and a raw keystroke appends to the draft.
+        // lands the field (the walk cursor wraps to 0; the focused
+        // rect is the field's 33 px natural-height row). Raw typing
+        // against the nonce-driven re-grab is #1845's open limitation
+        // — not asserted here.
         let mut stops = Vec::new();
         for address in [SV_LABEL, HUE_LABEL, GRID_LABEL] {
             stops.push((address, focus_stop(harness, address)));
