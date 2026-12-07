@@ -147,6 +147,9 @@ impl KeymapShell {
             chain: &[],
             stroke: None,
             at_key_doorway: false,
+            // The deltas arm only at the key doorway; the neutral
+            // preset keeps this projection byte-legacy.
+            preset: crate::keymap::Preset::Standard,
         })
     }
 

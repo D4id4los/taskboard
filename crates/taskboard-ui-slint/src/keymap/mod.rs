@@ -1644,6 +1644,13 @@ mod tests {
                     // The alarm window (T-22, #805): the newest modal
                     // surface masks like its peers.
                     ContextId::AlarmWindow,
+                    // The armed editor's editor-Normal mask (M3b-3c,
+                    // #691, R-1(a) 2026-12-04): the vi description
+                    // editor resting at Normal masks like the menu —
+                    // the ladder letters never reach the resolver,
+                    // the vi-Normal app grammar starves behind the
+                    // head, and the mask's own Escape rung dismisses.
+                    ContextId::EditorNormal,
                 ],
                 "every modal surface masks; nothing else does"
             );
