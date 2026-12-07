@@ -278,13 +278,13 @@ stateDiagram-v2
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | ui/app-window.slint | `ColourPickerAssembly` (inside `board-color-host`) | swatch-clicked | `install_board_color_seams` (existing `on_board_color_picked`, re-pointed from the hand strip) | — | StateCommand::SetBoardColor | the armed board rides `Flow::BoardColorPick { board }` (no list row) | US-1/S1, US-1/S2, US-1/S3 | tests/journeys/m3b_board_colour_entry_journeys.rs::us1_s1_menu_row_arms_the_board_colour_strip; tests/journeys/m3b_board_colour_entry_journeys.rs::us1_s2_swatch_click_dispatches_exact_set_board_color; tests/journeys/m3b_board_colour_entry_journeys.rs::us1_s3_board_bar_echoes_the_recolour |
-| W-2 | ui/widgets/colour-pickers.slint (the assembly's hex-entry row) + ui/app-window.slint (the strip mount forwards) | `ColourPickerAssembly` entry-row field | board-color-typed | new `on_board_color_typed` arm beside `install_board_color_seams` | — | — draft write only (the commit is W-3) | the armed board rides the flow | US-2/S1 | tests/journeys/m3b_board_colour_entry_journeys.rs::us2_s1_typed_draft_pushes_validity_and_preview |
-| W-3 | ui/widgets/colour-pickers.slint (the assembly's entry row) + ui/app-window.slint (the strip mount forwards) | `ColourPickerAssembly` entry-row accepted funnel | accepted | `commit_board_color(draft)` through the existing `on_board_color_picked` funnel's commit half (the seam grows a text arm) | — | StateCommand::SetBoardColor | the armed board rides the flow | US-2/S2, US-2/S3, US-3/S2 | tests/journeys/m3b_board_colour_entry_journeys.rs::us2_s2_return_with_valid_draft_dispatches_exact_command; tests/journeys/m3b_board_colour_entry_journeys.rs::us2_s3_board_bar_echoes_the_typed_recolour; tests/journeys/m3b_board_colour_entry_journeys.rs::us3_s2_return_commits_the_picked_colour |
-| W-4 | ui/widgets/colour-pickers.slint | assembly picker pair (hue bar) | hue-picked | new `on_board_color_hue_picked` (the labels projection arm re-pointed at the board draft) | — | — draft re-mint only (nothing dispatches) | the armed board rides the flow | US-3/S1 | tests/journeys/m3b_board_colour_entry_journeys.rs::us3_s1_picker_nudge_remints_draft_without_dispatch |
-| W-5 | ui/widgets/colour-pickers.slint | assembly picker pair (SV area) | sat-val-picked | new `on_board_color_sat_val_picked` (twin of W-4) | — | — draft re-mint only (nothing dispatches) | the armed board rides the flow | US-3/S1 | tests/journeys/m3b_board_colour_entry_journeys.rs::us3_s1_picker_nudge_remints_draft_without_dispatch |
-| W-6 | ui/widgets/colour-pickers.slint (the assembly's caption row) | strip caption row | — display only (a pushed fact, no callback) | `refresh.rs` push: `board-color-low-contrast` fact (new, R-3a decided) | — | — display only | n/a | US-4/S1 | tests/journeys/m3b_board_colour_entry_journeys.rs::us4_s1_low_contrast_draft_pushes_warning_fact |
-| W-7 | ui/app-window.slint | strip underlay + Escape funnel | board-color-strip-dismissed | `install_board_color_seams` (existing) | — | — cancel (no command dispatched) | n/a | US-5/S1, US-1/S4 | tests/journeys/m3b_board_colour_entry_journeys.rs::us5_s1_escape_disarms_with_zero_commands; tests/journeys/m3b_board_colour_entry_journeys.rs::us1_s4_outside_click_cancels_with_nothing_dispatched |
+| W-1 | ui/app-window.slint | `ColourPickerAssembly` (inside `board-color-host`) | board-color-picked | `install_board_color_seams` (existing `on_board_color_picked`, re-pointed from the hand strip) | — | StateCommand::SetBoardColor | the armed board rides `Flow::BoardColorPick { board }` (no list row) | US-1/S1, US-1/S2, US-1/S3 | crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us1_s1_menu_row_arms_the_board_colour_strip; crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us1_s2_swatch_click_dispatches_exact_set_board_color; crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us1_s3_board_bar_echoes_the_recolour |
+| W-2 | ui/widgets/colour-pickers.slint (the assembly's hex-entry row) + ui/app-window.slint (the strip mount forwards) | `ColourPickerAssembly` entry-row field | board-color-typed | new `on_board_color_typed` arm beside `install_board_color_seams` | — | — draft write only (the commit is W-3) | the armed board rides the flow | US-2/S1 | crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us2_s1_typed_draft_pushes_validity_and_preview |
+| W-3 | ui/widgets/colour-pickers.slint (the assembly's entry row) + ui/app-window.slint (the strip mount forwards) | `ColourPickerAssembly` entry-row accepted funnel | board-color-commit-requested | `commit_board_color(draft)` through the existing `on_board_color_picked` funnel's commit half (the seam grows a text arm) | — | StateCommand::SetBoardColor | the armed board rides the flow | US-2/S2, US-2/S3, US-3/S2 | crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us2_s2_return_with_valid_draft_dispatches_exact_command; crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us2_s3_board_bar_echoes_the_typed_recolour; crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us3_s2_return_commits_the_picked_colour |
+| W-4 | ui/widgets/colour-pickers.slint | assembly picker pair (hue bar) | board-color-hue-picked | new `on_board_color_hue_picked` (the labels projection arm re-pointed at the board draft) | — | — draft re-mint only (nothing dispatches) | the armed board rides the flow | US-3/S1 | crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us3_s1_picker_nudge_remints_draft_without_dispatch |
+| W-5 | ui/widgets/colour-pickers.slint | assembly picker pair (SV area) | board-color-sat-val-picked | new `on_board_color_sat_val_picked` (twin of W-4) | — | — draft re-mint only (nothing dispatches) | the armed board rides the flow | US-3/S1 | crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us3_s1_picker_nudge_remints_draft_without_dispatch |
+| W-6 | ui/widgets/colour-pickers.slint (the assembly's caption row) | strip caption row | — display only (a pushed fact, no callback) | `refresh.rs` push: `board-color-low-contrast` fact (new, R-3a decided) | — | — display only | n/a | US-4/S1 | crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us4_s1_low_contrast_draft_pushes_warning_fact |
+| W-7 | ui/app-window.slint | strip underlay + Escape funnel | board-color-strip-dismissed | `install_board_color_seams` (existing) | — | — cancel (no command dispatched) | n/a | US-5/S1, US-1/S4 | crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us5_s1_escape_disarms_with_zero_commands; crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs::us1_s4_outside_click_cancels_with_nothing_dispatched |
 
 W-1's reason for `—` in ActionId: the swatch click is the grid cell's
 own gesture (the assembly's roving-cursor model covers its keyboard
@@ -301,9 +301,22 @@ keyboard contract, per §2.7's modal-grammar clause.
 
 ## 8. Verification plan
 
+> Errata (stage 3, 2026-12-07, mechanical only — no ruling, story, or
+> step changed): the §6 Test cells and this §8's file path originally
+> spelled the journeys file crate-relatively
+> (`tests/journeys/…`), which the coverage gate resolves against the
+> workspace root (`nom_file`'s `/`-containing sides are
+> root-relative) — every journey row read MISSING and `--gate` exited
+> 1 (the #1236 short-path shape). The W-1/W-3/W-4/W-5 Callback cells
+> originally named the widget-level gesture callbacks
+> (`swatch-clicked`/`accepted`/`hue-picked`/`sat-val-picked`), which
+> the #760 seam-inventory cross-check cannot resolve (it accounts the
+> window-level callbacks the adapter manifest lists) — they now name
+> the window-level board callbacks.
+
 - **Journey tests** (step-ID-named, per-plan file
-  `tests/journeys/m3b_board_colour_entry_journeys.rs`, decade band 24 —
-  sampled unused per the #1250 convention):
+  `crates/taskboard-ui-slint/tests/journeys/m3b_board_colour_entry_journeys.rs`,
+  decade band 24 — sampled unused per the #1250 convention):
   `us1_s1_menu_row_arms_the_board_colour_strip`,
   `us1_s2_swatch_click_dispatches_exact_set_board_color`,
   `us1_s3_board_bar_echoes_the_recolour`,
