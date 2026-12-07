@@ -135,6 +135,17 @@ pub enum ContextId {
     /// resolver in `intercept`), never keymap rows; the context rides
     /// the stack head so the resolver's chain shape stays total.
     Editor,
+    /// The armed description editor resting at editor-Normal (M3b-3c,
+    /// #691, R-1(a)/R-2(a) 2026-12-04): a total mask like `Menu` —
+    /// armed exactly while the vi preset's `Flow::EditDescription`
+    /// editor holds focus and the mode rests at Normal (the D20 pull
+    /// carve's predicate). The vi editor table owns the ladder
+    /// letters ahead of the resolver; this context carries the
+    /// dismiss rung (`Escape → ModeNormal`, the second-Escape
+    /// discard) and starves everything else — the vi-Normal app
+    /// grammar (`Z Q`/`:`/`u`) dies at the mask. Doorway-only like
+    /// the other deltas.
+    EditorNormal,
 }
 
 impl ContextId {
@@ -170,6 +181,7 @@ impl ContextId {
             Self::Labels => "labels",
             Self::ReviewWalk => "review-walk",
             Self::Editor => "editor",
+            Self::EditorNormal => "editor-normal",
         }
     }
 }
