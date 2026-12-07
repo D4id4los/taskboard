@@ -483,43 +483,48 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          UndoBranchesOpen takeover's settle disarms the pause editor \
          (the us4_s2 journey pins both halves)",
     ),
-    // DELIBERATELY LEFT NON-EXCLUSIVE (chunk B3, for the operator's
-    // ruling — the plan's UNVERIFIED item): the armed timer-setter
-    // and the armed pause editor carry no key mask, so every other
-    // Global-bound opener rides the same route the two rows above
-    // closed. B3 implements exactly the rows the stage-A table marked
-    // live and invents no behaviour for the rest.
+    // The B3b remainder (the operator's ruling Q28(a): NO exceptions —
+    // every independent overlay opener closes any armed VM modal): the
+    // armed timer-setter and pause editor carry no key mask, so every
+    // other Global-bound opener rides the same route the two rows
+    // above closed — and each of those openers now settles the armed
+    // popover before it arms itself.
     (
         "timer-setter",
         "palette",
-        "StackedAccepted",
-        "LEFT FOR THE OPERATOR (B3 did not rule it): the palette chord \
-         resolves over the mask-less setter; B3's settle covers only \
-         the menu and the undo-picker",
+        "ExclusiveByAdapter",
+        "chunk B3b: the palette chord resolves over the mask-less \
+         setter — the OpenPalette arm's settle_sibling_popovers \
+         closes the setter before the palette mounts (the us4_s2 \
+         journey pins the leg)",
     ),
     (
         "timer-setter",
         "export-dialog",
-        "StackedAccepted",
-        "LEFT FOR THE OPERATOR (B3 did not rule it): the export-dialog \
-         chord resolves over the mask-less setter; B3's settle covers \
-         only the menu and the undo-picker",
+        "ExclusiveByAdapter",
+        "chunk B3b: the dialog's arming arm runs \
+         settle_sibling_popovers (defensive — the dialog's own total \
+         mask keeps it exclusive once armed, and its menu/settings \
+         opener routes settle first); the armed setter never survives \
+         the dialog's mount",
     ),
     (
         "timer-setter",
         "flow chords (capture, focus overlay, review walk)",
-        "StackedAccepted",
-        "LEFT FOR THE OPERATOR (B3 did not rule it): the flow chords \
-         resolve over the mask-less setter; B3's settle covers only \
-         the menu and the undo-picker",
+        "ExclusiveByAdapter",
+        "chunk B3b: the three flow chords resolve over the mask-less \
+         setter — the BeginCapture / ToggleFocusMode-open / \
+         OpenReviewWalk arms each run settle_sibling_popovers before \
+         their overlay mounts (the us4_s2 journey pins the legs)",
     ),
     (
         "habits-pause",
         "other Global-bound openers (palette, export, flow chords)",
-        "StackedAccepted",
-        "LEFT FOR THE OPERATOR (B3 did not rule it): the pause editor \
-         is mask-less like the setter; only the menu and the \
-         undo-picker take it over",
+        "ExclusiveByAdapter",
+        "chunk B3b: the pause editor is mask-less like the setter — \
+         the same five opener arms (palette, export dialog, capture, \
+         focus overlay, review walk) settle it away before mounting \
+         (the us4_s2 journey pins the legs)",
     ),
     (
         "track-entries-host",
@@ -764,6 +769,7 @@ fn the_adapter_takeovers_close_the_named_hosts() {
 /// arm with no journey leg of its own — the seam arm of the same
 /// opener is pinned, and both arms run the one funnel).
 #[test]
+#[allow(clippy::too_many_lines)]
 fn the_independent_popover_openers_cross_close_their_siblings() {
     let funnel = blanked_rust("adapter/sync.rs");
     let funnel_at = funnel
@@ -834,6 +840,30 @@ fn the_independent_popover_openers_cross_close_their_siblings() {
         assert!(
             interpret.text[block.0..block.1].contains(keep),
             "the {opener} arm settles its siblings through the funnel"
+        );
+    }
+
+    // Chunk B3b (the operator's ruling Q28(a): NO exceptions): the
+    // REMAINING independent openers — the command palette, the export
+    // dialog, and the flow chords (quick capture, the focus overlay's
+    // open toggle, the review walk) — run the same funnel before they
+    // arm themselves (the arms' mask-less victims: the setter and the
+    // pause editor; the settle's quota arm is defensive).
+    for opener in [
+        "(Flow::None, UiEffect::OpenPalette) =>",
+        "(Flow::None, UiEffect::ExportDialogOpen) =>",
+        "(_, UiEffect::BeginCapture) =>",
+        "(_, UiEffect::ToggleFocusMode) =>",
+        "(Flow::None, UiEffect::OpenReviewWalk) =>",
+    ] {
+        let at = interpret
+            .text
+            .find(opener)
+            .unwrap_or_else(|| panic!("the opener arm {opener} exists"));
+        let block = block_after(&interpret, at);
+        assert!(
+            interpret.text[block.0..block.1].contains("settle_sibling_popovers"),
+            "the {opener} arm's takeover settles the armed popovers"
         );
     }
 

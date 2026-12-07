@@ -20,7 +20,7 @@
 //! doc annex: `docs/widget_interactions.org` ("Stacked window-level
 //! overlay hosts", the stage-A record — the law text lands in B4).
 
-use crate::journeys_support::{open_setter, press_preset, state_habit, window_end_utc};
+use crate::journeys_support::{open_setter, press_preset, state_habit, walk_open, window_end_utc};
 use crate::support;
 use slint::ComponentHandle as _;
 use slint::Model as _;
@@ -973,5 +973,202 @@ fn us1_the_editor_unit_holds_the_degenerate_walk_mask_with_the_picker_open() {
             "the grid phase: armed, degenerate extent"
         );
         harness.assert_commands(&[]);
+    });
+}
+
+/// `us4_s2`, chunk B3b (the operator's ruling Q28(a): NO exceptions —
+/// every independent overlay opener closes any armed VM modal): the
+/// REMAINING Global-bound openers — the command palette, the export
+/// dialog, and the flow chords (quick capture, the focus overlay, the
+/// review walk) — all resolve over the mask-less setter and pause
+/// editor, and each closes the armed popover BEFORE its own surface
+/// mounts (`ExclusiveByAdapter` — no stack). Each leg re-arms the
+/// victim, fires the opener, asserts the victim closed with the
+/// opener's surface up, then dismisses the opener's surface so the
+/// next leg starts clean.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn us4_s2_the_remaining_global_openers_close_the_armed_vm_modal() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    // The focus overlay mounts only over enabled focus settings (the
+    // batch3b fixture's gate — `models.rs` mirrors the flow live only
+    // when the timing exists), so the fixture carries them.
+    let timing = taskboard_domain::focus::FocusTiming::try_new(
+        chrono::TimeDelta::minutes(25),
+        chrono::TimeDelta::minutes(5),
+        chrono::TimeDelta::minutes(15),
+        4,
+    )
+    .expect("positive timings");
+    state.settings = taskboard_domain::SettingsSnapshot {
+        focus_enabled: true,
+        focus: Some(timing),
+        ..taskboard_domain::SettingsSnapshot::default()
+    };
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        let escape = taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses");
+
+        // The palette chord over the armed setter.
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+        harness.handle.dispatch_action(ActionId::PaletteSearch);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_palette_open(),
+            "the palette chord resolves over the mask-less setter"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the OpenPalette arm closes the armed setter before the \
+             palette mounts (ExclusiveByAdapter — no stack)"
+        );
+        harness.stroke(escape);
+        harness.driver.advance_time(0);
+        assert!(!harness.handle.window().get_palette_open());
+
+        // The export dialog over the armed setter.
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+        harness.handle.dispatch_action(ActionId::ExportDialogOpen);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_export_dialog_mounted(),
+            "the export dialog mounts"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the ExportDialogOpen arm closes the armed setter before \
+             the dialog mounts (ExclusiveByAdapter — no stack)"
+        );
+        harness.handle.dispatch_action(ActionId::ExportDialogClose);
+        harness.driver.advance_time(0);
+        assert!(!harness.handle.window().get_export_dialog_mounted());
+
+        // The quick-capture chord over the armed setter.
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+        harness.handle.dispatch_action(ActionId::CaptureQuick);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "the capture chord resolves over the mask-less setter"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the BeginCapture arm closes the armed setter before the \
+             capture overlay mounts (ExclusiveByAdapter — no stack)"
+        );
+        harness.stroke(escape);
+        harness.driver.advance_time(0);
+        assert!(!harness.handle.window().get_capture_open());
+
+        // The focus-overlay toggle over the armed setter.
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+        harness.handle.dispatch_action(ActionId::FocusModeToggle);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_focus_overlay_open(),
+            "the focus toggle resolves over the mask-less setter"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the ToggleFocusMode open arm closes the armed setter \
+             before the overlay mounts (ExclusiveByAdapter — no stack)"
+        );
+        harness.handle.dispatch_action(ActionId::FocusModeToggle);
+        harness.driver.advance_time(0);
+        assert!(!harness.handle.window().get_focus_overlay_open());
+
+        // The review-walk chord over the armed setter.
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+        harness.handle.dispatch_action(ActionId::ReviewOpen);
+        harness.driver.advance_time(0);
+        assert!(
+            walk_open(harness),
+            "the review chord resolves over the mask-less setter"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the OpenReviewWalk arm closes the armed setter before the \
+             walk mounts (ExclusiveByAdapter — no stack)"
+        );
+        harness.stroke(escape);
+        harness.driver.advance_time(0);
+        assert!(!walk_open(harness));
+
+        // The same five openers over the armed PAUSE EDITOR (the
+        // setter's mask-less shape — the pair table's combined row).
+        for opener in ["palette", "export", "capture", "focus", "review"] {
+            harness.handle.window().invoke_habits_pause_asked(0);
+            harness.driver.advance_time(0);
+            assert!(harness.handle.window().get_habits_pause_open());
+            match opener {
+                "palette" => {
+                    harness.handle.dispatch_action(ActionId::PaletteSearch);
+                    harness.driver.advance_time(0);
+                    assert!(
+                        harness.handle.window().get_palette_open()
+                            && !harness.handle.window().get_habits_pause_open(),
+                        "the palette opener closes the armed pause editor"
+                    );
+                    harness.stroke(escape);
+                    harness.driver.advance_time(0);
+                    assert!(!harness.handle.window().get_palette_open());
+                }
+                "export" => {
+                    harness.handle.dispatch_action(ActionId::ExportDialogOpen);
+                    harness.driver.advance_time(0);
+                    assert!(
+                        harness.handle.window().get_export_dialog_mounted()
+                            && !harness.handle.window().get_habits_pause_open(),
+                        "the export opener closes the armed pause editor"
+                    );
+                    harness.handle.dispatch_action(ActionId::ExportDialogClose);
+                    harness.driver.advance_time(0);
+                    assert!(!harness.handle.window().get_export_dialog_mounted());
+                }
+                "capture" => {
+                    harness.handle.dispatch_action(ActionId::CaptureQuick);
+                    harness.driver.advance_time(0);
+                    assert!(
+                        harness.handle.window().get_capture_open()
+                            && !harness.handle.window().get_habits_pause_open(),
+                        "the capture opener closes the armed pause editor"
+                    );
+                    harness.stroke(escape);
+                    harness.driver.advance_time(0);
+                    assert!(!harness.handle.window().get_capture_open());
+                }
+                "focus" => {
+                    harness.handle.dispatch_action(ActionId::FocusModeToggle);
+                    harness.driver.advance_time(0);
+                    assert!(
+                        harness.handle.window().get_focus_overlay_open()
+                            && !harness.handle.window().get_habits_pause_open(),
+                        "the focus opener closes the armed pause editor"
+                    );
+                    harness.handle.dispatch_action(ActionId::FocusModeToggle);
+                    harness.driver.advance_time(0);
+                    assert!(!harness.handle.window().get_focus_overlay_open());
+                }
+                _ => {
+                    harness.handle.dispatch_action(ActionId::ReviewOpen);
+                    harness.driver.advance_time(0);
+                    assert!(
+                        walk_open(harness) && !harness.handle.window().get_habits_pause_open(),
+                        "the review-walk opener closes the armed pause editor"
+                    );
+                    harness.stroke(escape);
+                    harness.driver.advance_time(0);
+                    assert!(!walk_open(harness));
+                }
+            }
+        }
+        assert!(!harness.handle.window().get_habits_pause_open());
     });
 }
