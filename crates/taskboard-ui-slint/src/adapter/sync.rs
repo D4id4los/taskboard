@@ -1930,6 +1930,7 @@ impl Adapter {
             chain: &chain,
             stroke,
             at_key_doorway,
+            preset: self.preset,
         })
     }
 

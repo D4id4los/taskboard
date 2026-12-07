@@ -1718,7 +1718,11 @@ impl crate::UiHandle {
                 | ContextId::NotificationSurface
                 | ContextId::ViNormal
                 | ContextId::ViInsert
-                | ContextId::Editor,
+                | ContextId::Editor
+                // The armed editor's editor-Normal mask (M3b-3c,
+                // #691): a non-routable mask context like `Editor` —
+                // the mode IS the state; no view derive rides it.
+                | ContextId::EditorNormal,
             ) => return,
         };
         {

@@ -110,6 +110,7 @@ fn shell_modal_chains() -> [(&'static str, KeymapShell); 6] {
 /// Enumerates every reachable context stack by driving production
 /// [`scope_stack`] across all shell/flow/mode/view/picker combinations, plus
 /// the standalone top-level `[ContextId::AlarmWindow]` chain.
+#[allow(clippy::too_many_lines)] // one flat enumeration block per chain family
 fn all_reachable_chains() -> Vec<NamedChain> {
     let mut seen: BTreeSet<Vec<ContextId>> = BTreeSet::new();
     let mut chains = Vec::new();
@@ -131,7 +132,13 @@ fn all_reachable_chains() -> Vec<NamedChain> {
     };
     push_stack(
         "menu".to_owned(),
-        scope_stack(&base_inputs(&menu_shell, &no_flow, &[], false)),
+        scope_stack(&base_inputs(
+            &menu_shell,
+            &no_flow,
+            &[],
+            false,
+            Preset::Standard,
+        )),
     );
 
     // 2. Every flow-chain masking modal declared by `FlowTag::scope_head`.
@@ -144,7 +151,13 @@ fn all_reachable_chains() -> Vec<NamedChain> {
         );
         push_stack(
             format!("modal:{tag:?}"),
-            scope_stack(&base_inputs(&default_shell, &no_flow, &[tag], false)),
+            scope_stack(&base_inputs(
+                &default_shell,
+                &no_flow,
+                &[tag],
+                false,
+                Preset::Standard,
+            )),
         );
     }
 
@@ -152,7 +165,7 @@ fn all_reachable_chains() -> Vec<NamedChain> {
     for (label, shell) in shell_modal_chains() {
         push_stack(
             label.to_owned(),
-            scope_stack(&base_inputs(&shell, &no_flow, &[], false)),
+            scope_stack(&base_inputs(&shell, &no_flow, &[], false, Preset::Standard)),
         );
     }
 
@@ -176,7 +189,13 @@ fn all_reachable_chains() -> Vec<NamedChain> {
             };
             push_stack(
                 label.to_owned(),
-                scope_stack(&base_inputs(&shell, &no_flow, &[], editor_focus)),
+                scope_stack(&base_inputs(
+                    &shell,
+                    &no_flow,
+                    &[],
+                    editor_focus,
+                    Preset::Standard,
+                )),
             );
         }
     }
@@ -192,7 +211,13 @@ fn all_reachable_chains() -> Vec<NamedChain> {
         let prefix = if date_picker_grid { "picker+" } else { "" };
         push_stack(
             format!("{prefix}normal:none"),
-            scope_stack(&base_inputs(&no_view_shell, &no_flow, &[], false)),
+            scope_stack(&base_inputs(
+                &no_view_shell,
+                &no_flow,
+                &[],
+                false,
+                Preset::Standard,
+            )),
         );
         for view in VIEW_CONTEXTS {
             let shell = KeymapShell {
@@ -203,10 +228,35 @@ fn all_reachable_chains() -> Vec<NamedChain> {
             };
             push_stack(
                 format!("{prefix}view:{}", view.name()),
-                scope_stack(&base_inputs(&shell, &no_flow, &[], false)),
+                scope_stack(&base_inputs(&shell, &no_flow, &[], false, Preset::Standard)),
             );
         }
     }
+
+    // 7. The armed editor resting at editor-Normal (M3b-3c, #691):
+    // the vi-only total mask head — enumerated with vi, the only
+    // preset whose rest predicate arms it, so the coverage oracle
+    // sees the dismiss rung's context.
+    let edit_flow = Flow::EditDescription {
+        subject: crate::view_state::EditSubject::Task(taskboard_domain::TaskId::from_uuid(
+            uuid::Uuid::now_v7(),
+        )),
+    };
+    let editor_normal_shell = KeymapShell {
+        mode: Mode::Normal,
+        view: Some(ContextId::TaskDetail),
+        ..KeymapShell::default()
+    };
+    push_stack(
+        "editor-normal".to_owned(),
+        scope_stack(&base_inputs(
+            &editor_normal_shell,
+            &edit_flow,
+            &[],
+            true,
+            Preset::Vi,
+        )),
+    );
 
     chains
 }
@@ -216,6 +266,7 @@ fn base_inputs<'a>(
     flow: &'a Flow,
     chain: &'a [FlowTag],
     editor_focus: bool,
+    preset: crate::keymap::Preset,
 ) -> ScopeInputs<'a> {
     ScopeInputs {
         shell,
@@ -225,6 +276,7 @@ fn base_inputs<'a>(
         chain,
         stroke: None,
         at_key_doorway: editor_focus,
+        preset,
     }
 }
 

@@ -379,6 +379,10 @@ impl ModalSurface {
             chain,
             stroke: Some(parse("Escape")),
             at_key_doorway: true,
+            // No legacy surface reads the preset (the editor-Normal
+            // mask needs vi AND an armed description flow — neither
+            // exists in these synthetic states).
+            preset: Preset::Standard,
         }))
     }
 }
