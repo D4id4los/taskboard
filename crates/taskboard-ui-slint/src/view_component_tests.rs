@@ -133,7 +133,7 @@ fn sync_offline_pending(state: &mut taskboard_domain::AppState, pending: u32) {
 }
 
 /// Two stacks (a: tasks 0,1; b: task 2), task 1 overdue, sync idle.
-fn fixture_state() -> taskboard_domain::AppState {
+pub(super) fn fixture_state() -> taskboard_domain::AppState {
     let board_id = taskboard_domain::BoardId::from_uuid(uuid::Uuid::now_v7());
     let s0 = taskboard_domain::StackId::from_uuid(uuid::Uuid::now_v7());
     let s1 = taskboard_domain::StackId::from_uuid(uuid::Uuid::now_v7());
@@ -561,7 +561,7 @@ fn recur_subject(state: &taskboard_domain::AppState) -> taskboard_domain::TaskId
 
 /// Mount the task detail over `task` through the view-state
 /// machine (the banner-open seam's route, fixture-free).
-fn open_task_detail(handle: &UiHandle, task: taskboard_domain::TaskId) {
+pub(super) fn open_task_detail(handle: &UiHandle, task: taskboard_domain::TaskId) {
     let state = handle.state.load_full();
     let mut adapter = handle.adapter.borrow_mut();
     adapter.view_state.set_focused(Some(task));

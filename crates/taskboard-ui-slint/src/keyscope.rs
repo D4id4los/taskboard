@@ -626,8 +626,10 @@ pub struct EditorEdit {
 /// (no newline join); C-d deletes one character, never the region.
 /// Motions keep the mark (the emacs region semantics: a motion after
 /// C-Space extends the region); the region-consuming commands clear
-/// it. Commit/Discard/EnterInsert are no-ops here (they ride the
-/// adapter's funnels).
+/// it. Commit/Discard/EnterInsert produce no edit here (they ride the
+/// adapter's funnels: the commit/discard pair through the description
+/// funnel, `EnterInsert` through the mode flip that makes the vi
+/// ladder's re-insert reachable — M3b-3c, #691).
 #[must_use]
 pub fn apply_editor_command(state: &EditorState<'_>, command: EditorCommand) -> EditorEdit {
     let buffer = state.buffer;
