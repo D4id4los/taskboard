@@ -48,6 +48,7 @@ impl Preset {
                 ROW_MENU_ROWS,
                 STANDARD_S0B,
                 LABELS_CONTROL_WALK_ROWS,
+                BOARD_COLOUR_CONTROL_WALK_ROWS,
                 STANDARD_S1,
                 CONTROL_WALK_ROWS,
                 CONTROL_WALK_SETTINGS_ROWS,
@@ -68,6 +69,7 @@ impl Preset {
                 ROW_MENU_ROWS,
                 EMACS_S0B,
                 LABELS_CONTROL_WALK_ROWS,
+                BOARD_COLOUR_CONTROL_WALK_ROWS,
                 EMACS_S1,
                 EMACS_ALT_QUARTET_ROWS,
                 EMACS_INSERT_QUARTET_ROWS,
@@ -97,6 +99,7 @@ impl Preset {
                 NOTIFICATION_ROWS,
                 VI_S6,
                 LABELS_CONTROL_WALK_ROWS,
+                BOARD_COLOUR_CONTROL_WALK_ROWS,
                 MODAL_DISMISS_ROWS,
             ]),
         }
@@ -142,6 +145,25 @@ impl Preset {
 const LABELS_CONTROL_WALK_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::NavNextControl, ContextId::Labels, &["Tab"]),
     (ActionId::NavPrevControl, ContextId::Labels, &["Shift+Tab"]),
+];
+
+/// The board colour strip's Tab/Shift+Tab walk pair (all presets;
+/// #1446, the labels pair's twin): the strip's mask context carries
+/// the walk rows in its own head so the masked walk reaches the
+/// assembly's four stops (the entry field is not a native tab stop —
+/// the #1203 grammar). No new `ActionId` (the plan's law): the ids are
+/// the control walk's own.
+const BOARD_COLOUR_CONTROL_WALK_ROWS: &[(ActionId, ContextId, &[&str])] = &[
+    (
+        ActionId::NavNextControl,
+        ContextId::BoardColorPick,
+        &["Tab"],
+    ),
+    (
+        ActionId::NavPrevControl,
+        ContextId::BoardColorPick,
+        &["Shift+Tab"],
+    ),
 ];
 
 /// The habit family's Today-context rows (all presets — the O-8
