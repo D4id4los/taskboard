@@ -7,7 +7,9 @@
 //! typed code only (never stderr text). Success legs kill the
 //! `-> 1` replacements; failure legs kill the `-> 0` replacements.
 
-use taskboard_app::cli::Command;
+use clap::Parser;
+
+use taskboard_app::cli::{Cli, Command, TasksCmd};
 use taskboard_app::commands::boards;
 use taskboard_app::commands::breaks::{self, BreaksInvocation};
 use taskboard_app::commands::habits::{self, HabitsInvocation};
@@ -16,7 +18,9 @@ use taskboard_app::commands::repeat::{self, RepeatInvocation};
 use taskboard_app::commands::tasks;
 use taskboard_app::commands::timers::{self, TimersInvocation};
 use taskboard_app::commands::track::{self, TrackInvocation};
-use taskboard_app::commands::{BasicSession, CommandIo, dispatch_line, logout_command};
+use taskboard_app::commands::{
+    BasicSession, CommandCtx, CommandIo, dispatch, dispatch_line, logout_command,
+};
 use taskboard_app::config::AppConfig;
 
 use crate::common;
@@ -42,6 +46,23 @@ fn vec_io<'a>(out: &'a mut Vec<u8>, err: &'a mut Vec<u8>) -> CommandIo<'a> {
         err,
         json: true,
     }
+}
+
+/// One `tasks list`/`tasks show` row through the real one-shot
+/// `dispatch` over the shared disk config (the tasks family's
+/// dispatcher entry — the family has no `*_command` shim).
+async fn dispatch_tasks_row(config_path: &std::path::Path, cmd: TasksCmd) -> u8 {
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let io = vec_io(&mut out, &mut err);
+    dispatch(
+        Command::Tasks { cmd },
+        CommandCtx {
+            config_path: Some(config_path.to_owned()),
+            io,
+        },
+    )
+    .await
 }
 
 /// Success legs: the pure-read modes over an empty standalone db each
@@ -106,6 +127,26 @@ async fn exit_code_table_read_modes_all_exit_zero() {
             track::track_command(&mut io, Some(config_path.clone()), TrackInvocation::Status).await;
         cases.push(("track status".into(), code));
     }
+    // The tasks family's read rows (D8): the pure reads drive the real
+    // one-shot `dispatch` over the same disk config (the family has no
+    // `*_command` shim — `dispatch` is its dispatcher entry).
+    tasks::add(config.clone(), forbidden_store(), "seeded", None)
+        .await
+        .expect("task seeded for the show row");
+    cases.push((
+        "tasks list".into(),
+        dispatch_tasks_row(&config_path, TasksCmd::List { stack: None }).await,
+    ));
+    cases.push((
+        "tasks show".into(),
+        dispatch_tasks_row(
+            &config_path,
+            TasksCmd::Show {
+                task: "seeded".into(),
+            },
+        )
+        .await,
+    ));
 
     for (verb, code) in &cases {
         assert_eq!(*code, 0, "{verb} must exit 0 on the success receipt");
@@ -244,6 +285,89 @@ async fn exit_code_table_unknown_selectors_exit_one() {
     for (verb, code) in &cases {
         assert_eq!(*code, 1, "{verb} must exit 1 on the typed refusal");
     }
+}
+
+/// The `tasks show` refusal rows (D8): unknown selector, ambiguous
+/// title, and a tombstone's exact uuid — all the typed exit 1 (the
+/// no-tombstone-leg law; the `dispatch_tasks_row -> 0` replacement's
+/// kill legs). The same table contract as the unknown-selector table
+/// above, one family slice.
+#[tokio::test]
+async fn tasks_show_selector_refusals_exit_one() {
+    let dir = tempdir();
+    let (config, config_path) = disk_config(dir.path(), "exitshow.db");
+    boards::create(config.clone(), forbidden_store(), "seed board", None)
+        .await
+        .expect("board create boots");
+    tasks::add(config.clone(), forbidden_store(), "twin", None)
+        .await
+        .expect("twin one seeded");
+    tasks::add(config.clone(), forbidden_store(), "twin", None)
+        .await
+        .expect("twin two seeded");
+    let ghost = tasks::add(config.clone(), forbidden_store(), "ghost", None)
+        .await
+        .expect("ghost seeded");
+    tasks::delete(config.clone(), forbidden_store(), "ghost")
+        .await
+        .expect("ghost tombstoned");
+
+    let mut cases: Vec<(String, u8)> = Vec::new();
+    cases.push((
+        "tasks show unknown".into(),
+        dispatch_tasks_row(
+            &config_path,
+            TasksCmd::Show {
+                task: "no such task".into(),
+            },
+        )
+        .await,
+    ));
+    cases.push((
+        "tasks show ambiguous".into(),
+        dispatch_tasks_row(
+            &config_path,
+            TasksCmd::Show {
+                task: "twin".into(),
+            },
+        )
+        .await,
+    ));
+    cases.push((
+        "tasks show tombstoned".into(),
+        dispatch_tasks_row(
+            &config_path,
+            TasksCmd::Show {
+                task: ghost.id.clone(),
+            },
+        )
+        .await,
+    ));
+
+    for (verb, code) in &cases {
+        assert_eq!(*code, 1, "{verb} must exit 1 on the typed refusal");
+    }
+}
+
+/// The zero-live-board `tasks list` row (D8 / US-2/S2): the no-board
+/// posture is the typed refusal (exit 1), never the empty shell.
+#[tokio::test]
+async fn tasks_list_without_a_board_exits_one() {
+    let dir = tempdir();
+    let (config, config_path) = disk_config(dir.path(), "exitnoboard.db");
+    // Deliberately no board.
+    drop(config);
+    let code = dispatch_tasks_row(&config_path, TasksCmd::List { stack: None }).await;
+    assert_eq!(code, 1, "the zero-board list refuses typed");
+}
+
+/// The clap usage row (D8): `tasks show` without its positional is a
+/// parse-boundary refusal — clap's exit 2, never a dispatcher code.
+#[test]
+fn tasks_show_without_a_selector_is_a_clap_usage_error() {
+    let err = Cli::try_parse_from(["taskboard", "tasks", "show"])
+        .expect_err("the positional is required");
+    assert_eq!(err.exit_code(), 2, "the clap usage convention");
 }
 
 /// The session-lane failure leg (`habits_line -> 0` kill): a booted

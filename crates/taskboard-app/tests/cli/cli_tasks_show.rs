@@ -539,3 +539,29 @@ async fn us1_show_unknown_selector_and_tombstone_refuse_typed() {
         "no tombstone leg: the unknown class, typed"
     );
 }
+/// US-2/S2: `tasks list` on a zero-live-board state refuses typed
+/// (exit 1) instead of rendering the empty shell — the no-board
+/// posture names the missing board, typed.
+#[tokio::test]
+async fn us2_s2_list_without_a_board_refuses_typed() {
+    let dir = tempdir();
+    let config = standalone_config(dir.path(), "us2s2.db");
+    // Deliberately NO board: the fresh-install shape.
+    let app = booted_app(&config, dir.path()).await;
+    let session = session_pair(&config);
+
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = {
+        let mut io = vec_io(&mut out, &mut err);
+        dispatch_line(&session, &app, parse_cli(&["tasks", "list"]), &mut io).await
+    };
+    app.shutdown().await;
+
+    assert_eq!(code, 1, "the zero-live-board run refuses");
+    let envelope = error_envelope(&err);
+    assert_eq!(
+        envelope["error"]["kind"], "ambiguous-board",
+        "the typed no-board refusal class (zero candidates)"
+    );
+}
