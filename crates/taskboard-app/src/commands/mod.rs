@@ -1584,6 +1584,17 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
             }
             Err(err) => report_to(&mut ctx.io, &err),
         },
+        Command::Tasks {
+            cmd: TasksCmd::Show { task },
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                tasks::render_text_show,
+                move |config, store| async move { tasks::show(config, store, &task).await },
+            )
+            .await
+        }
         Command::Capture { title, board } => {
             run_mutation(&mut ctx.io, ctx.config_path.clone(), move |config, store| async move {
                 capture::capture(config, store, title, board).await
@@ -2637,6 +2648,9 @@ async fn tasks_line(
             emit_result(io, tasks::list_on(app, stack.as_deref()), |list| {
                 tasks::render_text_list(list, standalone)
             })
+        }
+        TasksCmd::Show { task } => {
+            emit_result(io, tasks::show_on(app, &task), tasks::render_text_show)
         }
         TasksCmd::Add { title, stack } => emit_result(
             io,

@@ -2167,6 +2167,13 @@ pub enum TasksCmd {
         #[arg(long)]
         stack: Option<String>,
     },
+    /// Print one task's whole stored state — badges, due, series,
+    /// labels, tracking (US-1; a pure read off the published snapshot:
+    /// it dispatches nothing).
+    Show {
+        /// The task (uuid | unique ≥8-char uuid prefix | exact title).
+        task: String,
+    },
     /// Create a task (appended to the end of the target stack).
     Add {
         /// The task title.

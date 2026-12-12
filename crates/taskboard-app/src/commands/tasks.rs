@@ -19,7 +19,7 @@ use taskboard_domain::{
 
 use crate::commands::output::{
     DueContext, JournalReceipt, JournalVerb, MutationReceipt, StackGroup, SyncStatusView, TaskList,
-    mutation_receipt, task_row,
+    TaskShowView, mutation_receipt, task_row, task_show_view,
 };
 use crate::commands::{AmbiguousCandidate, CommandError};
 use crate::config::AppConfig;
@@ -194,6 +194,49 @@ pub fn list_on(app: &crate::App, stack: Option<&str>) -> Result<TaskList, Comman
         stacks: stack_groups(&state, stack)?,
         sync: SyncStatusView::new(&state.sync.aggregate()),
     })
+}
+
+/// Prints one task's whole stored state (the `tasks show` one-shot;
+/// boots the core over [`with_core`] like every verb).
+///
+/// # Errors
+///
+/// [`CommandError`] — typed, see the variant docs.
+pub async fn show(
+    config: AppConfig,
+    store: Arc<dyn CredentialStore>,
+    task: &str,
+) -> Result<TaskShowView, CommandError> {
+    let selector = task.to_owned();
+    with_core(config, store, async |app| show_on(app, &selector)).await
+}
+
+/// The `tasks show` steps on a booted core (the REPL/session seam; the
+/// one-shot wrapper owns the boot and the shutdown). A pure read: the
+/// published snapshot is the only input — no `StateCommand` is sent
+/// (the `find`/`list_on` shape). One captured `now` feeds the due
+/// markers, the rule's next member, and the tracked-total accrual.
+///
+/// # Errors
+///
+/// [`CommandError`] — typed, see the variant docs.
+///
+/// # Panics
+///
+/// Never in practice: [`resolve_task`] only returns ids of live tasks
+/// it read from the same published map, so the map lookup cannot miss
+/// (the expect states the invariant).
+pub fn show_on(app: &crate::App, task: &str) -> Result<TaskShowView, CommandError> {
+    let state = app.engine.shared_state().load_full();
+    let resolved = resolve_task(&state, task)?;
+    let resolved_task = state
+        .tasks
+        .get(&resolved)
+        .expect("resolve_task only returns ids of live tasks in the published map");
+    let now = Utc::now();
+    let due = DueContext::compute(&state, now);
+    let day = app.config.resolved_day_calendar();
+    Ok(task_show_view(&state, resolved_task, &due, day, now))
 }
 
 /// Creates a task (appended to the target stack).
@@ -819,6 +862,107 @@ pub fn render_text_list(list: &TaskList, standalone: bool) -> String {
         lines.push(note);
     }
     lines.join("\n")
+}
+
+/// The human `tasks show` render (chunk-1 D7): one `field: value` line
+/// per present field, in `TaskShowView` order — canonical domain text
+/// forms only (the receipt's spellings, never re-spelled here), absent
+/// optionals omitted (the `render_text_list` field-family law).
+#[must_use]
+pub fn render_text_show(view: &TaskShowView) -> String {
+    let mut lines = Vec::new();
+    lines.push(format!("task: {}", view.id));
+    lines.push(format!("title: {}", view.title));
+    lines.push(format!(
+        "state: {}",
+        if view.done { "done" } else { "open" }
+    ));
+    lines.push(format!("stack: {} ({})", view.stack_title, view.stack_id));
+    lines.push(format!("order: {}", view.order));
+    if !view.labels.is_empty() {
+        lines.push(format!("labels: {}", view.labels.join(", ")));
+    }
+    if !view.description.is_empty() {
+        // The Markdown rides verbatim on its own lines (the field is
+        // never absent, only empty — the honest null).
+        lines.push("description:".to_owned());
+        lines.extend(view.description.lines().map(str::to_owned));
+    }
+    if let Some(due) = view.duedate {
+        let mut line = format!("due: {due}");
+        // Banner glyphs (the `render_text_list` spellings): `!`
+        // overdue, `~` due within DUE_SOON_HORIZON.
+        match view.due_marker {
+            Some(crate::commands::output::DueMarker::Overdue) => {
+                let _ = write!(line, " !");
+            }
+            Some(crate::commands::output::DueMarker::DueSoon) => {
+                let _ = write!(line, " ~");
+            }
+            None => {}
+        }
+        lines.push(line);
+    }
+    if let Some(scheduled) = view.scheduled {
+        lines.push(format!("starts: {scheduled}"));
+    }
+    if let Some(effort) = view.effort {
+        lines.push(format!(
+            "effort: {}",
+            taskboard_domain::Effort::new(effort).text_form()
+        ));
+    }
+    if let Some(importance) = &view.importance {
+        lines.push(format!("importance: {importance}"));
+    }
+    if let Some(urgency) = &view.urgency {
+        lines.push(format!("urgency: {urgency}"));
+    }
+    if let Some(rule) = &view.rule {
+        // The repeat receipt's canonical forms (pattern/bound/next/
+        // paused — `render_text_repeat`'s shapes) as field lines: one
+        // projection, two frontends; a second spelling would drift.
+        lines.push(format!("repeats: {}", rule.pattern));
+        if !rule.bound.is_empty() {
+            lines.push(format!("bound: {}", rule.bound));
+        }
+        if let Some(next) = rule.next {
+            lines.push(format!("next: {next}"));
+        }
+        if let Some(paused) = rule.paused_until {
+            lines.push(format!("paused: {paused}"));
+        }
+    }
+    lines.push(format!(
+        "reminders: {}",
+        if view.reminders_muted { "muted" } else { "on" }
+    ));
+    lines.push(format!(
+        "tracked: {}",
+        tracked_total_phrase(view.tracked_total_seconds)
+    ));
+    lines.join("\n")
+}
+
+/// The tracked-total phrase glue, mirroring the presentation fold's
+/// canonical `{h}h {m}m {s}s` shapes (taskboard-ui-slint
+/// `presentation::tracked_total_phrase` — zero-leading segments drop,
+/// hours then minutes, seconds always) — mirrored with cite because the
+/// CLI text lane must not reach into the UI crate's presentation module
+/// for a phrase (chunk-1 D7); the consolidation home is backlog #1866.
+#[must_use]
+fn tracked_total_phrase(seconds: u64) -> String {
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let mut segments = Vec::new();
+    if hours > 0 {
+        segments.push(format!("{hours}h"));
+    }
+    if hours > 0 || minutes > 0 {
+        segments.push(format!("{minutes}m"));
+    }
+    segments.push(format!("{}s", seconds % 60));
+    segments.join(" ")
 }
 
 /// The human-readable mutation receipt.
