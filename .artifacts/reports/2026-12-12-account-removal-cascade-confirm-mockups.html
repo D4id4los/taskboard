@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en" data-palette="dark">
+<head>
+<meta charset="utf-8">
+<title>Account-removal cascade confirmation — GUI design-exploration mockups #700</title>
+<style>
+  /* ===== page scaffold — every colour/spacing is a token reference;
+     the data-palette switch re-skins the entire sheet ===== */
+  :root {
+    --page-bg: var(--color-background);
+    --pane: var(--color-surface);
+    --pane-raised: var(--color-surface-raised);
+    --fg: var(--color-text-primary);
+    --fg-dim: var(--color-text-secondary);
+    --edge: var(--color-border);
+    --accent: var(--color-focus-ring);
+    --defect: var(--semantic-danger);
+    --ok: var(--semantic-success);
+    --code-bg: var(--color-surface-hover);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 32px 64px;
+    background: var(--page-bg); color: var(--fg);
+    font-family: var(--typography-family-sans), system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 40px 0 8px; border-bottom: 2px solid var(--edge); padding-bottom: 4px; }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { max-width: 110ch; }
+  code {
+    background: var(--code-bg); padding: 1px 4px; border-radius: 3px;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+    font-size: 12.5px;
+  }
+  .meta { color: var(--fg-dim); font-size: 13px; }
+  .banner {
+    border: 1px solid var(--edge); background: var(--pane-raised);
+    border-left: 4px solid var(--accent);
+    padding: 10px 14px; border-radius: 4px; margin: 14px 0 4px;
+  }
+  .banner.honesty { border-left-color: var(--defect); }
+  .banner.ruled { border-left-color: var(--ok); }
+  table { border-collapse: collapse; margin: 8px 0; background: var(--pane-raised); }
+  th, td { border: 1px solid var(--edge); padding: 4px 10px; font-size: 13px; text-align: left; }
+  th { background: var(--pane); }
+  .swatch {
+    display: inline-block; width: 12px; height: 12px; vertical-align: -2px;
+    border: 1px solid var(--edge);
+  }
+
+  /* ===== palette switch ===== */
+  .switch {
+    display: inline-flex; gap: 6px; margin: 10px 0; vertical-align: middle;
+  }
+  .switch button {
+    font: 600 12px/1 var(--typography-family-sans), system-ui, sans-serif;
+    padding: 6px 12px; border-radius: var(--radius-small);
+    border: var(--focus-ring-width) solid var(--edge);
+    background: var(--pane-raised); color: var(--fg-dim); cursor: pointer;
+  }
+  .switch button[aria-pressed="true"] {
+    color: var(--fg); border-color: var(--accent);
+  }
+
+  /* ===== scale + zoom cells: every design px = var(--u);
+     a cell's --base-scale override re-resolves EVERY token inside it,
+     so .s05 is the true kiosk-scale rendering ===== */
+  .cellrow { margin: 0 0 14px; }
+  .cell-label {
+    font-size: 12px; color: var(--fg-dim); margin-bottom: 6px;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+  .s10 { --base-scale: 1; } .s05 { --base-scale: 0.5; }
+  .z1 { --zoom: 1; } .z2 { --zoom: 2; }
+  .stage, .spec { --u: calc(var(--base-scale, 1) * var(--zoom, 1) * 1px); }
+  .stage { padding: 18px; border-radius: 4px; background: var(--pane); min-height: 46px; }
+
+  /* ===== specimen furniture ===== */
+  .specrow { display: flex; align-items: flex-end; gap: 26px; flex-wrap: wrap; }
+  .spec { position: relative; }
+  .spec .cap {
+    font-size: 11px; color: var(--fg-dim); margin-top: 6px; max-width: 34ch; line-height: 1.35;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+  .statelabel {
+    font-size: 10px; color: var(--fg-dim); font-family: var(--typography-family-mono), ui-monospace, monospace;
+    margin-bottom: 4px; letter-spacing: .03em;
+  }
+  /* numbered defect callouts over the CURRENT specimens */
+  .callout { position: absolute; border: 1.5px dashed var(--defect); border-radius: 4px; pointer-events: none; }
+  .callout .tag {
+    position: absolute; top: 0; left: 0;
+    background: var(--defect); color: var(--color-surface-raised);
+    font: 700 10px/1 var(--typography-family-mono), monospace;
+    padding: 3px 5px; border-radius: 0 0 3px 0; white-space: nowrap;
+  }
+
+  /* ===== golden crop helper: a region of a committed golden PNG by
+     coordinates. object-fit:none renders the bitmap 1:1 inside the
+     img's w×h window and object-position shifts the wanted region into
+     it (coordinates are source pixels — NOT multiplied by zoom); the
+     transform then magnifies that crop, and the figure reserves the
+     zoomed box so page flow stays correct. ===== */
+  .golden-crop {
+    position: relative; overflow: hidden; margin: 0;
+    width: calc(var(--gc-w, 0) * var(--zoom, 1) * 1px);
+    height: calc(var(--gc-h, 0) * var(--zoom, 1) * 1px);
+    background: var(--pane-raised);
+  }
+  .golden-crop > img {
+    display: block; max-width: none;
+    object-fit: none;
+    object-position: calc(var(--gc-x, 0) * -1px) calc(var(--gc-y, 0) * -1px);
+    width: calc(var(--gc-w, 0) * 1px);
+    height: calc(var(--gc-h, 0) * 1px);
+    transform: scale(var(--zoom, 1));
+    transform-origin: 0 0;
+  }
+  /* the crop's caption goes on the wrapping .spec (the .golden-crop box
+     itself is overflow:hidden — a caption inside it would be clipped) */
+  .spec > figcaption {
+    font-size: 11px; color: var(--fg-dim); margin-top: 6px; max-width: 60ch;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+
+  /* ===== option cards (ALTERNATIVES) ===== */
+  .optrow { display: flex; gap: 18px; flex-wrap: wrap; align-items: stretch; margin: 10px 0; }
+  .optcard {
+    background: var(--pane-raised); border: 1px solid var(--edge); border-radius: 6px;
+    padding: 12px 14px 14px; min-width: 480px; flex: 1 1 480px;
+  }
+  .optcard h4 { margin: 0 0 2px; font-size: 13px; }
+  .optcard .trade { font-size: 12.5px; color: var(--fg-dim); margin: 2px 0 8px; max-width: 100ch; }
+  .optcard .states { font-size: 12px; color: var(--fg-dim); margin: 8px 0 0; }
+  .optcard .states b { color: var(--fg); font-weight: 600; }
+  .rec-badge {
+    display: inline-block; background: var(--accent); color: var(--pane-raised);
+    font: 700 10px/1 var(--typography-family-mono), monospace;
+    padding: 3px 6px; border-radius: 3px; margin-left: 6px; vertical-align: 2px;
+  }
+
+  /* ===== typography helpers (roles from the token block) ===== */
+  .t-body { font-size: calc(var(--typography-body-size) * var(--zoom, 1)); font-weight: var(--typography-body-weight); }
+  .t-caption { font-size: calc(var(--typography-caption-size) * var(--zoom, 1)); }
+
+  /* ===== per-widget specimen CSS ===== */</style>
+<!-- Theme tokens: regenerate with `python3 scripts/mockup-tokens.py --html`
+     and splice its whole output over the <style> block below. Every value
+     in a mockup sheet must come from these vars — never hand-copy one. -->
+<!-- Theme tokens: regenerate with `python3 scripts/mockup-tokens.py --html`
+     and replace this whole block. Do not hand-edit the values. -->
+<style id="mockup-tokens">
+/* Generated by scripts/mockup-tokens.py from crates/taskboard-ui-slint/ui/theme.slint
+   and crates/taskboard-ui-slint/src/palette.rs — do not hand-edit.
+   Regenerate: python3 scripts/mockup-tokens.py --html (splice the whole
+   <style id="mockup-tokens"> block into the sheet). */
+/* Skipped — not mechanically mappable (never guessed):
+   - Theme.layout-today-two-column-min-width: unmappable length expression 'TwoColumnBreakpoint.expansive-min-width' (the literal lives in the referenced source, not here)
+   - Theme.radius-inner: unmappable length expression 'Theme.radius-small - Theme.focus-ring-width' (the literal lives in the referenced source, not here)
+   - Semantic.tone-color: conditional tone-ladder function — not mapped; compose mockup colours from the --semantic-* values instead
+   - Semantic.tone-fill: conditional tone-ladder function — not mapped; compose mockup colours from the --semantic-* values instead
+   */
+:root {
+  --base-scale: 1.0; /* the app's [ui] scale — override per mockup cell */
+  --color-picker-hue-red: #ff0000; /* palette-invariant */
+  --color-picker-hue-yellow: #ffff00; /* palette-invariant */
+  --color-picker-hue-green: #00ff00; /* palette-invariant */
+  --color-picker-hue-cyan: #00ffff; /* palette-invariant */
+  --color-picker-hue-blue: #0000ff; /* palette-invariant */
+  --color-picker-hue-magenta: #ff00ff; /* palette-invariant */
+  --color-picker-sv-white: #ffffff; /* palette-invariant */
+  --color-picker-sv-black: #000000; /* palette-invariant */
+  --space-1: calc(4px * var(--base-scale));
+  --space-2: calc(8px * var(--base-scale));
+  --space-3: calc(12px * var(--base-scale));
+  --space-4: calc(16px * var(--base-scale));
+  --space-5: calc(24px * var(--base-scale));
+  --space-6: calc(32px * var(--base-scale));
+  --space-7: calc(48px * var(--base-scale));
+  --space-8: calc(64px * var(--base-scale));
+  --space-15: calc(96px * var(--base-scale));
+  --card-title-min-width: calc(84px * var(--base-scale));
+  --layout-severing-max-width: 99999px;
+  --resize-handle-width: calc(10px * var(--base-scale));
+  --icon-size: calc(12px * var(--base-scale));
+  --radius-small: calc(4px * var(--base-scale));
+  --radius-medium: calc(8px * var(--base-scale));
+  --focus-ring-width: calc(2px * var(--base-scale));
+  --shadow-blur: calc(12px * var(--base-scale));
+  --color-shadow-color: var(--color-surface-hover); /* alias — reference, not data */
+  --hairline-width: calc(1px * var(--base-scale));
+  --rule-width: calc(2px * var(--base-scale));
+  --window-default-width: calc(1024px * var(--base-scale));
+  --window-default-height: calc(640px * var(--base-scale));
+  --dialog-min-width: calc(280px * var(--base-scale));
+  --dialog-max-width: calc(560px * var(--base-scale));
+  --menu-min-width: calc(200px * var(--base-scale));
+  --menu-max-width: calc(360px * var(--base-scale));
+  --panel-width: calc(420px * var(--base-scale));
+  --panel-width-narrow: calc(300px * var(--base-scale));
+  --panel-width-slim: calc(280px * var(--base-scale));
+  --journal-field-width: calc(160px * var(--base-scale));
+  --journal-field-narrow: calc(140px * var(--base-scale));
+  --typography-family-sans: "Inter";
+  --typography-family-mono: "JetBrains Mono";
+  --typography-display-size: calc(30px * var(--base-scale));
+  --typography-display-weight: 700;
+  --typography-display-family: var(--typography-family-sans);
+  --typography-title-size: calc(20px * var(--base-scale));
+  --typography-title-weight: 700;
+  --typography-title-family: var(--typography-family-sans);
+  --typography-heading-size: calc(16px * var(--base-scale));
+  --typography-heading-weight: 600;
+  --typography-heading-family: var(--typography-family-sans);
+  --typography-body-size: calc(14px * var(--base-scale));
+  --typography-body-weight: 400;
+  --typography-body-family: var(--typography-family-sans);
+  --typography-body-emphasized-size: calc(14px * var(--base-scale));
+  --typography-body-emphasized-weight: 600;
+  --typography-body-emphasized-family: var(--typography-family-sans);
+  --typography-caption-size: calc(12px * var(--base-scale));
+  --typography-caption-weight: 400;
+  --typography-caption-family: var(--typography-family-sans);
+  --typography-badge-size: calc(11px * var(--base-scale));
+  --typography-badge-weight: 600;
+  --typography-badge-family: var(--typography-family-sans);
+  --typography-mono-size: calc(12.5px * var(--base-scale));
+  --typography-mono-weight: 400;
+  --typography-mono-family: var(--typography-family-mono);
+  --semantic-offline: var(--color-text-secondary); /* alias — reference, not data */
+  --semantic-focus-ring: var(--color-focus-ring); /* alias — reference, not data */
+}
+:root[data-palette="dark"] {
+  --color-background: #14161c;
+  --color-surface: #1d2028;
+  --color-surface-raised: #262a35;
+  --color-surface-hover: #303545;
+  --color-surface-sunken: #101218;
+  --color-selection-fill: #262a35;
+  --color-text-primary: #e8eaf0;
+  --color-text-secondary: #a6abbd;
+  --color-border: #7b8297;
+  --color-focus-ring: #7aa2f7;
+  --color-scrim: #0b0d1280;
+  --semantic-success: #6fd98b;
+  --semantic-warning: #e8c268;
+  --semantic-danger: #eb8680;
+  --semantic-overdue: #ff9e64;
+  --semantic-sync-active: #7aa2f7;
+}
+:root[data-palette="light"] {
+  --color-background: #ffffff;
+  --color-surface: #f7f8f8;
+  --color-surface-raised: #eef0f2;
+  --color-surface-hover: #e2e6ea;
+  --color-surface-sunken: #dfe3e8;
+  --color-selection-fill: #ffffff;
+  --color-text-primary: #333333;
+  --color-text-secondary: #5f6368;
+  --color-border: #6b7280;
+  --color-focus-ring: #3a63a8;
+  --color-scrim: #1a1c2280;
+  --semantic-success: #1d6f3e;
+  --semantic-warning: #7a5f00;
+  --semantic-danger: #a03a32;
+  --semantic-overdue: #8a4416;
+  --semantic-sync-active: #3a63a8;
+}
+</style>
+<style>
+  /* ===== per-widget specimen CSS — dimensions as calc(N * var(--u)),
+     colours ONLY as var(--token) refs ===== */
+  .acct-card {
+    background: var(--color-surface-raised);
+    border: var(--hairline-width) solid var(--color-border);
+    border-radius: calc(var(--radius-medium) * var(--zoom, 1));
+    padding: calc(var(--space-3) * var(--zoom, 1));
+    min-width: 340px;
+  }
+  .acct-row { display: flex; align-items: center; gap: calc(var(--space-2) * var(--zoom, 1)); }
+  .acct-dot {
+    width: calc(var(--icon-size) * var(--zoom, 1)); height: calc(var(--icon-size) * var(--zoom, 1));
+    border-radius: 50%; background: var(--semantic-success); flex: none;
+  }
+  .acct-title { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rm-btn { flex: none; color: var(--color-text-secondary); font-size: calc(var(--typography-body-size) * var(--zoom, 1)); font-weight: var(--typography-body-weight); }
+  .strip { display: flex; align-items: center; gap: calc(var(--space-2) * var(--zoom, 1)); margin-top: calc(var(--space-2) * var(--zoom, 1)); }
+  .strip-msg {
+    flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    color: var(--semantic-danger);
+  }
+  .strip-btn { flex: none; font-size: calc(var(--typography-body-size) * var(--zoom, 1)); font-weight: var(--typography-body-emphasized-weight); }
+  .strip-confirm { color: var(--semantic-danger); }
+  .strip-cancel { color: var(--color-text-secondary); }
+  .overlay-demo { position: relative; width: 560px; padding: calc(var(--space-4) * var(--zoom, 1)); min-height: 220px; }
+  .overlay-scrim { position: absolute; inset: 0; background: var(--color-scrim); }
+  .overlay-dialog {
+    position: relative; margin: calc(var(--space-5) * var(--zoom, 1)) auto 0;
+    width: min(92%, calc(var(--dialog-max-width) * var(--zoom, 1)));
+    background: var(--color-surface-raised);
+    border: var(--hairline-width) solid var(--color-border);
+    border-radius: calc(var(--radius-medium) * var(--zoom, 1));
+    padding: calc(var(--space-4) * var(--zoom, 1));
+    box-shadow: 0 calc(var(--shadow-blur) * var(--zoom, 1)) calc(var(--shadow-blur) * var(--zoom, 1)) var(--color-scrim);
+  }
+  .dlg-title { color: var(--color-text-primary); margin-bottom: calc(var(--space-1) * var(--zoom, 1)); font-weight: var(--typography-heading-weight); }
+  .dlg-copy { color: var(--color-text-secondary); margin-bottom: calc(var(--space-3) * var(--zoom, 1)); }
+  .dlg-row {
+    display: flex; align-items: center; gap: calc(var(--space-2) * var(--zoom, 1));
+    padding: calc(var(--space-2) * var(--zoom, 1)) 0;
+    border-top: var(--hairline-width) solid var(--color-surface-hover);
+  }
+  .bd-title { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bd-conn {
+    flex: none; font-size: calc(var(--typography-badge-size) * var(--zoom, 1));
+    font-weight: var(--typography-badge-weight); color: var(--color-text-secondary);
+    border: var(--hairline-width) solid var(--color-border);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    padding: calc(var(--space-1) * var(--zoom, 1) * 0.5) calc(var(--space-1) * var(--zoom, 1));
+  }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: calc(var(--space-3) * var(--zoom, 1)); margin-top: calc(var(--space-3) * var(--zoom, 1)); }
+</style>
+</head>
+<body>
+
+<h1>Removing a Nextcloud account that still has boards bound — the confirmation form (#700 Q1)</h1>
+<p class="meta">
+  Design round for <a href="https://github.com/D4id4los/taskboard/issues/700">issue #700</a>, ruling question Q1
+  (the only open ruling; Q2–Q5 were ruled on 2026-12-12). Stage-1 mockups committed on
+  <code>docs/account-cascade-confirm-mockups</code>, 2026-12-12. Companion note:
+  <code>.artifacts/reports/2026-12-12-account-removal-cascade-confirm-mockups-report.md</code>.
+  Spec source: dispatch plan <code>2026-12-07-account-removal-cascade-dispatch-plan.md</code> §A.2/D1 + §A.3
+  (branch <code>docs/land-ruled-design-rounds</code>).
+</p>
+
+<div class="banner">
+  <strong>How to read this sheet.</strong>
+  Every specimen is sized from the real theme tokens (the block at the top of
+  <code>&lt;head&gt;</code>), at real pixel sizes. The switch below flips the whole sheet
+  between the dark and light palettes; inside each section the cells show app scale 1.0 and —
+  where it matters — the true kiosk 0.5, each at sheet zoom 1x/2x (a .05-cell hairline is a
+  real 0.5-scale hairline). The ruling questions are <a href="#questions">numbered at the
+  bottom</a> and phrased to be answerable without reading any code.
+</div>
+<div class="banner honesty">
+  <strong>What is measured vs approximated.</strong>
+  The account card's current look is a crop of the committed golden
+  (<code>settings-1.0-1000.png</code>), named per crop. The armed confirm strip is <em>not</em> in
+  any committed golden (arming is a transient state the golden journeys do not capture), so the
+  current strip is rebuilt from the Slint source and labelled "approximated from source".
+  Every alternative below is an HTML approximation, <em>not</em> a render of the real widget;
+  browser antialiasing differs from Slint's by up to half a pixel. The full per-claim ledger is
+  <a href="#ledger">§5</a>. Nothing here is approved until the operator rules; goldens are never
+  re-baselined for a mockup.
+</div>
+<div class="banner ruled">
+  <strong>Ruled so far (2026-12-12, #700):</strong>
+  Q2 cascade ordering — unbind all first, then remove the account. Q3 — the unbound boards stay
+  on this device with all their content. Q4 — one adaptive Remove verb (Remove offers the
+  cascade). Q5 — a mid-flight race aborts with the existing "form went stale" status. This sheet
+  asks the remaining <strong>Q1: which confirmation form</strong> the Remove step uses.
+</div>
+
+<div class="switch" role="group" aria-label="palette switch">
+  <button type="button" id="btn-dark" aria-pressed="true">dark palette</button>
+  <button type="button" id="btn-light" aria-pressed="false">light palette</button>
+</div>
+
+<!-- ============================== 1 — CURRENT ============================== -->
+<h2>1 — The current look</h2>
+<p>Today, removing an account whose connectors still have boards bound is a guarded refusal:
+Remove arms, and confirming produces "That board or account is still bound elsewhere;
+disconnect it there first." The armed strip's message is static text
+(<code>settings-view.slint:1060</code>) and is only accurate because the app refuses while
+boards are bound. Under the ruled cascade, confirming will instead unbind all bound boards and
+remove the account — so the confirmation must name that consequence.</p>
+
+<h3>1.1 The account card header (Remove affordance) — measured</h3>
+<div class="cellrow s10 z1">
+  <div class="cell-label">scale 1.0 — sheet zoom 1x — crop of committed golden</div>
+  <div class="stage specrow">
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:16; --gc-y:430; --gc-w:968; --gc-h:44; --gc-natural-w:1000">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/settings-1.0-1000.png"
+             alt="crop of the committed settings golden: the alice @ https://nextcloud.example account card header with its Remove button"></div>
+      <figcaption>measured — crop of <code>settings-1.0-1000.png</code> (the account card
+      header: identity + Remove). The golden shows the resting card; the armed strip below is
+      approximated from source.</figcaption>
+    </figure>
+  </div>
+</div>
+
+<h3>1.2 Today's armed strip (what mounts when Remove is clicked) — approximated from source</h3>
+<p class="meta">Rebuilt from <code>settings-view.slint:1056–1067</code> and
+<code>widgets/confirm-strip.slint</code> (inline shape, text button style, destructive):
+caption-size copy tinted danger, "Confirm remove" danger-toned, Cancel neutral. Message is the
+static string at <code>settings-view.slint:1060</code>.</p>
+<div class="cellrow s10 z2">
+  <div class="cell-label">scale 1.0 — 2x</div>
+  <div class="stage specrow">
+    <figure class="spec">
+      <div class="statelabel">armed card (approximated from source)</div>
+      <div class="acct-card">
+        <div class="acct-row"><span class="acct-dot"></span><span class="acct-title t-body">alice @ https://nextcloud.example</span></div>
+        <div class="strip">
+          <span class="strip-msg t-caption">Removes this connection and its remote bindings; local boards stay.</span>
+          <span class="strip-btn strip-confirm">Confirm remove</span>
+          <span class="strip-btn strip-cancel">Cancel</span>
+        </div>
+      </div>
+      <figcaption>approximated from source — no committed golden captures the armed
+      state (<code>golden_visuals.rs:1370-1387</code> journeys never arm).</figcaption>
+    </figure>
+  </div>
+</div>
+<div class="cellrow s05 z2">
+  <div class="cell-label">scale 0.5 (kiosk) — 2x — where hairlines decide</div>
+  <div class="stage specrow">
+    <figure class="spec">
+      <div class="statelabel">armed card @0.5 (approximated from source)</div>
+      <div class="acct-card">
+        <div class="acct-row"><span class="acct-dot"></span><span class="acct-title t-body">alice @ https://nextcloud.example</span></div>
+        <div class="strip">
+          <span class="strip-msg t-caption">Removes this connection and its remote bindings; local boards stay.</span>
+          <span class="strip-btn strip-confirm">Confirm remove</span>
+          <span class="strip-btn strip-cancel">Cancel</span>
+        </div>
+      </div>
+    </figure>
+  </div>
+</div>
+
+<!-- ============================== 2 — ALTERNATIVES ============================== -->
+<h2>2 — Alternatives</h2>
+<p>All three options sit on the same ruled choreography (Q2–Q5): Confirm unbinds every bound
+board, then removes the account; the boards stay on this device. They differ only in
+<strong>what the confirmation shows</strong>. The realistic case used throughout: the account
+has <strong>three bound boards</strong>, one with a very long title, to show the elision
+behaviour:</p>
+<ul>
+  <li>"Kitchen Renovation" — Deck connector</li>
+  <li>"dev" — Files connector</li>
+  <li>"Pantry inventory and seasonal restock — consolidated shopping lists, vendor contacts, and the shelving audit" — Deck connector (long; elided in the strip)</li>
+</ul>
+
+<div class="optrow">
+  <div class="optcard">
+    <h4>A — Adaptive armed strip <span class="rec-badge">recommended</span></h4>
+    <p class="trade">Today's arm-then-confirm strip on the account card, its message now naming
+    the consequence — the number of boards that will be unbound and their titles (elided when
+    long) — plus "the boards stay on this device". No new surface, no new callbacks.</p>
+
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec">
+        <div class="statelabel">A — 0 bound boards (today's copy)</div>
+        <div class="acct-card">
+          <div class="acct-row"><span class="acct-dot"></span><span class="acct-title t-body">alice @ https://nextcloud.example</span><span class="rm-btn">Remove</span></div>
+          <div class="strip">
+            <span class="strip-msg t-caption">Removes this connection and its remote bindings; local boards stay.</span>
+            <span class="strip-btn strip-confirm">Confirm remove</span>
+            <span class="strip-btn strip-cancel">Cancel</span>
+          </div>
+        </div>
+      </div>
+      <div class="spec">
+        <div class="statelabel">A — 3 bound boards (titles named, long one elided)</div>
+        <div class="acct-card">
+          <div class="acct-row"><span class="acct-dot"></span><span class="acct-title t-body">alice @ https://nextcloud.example</span><span class="rm-btn">Remove</span></div>
+          <div class="strip">
+            <span class="strip-msg t-caption">Removes this account and unbinds 3 boards (Kitchen Renovation, dev, Pantry inventory and seasonal restock — consolid…); the boards stay on this device.</span>
+            <span class="strip-btn strip-confirm">Confirm remove</span>
+            <span class="strip-btn strip-cancel">Cancel</span>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <div class="cellrow s10 z1"><div class="stage specrow">
+      <div class="spec">
+        <div class="statelabel">A — 3 bound boards, 1x zoom (elision at natural size)</div>
+        <div class="acct-card" style="max-width:560px">
+          <div class="acct-row"><span class="acct-dot"></span><span class="acct-title t-body">alice @ https://nextcloud.example</span><span class="rm-btn">Remove</span></div>
+          <div class="strip">
+            <span class="strip-msg t-caption">Removes this account and unbinds 3 boards (Kitchen Renovation, dev, Pantry inventory and seasonal restock — consolid…); the boards stay on this device.</span>
+            <span class="strip-btn strip-confirm">Confirm remove</span>
+            <span class="strip-btn strip-cancel">Cancel</span>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <div class="cellrow s05 z2"><div class="stage specrow">
+      <div class="spec">
+        <div class="statelabel">A — 3 bound boards @0.5 kiosk — 2x</div>
+        <div class="acct-card" style="max-width:520px">
+          <div class="acct-row"><span class="acct-dot"></span><span class="acct-title t-body">alice @ https://nextcloud.example</span><span class="rm-btn">Remove</span></div>
+          <div class="strip">
+            <span class="strip-msg t-caption">Removes this account and unbinds 3 boards (Kitchen Renovation, dev, Pantry inventory and seasonal restock — consolid…); the boards stay on this device.</span>
+            <span class="strip-btn strip-confirm">Confirm remove</span>
+            <span class="strip-btn strip-cancel">Cancel</span>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> zero bound boards keeps today's copy
+    byte-identical; N ≥ 1 replaces the static message with count + elided titles + the
+    "boards stay" promise. Everything else (arm grammar, buttons, layout) is today's strip.</p>
+    <p class="states">Both palettes: flip the switch above — option A re-skins entirely from the
+    tokens; the danger-tinted copy grammar (ruling 44b) is unchanged.</p>
+  </div>
+</div>
+
+<div class="optrow">
+  <div class="optcard">
+    <h4>B — Destructive-confirm overlay</h4>
+    <p class="trade">A dialog listing each affected board (title + connector) with Confirm /
+    Cancel — most informative for many boards, but a new overlay surface, new callbacks, and a
+    keyboard model: a substantially bigger chunk.</p>
+    <div class="cellrow s10 z1"><div class="stage specrow">
+      <div class="spec">
+        <div class="statelabel">B — overlay over the dimmed settings (3 bound boards)</div>
+        <div class="overlay-demo">
+          <div class="overlay-scrim"></div>
+          <div class="overlay-dialog">
+            <div class="dlg-title t-heading">Remove account and unbind boards?</div>
+            <div class="dlg-copy t-caption">Removing alice @ https://nextcloud.example unbinds 3 boards. The boards stay on this device with all their content.</div>
+            <div class="dlg-row"><span class="bd-title t-body">Kitchen Renovation</span><span class="bd-conn t-badge">Deck</span></div>
+            <div class="dlg-row"><span class="bd-title t-body">dev</span><span class="bd-conn t-badge">Files</span></div>
+            <div class="dlg-row"><span class="bd-title t-body">Pantry inventory and seasonal restock — consolidated shopping lists, vendor contacts, and the shelving audit</span><span class="bd-conn t-badge">Deck</span></div>
+            <div class="dlg-actions">
+              <span class="strip-btn strip-cancel">Cancel</span>
+              <span class="strip-btn strip-confirm">Confirm remove</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <div class="cellrow s05 z2"><div class="stage specrow">
+      <div class="spec">
+        <div class="statelabel">B — overlay @0.5 kiosk — 2x</div>
+        <div class="overlay-demo" style="width:300px">
+          <div class="overlay-scrim"></div>
+          <div class="overlay-dialog">
+            <div class="dlg-title t-heading">Remove account and unbind boards?</div>
+            <div class="dlg-copy t-caption">Removing alice @ https://nextcloud.example unbinds 3 boards. The boards stay on this device with all their content.</div>
+            <div class="dlg-row"><span class="bd-title t-body">Pantry inventory and seasonal restock — consolid…</span><span class="bd-conn t-badge">Deck</span></div>
+            <div class="dlg-actions">
+              <span class="strip-btn strip-cancel">Cancel</span>
+              <span class="strip-btn strip-confirm">Confirm remove</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> zero bound boards would skip the
+    overlay (today's strip, same as A); N ≥ 1 mounts a full-screen dialog instead of the inline
+    strip — new surface, new focus/keyboard handling, and the armed-strip grammar no longer
+    carries over.</p>
+  </div>
+  <div class="optcard">
+    <h4>C — Count-only strip</h4>
+    <p class="trade">Same strip as A, but the message names only the count — "…unbinds 3
+    boards; the boards stay locally" — simplest to build, but the user cannot see
+    <em>which</em> boards before confirming.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec">
+        <div class="statelabel">C — 3 bound boards</div>
+        <div class="acct-card">
+          <div class="acct-row"><span class="acct-dot"></span><span class="acct-title t-body">alice @ https://nextcloud.example</span><span class="rm-btn">Remove</span></div>
+          <div class="strip">
+            <span class="strip-msg t-caption">Removes this account and unbinds 3 boards; the boards stay locally.</span>
+            <span class="strip-btn strip-confirm">Confirm remove</span>
+            <span class="strip-btn strip-cancel">Cancel</span>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <div class="cellrow s05 z2"><div class="stage specrow">
+      <div class="spec">
+        <div class="statelabel">C — 3 bound boards @0.5 kiosk — 2x</div>
+        <div class="acct-card" style="max-width:420px">
+          <div class="acct-row"><span class="acct-dot"></span><span class="acct-title t-body">alice @ https://nextcloud.example</span><span class="rm-btn">Remove</span></div>
+          <div class="strip">
+            <span class="strip-msg t-caption">Removes this account and unbinds 3 boards; the boards stay locally.</span>
+            <span class="strip-btn strip-confirm">Confirm remove</span>
+            <span class="strip-btn strip-cancel">Cancel</span>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> zero bound boards keeps today's
+    copy (same as A); N ≥ 1 swaps the static message for count-only copy — the shortest
+    message, and the only one that never needs elision handling.</p>
+  </div>
+</div>
+
+<!-- ============================== 3 — RECOMMENDED SET / RULLED DIRECTION = -->
+<h2 id="ruled">3 — Recommended set / ruled direction</h2>
+<div class="banner">
+  <strong>Recommended set: A — adaptive armed strip.</strong>
+  The adapter already folds every account card from live state on each push, so deriving the
+  affected set and the bound-board count/titles is a model-field change, not a new surface. The
+  proven arm/confirm grammar (the #787 strip, ruling 44b's danger-tinted copy) carries over
+  unchanged; zero-bound cards keep today's copy byte-for-byte, so the change is invisible until
+  a board is actually bound. It holds at kiosk 0.5 — the strip elides exactly like the card
+  title already does. No theme tokens are minted or re-pointed; no committed golden would
+  change (the armed state is transient and none of the goldens capture it). B is the honest
+  runner-up if many-board accounts turn out to be common, but costs an overlay surface, new
+  callbacks, and a keyboard model for information A already conveys inline.
+</div>
+
+<!-- ============================== 4 — QUESTIONS ============================== -->
+<h2 id="questions">4 — Questions the operator must rule on</h2>
+<p>Answer by number (e.g. "Q1: A, Q1a: 3"). Phrased for a non-reader of the code; the
+trade-offs reference the cards in §2. Q2–Q5 of the plan are already ruled (banner at the top);
+only Q1 and its two refinements are open. These questions are also posted on #700.</p>
+<table>
+  <tr><th>#</th><th>Question</th><th>Choices / notes</th></tr>
+  <tr><td><strong>Q1</strong></td><td>When you click Remove on an account that still has boards
+      bound, what should the confirmation show?</td>
+      <td><strong>A</strong> one-line message on the card naming the count and the boards'
+      titles (recommended) · <strong>B</strong> a pop-up dialog listing every affected board ·
+      <strong>C</strong> a one-line message naming only the count</td></tr>
+  <tr><td><strong>Q1a</strong></td><td>If A: when an account has many bound boards, how many
+      titles should the message name before collapsing the rest into "…and 2 more"?</td>
+      <td><strong>A</strong> name all of them and elide long ones (mocked here) ·
+      <strong>B</strong> cap at 3 · <strong>C</strong> cap at 5</td></tr>
+  <tr><td><strong>Q1b</strong></td><td>Do you approve the consequence copy "Removes this
+      account and unbinds 3 boards (…); the boards stay on this device." (and the zero-board
+      card keeping today's wording)?</td>
+      <td><strong>A</strong> approve as mocked · <strong>B</strong> reword (say how)</td></tr>
+</table>
+
+<!-- ============================== 5 — LEDGER ============================== -->
+<h2 id="ledger">5 — Verification ledger (measured vs approximated)</h2>
+<table>
+  <tr><th>Claim</th><th>Status</th><th>Evidence</th></tr>
+  <tr><td>Account card header look (identity + Remove button)</td><td>measured</td>
+      <td>pixel crop of <code>settings-1.0-1000.png</code> at (16, 430) 968×44</td></tr>
+  <tr><td>Armed confirm strip (current, options A and C)</td><td>approximated from source</td>
+      <td><code>settings-view.slint:1056-1067</code> + <code>widgets/confirm-strip.slint</code>
+      (inline shape, text style, destructive): no committed golden captures arming — it is a
+      transient state</td></tr>
+  <tr><td>Today's static strip message</td><td>measured</td>
+      <td>string literal <code>settings-view.slint:1060</code></td></tr>
+  <tr><td>Zero-board copy under the cascade = today's copy</td><td>per plan</td>
+      <td>dispatch plan §A.2/D1 option A (branch <code>docs/land-ruled-design-rounds</code>)</td></tr>
+  <tr><td>Option B overlay</td><td>approximated</td>
+      <td>no overlay surface exists for this flow yet; sized from the dialog width tokens</td></tr>
+  <tr><td>Guarded refusal + cascade choreography (stated in §1/§3)</td><td>measured</td>
+      <td><code>ui_requests.rs:1528-1572</code> (refusal at :1549-1551), predicate
+      <code>ui_requests.rs:1588</code>; adapter arm/confirm
+      <code>crates/taskboard-ui-slint/src/adapter/settings.rs:1497-1534</code></td></tr>
+  <tr><td>Browser rendering of borders/corners</td><td>approximated</td>
+      <td>differs from Skia/Slint by up to half a pixel on curves</td></tr>
+</table>
+
+<p class="meta">End of sheet — branch <code>docs/account-cascade-confirm-mockups</code>,
+2026-12-12. Mockups only: no implementation, no golden re-baselines, nothing approved until
+the operator rules.</p>
+
+<script>
+  // The palette switch: flips data-palette on <html>; every token in the
+  // sheet (page chrome included) resolves under :root[data-palette=…].
+  (function () {
+    var root = document.documentElement;
+    var dark = document.getElementById("btn-dark");
+    var light = document.getElementById("btn-light");
+    function pick(name) {
+      root.dataset.palette = name;
+      dark.setAttribute("aria-pressed", String(name === "dark"));
+      light.setAttribute("aria-pressed", String(name === "light"));
+    }
+    dark.addEventListener("click", function () { pick("dark"); });
+    light.addEventListener("click", function () { pick("light"); });
+    // A shared/attached sheet can pin its palette via the URL hash (#light).
+    pick(location.hash === "#light" ? "light" : "dark");
+  })();
+</script>
+</body>
+</html>
