@@ -190,6 +190,20 @@ pub async fn list(
 /// [`CommandError`] — typed, see the variant docs.
 pub fn list_on(app: &crate::App, stack: Option<&str>) -> Result<TaskList, CommandError> {
     let state = app.engine.shared_state().load_full();
+    // US-2/S2 (chunk-1 D5): the no-live-board `tasks list` run is the
+    // typed refusal — the zero-candidate `AmbiguousBoard` form `tasks
+    // add` already speaks for exactly this state (tasks.rs's
+    // board-directed default). The empty board is not a success shape;
+    // the empty STACK is, and stays one.
+    if state
+        .boards
+        .values()
+        .filter(|b| !b.deleted && !b.archived)
+        .count()
+        == 0
+    {
+        return Err(CommandError::AmbiguousBoard { candidates: vec![] });
+    }
     Ok(TaskList {
         stacks: stack_groups(&state, stack)?,
         sync: SyncStatusView::new(&state.sync.aggregate()),
