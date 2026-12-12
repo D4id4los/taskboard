@@ -429,6 +429,80 @@ fn toml_string(value: &str) -> String {
 /// malformed header may not carry.
 const UNNAMED: &str = "<unnamed>";
 
+/// The atlas dump over any mounted component — the ONLY public row
+/// producer. Every visible element the driver's walk yields (the
+/// backend visits visible items only, so the dump sees the mounted,
+/// visible tree exactly), minted to rows, anonymous rows (neither id
+/// nor label) dropped, sorted by the sidecar total order. The renderer
+/// takes the rows as already sorted.
+///
+/// Dedupe runs BEFORE the mint: the walk's geometry-bits identity (the
+/// `find_all_by_id` dedupe) collapses the traversal's per-ancestor
+/// duplicates, and genuinely coincident elements collapse with them —
+/// accepted, never re-widened (#373's lesson).
+#[must_use]
+pub fn dump_sorted<C: slint::ComponentHandle>(component: &C) -> Vec<AtlasElement> {
+    let mut rows: Vec<AtlasElement> = super::driver::all_elements_on(component)
+        .iter()
+        .map(mint_row)
+        .filter(|row| !(row.id.is_empty() && row.label.is_empty()))
+        .collect();
+    rows.sort_by(row_order);
+    rows
+}
+
+/// Mints one row from the element's reads: addresses become `""` when
+/// the backend carries none, and the role string comes from the
+/// driver's naming seam (role-less elements render `"none"` — never a
+/// skip; dispatch plan §4 trap b).
+fn mint_row(element: &super::driver::Element) -> AtlasElement {
+    let position = element.absolute_position();
+    let size = element.size();
+    AtlasElement {
+        id: element.id().unwrap_or_default(),
+        label: element.label().unwrap_or_default(),
+        role: super::driver::role_name(element.accessible_role()),
+        type_name: element.type_name().unwrap_or_default(),
+        rect: Rect {
+            x: position.x,
+            y: position.y,
+            w: size.width,
+            h: size.height,
+        },
+        opacity: element.opacity(),
+    }
+}
+
+/// The sidecar sort order: `(id, label, rect geometry bits)`. Bits,
+/// not floats — ±0.0 order identically and layout values are finite,
+/// so the order is total without NaN fast-paths.
+fn row_order(a: &AtlasElement, b: &AtlasElement) -> std::cmp::Ordering {
+    (
+        a.id.as_str(),
+        a.label.as_str(),
+        a.rect.x.to_bits(),
+        a.rect.y.to_bits(),
+        a.rect.w.to_bits(),
+        a.rect.h.to_bits(),
+    )
+        .cmp(&(
+            b.id.as_str(),
+            b.label.as_str(),
+            b.rect.x.to_bits(),
+            b.rect.y.to_bits(),
+            b.rect.w.to_bits(),
+            b.rect.h.to_bits(),
+        ))
+}
+
+/// The dump's sortedness contract, as a predicate — the determinism
+/// pin's oracle over any row slice.
+#[must_use]
+pub fn is_sorted_by_sidecar_order(rows: &[AtlasElement]) -> bool {
+    rows.windows(2)
+        .all(|pair| row_order(&pair[0], &pair[1]) != std::cmp::Ordering::Greater)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
