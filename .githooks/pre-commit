@@ -26,6 +26,17 @@ if [ -f .artifacts/templates/mockup-sheet.html ]; then
   python3 scripts/mockup-tokens.py --check
 fi
 
+# The stage-digest drift gate (#1832/#1834): every `[src: <file> §<n>]`
+# citation in .artifacts/templates/stage-digests/*.md must resolve to an
+# existing top-level section, both size caps hold, and the tb-*.md agent
+# definitions stay pointer-sized. Guarded on the digests: the hook also
+# runs in trimmed fixture repos that carry neither them nor the law files;
+# with no digests there is nothing to be stale. Instant, memory-trivial.
+if [ -d .artifacts/templates/stage-digests ]; then
+  echo "[pre-commit] stage digest check"
+  scripts/stage-digest-check.sh
+fi
+
 # Shellcheck over scripts/*.sh (#907): every gate/harness script is
 # lint-clean by policy; deliberate idioms carry inline `# shellcheck
 # disable=` waivers with recorded rationale. Runs only when the
