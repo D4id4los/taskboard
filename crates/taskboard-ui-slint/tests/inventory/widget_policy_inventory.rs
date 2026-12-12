@@ -44,7 +44,7 @@ const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visib
 ///
 ///   `app-window.slint` × `key-pressed` × 1 — the root key-root capture interception point — the whole-view key tunnel of the keyboard architecture (review §4 trace); structural
 ///   `app-window.slint` × `TouchArea {` × 0 — the last site (the board-color swatch's hand-rolled activation row) retired by the #1446 assembly mount: the strip's body is the shared `ColourPickerAssembly`, whose per-swatch touches live inside the widget library (the `widget_policy` ban covers the app-window/composition surface, not the exempt `ui/widgets/`); the count's history: 8→7 when #1693 retired `undo-picker-backdrop` onto `ModalDialogHost`, 7→6 when Batch 3b #1406 retired `focus-overlay-backdrop` onto `ModalDialogHost`, 6→5 when #1406 retired `menu-backdrop` onto `AnchoredOverlayHost`, 5→1 when #1406 retired the habit-pause four-strip band onto `AnchoredOverlayHost`'s `on-anchor` placement, 1→0 with the mount
-///   `app-window.slint` × `FocusScope {` × 1 — the root key-root scope itself — the single structural keyboard entry (review §4)
+///   `app-window.slint` × `FocusScope {` × 2 — the root key-root scope (the single structural keyboard entry, review §4) and the board colour strip's mask-walk focus host (the #1446 operator ruling 2026-12-12: the labels panel's `panel-scope` idiom at the strip mount — the arm-time focus lands on the scope, the entry field is walk stop 1; hosts own walk arming, `docs/widget_interactions.org`)
 ///   `app-window.slint` × `visible:` × 22 — host-chrome visibility echoes (hover/focus indicators, transient overlays) plus the audio chip's forward pair (`audio-chip-visible` binding + property, #1322) and the tracking pill's echo pair (M2b ruling 41b: the `tracking-pill-visible` property + the Toolbar mount's forward binding — the names carry the substrings; the pill's real gates are the adapter fold's kiosk bit and the derived `tracking-pill-shown` breakpoint binding, not `visible:` section gating); the mount-not-visible law (guidelines §5) applies to section gating — the residue class #1350 tracks for the views
 ///   `alarm-window.slint` × `key-pressed` × 1 — the structurally-forced duplicated ladder — a separate top-level `Window` is invisible to the `AppWindow` capture (review §4 smell 1; #1360)
 ///   `alarm-window.slint` × `TouchArea {` × 1 — the alarm window's drag/positioning surface (review §4 smell 1; #1360)
@@ -94,7 +94,7 @@ const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visib
 ///   `views/today-view.slint` × `visible:` × 1 — section echoes; state echoes, not section gating
 const EXEMPTIONS: &[ExemptionRow] = &[
     ("app-window.slint", "key-pressed", 1),
-    ("app-window.slint", "FocusScope {", 1),
+    ("app-window.slint", "FocusScope {", 2),
     ("app-window.slint", "visible:", 22),
     ("alarm-window.slint", "key-pressed", 1),
     ("alarm-window.slint", "TouchArea {", 1),

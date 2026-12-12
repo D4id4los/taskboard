@@ -1754,9 +1754,12 @@ export component AppWindow inherits Window {
     // the mount (the widget owns the geometry; the host's width law
     // lifts the panel to the assembly's preferred — the U-1 probe
     // journey pins the realized posture). The walk-stops count is the
-    // assembly's four stops (field, SV, hue, grid — the D-W1-4
-    // declared count; the strip's walk is the unmasked synthetic
-    // traversal, the widget's own tab stops serve it).
+    // assembly's four stops plus the panel scope (field, SV, hue,
+    // grid — the D-W1-4 declared count — read after the scope: the
+    // operator ruling 2026-12-12, option b "match the labels picker",
+    // gives the strip the labels panel's focus shape — the arm-time
+    // focus lands on the panel scope, and the first Tab walks to the
+    // entry field).
     if (root.board-color-strip-open): board-color-host := AnchoredOverlayHost {
         open: true;
         anchor-x: BoardBarFacts.anchor-x;
@@ -1766,7 +1769,7 @@ export component AppWindow inherits Window {
         viewport-width: root.width;
         viewport-floor: root.height;
         placement: OverlayPlacement.below;
-        walk-stops: 4;
+        walk-stops: 5;
         dismissed => root.board-color-strip-dismissed();
         Rectangle {
             background: Theme.surface-raised;
@@ -1776,54 +1779,73 @@ export component AppWindow inherits Window {
             drop-shadow-blur: Theme.shadow-blur;
             drop-shadow-color: Theme.surface-hover;
             // The walk clamp's host half (US-2/W-2, D-W2; the labels
-            // panel's landing shape): the strip is the mask — its four
-            // stops are the assembly's nonce hand-offs, in the walk's
-            // reading order (field, SV, hue, grid — the D-W1-4 extent
-            // the host's `walk-stops` declares).
+            // panel's landing shape): the strip is the mask — its five
+            // stops in the walk's reading order (the panel scope, then
+            // the assembly's nonce hand-offs field, SV, hue, grid —
+            // the ruling's scope stop first, the D-W1-4 extent the
+            // host's `walk-stops` declares).
             property <int> watch-mask-nonce: MaskWalkFacts.nonce;
             changed watch-mask-nonce => {
                 if (MaskWalkFacts.armed) {
-                    if (MaskWalkFacts.focus-index == 0) { strip-assembly.focus-colour-field(); }
-                    else if (MaskWalkFacts.focus-index == 1) { strip-assembly.focus-sv(); }
-                    else if (MaskWalkFacts.focus-index == 2) { strip-assembly.focus-hue(); }
-                    else if (MaskWalkFacts.focus-index == 3) { strip-assembly.focus-grid(); }
+                    if (MaskWalkFacts.focus-index == 0) { strip-panel-scope.focus(); }
+                    else if (MaskWalkFacts.focus-index == 1) { strip-assembly.focus-colour-field(); }
+                    else if (MaskWalkFacts.focus-index == 2) { strip-assembly.focus-sv(); }
+                    else if (MaskWalkFacts.focus-index == 3) { strip-assembly.focus-hue(); }
+                    else if (MaskWalkFacts.focus-index == 4) { strip-assembly.focus-grid(); }
                 }
+            }
+            // The scope stop's cursor push (the labels panel's
+            // `watch-panel-focused` twin): a native panel-scope focus
+            // (the arm-time grab — no nonce rides it) re-anchors the
+            // walk at the scope's stop.
+            property <bool> watch-panel-focused: strip-panel-scope.has-focus;
+            changed watch-panel-focused => {
+                if (self.watch-panel-focused) { MaskWalkFacts.cursor = 0; }
             }
             // The arm-time focus landing (the labels panel's post-mount
             // height-transition grab — a fresh conditional
             // instantiation's init grab does not take, the recorded
-            // Slint negative): the field is the strip's typing-first
-            // stop. The one-shot latch keeps a later height change (the
+            // Slint negative): the operator ruling 2026-12-12 (match
+            // the labels picker) lands it on the strip's panel scope —
+            // NOT the entry field; the first Tab walks to the field.
+            // The one-shot latch keeps a later height change (the
             // caption row mounting over a low-contrast pick) from
             // stealing focus back from the picker scopes.
             property <bool> arm-focus-landed: false;
             changed height => {
                 if (!self.arm-focus-landed) {
                     self.arm-focus-landed = true;
-                    strip-assembly.focus-colour-field();
+                    strip-panel-scope.focus();
                 }
             }
-            VerticalLayout {
-                padding: Theme.space-2;
-                strip-assembly := ColourPickerAssembly {
-                    mode: PickMode.both;
-                    swatches: root.board-color-swatches;
-                    swatch-selected: root.board-color-strip-selected;
-                    hue: root.board-color-strip-hue;
-                    sat: root.board-color-strip-sat;
-                    val: root.board-color-strip-val;
-                    hue-colour: root.board-color-strip-hue-colour;
-                    draft-text: root.board-color-strip-draft;
-                    draft-valid: root.board-color-strip-draft-valid;
-                    preview-colour: root.board-color-strip-preview;
-                    low-contrast: root.board-color-strip-low-contrast;
-                    grid-label: "Board colour palette";
-                    field-label: "Board colour";
-                    swatch-clicked(index) => root.board-color-picked(index);
-                    hue-picked(h) => root.board-color-hue-picked(h);
-                    sat-val-picked(s, v) => root.board-color-sat-val-picked(s, v);
-                    colour-typed(text) => root.board-color-typed(text);
-                    colour-commit-requested() => root.board-color-commit-requested();
+            // The strip's mask-walk focus host (the labels panel's
+            // `panel-scope` twin): the whole body is one scope — the
+            // walk's stop 0 and the arm-time focus's landing.
+            strip-panel-scope := FocusScope {
+                focus-on-tab-navigation: true;
+                width: 100%;
+                VerticalLayout {
+                    padding: Theme.space-2;
+                    strip-assembly := ColourPickerAssembly {
+                        mode: PickMode.both;
+                        swatches: root.board-color-swatches;
+                        swatch-selected: root.board-color-strip-selected;
+                        hue: root.board-color-strip-hue;
+                        sat: root.board-color-strip-sat;
+                        val: root.board-color-strip-val;
+                        hue-colour: root.board-color-strip-hue-colour;
+                        draft-text: root.board-color-strip-draft;
+                        draft-valid: root.board-color-strip-draft-valid;
+                        preview-colour: root.board-color-strip-preview;
+                        low-contrast: root.board-color-strip-low-contrast;
+                        grid-label: "Board colour palette";
+                        field-label: "Board colour";
+                        swatch-clicked(index) => root.board-color-picked(index);
+                        hue-picked(h) => root.board-color-hue-picked(h);
+                        sat-val-picked(s, v) => root.board-color-sat-val-picked(s, v);
+                        colour-typed(text) => root.board-color-typed(text);
+                        colour-commit-requested() => root.board-color-commit-requested();
+                    }
                 }
             }
         }
