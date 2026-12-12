@@ -261,6 +261,17 @@ impl Element {
     }
 }
 
+/// The atlas row's role string: the backend could not mint a role for
+/// role-less elements (and for the `element_index != 0` splits), and
+/// the row renders that as `"none"` — it never skips the row. A minted
+/// role renders its variant name (the Cargo.lock-pinned i-slint's
+/// stable identifiers; a rename is a regen-class diff event). Lives
+/// here because the role type must not leak past this module.
+#[must_use]
+pub fn role_name(role: Option<i_slint_backend_testing::AccessibleRole>) -> String {
+    role.map_or_else(|| "none".to_owned(), |role| format!("{role:?}"))
+}
+
 /// The [`JourneyDriver`] implementation over the testing backend.
 #[derive(Default)]
 pub struct SlintDriver {
@@ -868,6 +879,23 @@ mod tests {
                     "the walk yields at least one labelled row"
                 );
             },
+        );
+    }
+
+    /// The atlas mint's role-string contract, at the lowest layer
+    /// (platform-free): a minted role renders its variant name, the
+    /// role-less arms render the `"none"` string — never a skip.
+    #[test]
+    fn role_name_renders_minted_variants_and_the_none_role() {
+        assert_eq!(
+            role_name(Some(i_slint_backend_testing::AccessibleRole::Button)),
+            "Button",
+            "a minted role renders its variant name"
+        );
+        assert_eq!(
+            role_name(None),
+            "none",
+            "the role-less arm renders the none role"
         );
     }
 
