@@ -262,7 +262,7 @@ stateDiagram-v2
 | W-1 | src/adapter/sync.rs (key doorway) + src/keyscope.rs | — (adapter arm + pure scope helper; no .slint surface) | — | `editor_normal_arm(window, stroke)` (new `D-KS4`-shaped arm ahead of the resolver) + `keyscope::editor_normal_arms(...)` pure predicate + the masking `ContextId::EditorNormal` head in `scope_stack` | ActionId::ModeNormal | — no command (the discard dispatches nothing) | the armed subject rides `Flow::EditDescription { subject }` (the second Escape re-resolves the existing `ModeNormal` — no new id) | US-1/S1, US-1/S2, US-3/S1 | crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us1_s1_printables_type_in_insert; crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us1_s2_escape_arms_editor_normal_in_vi; crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us3_s1_second_escape_discards_with_zero_commands |
 | W-2 | src/adapter/sync.rs | — (adapter) | — | the `EditorCommand::EnterInsert` half of `editor_scope_arm` (today a no-op in the funnels) → `UiEffect::SetMode(Mode::Insert)` | — | — | n/a | US-2/S2 | crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us2_s2_i_returns_to_insert_and_printables_type |
 | W-3 | src/adapter/interpret.rs | — (adapter) | — | the `(Flow::EditDescription, SetMode(Normal))` arm keeps its `discard_edit()` reading — the second Escape rides it unchanged | ActionId::ModeNormal | — | n/a | US-3/S1 | crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us3_s1_second_escape_discards_with_zero_commands |
-| W-4 | ui editor-scope (the mounted field) | `MultiLineEditor`/the description field | task-description-committed | the existing `commit_description` funnel; the resolver yields Return under the mask | — | StateCommand::UpdateTask | the armed subject rides `Flow::EditDescription { subject }`; the habit subject's twin dispatches `StateCommand::UpdateHabit` (the funnel's existing split) | US-4/S1 | crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us4_s1_return_from_normal_commits_the_description |
+| W-4 | ui editor-scope (the mounted field) | `MultiLineEditor`/the description field | task-description-committed | the existing `commit_description` funnel; the resolver yields Return under the mask | — | StateCommand::UpdateTask | the armed subject rides `Flow::EditDescription { subject }`; the habit subject's twin dispatches `StateCommand::UpdateHabit` (the funnel's existing split) | US-4/S1 | crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us4_s1_shift_return_from_normal_commits_the_description |
 | W-5 | src/keymap/presets.rs + tests | — | — | the `EditorNormal` context's rows: Escape → `ModeNormal` (the mask's own dismiss rung, every preset for symmetry); NO Return row (the field owns it) | ActionId::ModeNormal | — | n/a | US-5/S1, US-5/S2, US-5/S3 | crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us5_s1_standard_and_emacs_escape_discard_today_style; crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us5_s2_emacs_chords_stay_reachable_in_insert; crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us5_s3_other_flows_keep_their_escape_contract |
 | W-6 | src/keyscope.rs (the vi editor table) | — (pure data, unchanged — the row pins its REACHABILITY) | — | `editor_scope_arm` (existing, `sync.rs:590–619`) feeding `apply_editor_command` | — | — presentation-local arithmetic (no command) | the armed subject rides the flow | US-1/S3, US-1/S4, US-2/S1 | crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us1_s3_ladder_motions_move_the_caret; crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us1_s4_line_motions_land_logical; crates/taskboard-ui-slint/tests/journeys/m3b_vi_editor_ladder_journeys.rs::us2_s1_x_deletes_forward_in_normal |
 
@@ -276,6 +276,14 @@ the window declares and forwards `task-description-committed` at
 `app-window.slint:2705`/`:1063`, the adapter seam is
 `on_task_description_committed`, listed in `seam_inventory.rs` as
 `task_description_committed`).
+
+Stage-2 mechanical correction (2026-12-12, the #1858 ruling's
+dispatch; recorded per the 2026-12-07 convention): US-4/S1's test
+renamed to `us4_s1_shift_return_from_normal_commits_the_description`
+— the journey asserts Shift+Return (per the recorded Q1 deviation
+above: plain Return is the field's native newline), and the old name
+hid that. W-4's nomination above and §8's list carry the corrected
+spelling; the assertion body is untouched.
 
 W-1…W-3/W-5/W-6 carry no `.slint` surface: the feature is a key-path
 feature — the UI's only perceivable delta is the mode pill's echo and
@@ -302,7 +310,7 @@ only command path and it exists today.
   `us2_s1_x_deletes_forward_in_normal`,
   `us2_s2_i_returns_to_insert_and_printables_type`,
   `us3_s1_second_escape_discards_with_zero_commands`,
-  `us4_s1_return_from_normal_commits_the_description`,
+  `us4_s1_shift_return_from_normal_commits_the_description`,
   `us5_s1_standard_and_emacs_escape_discard_today_style`,
   `us5_s2_emacs_chords_stay_reachable_in_insert`,
   `us5_s3_other_flows_keep_their_escape_contract`.
