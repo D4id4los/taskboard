@@ -15,10 +15,13 @@
 //! one mock-clock pass.
 //!
 //! Keyboard note (US-2/S2, US-3/S2): the Return legs drive the field's
-//! real keystroke — the walk lands on the field's tab stop (the
-//! strip's entry row is the assembly's own; the walk-reachable stops
-//! are the mount's) and the Return drives the widget's accept funnel
-//! (the probe tier pins the funnel's ordering contract).
+//! real keystroke. The operator ruling (2026-12-12, option b — match
+//! the labels picker) puts the strip's panel scope in focus at arm and
+//! makes the entry field the masked walk's stop 1: the first Tab walks
+//! to it (Shift+Tab walks back from the SV scope), and the walk's
+//! clamped stops are the mount's (panel scope, field, SV, hue, grid).
+//! The Return drives the widget's accept funnel (the probe tier pins
+//! the funnel's ordering contract).
 
 use crate::support;
 
@@ -50,10 +53,23 @@ fn field_holds_focus(harness: &Harness) -> bool {
         > 0
 }
 
-/// Focuses the strip's entry field: the arm-time landing (the panel's
-/// post-mount height-transition grab) leaves the field holding focus;
-/// otherwise the masked walk wraps to its stop. Returns the focused
-/// rect (the #1023-safe geometry seam, the `focus_stop` shape).
+/// The walk cursor fact (the clamp oracle; the labels twin's
+/// `mask_facts` shape, local to this member): stop 0 is the strip's
+/// panel scope, stop 1 the entry field (the 2026-12-12 ruling's
+/// reading order).
+fn mask_cursor(harness: &Harness) -> i32 {
+    harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::MaskWalkFacts>()
+        .get_cursor()
+}
+
+/// Focuses the strip's entry field: under the 2026-12-12 ruling the
+/// arm-time landing holds the panel scope, so the helper walks the
+/// masked stops until the field holds focus (the walk's stop 1, or
+/// the wrap from the tail). Returns the focused rect (the #1023-safe
+/// geometry seam, the `focus_stop` shape).
 fn focus_field(harness: &mut Harness) -> (f32, f32, f32, f32) {
     for _ in 0..12 {
         if field_holds_focus(harness) {
@@ -256,8 +272,11 @@ fn us2_s1_typed_draft_pushes_validity_and_preview() {
 /// US-2/S2 (W-3) — typing into the field and pressing Return
 /// dispatches the exact `SetBoardColor` and closes the strip (the
 /// field's accept funnel: the typed text IS the draft, then the
-/// commit). The arm-time landing leaves the field holding focus —
-/// the strip is typing-first.
+/// commit). The operator ruling (2026-12-12, option b — match the
+/// labels picker, #1446) moves the arm-time focus onto the strip's
+/// panel scope: the entry field does NOT hold it, the first Tab walks
+/// to the field (the masked walk's stop 1), and the typed text then
+/// builds the draft — the labels picker's focus shape, pinned here.
 #[test]
 fn us2_s2_return_with_valid_draft_dispatches_exact_command() {
     let (_fixture, state) = fixture::journey_state();
@@ -265,10 +284,24 @@ fn us2_s2_return_with_valid_draft_dispatches_exact_command() {
     support::harness::run_journey(state, move |harness: &mut Harness| {
         harness.press(ActionId::BoardColorEdit);
         harness.driver.advance_time(0);
+        // The ruled arm-time posture (the labels picker's shape): the
+        // panel scope holds focus — the entry field does not — and the
+        // walk cursor sits on the scope's stop.
+        assert!(
+            !field_holds_focus(harness),
+            "the arm-time focus lands on the panel scope, not the entry field"
+        );
+        assert_eq!(mask_cursor(harness), 0, "the panel scope is walk stop 0");
+
+        // The first Tab: the masked walk lands the entry field.
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
         assert!(
             field_holds_focus(harness),
-            "the arm-time landing focuses the entry field"
+            "the first Tab puts focus on the entry field"
         );
+        assert_eq!(mask_cursor(harness), 1, "the entry field is walk stop 1");
+
         harness.type_text("3a70d6");
         harness.driver.advance_time(0);
         assert_eq!(
@@ -296,12 +329,16 @@ fn us2_s2_return_with_valid_draft_dispatches_exact_command() {
 }
 
 /// US-2 AC-2 (W-3's refusal half) — Return with an invalid draft
-/// refuses: nothing dispatches and the strip stays armed.
+/// refuses: nothing dispatches and the strip stays armed. The typed
+/// draft rides the ruled arm shape: one Tab from the panel scope onto
+/// the entry field, then the keystrokes.
 #[test]
 fn us2_s2_invalid_return_refuses_and_stays_armed() {
     let (_fx, state) = fixture::journey_state();
     support::harness::run_journey(state, move |harness: &mut Harness| {
         harness.press(ActionId::BoardColorEdit);
+        harness.driver.advance_time(0);
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
         harness.driver.advance_time(0);
         harness.type_text("zz9");
         harness.driver.advance_time(0);
@@ -322,12 +359,16 @@ fn us2_s2_invalid_return_refuses_and_stays_armed() {
 }
 
 /// US-2/S3 — the board bar echoes the typed recolour: the committed
-/// draft lands on the selected segment's pushed colour.
+/// draft lands on the selected segment's pushed colour. The typed
+/// draft rides the ruled arm shape: one Tab from the panel scope onto
+/// the entry field, then the keystrokes.
 #[test]
 fn us2_s3_board_bar_echoes_the_typed_recolour() {
     let (_fx, state) = fixture::journey_state();
     support::harness::run_journey(state, move |harness: &mut Harness| {
         harness.press(ActionId::BoardColorEdit);
+        harness.driver.advance_time(0);
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
         harness.driver.advance_time(0);
         harness.type_text("3a70d6");
         harness.driver.advance_time(0);
@@ -417,7 +458,9 @@ fn us3_s2_return_commits_the_picked_colour() {
 
         // The real gesture's focus shape: the drag grabs the picker
         // scope (the field lets go — the gesture re-seed's gate).
-        harness.focus_scope(|w| w.invoke_mask_focus(1), "Shade");
+        // The scope is walk stop 2 under the ruling's reading order
+        // (panel scope, field, SV, hue, grid).
+        harness.focus_scope(|w| w.invoke_mask_focus(2), "Shade");
         harness.handle.window().invoke_board_color_hue_picked(120.0);
         harness.driver.advance_time(0);
         assert_eq!(
