@@ -9,6 +9,28 @@
 - **Spec**: dispatch plan `2026-12-07-account-removal-cascade-dispatch-plan.md` §A.2/D1 and
   §A.3 (branch `docs/land-ruled-design-rounds`); AGENTS §7 mockup-first ruling (2026-12-04).
 
+## Ruling (recorded on #700, 2026-12-12)
+
+- **Q1 — confirmation form: option B**, the destructive-confirm overlay.
+- **Q1a — titles: show ALL of them** — the overlay lists every affected board; the list
+  scrolls when it is longer than the space the dialog allows. No cap, no elision of the
+  count (long titles wrap).
+- **Q1b — wording: approved as proposed** ("Removes this account and unbinds 3 boards (…);
+  the boards stay on this device."; the zero-bound card keeps today's wording).
+- **New rule from the same ruling — buttons must look like buttons.** The sheet's
+  text-only confirm/cancel controls were rejected; dialog buttons get borders like the
+  other buttons in the application. The project's one default button widget is the
+  existing `TextButton`
+  (`crates/taskboard-ui-slint/ui/widgets/text-button.slint` — no new widget); the rule
+  lands in chunk 2 of the dispatch plan (overlay buttons via the ModalDialogHost
+  `DialogButton`/cta treatment; `ConfirmStrip`'s text-style branch adopts the
+  always-on-border treatment).
+
+Consequence recorded in the dispatch plan: the "no overlay-list confirmation unless
+Q1 = B" carve-out is lifted; chunk 2 is re-scoped for the overlay and the round is
+READY. The HTML sheet above stays as landed — it is the record of what was asked; the
+goldens were not re-baselined.
+
 ## Options and one-line trade-offs (as written on the sheet)
 
 - **A — Adaptive armed strip (recommended)**: Today's arm-then-confirm strip on the account
@@ -106,6 +128,7 @@ Any new coverage for the N-bound armed strip would be *new* snapshots, not re-ba
 
 ## Status
 
-Mockups only — no implementation, no golden re-baselines. Q1 (with Q1a/Q1b) is asked with this
-sheet per the 2026-12-04 operator ruling; chunk 2 of the dispatch plan stays gated on the
-ruling. The numbered questions should also be posted on #700.
+Mockups only — no implementation, no golden re-baselines. Q1 (with Q1a/Q1b) was asked with
+this sheet per the 2026-12-04 operator ruling and RULED 2026-12-12 (see the Ruling section
+above); chunk 2 of the dispatch plan is re-scoped for the ruled overlay and the round is
+READY.
