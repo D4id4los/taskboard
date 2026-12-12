@@ -123,6 +123,31 @@ pub fn editor_normal_rests(
     mode == crate::router::Mode::Normal && editor_armed_vi(flow, preset, editor_focus)
 }
 
+/// The editor-Normal inert-printable consume (the #1858 operator
+/// ruling, 2026-12-12, option (a)): while the armed vi description
+/// editor rests at editor-Normal, a printable the vi editor table did
+/// NOT claim is consumed, not delivered — it must not type itself
+/// into the buffer under a resting mode. The stroke classification is
+/// the monopoly's (`is_monopolizable`: every bare printable plus
+/// Space, the reclassified printable text); named keys never
+/// qualify, so the field's own grammar survives verbatim — plain
+/// Return inserts its newline, Shift+Return commits through
+/// `accepted`, Escape is the mask's dismiss rung — and chords
+/// (Ctrl/Alt/Meta) keep today's yield. The ladder letters satisfy
+/// this predicate too but never reach the consume point:
+/// `editor_scope_arm` claims them ahead of the resolver (the strip's
+/// ordering is the guard; no second ladder table). Wired in the
+/// resolver's `Unhandled` arm, AFTER the notification fallback: the
+/// D-N1 grammar's letters keep their ambient claim (#1857's collision
+/// is deliberately untouched here).
+#[must_use]
+pub fn editor_normal_printable_is_inert(
+    editor_normal_rest: bool,
+    stroke: crate::keymap::Stroke,
+) -> bool {
+    editor_normal_rest && !stroke.ctrl && !stroke.alt && !stroke.meta && stroke.is_monopolizable()
+}
+
 /// The first-Escape doorway arm (M3b-3c, #691, R-1(a) 2026-12-04):
 /// inside the armed vi description editor in Insert, bare Escape with
 /// no pending keymap prefix arms editor-Normal — the resolver is not
@@ -1091,6 +1116,90 @@ mod tests {
             crate::keymap::Preset::Vi,
             false,
         ));
+    }
+
+    /// T-EN4 — the inert-printable consume's truth table (the #1858
+    /// ruling, 2026-12-12, option (a)): at editor-Normal every
+    /// non-chord printable is inert — the monopoly's classification
+    /// (`is_monopolizable`, Space included) — every named key keeps
+    /// its yield (the field's grammar: plain Return's newline,
+    /// Shift+Return's commit, Escape's dismiss rung, and the
+    /// caret/deletion keys' native behavior), chords keep today's
+    /// yield, and the resting gate is exactly the `editor_normal_rests`
+    /// composition the wiring feeds (the T-EN2 negative rows,
+    /// re-guarded through it).
+    #[test]
+    fn the_editor_normal_inert_printable_truth_table_gates_the_consume() {
+        let flow = armed_description_flow();
+        for (mode, preset, focus, expected) in [
+            (Mode::Normal, crate::keymap::Preset::Vi, true, true),
+            (Mode::Insert, crate::keymap::Preset::Vi, true, false),
+            (Mode::Normal, crate::keymap::Preset::Standard, true, false),
+            (Mode::Normal, crate::keymap::Preset::Emacs, true, false),
+            (Mode::Normal, crate::keymap::Preset::Vi, false, false),
+        ] {
+            let rest = editor_normal_rests(&flow, mode, preset, focus);
+            assert_eq!(
+                editor_normal_printable_is_inert(rest, parse_stroke("q")),
+                expected,
+                "{mode:?}/{preset:?}/focus={focus}: the resting gate"
+            );
+        }
+        // Other flows never rest (the consume stays off everywhere
+        // else — the pull carve's blast radius, verbatim).
+        assert!(!editor_normal_printable_is_inert(
+            editor_normal_rests(&Flow::None, Mode::Normal, crate::keymap::Preset::Vi, true),
+            parse_stroke("q"),
+        ));
+
+        // The stroke classification at rest: the non-ladder
+        // printables — the issue's leak strip (`q z u`), the ruling's
+        // other examples (`w b a`), the digits past `0`, the
+        // case-carrying uppers (shift folds away on printable
+        // events), punctuation, and Space (the monopoly's
+        // reclassified printable text).
+        for spelling in [
+            "q", "z", "u", "w", "b", "a", "1", "9", "Q", "Z", "Space", "!", ".",
+        ] {
+            assert!(
+                editor_normal_printable_is_inert(true, parse_stroke(spelling)),
+                "{spelling} is inert at editor-Normal"
+            );
+        }
+        // The named keys never qualify — the field's own grammar and
+        // the mask's rung survive verbatim, and the non-printable
+        // named keys keep today's delivery.
+        for spelling in [
+            "Return",
+            "Shift+Return",
+            "Escape",
+            "Tab",
+            "Backspace",
+            "Delete",
+            "Insert",
+            "Home",
+            "End",
+            "PageUp",
+            "PageDown",
+            "Up",
+            "Down",
+            "Left",
+            "Right",
+        ] {
+            assert!(
+                !editor_normal_printable_is_inert(true, parse_stroke(spelling)),
+                "{spelling} keeps its yield at editor-Normal"
+            );
+        }
+        // Chords keep today's yield (the ruling rules on printables;
+        // the emacs table's chords ride the editor table at Insert,
+        // never through here).
+        for spelling in ["Ctrl+u", "Alt+w", "Meta+q", "Ctrl+Space"] {
+            assert!(
+                !editor_normal_printable_is_inert(true, parse_stroke(spelling)),
+                "{spelling} keeps today's chord yield"
+            );
+        }
     }
 
     /// T-EN3 — the mask head's stack shape (the pull carve's
