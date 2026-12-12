@@ -683,10 +683,16 @@ impl Adapter {
                 Flow::None | Flow::Move { .. } | Flow::MoveStack { .. },
                 UiEffect::SetMode(Mode::Insert),
             ) => self.interpret_insert(&state),
-            // The description editor's insert inert (round-3 D15):
-            // re-entering insert inside the open editor changes
-            // nothing (the field owns its printables).
-            (Flow::EditDescription { .. }, UiEffect::SetMode(Mode::Insert)) => Vec::new(),
+            // The description editor's insert flip (round-3 D15's
+            // inert retired by M3b-3c, #691): `i` from editor-Normal
+            // rides the editor table's `EnterInsert` half to this arm
+            // — the mode returns to Insert (the field owns its
+            // printables again) while the flow stays armed. The only
+            // producer of the effect under the flow; no settle.
+            (Flow::EditDescription { .. }, UiEffect::SetMode(Mode::Insert)) => {
+                self.shell.apply(&UiEffect::SetMode(Mode::Insert), 0);
+                Vec::new()
+            }
             // -- no flow: the intents begin things --
             (Flow::None, UiEffect::OpenPalette) => {
                 // The palette is the second modal context (D8): the

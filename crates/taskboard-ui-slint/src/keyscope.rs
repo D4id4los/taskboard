@@ -50,6 +50,10 @@ pub struct ScopeInputs<'a> {
     /// that is the only place a new context can change outcomes; the
     /// refresh-pass hint chains stay byte-legacy.
     pub at_key_doorway: bool,
+    /// The live keymap preset (M3b-3c, #691): the editor-Normal mask
+    /// head is vi-only (the ruled carve R-1(a)), so the stack must
+    /// know which grammar is live. The legacy arms never read it.
+    pub preset: crate::keymap::Preset,
 }
 
 impl ScopeInputs<'_> {
@@ -83,6 +87,64 @@ impl ScopeInputs<'_> {
     pub fn field_phase_head_arms(&self) -> bool {
         self.at_key_doorway && self.picker_field_phase() && !self.field_phase_head_exempt()
     }
+
+    /// The `EditorNormal` mask head's arming predicate (M3b-3c,
+    /// #691): doorway-only like the other deltas — the refresh-pass
+    /// hint chains stay byte-legacy.
+    #[must_use]
+    pub fn editor_normal_mask_arms(&self) -> bool {
+        self.at_key_doorway
+            && editor_normal_rests(self.flow, self.shell.mode, self.preset, self.editor_focus)
+    }
+}
+
+/// The armed vi description editor's shared arming core (M3b-3c,
+/// #691, R-1(a) 2026-12-04): the flow + focus + preset facts both the
+/// first-Escape doorway arm and the mask/pull-carve rest predicate
+/// read. Exactly the editor table's arming facts plus the preset.
+fn editor_armed_vi(flow: &Flow, preset: crate::keymap::Preset, editor_focus: bool) -> bool {
+    editor_focus
+        && preset == crate::keymap::Preset::Vi
+        && matches!(flow, Flow::EditDescription { .. })
+}
+
+/// The armed editor resting at editor-Normal (M3b-3c, #691): the
+/// shared predicate of the D20 pull's carve and the `EditorNormal`
+/// mask head — the armed vi description editor and the mode AT rest.
+/// Every other preset, mode, flow, or focusless state keeps today's
+/// machine (the truth tables' negative rows are the guard).
+#[must_use]
+pub fn editor_normal_rests(
+    flow: &Flow,
+    mode: crate::router::Mode,
+    preset: crate::keymap::Preset,
+    editor_focus: bool,
+) -> bool {
+    mode == crate::router::Mode::Normal && editor_armed_vi(flow, preset, editor_focus)
+}
+
+/// The first-Escape doorway arm (M3b-3c, #691, R-1(a) 2026-12-04):
+/// inside the armed vi description editor in Insert, bare Escape with
+/// no pending keymap prefix arms editor-Normal — the resolver is not
+/// fed, the flow untouched, the editor stays mounted and focused, and
+/// the ladder arms. The `!prefix_pending` clause is the monopoly's
+/// precedent (U-1): a pending keymap prefix owns the next stroke. The
+/// second Escape is the resolver's dismiss (R-2(a)) — the arm
+/// requires the Insert phase, so at Normal it never fires.
+#[must_use]
+pub fn editor_normal_arms(
+    flow: &Flow,
+    mode: crate::router::Mode,
+    preset: crate::keymap::Preset,
+    editor_focus: bool,
+    stroke: crate::keymap::Stroke,
+    prefix_pending: bool,
+) -> bool {
+    !prefix_pending
+        && mode == crate::router::Mode::Insert
+        && is_bare(stroke)
+        && stroke.named_name() == Some("Escape")
+        && editor_armed_vi(flow, preset, editor_focus)
 }
 
 /// The ordered context stack under the pulled facts. Byte-equal to
@@ -187,6 +249,16 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
             ContextId::ViInsert,
             ContextId::Global,
         ];
+    }
+    // The armed editor's editor-Normal mask (M3b-3c, #691, R-1(a)):
+    // the vi description editor resting at Normal rides the total
+    // mask head — the editor table owns the ladder letters ahead of
+    // the resolver, this context carries the dismiss rung, and the
+    // vi-Normal app grammar starves behind it. Doorway-only like the
+    // other deltas; the mask's Escape row is shared data
+    // (`MODAL_DISMISS_ROWS`).
+    if inputs.editor_normal_mask_arms() {
+        return vec![ContextId::EditorNormal];
     }
     let mut chain = Vec::with_capacity(5);
     // D-δ2: the editor element scope rides the head (non-masking,
@@ -573,8 +645,10 @@ pub struct EditorEdit {
 /// (no newline join); C-d deletes one character, never the region.
 /// Motions keep the mark (the emacs region semantics: a motion after
 /// C-Space extends the region); the region-consuming commands clear
-/// it. Commit/Discard/EnterInsert are no-ops here (they ride the
-/// adapter's funnels).
+/// it. Commit/Discard/EnterInsert produce no edit here (they ride the
+/// adapter's funnels: the commit/discard pair through the description
+/// funnel, `EnterInsert` through the mode flip that makes the vi
+/// ladder's re-insert reachable — M3b-3c, #691).
 #[must_use]
 pub fn apply_editor_command(state: &EditorState<'_>, command: EditorCommand) -> EditorEdit {
     let buffer = state.buffer;
@@ -775,6 +849,9 @@ mod tests {
             chain: &[],
             stroke: None,
             at_key_doorway: false,
+            // The legacy arms never read the preset; the neutral
+            // grammar keeps the ported shapes byte-identical.
+            preset: crate::keymap::Preset::Standard,
         }
     }
 
@@ -878,6 +955,211 @@ mod tests {
         }
     }
 
+    // ---- M3b-3c (#691, R-1(a)/R-2(a) 2026-12-04): the armed editor's
+    // Normal doorway arm and the `EditorNormal` mask's rest predicate ----
+
+    fn armed_description_flow() -> Flow {
+        Flow::EditDescription {
+            subject: crate::view_state::EditSubject::Task(TaskId::from_uuid(uuid::Uuid::now_v7())),
+        }
+    }
+
+    fn parse_stroke(sp: &str) -> crate::keymap::Stroke {
+        crate::keymap::stroke::parse(sp).expect("stroke parses")
+    }
+
+    /// T-EN1 — the doorway arm's truth table (R-1(a)): arms exactly
+    /// when the armed vi description editor in Insert receives bare
+    /// Escape with no pending keymap prefix. Every other preset,
+    /// mode, flow, focus fact, stroke shape, or prefix state
+    /// declines — the negative rows are the pull carve's
+    /// blast-radius guard (every non-vi, non-editor, non-armed state
+    /// keeps today's machine).
+    #[test]
+    fn the_editor_normal_arm_truth_table_gates_every_fact() {
+        let flow = armed_description_flow();
+        let title = Flow::EditTitle {
+            subject: crate::view_state::EditSubject::Task(TaskId::from_uuid(uuid::Uuid::now_v7())),
+        };
+        let escape = parse_stroke("Escape");
+        let presets = [
+            (crate::keymap::Preset::Vi, true),
+            (crate::keymap::Preset::Standard, false),
+            (crate::keymap::Preset::Emacs, false),
+        ];
+        for (preset, arms) in presets {
+            assert_eq!(
+                editor_normal_arms(&flow, Mode::Insert, preset, true, escape, false),
+                arms,
+                "{preset:?}: only vi arms the editor-Normal doorway"
+            );
+        }
+        // The second Escape is the resolver's dismiss (R-2(a)), never
+        // the arm's: the arm requires the INSERT phase.
+        assert!(!editor_normal_arms(
+            &flow,
+            Mode::Normal,
+            crate::keymap::Preset::Vi,
+            true,
+            escape,
+            false,
+        ));
+        // Other flows keep their one-Escape contract (US-5/S3): the
+        // arm does not fire outside `Flow::EditDescription`.
+        for flow in [Flow::None, title] {
+            assert!(!editor_normal_arms(
+                &flow,
+                Mode::Insert,
+                crate::keymap::Preset::Vi,
+                true,
+                escape,
+                false,
+            ));
+        }
+        // No editor focus, no arm (the table's arming fact verbatim).
+        assert!(!editor_normal_arms(
+            &flow,
+            Mode::Insert,
+            crate::keymap::Preset::Vi,
+            false,
+            escape,
+            false,
+        ));
+        // Only bare Escape arms: the ladder letters, Return, and the
+        // chorded/shifted Escape shapes stay with today's machine.
+        for stroke in ["x", "Return", "Ctrl+Escape", "Shift+Escape"] {
+            assert!(
+                !editor_normal_arms(
+                    &flow,
+                    Mode::Insert,
+                    crate::keymap::Preset::Vi,
+                    true,
+                    parse_stroke(stroke),
+                    false,
+                ),
+                "{stroke} never arms the editor-Normal doorway"
+            );
+        }
+        // U-1's law row: a pending keymap prefix owns the next stroke
+        // (the monopoly's `!prefix_pending` clause verbatim).
+        assert!(!editor_normal_arms(
+            &flow,
+            Mode::Insert,
+            crate::keymap::Preset::Vi,
+            true,
+            escape,
+            true,
+        ));
+    }
+
+    /// T-EN2 — the rest predicate's truth table: the shared
+    /// predicate of the D20 pull's carve and the `EditorNormal` mask
+    /// head. True exactly for the armed vi description editor resting
+    /// at Normal; every other preset/mode/flow/focus state keeps the
+    /// pull and the legacy chain (the negative rows guard the carve's
+    /// blast radius).
+    #[test]
+    fn the_editor_normal_rest_truth_table_gates_the_mask_and_the_pull() {
+        let flow = armed_description_flow();
+        let presets = [
+            (crate::keymap::Preset::Vi, true),
+            (crate::keymap::Preset::Standard, false),
+            (crate::keymap::Preset::Emacs, false),
+        ];
+        for (preset, rests) in presets {
+            assert_eq!(
+                editor_normal_rests(&flow, Mode::Normal, preset, true),
+                rests,
+                "{preset:?}: only the armed vi editor rests at editor-Normal"
+            );
+            assert!(
+                !editor_normal_rests(&flow, Mode::Insert, preset, true),
+                "{preset:?}: the insert phase keeps the D20 pull"
+            );
+        }
+        // Other flows never rest (the pull stays everywhere else).
+        assert!(!editor_normal_rests(
+            &Flow::None,
+            Mode::Normal,
+            crate::keymap::Preset::Vi,
+            true,
+        ));
+        // No editor focus, no rest.
+        assert!(!editor_normal_rests(
+            &flow,
+            Mode::Normal,
+            crate::keymap::Preset::Vi,
+            false,
+        ));
+    }
+
+    /// T-EN3 — the mask head's stack shape (the pull carve's
+    /// coexistence half, U-3): the armed vi editor resting at Normal
+    /// heads the stack with the total `EditorNormal` mask at the key
+    /// doorway only; the refresh-pass hint chains and every
+    /// non-resting state stay byte-legacy.
+    #[test]
+    fn the_armed_editor_resting_at_normal_heads_the_stack_with_editor_normal() {
+        let flow = armed_description_flow();
+        let detail = KeymapShell {
+            mode: Mode::Normal,
+            view: Some(ContextId::TaskDetail),
+            ..KeymapShell::default()
+        };
+
+        // The doorway stack: the total mask head — vi's app grammar
+        // (`Z Q`/`:`/`u`) starves behind it.
+        assert_eq!(
+            scope_stack(&ScopeInputs {
+                preset: crate::keymap::Preset::Vi,
+                ..doorway(&detail, &flow, false, true, None)
+            }),
+            vec![ContextId::EditorNormal]
+        );
+
+        // The pull carve's negative rows: Standard/Emacs never arm
+        // the mask (the ruled carve is vi-only) — the legacy shape
+        // keeps the D-δ2 editor head (the head is preset-blind) —
+        // and the armed insert phase keeps editor head + insert tail.
+        assert_eq!(
+            scope_stack(&ScopeInputs {
+                preset: crate::keymap::Preset::Standard,
+                ..doorway(&detail, &flow, false, true, None)
+            }),
+            vec![
+                ContextId::Editor,
+                ContextId::TaskDetail,
+                ContextId::ViNormal,
+                ContextId::Global
+            ]
+        );
+        let insert_shell = KeymapShell {
+            mode: Mode::Insert,
+            ..KeymapShell::default()
+        };
+        assert_eq!(
+            scope_stack(&ScopeInputs {
+                preset: crate::keymap::Preset::Vi,
+                ..doorway(&insert_shell, &flow, false, true, None)
+            }),
+            vec![ContextId::Editor, ContextId::ViInsert, ContextId::Global]
+        );
+
+        // The refresh-pass hint chains stay byte-legacy (the deltas
+        // arm only at the key doorway).
+        assert_eq!(
+            scope_stack(&ScopeInputs {
+                preset: crate::keymap::Preset::Vi,
+                ..inputs(&detail, &flow, false, true)
+            }),
+            vec![
+                ContextId::TaskDetail,
+                ContextId::ViNormal,
+                ContextId::Global
+            ]
+        );
+    }
+
     /// D9 — the concatenation: the synthetic depth-3 chain
     /// `[root, TrackEntries, TrackEntryForm, EntryDatePicker]` reads
     /// the same head as the flat single-level mask — the silent
@@ -916,6 +1198,7 @@ mod tests {
             chain: &tags,
             stroke: None,
             at_key_doorway: false,
+            preset: crate::keymap::Preset::Standard,
         };
         assert_eq!(
             scope_stack(&i),
@@ -953,6 +1236,7 @@ mod tests {
             chain: &tags,
             stroke: None,
             at_key_doorway: false,
+            preset: crate::keymap::Preset::Standard,
         };
         assert_eq!(
             scope_stack(&i),

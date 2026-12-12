@@ -134,6 +134,13 @@ impl Preset {
             // the keyboard exactly as a modal should (the window's
             // own key grammar consumes; nothing underneath fires).
             ContextId::AlarmWindow,
+            // The armed editor's editor-Normal mask (M3b-3c, #691):
+            // the vi description editor resting at Normal is a total
+            // mask like the menu — the ladder letters are consumed
+            // ahead of the resolver, and the vi-Normal app grammar
+            // (`Z Q` quit, `:` menu, `u` undo) must not leak into
+            // editor-Normal.
+            ContextId::EditorNormal,
         ]
     }
 }
@@ -454,6 +461,12 @@ const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::BoardColorPick,
         &["Escape"],
     ),
+    // M3b-3c (#691, R-2(a) 2026-12-04): the armed editor's
+    // editor-Normal mask carries its own dismiss rung — the
+    // second Escape discards through the existing `ModeNormal`
+    // funnel (the mask arms vi-only; the row is shared data for
+    // every preset's symmetry).
+    (ActionId::ModeNormal, ContextId::EditorNormal, &["Escape"]),
 ];
 
 /// Emacs `Ctrl+g` modal dismissal alternates (#1742, #1743, #1744, #1745):
