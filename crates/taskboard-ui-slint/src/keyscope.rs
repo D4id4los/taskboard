@@ -123,29 +123,45 @@ pub fn editor_normal_rests(
     mode == crate::router::Mode::Normal && editor_armed_vi(flow, preset, editor_focus)
 }
 
-/// The editor-Normal inert-printable consume (the #1858 operator
-/// ruling, 2026-12-12, option (a)): while the armed vi description
-/// editor rests at editor-Normal, a printable the vi editor table did
-/// NOT claim is consumed, not delivered — it must not type itself
-/// into the buffer under a resting mode. The stroke classification is
-/// the monopoly's (`is_monopolizable`: every bare printable plus
-/// Space, the reclassified printable text); named keys never
+/// The editor-Normal inert-printable-or-deletion consume (the #1858
+/// printable and #1862 deletion-keys operator rulings, both
+/// 2026-12-12, option (a)): while the armed vi description editor
+/// rests at editor-Normal, a stroke that would MUTATE the buffer is
+/// consumed, not delivered. Two classes qualify: a printable the vi
+/// editor table did NOT claim (#1858 — it must not type itself into
+/// the buffer under a resting mode), and a bare Backspace or Delete
+/// (#1862 — vi users expect nothing from the deletion keys at Normal;
+/// "do nothing", deliberately NOT a remap onto the ladder, Backspace
+/// is not `h`). The first class's stroke classification is the
+/// monopoly's (`is_monopolizable`: every bare printable plus Space,
+/// the reclassified printable text). Shift rides along on both
+/// classes — it is not a chord (printables fold it into the
+/// character; named keys carry it raw, so `Shift+Delete` is a
+/// distinct stroke and inert by the same clause) — while Ctrl/Alt/Meta
+/// chords keep today's yield for both. The other named keys never
 /// qualify, so the field's own grammar survives verbatim — plain
 /// Return inserts its newline, Shift+Return commits through
-/// `accepted`, Escape is the mask's dismiss rung — and chords
-/// (Ctrl/Alt/Meta) keep today's yield. The ladder letters satisfy
-/// this predicate too but never reach the consume point:
-/// `editor_scope_arm` claims them ahead of the resolver (the strip's
-/// ordering is the guard; no second ladder table). Wired in the
-/// resolver's `Unhandled` arm, AFTER the notification fallback: the
-/// D-N1 grammar's letters keep their ambient claim (#1857's collision
-/// is deliberately untouched here).
+/// `accepted`, Escape is the mask's dismiss rung — and the caret-only
+/// keys (arrows, Home/End, the paging keys) keep today's delivery.
+/// The ladder letters satisfy this predicate too but never reach the
+/// consume point: `editor_scope_arm` claims them ahead of the
+/// resolver (the strip's ordering is the guard; no second ladder
+/// table). Wired in the resolver's `Unhandled` arm, AFTER the
+/// notification fallback: the D-N1 grammar's letters keep their
+/// ambient claim (#1857's collision is deliberately untouched here;
+/// its letters `d e s m c t o` and Down/Up never overlap the
+/// deletion keys).
 #[must_use]
-pub fn editor_normal_printable_is_inert(
+pub fn editor_normal_printable_or_deletion_is_inert(
     editor_normal_rest: bool,
     stroke: crate::keymap::Stroke,
 ) -> bool {
-    editor_normal_rest && !stroke.ctrl && !stroke.alt && !stroke.meta && stroke.is_monopolizable()
+    editor_normal_rest
+        && !stroke.ctrl
+        && !stroke.alt
+        && !stroke.meta
+        && (stroke.is_monopolizable()
+            || matches!(stroke.named_name(), Some("Backspace" | "Delete")))
 }
 
 /// The first-Escape doorway arm (M3b-3c, #691, R-1(a) 2026-12-04):
@@ -1118,18 +1134,20 @@ mod tests {
         ));
     }
 
-    /// T-EN4 — the inert-printable consume's truth table (the #1858
-    /// ruling, 2026-12-12, option (a)): at editor-Normal every
-    /// non-chord printable is inert — the monopoly's classification
-    /// (`is_monopolizable`, Space included) — every named key keeps
-    /// its yield (the field's grammar: plain Return's newline,
-    /// Shift+Return's commit, Escape's dismiss rung, and the
-    /// caret/deletion keys' native behavior), chords keep today's
-    /// yield, and the resting gate is exactly the `editor_normal_rests`
-    /// composition the wiring feeds (the T-EN2 negative rows,
-    /// re-guarded through it).
+    /// T-EN4 — the inert consume's truth table (the #1858 printable
+    /// and #1862 deletion-keys rulings, both 2026-12-12, option (a)):
+    /// at editor-Normal every non-chord printable is inert — the
+    /// monopoly's classification (`is_monopolizable`, Space included)
+    /// — joined by the bare deletion keys Backspace/Delete (their
+    /// Shift variants ride the same clause: shift is not a chord);
+    /// every other named key keeps its yield (the field's grammar:
+    /// plain Return's newline, Shift+Return's commit, Escape's
+    /// dismiss rung, and the caret-only keys' native behavior),
+    /// chords keep today's yield, and the resting gate is exactly the
+    /// `editor_normal_rests` composition the wiring feeds (the T-EN2
+    /// negative rows, re-guarded through it).
     #[test]
-    fn the_editor_normal_inert_printable_truth_table_gates_the_consume() {
+    fn the_editor_normal_inert_printable_and_deletion_truth_table_gates_the_consume() {
         let flow = armed_description_flow();
         for (mode, preset, focus, expected) in [
             (Mode::Normal, crate::keymap::Preset::Vi, true, true),
@@ -1140,14 +1158,14 @@ mod tests {
         ] {
             let rest = editor_normal_rests(&flow, mode, preset, focus);
             assert_eq!(
-                editor_normal_printable_is_inert(rest, parse_stroke("q")),
+                editor_normal_printable_or_deletion_is_inert(rest, parse_stroke("q")),
                 expected,
                 "{mode:?}/{preset:?}/focus={focus}: the resting gate"
             );
         }
         // Other flows never rest (the consume stays off everywhere
         // else — the pull carve's blast radius, verbatim).
-        assert!(!editor_normal_printable_is_inert(
+        assert!(!editor_normal_printable_or_deletion_is_inert(
             editor_normal_rests(&Flow::None, Mode::Normal, crate::keymap::Preset::Vi, true),
             parse_stroke("q"),
         ));
@@ -1162,7 +1180,7 @@ mod tests {
             "q", "z", "u", "w", "b", "a", "1", "9", "Q", "Z", "Space", "!", ".",
         ] {
             assert!(
-                editor_normal_printable_is_inert(true, parse_stroke(spelling)),
+                editor_normal_printable_or_deletion_is_inert(true, parse_stroke(spelling)),
                 "{spelling} is inert at editor-Normal"
             );
         }
@@ -1174,8 +1192,6 @@ mod tests {
             "Shift+Return",
             "Escape",
             "Tab",
-            "Backspace",
-            "Delete",
             "Insert",
             "Home",
             "End",
@@ -1187,16 +1203,36 @@ mod tests {
             "Right",
         ] {
             assert!(
-                !editor_normal_printable_is_inert(true, parse_stroke(spelling)),
+                !editor_normal_printable_or_deletion_is_inert(true, parse_stroke(spelling)),
                 "{spelling} keeps its yield at editor-Normal"
             );
         }
-        // Chords keep today's yield (the ruling rules on printables;
-        // the emacs table's chords ride the editor table at Insert,
-        // never through here).
-        for spelling in ["Ctrl+u", "Alt+w", "Meta+q", "Ctrl+Space"] {
+        // The deletion keys are inert too (the #1862 operator ruling,
+        // 2026-12-12, option (a)): bare Backspace and Delete — and
+        // their Shift variants, which are distinct strokes here (named
+        // keys carry the raw shift bit) but ride the same clause,
+        // shift not being a chord — do nothing under a resting Normal.
+        for spelling in ["Backspace", "Delete", "Shift+Backspace", "Shift+Delete"] {
             assert!(
-                !editor_normal_printable_is_inert(true, parse_stroke(spelling)),
+                editor_normal_printable_or_deletion_is_inert(true, parse_stroke(spelling)),
+                "{spelling} is inert at editor-Normal"
+            );
+        }
+        // Chords keep today's yield (the rulings rule on bare keys;
+        // the emacs table's chords ride the editor table at Insert,
+        // never through here) — the deletion-relevant ones spelled out
+        // (Ctrl+h, the historic backspace chord; Alt+Backspace, the
+        // word-delete chord).
+        for spelling in [
+            "Ctrl+u",
+            "Alt+w",
+            "Meta+q",
+            "Ctrl+Space",
+            "Ctrl+h",
+            "Alt+Backspace",
+        ] {
+            assert!(
+                !editor_normal_printable_or_deletion_is_inert(true, parse_stroke(spelling)),
                 "{spelling} keeps today's chord yield"
             );
         }
