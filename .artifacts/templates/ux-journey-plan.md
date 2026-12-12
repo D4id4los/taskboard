@@ -105,6 +105,18 @@ Callback cells are spelled exactly as the slint callback (kebab-case,
 no type annotation unless the cell carries a token) (#1282); the
 gate's snake/kebab separator tolerance is a safety net, not the
 contract.
+Resolution contract (#1847 — two accepted plans needed the same stage-2
+corrections on 2026-12-07, from four independent implementations): a Test cell containing `/` is resolved from
+the WORKSPACE ROOT, so spell the file side
+`crates/<crate>/tests/journeys/<file>.rs::<fn>`, never the
+crate-relative `tests/journeys/…`. A Callback cell names the
+WINDOW-level callback the adapter mounts and the seam inventory lists
+(e.g. `board-color-hue-picked`), not the widget-internal gesture
+callback (e.g. `hue-picked`) — put the widget-level name in the Widget
+column. Before a plan is offered for acceptance, run
+`scripts/ux-coverage.sh <plan> --gate --root <project-root>` and record
+the exit code without a pipe (`cmd; echo exit=$?` — `cmd | tail`
+reports tail's exit).
 Header row is a parser contract — do not rename or reorder columns. -->
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
