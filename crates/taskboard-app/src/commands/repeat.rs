@@ -103,6 +103,7 @@ pub fn collapse(cmd: TasksCmd) -> Option<RepeatInvocation> {
         // Exhaustive without a wildcard so the let-else rewrite lint
         // stays quiet (a let-else cannot destructure here).
         TasksCmd::List { .. }
+        | TasksCmd::Show { .. }
         | TasksCmd::Add { .. }
         | TasksCmd::Done { .. }
         | TasksCmd::Move { .. }

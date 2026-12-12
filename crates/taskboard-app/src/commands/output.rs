@@ -1237,6 +1237,109 @@ pub fn task_row(state: &AppState, task: &Task, due: &DueContext) -> TaskRow {
     }
 }
 
+/// The `tasks show` projection (US-1, chunk-1 D1): one task's whole
+/// stored state as an app-owned serde view — never the domain's serde
+/// shapes. The field-family law applies: absent optionals are `None`
+/// lines, `description` is the raw Markdown (the field is never
+/// absent, only empty), and the empty label set is the honest null.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TaskShowView {
+    /// Local task uuid (the scripting id source).
+    pub id: String,
+    /// Task title.
+    pub title: String,
+    /// Completed?
+    pub done: bool,
+    /// Sort order within the stack.
+    pub order: i64,
+    /// Owning stack's local uuid.
+    pub stack_id: String,
+    /// Owning stack's title.
+    pub stack_title: String,
+    /// Attached label titles (deterministic set order); empty = none.
+    pub labels: Vec<String>,
+    /// The stored Markdown description, verbatim — empty string = none
+    /// (never `None`: the field is always present, only possibly empty).
+    pub description: String,
+    /// Due date (ISO-8601) or `None`.
+    pub duedate: Option<DateTime<Utc>>,
+    /// The due banner marker (`null` when neither overdue nor due
+    /// soon) — banner truth only, derived from the task's own due date.
+    pub due_marker: Option<DueMarker>,
+    /// Scheduled start (ISO-8601) or `None`.
+    pub scheduled: Option<DateTime<Utc>>,
+    /// Estimated effort in whole seconds, or `None` (unestimated).
+    pub effort: Option<u64>,
+    /// The canonical hyphenated importance level name, or `None`
+    /// (unset).
+    pub importance: Option<String>,
+    /// The canonical hyphenated urgency level name, or `None` (unset).
+    pub urgency: Option<String>,
+    /// The recurring-series rule in the `RecurRuleReceipt` shape
+    /// (shared fold with `tasks repeat`); `None` = not repeating.
+    pub rule: Option<RecurRuleReceipt>,
+    /// The task's reminder firings are muted (`reminders.muted`
+    /// membership — the same fact `tasks remind --list` rows carry).
+    pub reminders_muted: bool,
+    /// The task's lifetime tracked total in whole seconds — Work-kind
+    /// entries only, open entries accruing to the render instant (the
+    /// D17 law; see [`taskboard_domain::tracked_total_seconds`]).
+    pub tracked_total_seconds: u64,
+}
+
+/// Builds the `tasks show` projection (US-1) from the published state,
+/// the resolved task, the render's due-marker context, and the config's
+/// day calendar. One captured `now` feeds every clock-derived field —
+/// the due markers, the rule's next member, and the open-entry accrual
+/// (single-read capture: the projection is one honest instant, never a
+/// spread).
+#[must_use]
+pub fn task_show_view(
+    state: &AppState,
+    task: &Task,
+    due: &DueContext,
+    day: taskboard_domain::DayCalendar,
+    now: DateTime<Utc>,
+) -> TaskShowView {
+    let stack_title = state
+        .stacks
+        .get(&task.stack)
+        .map_or_else(String::new, |s| s.title.clone());
+    TaskShowView {
+        id: task.id.as_uuid().to_string(),
+        title: task.title.clone(),
+        done: task.done.is_some(),
+        order: task.order,
+        stack_id: task.stack.as_uuid().to_string(),
+        stack_title,
+        labels: task
+            .live_labels()
+            .iter()
+            .filter_map(|id| state.labels.get(id))
+            .map(|l| l.title.clone())
+            .collect(),
+        description: task.description.clone(),
+        duedate: task.duedate,
+        due_marker: due.marker_of(task),
+        scheduled: task.scheduled,
+        effort: task.effort.map(taskboard_domain::Effort::seconds),
+        importance: task
+            .importance
+            .map(taskboard_domain::Importance::text_form)
+            .map(str::to_owned),
+        urgency: task
+            .urgency
+            .map(taskboard_domain::Urgency::text_form)
+            .map(str::to_owned),
+        rule: task
+            .recur
+            .as_ref()
+            .map(|rule| crate::commands::repeat::recur_rule_receipt(rule, task, day, now)),
+        reminders_muted: state.reminders.muted.contains(&task.id),
+        tracked_total_seconds: taskboard_domain::tracked_total_seconds(state, task.id, now),
+    }
+}
+
 /// Builds a mutation receipt for a task in the published state (the
 /// receipt's marker context is computed for this render instant).
 #[must_use]
