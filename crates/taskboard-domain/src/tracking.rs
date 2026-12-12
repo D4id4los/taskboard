@@ -239,6 +239,40 @@ pub fn work_in_window<'a>(
     )
 }
 
+/// The subject's lifetime tracked total in whole seconds, as of `now`
+/// (chunk-1 D2 of the CLI read-only twins dispatch): Σ over
+/// `state.tracking.entries` where the entry tracks `subject` **and**
+/// is [`TimeEntryKind::Work`] (the D-11/DR-5 respite ruling), each
+/// [`TimeEntry::duration`] as of `now` — a closed entry contributes its
+/// span, an open one its elapsed-to-now (the running timer's accrual;
+/// D17's "incl. a running entry's elapsed"). `duration`'s zero-clamp
+/// keeps inverted skew spans out; a negative sum clamps to 0. `now` is
+/// data — the caller captures it once per projection.
+///
+/// The D17 law's presentation home is
+/// `taskboard-ui-slint/src/presentation.rs::tracked_total` (the
+/// h/m/s-glued `TrackedTotal`); this is the same fold at lifetime scope,
+/// re-homed to the domain because the CLI's `tasks show` needs it and
+/// an app→UI-presentation call for an engine-state fold would invert
+/// the presentation dependency. The consolidation of the two folds is
+/// tracked on backlog #1866 — keep their semantics aligned until it
+/// lands.
+#[must_use]
+pub fn tracked_total_seconds(
+    state: &crate::state::AppState,
+    subject: TaskId,
+    now: DateTime<Utc>,
+) -> u64 {
+    let total_seconds: i64 = state
+        .tracking
+        .entries
+        .values()
+        .filter(|entry| entry.task == subject && entry.kind == TimeEntryKind::Work)
+        .map(|entry| entry.duration(now).num_seconds())
+        .sum();
+    u64::try_from(total_seconds.max(0)).unwrap_or(u64::MAX)
+}
+
 /// A break rule's accumulated-work threshold. Private field; the
 /// fallible mint is the command-layer trust boundary — a zero or
 /// negative threshold can never enter a row (it would fire immediately
@@ -613,6 +647,74 @@ mod tests {
         let mut inverted = entry(3, 1_000, Some(900));
         inverted.end = Some(ts(900));
         assert_eq!(inverted.duration(ts(2_000)), chrono::TimeDelta::zero());
+    }
+
+    // ---- The D17 lifetime tracked-total fold (`tasks show`, US-1) ------
+
+    fn entry_for(
+        raw: u128,
+        task: TaskId,
+        start: i64,
+        end: Option<i64>,
+        kind: TimeEntryKind,
+    ) -> TimeEntry {
+        TimeEntry {
+            id: TimeEntryId::from(uuid::Uuid::from_u128(raw)),
+            task,
+            task_title: "subject".into(),
+            start: ts(start),
+            end: end.map(ts),
+            created_at: ts(100),
+            updated_at: ts(100),
+            kind,
+            by: None,
+        }
+    }
+
+    #[test]
+    fn tracked_total_seconds_sums_work_only_durations_to_now() {
+        let subject = TaskId::from(uuid::Uuid::from_u128(900));
+        let other = TaskId::from(uuid::Uuid::from_u128(901));
+        let mut state = crate::state::AppState::default();
+        // A closed Work hour on the subject.
+        state.tracking.entries.insert(
+            TimeEntryId::from(uuid::Uuid::from_u128(1)),
+            entry_for(1, subject, 1_000, Some(4_600), TimeEntryKind::Work),
+        );
+        // An open Work entry accruing to `now` (the single-read capture
+        // instant the projection passes).
+        state.tracking.entries.insert(
+            TimeEntryId::from(uuid::Uuid::from_u128(2)),
+            entry_for(2, subject, 1_700, None, TimeEntryKind::Work),
+        );
+        // Respite never counts toward the total (the D-11/DR-5 ruling).
+        state.tracking.entries.insert(
+            TimeEntryId::from(uuid::Uuid::from_u128(3)),
+            entry_for(3, subject, 1_000, Some(1_100), TimeEntryKind::Respite),
+        );
+        // Another task's work is not the subject's total.
+        state.tracking.entries.insert(
+            TimeEntryId::from(uuid::Uuid::from_u128(4)),
+            entry_for(4, other, 1_000, Some(5_000), TimeEntryKind::Work),
+        );
+        // A skew-produced inverted span contributes nothing.
+        state.tracking.entries.insert(
+            TimeEntryId::from(uuid::Uuid::from_u128(5)),
+            entry_for(5, subject, 2_000, Some(1_900), TimeEntryKind::Work),
+        );
+        let now = ts(1_760);
+        assert_eq!(tracked_total_seconds(&state, subject, now), 3_660);
+    }
+
+    #[test]
+    fn tracked_total_seconds_clamps_an_all_inverted_sum_to_zero() {
+        let subject = TaskId::from(uuid::Uuid::from_u128(900));
+        let mut state = crate::state::AppState::default();
+        state.tracking.entries.insert(
+            TimeEntryId::from(uuid::Uuid::from_u128(6)),
+            entry_for(6, subject, 2_000, Some(1_900), TimeEntryKind::Work),
+        );
+        assert_eq!(tracked_total_seconds(&state, subject, ts(5_000)), 0);
     }
 
     proptest! {

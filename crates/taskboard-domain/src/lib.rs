@@ -203,7 +203,7 @@ pub use state::{
 };
 pub use tracking::{
     ClosedSpan, SpanRejected, TimeEntry, TimeEntryKind, TrackingState, WorkThreshold,
-    accumulated_work, break_crossing, tracked_in_window, work_in_window,
+    accumulated_work, break_crossing, tracked_in_window, tracked_total_seconds, work_in_window,
 };
 pub use tracking_stats::{
     DayTotal, WindowSplit, WorkBlockReading, daily_split_series, window_split, work_blocks,
