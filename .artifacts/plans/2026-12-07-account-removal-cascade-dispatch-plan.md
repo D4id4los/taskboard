@@ -13,15 +13,13 @@
   2026-11-30, `needs-design`) — the four decisions to settle are
   quoted and answered in Part A §A.2. Current state established from
   code at `origin/main` ad268b9a with `file:line` citations (§A.1).
-- **Status**: **PARTIALLY READY** — the operator ruled **Q2–Q5 on
-  2026-12-12** (all yes, matching this plan's recommendations; see
-  the rulings block below), so chunk 1 is dispatchable.
-  **Q1 (the confirmation form) is PENDING** an HTML mockup sheet
-  (three options: adaptive armed strip / destructive-confirm
-  overlay / count-only strip) per AGENTS §7's 2026-12-04
-  mockup-first ruling — the sheet is NOT built in this commit;
-  §A.3 specifies exactly what it must show. **No stage-2 dispatch
-  of chunk 2 before Q1 is ruled; chunk 2 is gated on Q1.**
+- **Status**: **READY** — the operator ruled **Q2–Q5 on 2026-12-12**
+  (all yes, matching this plan's recommendations) and **Q1 on
+  2026-12-12 from the mockup sheet** (option B, the
+  destructive-confirm overlay; Q1a all titles, scroll, no cap; Q1b
+  copy approved), plus a new button-widget rule (see the rulings
+  block). Both chunks are dispatchable; chunk 2's stage-1 planning
+  is satisfied by this revision (§C.4).
 
 ## Operator rulings (2026-12-12)
 
@@ -29,11 +27,43 @@ Recorded from the operator's comment on
 [`D4id4los/taskboard#700`](https://github.com/D4id4los/taskboard/issues/700)
 (2026-12-12):
 
-- **Q1 — confirmation form: PENDING.** To be ruled on an HTML
-  mockup sheet (three options: adaptive armed strip /
-  destructive-confirm overlay / count-only strip) per the
-  mockup-first rule (AGENTS §7, 2026-12-04). **No stage-2 dispatch
-  before Q1 is ruled; chunk 2 is gated on Q1.**
+- **Q1 — confirmation form: RULED 2026-12-12 — option B, the
+  destructive-confirm overlay** (ruled from the sheet
+  `.artifacts/reports/2026-12-12-account-removal-cascade-confirm-mockups.html`,
+  branch `docs/account-cascade-confirm-mockups`). The
+  "no overlay-list confirmation unless Q1 = B" carve-out is LIFTED;
+  chunk 2 is re-scoped for the overlay in this revision (Part B
+  §4/§6, §C.1, §C.4).
+- **Q1a — affected-board titles: show ALL of them.** The overlay
+  lists every affected board; the list scrolls when it is longer
+  than the space the dialog allows. No cap, no elision of the
+  count; long titles wrap, never elide.
+- **Q1b — wording: APPROVED as proposed** — the consequence copy
+  "Removes this account and unbinds 3 boards (…); the boards stay
+  on this device." and the zero-bound card keeping today's
+  wording.
+- **New operator rule (2026-12-12) — buttons must look like
+  buttons.** Dialog buttons get borders like the other buttons in
+  the application; the sheet's text-only confirm/cancel controls
+  were rejected. The project's ONE default button widget already
+  exists: `TextButton`
+  (`crates/taskboard-ui-slint/ui/widgets/text-button.slint`), the
+  single button-grammar primitive — its `cta` emphasis is the
+  always-bordered treatment ModalDialogHost's `DialogButton`
+  renders (`modal-dialog-host.slint:86-91`), and its compact/normal
+  size carries an always-on border too (`text-button.slint:94-101`).
+  No new widget is introduced. The rule lands as: (a) the new
+  overlay renders its buttons through the host's `buttons` model →
+  `DialogButton` → `TextButton(cta)` — the rule by construction;
+  (b) `ConfirmStrip`'s `text` button-style branch
+  (`confirm-strip.slint:117-126`) renders its pair over the
+  always-on-border `TextButton` treatment instead of the default
+  regular/normal (whose border is hover/focus-only — the
+  "not recognisable as buttons" look the operator rejected). One
+  point change inside the widget adopts the rule for every
+  text-style confirm strip (settings-view.slint:1057, 1232, 1349,
+  1387; status-panel.slint:268) with no per-site edits; icon-style
+  strips are untouched. Chunk 2 owns this change.
 - **Q2 — cascade ordering: YES** — unbind all first, then remove
   the account; any refusal before the remove leaves the account
   intact.
@@ -46,9 +76,10 @@ Recorded from the operator's comment on
   ("form went stale") status carrier.
 
 Q2–Q5 match this plan's recommended options, so the plan text
-below stands as written; Q1's three options remain open in §A.2/D1
-until the sheet is ruled. Chunk 1 is dispatchable now; chunk 2 is
-not.
+below stands as written; Q1 was ruled option B from the mockup
+sheet, so the confirmation-form content of §A.2/D1, Part B §4/§6
+and §C.4 below has been re-scoped for the overlay in this
+revision (2026-12-12). Both chunks are dispatchable.
 
 Permalink: https://github.com/D4id4los/taskboard/issues/700
 (Operator rulings comment, 2026-12-12).
@@ -224,13 +255,16 @@ consequence. Options:
   confirming.
 
 → **Q1 (user-visible, mockup-sheet route)**: which confirmation form?
-Recommended: **A**. **RULED 2026-12-12: PENDING** — the operator
-will rule on the HTML mockup sheet (the three options above are
-its named alternatives); no stage-2 dispatch before Q1 is ruled,
-and chunk 2 is gated on it. Per AGENTS §7 (2026-12-04 operator
-ruling) this
-question is asked with the HTML mockup sheet specified in §A.3 —
-prose alone is not the proposal.
+Recommended (at plan time): **A**. **RULED 2026-12-12: option B,
+the destructive-confirm overlay** — asked with the HTML mockup
+sheet per AGENTS §7 (2026-12-04 operator ruling; the sheet is
+§A.3's deliverable, landed on
+`docs/account-cascade-confirm-mockups` as
+`.artifacts/reports/2026-12-12-account-removal-cascade-confirm-mockups.html`
++ `-mockups-report.md`). Q1a/Q1b and the button-widget rule are
+recorded in this file's top rulings block. Chunk 2 implements the
+overlay; the plan text for it lives in Part B §4/§6 (re-scoped) and
+§C.4.
 
 **D2 — Cascade ordering and partial-failure semantics.** Proposed
 choreography inside `remove_connection` (replacing the refusal at
@@ -315,11 +349,21 @@ adaptive Remove** (one verb; `BindRefused` stops being minted on
 the REMOVE path only).
 
 **Ruling record**: Q2–Q5 were ruled YES on 2026-12-12 on #700
-(comment thread) and are restated in this file's top rulings
-block; Q1 is PENDING the HTML mockup sheet (§A.3) — chunk 2 stays
-gated on it.
+(comment thread); Q1/Q1a/Q1b were ruled from the mockup sheet on
+2026-12-12 on #700, together with the button-widget rule — all
+restated in this file's top rulings block. No ruling is open;
+the round is READY.
 
 ## A.3 Confirmation-UX mockup-sheet specification (AGENTS §7 route)
+
+**STATUS 2026-12-12: BUILT AND RULED.** The sheet landed on
+`docs/account-cascade-confirm-mockups` as
+`.artifacts/reports/2026-12-12-account-removal-cascade-confirm-mockups.html`
+with the companion
+`2026-12-12-account-removal-cascade-confirm-mockups-report.md`;
+the ruling (Q1 = B, Q1a, Q1b, button rule) is recorded on #700
+and in this file's rulings block. The rest of §A.3 is the
+original specification, kept as the record of what was asked.
 
 Built by the agent that asks Q1 (chunk 2's stage-1, or the dispatcher
 before dispatching chunk 1 if the operator prefers to rule everything
@@ -369,18 +413,24 @@ proposal vehicle; this plan only specifies it.
   command contract.
 - **Origin**: issue #700; Part A of this document (the four
   decisions and their evidence).
-- **Status**: **PARTIALLY ACCEPTED** — the operator ruled Q2–Q5 on
-  2026-12-12, all matching the RECOMMENDED options
-  (unbinds-first / boards-stay / one-verb / reuse-`Gone`) the
-  journeys below express, so those journeys stand as ruled; the
-  confirmation-form journey halves (US-1/S2–S3 and the strip
-  wording) remain provisional until **Q1** is ruled on the HTML
-  mockup sheet (§A.3). Chunk 1 dispatches; chunk 2 waits on Q1.
+- **Status**: **ACCEPTED** — the operator ruled Q2–Q5 on 2026-12-12,
+  all matching the RECOMMENDED options (unbinds-first / boards-stay /
+  one-verb / reuse-`Gone`) the journeys below express, and Q1/Q1a/Q1b
+  on 2026-12-12 from the mockup sheet (option B, the
+  destructive-confirm overlay; all titles, scrolling list; copy
+  approved), plus the button-widget rule. The journeys below stand as
+  ruled; the confirmation-form halves have been re-scoped for the
+  overlay in this revision. Both chunks dispatch.
 - **Surfaces touched**: `ui/views/settings-view.slint` (account card
-  arm + ConfirmStrip message), `src/adapter/settings.rs`
-  (connection_items_model fold + remove send), `src/requests.rs` +
+  arm; zero-bound ConfirmStrip kept), `ui/app-window.slint` + a new
+  overlay body composition (the cascade overlay on the
+  ModalDialogHost base), `ui/widgets/confirm-strip.slint` (text-style
+  buttons adopt the always-on border — the button rule),
+  `src/adapter/settings.rs` (connection_items_model fold + remove
+  send + overlay open/close seams), `src/requests.rs` +
   `src/settings_status.rs` (contract doc only — copy unchanged),
-  `taskboard-app/src/ui_requests.rs` (remove_connection cascade).
+  `taskboard-app/src/ui_requests.rs` (remove_connection cascade,
+  chunk 1 only).
 - **Platform scope**: both (the settings view renders on kiosk,
   `settings-view.slint:196-197`; the Remove affordance is
   desktop-parity on kiosk — no separate kiosk behaviour, R-3).
@@ -388,11 +438,11 @@ proposal vehicle; this plan only specifies it.
 ## 1. Scope & goals
 
 What the user can do that they couldn't: remove an account whose
-boards are still bound — the card's Remove confirms with the affected
-boards NAMED, and on confirmation unbinds every board bound through
-any of the account's connectors, then removes the account (config
-entries, live actors, stored secret). Boards stay local with all
-content (recommended D3-A). Today Remove refuses typed
+boards are still bound — the card's Remove opens a destructive-confirm
+overlay NAMING every affected board, and on confirmation unbinds every
+board bound through any of the account's connectors, then removes the
+account (config entries, live actors, stored secret). Boards stay
+local with all content (ruled Q3-A). Today Remove refuses typed
 (`BindRefused`) in that situation and the user must hand-detach each
 board first.
 
@@ -409,9 +459,11 @@ Non-goals (each with a home):
   CLI surface never had account verbs.
 - **No change to per-board Disconnect** (`DetachConnector`): the
   single-board path is untouched.
-- **No overlay-list confirmation** unless the operator rules Q1 = B
-  (then this plan's §6 gains rows and chunk 2 is re-scoped by its
-  stage-1).
+- **No request-shape change**: the overlay's Confirm sends exactly
+  one `UiRequest::RemoveConnection { name, reply }` through the
+  existing seam (`settings_send_remove`,
+  `adapter/settings.rs:1577-1593`); the payload is untouched (ruled
+  Q4; verified against `requests.rs:792-799`).
 
 ## 2. Capability × surface matrix
 
@@ -446,13 +498,17 @@ a parser contract — do not rename or reorder columns. -->
 - **Priority**: P1
 - **Acceptance**:
   - AC-1: Given an account with N ≥ 1 live boards bound through its
-    connectors, When Remove is clicked, Then the card arms and the
-    strip's derived consequence names the count and titles — verified
-    by journey test (structural: the consequence field is non-empty;
-    no label-text assertion).
-  - AC-2: Given the armed card, When Confirm, Then exactly one
-    `UiRequest::RemoveConnection` dispatches (flag cleared pre-send) —
-    verified by journey test.
+    connectors, When Remove is clicked, Then the destructive-confirm
+    overlay opens listing EVERY affected board (title + connector;
+    the list scrolls when longer than the dialog allows — no cap, no
+    elision) and zero requests dispatch — verified by journey test
+    (structural: the overlay's title-list model is non-empty and its
+    length equals the affected count; no label-text assertion).
+  - AC-2: Given the open overlay, When Confirm, Then exactly one
+    `UiRequest::RemoveConnection` dispatches (armed flag cleared
+    pre-send) and the overlay closes — verified by journey test;
+    Cancel, Escape, and an outside scrim click each close the overlay
+    with zero dispatches.
   - AC-3: Given that request, When the app executes it, Then every
     affected board is unbound (binding + sync-status row gone, board
     row + tasks intact), the identity's connectors leave config and
@@ -495,8 +551,9 @@ a parser contract — do not rename or reorder columns. -->
 - **Priority**: P2
 - **Acceptance**:
   - AC-1: Given a kiosk mount with a bound account, When Remove is
-    clicked, Then the card arms with the same derived consequence and
-    zero dispatches — verified by kiosk-mount journey test.
+    clicked, Then the same destructive-confirm overlay opens with the
+    same affected-board list and zero dispatches — verified by
+    kiosk-mount journey test.
 
 ## 4. Journey specs
 
@@ -505,39 +562,39 @@ a parser contract — do not rename or reorder columns. -->
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
 | US-1/S1 | Settings view, account card | Open settings | — display only | Cards fold from live state; affected set derivable | No connectors: no card renders |
-| US-1/S2 | Account card Remove button | Click Remove | — display only (arm) | Card arms; strip shows derived consequence (count + titles); nothing sends | Stale index: silent absorb (settings.rs:1497-1511); lane busy: button disabled |
-| US-1/S3 | Armed ConfirmStrip | Click "Confirm remove" | `UiRequest::RemoveConnection` | Flag cleared pre-send; lane busy; exactly one send | Cancel disarms, dispatches nothing; stale confirm disarms silently |
+| US-1/S2 | Account card Remove button | Click Remove | — display only (arm) | The destructive-confirm overlay opens (window-level ModalDialogHost mount), listing EVERY affected board (title + connector; wraps, scrolls when longer than the dialog allows — no cap, no elision); initial focus rides the host's `initial-focus-index` (the dismiss-role Cancel autofocuses, the abort-confirm precedent, app-window.slint:2333-2336); walk mask arms (`walk-stops`) | Stale index: silent absorb (settings.rs:1497-1511); lane busy: Remove button disabled (`!busy`, settings-view.slint:1045-1051) |
+| US-1/S3 | Overlay Confirm / Cancel buttons (host `buttons` model → `DialogButton` → `TextButton(cta)`, always-bordered — the button rule) | Click Confirm — or Cancel / Escape / scrim click | Confirm: `UiRequest::RemoveConnection` | Confirm routes the armed subject's existing seam (`settings-remove-confirmed` → `settings_remove_confirmed` → `settings_send_remove`); flag cleared pre-send; lane busy; exactly one send; overlay closes | Cancel / Escape / outside click route the dismiss seam (`settings-remove-cancelled`), disarm, dispatch nothing, close the overlay; focus returns per the host's dismissal routing (PR #872 machinery, modal-dialog-host.slint:130-133); stale confirm disarms silently |
 | US-1/S4 | App lane (not visible) | — | `StateCommand::UnbindBoard` per affected board | Phase 0 derive → Phase 1 unbind all → Phase 2 per-connector overlay remove + detach + secret delete | Any unbind refusal (race): abort typed (`Gone`) BEFORE config/actor/secret change; account intact; re-run recovers |
-| US-1/S5 | Settings view + board bar | Observe | — display only | Fresh snapshot: identity's cards/rows gone; every affected board renders unbound, content intact; other identities untouched | Phase-2 failure stories as today (overlay IO, best-effort detach/secret warn) |
+| US-1/S5 | Settings view + board bar | Observe | — display only | Fresh snapshot: identity's cards/rows gone; every affected board renders unbound, content intact; other identities untouched | Phase-2 failure stories as today (config IO, best-effort detach/secret warn) |
 
 ### US-2 — Remove an unbound account (unchanged)
 
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
-| US-2/S1 | Account card Remove button | Click Remove | — display only (arm) | Card arms; static copy (no boards to name) | Stale index silent absorb |
+| US-2/S1 | Account card Remove button | Click Remove | — display only (arm) | Card arms; the ConfirmStrip keeps today's static copy (no boards to name — Q1b) | Stale index silent absorb |
 | US-2/S2 | Armed ConfirmStrip | Confirm | `UiRequest::RemoveConnection` | Exactly one send; choreography as today (no affected set) | Existing failure stories (ui_settings.rs:909 test stays green) |
 
 ### US-3 — Kiosk parity
 
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
-| US-3/S1 | Kiosk settings, account card Remove | Click Remove | — display only (arm) | Same arm + derived consequence as desktop; nothing sends | Same stale/busy escapes as US-1/S2 |
+| US-3/S1 | Kiosk settings, account card Remove | Click Remove | — display only (arm) | Same destructive-confirm overlay with the same affected-board list as desktop; nothing sends | Same stale/busy escapes as US-1/S2 |
 
 ## 5. Interaction flows
 
 ```mermaid
 flowchart TD
     A[Settings view: account card] -->|remove-clicked: arm| B{live boards bound?}
-    B -->|no| C[Strip: static copy]
-    B -->|yes| D[Strip: derived consequence — count + titles]
+    B -->|no| C[ConfirmStrip: today's static copy]
+    B -->|yes| D[Destructive-confirm overlay: every affected board listed — wraps, scrolls, no cap]
     C -->|remove-confirmed| E[UiRequest::RemoveConnection]
-    D -->|remove-confirmed| E
+    D -->|overlay Confirm: remove-confirmed| E
     C -->|remove-cancelled| A
-    D -->|remove-cancelled| A
+    D -->|Cancel / Escape / scrim click: remove-cancelled| A
     E --> F[Phase 0: derive affected set]
     F --> G[Phase 1: UnbindBoard x N — engine]
     G -->|refusal: race| H[Abort typed Gone — account intact]
-    G -->|all unbound| I[Phase 2: overlay remove x connectors, detach, secret delete]
+    G -->|all unbound| I[Phase 2: config remove x connectors, detach, secret delete]
     I --> J[Fresh snapshot: cards gone, boards local]
 ```
 
@@ -545,16 +602,20 @@ flowchart TD
 
 <!-- One row per NEW or CHANGED affordance. Header row is a parser
 contract — do not rename or reorder columns. Callbacks are spelled
-exactly as the slint callback (kebab-case). All three rows' callbacks
-EXIST today; the delta is the derived consequence field and the
-message binding. Test cells nominate repo-relative
-file::token; §8 maps the plan-invented names. -->
+exactly as the slint callback (kebab-case). W-1/W-3/W-4's callbacks
+EXIST today; W-2/W-5/W-6 name NEW seams (the overlay mount bit, the
+affected-board fold, the bordered strip buttons) whose exact slint
+names chunk 2's stage-2 settles per these shapes. Test cells nominate
+repo-relative file::token; §8 maps the plan-invented names. -->
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | crates/taskboard-ui-slint/ui/views/settings-view.slint | ConfirmStrip (account card) | settings-remove-clicked | adapter/settings.rs settings_remove_item (arm) + connection_items_model (fold) | — | — display only (arming dispatches nothing) | ItemAddr::Account (replies.rs:95) | US-1/S2, US-2/S1, US-3/S1 | crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us1_s2_the_armed_strip_folds_the_affected_boards |
-| W-2 | crates/taskboard-ui-slint/ui/views/settings-view.slint | ConfirmStrip (account card) | settings-remove-confirmed | adapter/settings.rs settings_remove_confirmed → settings_send_remove | — | UiRequest::RemoveConnection | ItemAddr::Account vs armed address (settings.rs:1523-1561) | US-1/S3, US-2/S2 | crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us1_s3_confirm_routes_one_remove_for_a_bound_account |
-| W-3 | crates/taskboard-ui-slint/ui/views/settings-view.slint | ConnectionItem.remove-consequence (new field, display-only) | — | adapter/settings.rs connection_items_model (derive from live state per push) | — | — display only | index-aligned with the item list (settings.rs:428-497) | US-1/S2 | crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us1_s2_the_armed_strip_folds_the_affected_boards |
+| W-1 | crates/taskboard-ui-slint/ui/views/settings-view.slint | TextButton "Remove" (account card header) | settings-remove-clicked | adapter/settings.rs settings_remove_item (arm) — extended: when the addressed ItemAddr::Account has bound boards, ALSO arm the overlay mount bit | — | — display only (arming dispatches nothing) | ItemAddr::Account (replies.rs:95) | US-1/S2, US-2/S1, US-3/S1 | crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us1_s2_remove_on_a_bound_account_opens_the_cascade_overlay |
+| W-2 | crates/taskboard-ui-slint/ui/app-window.slint + a new overlay body composition (ui/compositions/, name settled by stage-2; the export-dialog mount is the precedent, app-window.slint:2143-2176) | ModalDialogHost, kind: confirm — scrim click dismisses (modal-dialog-host.slint:199-205), Escape routes the root capture + action layer (host carries no key handlers, modal-dialog-host.slint:16-18), panel height capped at the viewport floor (modal-dialog-host.slint:234-235), focus return per the dismissal routing (modal-dialog-host.slint:130-133) | settings-remove-confirmed / settings-remove-cancelled (the existing callbacks; the host's button-invoked/dismissed route onto them — app-window.slint:338-343 wiring, :955-957) | new SettingsFacts overlay-mount bit + affected-titles model, set by settings_remove_item, cleared by settings_remove_confirmed / settings_remove_cancelled | — | — display only (the mount dispatches nothing) | window-level mount gated on the facts bit; `initial-focus-index` from `models::initial_focus_index` (models.rs:4312) — the dismiss-role Cancel autofocuses (abort-confirm precedent, app-window.slint:2333-2336); `walk-stops` = body stops + button row | US-1/S2, US-3/S1 | crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us1_s2_remove_on_a_bound_account_opens_the_cascade_overlay |
+| W-3 | overlay buttons row (host `buttons` model → DialogButton → TextButton emphasis: cta — always-bordered, the button rule) | DialogButton (modal-dialog-host.slint:66-92) | settings-remove-confirmed | adapter/settings.rs settings_remove_confirmed → settings_send_remove (settings.rs:1523-1593) — UNCHANGED seam, armed ItemAddr::Account | — | UiRequest::RemoveConnection | ItemAddr::Account vs armed address (settings.rs:1523-1561) | US-1/S3, US-2/S2 | crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us1_s3_confirm_routes_one_remove_for_a_bound_account |
+| W-4 | overlay dismiss affordances (Cancel button, Escape, scrim click) | ModalDialogHost dismissal layer, kind: confirm → `dismissed` (modal-dialog-host.slint:199-205) | settings-remove-cancelled | adapter/settings.rs settings_remove_cancelled (disarm, clear the overlay bit, zero dispatch) | — | — display only | armed ItemAddr::Account cleared | US-1/S3 | crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us1_s3_cancel_escape_and_scrim_dismiss_without_dispatching |
+| W-5 | crates/taskboard-ui-slint/ui/views/settings-view.slint / adapter/settings.rs | Affected-board fold (display-only model: count + per-board title/connector; long titles WRAP — Q1a: no cap, no elision; the overlay body's list scrolls when longer than the dialog allows) | — | adapter/settings.rs connection_items_model (derive from live state per push — r4 D39 §2.3; the same live-board predicate shape the app's derive uses) | — | — display only | index-aligned with the item list (settings.rs:428-497) | US-1/S2 | crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us1_s2_remove_on_a_bound_account_opens_the_cascade_overlay |
+| W-6 | crates/taskboard-ui-slint/ui/widgets/confirm-strip.slint | ConfirmStrip text-style branch (:117-126) — the pair renders over TextButton's ALWAYS-ON-BORDER treatment (compact/normal or cta; stage-2 settles which, both satisfy the rule per text-button.slint:94-101) instead of regular/normal's hover-only border | — | — (widget-internal; all text-style consumers adopt with no per-site edits: settings-view.slint:1057, 1232, 1349, 1387; status-panel.slint:268) | — | — display only | — | US-2/S1 (the zero-bound strip's buttons become bordered) | crates/taskboard-ui-slint/tests/widget_framework_probe_tests.rs::the_confirm_strip_text_buttons_carry_an_always_on_border |
 
 ## 7. Command-contract delta
 
@@ -570,40 +631,52 @@ imply. Header row is a parser contract. -->
 
 ## 8. Verification plan
 
-- **At plan time (2026-12-12, the rulings-recording pass)**:
+- **At plan time (2026-12-12, the Q1-ruling revision pass)**:
   `scripts/ux-coverage.sh .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md --root <worktree>` (no
-  `--gate`) reads **checks: 19, FOUND: 7, MISSING: 8, BOUND: 2,
-  INVENTORY-MISS: 2, AMBIGUOUS: 0, WAIVED: 0, UNNOMINATED: 0**.
-  The 8 MISSING rows are the not-yet-written journey/seam tests
-  (chunk 1 and chunk 2's deliverables — the expected pre-dispatch
-  steady state); the 2 BOUND rows are the pre-existing journey
-  tests the plan maps to; the 2 INVENTORY-MISS rows are the new
-  `settings-remove-confirmed` callback (the callback does not
-  exist yet — it is chunk 2's deliverable, and the inventory row
-  lands with it). Zero UNNOMINATED/AMBIGUOUS.
+  `--gate`) reads **checks: 24, FOUND: 13, MISSING: 9, BOUND: 2,
+  INVENTORY-MISS: 0, AMBIGUOUS: 0, WAIVED: 0, UNNOMINATED: 0**.
+  The 9 MISSING rows are the not-yet-written journey/seam/probe
+  tests (chunk 1 and chunk 2's deliverables — the expected
+  pre-dispatch steady state); the 2 BOUND rows are the pre-existing
+  journey tests the plan maps to. Zero UNNOMINATED/AMBIGUOUS/
+  INVENTORY-MISS (all W-row callbacks resolve to
+  `app-window.slint:338-343` and the seam inventory).
 - **Journey tests** (step-ID-named, in
   `crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs`):
-  - `us1_s2_the_armed_strip_folds_the_affected_boards` (new) — bound
-    fixture: arm renders, the consequence field is non-empty, zero
-    dispatches. Structural asserts only (no label-text assertions).
+  - `us1_s2_remove_on_a_bound_account_opens_the_cascade_overlay`
+    (new) — bound fixture: the overlay mount bit arms, the
+    affected-titles model is non-empty and its length equals the
+    affected count (Q1a: every board, no cap), zero dispatches.
+    Structural asserts only (no label-text assertions).
   - `us1_s3_confirm_routes_one_remove_for_a_bound_account` (new) —
-    bound fixture: exactly one `RemoveConnection`, flag cleared
-    pre-send, lane busy, re-click cannot re-dispatch (the us2_s1
-    grammar on a bound fixture).
-  - `us3_s1_kiosk_remove_arms_with_the_same_consequence` (new) —
-    kiosk mount, arm + consequence, zero dispatches.
+    bound fixture: the overlay's Confirm dispatches exactly one
+    `RemoveConnection`, flag cleared pre-send, lane busy, re-click
+    cannot re-dispatch (the us2_s1 grammar on a bound fixture), the
+    overlay bit clears.
+  - `us1_s3_cancel_escape_and_scrim_dismiss_without_dispatching`
+    (new) — bound fixture: Cancel, Escape, and a scrim click each
+    clear the overlay bit, dispatch nothing (typed request-counter
+    assertion), and restore focus.
+  - `us3_s1_kiosk_remove_opens_the_same_overlay` (new) — kiosk
+    mount, the same overlay + list, zero dispatches.
+  - `the_confirm_strip_text_buttons_carry_an_always_on_border` (new,
+    widget probe in
+    `crates/taskboard-ui-slint/tests/widget_framework_probe_tests.rs`,
+    W-6) — the text-style strip's border-width reads
+    `Theme.focus-ring-width` while unhovered/unfocused (the button
+    rule); the icon-style branches are untouched.
 
   Step-token mappings (§4 steps whose evidence is another row's test —
   the #768/#1285 grammar; planning-time state: the planned-test
   targets read MISSING until their chunk lands, the existing-test
   targets read BOUND now):
 
-bound-test: US-1/S1 -> crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us1_s2_the_armed_strip_folds_the_affected_boards
+bound-test: US-1/S1 -> crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us1_s2_remove_on_a_bound_account_opens_the_cascade_overlay
 bound-test: US-1/S4 -> crates/taskboard-app/tests/services/ui_settings.rs::account_removal_cascades_unbinds_all_and_removes_the_identity
 bound-test: US-1/S5 -> crates/taskboard-app/tests/services/ui_settings.rs::account_removal_cascades_unbinds_all_and_removes_the_identity
 bound-test: US-2/S1 -> crates/taskboard-ui-slint/tests/journeys/files_roster_and_sync_journeys.rs::us2_s1_remove_arms_then_confirm_sends_exact_request_once
 bound-test: US-2/S2 -> crates/taskboard-ui-slint/tests/journeys/files_roster_and_sync_journeys.rs::us2_s1_remove_arms_then_confirm_sends_exact_request_once
-bound-test: US-3/S1 -> crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us3_s1_kiosk_remove_arms_with_the_same_consequence
+bound-test: US-3/S1 -> crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us3_s1_kiosk_remove_opens_the_same_overlay
 - **Seam tests** (app level,
   `crates/taskboard-app/tests/services/ui_settings.rs`):
   - `account_removal_cascades_unbinds_all_and_removes_the_identity`
@@ -630,9 +703,20 @@ bound-test: US-3/S1 -> crates/taskboard-ui-slint/tests/journeys/kiosk_and_accoun
   output), never message text.
 - **Kiosk gates**: US-3/S1 renders the same armed affordance on a
   kiosk mount; no kiosk-specific absence (R-3).
-- **Manual**: whether the elided long-list wording reads well at 0.5
-  scale — judged from the mockup sheet (§A.3) at ruling time and by
-  the stage-3 walkthrough; not machine-assertable.
+- **Manual**: whether the wrapping, scrolling title list reads well at
+  0.5 scale — judged from the mockup sheet (§A.3, ruled 2026-12-12)
+  at ruling time and by the stage-3 walkthrough; not
+  machine-assertable.
+- **Goldens (chunk 2)**: the cascade overlay is a NEW user-visible
+  surface — one NEW golden snapshot is added for it
+  (e.g. `settings-account-cascade-overlay-1.0-1000.png`, captured in
+  `golden_visuals.rs` with a hermetic bound-account + armed fixture;
+  a new capture, never a re-baseline). The committed settings goldens
+  stay pixel-identical (resting cards; the overlay is transient), and
+  the confirm-strip danger/success goldens stay pixel-identical
+  (icon-style branches untouched by W-6). Any other golden diff
+  needs the recorded cause per §C.6 — an unexplained diff is a
+  BLOCKER.
 
 **Test-root**: journey tests default to
 `crates/taskboard-ui-slint/tests/`; the app-level seam tests above are
@@ -656,17 +740,19 @@ nominated by repo-relative path in §6/here.
 | Chunk | Origin slice | Branch | Covers | UX coverage | Size |
 |---|---|---|---|---|---|
 | 1 | Part A §A.2 D2/D3/D4 + Part B US-1/S4-S5, US-2/AC-2 (§4 US-1, §7, §8 seam tests) | `feat/sync-account-cascade-remove` | `taskboard-app/src/ui_requests.rs` (+ extracted derive/unbind seams): derive affected set, Phase-1 unbind-all with abort law, Phase-2 unchanged; rewrite the guard test; derive/abort/content tests. Non-goals: no UI change, no slint/adapter edits, no new SettingsError variant (Q5 ruled reuse `Gone`) | US-1/S4-S5 (app level), W rows: none (engine/app chunk — the journey's dispatch half) | M |
-| 2 | Part A §A.2 D1 + Part B US-1/S2-S3, US-2/S1, US-3 (§4, §6 W-1..W-3) | `feat/ui-account-cascade-confirm` | `settings-view.slint` (new `remove-consequence` field + strip message binding), `adapter/settings.rs` (fold), journey tests us1_s2/us1_s3/us3_s1. Non-goals: no app-behavior change, no new callbacks, no overlay (unless Q1 rules B) | US-1/S2-S3, US-2/S1, US-3/S1; W-1..W-3 | S-M |
+| 2 | Part A §A.2 D1 (ruled B) + Part B US-1/S2-S3, US-2/S1, US-3 (§4, §6 W-1..W-6) | `feat/ui-account-cascade-confirm` | the destructive-confirm overlay (window-level ModalDialogHost mount in `app-window.slint` + new body composition, per §6 W-2's conventions), the affected-board fold in `adapter/settings.rs` (W-5), the overlay seams on `SettingsFacts`, the ConfirmStrip text-style border change (W-6, `confirm-strip.slint`), the journey tests us1_s2/us1_s3 x2/us3_s1 + the W-6 widget probe, the NEW overlay golden. Non-goals: no app-behavior change (chunk 1's), no `UiRequest`/`StateCommand` shape change (§7), no new `SettingsError` variant | US-1/S2-S3, US-2/S1, US-3/S1; W-1..W-6 | M |
 
 **Dependency graph**: chunk 1 and chunk 2 touch disjoint files and are
-order-independent in principle; DEFAULT is serial 1 → 2 (chunk 2's
-journey fixtures read the landed semantics for their comments; both
-may run concurrently within the ≤3 cap if the operator wants speed).
-Human gates: chunk 1's gate is SATISFIED — rulings Q2/Q3/Q4/Q5 were
-recorded on #700 on 2026-12-12 (all yes);
-chunk 2's gate — ruling Q1 via the mockup sheet (§A.3) — is still
-OPEN. Chunk 2 may
-start its stage-1 (which builds the sheet) before chunk 1 merges.
+order-independent; chunk 2 does NOT need chunk 1 landed first (its
+journey fixtures answer the request lane hermetically — the us2_s1
+pattern). DEFAULT stays serial 1 → 2 (chunk 2's test comments read
+the landed semantics; both may run concurrently within the ≤3 cap if
+the operator wants speed). Human gates: BOTH SATISFIED — rulings
+Q2/Q3/Q4/Q5 were recorded on #700 on 2026-12-12 (all yes), and Q1 was
+ruled from the mockup sheet on 2026-12-12 (option B + Q1a + Q1b + the
+button rule). Chunk 2's stage-1 planning is satisfied by this
+revision (§C.4) — the dispatcher may dispatch chunk 2's stage 2
+directly from the revised plan.
 
 **Dispatch mechanics**: one agent session per prompt, in order
 (N.1 → N.2 → N.3 within a chunk); never two agents share a worktree.
@@ -821,49 +907,58 @@ Report: verdict, findings (functional + mandate), what you fixed, PR URL, worktr
 
 ## C.4 Chunk 2 — UI confirmation (`feat/ui-account-cascade-confirm`)
 
-- **Covers**: the new `remove-consequence` field on `ConnectionItem`
-  (`settings-view.slint:132`), the strip message binding
-  (`settings-view.slint:1056-1065`), the adapter fold in
-  `connection_items_model`
-  (`adapter/settings.rs:421-497`), the three journey tests of Part B
-  §8. Non-goals: no app-behavior change (chunk 1's), no new slint
-  callbacks (the arm/confirm grammar is reused verbatim), no overlay
-  surface (unless Q1 rules option B — then this chunk's stage-1
-  re-scopes §6 rows first), no goldens re-baseline (§E: none
-  expected).
-- **Acceptance**: the three journey tests exist and pass;
-  `us2_s1_remove_arms_then_confirm_sends_exact_request_once` stays
-  green unmodified; `scripts/ux-coverage.sh
+- **Covers** (re-scoped 2026-12-12 for ruled Q1 = B): the
+  destructive-confirm overlay — the window-level ModalDialogHost
+  mount in `app-window.slint` following the export-dialog protocol
+  (`app-window.slint:2143-2176`: `if (bit): ModalDialogHost { open:
+  true; kind: DialogKind.confirm; body-preferred-width; walk-stops;
+  viewport-floor: status.y; buttons [...]; button-invoked;
+  dismissed; }`), a new overlay body composition listing EVERY
+  affected board (title + connector; wraps, the list scrolls when
+  longer than the dialog allows — Q1a), the affected-board fold in
+  `connection_items_model` (`adapter/settings.rs:421-497`) + the
+  overlay mount bit on `SettingsFacts`, the ConfirmStrip text-style
+  border change (`confirm-strip.slint:117-126`, the button rule),
+  the journey tests + W-6 widget probe of Part B §8, and the NEW
+  overlay golden. Confirm/cancel/dismiss route the EXISTING
+  `settings-remove-confirmed` / `settings-remove-cancelled`
+  callbacks (`app-window.slint:338-343, 955-957`) and adapter seams
+  (`settings_remove_confirmed`/`settings_remove_cancelled`,
+  `settings.rs:1497-1534`), extended to also clear the overlay bit;
+  Confirm sends exactly one `UiRequest::RemoveConnection` via the
+  unchanged `settings_send_remove` (`settings.rs:1577-1593`) — no
+  request-shape change (§7). Non-goals: no app-behavior change
+  (chunk 1's), no new `SettingsError` variant, no
+  `UiRequest`/`StateCommand` shape change, no golden re-baseline
+  (the one new overlay golden is a new capture, §8).
+- **Acceptance**: the four journey tests and the W-6 widget probe
+  exist and pass; `us2_s1_remove_arms_then_confirm_sends_exact_request_once`
+  stays green unmodified; `scripts/ux-coverage.sh
   .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md
-  --gate` exits 0 from the worktree; seam inventory unchanged (no new
-  callbacks); the settings goldens unchanged (or re-baselined ONLY
-  with the recorded cause per §E).
+  --gate` exits 0 from the worktree; the settings goldens and the
+  confirm-strip goldens unchanged (the ONLY allowed golden delta is
+  the NEW overlay capture); the overlay follows the ModalDialogHost
+  conventions cited in §6 W-2 (scrim click → dismiss, Escape via the
+  root capture layer, focus return on dismissal, `walk-stops` armed
+  mask, `initial-focus-index` autofocus of the dismiss-role Cancel).
 
-**Prompt 2.1 (planning):**
-
-```text
-You are the stage-1 PLANNING agent for chunk 2 of the account-removal cascade dispatch ("UI confirmation", branch feat/ui-account-cascade-confirm) in the taskboard repo at /home/viktoria/src/taskboard.
-
-PRECONDITIONS: (a) issue #700 carries the operator's ruling for Q1 (confirmation form) per .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md §A.2-§A.3 — the ruling was asked via the HTML mockup sheet built from §A.3's specification; if the sheet was never built or the ruling is missing, build/refresh the sheet per §A.3 first (commit it under .artifacts/reports/ on YOUR branch) and STOP for the operator instead of planning implementation. (b) If the ruling is NOT option A (adaptive strip), do not plan the strip fold — record the deviation and re-scope Part B §6 rows per the ruling before anything else.
-
-1. Read AGENTS.md (§7's mockup law included), the dispatch plan .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md Part B in full (§3 US-1/US-2/US-3, §4 journey tables, §6 wiring rows W-1..W-3 — normative), docs/ux_planning.org (§2.3 naming/binding law).
-2. Read the current seams you will extend: crates/taskboard-ui-slint/ui/views/settings-view.slint (ConnectionItem struct at :132, the account header row at :1020-1070 — Remove button and ConfirmStrip), crates/taskboard-ui-slint/src/adapter/settings.rs (connection_items_model at :421-497, settings_remove_item at :1497, settings_remove_confirmed at :1528, settings_send_remove at :1578), and the tests you must not break: crates/taskboard-ui-slint/tests/journeys/files_roster_and_sync_journeys.rs (us2_s1 at :186 — stays green unmodified), crates/taskboard-ui-slint/tests/inventory/seam_inventory.rs (:177-178, :440 — no new callbacks in option A), crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs (settings goldens at :1370-1387 — expected unchanged, see dispatch plan §E).
-3. Run scripts/worktree-doctor.sh from the project root /home/viktoria/src/taskboard first (nonzero exit: STOP and report), then create the worktree with git worktree add -b feat/ui-account-cascade-confirm ../taskboard-WT-feat-ui-account-cascade-confirm origin/main (never without -b, never off local main).
-4. Write a detailed TDD-first plan at .artifacts/plans/<today>-account-cascade-ui-plan.md settling: the fold's exact placement in connection_items_model (deriving the affected set from live state with the same live-board predicate the app uses — name where that predicate shape lives so UI and app cannot drift), the new ConnectionItem field's name/type and its blank-clone default, the strip's message binding (option A) — display-only, no dispatch change, the three journey tests of Part B §8 with structural (never text) assertions and the us2_s1 test-alias line for §8, and the kiosk-mount fixture for us3_s1. Resolve every open question with a recorded decision; deviations need a recorded reason.
-5. Commit it as: docs(plan): account-cascade chunk-2 UI plan. Do not implement; do not push.
-6. Backlog issues: open/comment on `backlog:` GitHub issues autonomously for any out-of-scope finding (AGENTS §7 standing authorization) — "no push" never means "no issues"; list the issue numbers in your report.
-
-Report: plan path, decisions, risks, estimated diff size.
-```
+**Prompt 2.1 (planning):** NOT DISPATCHED — chunk 2's stage-1
+planning is satisfied by the 2026-12-12 revision of this dispatch
+plan (the Q1 ruling is recorded, §6 W-1..W-6 re-scoped for the
+overlay with the ModalDialogHost conventions cited, the tests and
+goldens are named in §8, and the button-widget decision is settled
+in the rulings block). The dispatcher dispatches stage 2 directly
+from the revised plan (prompt 2.2 below); a stage-1 session is
+run only if stage 2 hits a question this plan does not settle.
 
 **Prompt 2.2 (implementation):**
 
 ```text
-You are the stage-2 IMPLEMENTATION agent for chunk 2 of the account-removal cascade dispatch ("UI confirmation", branch feat/ui-account-cascade-confirm).
+You are the stage-2 IMPLEMENTATION agent for chunk 2 of the account-removal cascade dispatch ("UI confirmation — the destructive-confirm overlay", branch feat/ui-account-cascade-confirm).
 
-1. Read AGENTS.md, the dispatch plan .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md Part B (§4, §6 W-1..W-3, §8 — normative), and the stage-1 plan (.artifacts/plans/*account-cascade-ui*-plan.md) in the worktree ../taskboard-WT-feat-ui-account-cascade-confirm (branch feat/ui-account-cascade-confirm). Recreate the worktree on that branch if missing (worktree-doctor first; landed-branch rule: work <branch>-v2 off fetched origin/main instead).
-2. Implement exactly per the approved plan, TDD (the three journey tests first), every commit standalone. Hard rules: the UI stays a dumb client — the fold reads live state per push, nothing caches in the VM; no new slint callbacks; no dispatch on arm; the arm/confirm grammar (pre-send clear, stale absorb, busy gating) is reused verbatim; structural test assertions only — never assert message/status/label text (AGENTS §5); embed journey-step tokens in test names (us1_s2_*, us1_s3_*, us3_s1_*); no sleeps; SPDX headers on new files.
-3. Run the fast gate: pre-commit hooks automatic; scripts/run-quality-gates.sh cargo nextest run --workspace green. Then run scripts/ux-coverage.sh .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md --gate from the worktree — MISSING on a claimed row is not done; resolve every row before reporting.
+1. Read AGENTS.md, the dispatch plan .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md Part B (§4, §6 W-1..W-6, §8 — normative; the top rulings block records the operator's Q1 = B, Q1a all-titles-scrolling, Q1b approved copy, and the button-widget rule) in the worktree ../taskboard-WT-feat-ui-account-cascade-confirm (branch feat/ui-account-cascade-confirm). Recreate the worktree on that branch if missing (worktree-doctor first; landed-branch rule: work <branch>-v2 off fetched origin/main instead). There is no stage-1 plan for this chunk — this dispatch plan's revision IS the stage-1 output; raise a question with the dispatcher only if something it names is unsettled.
+2. Implement exactly per the plan, TDD (the Part B §8 journey tests and the W-6 widget probe first, watching them fail for the right reason), every commit standalone. Hard rules: the UI stays a dumb client — the affected-board fold reads live state per push (r4 D39 §2.3), nothing caches in the VM; Confirm sends exactly one UiRequest::RemoveConnection through the UNCHANGED settings_send_remove seam (no request-shape change); the arm/confirm grammar (pre-send clear, stale absorb, busy gating) is reused verbatim; the overlay mounts window-level per §6 W-2 (export-dialog protocol, kind: confirm, scrim click dismisses, Escape via the root capture layer, initial-focus-index autofocuses the dismiss-role Cancel, walk-stops armed); the overlay list shows EVERY affected board, wraps long titles, and scrolls when longer than the dialog allows — no cap, no elision (Q1a); the zero-bound card keeps today's ConfirmStrip with its static copy (Q1b); ConfirmStrip's text-style branch adopts the always-on-border TextButton treatment (the button rule); structural test assertions only — never assert message/status/label text (AGENTS §5); embed journey-step tokens in test names (us1_s2_*, us1_s3_*, us3_s1_*); no sleeps; SPDX headers on new files.
+3. Run the fast gate: pre-commit hooks automatic; scripts/run-quality-gates.sh cargo nextest run --workspace green. Then run scripts/ux-coverage.sh .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md --gate from the worktree — MISSING on a claimed row is not done; resolve every row before reporting. Add the NEW overlay golden capture (a new snapshot in golden_visuals.rs with a hermetic bound-account + armed fixture — never a re-baseline of existing goldens).
 4. Bookkeeping: none in this chunk (the dispatcher owns #700's closure at merge).
 5. No push, no PR — shipping is stage 3's last task. Never push to or merge main.
 6. Backlog issues: open/comment on `backlog:` GitHub issues autonomously for any out-of-scope finding (AGENTS §7 standing authorization) — "no push" never means "no issues"; list the issue numbers in your report.
@@ -879,9 +974,9 @@ Report: per-gate results, the ux-coverage verdict, any deviation from the plan a
 You are the stage-3 REVIEW agent for chunk 2 of the account-removal cascade dispatch (branch feat/ui-account-cascade-confirm).
 
 1. Read AGENTS.md, the dispatch plan .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md (Part B in full; the code-quality mandate below and the UX completeness mandate below apply to you), and the stage-1 plan; then begin by rebasing onto main — git fetch origin --prune, rebase onto origin/main (the rebase dance; push --force-with-lease only if history was rewritten) — then review the full branch diff versus the post-rebase base in ../taskboard-WT-feat-ui-account-cascade-confirm.
-2. Functional focus — this chunk's specific traps: (a) the consequence fold must derive from LIVE state per push (r4 D39 §2.3) — a fold cached on the VM or computed at arm-click time goes stale against mid-session binds; (b) the fold's live-board predicate must match the app's exactly (!deleted && !archived && remote.connector in the identity's connector names) — UI/app drift shows a consequence the app will not act on; (c) the armed-strip grammar must be untouched: arm dispatches nothing, flag cleared BEFORE the send, stale confirm disarms silently (us2_s1 must stay green unmodified); (d) no text assertions in the new tests — structure only (AGENTS §5); (e) the settings goldens must be pixel-identical (the armed state is transient and goldens never capture it) — any golden change needs the recorded cause per dispatch plan §E, and an unexplained golden diff is a BLOCKER; (f) the fold runs for every card on every push — it must stay O(boards), no per-frame allocation churn on the kiosk budget.
+2. Functional focus — this chunk's specific traps: (a) the affected-board fold must derive from LIVE state per push (r4 D39 §2.3) — a fold cached on the VM or computed at arm-click time goes stale against mid-session binds; (b) the fold's live-board predicate must match the app's exactly (!deleted && !archived && remote.connector in the identity's connector names) — UI/app drift shows boards in the overlay the app will not unbind, or hides ones it will; (c) the overlay must follow the ModalDialogHost conventions, not re-declare them: kind confirm (scrim click dismisses, modal-dialog-host.slint:199-205), no key handlers in the host (Escape via the root capture + action layer, modal-dialog-host.slint:16-18), initial-focus-index autofocuses the dismiss-role Cancel (abort-confirm precedent, app-window.slint:2333-2336), focus return on dismissal (modal-dialog-host.slint:130-133), the panel height cap respected so the list scrolls INSIDE the body instead of overflowing (modal-dialog-host.slint:234-235); (d) the arm/confirm grammar must be untouched: arm dispatches nothing, the armed flag cleared BEFORE the send, stale confirm disarms silently (us2_s1 must stay green unmodified); Confirm dispatches exactly ONE RemoveConnection — a double dispatch from Confirm + scrim-click racing is a BLOCKER; (e) Q1a: the list must contain EVERY affected board — a cap, an elision, or a non-scrolling clipped list is a finding; (f) the button rule: ConfirmStrip's text-style pair renders the always-on-border TextButton treatment, and the overlay's buttons ride the host's DialogButton (cta) — an unbordered dialog button is a finding; (g) no text assertions in the new tests — structure only (AGENTS §5); (h) goldens: settings and confirm-strip goldens pixel-identical, the ONLY allowed delta the NEW overlay capture — an unexplained golden diff is a BLOCKER; (i) the fold runs for every card on every push — it must stay O(boards), no per-frame allocation churn on the kiosk budget.
 3. Code-quality mandate: beyond functional review, evaluate (a) code quality: naming, comment discipline (comments state constraints, not narration), idiomatic use of the approved stack, no dead code or speculative generality, test quality per AGENTS §5; (b) the Single Responsibility Principle: the crate-role boundaries of AGENTS §2 are the SRP line — a boundary violation is an SRP violation; (c) a single level of abstraction per function body: a function either orchestrates named operations or works in primitive data, never mixes. Findings are fixed on the branch like any other finding.
-4. UX completeness mandate: re-run scripts/ux-coverage.sh .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md --gate from the worktree (MISSING on a claimed row is a finding); then execute the walkthrough protocol (docs/ux_planning.org) over every P1 story (US-1, US-2): the four walkthrough questions per journey step with evidence, then the six-heuristic pass over the touched surface (the account card + armed strip). BLOCKER/MAJOR findings are fixed on the branch; MINOR findings become backlog issues.
+4. UX completeness mandate: re-run scripts/ux-coverage.sh .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md --gate from the worktree (MISSING on a claimed row is a finding); then execute the walkthrough protocol (docs/ux_planning.org) over every P1 story (US-1, US-2): the four walkthrough questions per journey step with evidence, then the six-heuristic pass over the touched surface (the account card + the cascade overlay, both palettes). BLOCKER/MAJOR findings are fixed on the branch; MINOR findings become backlog issues.
 5. Re-run the fast gate yourself (scripts/run-quality-gates.sh cargo nextest run --workspace per the discipline below); any failure is a finding.
 6. Fix every issue directly on the branch (amend/reword — no duplicate-subject fixups).
 7. Ship: push the branch, open the PR to main with gh, then report the URL — your scope ENDS at PR-open; you do NOT watch CI.
@@ -946,17 +1041,23 @@ existing tests' dispositions (one rewritten, one untouched-green).
 **Golden impact**: none (no UI change).
 
 **Chunk 2 traps**: live-state fold per push (no VM caching); UI/app
-predicate drift; armed-grammar invariants; no text assertions;
-O(boards) fold cost. **Tests**: the three journey tests + the us2_s1
-alias. **Golden impact**: **none expected** — the delta renders only
-in the armed strip, a transient state the golden capture
-(`golden_visuals.rs:1370-1387` opens the view, never arms) does not
-produce; the new `ConnectionItem` field defaults blank in the
-fixture. Stage 2 verifies `settings-1.0-600/1000/1500.png` and
-`settings-light-1.0-1000.png` pixel-identical; if a golden changes
-anyway, the ONLY acceptable cause is fixture interaction with the new
-field, re-baselined with that cause recorded in the PR description —
-never a silent re-baseline.
+predicate drift; the overlay re-declaring ModalDialogHost conventions
+instead of following them (§6 W-2 cites the file:lines); a double
+`RemoveConnection` dispatch from Confirm + dismissal racing; Q1a
+violations (cap/elision/non-scrolling list); unbordered dialog
+buttons (the operator's button rule); armed-grammar invariants; no
+text assertions; O(boards) fold cost. **Tests**: the four journey
+tests + the W-6 widget probe + the us2_s1 alias. **Golden impact**:
+one NEW golden for the overlay surface itself (a new capture in
+`golden_visuals.rs`, hermetic bound-account + armed fixture — never a
+re-baseline); the committed settings goldens
+(`settings-1.0-600/1000/1500.png`, `settings-light-1.0-1000.png`)
+stay pixel-identical (resting cards; the overlay is transient and
+`golden_visuals.rs:1370-1387` opens the view, never arms), and the
+confirm-strip danger/success goldens stay pixel-identical (W-6
+touches only the text-style branch; the ceremony strips are
+icon-style). Any OTHER golden change needs the recorded cause in the
+PR description — never a silent re-baseline.
 
 ## C.7 Completion bookkeeping
 
@@ -965,10 +1066,11 @@ never a silent re-baseline.
   dispatcher owns at-merge issue closures. Backlog #1843 (R-1: no CLI
   verb) and #1844 (D3-B alternative) stay open as the unscheduled
   queue entries.
-- **Deliberately not dispatched here**: the overlay-list confirmation
-  (lives or dies with ruling Q1); any delete-local-boards mode (D3-B,
-  backlog issue if the operator confirms D3-A); any remote-side
-  deletion (constraint, never work).
+- **Deliberately not dispatched here**: any delete-local-boards mode
+  (D3-B, ruled out; backlog #1844); any remote-side deletion
+  (constraint, never work). (The overlay-list confirmation was the
+  "lives or dies with Q1" item — Q1 ruled B on 2026-12-12, so it IS
+  dispatched, as chunk 2.)
 - **What opens next**: nothing scheduled — #700 is the last open
   item on the account-card surface; the backlog issues filed with
   this plan join the unscheduled queue.
@@ -977,21 +1079,25 @@ never a silent re-baseline.
 
 `scripts/ux-coverage.sh
 .artifacts/plans/2026-12-07-account-removal-cascade-dispatch-plan.md
---gate` was run from this worktree against the committed tree at
-`origin/main` ad268b9a. Verdict: **exit 1 — 19 checks: FOUND 9,
-BOUND 2, MISSING 8; AMBIGUOUS 0, INVENTORY-MISS 0, UNNOMINATED 0,
-WAIVED 0.** The plan is well-formed (no parse errors, no ambiguous
-ambient credits, no inventory misses — the W-1/W-2 callbacks resolve
-to `app-window.slint:322/326` and the seam inventory). Every one of
-the 8 MISSING rows is a nomination whose evidence test a NAMED chunk
-creates and is expected to be MISSING at planning time:
+--root <this worktree>` (no `--gate`) was re-run 2026-12-12 after
+the Q1-ruling revision, against the worktree whose UI tree is at
+the same state as `origin/main` (this branch carries docs only).
+Verdict: **24 checks: FOUND 13, BOUND 2, MISSING 9; AMBIGUOUS 0,
+INVENTORY-MISS 0, UNNOMINATED 0, WAIVED 0.** The plan is
+well-formed (no parse errors, no ambiguous ambient credits, no
+inventory misses — every W-row callback resolves to
+`app-window.slint:338-343` and the seam inventory). Every one of
+the 9 MISSING rows is a nomination whose evidence test a NAMED
+chunk creates and is expected to be MISSING at planning time:
 
-- US-1/S1, US-1/S2, US-1/S3, US-3/S1 → the three chunk-2 journey
+- US-1/S1, US-1/S2, US-1/S3, US-3/S1 → the four chunk-2 journey
   tests (Part B §8);
 - US-1/S4, US-1/S5 → chunk 1's rewritten app test
   `account_removal_cascades_unbinds_all_and_removes_the_identity`;
 - `account.remove cites US-1`, `account.remove.affected-unbind cites
-  US-1` → cleared when US-1's steps resolve (both chunks above).
+  US-1` → cleared when US-1's steps resolve (both chunks above);
+- W-3's `RemoveConnection` command row → resolved by chunk 2's
+  `us1_s3_confirm_routes_one_remove_for_a_bound_account`.
 
 US-2 is already fully covered by existing evidence (BOUND on the
 existing `us2_s1` journey test; story row FOUND). The gate re-runs at
