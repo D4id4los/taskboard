@@ -9,6 +9,7 @@
 
 #![allow(dead_code)]
 
+pub mod atlas_dump;
 pub mod driver;
 pub mod fake_engine;
 pub mod fixture;
