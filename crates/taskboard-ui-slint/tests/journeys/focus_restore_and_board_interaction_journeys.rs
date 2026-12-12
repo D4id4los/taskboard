@@ -12,7 +12,7 @@ use slint::ComponentHandle as _;
 use slint::Model as _;
 use support::driver::{JourneyDriver, SlintDriver};
 use support::fixture;
-use support::harness::Harness;
+use support::harness::{Harness, focused_carries};
 use taskboard_domain::{AppState, StateCommand};
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::keymap::stroke::parse;
@@ -34,43 +34,6 @@ fn focus_facts(harness: &Harness) -> (i32, i32, i32, i32, i32) {
         facts.get_target_b(),
         facts.get_nonce(),
     )
-}
-
-/// The focused item's element ids (the `focus_coverage` probe tier's
-/// structural address — no label text).
-fn focused_carries(harness: &Harness, element_id: &str) -> bool {
-    use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
-    use i_slint_core::window::WindowInner;
-    let focused = WindowInner::from_pub(harness.handle.window().window())
-        .focus_item
-        .borrow()
-        .upgrade();
-    let Some(item) = focused else {
-        return false;
-    };
-    let ids = |item: &ItemRc| {
-        let count = item.element_count().unwrap_or(0);
-        (0..count)
-            .filter_map(|index| item.element_type_names_and_ids(index))
-            .flatten()
-            .filter_map(|(_, id)| {
-                if id.is_empty() {
-                    None
-                } else {
-                    Some(id.clone())
-                }
-            })
-            .collect::<Vec<_>>()
-    };
-    // The runtime qualifies ids with their component ("AppWindow::
-    // key-root"); the probe's structural address is the bare id.
-    let chain = std::iter::successors(Some(item), |parent| {
-        parent.parent_item(ParentItemTraversalMode::StopAtPopups)
-    })
-    .flat_map(|item| ids(&item))
-    .map(|id| id.rsplit("::").next().unwrap_or(&id).to_owned())
-    .collect::<Vec<_>>();
-    chain.iter().any(|id| id == element_id)
 }
 
 /// Whether the focused element ITSELF carries the element id (no

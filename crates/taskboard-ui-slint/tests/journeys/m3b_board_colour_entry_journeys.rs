@@ -28,7 +28,7 @@ use crate::support;
 use slint::ComponentHandle as _;
 use support::driver::JourneyDriver as _;
 use support::fixture;
-use support::harness::{Harness, focus_stop};
+use support::harness::{Harness, focus_stop, focused_carries, settled_focused_rect};
 
 use slint::Model as _;
 use taskboard_domain::StateCommand;
@@ -65,50 +65,11 @@ fn mask_cursor(harness: &Harness) -> i32 {
         .get_cursor()
 }
 
-/// The focused item's element ids (the labels twin's structural
-/// address — the scope carries no accessible label under the testing
-/// backend's a11y tree, so the scope stop's landing is read through
-/// the element id, never label text).
-fn focused_carries(harness: &Harness, element_id: &str) -> bool {
-    use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
-    use i_slint_core::window::WindowInner;
-    let focused = WindowInner::from_pub(harness.handle.window().window())
-        .focus_item
-        .borrow()
-        .upgrade();
-    let Some(item) = focused else {
-        return false;
-    };
-    let ids = |item: &ItemRc| {
-        let count = item.element_count().unwrap_or(0);
-        (0..count)
-            .filter_map(|index| item.element_type_names_and_ids(index))
-            .flatten()
-            .filter_map(|(_, id)| {
-                if id.is_empty() {
-                    None
-                } else {
-                    Some(id.clone())
-                }
-            })
-            .collect::<Vec<_>>()
-    };
-    // The runtime qualifies ids with their component ("AppWindow::
-    // strip-panel-scope"); the structural address is the bare id.
-    let chain = std::iter::successors(Some(item), |parent| {
-        parent.parent_item(ParentItemTraversalMode::StopAtPopups)
-    })
-    .flat_map(|item| ids(&item))
-    .map(|id| id.rsplit("::").next().unwrap_or(&id).to_owned())
-    .collect::<Vec<_>>();
-    chain.iter().any(|id| id == element_id)
-}
-
 /// Focuses the strip's entry field: under the 2026-12-12 ruling the
 /// arm-time landing holds the panel scope, so the helper walks the
 /// masked stops until the field holds focus (the walk's stop 1, or
-/// the wrap from the tail). Returns the focused rect (the #1023-safe
-/// geometry seam, the `focus_stop` shape).
+/// the wrap from the tail). Returns the settled focused rect (the
+/// shared `settled_focused_rect` seam, the `focus_stop` shape).
 fn focus_field(harness: &mut Harness) -> (f32, f32, f32, f32) {
     for _ in 0..12 {
         if field_holds_focus(harness) {
@@ -121,23 +82,7 @@ fn focus_field(harness: &mut Harness) -> (f32, f32, f32, f32) {
         field_holds_focus(harness),
         "the strip's entry field is reachable through the walk"
     );
-    let mut previous: Option<(f32, f32, f32, f32)> = None;
-    let mut stable = 0;
-    for _ in 0..64 {
-        harness.driver.advance_time(0);
-        let current = harness.driver.focused_rect();
-        #[allow(clippy::float_cmp)] // exact quiescence contract
-        if current.is_some() && current == previous {
-            stable += 1;
-        } else {
-            stable = 0;
-        }
-        previous = current;
-        if stable >= 3 {
-            return previous.expect("a settled rect");
-        }
-    }
-    panic!("the entry field's rect settles within the deadline");
+    settled_focused_rect(harness, "entry field's")
 }
 
 /// The fixture board whose colour the strip arms over (the journey

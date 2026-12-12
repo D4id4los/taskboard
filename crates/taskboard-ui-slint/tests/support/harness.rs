@@ -499,37 +499,91 @@ where
     )
 }
 
+/// Whether the focused item — or any of its ancestors (the popup-safe
+/// parent walk) — carries the given element id: the structural
+/// address probe for stops that carry no accessible label under the
+/// testing backend's a11y tree (never label text). Shared by the
+/// focus-restore/board-interaction journeys and the board-colour
+/// strip's journeys (the Sonar new-code dedup; both tiers drive the
+/// same `Harness`).
+pub fn focused_carries(harness: &Harness, element_id: &str) -> bool {
+    use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
+    use i_slint_core::window::WindowInner;
+    let focused = WindowInner::from_pub(harness.handle.window().window())
+        .focus_item
+        .borrow()
+        .upgrade();
+    let Some(item) = focused else {
+        return false;
+    };
+    let ids = |item: &ItemRc| {
+        let count = item.element_count().unwrap_or(0);
+        (0..count)
+            .filter_map(|index| item.element_type_names_and_ids(index))
+            .flatten()
+            .filter_map(|(_, id)| {
+                if id.is_empty() {
+                    None
+                } else {
+                    Some(id.clone())
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    // The runtime qualifies ids with their component ("AppWindow::
+    // <element-id>"); the structural address is the bare id.
+    let chain = std::iter::successors(Some(item), |parent| {
+        parent.parent_item(ParentItemTraversalMode::StopAtPopups)
+    })
+    .flat_map(|item| ids(&item))
+    .map(|id| id.rsplit("::").next().unwrap_or(&id).to_owned())
+    .collect::<Vec<_>>();
+    chain.iter().any(|id| id == element_id)
+}
+
+/// Polls the focused element's window-space rect on the mock clock to
+/// quiescence (unchanged across three consecutive passes — a dialog's
+/// height transition re-centers the panel mid-open, so a
+/// mid-transition read would dispatch against a stale origin) and
+/// returns the settled rect (`focused_rect`, the #1023-safe geometry
+/// seam). Panics if the rect never settles within the 64-pass
+/// deadline, naming the polled stop through `what` ([`focus_stop`]
+/// passes the `Debug`-quoted address, the colour-strip journeys the
+/// field's name). Shared by [`focus_stop`], the labels-palette probes
+/// and the board-colour strip's journeys (the Sonar new-code dedup;
+/// all tiers drive the same `Harness`).
+pub fn settled_focused_rect(harness: &mut Harness, what: &str) -> (f32, f32, f32, f32) {
+    let mut previous: Option<(f32, f32, f32, f32)> = None;
+    let mut stable = 0;
+    for _ in 0..64 {
+        harness.driver.advance_time(0);
+        let current = harness.driver.focused_rect();
+        #[allow(clippy::float_cmp)] // exact quiescence contract
+        if current.is_some() && current == previous {
+            stable += 1;
+        } else {
+            stable = 0;
+        }
+        previous = current;
+        if stable >= 3 {
+            return previous.expect("a settled rect");
+        }
+    }
+    panic!("the {what} rect settles within the deadline");
+}
+
 /// Walks Tab (bounded loop — the stop layout is the dialog's, not the
 /// caller's contract) until the addressed tab stop holds focus, and
-/// returns its settled window-space rect (`focused_rect`, the
-/// #1023-safe geometry seam). "Settled": the dialog's height
-/// transition re-centers the panel, so the rect is polled on the mock
-/// clock to quiescence (unchanged across three consecutive passes) —
-/// a mid-transition read would dispatch the click against a stale
-/// origin. Shared by the labels-palette journeys and probes (the
-/// Sonar new-code dedup; both tiers drive the same `Harness`).
+/// returns its settled window-space rect ([`settled_focused_rect`]).
+/// Shared by the labels-palette journeys and probes and the
+/// board-colour strip's journeys (the Sonar new-code dedup; both
+/// tiers drive the same `Harness`).
 pub fn focus_stop(harness: &mut Harness, address: &str) -> (f32, f32, f32, f32) {
     for _ in 0..24 {
         harness.stroke(stroke::parse("Tab").expect("Tab parses"));
         harness.driver.advance_time(0);
         if harness.driver.focused_label().as_deref() == Some(address) {
-            let mut previous: Option<(f32, f32, f32, f32)> = None;
-            let mut stable = 0;
-            for _ in 0..64 {
-                harness.driver.advance_time(0);
-                let current = harness.driver.focused_rect();
-                #[allow(clippy::float_cmp)] // exact quiescence contract
-                if current.is_some() && current == previous {
-                    stable += 1;
-                } else {
-                    stable = 0;
-                }
-                previous = current;
-                if stable >= 3 {
-                    return previous.expect("a settled rect");
-                }
-            }
-            panic!("the {address:?} rect settles within the deadline");
+            return settled_focused_rect(harness, &format!("{address:?}"));
         }
     }
     panic!("the {address:?} stop is reachable as a tab stop");
