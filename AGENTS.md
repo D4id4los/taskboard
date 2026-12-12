@@ -383,7 +383,10 @@ implementation specs into the root directory or source folders.
     bulk-removal tool; ad-hoc `rm -rf` of a `*-WT-*` directory is never
     acceptable.
 - `gh` is available for CI triage (`gh run list/watch/view --log-failed`,
-  `gh pr checks`).
+  `gh pr checks`). For PR state checks, waiting on CI, and the follow-up
+  rebase use `scripts/pr-watch.sh` — its `wait` subcommand replaces
+  hand-rolled sleep-loop pollers, and `rebase` handles the
+  `--force-with-lease` push to the PR's head branch.
 - **PR granularity**: default to **one branch/PR per plan** when the plan is
   one coherent deliverable. Use **stacked PRs** (each branch based on the
   previous one, all PRs targeted at `main`) only when a single PR does not
