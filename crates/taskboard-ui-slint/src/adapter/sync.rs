@@ -389,6 +389,21 @@ impl Adapter {
         let Some(stroke) = to_stroke(text, modifiers) else {
             return false;
         };
+        // The armed vi editor's rest fact, read once at the entry (no
+        // arm below can flip the mode while it holds — the carve's
+        // gate, the mask arm's Insert requirement, and the ladder's
+        // in-place commands all keep it): shared by the D20 pull's
+        // carve below and the resolver's Unhandled-arm consume
+        // (T-EN4's wiring).
+        let editor_normal_rest = {
+            let facts = window.global::<crate::EditingFacts>();
+            crate::keyscope::editor_normal_rests(
+                self.view_state.flow(),
+                self.shell.mode,
+                self.preset,
+                facts.get_editor_focus_count() > 0,
+            )
+        };
         {
             let facts = window.global::<crate::EditingFacts>();
             let text_focus = facts.get_text_focus_count();
@@ -398,12 +413,6 @@ impl Adapter {
             // back to Insert and the ladder would starve again. The
             // same predicate arms the `EditorNormal` mask head, so
             // the two machines move in lockstep.
-            let editor_normal_rest = crate::keyscope::editor_normal_rests(
-                self.view_state.flow(),
-                self.shell.mode,
-                self.preset,
-                facts.get_editor_focus_count() > 0,
-            );
             if text_focus > 0 && self.shell.mode != Mode::Insert && !editor_normal_rest {
                 self.shell.apply(&UiEffect::SetMode(Mode::Insert), 0);
                 self.sync(window);
@@ -570,6 +579,23 @@ impl Adapter {
                             self.apply_notification_verb(window, verb);
                         }
                     }
+                    return true;
+                }
+                // The editor-Normal inert-printable consume (the
+                // #1858 ruling, 2026-12-12, option (a)): the resolver
+                // declared the stroke unhandled — the vi editor table
+                // passed it and the mask binds nothing for it — and
+                // the notification fallback declined. A printable
+                // here would ride the yield into the focused field
+                // and type itself into the buffer while the mode
+                // rests at Normal. Consumed, inert; the named keys
+                // keep the field's grammar (Return's newline,
+                // Shift+Return's commit) because the predicate is
+                // printables-only. Placed AFTER the notification
+                // fallback: the D-N1 grammar keeps its ambient claim
+                // (#1857's collision deliberately untouched here).
+                if crate::keyscope::editor_normal_printable_is_inert(editor_normal_rest, stroke) {
+                    Self::set_feedback(window, KeyFeedback::None);
                     return true;
                 }
                 Self::set_feedback(window, KeyFeedback::None);

@@ -340,9 +340,11 @@ fn us3_s1_second_escape_discards_with_zero_commands() {
 /// newline in every mode — the field's `accepted` funnel is
 /// Shift+Return (≡ the checkmark). The design's "NO Return row" holds
 /// verbatim; this journey pins the funnel's reachability through the
-/// seam the field actually exposes.
+/// seam the field actually exposes. (Renamed 2026-12-12 per the
+/// #1858 ruling's dispatch: the old name hid the Shift+Return
+/// spelling the plan's §6 nomination now carries verbatim.)
 #[test]
-fn us4_s1_return_from_normal_commits_the_description() {
+fn us4_s1_shift_return_from_normal_commits_the_description() {
     let (_fixture, state) = fixture::journey_state();
     run_editor_journey(state, Preset::Vi, move |harness| {
         open_description_editor(&mut *harness, Preset::Vi);
@@ -377,6 +379,75 @@ fn us4_s1_return_from_normal_commits_the_description() {
                 .description_edit_open,
             "the editor unmounted after the commit"
         );
+    });
+}
+
+// ---- US-6: non-ladder printables are inert in editor-Normal -----------
+// (the #1858 operator ruling, 2026-12-12, option (a) — post-dates the
+// UX journey plan; recorded here as the ruling's journey evidence.)
+
+/// US-6/S1 (the #1858 ruling): in editor-Normal a printable that is
+/// not one of the ladder commands is consumed and does nothing — it
+/// never reaches the focused field, the buffer stays byte-identical,
+/// nothing dispatches, and the editor stays mounted and focused.
+/// The strip is the ruling's evidence set: `q z u d` (the issue's
+/// leak report), `dd` (two inert strokes — no command sequence
+/// exists), and `w`. Normal held throughout is proven behaviourally:
+/// the ladder still answers afterwards (`h` moves the caret — in
+/// Insert `h` would TYPE, growing the buffer instead). The harness
+/// runs notification-free, so the strokes exercise the ruling's
+/// consume — the notification fallback's claim (#1857) is upstream of
+/// it and untouched.
+#[test]
+fn us6_s1_non_ladder_printables_stay_inert_in_normal() {
+    let (_fixture, state) = fixture::journey_state();
+    run_editor_journey(state, Preset::Vi, move |harness| {
+        open_description_editor(&mut *harness, Preset::Vi);
+        harness.type_text("ab");
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .get_task_model()
+                .description_edit_open,
+            "editor-Normal armed"
+        );
+        let (buffer, cursor) = editor_mirror(&*harness);
+        assert_eq!((buffer.as_str(), cursor), ("ab", 2), "the resting facts");
+
+        for spelling in ["q", "z", "u", "d", "d", "w"] {
+            harness.stroke(parse(spelling).expect(spelling));
+            harness.driver.advance_time(0);
+            assert!(
+                harness
+                    .handle
+                    .window()
+                    .get_task_model()
+                    .description_edit_open,
+                "{spelling}: no discard — editor-Normal holds"
+            );
+            assert_eq!(
+                editor_focus(&*harness),
+                1,
+                "{spelling}: the editor keeps focus"
+            );
+            let (buffer, cursor) = editor_mirror(&*harness);
+            assert_eq!(
+                (buffer.as_str(), cursor),
+                ("ab", 2),
+                "{spelling}: consumed inert — the buffer is byte-identical"
+            );
+            harness.assert_commands(&[]);
+        }
+
+        harness.stroke(parse("h").expect("h"));
+        harness.driver.advance_time(0);
+        let (buffer, cursor) = editor_mirror(&*harness);
+        assert_eq!(cursor, 1, "the ladder still answers — Normal held");
+        assert_eq!(buffer, "ab", "the motion altered no text");
     });
 }
 
