@@ -1,3 +1,12 @@
+# Per-stage instruction digests for subagents
+
+- **ADOPTED 2026-12-12, operator ruling #1832, option (a)**: the three
+  digests are the stage agents' default first read; the drift check is a
+  CI step (ruling #1834: provided it does not lengthen the CI full run).
+  Implemented on `docs/stage-digests`. The draft below is kept verbatim.
+
+---
+
 # Draft: per-stage instruction digests for subagents (proposal, not adopted)
 
 - **Date**: 2026-12-07

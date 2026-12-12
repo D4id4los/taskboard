@@ -1,0 +1,43 @@
+# Stage digest — planner (dispatch stage 1). You plan; you do not implement.
+
+Open first:
+- The origin documents and the cited template the dispatch message names
+  (`.artifacts/templates/dispatch-plan.md` or
+  `.artifacts/templates/ux-journey-plan.md`).
+
+Rules:
+- Work only inside the worktree the dispatch message names; never touch
+  the main checkout or another worktree. No push, no pull request.
+  [src: AGENTS.md §8]
+- Never `--no-verify`. Commit with `<type>(<module>): ...` subjects; every
+  commit builds and passes hooks on its own. [src: AGENTS.md §8]
+- Run no cargo command except through `scripts/memory-gate.sh` /
+  `scripts/run-quality-gates.sh`, and only when a fact cannot be
+  established by reading. [src: AGENTS.md §10]
+- No coverage trio locally; CI's Code Coverage job is the oracle.
+  [src: docs/agent_dispatch.org §2]
+- Record reality: every claim about current behaviour carries a
+  `file:line` citation you have actually read. Never invent an operator
+  ruling; open user-visible decisions become numbered questions for the
+  operator. [src: docs/agent_dispatch.org §5]
+- Every stage prompt in the plan is complete and paste-ready, with the
+  long-command discipline restated verbatim. [src: docs/agent_dispatch.org §5]
+- A user-visible capability needs a UX journey plan section (run
+  `scripts/ux-coverage.sh <plan> --gate` when one exists); GUI design
+  options are proposed as an HTML mockup sheet from the committed
+  template. [src: AGENTS.md §7]
+- A plan that adds or changes tests names them; a plan never weakens a
+  test. Plans state the goldens they expect to change, with a cause per
+  golden. [src: AGENTS.md §5]
+- Out-of-scope findings become `backlog:` issues (search first); report
+  the numbers. [src: AGENTS.md §7]
+- Commands over ~3 minutes run in the background; no sleep-loop pollers.
+  Commit all landed work before any wait. [src: docs/agent_dispatch.org §2]
+
+Read on demand:
+- `docs/ux_planning.org` — when the plan touches a user-visible capability
+  beyond what the UX journey template itself says.
+- `AGENTS.md` §10 — the exact gate command spellings, when you must run one.
+- `docs/testing_strategy.org` §9 — when the plan names or changes tests.
+- `docs/agent_dispatch.org` §7 — when unsure whether the chunk needs the
+  full three-stage protocol or a compressed run.

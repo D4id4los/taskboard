@@ -218,6 +218,17 @@ landed-state summary, not a from-scratch prompt.
 - *The discipline carried verbatim*: the long-command rules and the
   scope split are restated in full at the top of every stage prompt —
   an agent that must read them from another file will not.
+- *Stage digests are the stage agents' first read (#1832, option (a),
+  2026-12-12)*: a stage agent defined under =.zcode/agents/tb-*.md=
+  carries only a one-line pointer to its digest —
+  =.artifacts/templates/stage-digests/{planner,implementer,reviewer}.md=
+  — and reads that before anything else. The digests hold only the rules
+  that bind that stage, each citing its source section
+  (=AGENTS.md= / =docs/agent_dispatch.org= / =docs/testing_strategy.org=)
+  and never restating a rule differently; everything else is read on
+  demand. =scripts/stage-digest-check.sh= is their drift gate (pre-commit
+  + one CI step): citation resolution, size caps, and a cap that keeps
+  rule text from drifting back into the agent definitions.
 - *Cross-cutting constraints bind all stages and are restated per
   prompt*: blind-authoring constraints (phase-2 pilot), retrofit
   posture ("describe what exists, never fix"), epistemic rules
@@ -320,3 +331,12 @@ landed-state summary, not a from-scratch prompt.
   inherits it and its stage prompts restate it verbatim.
 - The dispatch plans under =.artifacts/plans/=: per-rollout
   instantiations (the phase-5 amendment is the exemplar).
+- =.artifacts/templates/stage-digests/{planner,implementer,reviewer}.md=:
+  the per-stage instruction digests — the stage agents' first read
+  (§5). Each rule there cites the section it comes from; this file and
+  =AGENTS.md= remain the law the citations resolve to.
+- =scripts/stage-digest-check.sh=: the digests' drift gate — every
+  citation must resolve to an existing top-level section, both size
+  caps hold, and it runs in the pre-commit hook and one CI step
+  (#1834: provided it does not lengthen the CI full run; it is a few
+  grep/awk calls, no build).

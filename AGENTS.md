@@ -200,7 +200,11 @@ implementation specs into the root directory or source folders.
   worktree before dispatching the next* — a stalled or quota-cut
   stage is completed from its landed commits or resumed with context,
   never re-dispatched blind. Stage prompts restate the discipline
-  verbatim.
+  verbatim. Stage agents defined under `.zcode/agents/tb-*.md` read
+  their per-stage digest first
+  (`.artifacts/templates/stage-digests/<planner|implementer|reviewer>.md`,
+  adopted 2026-12-12, #1832); `scripts/stage-digest-check.sh` is the
+  digests' drift gate.
 - **UX journey plans**: a plan or design round that adds or changes a
   user-visible capability (any new verb, badge, view, or setting a human
   can perceive or act on; pure engine/storage/sync internals exempt)
