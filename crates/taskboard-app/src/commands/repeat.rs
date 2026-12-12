@@ -326,6 +326,27 @@ fn assemble_rule(
     )))
 }
 
+/// One rule's projection (the `RecurRuleReceipt` fold): the canonical
+/// text forms with `next` from the domain's next-occurrence law.
+/// Shared by the repeat receipt and `tasks show` — one projection, two
+/// frontends; a second spelling of the fold would drift.
+pub(crate) fn recur_rule_receipt(
+    rule: &taskboard_domain::RecurRule,
+    task: &taskboard_domain::Task,
+    day: taskboard_domain::DayCalendar,
+    now: chrono::DateTime<Utc>,
+) -> RecurRuleReceipt {
+    let next = next_occurrence(rule, task, day, now);
+    RecurRuleReceipt {
+        series: rule.series.as_uuid().to_string(),
+        anchor: rule.anchor,
+        pattern: rule.pattern.text_form(),
+        bound: rule.bound.text_form(),
+        next: next.date,
+        paused_until: rule.paused_until,
+    }
+}
+
 /// The post-state receipt projection: the rule's canonical text forms
 /// with `next` from the domain's next-occurrence law.
 fn repeat_receipt(
@@ -334,17 +355,10 @@ fn repeat_receipt(
     day: taskboard_domain::DayCalendar,
     now: chrono::DateTime<Utc>,
 ) -> RepeatReceipt {
-    let rule = task.recur.clone().map(|rule| {
-        let next = next_occurrence(&rule, task, day, now);
-        RecurRuleReceipt {
-            series: rule.series.as_uuid().to_string(),
-            anchor: rule.anchor,
-            pattern: rule.pattern.text_form(),
-            bound: rule.bound.text_form(),
-            next: next.date,
-            paused_until: rule.paused_until,
-        }
-    });
+    let rule = task
+        .recur
+        .as_ref()
+        .map(|rule| recur_rule_receipt(rule, task, day, now));
     RepeatReceipt {
         task_id: task_id.as_uuid().to_string(),
         task_title: task.title.clone(),
