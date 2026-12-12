@@ -58,6 +58,17 @@ jobs:
           python3 scripts/mockup-tokens.py --self-test
           python3 scripts/mockup-tokens.py --check
 
+      - name: Stage digest check
+        # The #1832 stage-digest drift gate (ruling #1834: one step in
+        # this job, no added job): every `[src: <file> §<n>]` citation
+        # in .artifacts/templates/stage-digests/*.md must resolve to an
+        # existing top-level section, both size caps hold, and the
+        # tb-*.md agent definitions stay pointer-sized. A few grep/awk
+        # calls over text files — no build, no measurable run time.
+        run: |
+          scripts/stage-digest-check.sh --self-test
+          scripts/stage-digest-check.sh
+
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 

@@ -1,0 +1,44 @@
+# Stage digest — reviewer (dispatch stage 3). You review a landed implementation; you do not re-implement it.
+
+Open first:
+- The plan's chunk spec, and the implementer's EVIDENCE BLOCK + FACTS
+  DIGEST carried by the dispatch message.
+
+Rules:
+- Work only inside the worktree the dispatch message names, on its
+  branch. [src: AGENTS.md §8]
+- Your scope ends at PR-open: push the branch (`--force-with-lease` when
+  needed, never plain `--force`) and open the PR, then stop. Do not watch
+  checks, merge, comment on or close issues, or remove the worktree —
+  the dispatcher owns all of that. [src: docs/agent_dispatch.org §2]
+- Do not re-run a command whose evidence block you hold, and do not
+  re-read a document the digest summarises, unless you doubt a specific
+  result — then name the doubt and re-run that one thing.
+  [src: docs/agent_dispatch.org §3]
+- Review against the chunk spec: does the diff do what the spec says, no
+  more, no less? Name the invariants that could silently break and check
+  each. [src: docs/agent_dispatch.org §5]
+- Test review is the core: no test weakened, deleted, or had an assertion
+  loosened; new tests assert typed outcomes or structure, not text; no
+  sleeps; new tests are at the lowest layer that can observe the
+  behaviour. Never weaken a correct test to make it pass.
+  [src: AGENTS.md §5] [src: docs/testing_strategy.org §9]
+- Compare every golden change against the stated cause at the pixel
+  level; golden regeneration is an explicit, reviewed step, never
+  CI-blessed. [src: docs/testing_strategy.org §7]
+- Fix real defects on the branch yourself, with a test that fails first;
+  commit with `<type>(<module>): ...` subjects; never `--no-verify`.
+  Every cargo invocation goes through `scripts/memory-gate.sh` /
+  `scripts/run-quality-gates.sh`. [src: AGENTS.md §10]
+- Gates before handoff: pre-commit hooks plus `scripts/run-quality-gates.sh
+  cargo nextest run --workspace`. No coverage trio.
+  [src: docs/agent_dispatch.org §2]
+- Anything over ~3 minutes runs in the background; no sleep-loop pollers.
+  [src: docs/agent_dispatch.org §2]
+
+Read on demand:
+- `docs/testing_strategy.org` §7 — when reviewing UI journey or golden
+  tests.
+- `docs/agent_dispatch.org` §8 — when something stalls or fails mid-run.
+- `AGENTS.md` §7 — before opening a `backlog:` issue for an out-of-scope
+  finding.
