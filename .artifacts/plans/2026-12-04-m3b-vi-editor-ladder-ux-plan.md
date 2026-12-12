@@ -314,6 +314,14 @@ only command path and it exists today.
   `us5_s1_standard_and_emacs_escape_discard_today_style`,
   `us5_s2_emacs_chords_stay_reachable_in_insert`,
   `us5_s3_other_flows_keep_their_escape_contract`.
+  Post-plan additions (dated, mechanical — the operator rulings that
+  landed after acceptance added their journey evidence as new step
+  ids in the plan file's US-6 section; nominated here per the #920
+  law, the §4/§6 tables untouched):
+  `us6_s1_non_ladder_printables_stay_inert_in_normal` (the #1858
+  printable ruling, 2026-12-12, option (a)) and
+  `us6_s2_backspace_and_delete_stay_inert_in_normal` (the #1862
+  deletion-keys ruling, 2026-12-12, option (a)).
 - **Seam tests**: the keymap snapshots gain the `EditorNormal` rows
   (`tests/inventory/keymap_snapshots.rs`); the modal-dismiss
   reachability gate gains the editor surface's dismiss binding

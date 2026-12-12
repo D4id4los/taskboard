@@ -382,9 +382,11 @@ fn us4_s1_shift_return_from_normal_commits_the_description() {
     });
 }
 
-// ---- US-6: non-ladder printables are inert in editor-Normal -----------
-// (the #1858 operator ruling, 2026-12-12, option (a) — post-dates the
-// UX journey plan; recorded here as the ruling's journey evidence.)
+// ---- US-6: the non-ladder strokes are inert in editor-Normal ----------
+// (the #1858 printable ruling and the #1862 deletion-keys ruling, both
+// 2026-12-12 option (a) — post-date the UX journey plan; recorded here
+// as the rulings' journey evidence. Step ids us6_s1/us6_s2 are dated
+// post-plan additions, nominated in the UX plan §8.)
 
 /// US-6/S1 (the #1858 ruling): in editor-Normal a printable that is
 /// not one of the ladder commands is consumed and does nothing — it
@@ -448,6 +450,79 @@ fn us6_s1_non_ladder_printables_stay_inert_in_normal() {
         let (buffer, cursor) = editor_mirror(&*harness);
         assert_eq!(cursor, 1, "the ladder still answers — Normal held");
         assert_eq!(buffer, "ab", "the motion altered no text");
+    });
+}
+
+/// US-6/S2 (the #1862 ruling, 2026-12-12, option (a)): in
+/// editor-Normal Backspace and Delete are consumed and do nothing —
+/// the buffer and the caret stay byte-identical, nothing dispatches,
+/// and the editor stays mounted and focused. The caret sits
+/// mid-buffer so both deletions would bite if delivered: Backspace
+/// would erase left of the caret (`abcd` → `acd`), Delete at it
+/// (`abcd` → `abd`). Normal held throughout is proven behaviourally:
+/// the ladder still answers afterwards (`h` moves the caret — in
+/// Insert `h` would TYPE, growing the buffer instead). Shift+Delete
+/// is distinct from Delete here (named keys carry the raw shift bit)
+/// and inert by the same predicate — its row lives in the truth
+/// table, not a second journey (one behavior, one test).
+#[test]
+fn us6_s2_backspace_and_delete_stay_inert_in_normal() {
+    let (_fixture, state) = fixture::journey_state();
+    run_editor_journey(state, Preset::Vi, move |harness| {
+        open_description_editor(&mut *harness, Preset::Vi);
+        harness.type_text("abcd");
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        harness.stroke(parse("h").expect("h"));
+        harness.driver.advance_time(0);
+        harness.stroke(parse("h").expect("h"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .get_task_model()
+                .description_edit_open,
+            "editor-Normal armed"
+        );
+        let (buffer, cursor) = editor_mirror(&*harness);
+        assert_eq!(
+            (buffer.as_str(), cursor),
+            ("abcd", 2),
+            "the caret sits mid-buffer (between b and c)"
+        );
+
+        for spelling in ["Backspace", "Delete"] {
+            harness.stroke(parse(spelling).expect(spelling));
+            harness.driver.advance_time(0);
+            assert!(
+                harness
+                    .handle
+                    .window()
+                    .get_task_model()
+                    .description_edit_open,
+                "{spelling}: no discard — editor-Normal holds"
+            );
+            assert_eq!(
+                editor_focus(&*harness),
+                1,
+                "{spelling}: the editor keeps focus"
+            );
+            let (buffer, cursor) = editor_mirror(&*harness);
+            assert_eq!(
+                (buffer.as_str(), cursor),
+                ("abcd", 2),
+                "{spelling}: consumed inert — buffer and caret byte-identical"
+            );
+            harness.assert_commands(&[]);
+        }
+
+        harness.stroke(parse("h").expect("h"));
+        harness.driver.advance_time(0);
+        let (buffer, cursor) = editor_mirror(&*harness);
+        assert_eq!(cursor, 1, "the ladder still answers — Normal held");
+        assert_eq!(buffer, "abcd", "the motion altered no text");
     });
 }
 

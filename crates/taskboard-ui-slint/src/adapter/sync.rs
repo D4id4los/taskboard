@@ -581,20 +581,26 @@ impl Adapter {
                     }
                     return true;
                 }
-                // The editor-Normal inert-printable consume (the
-                // #1858 ruling, 2026-12-12, option (a)): the resolver
-                // declared the stroke unhandled — the vi editor table
-                // passed it and the mask binds nothing for it — and
-                // the notification fallback declined. A printable
-                // here would ride the yield into the focused field
-                // and type itself into the buffer while the mode
-                // rests at Normal. Consumed, inert; the named keys
-                // keep the field's grammar (Return's newline,
-                // Shift+Return's commit) because the predicate is
-                // printables-only. Placed AFTER the notification
-                // fallback: the D-N1 grammar keeps its ambient claim
-                // (#1857's collision deliberately untouched here).
-                if crate::keyscope::editor_normal_printable_is_inert(editor_normal_rest, stroke) {
+                // The editor-Normal inert consume (the #1858 printable
+                // and #1862 deletion-keys rulings, 2026-12-12, option
+                // (a)): the resolver declared the stroke unhandled —
+                // the vi editor table passed it and the mask binds
+                // nothing for it — and the notification fallback
+                // declined. A printable here would ride the yield
+                // into the focused field and type itself into the
+                // buffer while the mode rests at Normal, and a bare
+                // Backspace/Delete would delete from it. Consumed,
+                // inert; the named keys keep the field's grammar
+                // (Return's newline, Shift+Return's commit) and the
+                // caret-only keys keep today's delivery because the
+                // predicate is printables + bare deletion keys only.
+                // Placed AFTER the notification fallback: the D-N1
+                // grammar keeps its ambient claim (#1857's collision
+                // deliberately untouched here).
+                if crate::keyscope::editor_normal_printable_or_deletion_is_inert(
+                    editor_normal_rest,
+                    stroke,
+                ) {
                     Self::set_feedback(window, KeyFeedback::None);
                     return true;
                 }
