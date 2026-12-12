@@ -164,6 +164,14 @@ jobs:
         # and the --record-verdict non-circular exit contract.
         run: bash scripts/lane-watch.sh --self-test
 
+      - name: PR-Watch Fixture Test
+        # Pins scripts/pr-watch.sh: the status exit-code contract (green /
+        # failed / pending / behind), failed-log excerpts, wait's early
+        # exits, and rebase's refusals plus its force-with-lease happy path
+        # — shell, invisible to the cargo gates; every tests/scripts/
+        # *-test.sh must run here (#1675).
+        run: bash tests/scripts/pr-watch-test.sh
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest
