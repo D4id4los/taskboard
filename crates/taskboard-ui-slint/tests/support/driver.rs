@@ -181,6 +181,38 @@ impl Element {
         self.handle.absolute_position()
     }
 
+    /// The qualified element id (`Component::element-name`) — the
+    /// atlas dump's second addressing family; `None` for anonymous
+    /// elements and for non-zero `element_index` splits. An address
+    /// for dumps and queries, never assertion text.
+    #[must_use]
+    pub fn id(&self) -> Option<String> {
+        self.handle.id().map(Into::into)
+    }
+
+    /// The element's type name (e.g. `TaskCard`) — atlas-dump
+    /// metadata.
+    #[must_use]
+    pub fn type_name(&self) -> Option<String> {
+        self.handle.type_name().map(Into::into)
+    }
+
+    /// The accessible role — `None` means the backend could not mint
+    /// a role for this element (the non-accessible item or the
+    /// `element_index != 0` split). The atlas row renders that as the
+    /// `"none"` role string; it never skips the row.
+    #[must_use]
+    pub fn accessible_role(&self) -> Option<i_slint_backend_testing::AccessibleRole> {
+        self.handle.accessible_role()
+    }
+
+    /// The element's computed opacity (0.0–1.0) — atlas-dump
+    /// metadata, an address-adjacent fact, never assertion text.
+    #[must_use]
+    pub fn opacity(&self) -> f32 {
+        self.handle.computed_opacity()
+    }
+
     /// Whether the element is an accessible button — the
     /// disambiguator when a label (a column title) addresses several
     /// items (the column list *and* its header button).
@@ -438,6 +470,22 @@ pub fn find_all_by_id_on<C: slint::ComponentHandle>(component: &C, id: &str) -> 
             .find_all()
             .into_iter()
             .filter(|handle| handle.id().as_deref() == Some(id))
+            .map(|handle| Element { handle })
+            .collect(),
+    )
+}
+
+/// Every visible element in the component's tree, deduped to one
+/// `Element` per real instance by geometry bits (the same identity as
+/// `find_all_by_id`) — the atlas dump's walk. The backend's traversal
+/// visits visible items only, so the dump sees the mounted, visible
+/// tree exactly.
+pub fn all_elements_on<C: slint::ComponentHandle>(component: &C) -> Vec<Element> {
+    dedupe_instances(
+        ElementQuery::from_root(component)
+            .match_descendants()
+            .find_all()
+            .into_iter()
             .map(|handle| Element { handle })
             .collect(),
     )
@@ -764,6 +812,60 @@ mod tests {
                         .iter()
                         .any(super::Element::is_radio_button),
                     "the switcher's segment is a distinct radio address"
+                );
+            },
+        );
+    }
+
+    /// T1 (atlas chunk 1) — the harness self-test for the atlas dump's
+    /// addressing seams: over the mounted window, `all_elements_on`
+    /// yields at least one row carrying a qualified id (`Component::
+    /// element-name`, the `::` join is the structural marker) and at
+    /// least one row carrying an accessible label — read through the
+    /// new `id`/`label` delegation surface (labels and ids are
+    /// addresses, never assertion text).
+    #[test]
+    fn driver_selftest_walk_yields_qualified_ids_and_labels() {
+        run(
+            DriverOptions {
+                headless_renderer: crate::HEADLESS_RENDERER,
+            },
+            |driver: &mut SlintDriver| {
+                let (commands_tx, _commands_rx) = mpsc::channel(16);
+                let (requests_tx, _requests_rx) = mpsc::channel(16);
+                let (system_tx, system_rx) = broadcast::channel(4);
+                let (signals_tx, signals_rx) = broadcast::channel(4);
+                drop(system_tx);
+                drop(signals_tx);
+                let (_htx, health) = tokio::sync::watch::channel(
+                    taskboard_ui_slint::presentation::DeliveryHealth::default(),
+                );
+                let handle = taskboard_ui_slint::mount(
+                    Arc::new(ArcSwap::from_pointee(AppState::default())),
+                    signals_rx,
+                    system_rx,
+                    commands_tx,
+                    requests_tx,
+                    UiSettings::default(),
+                    health,
+                    crate::support::health::detached_audio(),
+                    None,
+                )
+                .expect("mount succeeds on the testing backend");
+                handle.dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
+                driver.bind(&handle);
+                driver.advance_time(0);
+
+                let elements = all_elements_on(handle.window());
+                assert!(
+                    elements
+                        .iter()
+                        .any(|element| matches!(element.id(), Some(id) if id.contains("::"))),
+                    "the walk yields at least one qualified-id row"
+                );
+                assert!(
+                    elements.iter().any(|element| element.label().is_some()),
+                    "the walk yields at least one labelled row"
                 );
             },
         );
