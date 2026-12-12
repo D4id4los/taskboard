@@ -309,8 +309,11 @@ implementation specs into the root directory or source folders.
 - Parallel worktrees are created next to the project root as
   `<project-root>-WT-<branch-name>`.
 - **Worktree lifecycle (disk hygiene)**: worktrees are disposable — a
-  left-behind `target/` dir costs 36–55G each (measured 2026-10-18,
-  `.artifacts/reports/2026-10-18-agent-worktree-disk-usage-report.md`).
+  left-behind `target/` dir costs 43–70G each (measured 2026-12-07 on
+  the current workspace; the 2026-10-18 figure was 36–55G,
+  `.artifacts/reports/2026-10-18-agent-worktree-disk-usage-report.md`)
+  — at that size the 200 GiB budget holds two to three warm branch
+  dirs.
   Under **scheme D** (#890 ruling, rolled out in #1654), agent worktrees
   store build artifacts outside the worktree in a branch-keyed
   `CARGO_TARGET_DIR=/var/tmp/taskboard-target/<branch-slug>` (single
