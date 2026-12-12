@@ -65,6 +65,45 @@ fn mask_cursor(harness: &Harness) -> i32 {
         .get_cursor()
 }
 
+/// The focused item's element ids (the labels twin's structural
+/// address — the scope carries no accessible label under the testing
+/// backend's a11y tree, so the scope stop's landing is read through
+/// the element id, never label text).
+fn focused_carries(harness: &Harness, element_id: &str) -> bool {
+    use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
+    use i_slint_core::window::WindowInner;
+    let focused = WindowInner::from_pub(harness.handle.window().window())
+        .focus_item
+        .borrow()
+        .upgrade();
+    let Some(item) = focused else {
+        return false;
+    };
+    let ids = |item: &ItemRc| {
+        let count = item.element_count().unwrap_or(0);
+        (0..count)
+            .filter_map(|index| item.element_type_names_and_ids(index))
+            .flatten()
+            .filter_map(|(_, id)| {
+                if id.is_empty() {
+                    None
+                } else {
+                    Some(id.clone())
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    // The runtime qualifies ids with their component ("AppWindow::
+    // strip-panel-scope"); the structural address is the bare id.
+    let chain = std::iter::successors(Some(item), |parent| {
+        parent.parent_item(ParentItemTraversalMode::StopAtPopups)
+    })
+    .flat_map(|item| ids(&item))
+    .map(|id| id.rsplit("::").next().unwrap_or(&id).to_owned())
+    .collect::<Vec<_>>();
+    chain.iter().any(|id| id == element_id)
+}
+
 /// Focuses the strip's entry field: under the 2026-12-12 ruling the
 /// arm-time landing holds the panel scope, so the helper walks the
 /// masked stops until the field holds focus (the walk's stop 1, or
@@ -551,6 +590,83 @@ fn us5_s1_escape_disarms_with_zero_commands() {
             "Escape disarmed the strip"
         );
         harness.assert_commands(&[]);
+    });
+}
+
+/// The masked walk's edge law under the 2026-12-12 ruling (option b —
+/// match the labels picker): the strip's five-stop walk wraps at both
+/// mask edges exactly as the labels twins pin — Tab past the grid
+/// lands the panel scope (stop 0, the roster twin's wrap at
+/// `focus_restore_and_board_interaction_journeys.rs`; the form-open
+/// twin's at `labels_palette_journeys.rs` `us40_s5`), and Shift+Tab from
+/// the scope wraps backwards to the grid (stop 4). Real key events;
+/// typed outcomes only — the walk cursor, the element-id carrier and
+/// the stops' accessible addresses.
+#[test]
+fn the_strip_walk_edges_wrap_as_the_labels_picker_does() {
+    let (_fx, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness: &mut Harness| {
+        harness.press(ActionId::BoardColorEdit);
+        harness.driver.advance_time(0);
+        // The arm anchor: the walk starts at the scope's stop (the
+        // ruling's landing; us2_s2 pins the arm focus — here it
+        // anchors the outbound leg).
+        assert_eq!(mask_cursor(harness), 0, "the walk arms at the scope's stop");
+        assert!(
+            focused_carries(harness, "strip-panel-scope"),
+            "the panel scope holds the arm focus"
+        );
+
+        // Tab to the grid: the cursor steps the ruled reading order
+        // (scope, field, SV, hue, grid) and each stop lands.
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_cursor(harness), 1, "stop 1 is the entry field");
+        assert!(field_holds_focus(harness), "stop 1 lands the field");
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_cursor(harness), 2, "stop 2 is the SV scope");
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Shade"),
+            "stop 2 lands the SV scope"
+        );
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_cursor(harness), 3, "stop 3 is the hue bar");
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Hue"),
+            "stop 3 lands the hue bar"
+        );
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_cursor(harness), 4, "stop 4 is the grid");
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some(GRID_LABEL),
+            "stop 4 lands the grid"
+        );
+
+        // Tab past the grid: the walk wraps to the panel scope.
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_cursor(harness), 0, "the forward walk wrapped");
+        assert!(
+            focused_carries(harness, "strip-panel-scope"),
+            "the forward wrap landed the panel scope"
+        );
+
+        // Shift+Tab from the scope: the walk wraps backwards to the
+        // grid (the backwards edge).
+        harness.stroke(stroke::parse("Shift+Tab").expect("Shift+Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_cursor(harness), 4, "the backwards walk wrapped");
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some(GRID_LABEL),
+            "the backwards wrap landed the grid"
+        );
     });
 }
 
