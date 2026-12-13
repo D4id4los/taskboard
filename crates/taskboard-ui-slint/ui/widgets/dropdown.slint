@@ -332,14 +332,18 @@ export component Dropdown inherits Rectangle {
     property <length> anchor-abs-x: flyout-anchor.absolute-position.x;
     property <length> anchor-abs-y: flyout-anchor.absolute-position.y;
     changed anchor-abs-x => {
-        DropdownFacts.anchor-x = self.anchor-abs-x;
-        DropdownFacts.anchor-width = flyout-anchor.width;
-        DropdownFacts.anchor-height = flyout-anchor.height;
+        if (root.open) {
+            DropdownFacts.anchor-x = self.anchor-abs-x;
+            DropdownFacts.anchor-width = flyout-anchor.width;
+            DropdownFacts.anchor-height = flyout-anchor.height;
+        }
     }
     changed anchor-abs-y => {
-        DropdownFacts.anchor-y = self.anchor-abs-y;
-        DropdownFacts.anchor-width = flyout-anchor.width;
-        DropdownFacts.anchor-height = flyout-anchor.height;
+        if (root.open) {
+            DropdownFacts.anchor-y = self.anchor-abs-y;
+            DropdownFacts.anchor-width = flyout-anchor.width;
+            DropdownFacts.anchor-height = flyout-anchor.height;
+        }
     }
     // The ladder's state, mirrored for the window-level panel's
     // `ListView` (both writers bumped together, so either changed

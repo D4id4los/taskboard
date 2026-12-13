@@ -110,6 +110,10 @@ pub trait JourneyDriver {
     /// A right-button press (r3 D4): the body-context seam's probe —
     /// the pointer-event down fires with the right button.
     fn right_press_at(&mut self, x: f32, y: f32);
+    /// A full right-button click (move + press + release): releases the
+    /// pointer grab so subsequent clicks hit their targets even when the
+    /// pressed `TouchArea` stays mounted (M3b B2d).
+    fn right_click_at(&mut self, x: f32, y: f32);
     /// Sets the window size in logical px (scale factor 1 → also
     /// physical); drives the `Responsive` breakpoints.
     fn set_window_size(&mut self, width: u32, height: u32);
@@ -286,6 +290,17 @@ impl SlintDriver {
             .upgrade()
             .expect("the journey's window lives for the job's duration")
     }
+
+    fn click_button_at(&mut self, x: f32, y: f32, button: i_slint_core::items::PointerEventButton) {
+        let position = slint::LogicalPosition::new(x, y);
+        for event in [
+            slint::platform::WindowEvent::PointerMoved { position },
+            slint::platform::WindowEvent::PointerPressed { position, button },
+            slint::platform::WindowEvent::PointerReleased { position, button },
+        ] {
+            self.dispatch_pointer(event);
+        }
+    }
 }
 
 // The trait surface the journey/golden binaries exercise; each binary
@@ -329,15 +344,7 @@ impl JourneyDriver for SlintDriver {
     }
 
     fn click_at(&mut self, x: f32, y: f32) {
-        let position = slint::LogicalPosition::new(x, y);
-        let button = i_slint_core::items::PointerEventButton::Left;
-        for event in [
-            slint::platform::WindowEvent::PointerMoved { position },
-            slint::platform::WindowEvent::PointerPressed { position, button },
-            slint::platform::WindowEvent::PointerReleased { position, button },
-        ] {
-            self.dispatch_pointer(event);
-        }
+        self.click_button_at(x, y, i_slint_core::items::PointerEventButton::Left);
     }
 
     fn hover_at(&mut self, x: f32, y: f32) {
@@ -371,6 +378,10 @@ impl JourneyDriver for SlintDriver {
             position: slint::LogicalPosition::new(x, y),
             button: i_slint_core::items::PointerEventButton::Right,
         });
+    }
+
+    fn right_click_at(&mut self, x: f32, y: f32) {
+        self.click_button_at(x, y, i_slint_core::items::PointerEventButton::Right);
     }
 
     fn set_window_size(&mut self, width: u32, height: u32) {
