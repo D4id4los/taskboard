@@ -4,7 +4,10 @@
 //! G6/G7): geometry, sizing, and tooltip-state proofs over the real
 //! mounted window, driven through the shared `tests/support` harness.
 //! Pixel assertions scan for uniform runs of known token colours —
-//! no element-geometry API exists on the testing backend (plan §1.7).
+//! element geometry is read through the driver's `Element::size()` /
+//! `absolute_position()` seam (`tests/support/driver.rs`), but these
+//! proofs are about rendered *pixels* (token colours), not element
+//! rects, so the pixel vocabulary stays.
 
 use crate::support;
 
@@ -417,7 +420,10 @@ const SURFACE_RAISED: [u8; 3] = [0x26, 0x2a, 0x35];
 
 /// One horizontal run's length of exactly `rgb` in row `y`, and the
 /// min/max y of any `rgb` pixel in the image — the pixel vocabulary
-/// of the menu proofs (no element-geometry API exists, plan §1.7).
+/// of the menu proofs: these assertions are about rendered pixels
+/// (token colours), not element rects, which the driver's
+/// `Element::size()` / `absolute_position()` seam addresses
+/// (`tests/support/driver.rs`).
 fn row_run_of(image: &Rgba8Image, rgb: [u8; 3], y: u32) -> u32 {
     let mut best = 0u32;
     let mut run = 0u32;
