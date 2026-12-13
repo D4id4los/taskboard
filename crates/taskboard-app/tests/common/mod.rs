@@ -15,6 +15,66 @@ use std::time::{Duration, Instant};
 
 use taskboard_app::secrets::{AppPassword, CredentialError, CredentialStore};
 
+/// Boots the dispatch target over a seeded db for a read-only CLI
+/// journey (the `dispatch_line` target; the machine lane is implied by
+/// the caller's [`vec_io`]).
+pub async fn booted_app(
+    config: &taskboard_app::config::AppConfig,
+    dir: &Path,
+) -> taskboard_app::App {
+    taskboard_app::bootstrap::bootstrap_in(
+        config.clone(),
+        forbidden_store(),
+        Arc::new(taskboard_app::notifications::LogSink),
+        taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
+    )
+    .await
+    .expect("session boots")
+}
+
+/// The session pair over one booted app (the `dispatch_line` inputs).
+pub fn session_pair(
+    config: &taskboard_app::config::AppConfig,
+) -> taskboard_app::commands::BasicSession {
+    taskboard_app::commands::BasicSession {
+        config: config.clone(),
+        store: forbidden_store(),
+        config_path: None,
+    }
+}
+
+/// The `Vec`-backed `CommandIo` with the machine lane on.
+pub fn vec_io<'a>(
+    out: &'a mut Vec<u8>,
+    err: &'a mut Vec<u8>,
+) -> taskboard_app::commands::CommandIo<'a> {
+    taskboard_app::commands::CommandIo {
+        out,
+        err,
+        json: true,
+    }
+}
+
+/// The stdout projection: exactly one line, one JSON value (the
+/// `--json` is-one-line contract, asserted here so every read test
+/// inherits it).
+pub fn one_json_line(bytes: &[u8]) -> serde_json::Value {
+    let text = std::str::from_utf8(bytes).expect("utf8 stdout");
+    let mut lines = text.lines();
+    let line = lines.next().expect("one stdout line");
+    assert_eq!(lines.next(), None, "exactly one stdout line: {text:?}");
+    serde_json::from_str(line).expect("one JSON projection line")
+}
+
+/// The stderr error envelope under `--json` (`report_to`'s shape).
+pub fn error_envelope(bytes: &[u8]) -> serde_json::Value {
+    let text = std::str::from_utf8(bytes).expect("utf8 stderr");
+    let mut lines = text.lines();
+    let line = lines.next().expect("one stderr line");
+    serde_json::from_str(line).expect("one JSON error envelope")
+}
+
 /// A per-test tempdir (fails the test, never silently reuses).
 #[must_use]
 pub fn tempdir() -> tempfile::TempDir {
