@@ -122,6 +122,11 @@ export component SmallWidgetProbe inherits Window {
     out property <color> framed-restore-border-color: framed-restore-strip.border-color-out;
     out property <length> framed-restore-min-height: framed-restore-strip.strip-min-height-out;
     out property <color> text-strip-message-color: text-button-strip.message-color-out;
+    // The button rule's seams (#700 chunk 2, W-6): the text-style
+    // pair's realized border widths (the always-on-border treatment's
+    // typed oracle).
+    out property <length> text-strip-confirm-border-width: text-button-strip.confirm-border-width-out;
+    out property <length> text-strip-cancel-border-width: text-button-strip.cancel-border-width-out;
     // The named tokens the min-height law asserts against.
     out property <length> theme-framed-floor: Theme.space-5 + Theme.space-2;
     out property <color> semantic-focus-ring: Semantic.focus-ring;

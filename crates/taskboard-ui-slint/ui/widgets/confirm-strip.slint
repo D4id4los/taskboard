@@ -18,7 +18,7 @@
 
 import { Theme, Typography, RoleText, Tone, Semantic } from "../theme.slint";
 import { IconButton, IconKind } from "icon-button.slint";
-import { TextButton } from "text-button.slint";
+import { TextButton, TextButtonSize } from "text-button.slint";
 
 export enum ConfirmStripShape {
     inline,
@@ -77,6 +77,16 @@ export component ConfirmStrip inherits Rectangle {
     out property <color> border-color-out: root.border-color;
     out property <bool> wrapping-out: strip.wrapping-out;
     out property <length> strip-min-height-out: root.min-height;
+    // The button rule's observation seams (#700 chunk 2, W-6): the
+    // text-style pair's realized border widths — the always-on-border
+    // treatment's typed oracle. Written by the mounted text buttons
+    // at their init/changed edges (a conditional branch's children
+    // are unnameable from the strip root; compact's border never
+    // flips — text-button.slint's border-thickness returns the token
+    // unconditionally for the compact size, so the changed edge only
+    // keeps the seam honest against future ladder drift).
+    out property <length> confirm-border-width-out;
+    out property <length> cancel-border-width-out;
 
     strip := HorizontalLayout {
         property <color> message-out: message-text.text-color;
@@ -115,14 +125,27 @@ export component ConfirmStrip inherits Rectangle {
             clicked => { root.cancelled(); }
         }
         if (root.confirm-visible && root.button-style == ConfirmButtonStyle.text): TextButton {
+            // The compact/normal emphasis (the operator's button rule,
+            // #700 chunk 2): the always-on border — compact is the
+            // ladder's always-bordered, content-sized posture
+            // (text-button.slint's border-thickness returns the
+            // focus-ring-width token unconditionally), keeping the
+            // strip's inline geometry instead of the cta row's
+            // 4·space-6 floors.
+            size: TextButtonSize.compact;
             label: root.confirm-label;
             enabled: root.confirm-enabled;
             clicked => { root.confirmed(); }
+            init => { root.confirm-border-width-out = self.border-width; }
+            changed border-width => { root.confirm-border-width-out = self.border-width; }
         }
         if (root.button-style == ConfirmButtonStyle.text): TextButton {
+            size: TextButtonSize.compact;
             label: root.cancel-label;
             enabled: true;
             clicked => { root.cancelled(); }
+            init => { root.cancel-border-width-out = self.border-width; }
+            changed border-width => { root.cancel-border-width-out = self.border-width; }
         }
     }
 }

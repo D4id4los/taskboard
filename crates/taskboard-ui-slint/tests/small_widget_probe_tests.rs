@@ -292,6 +292,31 @@ fn us82_s1_confirm_strip_danger_tint_holds_in_inline_and_framed_shapes() {
     });
 }
 
+/// The operator's button rule (#700 chunk 2, W-6 — recorded with the
+/// Q1 ruling, 2026-12-12): the confirm strip's text-style pair renders
+/// over the always-on-border `TextButton` treatment — each button's
+/// realized border-width reads `Theme.focus-ring-width` while
+/// unhovered/unfocused (the "not recognisable as buttons" look the
+/// ruling rejected). The icon-style branches are untouched: the
+/// icon-style fixture carries no text-button border seam, and its
+/// affordances are the `IconButton` pair's own grammar.
+#[test]
+fn the_confirm_strip_text_buttons_carry_an_always_on_border() {
+    run_probe(|window| {
+        settle();
+        assert_eq!(
+            window.get_text_strip_confirm_border_width(),
+            window.get_theme_focus_ring_width(),
+            "the text-style confirm affordance carries the always-on border"
+        );
+        assert_eq!(
+            window.get_text_strip_cancel_border_width(),
+            window.get_theme_focus_ring_width(),
+            "the text-style cancel affordance carries the always-on border"
+        );
+    });
+}
+
 /// US-82/S2 (ruling 44b): a framed strip carrying a long consequence
 /// at a narrow width word-wraps and its dynamic min-height grows
 /// strictly past the `space-5 + space-2` floor, while a short-copy
