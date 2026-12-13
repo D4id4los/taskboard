@@ -260,6 +260,48 @@ fn bad_flag_values_are_usage_errors() {
     }
 }
 
+/// US-3/S3 (chunk 2, D1): `--preview` is the pure-read mode of the
+/// repeat grammar — it parses alone (clap knocks out the required
+/// `repeat-mode` group's requirement for a present conflicting flag)
+/// and conflicts at the parse boundary with every mutation mode (the
+/// group id covers all six mode flags) and every bound flag (spelled
+/// explicitly — the bounds are not group members). Usage errors are
+/// clap's exit 2; no boot occurs at the parse boundary. The conflict
+/// legs pin the typed `ArgumentConflict` kind so an unknown-argument
+/// accident (the flag silently missing) cannot pass for the contract.
+#[test]
+fn us3_s3_preview_conflicts_are_clap_usage_errors() {
+    use clap::error::ErrorKind;
+
+    let ok = Cli::try_parse_from(["taskboard", "tasks", "repeat", "t", "--preview"])
+        .expect("bare --preview parses (the pure-read mode alone)");
+    let Some(Command::Tasks {
+        cmd: TasksCmd::Repeat(_),
+    }) = ok.command
+    else {
+        panic!("expected the Repeat variant");
+    };
+
+    for (what, extra) in [
+        ("preview with a pattern", vec!["--preview", "--daily"]),
+        ("preview with the clear mode", vec!["--preview", "--off"]),
+        (
+            "preview with a count bound",
+            vec!["--preview", "--count", "3"],
+        ),
+    ] {
+        let mut argv = vec!["taskboard", "tasks", "repeat", "t"];
+        argv.extend(extra);
+        let err = Cli::try_parse_from(argv).expect_err(what);
+        assert_eq!(err.exit_code(), 2, "{what}: the clap usage convention");
+        assert_eq!(
+            err.kind(),
+            ErrorKind::ArgumentConflict,
+            "{what}: the conflict is clap-recognized, not an unknown-argument accident"
+        );
+    }
+}
+
 // ---- the collapse (T6) ----
 
 #[test]
