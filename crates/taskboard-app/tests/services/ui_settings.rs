@@ -1786,6 +1786,61 @@ async fn a_refused_bind_after_create_leaves_the_local_board() {
     forwarder.await.expect("forwarder joins cleanly");
 }
 
+/// The cascade's Phase-0 derivation (#700): the account-removal guard's
+/// predicate, returned as a set — only live (not deleted, not
+/// archived) boards bound through the identity's connectors derive;
+/// tombstoned, archived, foreign-identity, and unbound boards are
+/// excluded.
+#[test]
+fn cascade_derivation_excludes_tombstoned_and_foreign_identities() {
+    use std::collections::BTreeMap;
+
+    use taskboard_domain::{AppState, ConnectorId, RemoteBoardBinding, test_support::mint_board};
+
+    let board = |raw: u128,
+                 connector: Option<&str>,
+                 deleted: bool,
+                 archived: bool|
+     -> taskboard_domain::Board {
+        let mut board = mint_board(raw, "board");
+        board.remote = connector.map(|name| RemoteBoardBinding {
+            connector: ConnectorId::from(name.to_owned()),
+            board: RemoteBoardId::deck(7),
+        });
+        board.deleted = deleted;
+        board.archived = archived;
+        board
+    };
+    let in_work = board(0xA1, Some("work"), false, false);
+    let in_work_2 = board(0xA2, Some("work-2"), false, false);
+    let expected = vec![in_work.id, in_work_2.id];
+    let foreign = board(0xA3, Some("other"), false, false);
+    let archived = board(0xA4, Some("work"), false, true);
+    let deleted = board(0xA5, Some("work"), true, false);
+    let unbound = board(0xA6, None, false, false);
+    let state = AppState {
+        boards: BTreeMap::from([
+            (in_work.id, in_work),
+            (in_work_2.id, in_work_2),
+            (foreign.id, foreign),
+            (archived.id, archived),
+            (deleted.id, deleted),
+            (unbound.id, unbound),
+        ]),
+        ..AppState::default()
+    };
+
+    let names = vec!["work".to_owned(), "work-2".to_owned()];
+    let mut derived = taskboard_app::ui_requests::live_boards_bound_through(&state, &names);
+    derived.sort();
+    let mut want = expected;
+    want.sort();
+    assert_eq!(
+        derived, want,
+        "only the identity's live bound boards derive"
+    );
+}
+
 /// R1 — account removal: refused typed while a board is bound through
 /// any of the identity's connectors (nothing changes); once unbound,
 /// every connector sharing the identity leaves together.

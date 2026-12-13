@@ -1601,6 +1601,25 @@ fn any_live_board_bound_through(workspace: &ConnectionWorkspace, names: &[String
         })
 }
 
+/// The live (not deleted, not archived) boards bound through one of
+/// the named connectors — the cascade's Phase-0 derivation (the
+/// account-removal guard's former predicate, verbatim).
+#[must_use]
+pub fn live_boards_bound_through(state: &AppState, names: &[String]) -> Vec<BoardId> {
+    state
+        .boards
+        .values()
+        .filter(|b| {
+            !b.deleted
+                && !b.archived
+                && b.remote
+                    .as_ref()
+                    .is_some_and(|binding| names.iter().any(|n| n == binding.connector.as_str()))
+        })
+        .map(|b| b.id)
+        .collect()
+}
+
 /// The Attach choreography (r2 D33, made explicit by round-5 chunk 8,
 /// D-8.4): resolve the connector config → load the stored secret → the
 /// pre-IO binding guard (bound to another connector, or to another
