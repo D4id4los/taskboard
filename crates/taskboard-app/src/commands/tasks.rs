@@ -825,7 +825,12 @@ fn resolve_task_exact_any(state: &AppState, selector: &str) -> Result<TaskId, Co
 pub fn render_text_list(list: &TaskList, standalone: bool) -> String {
     let mut lines = Vec::new();
     for group in &list.stacks {
-        lines.push(format!("== {} ==", group.title));
+        // The live count rides the header in canonical digit form
+        // (US-2/S1, chunk-1 D6): the anchor-card filter already sits at
+        // the row source, so the rendered rows ARE the count — JSON
+        // derives it from the tasks array too; this segment is
+        // text-lane only.
+        lines.push(format!("== {} ({}) ==", group.title, group.tasks.len()));
         for task in &group.tasks {
             let mut line = if task.done {
                 format!("  [x] {}", task.title)
