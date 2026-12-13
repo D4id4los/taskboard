@@ -14,6 +14,9 @@
 
 /// The theme module source — the single rendering source of truth.
 const THEME_SOURCE: &str = include_str!("../ui/theme.slint");
+/// Widget sources pinned by the #1674 disabled-label contrast contract.
+const SEGMENTED_CONTROL_SOURCE: &str = include_str!("../ui/widgets/segmented-control.slint");
+const TEXT_BUTTON_SOURCE: &str = include_str!("../ui/widgets/text-button.slint");
 
 // ---------------------------------------------------------------------------
 // Extractor: (global, name) → hex, over `out property <color> x: #rrggbb;`
@@ -800,5 +803,101 @@ fn the_scrim_token_is_a_translucent_theme_colour() {
     assert!(
         hex.len() == 8 && hex.chars().all(|c| c.is_ascii_hexdigit()),
         "the scrim is a translucent #RRGGBBAA literal, got `{value}`"
+    );
+}
+
+/// Strips `//` line comments so prose never votes in structural markup checks.
+fn strip_line_comments(source: &str) -> String {
+    source
+        .lines()
+        .map(|l| l.split("//").next().unwrap_or(l))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Extracts the `{ ... }` block immediately following `anchor`.
+fn brace_block_after<'a>(source: &'a str, anchor: &str) -> &'a str {
+    let start = source
+        .find(anchor)
+        .unwrap_or_else(|| panic!("anchor `{anchor}` not found"));
+    let rest = &source[start + anchor.len()..];
+    let open = rest
+        .find('{')
+        .unwrap_or_else(|| panic!("opening brace after `{anchor}`"));
+    let mut depth = 0_usize;
+    for (i, ch) in rest[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &rest[open..=open + i];
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("unclosed brace block after `{anchor}`");
+}
+
+/// #1674 Step 2b (2026-12-13 Option 1 ruling): disabled `SegmentedControl`
+/// segments render their labels in `Theme.text-secondary` (≥ 4.5:1 AA Body on
+/// both dark and light `surface` and `surface-sunken`), never `Theme.border`
+/// (which is a 3.0:1 `NonText` token).
+#[test]
+fn disabled_segmented_control_labels_use_text_secondary_and_meet_aa_body() {
+    for tag in [PaletteTag::SlintDefaults, PaletteTag::Light] {
+        let fg = palette_lookup(tag, ("Theme", "text-secondary"));
+        for surface in [SURFACE, SURFACE_SUNKEN] {
+            let bg = palette_lookup(tag, surface);
+            let ratio = contrast_ratio(&fg, &bg);
+            assert!(
+                ratio >= MinRatio::Body.minimum(),
+                "{tag:?}: disabled label ink Theme.text-secondary on {surface:?} is {ratio:.2}:1, below AA Body 4.5:1"
+            );
+        }
+    }
+
+    let seg_src = strip_line_comments(SEGMENTED_CONTROL_SOURCE);
+    let seg_label = brace_block_after(&seg_src, "seg-label := RoleText");
+    assert!(
+        !seg_label.contains("Theme.border"),
+        "SegmentedControl seg-label must not bind Theme.border as label ink"
+    );
+    let seg_color_src = if seg_src.contains("segment-label-color") {
+        assert!(
+            seg_label.contains("segment-label-color"),
+            "SegmentedControl seg-label must bind segment-label-color"
+        );
+        brace_block_after(&seg_src, "function segment-label-color")
+    } else {
+        seg_label
+    };
+    assert!(
+        !seg_color_src.contains("Theme.border"),
+        "SegmentedControl disabled label ink must not use Theme.border"
+    );
+    assert!(
+        seg_color_src.contains("Theme.text-primary")
+            && seg_color_src.contains("Theme.text-secondary"),
+        "SegmentedControl label ink must resolve to Theme.text-primary / Theme.text-secondary"
+    );
+}
+
+/// #1674 Step 2b (2026-12-13 Option 1 ruling): disabled `TextButton` labels
+/// (both `normal` and `cta`) render in `Theme.text-secondary`, never
+/// `Theme.border`.
+#[test]
+fn disabled_text_button_labels_use_text_secondary() {
+    let btn_src = strip_line_comments(TEXT_BUTTON_SOURCE);
+    let btn_label_fn = brace_block_after(&btn_src, "pure function label-color");
+    assert!(
+        !btn_label_fn.contains("Theme.border"),
+        "TextButton label-color() must not bind Theme.border (even for disabled CTA)"
+    );
+    assert!(
+        btn_label_fn.contains("Theme.text-primary")
+            && btn_label_fn.contains("Theme.text-secondary"),
+        "TextButton label-color() must resolve to Theme.text-primary / Theme.text-secondary"
     );
 }
