@@ -310,7 +310,11 @@ TRACK_DEV_LOW = 2
 # accept-as-legacy; the classification makes them visible instead).
 SPECK_EXTENT_MAX = 4
 
-C1_CLASSIFICATIONS = ("real-clip", "thumb", "chrome-speck")
+# `host-edge` (atlas chunk 4, #1411 — chunk plan D4) is never produced by
+# detect_c1: it is a geometry-mode RE-GRADE of a `real-clip` finding whose
+# edge is witnessed by a committed sidecar element (witness_host_edge).
+# detect_c1 below emits only the first three.
+C1_CLASSIFICATIONS = ("real-clip", "thumb", "chrome-speck", "host-edge")
 
 # ---------------------------------------------------------------------------
 # Geometry-mode thresholds (atlas chunk 4, #1411): sidecar-derived invariants
@@ -1218,6 +1222,102 @@ def detect_g3(elements: list[dict], axes: dict, scale: float) -> list[dict]:
     return findings
 
 
+def _c1_run_span(
+    finding: dict, png_w: int, png_h: int
+) -> tuple[str, int, int] | None:
+    """A C1 finding's edge and its run's span along that edge, derived
+    structurally from detect_c1's region encoding (a 1-px column at x=0 /
+    x=width-1 for left/right, a 1-px row at y=0 / y=height-1 for
+    top/bottom). The span is half-open pixel coords [lo, hi). None when
+    the region does not encode an edge run (never, for detect_c1 output)."""
+    x, y, w, h = finding["region"]
+    if w == 1 and x == 0:
+        return "left", y, y + h
+    if w == 1 and x == png_w - 1:
+        return "right", y, y + h
+    if h == 1 and y == 0:
+        return "top", x, x + w
+    if h == 1 and y == png_h - 1:
+        return "bottom", x, x + w
+    return None
+
+
+def witness_host_edge(
+    finding: dict, elements: list[dict], axes: dict, png_w: int, png_h: int
+) -> tuple[dict, str] | None:
+    """The host-edge witness test (chunk plan D4, dispatch trap (c)): a C1
+    `real-clip` run re-grades only when an element row (the WITNESS)
+    satisfies ALL of (1) it reaches the same window edge, (2) it lies fully
+    inside the window — an element poking past the boundary is itself
+    clipped, never a witness — and (3) it overlaps the run's span along the
+    edge by more than GEOM_EPS_PX. Element rects and window bounds are
+    window px (the sidecar law); the run span is pixel px — the same space
+    (platform scale factor 1). Returns (witness, edge) or None."""
+    hit = _c1_run_span(finding, png_w, png_h)
+    if hit is None:
+        return None
+    edge, lo, hi = hit
+    for el in elements:
+        r = el["rect"]
+        if edge == "right":
+            reaches = r["x"] + r["w"] >= axes["width"] - GEOM_EPS_PX
+        elif edge == "left":
+            reaches = r["x"] <= GEOM_EPS_PX
+        elif edge == "bottom":
+            reaches = r["y"] + r["h"] >= axes["height"] - GEOM_EPS_PX
+        else:  # top
+            reaches = r["y"] <= GEOM_EPS_PX
+        if not reaches:
+            continue
+        inside = (
+            r["x"] >= -GEOM_EPS_PX
+            and r["y"] >= -GEOM_EPS_PX
+            and r["x"] + r["w"] <= axes["width"] + GEOM_EPS_PX
+            and r["y"] + r["h"] <= axes["height"] + GEOM_EPS_PX
+        )
+        if not inside:
+            continue
+        c_lo, c_hi = (
+            (r["y"], r["y"] + r["h"]) if edge in ("left", "right") else (r["x"], r["x"] + r["w"])
+        )
+        if min(c_hi, hi) - max(c_lo, lo) > GEOM_EPS_PX:
+            return el, edge
+    return None
+
+
+def apply_host_edge_regrades(
+    findings: list[dict],
+    elements: list[dict],
+    axes: dict,
+    png_w: int,
+    png_h: int,
+    golden: str,
+) -> int:
+    """In-place geometry re-grade (chunk plan D4): a `real-clip` C1 finding
+    witnessed by a host element re-classifies `host-edge` and re-grades
+    accept-as-legacy with the witness named in the rationale. Thumbs are
+    untouched — already explained. Only reached under --geometry with a
+    sidecar; the flag-less path never calls this. Returns the re-grade
+    count."""
+    regraded = 0
+    for f in findings:
+        if f["invariant"] != "C1" or f.get("classification") != "real-clip":
+            continue
+        witnessed = witness_host_edge(f, elements, axes, png_w, png_h)
+        if witnessed is None:
+            continue
+        el, edge = witnessed
+        f["classification"] = "host-edge"
+        f["rationale"] = (
+            f"geometry witness '{_row_name(el)}' ({el.get('type', '')}) reaches the "
+            f"{edge} edge fully inside the window and overlaps the run's span — "
+            "the pixel run is a host at the edge, not an unexplained clip"
+        )
+        f["grade"] = grade_for(f, golden)
+        regraded += 1
+    return regraded
+
+
 # ---------------------------------------------------------------------------
 
 
@@ -1255,9 +1355,15 @@ def grade_for(finding: dict, golden: str = "") -> str:
 
     C1 consumes the classification (law [L](c)): thumb / chrome-speck
     → accept-as-legacy (rationale emitted from the classification);
-    real-clip at/above the severing floor → fix-now; real-clip below
-    it → fix-later (a real drift smaller than the severing class —
-    visible, never blurred into the thumb band). The other invariants
+    host-edge → accept-as-legacy (a geometry-mode re-grade: the edge run
+    is witnessed by a committed sidecar element that reaches the edge
+    fully inside the window, chunk plan D4 — the rationale names the
+    witness); real-clip at/above the severing floor → fix-now;
+    real-clip below it → fix-later (a real drift smaller than the
+    severing class — visible, never blurred into the thumb band). The
+    geometry invariants grade fix-later always (advisory data:
+    G1 = #1460's recorded debt, G2 = #1885's spacing families, G3 = a
+    typed overflow like #1884's). The other invariants
     keep their recorded rule strings:
     A1 — delta to the nearest shared grid column ≤ 6 px → fix-later,
     larger (or no shared column) → accept-as-legacy;
@@ -1272,7 +1378,7 @@ def grade_for(finding: dict, golden: str = "") -> str:
     inv = finding["invariant"]
     if inv == "C1":
         cls = finding.get("classification", "real-clip")
-        if cls in ("thumb", "chrome-speck"):
+        if cls in ("thumb", "chrome-speck", "host-edge"):
             return "accept-as-legacy"
         if finding["extent"] >= SEVERING_EXTENT_PX:
             # The #1462 fixture-noise re-grade: a real clip inside a
@@ -1282,6 +1388,11 @@ def grade_for(finding: dict, golden: str = "") -> str:
             if logical is not None and logical < MIN_INTERACTIVE_LOGICAL_PX:
                 return "accept-as-legacy"
             return "fix-now"
+        return "fix-later"
+    if inv in ("G1", "G2", "G3"):
+        # Fix-later always (chunk plan D7): the geometry mode enumerates and
+        # reclassifies; it creates no fix-now path. G1's disposition stays
+        # #1460's, G2's families are #1885's, G3's live case is #1884's.
         return "fix-later"
     if inv == "A1":
         delta = finding.get("grid_delta")
@@ -1337,10 +1448,12 @@ def run(
         fs, sk = analyze_golden(rgb, scale, name)
         if sidecar is not None:
             # Geometry mode (chunk 4): the sidecar-derived findings ride the
-            # same emission path below; the pixel detectors above and their
-            # findings are untouched.
+            # same emission path below; the pixel detectors above are
+            # untouched, but a real-clip C1 run witnessed by a sidecar
+            # element re-grades host-edge (chunk plan D4) before emission.
             elements = sidecar.get("element", [])
             axes = sidecar["axes"]
+            apply_host_edge_regrades(fs, elements, axes, rgb.shape[1], rgb.shape[0], name)
             geo = (
                 detect_g1(elements, scale)
                 + detect_g2(elements, scale, axes)
@@ -1483,7 +1596,10 @@ def emit_md(
         " rows are sidecar-derived element-rect findings — window px, with"
         " design-logical comparisons dividing by the manifest scale; the"
         " pixel catalogue above is unchanged. A golden without a sidecar"
-        " contributes pixel findings only.")
+        " contributes pixel findings only. C1 real-clip findings whose edge"
+        " is witnessed by a fully-inside, edge-reaching sidecar element"
+        " re-grade to the `host-edge` classification (accept-as-legacy; the"
+        " witness is named in the rationale).")
         out.append("")
     out.append("- **Run command**:")
     out.append("")
@@ -2272,6 +2388,107 @@ def self_test() -> bool:
             and "--geometry" not in _fence_command(plain_md.read_text()),
         )
 
+    # --- host-edge C1 re-grade (geometry witnesses, chunk plan D4) ----------
+    # the small_panel fixture above: an 8-px flush right-edge run → the
+    # real-clip candidate a host witness would re-grade
+    axes_pin = {"scale": 1.0, "width": 200, "height": 300}
+
+    def rail_elements(w: float) -> list[dict]:
+        return [_el("Rail", "Region", "Panel", 10, 90, w, 60)]
+
+    panel_fs = [f for f in findings_of(small_panel) if f["invariant"] == "C1"]
+    check(
+        "host-edge prelude (flush panel fixture) → one real-clip fix-later",
+        len(panel_fs) == 1
+        and panel_fs[0]["classification"] == "real-clip"
+        and panel_fs[0]["grade"] == "fix-later",
+    )
+    apply_host_edge_regrades(panel_fs, rail_elements(190), axes_pin, 200, 300, "pin")
+    check(
+        "host-edge witnessed (reaches the edge, fully inside, overlapping)"
+        " → re-graded accept-as-legacy with the witness named",
+        panel_fs[0]["classification"] == "host-edge"
+        and panel_fs[0]["grade"] == "accept-as-legacy"
+        and "Rail" in panel_fs[0]["rationale"],
+    )
+
+    fs = [f for f in findings_of(small_panel) if f["invariant"] == "C1"]
+    apply_host_edge_regrades(fs, rail_elements(186), axes_pin, 200, 300, "pin")
+    check(
+        "host-edge refusal (element stops 4 px short of the edge)"
+        " → stays real-clip fix-later",
+        fs[0]["classification"] == "real-clip" and fs[0]["grade"] == "fix-later",
+    )
+
+    fs = [f for f in findings_of(small_panel) if f["invariant"] == "C1"]
+    apply_host_edge_regrades(fs, rail_elements(195), axes_pin, 200, 300, "pin")
+    check(
+        "host-edge refusal (element pokes past the window edge)"
+        " → stays real-clip fix-later",
+        fs[0]["classification"] == "real-clip" and fs[0]["grade"] == "fix-later",
+    )
+
+    fs = [f for f in findings_of(thumb_fixture()) if f["invariant"] == "C1"]
+    apply_host_edge_regrades(fs, rail_elements(190), axes_pin, 200, 300, "pin")
+    check(
+        "host-edge leaves thumbs untouched (already explained)",
+        len(fs) == 1 and fs[0]["classification"] == "thumb",
+    )
+
+    # --- additive identity (chunk plan D8, dispatch §7 acceptance) ----------
+    # a flag-less run over a corpus whose sidecar is present must be
+    # byte-identical to the same corpus without the sidecar (the
+    # pre-geometry expectation), carry no geometry-only keys, and the
+    # --geometry run on the identical corpus must differ
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        name = "identity-pin"
+        els = [
+            _el("Rail", "Region", "Panel", 10, 90, 190, 60),  # witnesses the run
+            _el("small-btn", "Button", "Button", 10, 10, 180, 24),  # G1 violating
+        ]
+        tmp.mkdir(parents=True, exist_ok=True)
+        small_panel.save(tmp / f"{name}.png")
+        (tmp / f"{name}.geometry.toml").write_text(
+            _sidecar_text(name, 1.0, 200, 300, els), encoding="utf-8"
+        )
+        (tmp / "manifest.toml").write_text(
+            f'[[golden]]\nname = "{name}"\n'
+            "axes = { scale = 1.0, width = 200, height = 300 }\n",
+            encoding="utf-8",
+        )
+        out1 = tmp / "flagless.toml"
+        run(tmp, out1, geometry=False)
+        b1 = out1.read_bytes()
+        parsed1 = tomllib.loads(b1.decode())
+        check(
+            "additive identity (flag-less, sidecar present): no G rows and"
+            " no host-edge classification in the findings",
+            all(f["invariant"] not in ("G1", "G2", "G3") for f in parsed1["finding"])
+            and all(f.get("classification") != "host-edge" for f in parsed1["finding"]),
+        )
+        (tmp / f"{name}.geometry.toml").unlink()
+        out2 = tmp / "flagless-nosidecar.toml"
+        run(tmp, out2, geometry=False)
+        check(
+            "additive identity (flag-less): bytes equal to the"
+            " sidecar-absent corpus — sidecar presence cannot leak",
+            b1 == out2.read_bytes(),
+        )
+        (tmp / f"{name}.geometry.toml").write_text(
+            _sidecar_text(name, 1.0, 200, 300, els), encoding="utf-8"
+        )
+        out3 = tmp / "geometry.toml"
+        run(tmp, out3, geometry=True)
+        parsed3 = tomllib.loads(out3.read_bytes().decode())
+        check(
+            "geometry run over the same corpus: host-edge re-grade and G1"
+            " row present, bytes differ from the flag-less run",
+            "host-edge" in {f.get("classification") for f in parsed3["finding"]}
+            and "G1" in {f["invariant"] for f in parsed3["finding"]}
+            and out3.read_bytes() != b1,
+        )
+
     print()
     if failures:
         print(f"self-test: {len(failures)} failure(s)")
@@ -2308,8 +2525,9 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="consume the committed <stem>.geometry.toml sidecar beside each"
         " PNG when present: G1/G2/G3 element-rect findings join the pixel"
-        " catalogue. Goldens without a sidecar behave as today — the flag"
-        " is additive and defaults off",
+        " catalogue and witnessed real-clip C1 runs re-grade host-edge."
+        " Goldens without a sidecar behave as today — the flag is additive"
+        " and defaults off",
     )
     args = ap.parse_args(argv)
 
