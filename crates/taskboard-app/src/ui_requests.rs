@@ -1518,13 +1518,16 @@ async fn live_remote_boards(
         .collect())
 }
 
-/// The account Remove choreography (plan D3, account-shaped by round-5
-/// chunk 8): the named connector's identity names the account — every
-/// connector sharing its `(server_url, username)` leaves together. The
-/// guard refuses typed (`BindRefused`) before anything changes while
-/// any live board is bound through one of them (the cascade is a
-/// backlog item, #700). Then: overlay remove per connector → idempotent
-/// named detach → best-effort secret delete of the identity.
+/// The account Remove choreography (#700, ruled Q2/Q3/Q4/Q5; plan D3,
+/// account-shaped by round-5 chunk 8): the named connector's identity
+/// names the account — every connector sharing its `(server_url,
+/// username)` leaves together. The cascade derives every live board
+/// bound through one of them and unbinds each through the engine first
+/// (typed abort on the first refusal, carrier `Gone` — the account is
+/// fully intact; re-running Remove recovers by re-deriving the smaller
+/// set), then: overlay remove per connector → idempotent named detach
+/// → best-effort secret delete of the identity. `BindRefused` is no
+/// longer minted here (the attach/publish/move guards keep it).
 async fn remove_connection(
     workspace: &ConnectionWorkspace,
     name: &str,
@@ -1546,9 +1549,10 @@ async fn remove_connection(
         host = identity.as_ref().map_or("-", |(server, _)| url_host(server)),
         "settings remove started"
     );
-    if any_live_board_bound_through(workspace, &names) {
-        return Err(SettingsError::BindRefused);
-    }
+    let state = workspace.engine.shared_state().load();
+    let affected = live_boards_bound_through(&state, &names);
+    drop(state);
+    cascade_unbind_all(workspace, &affected).await?;
     for connector in &names {
         crate::connections::overlay_remove_connector(&workspace.config_write_path, connector)
             .map_err(|err| map_io_error(&err))?;
@@ -1583,24 +1587,6 @@ fn account_connector_names(raw: &AppConfig, server_url: &str, username: &str) ->
         .collect()
 }
 
-/// Whether any live (not deleted, not archived) board is bound through
-/// one of the named connectors — the account-removal guard's predicate.
-fn any_live_board_bound_through(workspace: &ConnectionWorkspace, names: &[String]) -> bool {
-    workspace
-        .engine
-        .shared_state()
-        .load()
-        .boards
-        .values()
-        .any(|b| {
-            !b.deleted
-                && !b.archived
-                && b.remote
-                    .as_ref()
-                    .is_some_and(|binding| names.iter().any(|n| n == binding.connector.as_str()))
-        })
-}
-
 /// The live (not deleted, not archived) boards bound through one of
 /// the named connectors — the cascade's Phase-0 derivation (the
 /// account-removal guard's former predicate, verbatim).
@@ -1618,6 +1604,32 @@ pub fn live_boards_bound_through(state: &AppState, names: &[String]) -> Vec<Boar
         })
         .map(|b| b.id)
         .collect()
+}
+
+/// The cascade's Phase 1: unbind every derived board through the
+/// engine. Typed abort on the FIRST refusal — this seam performs no
+/// config, actor, or secret mutation, so a refusal leaves the account
+/// fully intact (the abort law; carrier `Gone` per ruling Q5: a
+/// mid-flight tombstone is `CommandError::BoardDeleted`, which
+/// `map_execute_error` already maps to `SettingsError::Gone`).
+///
+/// # Errors
+///
+/// Rejects with `SettingsError::Gone` when the engine refuses an
+/// unbind (a mid-flight tombstone or a stale board id) — after the
+/// boards listed before the refusing id were already unbound.
+pub async fn cascade_unbind_all(
+    workspace: &ConnectionWorkspace,
+    boards: &[BoardId],
+) -> Result<(), SettingsError> {
+    for board in boards {
+        workspace
+            .engine
+            .execute(StateCommand::UnbindBoard { board: *board })
+            .await
+            .map_err(|e| map_execute_error(&e))?;
+    }
+    Ok(())
 }
 
 /// The Attach choreography (r2 D33, made explicit by round-5 chunk 8,

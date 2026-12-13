@@ -1841,11 +1841,14 @@ fn cascade_derivation_excludes_tombstoned_and_foreign_identities() {
     );
 }
 
-/// R1 — account removal: refused typed while a board is bound through
-/// any of the identity's connectors (nothing changes); once unbound,
-/// every connector sharing the identity leaves together.
+/// R1 — account removal cascades (#700, ruled Q2/Q3/Q4): Remove no
+/// longer refuses while boards are bound — the derive names every live
+/// board bound through any of the identity's connectors, unbinds them
+/// (the boards stay local with their content), then every connector
+/// sharing the identity leaves together and the stored secret dies.
+/// A foreign identity's connector and boards are untouched.
 #[tokio::test]
-async fn account_removal_is_guarded_by_bindings_and_removes_the_identity() {
+async fn account_removal_cascades_unbinds_all_and_removes_the_identity() {
     let _env = crate::common::taskboard_env_lock();
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("taskboard.toml");
@@ -1877,7 +1880,7 @@ async fn account_removal_is_guarded_by_bindings_and_removes_the_identity() {
     );
     let board = create_board(&app, "home").await;
     bind_directly(&app, board, "work-2", 7).await;
-    let before = std::fs::read_to_string(&path).expect("read");
+    let unbound_board = create_board(&app, "handmade").await;
     let remove = |name: &str| {
         let (reply, reply_rx) = tokio::sync::oneshot::channel();
         tx.try_send(UiRequest::RemoveConnection {
@@ -1888,28 +1891,93 @@ async fn account_removal_is_guarded_by_bindings_and_removes_the_identity() {
         reply_rx
     };
 
-    let err = remove("work").await.expect("alive").expect_err("bound");
-    assert!(matches!(err, SettingsError::BindRefused), "got {err:?}");
-    assert_eq!(std::fs::read_to_string(&path).expect("read"), before);
-    assert!(
-        store.load("http://127.0.0.1:9", "alice").is_ok(),
-        "secret kept"
-    );
-
-    app.engine
-        .execute(StateCommand::UnbindBoard { board })
-        .await
-        .expect("unbind");
     let outcome = remove("work").await.expect("alive").expect("removed");
     let names: Vec<&str> = outcome.connectors.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, vec!["other"], "the whole identity left");
+    let written = std::fs::read_to_string(&path).expect("read");
+    assert!(!written.contains("work"), "both work connectors left");
+    assert!(written.contains("other"), "the foreign connector stays");
     assert!(
         store.load("http://127.0.0.1:9", "alice").is_err(),
         "secret deleted"
     );
+    assert_eq!(
+        boards_titled(&app, "home"),
+        vec![board],
+        "the bound board stays as a local board"
+    );
+    assert!(
+        bound_connector_of(&app, board).is_none(),
+        "the cascade unbound it"
+    );
+    assert_eq!(
+        boards_titled(&app, "handmade"),
+        vec![unbound_board],
+        "the never-bound board is untouched"
+    );
 
     drop(tx);
     forwarder.await.expect("forwarder joins cleanly");
+}
+
+/// The cascade's abort law (#700, ruled Q5): the first unbind refusal
+/// aborts typed (carrier `Gone` — the engine's tombstone refusal rides
+/// the existing `map_execute_error` mapping) BEFORE any config, actor,
+/// or secret change. The control board listed before the refusing id
+/// is already unbound (the honest prefix — the abort law claims intact
+/// config/actor/secret, not untouched prior unbinds). Deterministic:
+/// the seam takes the derived set as input, so the tombstoned id is
+/// passed directly — no sleeps, no races.
+#[tokio::test]
+async fn the_cascade_abort_leaves_config_and_secret_untouched() {
+    let _env = crate::common::taskboard_env_lock();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("taskboard.toml");
+    std::fs::write(
+        &path,
+        format!(
+            "[storage]\ndb_path = '{}/taskboard.db'\n\
+             [[sync.connectors]]\nname = \"work\"\nbackend = \"nextcloud\"\n\
+             server_url = \"http://127.0.0.1:9\"\nusername = \"alice\"\n",
+            dir.path().display()
+        ),
+    )
+    .expect("seed config");
+    let store = Arc::new(FakeCredentialStore::with(
+        "http://127.0.0.1:9",
+        "alice",
+        "pw",
+    ));
+    let (app, workspace) = booted_workspace(path.clone(), store.clone()).await;
+    let control = create_board(&app, "control").await;
+    bind_directly(&app, control, "work", 7).await;
+    let doomed = create_board(&app, "doomed").await;
+    bind_directly(&app, doomed, "work", 8).await;
+    // The tombstone ceremony: `UnbindBoard` refuses a tombstoned board
+    // (the R9c tombstone push needs the binding until it finalizes).
+    app.engine
+        .execute(StateCommand::DeleteBoard { board: doomed })
+        .await
+        .expect("tombstone");
+    let config_before = std::fs::read_to_string(&path).expect("read");
+
+    let err = taskboard_app::ui_requests::cascade_unbind_all(&workspace, &[control, doomed])
+        .await
+        .expect_err("the tombstoned board refuses");
+    assert!(matches!(err, SettingsError::Gone), "got {err:?}");
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("read"),
+        config_before,
+        "no overlay write ran"
+    );
+    assert!(
+        store.load("http://127.0.0.1:9", "alice").is_ok(),
+        "no secret delete ran"
+    );
+    assert!(
+        bound_connector_of(&app, control).is_none(),
+        "the control board listed before the refusal was already unbound"
+    );
 }
 
 /// L3 — a listing the server refuses is a typed verify refusal (the
