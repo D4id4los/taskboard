@@ -791,8 +791,9 @@ pub enum UiRequest {
     },
     /// Removes the named connector's account (round-5 chunk 8): every
     /// connector sharing its `(server_url, username)` — config entries,
-    /// live actors, the stored secret. Refuses typed (`BindRefused`)
-    /// while any live board is bound through one of them. The reply
+    /// live actors, the stored secret. First unbinds every live board
+    /// bound through one of them (the boards stay local; a mid-flight
+    /// race aborts typed `Gone` with the account untouched). The reply
     /// carries the fresh snapshot.
     RemoveConnection {
         name: String,
