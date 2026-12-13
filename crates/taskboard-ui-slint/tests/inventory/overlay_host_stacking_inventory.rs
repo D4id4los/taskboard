@@ -175,6 +175,10 @@ const SWEPT_ORDER: &[&str] = &[
     "ModalDialogHost",
     // The concentration overlay (confirm kind).
     "ModalDialogHost",
+    // The cascade confirm overlay (#700 chunk 2, confirm kind): the
+    // armed bound-account posture — its own total keymap mask; the
+    // scrim absorbs every under-scrim click.
+    "ModalDialogHost",
     // The ONE generic dropdown flyout mount for view-level consumers
     // whose parents scroll or clip — keeps its last-host position
     // (#813); modal-embedded capture-target nested in B2d.
@@ -493,6 +497,27 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "habits-quota",
+        "undo-picker",
+        "ExclusiveByMask",
+        "the same total-mask truncation blocks AppUndoBranches; the \
+         picker's only opener is the chord, so no route exists",
+    ),
+    // The cascade confirm overlay's rows (#700 chunk 2): the same
+    // total-mask shape as the quota — the overlay's arming head
+    // truncates every Global chord, and its ModalDialogHost scrim
+    // absorbs the pointer route.
+    (
+        "cascade-confirm",
+        "menu-host",
+        "ExclusiveByMask",
+        "the overlay's arming head CascadeConfirm is a total mask \
+         (presets' masks list; visible_chain truncates to \
+         [CascadeConfirm]) — AppMenu's Global chord never resolves; \
+         the pointer route eats the hamburger click (the overlay's \
+         scrim)",
+    ),
+    (
+        "cascade-confirm",
         "undo-picker",
         "ExclusiveByMask",
         "the same total-mask truncation blocks AppUndoBranches; the \
