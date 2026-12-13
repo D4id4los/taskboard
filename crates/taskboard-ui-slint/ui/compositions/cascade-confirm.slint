@@ -87,9 +87,13 @@ export component CascadeConfirm inherits Rectangle {
         copy := RoleText {
             role: Typography.caption;
             text-color: Theme.text-secondary;
+            // The ruled Q1b copy; the count noun follows the affected
+            // count (the approved copy's "3 boards" case is N ≥ 2 —
+            // the N = 1 overlay reads "1 board", never "1 boards").
             text: "Removing " + root.model.account + " unbinds "
                 + root.model.boards.length
-                + " boards. The boards stay on this device with all their content.";
+                + (root.model.boards.length == 1 ? " board. " : " boards. ")
+                + "The boards stay on this device with all their content.";
             wrap: TextWrap.word-wrap;
         }
         // The affected-board list: the viewport auto-tracks the
