@@ -32,6 +32,10 @@
 # geometry dump); `reachable` is recorded per sidecar, not per
 # manifest row, and sidecars biject with their PNGs by
 # every_atlas_primary_cell_commits_a_reachable_sidecar_pair.
+# Chunk 3's Tier S completes the atlas tier: the no-golden surfaces
+# land at the regular reference cell (scale 1.0, width 1000,
+# height 900) with sidecars, governed by
+# every_atlas_surface_cell_commits_a_reachable_sidecar_pair.
 
 [[golden]]
 name = "board-0.5-600"
@@ -638,3 +642,27 @@ name = "task-view-1.0-600-700"
 fixture = "golden_state_enriched_at(PINNED_NOW)"
 state = "task detail; header/summary/description regions (enriched base; 2026-11-26 #1435 vertical space-2 editor inset)"
 axes = { scale = 1.0, width = 600, height = 700 }
+
+[[golden]]
+name = "stack-view-1.0-1000"
+fixture = "golden_state_enriched_at(PINNED_NOW)"
+state = "stack detail; the first-stack subject over the enriched base"
+axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "status-panel-1.0-1000"
+fixture = "golden_state_enriched_at(PINNED_NOW)"
+state = "status panel; the pushed diagnostics view, documented default facts"
+axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "export-dialog-1.0-1000"
+fixture = "golden_state_enriched_at(PINNED_NOW)"
+state = "export dialog; the modal host defaults over the enriched board"
+axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "habit-history-1.0-1000"
+fixture = "today_overdue_enriched_at(PINNED_NOW) + one habit at quota"
+state = "habit history; the history overlay over today's habit at quota"
+axes = { scale = 1.0, width = 1000, height = 900 }

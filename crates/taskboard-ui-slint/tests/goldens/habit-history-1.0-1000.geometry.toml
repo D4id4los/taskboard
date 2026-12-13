@@ -1,0 +1,1294 @@
+# harness-generated; do not edit (the regen pass owns this file)
+name = "habit-history-1.0-1000"
+axes = { scale = 1.0, width = 1000, height = 900 }
+window = { logical-width = 1000.0, logical-height = 900.0 }
+reachable = true
+capture = "2026-12-13"
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Rectangle"
+rect = { x = 228.000, y = 298.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 228.000, y = 309.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 300.000, y = 525.000, w = 13.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 304.000, y = 525.000, w = 5.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 500.000, y = 216.000, w = 387.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 504.000, y = 216.000, w = 379.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 650.071, y = 315.000, w = 13.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 654.071, y = 315.000, w = 5.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1/1"
+role = "Text"
+type = "Badge"
+rect = { x = 100.000, y = 216.000, w = 396.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1/1"
+role = "Text"
+type = "RoleText"
+rect = { x = 104.000, y = 216.000, w = 388.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "10"
+role = "Text"
+type = "Rectangle"
+rect = { x = 384.571, y = 338.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "10"
+role = "Text"
+type = "RoleText"
+rect = { x = 384.571, y = 349.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "11"
+role = "Text"
+type = "Rectangle"
+rect = { x = 462.857, y = 338.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "11"
+role = "Text"
+type = "RoleText"
+rect = { x = 462.857, y = 349.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "12"
+role = "Text"
+type = "Rectangle"
+rect = { x = 541.143, y = 338.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "12"
+role = "Text"
+type = "RoleText"
+rect = { x = 541.143, y = 349.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "12m 0s"
+role = "Text"
+type = "RoleText"
+rect = { x = 725.750, y = 308.000, w = 45.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "12m 0s"
+role = "Text"
+type = "RoleText"
+rect = { x = 935.000, y = 329.000, w = 45.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "13"
+role = "Text"
+type = "Rectangle"
+rect = { x = 619.429, y = 338.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "13"
+role = "Text"
+type = "RoleText"
+rect = { x = 619.429, y = 349.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "14"
+role = "Text"
+type = "Rectangle"
+rect = { x = 697.714, y = 338.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "14"
+role = "Text"
+type = "RoleText"
+rect = { x = 697.714, y = 349.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "15"
+role = "Text"
+type = "Rectangle"
+rect = { x = 228.000, y = 378.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "15"
+role = "Text"
+type = "RoleText"
+rect = { x = 228.000, y = 389.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "16"
+role = "Text"
+type = "Rectangle"
+rect = { x = 306.286, y = 378.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "16"
+role = "Text"
+type = "RoleText"
+rect = { x = 306.286, y = 389.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "17"
+role = "Text"
+type = "Rectangle"
+rect = { x = 384.571, y = 378.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "17"
+role = "Text"
+type = "RoleText"
+rect = { x = 384.571, y = 389.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "18"
+role = "Text"
+type = "Rectangle"
+rect = { x = 462.857, y = 378.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "18"
+role = "Text"
+type = "RoleText"
+rect = { x = 462.857, y = 389.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "19"
+role = "Text"
+type = "Rectangle"
+rect = { x = 541.143, y = 378.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "19"
+role = "Text"
+type = "RoleText"
+rect = { x = 541.143, y = 389.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1d overdue"
+role = "Text"
+type = "RoleText"
+rect = { x = 571.333, y = 845.000, w = 324.667, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1d overdue"
+role = "Text"
+type = "RoleText"
+rect = { x = 697.000, y = 809.000, w = 199.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "2"
+role = "Text"
+type = "Rectangle"
+rect = { x = 306.286, y = 298.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "2"
+role = "Text"
+type = "RoleText"
+rect = { x = 306.286, y = 309.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "20"
+role = "Text"
+type = "Rectangle"
+rect = { x = 619.429, y = 378.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "20"
+role = "Text"
+type = "RoleText"
+rect = { x = 619.429, y = 389.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "21"
+role = "Text"
+type = "Rectangle"
+rect = { x = 697.714, y = 378.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "21"
+role = "Text"
+type = "RoleText"
+rect = { x = 697.714, y = 389.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "22"
+role = "Text"
+type = "Rectangle"
+rect = { x = 228.000, y = 418.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "22"
+role = "Text"
+type = "RoleText"
+rect = { x = 228.000, y = 429.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "23"
+role = "Text"
+type = "Rectangle"
+rect = { x = 306.286, y = 418.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "23"
+role = "Text"
+type = "RoleText"
+rect = { x = 306.286, y = 429.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "24"
+role = "Text"
+type = "Rectangle"
+rect = { x = 384.571, y = 418.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "24"
+role = "Text"
+type = "RoleText"
+rect = { x = 384.571, y = 429.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "25"
+role = "Text"
+type = "Rectangle"
+rect = { x = 462.857, y = 418.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "25"
+role = "Text"
+type = "RoleText"
+rect = { x = 462.857, y = 429.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "26"
+role = "Text"
+type = "Rectangle"
+rect = { x = 541.143, y = 418.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "26"
+role = "Text"
+type = "RoleText"
+rect = { x = 541.143, y = 429.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "27"
+role = "Text"
+type = "Rectangle"
+rect = { x = 619.429, y = 418.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "27"
+role = "Text"
+type = "RoleText"
+rect = { x = 619.429, y = 429.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "28"
+role = "Text"
+type = "Rectangle"
+rect = { x = 697.714, y = 418.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "28"
+role = "Text"
+type = "RoleText"
+rect = { x = 697.714, y = 429.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "29"
+role = "Text"
+type = "Rectangle"
+rect = { x = 228.000, y = 458.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "29"
+role = "Text"
+type = "RoleText"
+rect = { x = 228.000, y = 469.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "3"
+role = "Text"
+type = "Rectangle"
+rect = { x = 384.571, y = 298.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "3"
+role = "Text"
+type = "RoleText"
+rect = { x = 384.571, y = 309.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "30"
+role = "Text"
+type = "Rectangle"
+rect = { x = 306.286, y = 458.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "30"
+role = "Text"
+type = "RoleText"
+rect = { x = 306.286, y = 469.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "4"
+role = "Text"
+type = "Rectangle"
+rect = { x = 462.857, y = 298.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "4"
+role = "Text"
+type = "RoleText"
+rect = { x = 462.857, y = 309.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "5"
+role = "Text"
+type = "Rectangle"
+rect = { x = 541.143, y = 298.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "5"
+role = "Text"
+type = "RoleText"
+rect = { x = 541.143, y = 309.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "6"
+role = "Text"
+type = "Rectangle"
+rect = { x = 619.429, y = 298.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "6"
+role = "Text"
+type = "RoleText"
+rect = { x = 619.429, y = 301.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "7"
+role = "Text"
+type = "Rectangle"
+rect = { x = 697.714, y = 298.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "7"
+role = "Text"
+type = "RoleText"
+rect = { x = 697.714, y = 309.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "8"
+role = "Text"
+type = "Rectangle"
+rect = { x = 228.000, y = 338.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "8"
+role = "Text"
+type = "RoleText"
+rect = { x = 228.000, y = 349.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "9"
+role = "Text"
+type = "Rectangle"
+rect = { x = 306.286, y = 338.000, w = 74.286, h = 36.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "9"
+role = "Text"
+type = "RoleText"
+rect = { x = 306.286, y = 349.000, w = 74.286, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Adherence 1/1"
+role = "Text"
+type = "RoleText"
+rect = { x = 228.000, y = 506.000, w = 85.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Best streak"
+role = "Text"
+type = "RoleText"
+rect = { x = 228.000, y = 525.000, w = 64.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Habits"
+role = "Region"
+type = "HabitsBlock"
+rect = { x = 12.000, y = 157.000, w = 976.000, h = 77.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Idle"
+role = "Text"
+type = "RoleText"
+rect = { x = 39.000, y = 881.000, w = 21.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "November 2026"
+role = "Text"
+type = "RoleText"
+rect = { x = 437.000, y = 253.000, w = 126.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Overdue tasks"
+role = "Region"
+type = "Rectangle"
+rect = { x = 0.000, y = 801.000, w = 1000.000, h = 76.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Timers"
+role = "Region"
+type = "TimersBlock"
+rect = { x = 12.000, y = 76.000, w = 976.000, h = 69.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Today"
+role = "Region"
+type = "TodayView"
+rect = { x = 0.000, y = 64.000, w = 1000.000, h = 737.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Tracked"
+role = "Text"
+type = "RoleText"
+rect = { x = 12.000, y = 308.000, w = 46.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Tracked today"
+role = "Region"
+type = "TrackedTodaySection"
+rect = { x = 12.000, y = 308.000, w = 976.000, h = 53.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Tracked today total"
+role = "Text"
+type = "Rectangle"
+rect = { x = 508.500, y = 308.000, w = 479.500, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "a very long ascii task title that overflows the card column width"
+role = "Text"
+type = "RoleText"
+rect = { x = 24.000, y = 809.000, w = 665.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "task-1"
+role = "Text"
+type = "RoleText"
+rect = { x = 20.000, y = 329.000, w = 907.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "task-1"
+role = "Text"
+type = "RoleText"
+rect = { x = 24.000, y = 845.000, w = 539.333, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "tracking"
+role = "Text"
+type = "RoleText"
+rect = { x = 104.000, y = 507.000, w = 872.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 356.000, y = 8.000, w = 12.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 543.000, y = 8.000, w = 12.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 356.000, y = 9.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 543.000, y = 9.500, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "0"
+role = "Text"
+type = "RoleText"
+rect = { x = 372.000, y = 8.000, w = 147.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "task-1 · 12m"
+role = "Text"
+type = "RoleText"
+rect = { x = 559.000, y = 8.000, w = 206.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::status"
+label = ""
+role = "None"
+type = "StatusBar"
+rect = { x = 0.000, y = 801.000, w = 1000.000, h = 99.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::toolbar"
+label = ""
+role = "None"
+type = "Toolbar"
+rect = { x = 0.000, y = 0.000, w = 1000.000, h = 64.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 28.000, y = 205.500, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 28.000, y = 409.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 28.000, y = 485.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "HabitsSection::phrase-button"
+label = ""
+role = "None"
+type = "TextButton"
+rect = { x = 899.000, y = 197.500, w = 17.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "HabitsSection::slot"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 899.000, y = 197.500, w = 89.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ModalDialogHost::body"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 228.000, y = 253.000, w = 544.000, h = 287.000 }
+opacity = 1.000
+
+[[element]]
+id = "ModalDialogHost::buttons-row"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 228.000, y = 548.000, w = 544.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "ReviewCardBlock::card-body"
+label = "2026-11-05 reviewed."
+role = "Text"
+type = "RoleText"
+rect = { x = 20.000, y = 273.000, w = 960.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "ReviewCardBlock::card-title"
+label = "Day review: done ✓"
+role = "Text"
+type = "RoleText"
+rect = { x = 20.000, y = 254.000, w = 960.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::count-role"
+label = "0"
+role = "Text"
+type = "RoleText"
+rect = { x = 80.000, y = 76.000, w = 8.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::count-role"
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 77.000, y = 157.000, w = 5.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::count-role"
+label = "2"
+role = "Text"
+type = "RoleText"
+rect = { x = 89.000, y = 373.000, w = 8.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::disclosure-chevron"
+label = ""
+role = "Image"
+type = "Icon"
+rect = { x = 12.000, y = 86.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::disclosure-chevron"
+label = ""
+role = "Image"
+type = "Icon"
+rect = { x = 12.000, y = 167.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::disclosure-chevron"
+label = ""
+role = "Image"
+type = "Icon"
+rect = { x = 12.000, y = 374.500, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::header-toggle"
+label = "Habits"
+role = "Button"
+type = "TouchArea"
+rect = { x = 12.000, y = 157.000, w = 70.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::header-toggle"
+label = "Overdue"
+role = "Button"
+type = "TouchArea"
+rect = { x = 12.000, y = 373.000, w = 85.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::header-toggle"
+label = "Timers"
+role = "Button"
+type = "TouchArea"
+rect = { x = 12.000, y = 76.000, w = 76.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::title-role"
+label = "Habits"
+role = "Text"
+type = "RoleText"
+rect = { x = 32.000, y = 157.000, w = 37.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::title-role"
+label = "Overdue"
+role = "Text"
+type = "RoleText"
+rect = { x = 32.000, y = 373.000, w = 49.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::title-role"
+label = "Timers"
+role = "Text"
+type = "RoleText"
+rect = { x = 32.000, y = 76.000, w = 40.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Alarm"
+role = "Text"
+type = "RoleText"
+rect = { x = 832.833, y = 120.000, w = 147.167, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Board"
+role = "Text"
+type = "RoleText"
+rect = { x = 235.000, y = 16.000, w = 40.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Normal"
+role = "Text"
+type = "RoleText"
+rect = { x = 660.667, y = 120.000, w = 156.167, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Today"
+role = "Text"
+type = "RoleText"
+rect = { x = 291.000, y = 16.000, w = 41.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "StatusBar::row-scope"
+label = "a very long ascii task title that overflows the card column width"
+role = "ListItem"
+type = "FocusScope"
+rect = { x = 16.000, y = 805.000, w = 888.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "StatusBar::row-scope"
+label = "task-1"
+role = "ListItem"
+type = "FocusScope"
+rect = { x = 16.000, y = 841.000, w = 888.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 100.000, y = 216.000, w = 787.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 100.000, y = 438.000, w = 880.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 100.000, y = 507.000, w = 880.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 20.000, y = 197.500, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 20.000, y = 401.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 20.000, y = 477.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "a very long ascii task title that overflows the card column width"
+role = "Text"
+type = "RoleText"
+rect = { x = 100.000, y = 396.000, w = 880.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "hydrate"
+role = "Text"
+type = "RoleText"
+rect = { x = 100.000, y = 197.000, w = 787.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "task-1"
+role = "Text"
+type = "RoleText"
+rect = { x = 100.000, y = 465.000, w = 880.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 56.000, y = 197.500, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 56.000, y = 401.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 56.000, y = 477.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 20.000, y = 112.000, w = 296.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 340.333, y = 112.000, w = 296.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "Timer label"
+role = "Text"
+type = "RoleText"
+rect = { x = 20.000, y = 120.000, w = 74.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "in 10m · at 09:30"
+role = "Text"
+type = "RoleText"
+rect = { x = 340.333, y = 120.000, w = 110.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TimersSection::label-field"
+label = "Timer label"
+role = "TextInput"
+type = "TextField"
+rect = { x = 12.000, y = 112.000, w = 312.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TimersSection::setter-button"
+label = ""
+role = "None"
+type = "IconButton"
+rect = { x = 916.000, y = 76.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TimersSection::when-field"
+label = "Timer timing (in 10m or at 09:30)"
+role = "TextInput"
+type = "TimerWhenField"
+rect = { x = 332.333, y = 112.000, w = 312.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TimersSection::wide-insistence-picker"
+label = "Insistence"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 652.667, y = 112.000, w = 335.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::context-line"
+label = "board › a"
+role = "Text"
+type = "RoleText"
+rect = { x = 12.000, y = 529.000, w = 976.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::context-line"
+label = "dev › c"
+role = "Text"
+type = "RoleText"
+rect = { x = 12.000, y = 446.000, w = 976.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::row-viewport-clip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 12.000, y = 392.000, w = 976.000, h = 152.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::section-header"
+label = ""
+role = "None"
+type = "SectionHeader"
+rect = { x = 12.000, y = 373.000, w = 976.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::today-row"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 12.000, y = 392.000, w = 976.000, h = 69.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::today-row"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 12.000, y = 461.000, w = 976.000, h = 83.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodayView::section-block"
+label = ""
+role = "None"
+type = "TodaySectionBlock"
+rect = { x = 12.000, y = 373.000, w = 976.000, h = 171.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodayView::section-block"
+label = ""
+role = "None"
+type = "TodaySectionBlock"
+rect = { x = 12.000, y = 556.000, w = 976.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodayView::section-block"
+label = ""
+role = "None"
+type = "TodaySectionBlock"
+rect = { x = 12.000, y = 568.000, w = 976.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodayView::section-block"
+label = ""
+role = "None"
+type = "TodaySectionBlock"
+rect = { x = 12.000, y = 580.000, w = 976.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodayView::section-block"
+label = ""
+role = "None"
+type = "TodaySectionBlock"
+rect = { x = 12.000, y = 592.000, w = 976.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::inbox-chip"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 352.000, y = 8.000, w = 171.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::menu-button"
+label = ""
+role = "None"
+type = "IconButton"
+rect = { x = 952.000, y = 8.000, w = 32.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::pill-stop"
+label = "Stop tracking"
+role = "Button"
+type = "TouchArea"
+rect = { x = 769.000, y = 8.000, w = 171.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::title-text"
+label = "Today"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 8.000, w = 199.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::tracking-pill"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 535.000, y = 8.000, w = 234.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::view-switcher"
+label = "View"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 227.000, y = 8.000, w = 113.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "TrackedTodaySection::row-entry"
+label = ""
+role = "None"
+type = "PressableRow"
+rect = { x = 12.000, y = 329.000, w = 976.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TrackedTodaySection::total-touch"
+label = ""
+role = "None"
+type = "TouchArea"
+rect = { x = 66.000, y = 308.000, w = 434.500, h = 17.000 }
+opacity = 1.000
