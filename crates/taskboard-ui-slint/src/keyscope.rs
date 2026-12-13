@@ -291,6 +291,17 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
             ContextId::Global,
         ];
     }
+    if shell.cascade_confirm {
+        // The cascade confirm overlay's mask (#700 chunk 2): non-flow
+        // modal mounted on `ModalDialogHost` (the `habit_history` /
+        // `undo_picker` twin) — the dismissal rung heads the ladder
+        // while the armed bound-account posture holds.
+        return vec![
+            ContextId::CascadeConfirm,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ];
+    }
     // The armed editor's editor-Normal mask (M3b-3c, #691, R-1(a)):
     // the vi description editor resting at Normal rides the total
     // mask head — the editor table owns the ladder letters ahead of

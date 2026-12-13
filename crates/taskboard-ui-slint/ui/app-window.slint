@@ -23,6 +23,7 @@ import {
 import { SearchPalette, PaletteRowModel } from "compositions/search-palette.slint";
 import { CaptureOverlay } from "compositions/capture-overlay.slint";
 import { RecurEditor, RecurEditorModel } from "compositions/recur-editor.slint";
+import { CascadeConfirm } from "compositions/cascade-confirm.slint";
 import { ExportDialog, ExportDialogModel, ExportRefusalLabels } from "compositions/export-dialog.slint";
 // Re-export the labels' global (#1190): the journey corpus's
 // structural pin reads the table over the compiled module.
@@ -83,7 +84,7 @@ import { ScrollPageHint } from "scroll-page.slint";
 import { TextField, FieldValidity } from "widgets/text-field.slint";
 export { FieldValidity }
 import { MenuPanelFacts, DatePickerFacts, HabitPauseFacts, HabitQuotaFacts } from "menu-facts.slint";
-import { SettingsScrollFacts, SettingsBoardFacts } from "settings-facts.slint";
+import { SettingsScrollFacts, SettingsBoardFacts, SettingsFacts } from "settings-facts.slint";
 import { DropdownConsumer, DropdownFacts, DropdownLadder, DropdownRow, PriorityPickerFacts } from "widgets/dropdown.slint";
 import { DropdownFlyout } from "widgets/dropdown-flyout.slint";
 import { TimeFieldFacts } from "widgets/time-field.slint";
@@ -97,7 +98,7 @@ export { AlarmWindow, AlarmRowModel }
 
 // Re-export the globals so the generated Rust module exposes them
 // (mount/adapter read/write them through the generated accessors).
-export { Theme, Typography, Semantic, Responsive, TooltipState, MenuPanelFacts, StatusPanelFacts, StatusPanelData, StatusPanelPosture, StatusAudioPosture, SettingsScrollFacts, SettingsBoardFacts, DragState, FocusScrollHint, FocusFacts, MaskWalkFacts, ScrollPageHint, EditingFacts, EditorScope, TaskViewWalkFacts, TrackPanelFacts, TrackPanelWalkFacts, DropdownConsumer, DropdownFacts, DropdownLadder, PriorityPickerFacts, TimeFieldFacts, TodayAnchorFacts, TimerSetterFacts, HabitPauseFacts, HabitQuotaFacts, HabitAnchorFacts, TodayViewport, TodayClipFacts, TodayLayoutFacts, TryRefocus }
+export { Theme, Typography, Semantic, Responsive, TooltipState, MenuPanelFacts, StatusPanelFacts, StatusPanelData, StatusPanelPosture, StatusAudioPosture, SettingsScrollFacts, SettingsBoardFacts, SettingsFacts, DragState, FocusScrollHint, FocusFacts, MaskWalkFacts, ScrollPageHint, EditingFacts, EditorScope, TaskViewWalkFacts, TrackPanelFacts, TrackPanelWalkFacts, DropdownConsumer, DropdownFacts, DropdownLadder, PriorityPickerFacts, TimeFieldFacts, TodayAnchorFacts, TimerSetterFacts, HabitPauseFacts, HabitQuotaFacts, HabitAnchorFacts, TodayViewport, TodayClipFacts, TodayLayoutFacts, TryRefocus }
 export { ReviewWalkModel, DialogButtonModel, DialogButtonRole }
 export { BoardBarModel, BoardSegmentModel, BoardBarFacts }
 export { SettingsBoardCopy }
@@ -2646,6 +2647,40 @@ export component AppWindow inherits Window {
                 note-accepted() => root.focus-note-accepted();
                 switcher-activated(index) => root.focus-switcher-invoked(index);
                 stop-clicked() => root.focus-stop-clicked();
+            }
+        }
+        // The account-removal cascade's confirm overlay (#700 chunk 2,
+        // the ruled Q1 = B): a confirm-kind host above the settings —
+        // a scrim click dismisses with nothing dispatched (the R-4
+        // confirm law), Escape keeps routing the root capture + action
+        // layer (the `CascadeConfirm` mask head — the habit-history
+        // twin), and the initial focus rides the host's index seam onto
+        // the dismiss-role Cancel (the abort-confirm precedent). The
+        // body lists EVERY affected board (wraps, scrolls — Q1a); the
+        // buttons ride the host's DialogButton model (the operator's
+        // button rule: always-bordered). Confirm routes the armed
+        // subject's existing seam through the pushed index; Cancel /
+        // Escape / the scrim route the dismiss seam.
+        if (SettingsFacts.cascade-open): ModalDialogHost {
+            open: true;
+            title: "Remove account and unbind boards?";
+            kind: DialogKind.confirm;
+            body-preferred-width: Theme.dialog-max-width;
+            walk-stops: 2;
+            viewport-floor: status.y;
+            initial-focus-index: SettingsFacts.cascade-model.initial-focus-index;
+            buttons: SettingsFacts.cascade-model.buttons;
+            button-invoked(index) => {
+                if (index == 1) {
+                    root.settings-remove-confirmed(SettingsFacts.cascade-armed-item);
+                } else {
+                    root.settings-remove-cancelled();
+                }
+            }
+            dismissed => root.settings-remove-cancelled();
+            CascadeConfirm {
+                model: SettingsFacts.cascade-model;
+                viewport-floor: status.y;
             }
         }
         // The ONE generic dropdown flyout mount for the 7 view-level

@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The account-removal cascade's destructive-confirm overlay body
+// (#700 chunk 2; the ruled Q1 = B mockup sheet, option B): the title,
+// the consequence copy, and EVERY affected board's row (title +
+// connector badge). Q1a's law: the rows are the whole affected set —
+// long titles wrap, the list scrolls when it is longer than the
+// dialog allows, no cap and no elision. A dumb client: every string
+// rides the pushed SettingsFacts model; the buttons ride the host's
+// DialogButton model (the operator's button rule — the always-
+// bordered treatment); the body holds no state.
+
+import { Theme, Typography, RoleText } from "../theme.slint";
+import { CascadeBoardRow, CascadeConfirmModel } from "../settings-facts.slint";
+
+// One affected-board row: the local board's title (word-wrapping —
+// Q1a, never elided) beside the connector the binding rides (the
+// badge chip). The hairline top rule mirrors the mockup sheet's row
+// separators.
+component BoardRow inherits Rectangle {
+    in property <CascadeBoardRow> board;
+    VerticalLayout {
+        spacing: 0;
+        Rectangle {
+            height: Theme.hairline-width;
+            background: Theme.border;
+        }
+        HorizontalLayout {
+            padding-top: Theme.space-2;
+            padding-bottom: Theme.space-2;
+            spacing: Theme.space-2;
+            RoleText {
+                role: Typography.body;
+                text: root.board.title;
+                wrap: TextWrap.word-wrap;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                // The connector badge (the mockup sheet's row badge):
+                // hairline border, badge typography, secondary tone.
+                border-width: Theme.hairline-width;
+                border-color: Theme.border;
+                border-radius: Theme.radius-small;
+                min-width: badge.preferred-width + 2 * Theme.space-2;
+                VerticalLayout {
+                    alignment: center;
+                    badge := RoleText {
+                        role: Typography.badge;
+                        text: root.board.connector;
+                        text-color: Theme.text-secondary;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component CascadeConfirm inherits Rectangle {
+    in property <CascadeConfirmModel> model;
+    // The usable floor injected from the mount (the host's own
+    // `viewport-floor`): the list's scroll bound derives from the
+    // host's panel cap so the body never overflows the capped panel —
+    // the list scrolls INSIDE the dialog (Q1a).
+    in property <length> viewport-floor;
+
+    // The host's height law (modal-dialog-host.slint: the panel caps
+    // at `viewport-floor - 2·space-4`) minus the body-col chrome
+    // (its 2·space-2 padding, its space-2 spacing, and the button
+    // row's space-6 floor) and this body's own fixed chrome — the
+    // height the list may claim before it scrolls.
+    property <length> list-budget: max(
+        viewport-floor
+            - 2 * Theme.space-4
+            - 2 * Theme.space-2
+            - Theme.space-2
+            - Theme.space-6
+            - title.preferred-height
+            - copy.preferred-height,
+        0px);
+
+    VerticalLayout {
+        spacing: Theme.space-2;
+        title := RoleText {
+            role: Typography.heading;
+            text: "Remove account and unbind boards?";
+        }
+        copy := RoleText {
+            role: Typography.caption;
+            text-color: Theme.text-secondary;
+            text: "Removing " + root.model.account + " unbinds "
+                + root.model.boards.length
+                + " boards. The boards stay on this device with all their content.";
+            wrap: TextWrap.word-wrap;
+        }
+        // The affected-board list: the viewport auto-tracks the
+        // content's preferred size (the action-menu idiom); the
+        // budget binds the realized height so a longer list scrolls
+        // and a shorter one hugs its content (Q1a).
+        Flickable {
+            height: min(root.list-budget, list.preferred-height);
+            list := VerticalLayout {
+                spacing: 0;
+                for row in root.model.boards: BoardRow {
+                    board: row;
+                }
+            }
+        }
+    }
+}

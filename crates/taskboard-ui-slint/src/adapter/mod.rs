@@ -1734,6 +1734,10 @@ impl crate::UiHandle {
                 | ContextId::HabitEditor
                 | ContextId::BoardColorPick
                 | ContextId::UndoPicker
+                // The cascade confirm overlay's mask (#700 chunk 2): a
+                // non-routable mask context like `UndoPicker` — the
+                // adapter's VM owns the mount; no view derive rides it.
+                | ContextId::CascadeConfirm
                 | ContextId::AlarmWindow
                 | ContextId::NotificationSurface
                 | ContextId::ViNormal

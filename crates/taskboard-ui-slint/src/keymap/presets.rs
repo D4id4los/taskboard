@@ -132,6 +132,9 @@ impl Preset {
             ContextId::HabitEditor,
             ContextId::BoardColorPick,
             ContextId::UndoPicker,
+            // The cascade confirm overlay (#700 chunk 2): non-flow
+            // modal masking like `HabitHistory` / `UndoPicker`.
+            ContextId::CascadeConfirm,
             // The alarm window (T-22, #805): a total mask like the
             // other modal surfaces — while the window holds, it owns
             // the keyboard exactly as a modal should (the window's
@@ -476,6 +479,13 @@ const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     // `ViInsert` while the full habit editor mounts as the TaskDetail
     // root.
     (ActionId::MenuDismiss, ContextId::HabitEditor, &["Escape"]),
+    // #700 chunk 2: `ContextId::CascadeConfirm` masks the settings
+    // bindings while the account-removal overlay holds.
+    (
+        ActionId::MenuDismiss,
+        ContextId::CascadeConfirm,
+        &["Escape"],
+    ),
     // #1745: `ContextId::BoardColorPick` masks underlying Board bindings
     // while the swatch strip is mounted.
     (
@@ -499,6 +509,11 @@ const EMACS_MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::MenuDismiss, ContextId::HabitHistory, &["Ctrl+g"]),
     (ActionId::MenuDismiss, ContextId::HabitQuota, &["Ctrl+g"]),
     (ActionId::MenuDismiss, ContextId::HabitEditor, &["Ctrl+g"]),
+    (
+        ActionId::MenuDismiss,
+        ContextId::CascadeConfirm,
+        &["Ctrl+g"],
+    ),
     (
         ActionId::TaskMoveCancel,
         ContextId::BoardColorPick,
