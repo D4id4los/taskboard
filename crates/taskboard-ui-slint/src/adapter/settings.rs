@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use slint::{ComponentHandle as _, ModelRc, SharedString};
+use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use taskboard_domain::{AppState, BoardId, RemoteBoardId};
 
@@ -793,6 +793,21 @@ impl Adapter {
         self.models.push_settings_rows(&global, &rows);
         self.models.push_board_options(&global, &options);
         self.models.push_connection_items(&global, &items);
+        // The cascade overlay's facts push (#700 chunk 2, W-2): the
+        // mount bit + the consequence model + the armed row's index,
+        // re-derived EVERY pass from the armed subject and live state
+        // (the fold below); the closed posture clears the model so no
+        // stale rows linger behind a later reopen for another account.
+        let facts = window.global::<crate::SettingsFacts>();
+        if let Some((armed_index, model)) = self.cascade_facts(&state) {
+            facts.set_cascade_open(true);
+            facts.set_cascade_model(model);
+            facts.set_cascade_armed_item(i32::try_from(armed_index).unwrap_or(-1));
+        } else {
+            facts.set_cascade_open(false);
+            facts.set_cascade_model(crate::CascadeConfirmModel::default());
+            facts.set_cascade_armed_item(-1);
+        }
         // The page-usable guard (US-5 AC-1, D-6): the publish family
         // keeps the page's controls enabled — the addressed card's
         // phase badge carries the ceremony; the attach/remove family
@@ -1517,6 +1532,103 @@ impl Adapter {
     /// nothing.
     pub(crate) fn settings_disarm_item(&mut self) {
         self.settings.armed_item = None;
+    }
+
+    /// The cascade overlay's per-pass derive (#700 chunk 2, W-5): the
+    /// armed ACCOUNT card's affected boards, folded from live state
+    /// (the r4 D39 §2.3 dumb-client law — nothing caches in the VM;
+    /// O(boards) per push). `None` for every other posture: no arm, an
+    /// armed Files/Deck/remote row, or zero bound boards — the
+    /// zero-bound card keeps today's strip (the ruled Q1b). The
+    /// predicate mirrors the app's `live_boards_bound_through` (PR
+    /// #1876's extract of `any_live_board_bound_through`,
+    /// `taskboard-app/src/ui_requests.rs`): live = not deleted, not
+    /// archived, the board's remote binding riding one of the
+    /// identity's connector names. The UI crate cannot import the app
+    /// crate; this citation is the drift guard.
+    fn cascade_facts(&self, state: &AppState) -> Option<(usize, crate::CascadeConfirmModel)> {
+        let armed = self.settings.armed_item.as_ref()?;
+        let armed_index = self.settings.items.iter().position(|addr| addr == armed)?;
+        let ItemAddr::Account { connector } = armed else {
+            return None;
+        };
+        let card = crate::presentation::account_cards(&self.settings.rows)
+            .into_iter()
+            .find(|card| card.connectors.iter().any(|name| name == connector))?;
+        let boards: Vec<crate::CascadeBoardRow> = state
+            .boards
+            .values()
+            .filter(|board| {
+                !board.deleted
+                    && !board.archived
+                    && board.remote.as_ref().is_some_and(|binding| {
+                        card.connectors
+                            .iter()
+                            .any(|name| name == binding.connector.as_str())
+                    })
+            })
+            .map(|board| crate::CascadeBoardRow {
+                title: board.title.clone().into(),
+                connector: board
+                    .remote
+                    .as_ref()
+                    .map(|binding| SharedString::from(binding.connector.as_str()))
+                    .unwrap_or_default(),
+            })
+            .collect();
+        if boards.is_empty() {
+            return None;
+        }
+        // The host buttons' row: dismiss-role Cancel first (the
+        // autofocus mount target — the abort-confirm precedent), the
+        // destructive Confirm second; the mount binds the host's
+        // `initial-focus-index` from this same vec (the #996 law).
+        let buttons = vec![
+            crate::DialogButtonModel {
+                label: "Cancel".into(),
+                role: crate::DialogButtonRole::Dismiss,
+                enabled: true,
+                autofocus: true,
+            },
+            crate::DialogButtonModel {
+                label: "Confirm remove".into(),
+                role: crate::DialogButtonRole::Destructive,
+                enabled: true,
+                autofocus: false,
+            },
+        ];
+        let initial_focus_index = crate::models::initial_focus_index(&buttons);
+        Some((
+            armed_index,
+            crate::CascadeConfirmModel {
+                account: format!("{} @ {}", card.username, card.server_url).into(),
+                boards: ModelRc::new(VecModel::from(boards)),
+                buttons: ModelRc::new(VecModel::from(buttons)),
+                initial_focus_index,
+            },
+        ))
+    }
+
+    /// Whether the cascade overlay is the armed posture (the shell
+    /// mirror's source — the keyboard mask's truth).
+    pub(in crate::adapter) fn cascade_overlay_open(&self) -> bool {
+        self.cascade_facts(&self.state.load()).is_some()
+    }
+
+    /// The remove confirmation's cancel seam (UX R-2 D-4; #700 chunk 2
+    /// W-4): the armed strip's grammar verbatim — disarm, dispatch
+    /// nothing — plus the cascade overlay's focus return: when the
+    /// overlay was the armed posture, its unmount restores the view's
+    /// focus (the host's dismissal routing, the PR #872 machinery; the
+    /// walk `abort_accept` precedent). The Cancel button, Escape, and
+    /// the scrim click all funnel here (click ≡ key by construction).
+    pub(crate) fn settings_remove_cancelled(&mut self, window: &AppWindow) {
+        let overlay_open = self.cascade_overlay_open();
+        self.settings_disarm_item();
+        self.push_settings(window);
+        if overlay_open {
+            window.invoke_refocus_view();
+        }
     }
 
     /// The remove/disconnect confirm seam (UX R-2 D-4): matches the
@@ -2972,8 +3084,7 @@ pub(in crate::adapter) fn install_settings_seams(
     }
     {
         install_seam!(window: window.on_settings_remove_cancelled, adapter: adapter; // slint: remove-cancelled
-        bind mut (a, window), args (), {            a.settings_disarm_item();
-            a.push_settings(&window);
+        bind mut (a, window), args (), {            a.settings_remove_cancelled(&window);
 
         });
     }

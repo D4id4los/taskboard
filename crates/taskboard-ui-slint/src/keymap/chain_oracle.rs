@@ -59,7 +59,7 @@ struct NamedChain {
     contexts: Vec<ContextId>,
 }
 
-fn shell_modal_chains() -> [(&'static str, KeymapShell); 6] {
+fn shell_modal_chains() -> [(&'static str, KeymapShell); 7] {
     [
         (
             "notification-surface",
@@ -101,6 +101,13 @@ fn shell_modal_chains() -> [(&'static str, KeymapShell); 6] {
             "undo-picker",
             KeymapShell {
                 undo_picker: true,
+                ..KeymapShell::default()
+            },
+        ),
+        (
+            "cascade-confirm",
+            KeymapShell {
+                cascade_confirm: true,
                 ..KeymapShell::default()
             },
         ),

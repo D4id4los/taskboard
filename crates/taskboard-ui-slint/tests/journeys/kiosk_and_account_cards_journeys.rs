@@ -1127,3 +1127,279 @@ fn the_files_card_lists_files_bound_boards() {
         );
     });
 }
+
+// -- the account-removal cascade (the #700 dispatch plan chunk 2; the
+//    UX origin is the plan's Part B §4: the ruled Q1 = B overlay) -----
+
+/// The bound-account cascade fixture: two live boards bound through
+/// `work` and one unbound local board — the overlay must name exactly
+/// the two bound boards (Q1a: every affected board; the unbound one
+/// never listed).
+fn cascade_state() -> AppState {
+    let mut state = AppState::default();
+    let first = uuid::Uuid::new_v4();
+    let second = uuid::Uuid::new_v4();
+    let loose = uuid::Uuid::new_v4();
+    state_board(&mut state, first, "deck rider", Some("work"));
+    state_board(&mut state, second, "second rider", Some("work"));
+    state_board(&mut state, loose, "loose", None);
+    state
+}
+
+fn cascade_settings() -> UiSettings {
+    UiSettings {
+        connectors: vec![connector_row("work")],
+        ..UiSettings::default()
+    }
+}
+
+/// US-1/S2: Remove on a bound account arms — zero dispatches — and
+/// opens the destructive-confirm overlay listing EVERY affected board
+/// (the unbound board never listed; Q1a), the initial focus riding the
+/// dismiss-role Cancel (the abort-confirm precedent). Structural
+/// asserts only: the mount bit, the typed model's row set, the focus
+/// address (the a11y label as the element's address — the
+/// `focus_stop` idiom).
+#[test]
+fn us1_s2_remove_on_a_bound_account_opens_the_cascade_overlay() {
+    use slint::ComponentHandle as _;
+    support::harness::run_journey_with_settings(
+        cascade_state(),
+        cascade_settings(),
+        move |harness| {
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&*harness, no_rows);
+            {
+                // The window handle borrows the harness — the driver's
+                // mutable calls below wait for this scope to end.
+                let window = harness.handle.window();
+                let facts = window.global::<taskboard_ui_slint::SettingsFacts>();
+                assert!(!facts.get_cascade_open(), "closed before the arm");
+
+                // The arm: nothing dispatches; the overlay mounts.
+                window.invoke_settings_remove_clicked(0);
+                assert!(
+                    harness.drain_requests().is_empty(),
+                    "the arm dispatches nothing"
+                );
+                assert!(items(&*harness)[0].armed, "the armed fact rides the card");
+                assert!(
+                    facts.get_cascade_open(),
+                    "the bound account mounts the overlay"
+                );
+
+                // EVERY affected board, no cap, no elision (Q1a): the
+                // two bound boards' rows, never the unbound one. The
+                // BTreeMap's uuid order is fixture-random, so the rows
+                // sort before the comparison (set equality,
+                // deterministically).
+                let model = facts.get_cascade_model();
+                let mut rows: Vec<(String, String)> = (0..model.boards.row_count())
+                    .filter_map(|i| model.boards.row_data(i))
+                    .map(|row| (row.title.to_string(), row.connector.to_string()))
+                    .collect();
+                rows.sort();
+                assert_eq!(
+                    rows,
+                    vec![
+                        ("deck rider".to_owned(), "work".to_owned()),
+                        ("second rider".to_owned(), "work".to_owned()),
+                    ],
+                    "the overlay lists exactly the affected boards"
+                );
+            }
+
+            // The mount focus rides the dismiss-role Cancel.
+            harness.driver.advance_time(0);
+            assert_eq!(
+                harness.driver.focused_label().as_deref(),
+                Some("Cancel"),
+                "the initial focus is the dismiss-role Cancel"
+            );
+        },
+    );
+}
+
+/// US-1/S3 (W-3): the overlay's Confirm routes the armed subject's
+/// existing seam — exactly one `RemoveConnection`, the armed flag
+/// cleared pre-send, the lane busy, the overlay closed; a re-click
+/// cannot re-dispatch (the `us2_s1` grammar on a bound fixture).
+#[test]
+fn us1_s3_confirm_routes_one_remove_for_a_bound_account() {
+    use slint::ComponentHandle as _;
+    use support::driver::JourneyDriver as _;
+    support::harness::run_journey_with_settings(
+        cascade_state(),
+        cascade_settings(),
+        move |harness| {
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&*harness, no_rows);
+            {
+                // The window handle borrows the harness — the driver's
+                // mutable calls below wait for this scope to end.
+                let window = harness.handle.window();
+                let facts = window.global::<taskboard_ui_slint::SettingsFacts>();
+                assert!(!facts.get_cascade_open(), "closed before the arm");
+                window.invoke_settings_remove_clicked(0);
+                assert!(facts.get_cascade_open(), "the overlay mounts");
+            }
+            // The clock pass instantiates the overlay's conditional
+            // mount (the buttons become addressable).
+            harness.driver.advance_time(0);
+            {
+                let confirm = harness
+                    .driver
+                    .find_by_label("Confirm remove")
+                    .expect("the overlay's confirm button mounts");
+                confirm.invoke_default_action();
+            }
+            harness.driver.advance_time(0);
+            {
+                let window = harness.handle.window();
+                let facts = window.global::<taskboard_ui_slint::SettingsFacts>();
+
+                let requests = harness.drain_requests();
+                assert!(
+                    matches!(
+                        &requests[..],
+                        [taskboard_ui_slint::requests::UiRequest::RemoveConnection { name, .. }]
+                            if name == "work"
+                    ),
+                    "exactly one remove routed"
+                );
+                assert!(
+                    !items(&*harness)[0].armed,
+                    "the flag cleared before the send"
+                );
+                assert!(
+                    !facts.get_cascade_open(),
+                    "the overlay closed with the confirm"
+                );
+                assert!(model(&*harness).get_busy(), "the lane went busy");
+
+                // The re-click cannot re-enter either path (the stale
+                // absorb).
+                window.invoke_settings_remove_confirmed(0);
+                assert!(
+                    harness.drain_requests().is_empty(),
+                    "no double-dispatch after the pre-send clear"
+                );
+            }
+        },
+    );
+}
+
+/// US-1/S3 (W-4): Cancel, Escape, and a scrim click each close the
+/// overlay with ZERO dispatches and restore the view's focus (the
+/// host's dismissal routing — the adapter's refocus funnel). One
+/// round per escape path on the same bound fixture.
+#[test]
+fn us1_s3_cancel_escape_and_scrim_dismiss_without_dispatching() {
+    use slint::ComponentHandle as _;
+    use support::driver::JourneyDriver as _;
+    use support::harness::focused_carries;
+    support::harness::run_journey_with_settings(
+        cascade_state(),
+        cascade_settings(),
+        move |harness| {
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&*harness, no_rows);
+
+            // The open-bit read, fresh per statement (the window
+            // handle borrows the harness; the driver's mutable calls
+            // never overlap it).
+            let armed = |h: &Harness| {
+                h.handle
+                    .window()
+                    .global::<taskboard_ui_slint::SettingsFacts>()
+                    .get_cascade_open()
+            };
+
+            // (a) The Cancel button (the host's dismiss-role row).
+            harness.handle.window().invoke_settings_remove_clicked(0);
+            assert!(armed(harness), "armed for the cancel round");
+            harness.driver.advance_time(0);
+            let cancel = harness
+                .driver
+                .find_by_label("Cancel")
+                .expect("the overlay's cancel button mounts");
+            cancel.invoke_default_action();
+            harness.driver.advance_time(0);
+            assert!(!armed(harness), "the Cancel click closed the overlay");
+            assert!(
+                harness.drain_requests().is_empty(),
+                "the cancel routed nothing"
+            );
+            assert!(
+                focused_carries(harness, "key-root"),
+                "the dismissal restored the view's focus"
+            );
+
+            // (b) The raw Escape stroke (the host carries no key
+            // handlers — the root capture + action layer routes).
+            harness.handle.window().invoke_settings_remove_clicked(0);
+            assert!(armed(harness), "armed for the escape round");
+            let escape = taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape");
+            harness.stroke(escape);
+            harness.driver.advance_time(0);
+            assert!(!armed(harness), "the Escape rung closed the overlay");
+            assert!(
+                harness.drain_requests().is_empty(),
+                "the escape routed nothing"
+            );
+            assert!(
+                focused_carries(harness, "key-root"),
+                "the dismissal restored the view's focus"
+            );
+
+            // (c) The scrim click (the window corner — the centered
+            // panel never reaches it).
+            harness.handle.window().invoke_settings_remove_clicked(0);
+            assert!(armed(harness), "armed for the scrim round");
+            harness.driver.advance_time(0);
+            harness.driver.click_at(10.0, 10.0);
+            harness.driver.advance_time(0);
+            assert!(!armed(harness), "the scrim click dismissed the overlay");
+            assert!(
+                harness.drain_requests().is_empty(),
+                "the scrim routed nothing"
+            );
+            assert!(
+                focused_carries(harness, "key-root"),
+                "the dismissal restored the view's focus"
+            );
+        },
+    );
+}
+
+/// US-3/S1 (R-3 parity): the kiosk-rendered settings surface mounts
+/// the SAME overlay with the SAME affected-board list; nothing sends
+/// (no kiosk-specific absence — the armed affordance is desktop
+/// parity on kiosk).
+#[test]
+fn us3_s1_kiosk_remove_opens_the_same_overlay() {
+    use slint::ComponentHandle as _;
+    let settings = UiSettings {
+        kiosk: true,
+        ..cascade_settings()
+    };
+    support::harness::run_journey_with_settings(cascade_state(), settings, move |harness| {
+        harness.press(ActionId::AppSettings);
+        settle_auto_lists(&*harness, no_rows);
+        let window = harness.handle.window();
+        let facts = window.global::<taskboard_ui_slint::SettingsFacts>();
+
+        window.invoke_settings_remove_clicked(0);
+        assert!(
+            harness.drain_requests().is_empty(),
+            "the arm dispatches nothing on kiosk"
+        );
+        assert!(facts.get_cascade_open(), "the same overlay mounts on kiosk");
+        let model = facts.get_cascade_model();
+        assert_eq!(
+            model.boards.row_count(),
+            2,
+            "the same affected-board list (Q1a)"
+        );
+    });
+}

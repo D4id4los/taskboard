@@ -19,7 +19,7 @@ import { TextField, FieldValidity } from "../widgets/text-field.slint";
 export { FieldValidity }
 import { SegmentedControl } from "../widgets/segmented-control.slint";
 import { Slider } from "../widgets/slider.slint";
-import { SettingsScrollFacts, SettingsBoardFacts } from "../settings-facts.slint";
+import { SettingsScrollFacts, SettingsBoardFacts, SettingsFacts } from "../settings-facts.slint";
 import { Dropdown, DropdownConsumer, DropdownRow, DropdownIndicator, DropdownTone } from "../widgets/dropdown.slint";
 import { TooltipState } from "../widgets/tooltip.slint";
 import { InfoTip } from "../widgets/info-tip.slint";
@@ -1053,7 +1053,11 @@ export component SettingsView inherits FocusScope {
                     // consequence names what the removal takes. The
                     // ConfirmStrip text grammar (ruling 44b) tints the
                     // copy danger — the consequence is destructive.
-                    if item.armed: ConfirmStrip {
+                    // The bound account's arm mounts the cascade
+                    // overlay INSTEAD (the ruled Q1 = B): the facts
+                    // bit gates the strip off while the overlay holds;
+                    // the zero-bound arm keeps today's strip (Q1b).
+                    if item.armed && !SettingsFacts.cascade-open: ConfirmStrip {
                         button-style: ConfirmButtonStyle.text;
                         destructive: true;
                         confirm-enabled: !SettingsModel.busy;

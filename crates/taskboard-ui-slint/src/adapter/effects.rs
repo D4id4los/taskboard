@@ -259,6 +259,13 @@ impl Adapter {
                     // funnel the chevron click runs (click ≡ key by
                     // construction).
                     self.cancel_habit_editor(window);
+                } else if self.shell.cascade_confirm {
+                    // The cascade overlay's Escape rung (#700 chunk 2):
+                    // the SAME funnel the Cancel button / scrim click
+                    // run — disarm, dispatch nothing, the overlay
+                    // closes, focus returns (click ≡ key by
+                    // construction; the habit-history mirror's law).
+                    self.settings_remove_cancelled(window);
                 } else {
                     self.apply_close_menu(window);
                 }

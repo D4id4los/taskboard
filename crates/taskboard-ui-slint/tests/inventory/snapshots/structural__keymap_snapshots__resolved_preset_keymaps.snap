@@ -715,6 +715,11 @@ expression: rows
         - sequence:
             - Down
           action: menu.next
+    - context: cascade-confirm
+      bindings:
+        - sequence:
+            - Escape
+          action: menu.dismiss
     - context: labels
       bindings:
         - sequence:
@@ -1673,6 +1678,14 @@ expression: rows
         - sequence:
             - Ctrl+p
           action: menu.previous
+    - context: cascade-confirm
+      bindings:
+        - sequence:
+            - Escape
+          action: menu.dismiss
+        - sequence:
+            - Ctrl+g
+          action: menu.dismiss
     - context: labels
       bindings:
         - sequence:
@@ -2314,6 +2327,11 @@ expression: rows
         - sequence:
             - k
           action: menu.previous
+    - context: cascade-confirm
+      bindings:
+        - sequence:
+            - Escape
+          action: menu.dismiss
     - context: labels
       bindings:
         - sequence:

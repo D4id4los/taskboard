@@ -100,6 +100,13 @@ pub enum ContextId {
     /// is open on `ModalDialogHost`; raw Escape / Emacs `Ctrl+g` dismisses
     /// cleanly and cursor walk / invoke stay masked inside the picker.
     UndoPicker,
+    /// The account-removal cascade's confirm overlay (#700 chunk 2): a
+    /// total mask like `HabitHistory` — the modal context while the
+    /// armed bound-account posture holds (`SettingsFacts.cascade-open`,
+    /// the adapter's VM truth); raw Escape / Emacs `Ctrl+g` dismisses
+    /// cleanly — zero dispatch, the overlay's Cancel funnel — while
+    /// the settings' own bindings stay masked.
+    CascadeConfirm,
     /// The labels overlay (UX R-3 D-2, #789): a total mask like
     /// `TrackEntries` — the modal context while `Flow::Labels`
     /// holds; the form's fields ride `ViInsert` masking and the
@@ -160,6 +167,7 @@ impl ContextId {
             Self::HabitEditor => "habit-editor",
             Self::BoardColorPick => "board-color-pick",
             Self::UndoPicker => "undo-picker",
+            Self::CascadeConfirm => "cascade-confirm",
             Self::Today => "today",
             Self::Board => "board",
             Self::StackDetail => "stack-detail",

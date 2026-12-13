@@ -100,6 +100,15 @@ pub struct KeymapShell {
     /// dispatches nothing until a row commits. Synced by the adapter
     /// (the `export_dialog` precedent).
     pub undo_picker: bool,
+    /// The account-removal cascade's confirm overlay is open (#700
+    /// chunk 2): the armed bound-account posture's modal context — the
+    /// scope stack flips to `[CascadeConfirm, ViInsert, Global]` and
+    /// the `CascadeConfirm` mask makes it total (the `habit_history`
+    /// twin). Adapter-owned VM state (the `export_dialog` precedent);
+    /// synced at the settings pass from the same derive that pushes
+    /// the mount bit, so a vanished subject can never leave a phantom
+    /// mask on the keyboard.
+    pub cascade_confirm: bool,
     pub view: Option<ContextId>,
     /// The [`crate::router::DispatchCtx`] carried to the router.
     pub focused_task: Option<taskboard_domain::TaskId>,

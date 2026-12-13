@@ -1641,6 +1641,9 @@ mod tests {
                     // The undo branch picker (#1693, Batch 2a ruling 8b):
                     // non-flow modal masking like `HabitHistory` / `HabitQuota`.
                     ContextId::UndoPicker,
+                    // The cascade confirm overlay (#700 chunk 2):
+                    // non-flow modal masking like `UndoPicker`.
+                    ContextId::CascadeConfirm,
                     // The alarm window (T-22, #805): the newest modal
                     // surface masks like its peers.
                     ContextId::AlarmWindow,

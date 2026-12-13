@@ -4,6 +4,8 @@
 // height` mirror one-way via changed handlers; `viewport-y` is two-way
 // bound so journeys can drive the scroll and the gesture writes back.
 
+import { DialogButtonModel } from "widgets/modal-dialog-host.slint";
+
 export global SettingsScrollFacts {
     in-out property <length> content-height;
     in-out property <length> viewport-height;
@@ -33,4 +35,45 @@ export global SettingsBoardFacts {
     in-out property <length> field-y;
     in-out property <length> field-w;
     in-out property <length> field-h;
+}
+
+// The account-removal cascade's confirm facts (#700 chunk 2, W-2):
+// the armed bound-account overlay's mount bit, consequence model, and
+// the armed row's routing index — ALL adapter-minted per push (the
+// dumb-client law: live state every pass, nothing cached); read by
+// the window-level mount and its journeys.
+
+// One affected-board row: the board's title and the connector its
+// binding rides.
+export struct CascadeBoardRow {
+    // The local board's title (long titles wrap — Q1a).
+    title: string,
+    // The connector the board's binding rides (the row's badge line).
+    connector: string,
+}
+
+export struct CascadeConfirmModel {
+    // The armed account's identity line (the consequence copy's
+    // subject).
+    account: string,
+    // EVERY affected board (Q1a: no cap, no elision; the body's list
+    // scrolls when longer than the dialog allows).
+    boards: [CascadeBoardRow],
+    // The host buttons' row — dismiss-role Cancel first (the autofocus
+    // mount target), the destructive Confirm second — pushed so the
+    // mount binds the host's buttons model and its
+    // `initial-focus-index` from the same vec (the #996 law: Slint
+    // functions have no model reduce).
+    buttons: [DialogButtonModel],
+    // `models::initial_focus_index(buttons)` — derived Rust-side.
+    initial-focus-index: int,
+}
+
+export global SettingsFacts {
+    in-out property <bool> cascade-open: false;
+    in-out property <CascadeConfirmModel> cascade-model;
+    // The armed account row's connection-items index (the overlay
+    // Confirm's routing address through the existing
+    // `settings-remove-confirmed` seam; -1 while closed).
+    in-out property <int> cascade-armed-item: -1;
 }
