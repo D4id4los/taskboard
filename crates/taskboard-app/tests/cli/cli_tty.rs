@@ -953,7 +953,7 @@ fn tty_repl_refuses_while_the_daemon_holds_the_database() {
     // The daemon needs a connector (the standalone gate) but never a
     // reachable server: an unreachable URL idles it, cycles failing.
     write_test_config(&config, Some("http://127.0.0.1:1"), Some("alice")).expect("write config");
-    let lock_sidecar = dir.path().join("taskboard.lock");
+    let db = dir.path().join("taskboard.db");
 
     // The post-release read needs a live board to answer (chunk-1 D5:
     // the zero-board `tasks list` is the typed no-board refusal); the
@@ -991,11 +991,16 @@ fn tty_repl_refuses_while_the_daemon_holds_the_database() {
     let early = daemon.try_wait().expect("probe daemon");
     assert!(early.is_none(), "daemon exited at boot; see daemon.err");
 
-    // Deterministic-enough cross-process wait: the daemon holds the
-    // lock the moment its sidecar exists. A deadline keeps a wedged
-    // daemon a test failure, not a stall.
+    // Deterministic cross-process wait: the daemon holds the lock the
+    // moment the OS flock is held — never the sidecar's file
+    // existence (the seed's one-shot boot above left `<db>.lock` on
+    // disk: the sidecar persists across holders, so a file gate reads
+    // true before the daemon even spawns and would race the REPL
+    // below into the lock, flipping the refusal leg; #1871).
+    // `lock_is_held` reads the flock — the #886 truth. A deadline
+    // keeps a wedged daemon a test failure, not a stall.
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !lock_sidecar.exists() {
+    while !taskboard_app::lockfile::lock_is_held(&db) {
         assert!(
             Instant::now() < deadline,
             "the daemon never acquired its instance lock"
