@@ -8,10 +8,11 @@
 //! `TASKBOARD_REGEN_GOLDENS=1 cargo nextest run -p taskboard-ui-slint
 //! --test atlas_suites`.
 //!
-//! Chunk 1 ships the harness only — the sidecar module
+//! Chunk 1 shipped the harness (the sidecar module
 //! (`support::atlas_dump`), the settle-hook table and its structural
-//! guard, and the corpus verification over the committed set;
-//! captures arrive in chunks 2/3.
+//! guard, and the corpus verification over the committed set);
+//! chunk 2 lands the primary matrix (board/today/task-view + the
+//! task-view short row) and chunk 3 the surface completions.
 
 // The shared harness module, declared exactly once per merged binary:
 // `driver.rs`'s platform dispatch runs off process-global `OnceLock`s,
@@ -29,5 +30,7 @@ pub(crate) const HEADLESS_RENDERER: bool = true;
 
 #[path = "atlas/harness_selftest.rs"]
 mod harness_selftest;
+#[path = "atlas/primary.rs"]
+mod primary;
 #[path = "atlas/settle_hooks.rs"]
 mod settle_hooks;

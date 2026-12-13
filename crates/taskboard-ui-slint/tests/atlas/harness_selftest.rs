@@ -147,25 +147,25 @@ fn committed_corpus_stems() -> (Vec<String>, Vec<String>) {
 
 /// T6 (dispatch plan §4, the sidecar-absent tolerance): every
 /// committed sidecar stem carries its PNG — the half-present pair is
-/// the typed failure. PNGs without sidecars are the pre-chunk-2
-/// corpus state: the count is logged, never asserted (the assertion
-/// tightens in chunk 2 when cells land with sidecars by
-/// construction).
+/// the typed failure. PNGs without sidecars remain the NON-atlas
+/// corpus state (chunk 3's Tier S cells land the same way): the count
+/// is logged, never asserted — the atlas tier's own tightening lives
+/// in `every_atlas_primary_cell_commits_a_reachable_sidecar_pair`,
+/// and this log-not-assert shape is not weakened.
 #[test]
 fn every_sidecar_bijects_with_the_golden_corpus() {
     let (pngs, sidecars) = committed_corpus_stems();
     support::atlas_dump::verify_sidecar_corpus(&pngs, &sidecars)
         .expect("every sidecar stem carries its PNG");
     let committed_pngs_without_sidecars = pngs.iter().filter(|png| !sidecars.contains(png)).count();
-    // A log line, not an assertion — the corpus is pre-chunk-2.
+    // A log line, not an assertion — the non-atlas corpus tolerance.
     dbg!(committed_pngs_without_sidecars);
 }
 
 /// T6: every committed sidecar parses with typed fields and every
 /// element row is well-formed — a non-empty role string, a finite
-/// rect, opacity in the unit interval. Vacuously green while no
-/// sidecars are committed (the chunk-1 state); chunk 2's cells give
-/// it its real population.
+/// rect, opacity in the unit interval. The chunk-2 cells give it its
+/// real population.
 #[test]
 fn every_committed_sidecar_parses_with_typed_fields() {
     let (_, sidecars) = committed_corpus_stems();
@@ -195,6 +195,124 @@ fn every_committed_sidecar_parses_with_typed_fields() {
             );
         }
     }
+}
+
+/// T6's chunk-2 tightening (the chunk plan §6, the reachability
+/// corpus assertion): every atlas primary cell commits BOTH halves of
+/// its pair — the PNG and the parsed `.geometry.toml` — and the
+/// sidecar agrees with the cell as data:
+/// `reachable == true` (the §3 sub-grid's arithmetic, re-proven per
+/// cell — the (600, 1.5)/(600, 2.0) pairs are absent from the cell
+/// tables, which IS the enforcement), the axes equal the cell's
+/// triple, the window equals the design-logical size computed HERE
+/// (never copied from the sidecar), and the committed bytes re-render
+/// byte-identically from their parsed content (the corpus half of the
+/// determinism pin; the per-capture live half is
+/// `primary::verify_sidecar_against_capture`). Each cell also settles
+/// as its capture fn's settle-table entry — one law, one place.
+#[test]
+fn every_atlas_primary_cell_commits_a_reachable_sidecar_pair() {
+    let goldens = goldens_dir();
+    for (capture_fn, cells) in [
+        ("capture_board_cells", crate::primary::BOARD_CELLS),
+        ("capture_today_cells", crate::primary::TODAY_CELLS),
+        ("capture_task_view_cells", crate::primary::TASK_VIEW_CELLS),
+    ] {
+        let table_hook = settle_hook_of(capture_fn);
+        for cell in cells {
+            assert_eq!(
+                cell.hook, table_hook,
+                "cell {} settles as its capture fn's table entry",
+                cell.name
+            );
+            let png = goldens.join(format!("{}.png", cell.name));
+            assert!(png.is_file(), "atlas cell {} commits its PNG", cell.name);
+            let sidecar_path = goldens.join(format!("{}.geometry.toml", cell.name));
+            let sidecar = support::atlas_dump::read_sidecar(&sidecar_path)
+                .unwrap_or_else(|error| panic!("sidecar {} parses: {error:?}", cell.name));
+            assert_eq!(sidecar.name, cell.name, "the sidecar names its cell");
+            assert!(
+                sidecar.reachable,
+                "atlas cell {} records reachable = true",
+                cell.name
+            );
+            let expected_axes = cell_axes(cell);
+            assert_eq!(
+                sidecar.axes, expected_axes,
+                "sidecar {} axes equal the cell's (scale, width, height)",
+                cell.name
+            );
+            // The design-logical window, computed here from the cell —
+            // never copied from the sidecar's own header. The header
+            // records it at the renderer's one-place contract
+            // (`fmt_header_f32`: informational header facts; the exact
+            // division underneath is re-proven by the D-4 byte-identity
+            // pin, which re-renders the committed bytes from fresh rows
+            // on every capture run), so the expected bytes go through
+            // the same contract fn the writer used and round-trip to
+            // the parsed value exactly.
+            #[allow(clippy::cast_precision_loss)] // UI-scale px values
+            let (logical_width, logical_height) = (
+                cell.width as f32 / expected_axes.scale,
+                cell.height as f32 / expected_axes.scale,
+            );
+            #[allow(clippy::float_cmp)] // exact: the same 1-place round trip the writer ran
+            {
+                assert_eq!(
+                    support::atlas_dump::fmt_header_f32(logical_width)
+                        .parse::<f32>()
+                        .ok(),
+                    Some(sidecar.window.logical_width),
+                    "sidecar {} records the computed design-logical width at the header's one-place contract",
+                    cell.name
+                );
+                assert_eq!(
+                    support::atlas_dump::fmt_header_f32(logical_height)
+                        .parse::<f32>()
+                        .ok(),
+                    Some(sidecar.window.logical_height),
+                    "sidecar {} records the computed design-logical height at the header's one-place contract",
+                    cell.name
+                );
+            }
+            let committed =
+                std::fs::read_to_string(&sidecar_path).expect("the sidecar is readable");
+            let re_rendered = support::atlas_dump::render_sidecar(
+                &sidecar.name,
+                &sidecar.axes,
+                &sidecar.elements,
+                &sidecar.capture,
+            );
+            assert_eq!(
+                re_rendered, committed,
+                "sidecar {} re-renders byte-identically from its parsed content",
+                cell.name
+            );
+        }
+    }
+}
+
+/// The cell's axis triple for the sidecar contract (the same mint the
+/// capture path runs).
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // deliberate: f32 is the sidecar's float type
+fn cell_axes(cell: &crate::primary::Cell) -> Axes {
+    Axes {
+        scale: cell.scale as f32,
+        width: cell.width,
+        height: cell.height,
+    }
+}
+
+/// The table hook for a capture fn. The entry's existence is the
+/// settle guard's bijection law
+/// (`the_settle_hook_table_bijects_with_the_atlas_captures` is the
+/// structural backstop; a missing entry here is a guard failure).
+fn settle_hook_of(capture_fn: &str) -> SettleHook {
+    SETTLE_HOOKS
+        .iter()
+        .find(|(key, _)| *key == capture_fn)
+        .map(|(_, hook)| *hook)
+        .expect("the settle table names every capture fn")
 }
 
 /// The settle-hook table's bijection violations, typed (the guard's
