@@ -245,3 +245,43 @@ fn the_habit_history_atlas_cell_holds() {
 fn the_stack_view_atlas_cell_holds() {
     common::run_capture_job(capture_stack_view_cell);
 }
+
+// ---- The breakpoint-variant audit (the chunk plan §4) --------------
+
+/// The seven wave-1 surfaces (#1312's list) and their scale-1.0
+/// breakpoint variants: the audit's table as data. Zero gaps at plan
+/// time — the audit adds no captures; the check keeps the invariant
+/// enforced so a variant going missing (or a new wave-1 surface
+/// landing without its pair) fails here.
+const WAVE1_BREAKPOINT_STEMS: &[&str] = &[
+    "action-menu-1.0-600",
+    "action-menu-1.0-1500",
+    "search-palette-1.0-600",
+    "search-palette-1.0-1500",
+    "capture-overlay-1.0-600",
+    "capture-overlay-1.0-1500",
+    "review-walk-1.0-600",
+    "review-walk-1.0-1500",
+    "settings-1.0-600",
+    "settings-1.0-1500",
+    "plan-next-day-1.0-600",
+    "plan-next-day-1.0-1500",
+    "alarm-window-1.0-600",
+    "alarm-window-1.0-1500",
+];
+
+/// T-4 — every wave-1 surface commits its breakpoint variants (the
+/// chunk plan §4's table check): the committed PNG exists for each of
+/// the 14 stems. File-existence and stem facts only — no pixel work,
+/// the comparator already governs these cells.
+#[test]
+fn every_wave1_surface_commits_its_breakpoint_variants() {
+    let goldens = common::goldens_dir();
+    for stem in WAVE1_BREAKPOINT_STEMS {
+        let png = goldens.join(format!("{stem}.png"));
+        assert!(
+            png.is_file(),
+            "wave-1 breakpoint variant {stem} is committed"
+        );
+    }
+}
