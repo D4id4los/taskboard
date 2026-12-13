@@ -1923,6 +1923,182 @@ pub struct ReflectionsList {
     pub entries: Vec<ReflectionRow>,
 }
 
+// ---- The `review` reads (the CLI read-only twins) ---------------------------
+// (App-owned serde projections of the review view's facts — never the
+// domain's serde shapes. The window math stays the domain fold's; these
+// types only carry its verdicts.)
+
+/// The `review status` payload: the latest closed day window's state —
+/// the facts the today view's surfacing card derives from, as typed
+/// fields (the card's ruled copy stays the card's).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ReviewStatusView {
+    /// Whether a live day-cadence entry carries the latest closed
+    /// window's label (the GUI's done-check verdict).
+    pub done: bool,
+    /// The surfacing card's cadence — always `"day"` (the card is
+    /// day-cadence only).
+    pub cadence: String,
+    /// The latest closed window's ISO date label; present both when
+    /// reviewed and when due — `null` only at chrono's date floor.
+    pub window_day: Option<String>,
+    /// The recorded entry's day when reviewed (equals `window_day` by
+    /// the label-match law, stated explicitly so the JSON carries the
+    /// fact rather than implying it); `null` while the window is
+    /// un-reviewed.
+    pub reviewed_day: Option<String>,
+}
+
+/// One trailing window's aggregate, typed (the domain fold's verbatim
+/// fields plus the GUI's `empty` collapse flag). No derived percentage
+/// exists on this shape — the habits-stats empty posture.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ReviewWindowStats {
+    /// Σ estimates over the compared rows, seconds.
+    pub estimated_seconds: u64,
+    /// Σ actuals over the compared rows, seconds.
+    pub actual_seconds: u64,
+    /// `actual − estimated`, signed seconds (positive = the
+    /// planning-fallacy direction).
+    pub gap_seconds: i64,
+    /// Rows with both sides observed.
+    pub compared: usize,
+    /// Tracked completions with no estimate — excluded from the gap,
+    /// never zero-counted.
+    pub skipped_unestimated: usize,
+    /// Estimated completions never tracked — excluded from the gap,
+    /// never zero-counted.
+    pub skipped_untracked: usize,
+    /// The GUI's collapse flag: no compared rows in the window.
+    pub empty: bool,
+}
+
+/// One completed task's calibration row (the ledger's unit), typed.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ReviewLedgerRow {
+    /// The completed task's uuid.
+    pub task: String,
+    /// The live task's current title (renames re-label history rows).
+    pub title: String,
+    /// The completion stamp's calendar-offset ISO date (the GUI
+    /// ledger's date-column form).
+    pub completed: String,
+    /// The task's estimate of record, seconds; `null` = unestimated.
+    pub estimate_seconds: Option<i64>,
+    /// Σ work durations, lifetime (never window-clipped), seconds.
+    pub actual_seconds: u64,
+    /// At least one work entry exists — the actual side is observed.
+    pub tracked: bool,
+    /// `actual − estimate` in signed seconds when the row is compared
+    /// (both sides observed); `null` otherwise — never zero-counted.
+    pub gap_seconds: Option<i64>,
+}
+
+/// The `review stats` payload: the two configured trailing windows'
+/// aggregates plus the wider window's per-task ledger (newest
+/// completion first, the domain fold's own order).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ReviewStatsView {
+    /// The short window's aggregate (`[ui] review_window_short_days`).
+    pub short: ReviewWindowStats,
+    /// The long window's aggregate (`[ui] review_window_long_days`).
+    pub long: ReviewWindowStats,
+    /// The configured short-window length, days — the scripting
+    /// consumer's window bounds without recomputing them.
+    pub short_days: u32,
+    /// The configured long-window length, days.
+    pub long_days: u32,
+    /// The wider window's ledger rows, newest completion first.
+    pub ledger: Vec<ReviewLedgerRow>,
+}
+
+/// The human `review status` render: one `field: value` line per typed
+/// fact (the `render_text_show` law) — the cadence word and ISO dates
+/// only; the surfacing card's ruled copy is not this lane's, and a
+/// `-` marks the honest absent day (the roster's dash convention).
+#[must_use]
+pub fn render_text_review_status(view: &ReviewStatusView) -> String {
+    let mut lines = Vec::new();
+    lines.push(format!("cadence: {}", view.cadence));
+    lines.push(format!(
+        "window: {}",
+        view.window_day.as_deref().unwrap_or("-")
+    ));
+    lines.push(format!(
+        "reviewed: {}",
+        view.reviewed_day.as_deref().unwrap_or("-")
+    ));
+    lines.join("\n")
+}
+
+/// The human `review stats` render: the review view's own phrase fns
+/// (`review_window` — which folds the seconds phrases, the gap's
+/// direction, and the honest compared line — over the typed fields)
+/// plus one canonical tab row per ledger row
+/// (`task\ttitle\tcompleted\testimate\tactual\tgap`), dashes in absent
+/// columns. The window blocks are labeled by their configured day
+/// counts; the ledger renders no rows when the fold produced none.
+#[must_use]
+pub fn render_text_review_stats(view: &ReviewStatsView) -> String {
+    use taskboard_ui_slint::presentation::{
+        effort_phrase, review_gap_phrase, review_seconds_phrase, review_window,
+    };
+    let mut lines = Vec::new();
+    for (days, window) in [(view.short_days, &view.short), (view.long_days, &view.long)] {
+        // The view's aggregate fields are the domain fold's verbatim
+        // fields, so the round-trip is lossless and the phrases come
+        // from the GUI's one formatter — never re-spelled here.
+        let phrases = review_window(&aggregate_of(window));
+        lines.push(format!("window: {days} days"));
+        lines.push(format!("estimated: {}", phrases.estimated));
+        lines.push(format!("actual: {}", phrases.actual));
+        lines.push(format!("gap: {}", phrases.gap));
+        lines.push(format!("compared: {}", phrases.compared));
+    }
+    for row in &view.ledger {
+        // Absent columns dash (the roster's convention): the estimate
+        // when unestimated, the actual when untracked, the gap when
+        // the row is not compared. `estimate_seconds`/`actual_seconds`
+        // are non-negative by construction (the mint and the fold).
+        // The estimate column speaks the estimate-of-record's canonical
+        // form (`effort_phrase` — the GUI ledger's own cell formatter,
+        // `30m`/`1h30m`), not the measured-duration phrase the actual
+        // column uses; the seconds round-trip through the mint is
+        // exact (`Effort` is u64 seconds, the storage codec bounds it
+        // at `i64::MAX`).
+        let estimate = row.estimate_seconds.map_or_else(
+            || "-".to_owned(),
+            |seconds| effort_phrase(Some(taskboard_domain::Effort::new(seconds.unsigned_abs()))),
+        );
+        let actual = if row.tracked {
+            review_seconds_phrase(row.actual_seconds)
+        } else {
+            "-".to_owned()
+        };
+        let gap = row
+            .gap_seconds
+            .map_or_else(|| "-".to_owned(), review_gap_phrase);
+        lines.push(format!(
+            "{}\t{}\t{}\t{estimate}\t{actual}\t{gap}",
+            row.task, row.title, row.completed
+        ));
+    }
+    lines.join("\n")
+}
+
+/// The verbatim domain aggregate behind a typed window (the view's
+/// fields ARE the fold's fields — see [`ReviewWindowStats`]).
+fn aggregate_of(window: &ReviewWindowStats) -> taskboard_domain::CalibrationAggregate {
+    taskboard_domain::CalibrationAggregate {
+        estimated_seconds: window.estimated_seconds,
+        actual_seconds: window.actual_seconds,
+        gap_seconds: window.gap_seconds,
+        compared: window.compared,
+        skipped_unestimated: window.skipped_unestimated,
+        skipped_untracked: window.skipped_untracked,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

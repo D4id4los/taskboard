@@ -25,6 +25,7 @@ pub mod output;
 pub mod reflection;
 pub mod reminders;
 pub mod repeat;
+pub mod review;
 pub mod stacks;
 pub mod status;
 pub mod sync;
@@ -32,7 +33,9 @@ pub mod tasks;
 pub mod timers;
 pub mod track;
 
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,7 +44,8 @@ use taskboard_sync_nextcloud::DeckError;
 
 use crate::bootstrap::BootstrapError;
 use crate::cli::{
-    BoardsCmd, Command, DaemonCmd, LabelEditFlags, LabelsCmd, RulesCmd, StacksCmd, TasksCmd,
+    BoardsCmd, Command, DaemonCmd, LabelEditFlags, LabelsCmd, ReviewCmd, RulesCmd, StacksCmd,
+    TasksCmd,
 };
 use crate::config::{AppConfig, CredentialStoreKind};
 use crate::secrets::{CredentialError, CredentialStore};
@@ -1837,6 +1841,44 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
             }
             None => unreachable!("the journal grammar has no vacuous branch"),
         },
+        Command::Review { cmd } => match cmd {
+            // Both verbs are pure reads off the booted snapshot (the
+            // boards roster's shape): nothing dispatched, exit 0 on
+            // every well-formed read including the typed empties. The
+            // boot futures ride a `Pin<Box<…>>` (not inline): the
+            // one-shot `dispatch` future is polled from the thread
+            // stack by the one-shot tier, and its inline-variant set
+            // already sits near the box's stack ceiling — a new inline
+            // core-boot arm overflows the routing end-to-end test
+            // (`core/dispatch_routing.rs`), so this arm's boot lives
+            // on the heap instead.
+            ReviewCmd::Status => {
+                run_core(
+                    &mut ctx.io,
+                    ctx.config_path.clone(),
+                    output::render_text_review_status,
+                    move |config, store| -> Pin<
+                        Box<dyn Future<Output = Result<output::ReviewStatusView, CommandError>> + Send>,
+                    > {
+                        Box::pin(review::status(config, store))
+                    },
+                )
+                .await
+            }
+            ReviewCmd::Stats => {
+                run_core(
+                    &mut ctx.io,
+                    ctx.config_path.clone(),
+                    output::render_text_review_stats,
+                    move |config, store| -> Pin<
+                        Box<dyn Future<Output = Result<output::ReviewStatsView, CommandError>> + Send>,
+                    > {
+                        Box::pin(review::stats(config, store))
+                    },
+                )
+                .await
+            }
+        },
         Command::Export {
             what,
             format,
@@ -2323,6 +2365,21 @@ pub async fn dispatch_line(
                 .await
             }
             None => unreachable!("the journal grammar has no vacuous branch"),
+        },
+        Command::Review { cmd } => match cmd {
+            // Both verbs are pure reads off the published snapshot (the
+            // boards roster's shape): nothing dispatched, exit 0 on
+            // every well-formed read including the typed empties.
+            ReviewCmd::Status => emit_result(
+                io,
+                Ok(review::status_on(app)),
+                output::render_text_review_status,
+            ),
+            ReviewCmd::Stats => emit_result(
+                io,
+                Ok(review::stats_on(app)),
+                output::render_text_review_stats,
+            ),
         },
         Command::Export {
             what,
@@ -2967,6 +3024,12 @@ pub fn route_for_ipc(command: &Command) -> IpcRoute {
         // in the serving database), and `journal list` answers that
         // database's truth too (the D-TC1 argument verbatim).
         | Command::Reflection { .. }
+        // The review read group rides the same lane: the day-review
+        // state and the calibration aggregates answer the *serving*
+        // database's review history — a one-shot local boot would
+        // report a different database's review facts when a daemon
+        // serves the db (the D-TC1 argument verbatim).
+        | Command::Review { .. }
         | Command::Export { .. }
         | Command::Find { .. }
         // Capture rides the mutation lane (boot-local over the core,
