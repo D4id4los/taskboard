@@ -295,7 +295,7 @@ fn every_atlas_primary_cell_commits_a_reachable_sidecar_pair() {
 /// The cell's axis triple for the sidecar contract (the same mint the
 /// capture path runs).
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // deliberate: f32 is the sidecar's float type
-fn cell_axes(cell: &crate::primary::Cell) -> Axes {
+fn cell_axes(cell: &crate::common::Cell) -> Axes {
     Axes {
         scale: cell.scale as f32,
         width: cell.width,
