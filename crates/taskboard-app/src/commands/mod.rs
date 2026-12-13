@@ -259,6 +259,16 @@ pub enum CommandError {
         /// The rejected selector, verbatim.
         selector: String,
     },
+    /// The `--preview` target carries no recurring rule — there is
+    /// nothing to project (US-3/S2, chunk 2 of the read-only twins).
+    /// A done head refuses with the same class: its rule is schedule
+    /// history, not upcoming truth (the read-only analogue of the
+    /// mutation path's `TaskDone` guard).
+    #[error("the task does not repeat")]
+    TaskNotRecurring {
+        /// The rejected selector, verbatim.
+        selector: String,
+    },
     /// No stack matches the selector.
     #[error("no such stack")]
     UnknownStack(String),
@@ -693,6 +703,7 @@ impl CommandError {
             },
             Self::AnchorTaskReserved => "anchor-task-reserved",
             Self::TaskDone { .. } => "task-done",
+            Self::TaskNotRecurring { .. } => "task-not-recurring",
             Self::InvalidCredentials => "invalid-credentials",
             Self::Unreachable => "unreachable",
             Self::UnknownBoard(_) | Self::UnknownBoardSelector { .. } => "unknown-board",
@@ -833,7 +844,9 @@ impl CommandError {
             Self::BoardAlreadyBound { board, current } => {
                 Some(format!("{board} (bound remote {current})"))
             }
-            Self::TaskDone { selector } => Some(selector.clone()),
+            Self::TaskDone { selector } | Self::TaskNotRecurring { selector } => {
+                Some(selector.clone())
+            }
             Self::UnknownTask(sel)
             | Self::UnknownStack(sel)
             | Self::UnknownLabel(sel)
@@ -3266,6 +3279,7 @@ mod ipc_routing_tests {
                         pause: None,
                         resume: false,
                     },
+                    preview: false,
                     every_weeks: None,
                     until: None,
                     count: None,

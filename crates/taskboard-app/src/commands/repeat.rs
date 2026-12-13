@@ -13,13 +13,13 @@ use std::sync::Arc;
 use chrono::Utc;
 
 use taskboard_domain::{
-    DraftBound, DraftPattern, EveryWeeks, MonthlyAnchor, RecurRule, StateCommand, TaskChanges,
-    WeekdaySet, next_occurrence,
+    DraftBound, DraftPattern, EveryWeeks, MonthlyAnchor, RecurBound, RecurRule, StateCommand,
+    TaskChanges, WeekdaySet, next_live_after, next_occurrence,
 };
 
 use crate::cli::{MonthlyFlag, RepeatArgs, TasksCmd, WeekdaysFlag};
 use crate::commands::CommandError;
-use crate::commands::output::{RecurRuleReceipt, RepeatReceipt};
+use crate::commands::output::{RecurPreviewView, RecurRuleReceipt, RepeatReceipt};
 use crate::config::AppConfig;
 use crate::secrets::CredentialStore;
 
@@ -30,6 +30,13 @@ use crate::secrets::CredentialStore;
 /// calendar, which exist only handler-side.
 #[derive(Debug, Clone)]
 pub enum RepeatInvocation {
+    /// `--preview <task>`: the pure-read projection mode (US-3, the
+    /// RC-4 CLI twin). The dispatchers route it to [`preview_on`]; it
+    /// never reaches the mutation pipeline below.
+    Preview {
+        /// The task selector.
+        task: String,
+    },
     /// `--off <task>`: clear the rule; the head stays an ordinary task.
     Off {
         /// The task selector.
@@ -123,10 +130,18 @@ pub fn collapse(cmd: TasksCmd) -> Option<RepeatInvocation> {
     let RepeatArgs {
         task,
         mode,
+        preview,
         every_weeks,
         until,
         count,
     } = args;
+    // The preview guard comes first (chunk-2 D1): the flag's clap
+    // conflicts make the mode exclusive, and a preview invocation never
+    // folds into a mutation mode (total for direct calls, like every
+    // arm here).
+    if preview {
+        return Some(RepeatInvocation::Preview { task });
+    }
     if mode.off {
         return Some(RepeatInvocation::Off { task });
     }
@@ -208,6 +223,13 @@ pub async fn repeat(
 /// # Errors
 ///
 /// [`CommandError`] — typed, see the variant docs.
+///
+/// # Panics
+///
+/// Only via the routing-invariant arm: [`RepeatInvocation::Preview`]
+/// never reaches the mutation pipeline (the dispatchers'
+/// `repeat_command`/`repeat_line` mode switch routes it to
+/// [`preview_on`], the timers-family shape).
 pub async fn repeat_on(
     app: &crate::App,
     invocation: RepeatInvocation,
@@ -221,6 +243,9 @@ pub async fn repeat_on(
             task.clone(),
             crate::commands::tasks::resolve_task(&state, task)?,
         ),
+        RepeatInvocation::Preview { .. } => {
+            unreachable!("the dispatch mode switch routes Preview to the preview seams")
+        }
     };
     let task = state
         .tasks
@@ -398,28 +423,190 @@ pub fn render_text_repeat(receipt: &RepeatReceipt) -> String {
     }
 }
 
-/// The one-shot `tasks repeat` dispatch: the collapsed mode over
-/// [`super::run_core`].
+// ---- the `--preview` pure read (US-3, chunk 2 of the read-only twins) ----
+
+/// The `--preview` list's fixed bound (chunk-2 D2): deterministic by
+/// construction — at most this many upcoming members, never
+/// wall-clock-open, never user-overridden (the dispatch contract makes
+/// `--preview` conflict with `--count` at the clap boundary).
+pub(crate) const PREVIEW_OCCURRENCES: usize = 5;
+
+/// The bounded upcoming members (chunk-2 D2): the domain's own
+/// next-occurrence law names the first member — the same call the
+/// receipt's `next` makes, so `occurrences[0]` and the advertised
+/// `next` can never disagree (D-S5) — and [`next_live_after`] walks
+/// the rest (the pause lift and the strict advance in one law; the
+/// engine's own completion-spawn walk). An `Until` bound ends the
+/// list before the series does — the same bound handling as the
+/// domain's `schedule` fold. `Count` is never projected: the engine
+/// evaluates it from completion history (schedule truth, not quota
+/// state).
+fn preview_occurrences(
+    rule: &RecurRule,
+    task: &taskboard_domain::Task,
+    day: taskboard_domain::DayCalendar,
+    now: chrono::DateTime<Utc>,
+) -> Vec<chrono::NaiveDate> {
+    let mut members = Vec::new();
+    let mut cursor = next_occurrence(rule, task, day, now).date;
+    while let Some(member) = cursor {
+        members.push(member);
+        if members.len() >= PREVIEW_OCCURRENCES {
+            break;
+        }
+        let next = next_live_after(rule, member);
+        cursor = match rule.bound {
+            // The Until stop (the `schedule` fold's bound law): the
+            // list ends honestly before the series does.
+            RecurBound::Until(until) if next > until => None,
+            _ => Some(next),
+        };
+    }
+    members
+}
+
+/// The `tasks repeat --preview` steps on a booted core (the session
+/// seam; chunk-2 D6): a pure read — the published snapshot is the only
+/// input, no `StateCommand` is sent (the `show_on`/`list_on` shape).
+/// One captured `now` feeds the receipt's next member and the
+/// occurrence walk. The rule-less target refuses typed
+/// ([`CommandError::TaskNotRecurring`]); a done head refuses with the
+/// same class (its rule is schedule history, not upcoming truth — the
+/// read-only analogue of the mutation path's `TaskDone` guard).
+///
+/// # Errors
+///
+/// [`CommandError`] — typed, see the variant docs.
+///
+/// # Panics
+///
+/// Never in practice: [`crate::commands::tasks::resolve_task`] only
+/// returns ids of live tasks it read from the same published map, so
+/// the map lookup cannot miss (the `show_on` invariant).
+pub fn preview_on(app: &crate::App, task: &str) -> Result<RecurPreviewView, CommandError> {
+    let state = app.engine.shared_state().load_full();
+    let task_id = crate::commands::tasks::resolve_task(&state, task)?;
+    let resolved = state
+        .tasks
+        .get(&task_id)
+        .filter(|t| t.is_live())
+        .ok_or_else(|| CommandError::UnknownTask(task.to_owned()))?;
+    if !resolved.is_open() {
+        return Err(CommandError::TaskNotRecurring {
+            selector: task.to_owned(),
+        });
+    }
+    let Some(rule) = resolved.recur.as_ref() else {
+        return Err(CommandError::TaskNotRecurring {
+            selector: task.to_owned(),
+        });
+    };
+    let now = Utc::now();
+    let day = app.config.resolved_day_calendar();
+    Ok(RecurPreviewView {
+        task_id: task_id.as_uuid().to_string(),
+        task_title: resolved.title.clone(),
+        rule: recur_rule_receipt(rule, resolved, day, now),
+        occurrences: preview_occurrences(rule, resolved, day, now),
+    })
+}
+
+/// The `tasks repeat --preview` one-shot (boots the core over
+/// [`crate::commands::tasks::with_core`] like every verb).
+///
+/// # Errors
+///
+/// [`CommandError`] — typed, see the variant docs.
+pub async fn preview(
+    config: AppConfig,
+    store: Arc<dyn CredentialStore>,
+    task: &str,
+) -> Result<RecurPreviewView, CommandError> {
+    let selector = task.to_owned();
+    crate::commands::tasks::with_core(config, store, async |app| preview_on(app, &selector)).await
+}
+
+/// The human-readable `--preview` receipt: the resolved rule's
+/// sentence (the repeat render's grammar, pause phrase included) plus
+/// the bounded upcoming members as ISO dates. UX text — never asserted
+/// (AGENTS §5).
+#[must_use]
+pub fn render_text_preview(view: &RecurPreviewView) -> String {
+    let rule = &view.rule;
+    let next = rule.next.map_or_else(
+        || "the series' last occurrence".to_owned(),
+        |d| d.to_string(),
+    );
+    let bound = if rule.bound.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", rule.bound)
+    };
+    // The paused phrase rides the receipt's pause field (the
+    // date-derived resume needs no phrase: an expired pause is inert,
+    // the field is the truth) — the repeat render's law, one spelling.
+    let paused = rule
+        .paused_until
+        .map_or_else(String::new, |d| format!(" — paused through {d}"));
+    let members = if view.occurrences.is_empty() {
+        "none (the bound excludes them)".to_owned()
+    } else {
+        view.occurrences
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "\"{}\" repeats {}{}{} — next {} (series {}); upcoming: {}",
+        view.task_title, rule.pattern, bound, paused, next, rule.series, members
+    )
+}
+
+/// The one-shot `tasks repeat` dispatch: the mode switch over
+/// [`super::run_core`] (the timers-family shape) — the preview mode
+/// routes to the pure read, the mutation modes to [`repeat`].
 pub async fn repeat_command(
     io: &mut crate::commands::CommandIo<'_>,
     config_path: Option<std::path::PathBuf>,
     invocation: RepeatInvocation,
 ) -> u8 {
-    super::run_core(
-        io,
-        config_path,
-        render_text_repeat,
-        move |config, store| async move { repeat(config, store, invocation).await },
-    )
-    .await
+    match invocation {
+        RepeatInvocation::Preview { task } => {
+            super::run_core(
+                io,
+                config_path,
+                render_text_preview,
+                move |config, store| async move { preview(config, store, &task).await },
+            )
+            .await
+        }
+        invocation => {
+            super::run_core(
+                io,
+                config_path,
+                render_text_repeat,
+                move |config, store| async move { repeat(config, store, invocation).await },
+            )
+            .await
+        }
+    }
 }
 
 /// The session-lane mode switch (`dispatch_line`): no boot, the
-/// calendar comes from the booted session config.
+/// calendar comes from the booted session config. The preview mode
+/// routes to the pure read, the mutation modes to [`repeat_on`].
 pub async fn repeat_line(
     app: &crate::App,
     io: &mut crate::commands::CommandIo<'_>,
     invocation: RepeatInvocation,
 ) -> u8 {
-    crate::commands::emit_result(io, repeat_on(app, invocation).await, render_text_repeat)
+    match invocation {
+        RepeatInvocation::Preview { task } => {
+            crate::commands::emit_result(io, preview_on(app, &task), render_text_preview)
+        }
+        invocation => {
+            crate::commands::emit_result(io, repeat_on(app, invocation).await, render_text_repeat)
+        }
+    }
 }

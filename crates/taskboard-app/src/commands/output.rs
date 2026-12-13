@@ -894,6 +894,28 @@ pub struct RecurRuleReceipt {
     pub paused_until: Option<chrono::NaiveDate>,
 }
 
+/// The `tasks repeat --preview` projection (US-3, chunk-2 D3): the
+/// resolved rule in the shared [`RecurRuleReceipt`] shape plus the
+/// bounded upcoming members. App-owned serde — never the domain's
+/// shapes. The receipt is embedded verbatim (one fold, three
+/// frontends: the repeat receipt, `tasks show`, this preview); the
+/// occurrence list lives on the view, not the shared receipt, so the
+/// other frontends never carry an always-empty array (the
+/// honest-nulls law).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct RecurPreviewView {
+    /// The task's local uuid.
+    pub task_id: String,
+    /// The task's title.
+    pub task_title: String,
+    /// The resolved rule (the shared fold; `paused_until` rides it).
+    pub rule: RecurRuleReceipt,
+    /// The bounded upcoming members, ascending, at most
+    /// `PREVIEW_OCCURRENCES` (`commands/repeat.rs`); `rule.next`
+    /// (when `Some`) is the first.
+    pub occurrences: Vec<chrono::NaiveDate>,
+}
+
 /// The `config print` payload: the effective configuration plus the
 /// diagnosis (validity travels *in* the payload; exit 0 either way).
 ///

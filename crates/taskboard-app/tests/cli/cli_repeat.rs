@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use chrono::{NaiveDate, Utc};
 use clap::Parser;
+use serde_json::Value;
 
 use taskboard_app::cli::{Cli, Command, TasksCmd};
 use taskboard_app::commands::output::RepeatReceipt;
@@ -323,6 +324,7 @@ fn every_flag_tuple_folds_to_exactly_one_invocation() {
     match fold(RepeatArgs {
         task: "t".into(),
         mode: mode(None, Some(WeekdaysFlag::TaskWeekday), None, false),
+        preview: false,
         every_weeks: None,
         until: None,
         count: None,
@@ -340,6 +342,7 @@ fn every_flag_tuple_folds_to_exactly_one_invocation() {
     match fold(RepeatArgs {
         task: "t".into(),
         mode: mode(None, None, Some(MonthlyFlag::TaskDay), false),
+        preview: false,
         every_weeks: None,
         until: None,
         count: None,
@@ -354,6 +357,7 @@ fn every_flag_tuple_folds_to_exactly_one_invocation() {
     match fold(RepeatArgs {
         task: "t".into(),
         mode: mode(Some(EveryDays::new(2).unwrap()), None, None, false),
+        preview: false,
         every_weeks: None,
         until: Some(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()),
         count: None,
@@ -371,6 +375,7 @@ fn every_flag_tuple_folds_to_exactly_one_invocation() {
     let folded = fold(RepeatArgs {
         task: "t".into(),
         mode: mode(None, None, None, true),
+        preview: false,
         every_weeks: None,
         until: None,
         count: None,
@@ -379,6 +384,26 @@ fn every_flag_tuple_folds_to_exactly_one_invocation() {
         folded,
         repeat::RepeatInvocation::Off { ref task } if task == "t"
     ));
+}
+
+/// The count-bound leg and the non-Repeat guard (split from the fold
+/// table above to keep each test inside the function-length budget;
+/// every assertion of the original table is preserved).
+#[test]
+fn the_count_bound_folds_as_itself_and_non_repeat_does_not_collapse() {
+    use taskboard_app::cli::{RepeatArgs, RepeatModeFlags, WeekdaysFlag};
+
+    let fold = |args: RepeatArgs| {
+        repeat::collapse(TasksCmd::Repeat(args)).expect("a clap-valid Repeat always collapses")
+    };
+    let mode = |daily, weekly, monthly, off| RepeatModeFlags {
+        daily,
+        weekly,
+        monthly,
+        off,
+        pause: None,
+        resume: false,
+    };
     // A count bound folds as itself (never misread as until).
     match fold(RepeatArgs {
         task: "t".into(),
@@ -390,6 +415,7 @@ fn every_flag_tuple_folds_to_exactly_one_invocation() {
             None,
             false,
         ),
+        preview: false,
         every_weeks: Some(EveryWeeks::new(2).unwrap()),
         until: None,
         count: Some(OccurrenceCount::new(5).unwrap()),
@@ -781,6 +807,7 @@ async fn p6_session_lane_serves_repeat_end_to_end() {
             cmd: TasksCmd::Repeat(taskboard_app::cli::RepeatArgs {
                 task: "Session repeat".to_owned(),
                 mode,
+                preview: false,
                 every_weeks: None,
                 until,
                 count,
@@ -872,6 +899,7 @@ fn repeat_routes_ipc_or_local() {
                 pause: None,
                 resume: false,
             },
+            preview: false,
             every_weeks: None,
             until: None,
             count: None,
@@ -943,6 +971,7 @@ fn pause_and_resume_flags_collapse_to_the_pause_invocation() {
             Some(noon_date(2026, 12, 31)),
             false,
         ),
+        preview: false,
         every_weeks: None,
         until: None,
         count: None,
@@ -956,6 +985,7 @@ fn pause_and_resume_flags_collapse_to_the_pause_invocation() {
     match fold(RepeatArgs {
         task: "t".into(),
         mode: mode(None, None, None, false, None, true),
+        preview: false,
         every_weeks: None,
         until: None,
         count: None,
@@ -967,6 +997,7 @@ fn pause_and_resume_flags_collapse_to_the_pause_invocation() {
     match fold(RepeatArgs {
         task: "t".into(),
         mode: mode(None, None, None, true, None, false),
+        preview: false,
         every_weeks: None,
         until: None,
         count: None,
@@ -1147,5 +1178,411 @@ fn repeat_render_arity_and_distinguishment() {
             Some(chrono::NaiveDate::from_ymd_opt(2026, 2, 1).expect("date")),
         )))),
         "the paused phrase must surface"
+    );
+}
+
+// ---- the recur preview (US-3, chunk 2 of the read-only twins) ----
+
+/// Boots the dispatch target over the seeded db (the `cli_tasks_show`
+/// shape) for the preview journeys.
+async fn booted_app(config: &AppConfig, dir: &std::path::Path) -> taskboard_app::App {
+    taskboard_app::bootstrap::bootstrap_in(
+        config.clone(),
+        forbidden_store(),
+        Arc::new(taskboard_app::notifications::LogSink),
+        taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
+        taskboard_app::ui::FrontendPosture::Headless,
+    )
+    .await
+    .expect("session boots")
+}
+
+/// The session pair over one booted app (the `dispatch_line` inputs).
+fn session_pair(config: &AppConfig) -> BasicSession {
+    BasicSession {
+        config: config.clone(),
+        store: forbidden_store(),
+        config_path: None,
+    }
+}
+
+/// The `Vec`-backed `CommandIo` with the machine lane on.
+fn vec_io<'a>(out: &'a mut Vec<u8>, err: &'a mut Vec<u8>) -> CommandIo<'a> {
+    CommandIo {
+        out,
+        err,
+        json: true,
+    }
+}
+
+/// Parses one `taskboard …` argv through the real clap surface.
+fn parse_cli(argv: &[&str]) -> Command {
+    let mut cmdline = vec!["taskboard"];
+    cmdline.extend_from_slice(argv);
+    let cli = Cli::try_parse_from(&cmdline).expect("the argv parses");
+    cli.command.expect("the argv selects a subcommand")
+}
+
+/// The stdout projection: exactly one line, one JSON value (the
+/// `--json` is-one-line contract, asserted here so every preview test
+/// inherits it).
+fn one_json_line(bytes: &[u8]) -> Value {
+    let text = std::str::from_utf8(bytes).expect("utf8 stdout");
+    let mut lines = text.lines();
+    let line = lines.next().expect("one stdout line");
+    assert_eq!(lines.next(), None, "exactly one stdout line: {text:?}");
+    serde_json::from_str(line).expect("one JSON projection line")
+}
+
+/// The stderr error envelope under `--json` (`report_to`'s shape).
+fn error_envelope(bytes: &[u8]) -> Value {
+    let text = std::str::from_utf8(bytes).expect("utf8 stderr");
+    let mut lines = text.lines();
+    let line = lines.next().expect("one stderr line");
+    serde_json::from_str(line).expect("one JSON error envelope")
+}
+
+/// A standalone config bound to `dir`, mirrored to a real
+/// `taskboard.toml` (the `cli_exit_codes` shape: the `*_command`
+/// one-shots resolve through `AppConfig::load(Some(path))`).
+fn disk_config(dir: &std::path::Path, db: &str) -> (AppConfig, std::path::PathBuf) {
+    let config = standalone_config(dir, db);
+    let config_path = dir.join("taskboard.toml");
+    let toml = format!("[storage]\ndb_path = '{}'\n", dir.join(db).display());
+    std::fs::write(&config_path, toml).expect("config written");
+    (config, config_path)
+}
+
+/// The `tasks show` projection's rule object over a fresh boot — the
+/// stored-state read the unchanged-state legs compare against.
+async fn shown_rule(config: &AppConfig, dir: &std::path::Path, task: &str) -> Value {
+    let app = booted_app(config, dir).await;
+    let session = session_pair(config);
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = {
+        let mut io = vec_io(&mut out, &mut err);
+        dispatch_line(
+            &session,
+            &app,
+            parse_cli(&["--json", "tasks", "show", task]),
+            &mut io,
+        )
+        .await
+    };
+    app.shutdown().await;
+    assert_eq!(
+        code,
+        0,
+        "the show read exits 0: {}",
+        String::from_utf8_lossy(&err)
+    );
+    one_json_line(&out)["rule"].clone()
+}
+
+/// US-3/S1 + AC-1 (chunk 2, D2/D6): a daily rule previews its bounded
+/// upcoming members — exit 0, non-empty, exactly the deterministic
+/// bound for an unbounded daily rule, strictly ascending, first member
+/// = the receipt's advertised next. The pure-read invariant (AC-1):
+/// the second preview is byte-identical and the stored rule facts are
+/// unchanged across the reads.
+#[tokio::test]
+async fn us3_s1_preview_lists_the_bounded_occurrences() {
+    let dir = tempdir();
+    let config = standalone_config(dir.path(), "us3s1.db");
+    seed(&config, "Todo", "Water plants").await;
+    repeat::repeat(
+        config.clone(),
+        forbidden_store(),
+        set_invocation(
+            "Water plants",
+            repeat::PatternSpec::Daily(EveryDays::new(1).unwrap()),
+            repeat::BoundSpec::None,
+        ),
+    )
+    .await
+    .expect("set");
+    let rule_before = shown_rule(&config, dir.path(), "Water plants").await;
+
+    let app = booted_app(&config, dir.path()).await;
+    let session = session_pair(&config);
+    let preview_argv = ["--json", "tasks", "repeat", "Water plants", "--preview"];
+    let mut first = Vec::new();
+    let mut err = Vec::new();
+    let code = {
+        let mut io = vec_io(&mut first, &mut err);
+        dispatch_line(&session, &app, parse_cli(&preview_argv), &mut io).await
+    };
+    let mut second = Vec::new();
+    let mut err_second = Vec::new();
+    let code_second = {
+        let mut io = vec_io(&mut second, &mut err_second);
+        dispatch_line(&session, &app, parse_cli(&preview_argv), &mut io).await
+    };
+    app.shutdown().await;
+
+    assert_eq!(
+        code,
+        0,
+        "the preview receipts exit 0: {}",
+        String::from_utf8_lossy(&err)
+    );
+    assert_eq!(code_second, 0);
+    assert_eq!(
+        first, second,
+        "the second preview is byte-identical (the pure-read invariant)"
+    );
+
+    let view = one_json_line(&first);
+    let occurrences = view["occurrences"]
+        .as_array()
+        .expect("occurrences is an array");
+    assert!(
+        !occurrences.is_empty(),
+        "an unbounded daily series previews its members"
+    );
+    assert_eq!(
+        occurrences.len(),
+        5,
+        "the deterministic bound (plan D2, PREVIEW_OCCURRENCES = 5) fills for an unbounded daily rule"
+    );
+    let dates: Vec<NaiveDate> = occurrences
+        .iter()
+        .map(|d| {
+            NaiveDate::parse_from_str(d.as_str().expect("an ISO date string"), "%Y-%m-%d")
+                .expect("an ISO date")
+        })
+        .collect();
+    for pair in dates.windows(2) {
+        assert!(pair[0] < pair[1], "members ascend strictly");
+    }
+    assert_eq!(
+        occurrences[0].as_str(),
+        view["rule"]["next"].as_str(),
+        "the first previewed member is the receipt's advertised next"
+    );
+
+    // The stored rule facts are unchanged by the read. `next` is the
+    // clock-derived projection (asserted above within one payload);
+    // the stored identity is these five fields.
+    let rule_after = shown_rule(&config, dir.path(), "Water plants").await;
+    for field in ["series", "anchor", "pattern", "bound", "paused_until"] {
+        assert_eq!(
+            rule_after[field], rule_before[field],
+            "the stored rule field {field} is unchanged by the pure read"
+        );
+    }
+}
+
+/// US-3/S2 (chunk 2, D4): a rule-less task's preview is the typed
+/// no-series refusal — exit 1 with the `task-not-recurring`
+/// discriminator, deterministic across reads, and the state stays
+/// untouched (the task still shows rule-less).
+#[tokio::test]
+async fn us3_s2_preview_of_a_rule_less_task_refuses_typed() {
+    let dir = tempdir();
+    let config = standalone_config(dir.path(), "us3s2.db");
+    seed(&config, "Todo", "Plain task").await;
+
+    let app = booted_app(&config, dir.path()).await;
+    let session = session_pair(&config);
+    let preview_argv = ["--json", "tasks", "repeat", "Plain task", "--preview"];
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = {
+        let mut io = vec_io(&mut out, &mut err);
+        dispatch_line(&session, &app, parse_cli(&preview_argv), &mut io).await
+    };
+    let mut out_second = Vec::new();
+    let mut err_second = Vec::new();
+    let code_second = {
+        let mut io = vec_io(&mut out_second, &mut err_second);
+        dispatch_line(&session, &app, parse_cli(&preview_argv), &mut io).await
+    };
+    app.shutdown().await;
+
+    assert_eq!(code, 1, "the rule-less preview refuses");
+    assert_eq!(code_second, 1);
+    let envelope = error_envelope(&err);
+    assert_eq!(
+        envelope["error"]["kind"], "task-not-recurring",
+        "the typed no-series discriminator"
+    );
+    assert_eq!(err, err_second, "the refusal is deterministic across reads");
+    let rule = shown_rule(&config, dir.path(), "Plain task").await;
+    assert_eq!(rule, Value::Null, "the refusal left the task rule-less");
+}
+
+/// D5 (chunk 2): a paused series previews only post-pause members —
+/// every listed member lies strictly after `paused_until` (the pause
+/// covers members that do not exist), and the projection names the
+/// pause (`paused_until` rides the receipt). The pause anchors
+/// relative to the captured now (clock-seam law).
+#[tokio::test]
+async fn preview_of_a_paused_series_lists_live_members_and_names_the_pause() {
+    let dir = tempdir();
+    let config = standalone_config(dir.path(), "us3paused.db");
+    seed(&config, "Todo", "Water plants").await;
+    repeat::repeat(
+        config.clone(),
+        forbidden_store(),
+        set_invocation(
+            "Water plants",
+            repeat::PatternSpec::Daily(EveryDays::new(1).unwrap()),
+            repeat::BoundSpec::None,
+        ),
+    )
+    .await
+    .expect("set");
+    let now = Utc::now();
+    let through = now
+        .date_naive()
+        .checked_add_signed(chrono::TimeDelta::try_days(2).expect("2 days"))
+        .expect("in-range date");
+    repeat::repeat(
+        config.clone(),
+        forbidden_store(),
+        repeat::RepeatInvocation::Pause {
+            task: "Water plants".into(),
+            until: Some(through),
+        },
+    )
+    .await
+    .expect("paused");
+
+    let app = booted_app(&config, dir.path()).await;
+    let session = session_pair(&config);
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = {
+        let mut io = vec_io(&mut out, &mut err);
+        dispatch_line(
+            &session,
+            &app,
+            parse_cli(&["--json", "tasks", "repeat", "Water plants", "--preview"]),
+            &mut io,
+        )
+        .await
+    };
+    app.shutdown().await;
+
+    assert_eq!(
+        code,
+        0,
+        "the paused series previews honestly: {}",
+        String::from_utf8_lossy(&err)
+    );
+    let view = one_json_line(&out);
+    let through_iso = through.to_string();
+    assert_eq!(
+        view["rule"]["paused_until"].as_str(),
+        Some(through_iso.as_str()),
+        "the pause rides the projection"
+    );
+    let occurrences = view["occurrences"]
+        .as_array()
+        .expect("occurrences is an array");
+    assert!(
+        !occurrences.is_empty(),
+        "a paused series still previews its post-pause members"
+    );
+    for d in occurrences {
+        let date = NaiveDate::parse_from_str(d.as_str().expect("an ISO date string"), "%Y-%m-%d")
+            .expect("an ISO date");
+        assert!(
+            date > through,
+            "no member inside the pause: {date} vs paused through {through}"
+        );
+    }
+    assert_eq!(
+        occurrences[0].as_str(),
+        view["rule"]["next"].as_str(),
+        "the receipt and the preview fold agree mid-pause"
+    );
+}
+
+/// The preview's wire shape (chunk 2, dispatch plan §4.3): the
+/// one-shot `repeat_command` mode switch routes `--preview` to the
+/// pure read and emits exactly one typed JSON line — the view's
+/// identity fields, the embedded receipt's typed fields, and the
+/// bounded members as ISO dates.
+#[tokio::test]
+async fn preview_json_is_one_typed_line() {
+    let dir = tempdir();
+    let (config, config_path) = disk_config(dir.path(), "us3json.db");
+    seed(&config, "Todo", "Water plants").await;
+    repeat::repeat(
+        config.clone(),
+        forbidden_store(),
+        set_invocation(
+            "Water plants",
+            repeat::PatternSpec::Daily(EveryDays::new(1).unwrap()),
+            repeat::BoundSpec::None,
+        ),
+    )
+    .await
+    .expect("set");
+
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = {
+        let mut io = vec_io(&mut out, &mut err);
+        repeat::repeat_command(
+            &mut io,
+            Some(config_path.clone()),
+            repeat::RepeatInvocation::Preview {
+                task: "Water plants".to_owned(),
+            },
+        )
+        .await
+    };
+    assert_eq!(
+        code,
+        0,
+        "the preview receipts: {}",
+        String::from_utf8_lossy(&err)
+    );
+    let view = one_json_line(&out);
+    assert!(
+        view["task_id"]
+            .as_str()
+            .expect("task_id")
+            .parse::<uuid::Uuid>()
+            .is_ok(),
+        "the task's uuid is the scripting source"
+    );
+    assert_eq!(view["task_title"], "Water plants");
+    let rule = &view["rule"];
+    assert!(rule.is_object(), "the rule rides as the receipt object");
+    assert!(
+        rule["series"]
+            .as_str()
+            .expect("series")
+            .parse::<uuid::Uuid>()
+            .is_ok(),
+        "the series uuid"
+    );
+    assert_eq!(rule["pattern"], "daily");
+    assert_eq!(rule["bound"], "", "an unbounded series' canonical bound");
+    assert!(
+        rule["next"].is_string(),
+        "an unbounded daily series advertises a next member"
+    );
+    assert_eq!(rule["paused_until"], Value::Null, "not paused");
+    let occurrences = view["occurrences"]
+        .as_array()
+        .expect("occurrences is an array");
+    assert_eq!(
+        occurrences.len(),
+        5,
+        "the deterministic bound (plan D2, PREVIEW_OCCURRENCES = 5)"
+    );
+    for d in occurrences {
+        let parsed = NaiveDate::parse_from_str(d.as_str().expect("an ISO date string"), "%Y-%m-%d");
+        assert!(parsed.is_ok(), "each member is an ISO date: {d}");
+    }
+    assert!(
+        err.is_empty(),
+        "a successful read writes nothing to the error lane"
     );
 }
