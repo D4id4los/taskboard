@@ -1391,6 +1391,127 @@ fn the_settings_light_golden_holds() {
     assert_regen_marker();
 }
 
+/// The account-removal cascade's confirm overlay (#700 chunk 2, the
+/// ruled Q1 = B surface): the bound account's armed posture — the
+/// overlay listing every affected board over the dimmed settings. A
+/// NEW capture, never a re-baseline: the committed settings goldens
+/// show resting cards (arming is transient and the capture journeys
+/// never arm).
+#[test]
+#[allow(clippy::too_many_lines)] // one bespoke mount + capture tail, kept flat
+fn the_settings_account_cascade_overlay_golden_holds() {
+    pin_utc_zone();
+    let regen = regen_requested();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        move |driver| {
+            let (_fx, mut state) = fixture::golden_state_enriched_at(fixture::PINNED_NOW);
+            // The hermetic bound account: one live board bound through
+            // the connector (the fold's affected set: exactly that one
+            // board's row in the overlay).
+            let bound = state
+                .boards
+                .values_mut()
+                .find(|board| !board.deleted && !board.archived)
+                .expect("a live board");
+            bound.remote = Some(taskboard_domain::RemoteBoardBinding {
+                board: taskboard_domain::RemoteBoardId::deck(900),
+                connector: taskboard_domain::ConnectorId::from("nextcloud"),
+            });
+            let state = Arc::new(ArcSwap::from_pointee(state));
+            let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&state));
+            let (requests_tx, mut requests_rx) = tokio::sync::mpsc::channel(16);
+            let settings = UiSettings {
+                clock: Some(fixture::PINNED_NOW),
+                connectors: ["nextcloud", "legacy"]
+                    .into_iter()
+                    .map(|name| taskboard_ui_slint::requests::ConnectorInfo {
+                        name: name.into(),
+                        server_url: format!("https://{name}.example"),
+                        username: "alice".into(),
+                        backend: taskboard_ui_slint::requests::ConnectorBackend::Nextcloud,
+                    })
+                    .collect(),
+                ..UiSettings::default()
+            };
+            let handle = taskboard_ui_slint::mount(
+                Arc::clone(&state),
+                dummy_signals(),
+                dummy_system(),
+                commands,
+                requests_tx,
+                settings,
+                detached_health(),
+                detached_audio(),
+                None,
+            )
+            .expect("mount succeeds on the testing backend");
+            driver.bind(&handle);
+            // The mount's auto-listings: answered empty, lane drained.
+            while let Ok(request) = requests_rx.try_recv() {
+                let taskboard_ui_slint::requests::UiRequest::ListRemoteBoards { reply, .. } =
+                    request
+                else {
+                    panic!("the mount routed only auto-lists");
+                };
+                reply.send(Ok(Vec::new())).expect("the reply lane is alive");
+            }
+            handle.drain_auto_listings();
+            handle.dispatch_action(taskboard_ui_slint::actions::ActionId::AppSettings);
+            driver.advance_time(0);
+            assert_eq!(
+                handle.window().get_current_view(),
+                View::Settings,
+                "typed precondition: the settings view is mounted"
+            );
+            // The arm: the bound account's Remove opens the overlay —
+            // the capture's subject.
+            handle.window().invoke_settings_remove_clicked(0);
+            driver.advance_time(0);
+            assert!(
+                handle
+                    .window()
+                    .global::<taskboard_ui_slint::SettingsFacts>()
+                    .get_cascade_open(),
+                "typed precondition: the cascade overlay is armed"
+            );
+            driver.set_window_size(1000, HEIGHT);
+            let snapshot = driver.snapshot();
+            assert_eq!(
+                (snapshot.width, snapshot.height),
+                (1000, HEIGHT),
+                "renderer-presence contract at the cascade-overlay golden"
+            );
+            let path = wave2_golden_path("settings-account-cascade-overlay", 1.0, 1000);
+            if regen {
+                let bytes = golden_compare::encode_png(&snapshot).expect("encodes");
+                std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+                std::fs::write(&path, bytes).expect("writes");
+                manifest_record(
+                    &path,
+                    &GoldenMeta {
+                        fixture: "golden_state_enriched_at + a board bound through nextcloud",
+                        state: "settings view; the cascade confirm overlay armed (every affected board listed)",
+                        scale: 1.0,
+                    },
+                    1000,
+                    HEIGHT,
+                );
+            } else {
+                let bytes = std::fs::read(&path)
+                    .unwrap_or_else(|error| panic!("golden {} readable: {error}", path.display()));
+                let golden: Rgba8Image = golden_compare::decode_png(&bytes)
+                    .expect("the committed golden decodes as RGBA8");
+                golden_compare::matches(&golden, &snapshot)
+                    .unwrap_or_else(|error| panic!("golden {} drifted: {error}", path.display()));
+            }
+        },
+    );
+    assert_regen_marker();
+}
+
 #[test]
 fn the_review_empty_light_golden_holds() {
     pin_utc_zone();
