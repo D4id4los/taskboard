@@ -25,7 +25,7 @@ async fn k3_daemon_holds_the_lock_across_processes() {
     // Unreachable server: the daemon boots fine offline (the boot cycle
     // fails, local data serves) and then waits for its signal.
     write_test_config(&config, Some("http://127.0.0.1:9"), Some("alice")).expect("write config");
-    let lock_sidecar = dir.path().join("taskboard.lock");
+    let db = dir.path().join("taskboard.db");
 
     // The offline read after the holder dies needs a live board to
     // answer (chunk-1 D5: the zero-board `tasks list` is the typed
@@ -51,7 +51,19 @@ async fn k3_daemon_holds_the_lock_across_processes() {
     );
 
     let mut daemon = spawn_daemon(&config, Some("pw"));
-    wait_until(|| lock_sidecar.is_file(), "daemon acquired the lock").await;
+    // The acquisition gate is the OS flock, never the sidecar file:
+    // the seed's one-shot boot above left `<db>.lock` on disk (the
+    // sidecar persists across holders — created without truncation,
+    // never unlinked), so a file gate reads true before the daemon
+    // even spawns. A file-true gate races the second daemon below
+    // into the lock; the winner serves forever and the test wedges
+    // (#1871). `lock_is_held` reads the flock — the #886 truth — and
+    // stays false until a holder takes it.
+    wait_until(
+        || taskboard_app::lockfile::lock_is_held(&db),
+        "daemon acquired the lock",
+    )
+    .await;
 
     // Second core boot on the same database (a second `daemon`: run
     // arms never route over IPC): exit 1, typed stderr JSON.
