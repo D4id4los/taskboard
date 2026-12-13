@@ -626,9 +626,10 @@ fn settings_applies()
 }
 
 /// The read-only deployment facts (the §3 inventory: one fact row per
-/// read-only key).
+/// read-only key). Crate-shared on purpose: the settings editor and
+/// the `config facts` CLI read are the one producer's two frontends.
 #[allow(clippy::too_many_lines)] // the §3 inventory: one fact row per read-only key
-fn settings_facts(
+pub(crate) fn settings_facts(
     config: &crate::config::AppConfig,
 ) -> Vec<taskboard_ui_slint::requests::SettingsFact> {
     use taskboard_ui_slint::requests::SectionApply as Apply;

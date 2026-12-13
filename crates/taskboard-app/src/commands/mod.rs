@@ -2878,12 +2878,16 @@ pub fn route_for_ipc(command: &Command) -> IpcRoute {
         Command::Connect { .. }
         | Command::Login { .. }
         | Command::Logout
-        // `config print`/`config path` stay `Local` (journey R-2):
-        // file-authoritative diagnostics; write-through guarantees the
-        // file is written *before* the engine apply, so a local print
-        // never lags a successful set.
+        // `config print`/`config path`/`config facts` stay `Local`
+        // (journey R-2): file-authoritative diagnostics; write-through
+        // guarantees the file is written *before* the engine apply, so
+        // a local print never lags a successful set. The facts read
+        // samples this machine's env state — a daemon's answer would
+        // name its own boot state, not the invoking terminal's.
         | Command::Config {
-            cmd: crate::cli::ConfigCmd::Print | crate::cli::ConfigCmd::Path,
+            cmd: crate::cli::ConfigCmd::Print
+            | crate::cli::ConfigCmd::Path
+            | crate::cli::ConfigCmd::Facts,
         }
         // The gui verb is a lifecycle arm main intercepts before
         // routing ever sees it; pinning it `Local` keeps the
@@ -3163,6 +3167,12 @@ mod ipc_routing_tests {
             // (journey R-2).
             Command::Config {
                 cmd: crate::cli::ConfigCmd::Path,
+            },
+            // `config facts` joins the same pin: the inventory answers
+            // from this machine's file and env state — a daemon's
+            // answer would name its own boot state.
+            Command::Config {
+                cmd: crate::cli::ConfigCmd::Facts,
             },
             Command::Boards {
                 cmd: BoardsCmd::List { connector: None },

@@ -949,6 +949,53 @@ pub struct ConfigPathView {
     pub write_path: String,
 }
 
+/// The `config facts` payload: the read-only deployment facts
+/// inventory plus the same validity diagnosis `config print` reports.
+/// Built only from the facts producer's rows — never the raw config —
+/// so the payload is secret-free by construction.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ConfigFactsView {
+    /// The resolved config file path, or `None` (defaults only).
+    pub config_path: Option<String>,
+    /// `false` when the decoded config failed validation.
+    pub valid: bool,
+    /// The [`crate::config::ConfigError::kind`] discriminant when
+    /// invalid.
+    pub invalid_kind: Option<String>,
+    /// One row per read-only config key (the settings inventory's
+    /// exact same rows).
+    pub facts: Vec<ConfigFactRow>,
+}
+
+/// One read-only fact row: the dotted key, its secret-free display
+/// value, when the value applies, and whether an environment override
+/// pins it (the env-locked badge).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ConfigFactRow {
+    /// The dotted config key (the settings editor's vocabulary).
+    pub key: String,
+    /// The secret-free display value (presence-only for the one
+    /// secret-adjacent key).
+    pub value: String,
+    /// When the value applies.
+    pub apply: ConfigFactApply,
+    /// `true` when a `TASKBOARD_*` environment override pins the
+    /// key's effective value away from the file layer.
+    pub env_locked: bool,
+}
+
+/// When a fact's value applies (the settings inventory's two verdicts;
+/// the serialization names are the user-facing words).
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub enum ConfigFactApply {
+    /// The forwarder-owned subtrees apply as they change.
+    #[serde(rename = "live")]
+    Live,
+    /// Everything else takes effect at the next process boot.
+    #[serde(rename = "on-restart")]
+    OnRestart,
+}
+
 /// The `config set`/`unset` receipt (journey W-5): which knob, the
 /// echoed value (`None` for an unset), and the typed lane bit —
 /// `applied_live` true when a running engine took the snapshot
