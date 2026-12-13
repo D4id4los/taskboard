@@ -757,7 +757,7 @@ impl Adapter {
         // an explicit decline routed to the existing dismissal funnel.
         // Nothing commits; the draft clears with the panel.
         if crate::keyscope::timer_setter_dismisses(window.get_timer_setter_open(), stroke) {
-            self.clear_timer_setter();
+            self.clear_timer_setter(window);
             window.set_timer_setter_open(false);
             self.refresh_forced(window);
             return Some(true);
@@ -922,7 +922,7 @@ impl Adapter {
     /// shape): the draft clears with the panel, the flag drops, the
     /// pass pushes — the B3 sibling settle runs it.
     pub(in crate::adapter) fn disarm_timer_setter(&mut self, window: &AppWindow) {
-        self.clear_timer_setter();
+        self.clear_timer_setter(window);
         window.set_timer_setter_open(false);
         self.refresh_forced(window);
     }

@@ -766,22 +766,58 @@ fn walk_step_action(harness: &mut Harness, action: ActionId) {
 // -- round-5 chunk 3: the anchored flyouts (F8/F9/F10/F14, D6) ----------
 
 /// The quick-list flyout's realized facts, flattened for the journey
-/// assertions: `(open, site, panel-x, panel-y, anchor-x, anchor-y,
-/// anchor-height)` (the global handle borrows the window; the tuple
-/// crosses the borrow out).
+/// assertions: `(open, panel-x, panel-y, anchor-x, anchor-y,
+/// anchor-height, anchor-width)` (the global handle borrows the
+/// window; the tuple crosses the borrow out). The site key retired
+/// with the site-keyed window host (M3b B2c): the open field's
+/// identity is pinned structurally, against the owning field's
+/// realized rect (the anchor IS the field's rect).
 fn quick_list_facts(
     window: &taskboard_ui_slint::AppWindow,
-) -> (bool, i32, f32, f32, f32, f32, f32) {
+) -> (bool, f32, f32, f32, f32, f32, f32) {
     let facts = window.global::<taskboard_ui_slint::TimeFieldFacts>();
     (
         facts.get_open(),
-        facts.get_site(),
         facts.get_panel_x(),
         facts.get_panel_y(),
         facts.get_anchor_x(),
         facts.get_anchor_y(),
         facts.get_anchor_height(),
+        facts.get_anchor_width(),
     )
+}
+
+/// The anchor-is-the-open-field pin (M3b B2c's structural
+/// replacement of the retired site asserts): the class facts carry
+/// the OPEN field's realized rect — the anchor's origin matches the
+/// field's absolute origin within a pixel (the widget's click-time
+/// push), and the anchor spans at least the field's a11y rect (the
+/// anchor covers the whole row: field + steppers + chevron).
+fn assert_anchor_is_the_field(
+    harness: &Harness,
+    label: &str,
+    (anchor_x, anchor_y, anchor_w, anchor_h): (f32, f32, f32, f32),
+    what: &str,
+) {
+    let field = harness
+        .driver
+        .find_by_label(label)
+        .unwrap_or_else(|| panic!("the {what} field renders"));
+    let pos = field.absolute_position();
+    let size = field.size();
+    assert!(
+        (pos.x - anchor_x).abs() < 1.0
+            && (pos.y - anchor_y).abs() < 1.0
+            && anchor_w >= size.width
+            && anchor_h >= size.height,
+        "the quick list's anchor is the {what} field's rect: anchor \
+         ({anchor_x}, {anchor_y}, {anchor_w}x{anchor_h}) vs field \
+         ({}, {}, {}x{})",
+        pos.x,
+        pos.y,
+        size.width,
+        size.height,
+    );
 }
 
 /// Round-5 F8's calendar-toggle seam (D-3.4 seam 2): the calendar
@@ -1119,7 +1155,17 @@ fn the_setter_quick_list_takes_the_flip_leg_and_dismisses() {
         {
             let facts = window.global::<taskboard_ui_slint::TimeFieldFacts>();
             assert!(facts.get_open(), "the chevron opened the quick list");
-            assert_eq!(facts.get_site(), 1, "the setter's site discriminates");
+            assert_anchor_is_the_field(
+                harness,
+                "Custom time",
+                (
+                    facts.get_anchor_x(),
+                    facts.get_anchor_y(),
+                    facts.get_anchor_width(),
+                    facts.get_anchor_height(),
+                ),
+                "setter custom-time",
+            );
             // The short window's combobox sits low in the popover,
             // so the list takes the clamp/flip
             // grammar's flip leg: above the anchor, inside the
@@ -1161,13 +1207,15 @@ fn the_setter_quick_list_takes_the_flip_leg_and_dismisses() {
     });
 }
 
-/// Round-5 D6's per-site matrix, time-field sites 2 and 3 (the
-/// track-form's start and end fields — side-by-side in one row, so
-/// they share an anchor y and differ in x): each field opens its own
-/// full-grid list keyed on the site discriminator, each panel mounts
-/// under its own anchor's x, and the dismissal leaves the form open.
-/// (The clamp/flip leg is journeyed at the timer-setter site — the
-/// track form's row layout cannot produce a low anchor.)
+/// Round-5 D6's per-site matrix, the track-form's start and end
+/// fields (side-by-side in one row, so they share an anchor y and
+/// differ in x — M3b B2c: the per-field identity rides the anchor
+/// facts matching the OPEN field's rect, the composition's quick-open
+/// bits selecting the content): each field opens its own full-grid
+/// list, each panel mounts under its own anchor's x, and the
+/// dismissal leaves the form open. (The clamp/flip leg is journeyed
+/// at the timer-setter site — the track form's row layout cannot
+/// produce a low anchor.)
 /// The quick-list placement law (the W4 re-baseline): the panel never
 /// overlaps the anchor field — below with the space-1 gap, or flipped
 /// above with the gap.
@@ -1179,6 +1227,21 @@ fn assert_quick_list_placement_law(panel_y: f32, anchor_y: f32, anchor_h: f32) {
         "the panel is placed by the law, non-overlapping: \
          panel-y={panel_y:?} anchor-y={anchor_y:?} anchor-h={anchor_h:?}",
     );
+}
+
+/// Invokes the `index`th quick-times chevron in the track form (the
+/// two fields mount side-by-side; the a11y order is the form order).
+fn open_track_field_chevron(harness: &Harness, index: usize) {
+    let chevrons = harness.driver.find_all_by_label("Quick times");
+    assert!(
+        chevrons.len() >= 2,
+        "the track form mounts both time fields"
+    );
+    chevrons
+        .into_iter()
+        .nth(index)
+        .expect("the field's chevron renders")
+        .invoke_default_action();
 }
 #[test]
 fn the_track_form_quick_lists_open_per_field_and_dismiss() {
@@ -1201,22 +1264,6 @@ fn the_track_form_quick_lists_open_per_field_and_dismiss() {
         harness.driver.advance_time(0);
         harness.driver.advance_time(0);
         assert!(harness.handle.window().get_track_form_open());
-
-        let open_field = |harness: &Harness, index: usize| {
-            let chevrons = harness.driver.find_all_by_label("Quick times");
-            assert!(
-                chevrons.len() >= 2,
-                "the track form mounts both time fields"
-            );
-            chevrons
-                .into_iter()
-                .nth(index)
-                .expect("the field's chevron renders")
-                .invoke_default_action();
-            // The facts read happens at the call site (the global
-            // handle borrows the window).
-        };
-
         // The start field (site 2): opens its own list seeded
         // unfiltered, placed by the placement law — below the
         // anchor when the anchor-to-status span fits, else flipped
@@ -1226,14 +1273,19 @@ fn the_track_form_quick_lists_open_per_field_and_dismiss() {
         // in the default-size window, so this fixture's field
         // takes the flip leg where the old partial-layout snapshot
         // took the below leg).
-        open_field(&*harness, 0);
+        open_track_field_chevron(&*harness, 0);
         harness.driver.advance_time(0);
         harness.driver.advance_time(0);
         {
-            let (open, site, panel_x, panel_y, anchor_x, anchor_y, anchor_h) =
+            let (open, panel_x, panel_y, anchor_x, anchor_y, anchor_h, anchor_w) =
                 quick_list_facts(harness.handle.window());
             assert!(open, "the start chevron opened the list");
-            assert_eq!(site, 2, "the start field discriminates");
+            assert_anchor_is_the_field(
+                harness,
+                "Start",
+                (anchor_x, anchor_y, anchor_w, anchor_h),
+                "track-form start",
+            );
             assert_quick_list_placement_law(panel_y, anchor_y, anchor_h);
             assert!(
                 (panel_x - anchor_x).abs() < 1.0,
@@ -1260,17 +1312,23 @@ fn the_track_form_quick_lists_open_per_field_and_dismiss() {
             "the form survived the dismissal"
         );
 
-        // The end field (site 3): the same grammar, its own list —
-        // same anchor y, a different anchor x, so the panel's
-        // alignment proves the mirror follows this field's anchor.
-        open_field(&*harness, 1);
+        // The end field: the same grammar, its own list — same anchor
+        // y, a different anchor x, so the anchor-is-the-field pin
+        // proves the facts follow THIS field's rect (the per-field
+        // open bits select the content).
+        open_track_field_chevron(&*harness, 1);
         harness.driver.advance_time(0);
         harness.driver.advance_time(0);
         {
-            let (open, site, panel_x, panel_y, anchor_x, anchor_y, anchor_h) =
+            let (open, panel_x, panel_y, anchor_x, anchor_y, anchor_h, anchor_w) =
                 quick_list_facts(harness.handle.window());
             assert!(open, "the end chevron opened the list");
-            assert_eq!(site, 3, "the end field discriminates");
+            assert_anchor_is_the_field(
+                harness,
+                "End",
+                (anchor_x, anchor_y, anchor_w, anchor_h),
+                "track-form end",
+            );
             assert!(
                 (panel_x - anchor_x).abs() < 1.0,
                 "the end panel aligns with its own anchor (panel-x={panel_x:?} anchor-x={anchor_x:?})",
@@ -1285,6 +1343,463 @@ fn the_track_form_quick_lists_open_per_field_and_dismiss() {
                 .row_count(),
             96,
             "the end list seeds the full grid"
+        );
+    });
+}
+
+/// Delivers a raw pointer click to the `index`th quick-times chevron
+/// in the track form (real hit-testing — unlike `invoke_default_action`,
+/// a stray underlay above the panel swallows this click).
+fn click_track_field_chevron(harness: &mut Harness, index: usize) {
+    let (cx, cy) = {
+        let chevrons = harness.driver.find_all_by_label("Quick times");
+        assert!(
+            chevrons.len() >= 2,
+            "the track form mounts both time fields"
+        );
+        let chevron = chevrons
+            .into_iter()
+            .nth(index)
+            .expect("the field's chevron renders");
+        support::driver::centre(&chevron)
+    };
+    harness.driver.click_at(cx, cy);
+}
+
+/// The no-underlay world's one-click law over the track form (M3b
+/// B2c, the ruled C-4 face's P3 instance): with the start field's
+/// list open, a raw pointer click on the END field's chevron reaches
+/// it in ONE click — the end list opens and the composition's XOR
+/// closes the start's (the stage-A two-click path through the
+/// window-level flyout's underlay is retired: no second underlay sits
+/// between the panel's own controls and the pointer any more).
+#[test]
+fn the_track_form_sibling_field_opens_one_click_under_an_open_list() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        press_preset(
+            &mut *harness,
+            taskboard_ui_slint::keymap::Preset::Standard,
+            ActionId::NavFocusDown,
+        );
+        press_preset(
+            &mut *harness,
+            taskboard_ui_slint::keymap::Preset::Standard,
+            ActionId::TaskEdit,
+        );
+        harness.driver.click_by_label("Time entries");
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_task_model().track_entries_open);
+        harness.handle.window().invoke_track_form_add_requested();
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_track_form_open());
+
+        // The start list open over the form.
+        click_track_field_chevron(&mut *harness, 0);
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            quick_list_facts(harness.handle.window()).0,
+            "the start chevron opened the list"
+        );
+
+        // ONE raw pointer click on the end field's chevron: the end
+        // list opens (its anchor is the end field's rect) and only
+        // the start's list closed (the composition's XOR — one list
+        // over the form at a time).
+        let dead_point = {
+            let cal = harness
+                .driver
+                .find_by_label("Calendar")
+                .expect("the calendar toggle mounts");
+            let pos = cal.absolute_position();
+            let size = cal.size();
+            (pos.x + size.width + 6.0, pos.y + size.height / 2.0)
+        };
+        click_track_field_chevron(&mut *harness, 1);
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        {
+            let (open, _panel_x, _panel_y, anchor_x, anchor_y, anchor_h, anchor_w) =
+                quick_list_facts(harness.handle.window());
+            assert!(
+                open,
+                "the end chevron opened its list in one click (the \
+                 no-underlay law — the open list's panel swallows \
+                 nothing)"
+            );
+            assert_anchor_is_the_field(
+                harness,
+                "End",
+                (anchor_x, anchor_y, anchor_w, anchor_h),
+                "track-form end",
+            );
+        }
+
+        // ONE raw pointer click back on the start field's chevron:
+        // switching back must re-open start immediately (the XOR
+        // cleared start's widget-local toggle when end opened; a
+        // stale `open = true` would toggle start to false and close
+        // everything instead).
+        click_track_field_chevron(&mut *harness, 0);
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        {
+            let (open, _panel_x, _panel_y, anchor_x, anchor_y, anchor_h, anchor_w) =
+                quick_list_facts(harness.handle.window());
+            assert!(
+                open,
+                "switching back to the start chevron opens the start list \
+                 in one click (the sibling XOR cleared start's toggle)"
+            );
+            assert_anchor_is_the_field(
+                harness,
+                "Start",
+                (anchor_x, anchor_y, anchor_w, anchor_h),
+                "track-form start",
+            );
+        }
+
+        // Dead-space click on the track panel (C-4(a)): closes ONLY
+        // the quick list — the form and entries overlay stay open.
+        harness.driver.click_at(dead_point.0, dead_point.1);
+        harness.driver.advance_time(0);
+        assert!(
+            !quick_list_facts(harness.handle.window()).0,
+            "a dead-space click on the track panel closes the open quick list"
+        );
+        assert!(
+            harness.handle.window().get_track_form_open(),
+            "the track form survives the quick list's dead-space dismissal"
+        );
+    });
+}
+
+/// Lifecycle cleanup on the track form (M3b B2c): retiring the form
+/// back to the entries list while a quick list is open unmounts the
+/// `TimeField`s inside `if (root.form-open)` while the parent
+/// `TrackEntriesPanel` stays mounted on the entries list. The
+/// composition's `start-quick-open` / `end-quick-open` bits must drop
+/// with `form-open` so `QuickListFlyout` never stays stuck painted over
+/// the list or leaks into the next form open.
+#[test]
+fn the_track_form_retirement_unmounts_an_open_quick_list() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        press_preset(
+            &mut *harness,
+            taskboard_ui_slint::keymap::Preset::Standard,
+            ActionId::NavFocusDown,
+        );
+        press_preset(
+            &mut *harness,
+            taskboard_ui_slint::keymap::Preset::Standard,
+            ActionId::TaskEdit,
+        );
+        harness.driver.click_by_label("Time entries");
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_task_model().track_entries_open);
+        harness.handle.window().invoke_track_form_add_requested();
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_track_form_open());
+
+        // Open the start field's quick list via real pointer click.
+        click_track_field_chevron(&mut *harness, 0);
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            quick_list_facts(harness.handle.window()).0,
+            "the start chevron opened the list"
+        );
+        assert!(
+            !harness
+                .driver
+                .find_all_by_id("QuickListFlyout::flyout-row")
+                .is_empty(),
+            "the quick-list flyout rows mount while open"
+        );
+
+        // Retire the form level back to the entries list while the
+        // quick list is open (`retire_levels` clears
+        // `TimeFieldFacts.open` and `track-form-open` drops to false
+        // in the same pass, unmounting the `TimeField`s before their
+        // `changed fact-open` watcher can run).
+        harness
+            .handle
+            .dispatch_action(ActionId::TaskTrackEntryDismiss);
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_track_form_open(),
+            "retiring the form returned the panel to the entries list"
+        );
+        assert!(
+            harness.handle.window().get_task_model().track_entries_open,
+            "the parent entries overlay stayed mounted"
+        );
+        assert!(
+            !quick_list_facts(harness.handle.window()).0,
+            "retire_levels cleared TimeFieldFacts.open"
+        );
+        assert!(
+            harness
+                .driver
+                .find_all_by_id("QuickListFlyout::flyout-row")
+                .is_empty(),
+            "retiring the track form unmounts the open QuickListFlyout \
+             (never leaves start-quick-open stuck true over the entries list)"
+        );
+
+        // Re-opening the form must start clean (no stale quick list).
+        harness.handle.window().invoke_track_form_add_requested();
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .driver
+                .find_all_by_id("QuickListFlyout::flyout-row")
+                .is_empty(),
+            "re-opening the track form starts with the quick list closed"
+        );
+    });
+}
+
+/// The timer setter's C-4(a) dead-space ladder (M3b B2c): with the
+/// setter's quick list open, a click on the setter panel's own dead
+/// space closes ONLY the quick list (the host's routed knob; the
+/// setter stays open); a subsequent outside click closes the setter.
+#[test]
+fn the_setter_deadspace_click_closes_only_the_quick_list() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::ViewToday);
+        harness.driver.advance_time(0);
+        open_setter(&mut *harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+
+        // Capture a dead-space point INSIDE the setter panel (the
+        // non-button region labelled "Set a timer" — NOT the Today
+        // header opener button that shares the label — after the
+        // layout settle pass). Assert the point genuinely lies inside
+        // the panel by clicking it with the quick list closed: panel
+        // dead space absorbs and leaves the setter open (an underlay
+        // point would close the setter).
+        harness.driver.advance_time(0);
+        harness.driver.hover_at(1.0, 99_999.0);
+        harness.driver.advance_time(0);
+        let dead_point = {
+            let panel = harness
+                .driver
+                .find_all_by_label("Set a timer")
+                .into_iter()
+                .find(|e| !e.is_accessible_button())
+                .expect("the setter panel region mounts");
+            let pos = panel.absolute_position();
+            let size = panel.size();
+            assert!(
+                size.width > 100.0 && size.height > 100.0,
+                "the setter panel region laid out ({size:?})"
+            );
+            (pos.x + size.width - 4.0, pos.y + 4.0)
+        };
+        harness.driver.click_at(dead_point.0, dead_point.1);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_timer_setter_open(),
+            "dead_point lies inside the setter panel (absorbs when no \
+             child is open, never hits the underlay)"
+        );
+
+        harness
+            .driver
+            .find_by_label("Quick times")
+            .expect("the setter's chevron renders")
+            .invoke_default_action();
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            quick_list_facts(harness.handle.window()).0,
+            "the setter's chevron opened the quick list"
+        );
+
+        // Dead-space click inside the setter panel: closes ONLY the
+        // quick list (the setter stays open).
+        harness.driver.click_at(dead_point.0, dead_point.1);
+        harness.driver.advance_time(0);
+        assert!(
+            !quick_list_facts(harness.handle.window()).0,
+            "a dead-space click on the setter panel closes the quick list"
+        );
+        assert!(
+            harness.handle.window().get_timer_setter_open(),
+            "the setter survives the quick list's dead-space dismissal"
+        );
+
+        // Outside click now closes the setter itself.
+        harness.driver.click_at(2.0, 2.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the outside click closes the setter once its child is gone"
+        );
+    });
+}
+
+/// A dead-space point on the mounted `DatePicker` panel: the caption
+/// midpoint between Previous month and Next month (non-interactive
+/// `RoleText`, sits above the `TimeField` and above the quick list),
+/// asserted to lie strictly inside the picker's Calendar grid rect.
+fn picker_dead_space_point(harness: &Harness) -> (f32, f32) {
+    let grid = harness
+        .driver
+        .find_by_label("Calendar grid")
+        .expect("calendar grid renders");
+    let g_pos = grid.absolute_position();
+    let g_size = grid.size();
+    let prev = harness
+        .driver
+        .find_by_label("Previous month")
+        .expect("previous month button renders");
+    let next = harness
+        .driver
+        .find_by_label("Next month")
+        .expect("next month button renders");
+    let p_pos = prev.absolute_position();
+    let p_size = prev.size();
+    let n_pos = next.absolute_position();
+    let pt = (
+        (p_pos.x + p_size.width + n_pos.x) / 2.0,
+        p_pos.y + p_size.height / 2.0,
+    );
+    assert!(
+        pt.0 >= g_pos.x
+            && pt.0 <= g_pos.x + g_size.width
+            && pt.1 >= g_pos.y
+            && pt.1 <= g_pos.y + g_size.height,
+        "picker_dead_point {pt:?} lies inside the picker panel"
+    );
+    pt
+}
+
+/// The editor unit's depth-three C-4(a) ladder on the live `AppWindow`
+/// (M3b B2c, #1822): editor host → picker child → quick-list
+/// grandchild. A click on the picker panel's dead space closes ONLY
+/// the quick list (the picker's #1822 grandchild knob — never closes
+/// the picker and never settles the editor). Outside clicks on the
+/// grandparent host's underlay step down one level per click: quick
+/// list → picker → editor settle.
+#[test]
+fn the_editor_grandchild_quick_list_ladder_closes_topmost_only() {
+    let (_fx, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_task_model().due_open);
+        assert!(harness.handle.window().get_task_model().date_picker_open);
+
+        let picker_dead_point = picker_dead_space_point(harness);
+
+        // Open the picker's quick-list grandchild.
+        harness.driver.click_by_label("Quick times");
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            quick_list_facts(harness.handle.window()).0,
+            "the picker's chevron opened the quick-list grandchild"
+        );
+        assert!(harness.handle.window().get_task_model().date_picker_open);
+        assert!(harness.handle.window().get_task_model().due_open);
+
+        // Click on the PICKER's dead space (#1822): closes ONLY the
+        // quick-list grandchild; both picker and editor survive.
+        harness
+            .driver
+            .click_at(picker_dead_point.0, picker_dead_point.1);
+        harness.driver.advance_time(0);
+        assert!(
+            !quick_list_facts(harness.handle.window()).0,
+            "a picker dead-space click closes the quick-list grandchild"
+        );
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "the picker survives the grandchild's dead-space dismissal (#1822)"
+        );
+        assert!(
+            harness.handle.window().get_task_model().due_open,
+            "the editor survives the grandchild's dead-space dismissal"
+        );
+
+        // Second click on the SAME picker dead-space point now that
+        // the grandchild is gone: the conditional #1822 deadspace
+        // layer unmounted, so the click falls through to the
+        // grandparent's underlay and closes ONLY the picker (the
+        // editor stays armed).
+        harness
+            .driver
+            .click_at(picker_dead_point.0, picker_dead_point.1);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().date_picker_open,
+            "with the grandchild closed, the second picker dead-space \
+             click falls through and closes the picker"
+        );
+        assert!(
+            harness.handle.window().get_task_model().due_open,
+            "the editor stays armed after the picker closes"
+        );
+
+        // Re-open picker + quick list and step down the full 3-level
+        // outside-click ladder: quick list → picker → editor settle.
+        harness.driver.click_by_label("Calendar");
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_task_model().date_picker_open);
+        harness.driver.click_by_label("Quick times");
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(quick_list_facts(harness.handle.window()).0);
+
+        // Outside click 1: closes ONLY the quick list.
+        harness.driver.click_at(2.0, 2.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !quick_list_facts(harness.handle.window()).0,
+            "outside click 1 closes the quick list"
+        );
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "outside click 1 leaves the picker open"
+        );
+        assert!(
+            harness.handle.window().get_task_model().due_open,
+            "outside click 1 leaves the editor open"
+        );
+
+        // Outside click 2: closes ONLY the picker.
+        harness.driver.click_at(2.0, 2.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().date_picker_open,
+            "outside click 2 closes the picker"
+        );
+        assert!(
+            harness.handle.window().get_task_model().due_open,
+            "outside click 2 leaves the editor open"
+        );
+
+        // Outside click 3: settles the editor.
+        harness.driver.click_at(2.0, 2.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().due_open,
+            "outside click 3 settles the editor"
         );
     });
 }

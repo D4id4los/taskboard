@@ -1449,13 +1449,13 @@ fn us2_s1_the_setter_opens_below_the_anchor_never_covering_it() {
 
 // -- round-9 chunk 5: the overlay migration (J2 US-2/S3, R-8 race 2) --
 
-/// `om_us2_s3`: the time flyout's single host mount — the panel rect
+/// `om_us2_s3`: the time flyout's nested child mount — the panel rect
 /// never intersects its field's rect, and after a forced re-resolution
 /// (a window resize re-runs the placement pass) the facts mirror
-/// tracks the host and the placement law still holds. The mount is
-/// one host for all four sites (`site` discriminates the panel
-/// contents only, never the geometry), so the site-0 pin through the
-/// due picker's time field is the class's pin.
+/// tracks the mount and the placement law still holds. M3b B2c: the
+/// per-parent child panels read the class facts' anchor (the open
+/// field's pushed rect) and mirror their placed rect back, so this
+/// site-0 pin through the due picker's time field is the class's pin.
 #[test]
 fn om_us2_s3_time_flyout_never_over_its_field_and_the_mirror_tracks() {
     let (_fixture, state) = fixture::golden_state();

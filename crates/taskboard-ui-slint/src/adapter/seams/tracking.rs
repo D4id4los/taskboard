@@ -78,7 +78,17 @@ pub(in crate::adapter) fn install_tracking_seams(
     // machine resolves it; the armed delete clears with the overlay
     // (the state-truth rule — nothing ticks).
     install_seam!(window: window.on_track_entries_dismiss_requested, adapter: adapter; // slint: track-entries-dismiss-requested
-    bind mut (a, window), args (), {        a.track_entry_target = None;
+    bind mut (a, window), args (), {        // The quick-list rung (M3b B2c, C-4(a)): the quick panels are
+    // the unit's TOPMOST children — an outside click closes only the
+    // open list (the panel, its grid and its armed-delete state
+    // stay). The class's open bit can only mean THIS unit's list
+    // while the overlay is open (the flows are XOR and the drain
+    // closes the bit with the level).
+    if window.global::<crate::TimeFieldFacts>().get_open() {
+        window.global::<crate::TimeFieldFacts>().set_open(false);
+        return;
+    }
+    a.track_entry_target = None;
     // The outside click is a ladder step (D-TS1): the form child ends
     // alone (N1's generic rung); the list closes the overlay.
     let state = a.state.load();

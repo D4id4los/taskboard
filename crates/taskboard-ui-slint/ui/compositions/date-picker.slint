@@ -107,6 +107,15 @@ export component DatePicker inherits Rectangle {
     // cannot fire it — the mount-inventory exemption covers it.
     callback quick-toggled();
 
+    // The quick list's open bit (M3b B2c, the per-parent binding):
+    // the composition mirrors the widget's toggle publish (the
+    // `quick-open-changed` callback writes it imperatively — the one
+    // reliable publish, per the widget's quirk record); the app
+    // window's per-parent quick-list child panel reads it as its own
+    // open bit and the picker panel's #1822 grandchild knob mirrors
+    // it. The class's ladder-facing bit rides the widget's mirror.
+    in-out property <bool> quick-open: false;
+
     // The combobox's pushed half (r4 D26): the validity flavour, the
     // filtered quick-list rows, and the scroll-to-nearest index. The
     // error hint is the copy constant (r4 D27).
@@ -208,7 +217,14 @@ export component DatePicker inherits Rectangle {
             // value echo (r4 D23's display rule); the adapter owns
             // the parse, the seed-on-step, and the filter.
             if (root.show-time): TimeField {
-                flyout-site: 0;
+                // The per-parent publish (M3b B2c): the widget's
+                // toggle flows out through the callback; the
+                // composition's imperative write is the one reliable
+                // publish (the widget's quirk record names the
+                // cascade paths that are not).
+                quick-open-changed(o) => {
+                    root.quick-open = o;
+                }
                 click-arms-focus: true;
                 time-text: root.time-text;
                 validity: root.time-validity;

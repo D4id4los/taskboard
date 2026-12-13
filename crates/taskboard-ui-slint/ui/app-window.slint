@@ -1238,7 +1238,11 @@ export component AppWindow inherits Window {
                 }
                 editor-overlay := AnchoredOverlayHost {
                     open: true;
-                    child-open: root.task-model.date-picker-open;
+                    // The C-4(a) knob over BOTH nested levels (M3b B2c):
+                    // the picker child and, through it, the picker's
+                    // quick-list grandchild — a click on the editor
+                    // panel's dead space closes the TOPMOST open child.
+                    child-open: root.task-model.date-picker-open || date-pick.quick-open;
                     anchor-x: DatePickerFacts.anchor-x;
                     anchor-y: DatePickerFacts.anchor-y;
                     anchor-width: DatePickerFacts.anchor-width;
@@ -1249,15 +1253,27 @@ export component AppWindow inherits Window {
                     walk-stops: root.task-model.date-picker-open ? 2 : 1;
                     // The child-first ladder: an outside click closes
                     // the open child first; only with the child closed
-                    // does it settle the editor (the D-3 law).
+                    // does it settle the editor (the D-3 law). The
+                    // quick-list grandchild is the topmost child — its
+                    // rung leads (M3b B2c); the route stays AT THE
+                    // MOUNT (the B1-grammar rule: the dismissal seam is
+                    // shared with the editor field's own focus-lost).
                     dismissed => {
-                        if (root.task-model.date-picker-open) {
+                        if (date-pick.quick-open) {
+                            TimeFieldFacts.open = false;
+                        } else if (root.task-model.date-picker-open) {
                             root.date-picker-dismiss-requested();
                         } else {
                             root.date-editor-focus-lost();
                         }
                     }
-                    child-dismissed => root.date-picker-dismiss-requested();
+                    child-dismissed => {
+                        if (date-pick.quick-open) {
+                            TimeFieldFacts.open = false;
+                        } else {
+                            root.date-picker-dismiss-requested();
+                        }
+                    }
                     DueEditor {
                         field-label: root.task-model.due-open ? "Due date entry" : "Start date entry";
                         field-help: root.task-model.due-open
@@ -1283,8 +1299,15 @@ export component AppWindow inherits Window {
                 // M2 (overlay migration): the date-picker — the hand
                 // clamp/flip expressions are the placement helper's
                 // now, mounted as the editor host's child panel.
+                // M3b B2c: the picker panel is itself a PARENT — the
+                // #1822 grandchild knob routes its dead space onto the
+                // picker's quick list (the facts dismissal).
                 ChildOverlayPanel {
                     open: root.task-model.date-picker-open;
+                    child-open: date-pick.quick-open;
+                    child-dismissed => {
+                        TimeFieldFacts.open = false;
+                    }
                     // The parent's realized panel rect, directly.
                     anchor-x: editor-overlay.panel-x;
                     anchor-y: editor-overlay.panel-y;
@@ -1293,7 +1316,7 @@ export component AppWindow inherits Window {
                     viewport-width: root.width;
                     viewport-floor: status.y;
                     panel-preferred-width: Theme.panel-width-slim;
-                    DatePicker {
+                    date-pick := DatePicker {
                         // The nested-child no-underlay law: a press on
                         // the picker's own dead space falls through to
                         // the host's layers (closing ONLY the picker)
@@ -1322,6 +1345,43 @@ export component AppWindow inherits Window {
                         time-accepted(t) => root.task-date-time-accepted(t);
                         quick-toggled() => root.task-date-quick-toggled();
                         time-field-armed() => root.task-date-time-field-armed();
+                    }
+                }
+                // The quick-list grandchild (M3b B2c, the P3 editor
+                // face): the picker panel's own child, declared after
+                // it (the B1 mount grammar) — the no-underlay panel
+                // whose open gate ANDs the picker's open bit (the
+                // child can never outlive its parent) with the
+                // composition's per-field quick-open bit. The anchor
+                // rides the class facts (the open field's pushed rect
+                // — the widget's click-time push and keep-alives, C-5's
+                // field-rect mirrors); the panel rect mirrors back into
+                // the facts (the flip/clamp journeys' observation seam).
+                ChildOverlayPanel {
+                    open: root.task-model.date-picker-open && date-pick.quick-open;
+                    anchor-x: TimeFieldFacts.anchor-x;
+                    anchor-y: TimeFieldFacts.anchor-y;
+                    anchor-width: TimeFieldFacts.anchor-width;
+                    anchor-height: TimeFieldFacts.anchor-height;
+                    viewport-width: root.width;
+                    viewport-floor: status.y;
+                    panel-preferred-width: OverlayMenuWidth.menu-width(TimeFieldFacts.anchor-width, root.width);
+                    changed panel-y => { TimeFieldFacts.panel-y = self.panel-y; }
+                    changed panel-x => { TimeFieldFacts.panel-x = self.panel-x; }
+                    // The content mounts only WITH the list (the
+                    // retired window host's site-conditional shape,
+                    // kept): the QuickListFlyout's init grabs focus,
+                    // so an unconditional instantiation would steal
+                    // the field's hand-over grab at every unit mount
+                    // and settle the fresh editor through the
+                    // focus-lost funnel (the arm-break the journeys
+                    // caught).
+                    if (date-pick.quick-open): QuickListFlyout {
+                        rows: root.task-model.date-time-slots;
+                        nearest-row: root.task-model.date-time-nearest-row;
+                        focus-nonce: root.date-quick-nonce;
+                        picked(m) => root.task-date-time-picked(m);
+                        typed(t) => root.task-date-quick-typed(t);
                     }
                 }
             }
@@ -1383,42 +1443,90 @@ export component AppWindow inherits Window {
                 committed() => root.habits-quota-committed();
             }
         }
-        if (root.timer-setter-open): AnchoredOverlayHost {
-            open: true;
-            anchor-x: TimerSetterFacts.anchor-x;
-            anchor-y: TimerSetterFacts.anchor-y;
-            anchor-width: TimerSetterFacts.anchor-width;
-            anchor-height: TimerSetterFacts.anchor-height;
-            viewport-width: root.width;
-            viewport-floor: status.y;
-            panel-preferred-width: Theme.panel-width-narrow;
-            walk-stops: 1;
-            dismissed => root.timer-setter-dismiss-requested();
-            TimerSetter {
-                preset-labels: root.timer-preset-labels;
-                time-text: root.timer-setter-time-text;
-            time-validity: root.timer-setter-time-validity;
-            time-hint: root.timer-setter-time-hint;
-            time-slots: root.timer-setter-time-slots;
-            time-nearest-row: root.timer-setter-time-nearest-row;
-            fire-time: root.timer-setter-fire-time;
-            commit-enabled: root.timer-setter-commit-enabled;
-            focus-nonce: root.timer-setter-focus-nonce;
-            day-index: root.timer-setter-day-index;
-            insist-index: root.timer-setter-insist-index;
-            // slint: timer-setter-preset-picked — the local echo half
-            // rides the two-way mirror (the panel's in-out owns the
-            // write; the root property only exposes it structurally).
-            preset-index <=> root.timer-setter-preset-index;
-            preset-picked(index) => root.timer-setter-preset-picked(index);
-            quick-toggled() => root.timer-setter-quick-toggled();
-            time-edited(t) => root.timer-setter-time-edited(t);
-            time-stepped(n) => root.timer-setter-time-stepped(n);
-            time-picked(m) => root.timer-setter-time-picked(m);
-            day-picked(d) => root.timer-setter-day-picked(d);
-            insist-picked(i) => root.timer-setter-insist-picked(i);
-                commit-requested(label) => root.timer-setter-commit-requested(label);
-                close-requested() => root.timer-setter-dismiss-requested();
+        // M3b B2c: the setter's popover and its quick-list child in
+        // ONE gated mount unit (the B1 grammar — the child is a
+        // window-space sibling of its parent host). The host's underlay
+        // route resolves quick-first AT THE MOUNT (the B1-grammar rule:
+        // `timer-setter-dismiss-requested` is shared with the commit's
+        // `close-requested`, whose caller must never resolve
+        // child-first); the routed dead space closes only the list.
+        if (root.timer-setter-open): timer-unit := Rectangle {
+            width: 100%;
+            height: 100%;
+            AnchoredOverlayHost {
+                open: true;
+                child-open: timer-setter-panel.quick-open;
+                anchor-x: TimerSetterFacts.anchor-x;
+                anchor-y: TimerSetterFacts.anchor-y;
+                anchor-width: TimerSetterFacts.anchor-width;
+                anchor-height: TimerSetterFacts.anchor-height;
+                viewport-width: root.width;
+                viewport-floor: status.y;
+                panel-preferred-width: Theme.panel-width-narrow;
+                walk-stops: 1;
+                dismissed => {
+                    if (timer-setter-panel.quick-open) {
+                        TimeFieldFacts.open = false;
+                    } else {
+                        root.timer-setter-dismiss-requested();
+                    }
+                }
+                child-dismissed => {
+                    TimeFieldFacts.open = false;
+                }
+                timer-setter-panel := TimerSetter {
+                    preset-labels: root.timer-preset-labels;
+                    time-text: root.timer-setter-time-text;
+                time-validity: root.timer-setter-time-validity;
+                time-hint: root.timer-setter-time-hint;
+                time-slots: root.timer-setter-time-slots;
+                time-nearest-row: root.timer-setter-time-nearest-row;
+                fire-time: root.timer-setter-fire-time;
+                commit-enabled: root.timer-setter-commit-enabled;
+                focus-nonce: root.timer-setter-focus-nonce;
+                day-index: root.timer-setter-day-index;
+                insist-index: root.timer-setter-insist-index;
+                // slint: timer-setter-preset-picked — the local echo half
+                // rides the two-way mirror (the panel's in-out owns the
+                // write; the root property only exposes it structurally).
+                preset-index <=> root.timer-setter-preset-index;
+                preset-picked(index) => root.timer-setter-preset-picked(index);
+                quick-toggled() => root.timer-setter-quick-toggled();
+                time-edited(t) => root.timer-setter-time-edited(t);
+                time-stepped(n) => root.timer-setter-time-stepped(n);
+                time-picked(m) => root.timer-setter-time-picked(m);
+                day-picked(d) => root.timer-setter-day-picked(d);
+                insist-picked(i) => root.timer-setter-insist-picked(i);
+                    commit-requested(label) => root.timer-setter-commit-requested(label);
+                    close-requested() => root.timer-setter-dismiss-requested();
+                }
+            }
+            // The quick-list child (M3b B2c, the P3 timer face): the
+            // no-underlay panel after the host, gated on the
+            // composition's quick-open bit; the anchor rides the class
+            // facts (the field's pushed rect — C-5's field-rect
+            // mirrors), the panel rect mirrors back (the observation
+            // seam).
+            ChildOverlayPanel {
+                open: timer-setter-panel.quick-open;
+                anchor-x: TimeFieldFacts.anchor-x;
+                anchor-y: TimeFieldFacts.anchor-y;
+                anchor-width: TimeFieldFacts.anchor-width;
+                anchor-height: TimeFieldFacts.anchor-height;
+                viewport-width: root.width;
+                viewport-floor: status.y;
+                panel-preferred-width: OverlayMenuWidth.menu-width(TimeFieldFacts.anchor-width, root.width);
+                changed panel-y => { TimeFieldFacts.panel-y = self.panel-y; }
+                changed panel-x => { TimeFieldFacts.panel-x = self.panel-x; }
+                // The content mounts only WITH the list (the init-grab
+                // law — the editor face's comment).
+                if (timer-setter-panel.quick-open): QuickListFlyout {
+                    rows: root.timer-setter-time-slots;
+                    nearest-row: root.timer-setter-time-nearest-row;
+                    focus-nonce: root.timer-setter-quick-nonce;
+                    picked(m) => root.timer-setter-time-picked(m);
+                    typed(t) => root.timer-setter-quick-typed(t);
+                }
             }
         }
     // The overlay's window-level mount (D-TS1): the date-picker's
@@ -1450,12 +1558,14 @@ export component AppWindow inherits Window {
     // carries its own open flag, so it can never outlive the unit or
     // linger closed).
     //
-    // The C-4(a) child-first ladder: with the grid open, a click on
+    // The C-4(a) child-first ladder: with a child open, a click on
     // the panel's dead space (the parent's routed knob →
-    // `child-dismissed`) closes ONLY the grid; a click outside the
-    // parent host entirely (the underlay/scrim → `dismissed`)
-    // resolves child-first IN THE ADAPTER (`track-entries-dismiss-
-    // requested` cancels the top flow level — the grid's rung —
+    // `child-dismissed`) closes ONLY the TOPMOST child — the quick
+    // list first (M3b B2c: the quick child is declared after the grid
+    // child), then the grid; a click outside the parent host entirely
+    // (the underlay/scrim → `dismissed`) resolves child-first IN THE
+    // ADAPTER (`track-entries-dismiss-requested` closes the quick
+    // list's rung, then cancels the top flow level — the grid's rung —
     // before its own close; the seam is the parent's alone, never
     // shared with a focus-lost, so the adapter-side route is the
     // B1-grammar rule's spelling here). A click on the panel's own
@@ -1467,7 +1577,7 @@ export component AppWindow inherits Window {
         height: 100%;
         track-entries-host := AnchoredOverlayHost {
             open: true;
-            child-open: root.track-form-grid-open;
+            child-open: root.track-form-grid-open || track-panel.start-quick-open || track-panel.end-quick-open;
             anchor-x: TrackPanelFacts.anchor-x;
             anchor-y: TrackPanelFacts.anchor-y;
             // No anchor-width fact: the placement law reads the anchor's
@@ -1485,8 +1595,14 @@ export component AppWindow inherits Window {
                 ? 1
                 : root.task-model.track-entries.length + 1;
             dismissed => root.track-entries-dismiss-requested();
-            child-dismissed => root.track-form-grid-dismiss-requested();
-            TrackEntriesPanel {
+            child-dismissed => {
+                if (track-panel.start-quick-open || track-panel.end-quick-open) {
+                    TimeFieldFacts.open = false;
+                } else {
+                    root.track-form-grid-dismiss-requested();
+                }
+            }
+            track-panel := TrackEntriesPanel {
             rows: root.task-model.track-entries;
             total: root.task-model.track-entries-total;
             // The form surface's pushed halves (r4 D-TS4) — the
@@ -1564,6 +1680,40 @@ export component AppWindow inherits Window {
                 time-field-armed() => { }
             }
         }
+        // The quick-list child, task-detail face (M3b B2c, the P3
+        // track face): one per-parent child after the grid child —
+        // the form's two TimeFields' lists mount under it, the
+        // composition's per-field quick-open bits selecting the
+        // content and XORing the two (the composition's changed
+        // arms). The anchor rides the class facts (the open field's
+        // pushed rect — C-5's field-rect mirrors); the panel rect
+        // mirrors back (the observation seam).
+        ChildOverlayPanel {
+            open: track-panel.start-quick-open || track-panel.end-quick-open;
+            anchor-x: TimeFieldFacts.anchor-x;
+            anchor-y: TimeFieldFacts.anchor-y;
+            anchor-width: TimeFieldFacts.anchor-width;
+            anchor-height: TimeFieldFacts.anchor-height;
+            viewport-width: root.width;
+            viewport-floor: status.y;
+            panel-preferred-width: OverlayMenuWidth.menu-width(TimeFieldFacts.anchor-width, root.width);
+            changed panel-y => { TimeFieldFacts.panel-y = self.panel-y; }
+            changed panel-x => { TimeFieldFacts.panel-x = self.panel-x; }
+            if (track-panel.start-quick-open): QuickListFlyout {
+                rows: root.track-form-start-slots;
+                nearest-row: root.track-form-start-nearest-row;
+                focus-nonce: root.track-form-quick-nonce;
+                picked(m) => root.track-form-start-picked(m);
+                typed(t) => root.track-form-start-quick-typed(t);
+            }
+            if (track-panel.end-quick-open): QuickListFlyout {
+                rows: root.track-form-end-slots;
+                nearest-row: root.track-form-end-nearest-row;
+                focus-nonce: root.track-form-quick-nonce;
+                picked(m) => root.track-form-end-picked(m);
+                typed(t) => root.track-form-end-quick-typed(t);
+            }
+        }
     }
 
     // Centered modal mount for TrackEntries outside TaskDetail (#1711,
@@ -1582,7 +1732,7 @@ export component AppWindow inherits Window {
         height: 100%;
         track-entries-modal-host := ModalDialogHost {
             open: true;
-            child-open: root.track-form-grid-open;
+            child-open: root.track-form-grid-open || track-modal-panel.start-quick-open || track-modal-panel.end-quick-open;
             title: "Time entries";
             kind: DialogKind.confirm;
             body-preferred-width: Theme.dialog-max-width;
@@ -1591,8 +1741,14 @@ export component AppWindow inherits Window {
                 : root.task-model.track-entries.length + 1;
             viewport-floor: status.y;
             dismissed => root.track-entries-dismiss-requested();
-            child-dismissed => root.track-form-grid-dismiss-requested();
-            TrackEntriesPanel {
+            child-dismissed => {
+                if (track-modal-panel.start-quick-open || track-modal-panel.end-quick-open) {
+                    TimeFieldFacts.open = false;
+                } else {
+                    root.track-form-grid-dismiss-requested();
+                }
+            }
+            track-modal-panel := TrackEntriesPanel {
                 rows: root.task-model.track-entries;
                 total: root.task-model.track-entries-total;
                 form-open: root.track-form-open;
@@ -1657,6 +1813,36 @@ export component AppWindow inherits Window {
                 picker-key(k) => root.track-form-grid-key(k);
                 day-clicked(c) => root.track-form-day-clicked(c);
                 time-field-armed() => { }
+            }
+        }
+        // The quick-list child, centered-modal face (M3b B2c — the
+        // detail face's twin, one per-parent child after the grid
+        // child; the composition's per-field quick-open bits select
+        // the content and XOR the two).
+        ChildOverlayPanel {
+            open: track-modal-panel.start-quick-open || track-modal-panel.end-quick-open;
+            anchor-x: TimeFieldFacts.anchor-x;
+            anchor-y: TimeFieldFacts.anchor-y;
+            anchor-width: TimeFieldFacts.anchor-width;
+            anchor-height: TimeFieldFacts.anchor-height;
+            viewport-width: root.width;
+            viewport-floor: status.y;
+            panel-preferred-width: OverlayMenuWidth.menu-width(TimeFieldFacts.anchor-width, root.width);
+            changed panel-y => { TimeFieldFacts.panel-y = self.panel-y; }
+            changed panel-x => { TimeFieldFacts.panel-x = self.panel-x; }
+            if (track-modal-panel.start-quick-open): QuickListFlyout {
+                rows: root.track-form-start-slots;
+                nearest-row: root.track-form-start-nearest-row;
+                focus-nonce: root.track-form-quick-nonce;
+                picked(m) => root.track-form-start-picked(m);
+                typed(t) => root.track-form-start-quick-typed(t);
+            }
+            if (track-modal-panel.end-quick-open): QuickListFlyout {
+                rows: root.track-form-end-slots;
+                nearest-row: root.track-form-end-nearest-row;
+                focus-nonce: root.track-form-quick-nonce;
+                picked(m) => root.track-form-end-picked(m);
+                typed(t) => root.track-form-end-quick-typed(t);
             }
         }
     }
@@ -1794,7 +1980,7 @@ export component AppWindow inherits Window {
             }
 
 
-    // The dropdown/quick-list flyouts mount window-level (round-5 D6,
+    // The dropdown flyouts mount window-level (round-5 D6,
     // 2026-11-05): this **overrides the r4 D39 "no window overlay"
     // decision** that lived at the old in-widget flyout — the
     // coordinate-space defect (F9: panel-local geometry under a
@@ -1807,6 +1993,10 @@ export component AppWindow inherits Window {
     // exactly the outside clicks. The groups sit above the
     // date-picker/timer-setter/track-entries overlays (a click
     // anywhere dismisses only the flyout first — the standard
+    // light-dismiss law). M3b B2c: the TIME-FIELD quick lists left
+    // this family — they are their owning overlay's nested child
+    // panels now (the B1 mount grammar); only the dropdown family
+    // keeps the window-level mounts.
     // Note: `dropdown-host` (AnchoredOverlayHost) is mounted after all
     // `ModalDialogHost` / `FocusOverlay` mounts below (#813) so dropdown
     // flyouts hosted inside modal dialogs paint and hit-test above the
@@ -1926,58 +2116,17 @@ export component AppWindow inherits Window {
             }
         }
     }
-    // M3 (overlay migration): the time-field quick-list flyout's ONE
-    // host mount — the four site twins' hand clamp/flip expressions
-    // and the site backdrop are the host's now. `site` discriminates
-    // the panel contents (rows + seams per surface); the geometry
-    // rides the class facts global (the widget's click-time push +
-    // keep-alives). The realized panel rect mirrors into the facts
-    // here — the panel's own mirror would read the host-local zero
-    // (the mount site owns the window-space observation seam).
-    flyout-host := AnchoredOverlayHost {
-        open: TimeFieldFacts.open;
-        anchor-x: TimeFieldFacts.anchor-x;
-        anchor-y: TimeFieldFacts.anchor-y;
-        anchor-width: TimeFieldFacts.anchor-width;
-        anchor-height: TimeFieldFacts.anchor-height;
-        viewport-width: root.width;
-        viewport-floor: status.y;
-        panel-preferred-width: OverlayMenuWidth.menu-width(TimeFieldFacts.anchor-width, root.width);
-        walk-stops: 1;
-        dismissed => {
-            TimeFieldFacts.open = false;
-        }
-        changed panel-y => { TimeFieldFacts.panel-y = self.panel-y; }
-        changed panel-x => { TimeFieldFacts.panel-x = self.panel-x; }
-        if (TimeFieldFacts.site == 0): QuickListFlyout {
-            rows: root.task-model.date-time-slots;
-            nearest-row: root.task-model.date-time-nearest-row;
-            focus-nonce: root.date-quick-nonce;
-            picked(m) => root.task-date-time-picked(m);
-            typed(t) => root.task-date-quick-typed(t);
-        }
-        if (TimeFieldFacts.site == 1): QuickListFlyout {
-            rows: root.timer-setter-time-slots;
-            nearest-row: root.timer-setter-time-nearest-row;
-            focus-nonce: root.timer-setter-quick-nonce;
-            picked(m) => root.timer-setter-time-picked(m);
-            typed(t) => root.timer-setter-quick-typed(t);
-        }
-        if (TimeFieldFacts.site == 2): QuickListFlyout {
-            rows: root.track-form-start-slots;
-            nearest-row: root.track-form-start-nearest-row;
-            focus-nonce: root.track-form-quick-nonce;
-            picked(m) => root.track-form-start-picked(m);
-            typed(t) => root.track-form-start-quick-typed(t);
-        }
-        if (TimeFieldFacts.site == 3): QuickListFlyout {
-            rows: root.track-form-end-slots;
-            nearest-row: root.track-form-end-nearest-row;
-            focus-nonce: root.track-form-quick-nonce;
-            picked(m) => root.track-form-end-picked(m);
-            typed(t) => root.track-form-end-quick-typed(t);
-        }
-    }
+    // M3b B2c (#1254, the ruled R-1 hybrid): the time-field
+    // quick-list flyout's window-level site-keyed host is RETIRED —
+    // the quick lists are their owning overlay's nested child panels
+    // now (the B1 mount grammar): the editor pair's grandchild (the
+    // picker panel's own child, routed through the #1822 knob), the
+    // timer unit's child, and one per-parent child after the grid
+    // child in each track face. The class facts global keeps the
+    // open field's anchor geometry (the widget's click-time push +
+    // keep-alives — C-5's field-rect mirrors) and the ladder-facing
+    // open bit; the per-field identity rides the compositions'
+    // quick-open bindings (the four-site mirror simplified).
 
         // The generated menu host (§5.9): keyed to the shell's menu
         // state, no key handlers of its own. Mounting dismisses any

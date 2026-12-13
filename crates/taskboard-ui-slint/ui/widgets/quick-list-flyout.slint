@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The quick-list flyout's window-level panel (round-5 D6): the
-// TimeField ladder's new home — the ladder moved verbatim from the
-// old in-widget flyout scope (whose displaced underlay carried the
-// F9 coordinate-space defect). Mounted by the app window from
-// `TimeFieldFacts`; the panel rides the `AnchoredOverlayHost`, which
-// owns the placement. The highlight/seek are panel-local,
-// re-anchored from `nearest-row` on mount. Editing keys are
-// *forwarded* to the host field through `typed` (the append shim —
-// the filter's digit-prefix use), keeping the buffer ownership in
-// the widget.
+// The quick-list flyout's panel (round-5 D6): the TimeField ladder's
+// new home — the ladder moved verbatim from the old in-widget flyout
+// scope (whose displaced underlay carried the F9 coordinate-space
+// defect). Mounted by the app window as the OWNING OVERLAY's nested
+// child panel since M3b B2c (#1254 — the ruled R-1 hybrid): one
+// `ChildOverlayPanel` per parent that hosts a `TimeField`, gated on
+// the owning composition's quick-open bit and anchored on the class
+// facts (the open field's pushed rect). The highlight/seek are
+// panel-local, re-anchored from `nearest-row` on mount. Editing keys
+// are *forwarded* to the host field through `typed` (the append
+// shim — the filter's digit-prefix use), keeping the buffer
+// ownership in the widget.
 //
 // Round-9 W6 (#954): the panel chrome is the MenuShell's and the
 // rows are MenuRows (D-4) — the mono time labels ride `text-role`,
@@ -62,7 +64,13 @@ export component QuickListFlyout inherits MenuShell {
         init => {
             // The open-time anchor: the nearest-slot seek index
             // (00:00 when unset — the adapter's decision), then the
-            // grab (the flyout holds focus while open).
+            // grab (the flyout holds focus while open). M3b B2c kept
+            // the shape verbatim under the nested child mounts: the
+            // grab fires at the fresh conditional's instantiation and
+            // the adapter's nonce bump re-grabs after the cascade
+            // (the TimerSetter's P5 record — either half alone
+            // mis-times in some mount context; together they cover
+            // the four faces).
             root.highlight = Math.clamp(
                 root.nearest-row,
                 0,
