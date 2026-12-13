@@ -217,14 +217,81 @@ rows amend in step. Every conversion is dated 2026-12-13 in its cell.
 
 ## 4. Bookkeeping comment drafts (the dispatcher posts these)
 
-### 4.1 #807 annotation draft
+### 4.1 #807 annotation draft (the dispatcher posts this)
 
-See §4.1 draft text in the final dispatch report (verbatim there; the
-dispatcher owns the posting).
+Chunk 7 of the CLI read-only twins dispatch has landed its docs leg
+(branch `docs/cli-twin-census-waivers`): the census
+(`docs/ux-surface-census.org`) now rules every CLI cell of the T-24
+family.
+
+What landed, per chunk (all merged on main before this comment):
+
+- #1872 — `tasks show` (task.open, badges, due phrase, series rule,
+  tracked total) and `tasks list` stack-header live counts
+- #1878 — `tasks repeat --preview` (recur preview without mutating)
+- #1889 — `config facts` (facts inventory, env-locked flag, Files-row
+  pinned-key captions)
+- #1896 — `boards roster` (board + connection rosters)
+- #1897 — `timers occurrences` (the alarm window's awaiting rows)
+- #1900 — `review status` / `review stats` (walk preview, aggregates,
+  30-day per-task ledger)
+- Supersessions with no new code: `find`/`search`
+  (palette.results_display, R-2), `capture <title>`
+  (capture.quick's commit half), `track status` /
+  `track list --task` (track_total Today leg, track_entries_open;
+  rulings R-4/R-5).
+
+What was waived (ruling R-1, the round-9 sweep §4 letter — pure
+interaction state, no persisted effect a CLI front could honestly
+carry): capture.quick's interactive-open half, capture.dismiss,
+capture.hint_display, app.menu, app.focus_toggle, palette.jump,
+nav.item_walk, task.back, stack.resize, notification.open.
+
+What moved to the mutation-twin issue #1842 (ruling R-7 — the cells
+are mutation-shaped, not read-only twins; each needs armed-confirm/
+receipt design): ledger rows 30–39 — board.default_preset,
+habit.convert_to_series, task.recur_convert_to_habit,
+task.due_today (the Today re-commit verb), task.track_toggle,
+alarm.dismiss/alarm.snooze, notification.dismiss/notification.snooze,
+review.open/plan.open, and the RW-2 walk + planner verbs.
+
+#807 stays open only while #1842 owns the mutation remainder; this
+comment is the state record. Authority: the accepted dispatch plan
+`.artifacts/plans/2026-12-07-cli-read-only-twins-dispatch-plan.md`
+(§3 ledger, §11, §13 operator rulings of 2026-12-12) and the census
+conversions dated 2026-12-13.
 
 ### 4.2 #1842 (mutation-twin) comment draft
 
-See §4.2 draft text in the final dispatch report.
+Census rows for you (chunk 7 of the CLI read-only twins dispatch,
+#807): the CLI read-only round has ruled every cell it owned; the
+mutation-shaped remainder is exactly the following ledger rows
+(dispatch plan §3, ruling R-7, census-dated 2026-12-13):
+
+- 30 board.default_preset — the empty-board preset CTA (mints
+  DEFAULT_KANBAN stacks)
+- 31 habit.convert_to_series — armed convert (a no-post-commit-undo
+  composite)
+- 32 task.recur_convert_to_habit — armed convert (composite)
+- 33 task.due_today — the Today re-commit verb (TF-1's CLI cell,
+  T-24's enumeration half; TF-1's own finding text is untouched)
+- 34 task.track_toggle — the card play/pause smart toggle (both
+  halves exist as `track start`/`track stop`; the toggle idiom is the
+  new mutation verb)
+- 35 alarm.dismiss / alarm.snooze — the window's occurrence buttons
+  (engine `DismissReminder` exists)
+- 36 notification.dismiss / notification.snooze — the notification
+  surface's buttons
+- 37 review.open / plan.open — open the walk/planner overlays
+- 38 RW-2 walk verbs (walk_cursor/walk_back/walk_advance/inbox_file/
+  inbox_keep/file_target/file_commit/carry_tomorrow/carry_pick/
+  carry_leave/finish)
+- 39 RW-2 planner verbs (begin_place/commit_place/box_earlier/
+  box_later/box_remove)
+
+Each needs armed-confirm/receipt design (the converts are the
+no-post-commit-undo composite class). Per AGENTS §7 this issue needs
+its own accepted UX journey plan before it is dispatch-chunked.
 
 ## 5. Commands (binding discipline, restated)
 
