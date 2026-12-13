@@ -1085,17 +1085,9 @@ impl taskboard_app::secrets::CredentialStore for KeyedFixedStore {
     }
 }
 
-/// Seeds one board binding with an explicit connector tag through the
-/// storage API (current schema, no rollback — the per-board *tagged*
-/// fixture the adoption path cannot mint: `BindBoard` tags the engine's
-/// default connector only).
-pub async fn seed_tagged_board_binding(
-    db_path: &Path,
-    local_id: u128,
-    remote_id: u64,
-    connector: &str,
-    run: &str,
-) {
+/// Applies one seeded board through the storage API (current schema,
+/// no rollback) — the shared body under the binding fixtures.
+async fn seed_board(db_path: &Path, connector: &str, board: taskboard_domain::Board) {
     let repo = std::sync::Arc::new(
         taskboard_storage_sqlite::open(db_path, taskboard_domain::ConnectorId::from(connector))
             .await
@@ -1104,28 +1096,87 @@ pub async fn seed_tagged_board_binding(
     let (handle, join) = taskboard_storage_sqlite::spawn_storage_actor(repo);
     handle
         .apply(vec![taskboard_domain::PersistenceAction::UpsertBoard(
-            taskboard_domain::Board {
-                id: taskboard_domain::BoardId::from_uuid(uuid::Uuid::from_u128(local_id)),
-                remote: Some(taskboard_domain::RemoteBoardBinding {
-                    connector: taskboard_domain::ConnectorId::from(connector),
-                    board: taskboard_domain::RemoteBoardId::deck(remote_id),
-                }),
-                title: run.to_owned(),
-                color: taskboard_domain::Color::new("00c2e0"),
-                archived: false,
-                deleted: false,
-                clocks: taskboard_domain::BoardClocks {
-                    title: taskboard_domain::BoardClocks::epoch(),
-                    color: taskboard_domain::BoardClocks::epoch(),
-                    archived: taskboard_domain::BoardClocks::epoch(),
-                    deleted: taskboard_domain::BoardClocks::epoch(),
-                },
-                authors: taskboard_domain::entities::BoardAuthors::default(),
-                remote_seen: None,
-            },
+            board,
         )])
         .await
         .expect("seed applies");
     drop(handle);
     join.await.expect("seed actor exits");
+}
+
+/// The fixture board around a binding: the identity/clock boilerplate
+/// every binding seed shares.
+fn seeded_board(
+    local_id: u128,
+    remote: Option<taskboard_domain::RemoteBoardBinding>,
+    run: &str,
+) -> taskboard_domain::Board {
+    taskboard_domain::Board {
+        id: taskboard_domain::BoardId::from_uuid(uuid::Uuid::from_u128(local_id)),
+        remote,
+        title: run.to_owned(),
+        color: taskboard_domain::Color::new("00c2e0"),
+        archived: false,
+        deleted: false,
+        clocks: taskboard_domain::BoardClocks {
+            title: taskboard_domain::BoardClocks::epoch(),
+            color: taskboard_domain::BoardClocks::epoch(),
+            archived: taskboard_domain::BoardClocks::epoch(),
+            deleted: taskboard_domain::BoardClocks::epoch(),
+        },
+        authors: taskboard_domain::entities::BoardAuthors::default(),
+        remote_seen: None,
+    }
+}
+
+/// Seeds one deck-channel board binding with an explicit connector tag
+/// through the storage API (current schema, no rollback — the
+/// per-board *tagged* fixture the adoption path cannot mint:
+/// `BindBoard` tags the engine's default connector only).
+pub async fn seed_tagged_board_binding(
+    db_path: &Path,
+    local_id: u128,
+    remote_id: u64,
+    connector: &str,
+    run: &str,
+) {
+    seed_board(
+        db_path,
+        connector,
+        seeded_board(
+            local_id,
+            Some(taskboard_domain::RemoteBoardBinding {
+                connector: taskboard_domain::ConnectorId::from(connector),
+                board: taskboard_domain::RemoteBoardId::deck(remote_id),
+            }),
+            run,
+        ),
+    )
+    .await;
+}
+
+/// Seeds one files-channel board binding — the adoption path's shape
+/// (the synthetic `files-sync` connector identity plus a files-payload
+/// remote id, `board_move.rs`): the fixtures for the channel
+/// detector's files arm.
+pub async fn seed_files_board_binding(
+    db_path: &Path,
+    local_id: u128,
+    remote_uuid: uuid::Uuid,
+    connector: &str,
+    run: &str,
+) {
+    seed_board(
+        db_path,
+        connector,
+        seeded_board(
+            local_id,
+            Some(taskboard_domain::RemoteBoardBinding {
+                connector: taskboard_domain::ConnectorId::from(connector),
+                board: taskboard_domain::RemoteBoardId::files(remote_uuid),
+            }),
+            run,
+        ),
+    )
+    .await;
 }

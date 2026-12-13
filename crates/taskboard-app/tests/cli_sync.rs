@@ -15,6 +15,8 @@ mod common;
 
 #[path = "cli/cli_attach.rs"]
 mod cli_attach;
+#[path = "cli/cli_boards_roster.rs"]
+mod cli_boards_roster;
 #[path = "cli/cli_breaks.rs"]
 mod cli_breaks;
 #[path = "cli/cli_connect.rs"]

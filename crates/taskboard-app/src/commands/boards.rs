@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 use taskboard_domain::{CommandOutcome, RemoteBoardId, StateCommand, SyncPhase, SyncStatus};
 
 use crate::commands::output::{
-    BoardDestructReceipt, BoardReceipt, BoardsListEntry, FilesPublishReceipt, PublishReceipt,
-    ReconcileReceipt, SelectReceipt, SyncStatusView, UnbindReceipt,
+    BoardDestructReceipt, BoardReceipt, BoardRosterRow, BoardsListEntry, BoardsRosterView,
+    FilesPublishReceipt, PublishReceipt, ReconcileReceipt, SelectReceipt, SyncStatusView,
+    UnbindReceipt,
 };
 use crate::commands::{CommandError, map_deck_error};
 use crate::config::AppConfig;
@@ -75,6 +76,91 @@ pub async fn list(
         .collect();
     entries.sort_by_key(|e| e.id);
     Ok(entries)
+}
+
+/// The `boards roster` one-shot: boots the core over [`with_core`] like
+/// every core verb, then reads the published snapshot.
+///
+/// # Errors
+///
+/// [`CommandError`] — typed, see the variant docs.
+pub(crate) async fn roster(
+    config: AppConfig,
+    store: Arc<dyn CredentialStore>,
+) -> Result<BoardsRosterView, CommandError> {
+    crate::commands::tasks::with_core(config, store, async |app| Ok(roster_on(app))).await
+}
+
+/// `boards roster`: the local roster read. Pure — reads the published
+/// snapshot and dispatches no `StateCommand` (the `tasks list_on`/
+/// `show_on` seam shape).
+///
+/// The fold *shape* is re-housed from the GUI's per-account roster fold
+/// (`taskboard-ui-slint/src/presentation.rs:6840` `files_board_roster`)
+/// rather than called through it: that fold is card-relative by design —
+/// it computes `ThisConnection`/`LocalOnly`/`OtherConnection` badges
+/// against one account card plus GUI-only action fields, and its row
+/// type drops the connector name entirely — while this verb's contract
+/// is precisely the connector name, with no card to be relative to. The
+/// shape's two load-bearing laws are kept: every *non-deleted* board
+/// appears exactly once (the GUI fold's `!deleted` filter), and the
+/// order is deterministic over the engine map's iteration order — here
+/// bound boards grouped by connector name ascending, unbound boards
+/// last, `(title, id)` inside a group. The channel tag is NOT
+/// re-derived: it comes from the one shared structural detector,
+/// `presentation::bound_channel_of` (the remote id's payload type IS
+/// the channel; connector names are never consulted for it). One
+/// channel derivation in the tree; one roster fold per frontend.
+#[must_use]
+pub(crate) fn roster_on(app: &crate::App) -> BoardsRosterView {
+    let state = app.engine.shared_state().load_full();
+    let mut rows: Vec<BoardRosterRow> = state
+        .boards
+        .values()
+        .filter(|board| !board.deleted)
+        .map(|board| {
+            let channel = board.remote.as_ref().map(|binding| {
+                match taskboard_ui_slint::presentation::bound_channel_of(&binding.board) {
+                    taskboard_ui_slint::requests::BoardChannel::Deck => "deck",
+                    taskboard_ui_slint::requests::BoardChannel::Files => "files",
+                }
+                .to_owned()
+            });
+            BoardRosterRow {
+                id: board.id.as_uuid().to_string(),
+                title: board.title.clone(),
+                archived: board.archived,
+                channel,
+                connector: board
+                    .remote
+                    .as_ref()
+                    .map(|binding| binding.connector.as_str().to_owned()),
+            }
+        })
+        .collect();
+    // Bound boards group by connector name (config-minted kebab,
+    // ascending), unbound boards last, `(title, id)` inside a group. A
+    // connector has exactly one channel structurally (the payload-type
+    // law above), so the channel needs no key slot.
+    rows.sort_by(|a, b| {
+        a.connector
+            .is_none()
+            .cmp(&b.connector.is_none())
+            .then_with(|| a.connector.cmp(&b.connector))
+            .then_with(|| a.title.cmp(&b.title))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    // The posture decision rides the App's config, which bootstrap
+    // guarantees resolved *and validated* — an invalid connector name
+    // is refused by `AppConfig::load`'s gate before any App exists, so
+    // the inventory cannot fail here (the `standalone_note` precedent:
+    // the posture is the caller's decision; the note is presentation).
+    let standalone = crate::connectors::configured_connectors(&app.config)
+        .map_or(true, |connectors| connectors.is_empty());
+    let note = standalone.then(|| {
+        "stand-alone: binding attribution appears once a sync connector is configured".to_owned()
+    });
+    BoardsRosterView { boards: rows, note }
 }
 
 /// The board color for `create`: lenient by domain design, with the
@@ -1483,6 +1569,39 @@ pub fn render_text_list(entries: &[BoardsListEntry]) -> String {
             line.push_str("\t[deleted]");
         }
         lines.push(line);
+    }
+    lines.join("\n")
+}
+
+/// The human-readable roster (`render_text_list`'s idiom): one line per
+/// board — id, title, then the attribution columns (the kebab channel
+/// word and the connector name; `-` when unbound) — the canonical
+/// `[archived]` token appended for archived rows, and the posture note
+/// (when present) as the trailing footer line.
+#[must_use]
+pub fn render_text_roster(view: &BoardsRosterView) -> String {
+    let mut lines: Vec<String> = view
+        .boards
+        .iter()
+        .map(|row| {
+            let mut line = format!(
+                "{}\t{}\t{}\t{}",
+                row.id,
+                row.title,
+                row.channel.as_deref().unwrap_or("-"),
+                row.connector.as_deref().unwrap_or("-"),
+            );
+            if row.archived {
+                line.push_str("\t[archived]");
+            }
+            line
+        })
+        .collect();
+    if lines.is_empty() {
+        lines.push("no boards".to_owned());
+    }
+    if let Some(note) = &view.note {
+        lines.push(note.clone());
     }
     lines.join("\n")
 }
