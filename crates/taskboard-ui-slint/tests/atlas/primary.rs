@@ -185,119 +185,35 @@ pub(super) const TODAY_CELLS: &[Cell] = &[
 /// width 1000; the width-carrying `task-view-<scale>-<width>-<height>`
 /// form addresses every other width. The walk-in is the corpus's
 /// three-dispatch idiom.
-pub(super) const TASK_VIEW_CELLS: &[Cell] = &[
-    cell(
-        "task-view-0.5-900",
-        0.5,
-        1000,
-        900,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-1.0-900",
-        1.0,
-        1000,
-        900,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-1.5-900",
-        1.5,
-        1000,
-        900,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-2.0-900",
-        2.0,
-        1000,
-        900,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-0.5-600-900",
-        0.5,
-        600,
-        900,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-0.5-1500-900",
-        0.5,
-        1500,
-        900,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-1.0-600-900",
-        1.0,
-        600,
-        900,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-1.0-1500-900",
-        1.0,
-        1500,
-        900,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-1.5-1500-900",
-        1.5,
-        1500,
-        900,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-2.0-1500-900",
-        2.0,
-        1500,
-        900,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-0.5-700",
-        0.5,
-        1000,
-        700,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-0.5-600-700",
-        0.5,
-        600,
-        700,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-1.0-700",
-        1.0,
-        1000,
-        700,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
-    cell(
-        "task-view-1.0-600-700",
-        1.0,
-        600,
-        700,
-        Trivial,
-        TASK_VIEW_STATE,
-    ),
+/// The task-view rows mint through a macro: every cell shares the
+/// trivial settle and the task-view state string, and rustfmt explodes
+/// a six-argument `cell(..)` call into seven lines — fourteen such
+/// calls read as 104 lines of copy-paste (and trip the duplication
+/// gate on exactly that). The invocation keeps one row per cell: the
+/// grid stays explicit data (the chunk plan D-7), not a nested loop.
+macro_rules! task_view_cells {
+    ($(($name:literal, $scale:literal, $width:literal, $height:literal)),* $(,)?) => {
+        &[$(
+            cell($name, $scale, $width, $height, Trivial, TASK_VIEW_STATE),
+        )*]
+    };
+}
+
+pub(super) const TASK_VIEW_CELLS: &[Cell] = task_view_cells![
+    ("task-view-0.5-900", 0.5, 1000, 900),
+    ("task-view-1.0-900", 1.0, 1000, 900),
+    ("task-view-1.5-900", 1.5, 1000, 900),
+    ("task-view-2.0-900", 2.0, 1000, 900),
+    ("task-view-0.5-600-900", 0.5, 600, 900),
+    ("task-view-0.5-1500-900", 0.5, 1500, 900),
+    ("task-view-1.0-600-900", 1.0, 600, 900),
+    ("task-view-1.0-1500-900", 1.0, 1500, 900),
+    ("task-view-1.5-1500-900", 1.5, 1500, 900),
+    ("task-view-2.0-1500-900", 2.0, 1500, 900),
+    ("task-view-0.5-700", 0.5, 1000, 700),
+    ("task-view-0.5-600-700", 0.5, 600, 700),
+    ("task-view-1.0-700", 1.0, 1000, 700),
+    ("task-view-1.0-600-700", 1.0, 600, 700),
 ];
 
 /// The board atlas cells hold across the primary matrix: every board
