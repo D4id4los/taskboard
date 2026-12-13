@@ -201,26 +201,65 @@ Q1_INK_EXTREME_PERCENTILE = 95.0
 # 30–60% blends; known-compliant text at scale ≥ 1.0 measures ≥ 8 px.
 Q1_MIN_LINE_HEIGHT_PX = 8
 
-# Q1 scrim recovery (#1492, superseding the 2026-11-25 grading band):
-# the overlay goldens (search-palette, capture-overlay, review-walk,
-# recur-editor-modal, labels-overlay) render the backdrop content under
-# the modal scrim (scrim #0b0d12 at 50% alpha, theme.slint:135) — the
-# measured ink modes there sit exactly on the 50% blend of the text
-# tokens (text-primary #e8eaf0 → (121,123,129); text-secondary #a6abbd
-# → (88,91,103)), while the dimmest unscrimmed text token
-# (text-secondary) measures ≥ 166 on its max channel. The 140 ceiling
-# (mid-gap) is the *detection* predicate for the scrimmed-sampler arm:
-# when the measured ink sits in the band, both ink and (banded)
-# background are un-blended through the known 50% #0b0d12 transform
-# (recovered = 2·measured − scrim) and Q1 reports the TOKEN-PAIR ratio
-# under the scrim instead of waiving the whole class — a real sub-floor
-# defect under a scrim now grades fix-now like any other.
-SCRIM_INK_MAX_CHANNEL = 140
+# Q1 sampling (#1674): horizontal twin of Q1_MIN_LINE_HEIGHT_PX — a
+# 1–2 px vertical stroke (e.g. a stranded `l` or `i` stem at 12–14 px
+# Inter) straddles a pixel boundary with zero fully-inked core columns
+# (even 11.06:1 text-primary #333333 on #eef0f2 drops to 4.35:1).
+Q1_MIN_LINE_WIDTH_PX = 3
 
-# The modal scrim's flat colour (#0b0d12, ui/theme.slint:135) at its
-# 50% alpha: rendered = 0.5·scrim + 0.5·backdrop, so the backdrop
-# recovers as 2·measured − scrim per channel.
+# Q1 sampling (#1674): mirrors detect_i1's multi-component text-line law
+# (detect_i1:1024 — "a single-component 'line' is the icon component
+# itself — glyph-height ≠ text"). Without sidecar text labels, a single
+# connected component (ncomp == 1) is pixel-indistinguishable from a
+# NonText Lucide 12×12 icon (thin 1-px strokes peaking at 50–77% AA
+# coverage), an 8×8 pulsing StatusDot, or a squeezed empty chip pill;
+# real grouped text lines carry ≥ 2 glyph components.
+Q1_MIN_LINE_COMPONENTS = 2
+
+# Q1 sampling (#1674, U-2): local-background noise floor matching the
+# ±2/255 anti-aliasing/rounding noise band (TRACK_DEV_LOW). When a
+# secondary surface (Theme.background #14161c = (20,22,28)) sits at
+# exact distance CONTENT_FLOOR = 12 from global_bg (Theme.surface
+# #1d2028 = (29,32,40)), a 1/255 rounded-corner rounding pixel
+# (19,21,27) crosses the global mask while deviating by only 1 from its
+# local background — rounding noise, never text ink.
+Q1_LOCAL_NOISE_FLOOR = 2
+
+# Q1 scrim recovery (#1492, extended for light palette + canvas guard in
+# #1674): modal overlays paint a 50% translucent scrim across the whole
+# canvas — Palette::DARK.scrim #0b0d1280 = (11,13,18) on dark goldens
+# and Palette::LIGHT.scrim #1a1c2280 = (26,28,34) on light goldens
+# (crates/taskboard-ui-slint/src/palette.rs).
+#
+# Dark-scrim recovery fires ONLY when the canvas itself is dark-scrimmed
+# (global_bg max channel ≤ DARK_SCRIM_GLOBAL_BG_MAX = 30; unscrimmed
+# dark app goldens sit at Theme.surface (29,32,40) with max = 40), the
+# local background lies inside the scrimmed dark surface range
+# (max(bg) ≤ DARK_SCRIM_SURFACE_MAX = 44, covering up to 50%-scrimmed
+# surface-hover (30,33,44) while excluding unscrimmed surface-raised
+# (38,42,53) and surface-hover (48,53,69)), and ink sits in the scrim
+# band (max(ink) ≤ SCRIM_INK_MAX_CHANNEL = 140). Gating on the canvas
+# closes a silent false-negative bug where dim unscrimmed dark grey ink
+# (max ≤ 140) on (29,32,40) was previously doubled past 4.5:1.
+#
+# Light-scrim recovery fires ONLY when global_bg and the local backdrop
+# sit in the mid-grey light-scrim band [LIGHT_SCRIM_BG_MIN,
+# LIGHT_SCRIM_BG_MAX] = [115, 148] (50% #1a1c22 over light surfaces
+# #dfe3e8..#ffffff → (124,127,133)..(140,141,144), disjoint from both
+# unscrimmed dark ≤ 40 and unscrimmed light ≥ 223) and max(ink) ≤ 148;
+# elements on the unscrimmed white/light modal panel (bg ≥ 223) stay
+# verbatim.
+SCRIM_INK_MAX_CHANNEL = 140
+DARK_SCRIM_GLOBAL_BG_MAX = 30
+DARK_SCRIM_SURFACE_MAX = 44
+LIGHT_SCRIM_BG_MIN = 115
+LIGHT_SCRIM_BG_MAX = 148
+
+# The modal scrim flat colours (#0b0d12 dark, #1a1c22 light; palette.rs)
+# at 50% alpha: rendered = 0.5·scrim + 0.5·backdrop, so backdrop recovers
+# as 2·measured − scrim per channel.
 SCRIM_RGB = (11, 13, 18)
+LIGHT_SCRIM_RGB = (26, 28, 34)
 SCRIM_ALPHA = 0.5
 
 # I1 (#1409): icon components must measure this many logical px, within
@@ -521,16 +560,18 @@ def _modal_colour(pixels: np.ndarray) -> tuple[int, int, int]:
     return tuple(int(v) for v in vals[int(np.argmax(counts))])
 
 
-def unblend_scrim(colour: tuple[int, int, int]) -> tuple[int, int, int]:
-    """Recovers the pre-scrim backdrop colour through the known 50%
-    #0b0d12 transform (#1492): rendered = α·scrim + (1−α)·backdrop, so
-    backdrop = (rendered − α·scrim)/(1−α). Clamped into the byte range
-    (an already-unscrimmed colour pushed negative recovers to 0 — the
-    caller predicates the arm on the scrim band first)."""
+def unblend_scrim(
+    colour: tuple[int, int, int], scrim_rgb: tuple[int, int, int] = SCRIM_RGB
+) -> tuple[int, int, int]:
+    """Recovers the pre-scrim backdrop colour through the known 50% scrim
+    transform (#1492 dark #0b0d12, #1674 light #1a1c22): rendered =
+    α·scrim + (1−α)·backdrop, so backdrop = (rendered − α·scrim)/(1−α).
+    Clamped into the byte range (the caller predicates the arm on the
+    palette's scrim band first)."""
     a = SCRIM_ALPHA
     return tuple(
         max(0, min(255, round((c - a * s) / (1.0 - a))))
-        for c, s in zip(colour, SCRIM_RGB)
+        for c, s in zip(colour, scrim_rgb)
     )
 
 
@@ -938,18 +979,28 @@ def detect_q1(
     rgb: np.ndarray,
     global_bg: np.ndarray,
 ) -> list[dict]:
-    """INV-Q1 text contrast floor (#1410): per T1 text line, sample ink vs
-    local background and judge the WCAG 2.x contrast ratio against the
-    role-class floor (Body 4.5:1, Large 3.0:1 at em ≥ 20). Ink is the
-    modal colour of the extreme tail of content pixels by channel
-    deviation (core glyph pixels, not antialiased edges — see the
-    Q1_INK_EXTREME_PERCENTILE calibration note); the local background is
-    the modal colour of non-content pixels in the padded line box
-    (fallback: the global corner-sampled background)."""
+    """INV-Q1 text contrast floor (#1410, refined #1492/#1674): per grouped
+    multi-component T1 text line, sample ink vs local background and judge
+    the WCAG 2.x contrast ratio against the role-class floor (Body 4.5:1,
+    Large 3.0:1 at em ≥ 20). Ink is the modal colour of the extreme tail of
+    content pixels by channel deviation (core glyph pixels, not antialiased
+    edges — see Q1_INK_EXTREME_PERCENTILE); the local background is the
+    modal colour of non-content pixels in the padded line box (fallback:
+    global corner-sampled background). When a component is a filled
+    container tile carrying inner foreground strokes (e.g. a surface-raised
+    button tile), the dominant container fill peels into `bg` so the inner
+    ink is judged against its true container surface."""
     h, w = mask.shape
+    gbg_t = tuple(int(v) for v in global_bg)
+    dark_scrim_canvas = max(gbg_t) <= DARK_SCRIM_GLOBAL_BG_MAX
+    light_scrim_canvas = (
+        LIGHT_SCRIM_BG_MIN <= min(gbg_t) and max(gbg_t) <= LIGHT_SCRIM_BG_MAX
+    )
     findings = []
-    for x0, y0, x1, y1, _ncomp in lines:
-        if y1 - y0 + 1 < Q1_MIN_LINE_HEIGHT_PX:
+    for x0, y0, x1, y1, ncomp in lines:
+        if ncomp < Q1_MIN_LINE_COMPONENTS:
+            continue  # single component: icon/dot/pill/stem, not a grouped text line
+        if y1 - y0 + 1 < Q1_MIN_LINE_HEIGHT_PX or x1 - x0 + 1 < Q1_MIN_LINE_WIDTH_PX:
             continue  # no core ink pixels at this raster size (calibrated skip)
         px0, py0 = max(0, x0 - Q1_BOX_PAD_PX), max(0, y0 - Q1_BOX_PAD_PX)
         px1, py1 = min(w - 1, x1 + Q1_BOX_PAD_PX), min(h - 1, y1 + Q1_BOX_PAD_PX)
@@ -962,26 +1013,51 @@ def detect_q1(
         bg = (
             _modal_colour(noncontent)
             if noncontent.size
-            else tuple(int(v) for v in global_bg)
+            else gbg_t
         )
         dev = np.abs(content.astype(np.int64) - np.array(bg)).max(axis=1)
+        if int(dev.max()) <= Q1_LOCAL_NOISE_FLOOR:
+            continue  # sub-noise rounding fringe against local bg (U-2, #1674)
+        # Container-fill peel (#1674): when >50% of content is one flat fill
+        # colour AND inner pixels deviate strictly farther from `bg` than
+        # `fill + CONTENT_FLOOR`, the flat fill is the container tile (e.g.
+        # surface-raised icon buttons on dark background), not glyph ink.
+        c_vals, c_cnts = np.unique(content, axis=0, return_counts=True)
+        top_idx = int(np.argmax(c_cnts))
+        if c_cnts[top_idx] > 0.5 * len(content):
+            fill = c_vals[top_idx]
+            fill_dev = int(np.abs(fill.astype(np.int64) - np.array(bg)).max())
+            inner = content[dev > fill_dev + CONTENT_FLOOR]
+            if inner.size > 0:
+                bg = tuple(int(v) for v in fill)
+                content = inner
+                dev = np.abs(content.astype(np.int64) - np.array(bg)).max(axis=1)
         extreme = content[dev >= np.percentile(dev, Q1_INK_EXTREME_PERCENTILE)]
         ink = _modal_colour(extreme)
         ratio = contrast_ratio(ink, bg)
-        # The scrim-aware sampler (#1492): when BOTH pair members sit in
-        # the scrim-blend band — dark ink on a dark panel, the modal
-        # overlay's signature — un-blend the pair through the known 50%
-        # #0b0d12 transform and judge the TOKEN-PAIR ratio; the modal
-        # de-emphasis no longer waives the class, and a real sub-floor
-        # defect under a scrim is visible like any other. A light
-        # background (the light palette's dark ink on light panels)
-        # stays verbatim: dark-on-light ink also lives in the band, but
-        # that pair never passed through the scrim.
-        scrim = max(ink) <= SCRIM_INK_MAX_CHANNEL and max(bg) <= SCRIM_INK_MAX_CHANNEL
+        # Palette-aware scrim recovery (#1492 dark, #1674 light + canvas guard):
+        # only un-blend when the golden's canvas corners actually carry the
+        # dark or light modal scrim AND the local pair lies inside that scrim's
+        # surface/ink band.
+        scrim_rgb: tuple[int, int, int] | None = None
+        if (
+            dark_scrim_canvas
+            and max(ink) <= SCRIM_INK_MAX_CHANNEL
+            and max(bg) <= DARK_SCRIM_SURFACE_MAX
+        ):
+            scrim_rgb = SCRIM_RGB
+        elif (
+            light_scrim_canvas
+            and LIGHT_SCRIM_BG_MIN <= min(bg)
+            and max(bg) <= LIGHT_SCRIM_BG_MAX
+            and max(ink) <= LIGHT_SCRIM_BG_MAX
+        ):
+            scrim_rgb = LIGHT_SCRIM_RGB
+        scrim = scrim_rgb is not None
         ink_reported, bg_reported = ink, bg
-        if scrim:
-            ink_reported = unblend_scrim(ink)
-            bg_reported = unblend_scrim(bg)
+        if scrim_rgb is not None:
+            ink_reported = unblend_scrim(ink, scrim_rgb)
+            bg_reported = unblend_scrim(bg, scrim_rgb)
             ratio = contrast_ratio(ink_reported, bg_reported)
         em = (y1 - y0 + 1) / EM_FRACTION / scale
         large = em >= LARGE_TEXT_EM_LOGICAL
@@ -2018,23 +2094,47 @@ def self_test() -> bool:
         h_line = max(3, round(em * EM_FRACTION))
         y = 20
         for _ in range(n):
-            _rect(im, 20, y, 59, y + h_line - 1, color=ink)
+            # Three glyph-cluster segments per line (matching t1_fixture —
+            # real grouped text carries ncomp ≥ Q1_MIN_LINE_COMPONENTS;
+            # singletons are icons/dots/pills, detect_i1's own boundary).
+            for k in range(3):
+                x0 = 20 + k * 14
+                _rect(im, x0, y, x0 + 9, y + h_line - 1, color=ink)
             y += h_line + 6
         return im
 
-    # body sub-floor: unscrimmed dim ink (max channel > SCRIM_INK_MAX_CHANNEL)
-    # at ~3.4:1 on the (29,32,40) canvas, em 14 (< 20 → Body class, floor
-    # 4.5) — the plan's (150,150,150) grey computes ≈ 5.5:1, compliant on
-    # this dark canvas; a near-neutral grey below the floor would fall in
-    # the scrim-blend band, so the constructed case is danger-toned like the
-    # corpus's real fix-now finding (#1450's danger debt).
+    # body sub-floor: unscrimmed dim ink at ~3.4:1 on the (29,32,40) canvas,
+    # em 14 (< 20 → Body class, floor 4.5).
     r_sub = contrast_ratio((170, 90, 90), (29, 32, 40))
     fs = [f for f in findings_of(q1_fixture((170, 90, 90), 14)) if f["invariant"] == "Q1"]
     check(
         "Q1 sub-floor body text → one finding per line, grade fix-now",
         len(fs) == 2
-        and all(f["grade"] == "fix-now" for f in fs)
+        and all(f["grade"] == "fix-now" and not f.get("scrim") for f in fs)
         and r_sub < 4.5,
+    )
+    # unscrimmed dark-grey sub-floor (#1674): previously a dim neutral grey
+    # with max(ink) ≤ 140 on unscrimmed dark Theme.surface (29,32,40) was
+    # falsely unblended past 4.5:1; gating dark-scrim on global_bg closes
+    # that silent false negative.
+    r_grey = contrast_ratio((95, 100, 115), (29, 32, 40))
+    fs = [f for f in findings_of(q1_fixture((95, 100, 115), 14)) if f["invariant"] == "Q1"]
+    check(
+        "Q1 unscrimmed dark-grey sub-floor (max ≤ 140) → fix-now, not falsely unblended",
+        len(fs) == 2
+        and all(f["grade"] == "fix-now" and not f.get("scrim") for f in fs)
+        and r_grey < 4.5,
+    )
+    # real Theme.border-on-Theme.surface debt preservation pin (#1674):
+    # dark Theme.border #7b8297 (123,130,151) on Theme.surface #1d2028
+    # (29,32,40) measures 4.25:1 and must fire fix-now.
+    r_border = contrast_ratio((123, 130, 151), (29, 32, 40))
+    fs = [f for f in findings_of(q1_fixture((123, 130, 151), 14)) if f["invariant"] == "Q1"]
+    check(
+        "Q1 dark Theme.border on Theme.surface (4.25:1) → fix-now preserved",
+        len(fs) == 2
+        and all(f["grade"] == "fix-now" and not f.get("scrim") for f in fs)
+        and r_border < 4.5,
     )
     # scrim recovery (#1492): the 50% #0b0d12 blend of a COMPLIANT token
     # pair — text-secondary (166,171,189) over the canvas (29,32,40) —
@@ -2067,6 +2167,92 @@ def self_test() -> bool:
         "Q1 scrim-recovered sub-floor ink → findings graded fix-now",
         len(fs) == 2
         and all(f["grade"] == "fix-now" and f.get("scrim") for f in fs),
+    )
+    # light-palette scrim recovery (#1674): Palette::LIGHT.scrim #1a1c2280
+    # = (26,28,34) @ 50% over light surface #f7f8f8 → global_bg (136,137,140)
+    # and over #ffffff → backdrop (140,142,144). Compliant light
+    # text-secondary #5f6368 (95,99,104) recovers to ~6.0:1 (clean); a
+    # genuine sub-floor light ink #aaaaaa (170,170,170) recovers to ~2.3:1
+    # (fix-now, scrim=True); sub-floor ink on an unscrimmed white modal
+    # dialog panel inside the same canvas stays verbatim (fix-now, scrim=False).
+    lscrim_gbg = (136, 137, 140)
+    lscrim_bg = tuple(round(0.5 * (c + s)) for c, s in zip((255, 255, 255), LIGHT_SCRIM_RGB))
+    lscrim_ok_ink = tuple(round(0.5 * (c + s)) for c, s in zip((95, 99, 104), LIGHT_SCRIM_RGB))
+    lscrim_bad_ink = tuple(round(0.5 * (c + s)) for c, s in zip((170, 170, 170), LIGHT_SCRIM_RGB))
+    im_lscrim_ok = _canvas(300, 140, bg=lscrim_gbg)
+    _rect(im_lscrim_ok, 10, 10, 289, 129, color=lscrim_bg)
+    for k in range(3):
+        _rect(im_lscrim_ok, 20 + k * 14, 24, 29 + k * 14, 33, color=lscrim_ok_ink)
+    fs = [f for f in findings_of(im_lscrim_ok) if f["invariant"] == "Q1"]
+    check(
+        "Q1 light-scrim compliant pair (#5f6368 on #ffffff under #1a1c2280) → no finding",
+        not fs,
+    )
+    im_lscrim_bad = _canvas(300, 140, bg=lscrim_gbg)
+    _rect(im_lscrim_bad, 10, 10, 289, 129, color=lscrim_bg)
+    for k in range(3):
+        _rect(im_lscrim_bad, 20 + k * 14, 24, 29 + k * 14, 33, color=lscrim_bad_ink)
+    fs = [f for f in findings_of(im_lscrim_bad) if f["invariant"] == "Q1"]
+    check(
+        "Q1 light-scrim sub-floor pair (#aaaaaa on #ffffff under #1a1c2280) → fix-now, scrim=True",
+        len(fs) == 1 and fs[0]["grade"] == "fix-now" and fs[0].get("scrim"),
+    )
+    im_lmodal_bad = _canvas(300, 140, bg=(255, 255, 255))
+    for k in range(3):
+        _rect(im_lmodal_bad, 20 + k * 14, 24, 29 + k * 14, 33, color=(170, 170, 170))
+    rgb_lmodal = np.asarray(im_lmodal_bad, dtype=np.int16)
+    mask_lmodal, _ = content_mask(rgb_lmodal)
+    lines_lmodal = group_lines(classify_glyphs(connected_components(mask_lmodal), 1.0), 1.0)
+    fs = detect_q1(mask_lmodal, lines_lmodal, 1.0, rgb_lmodal, np.array(lscrim_gbg))
+    for f in fs:
+        f["grade"] = grade_for(f, "")
+    check(
+        "Q1 unscrimmed white modal panel on light-scrim canvas → sub-floor fires verbatim (scrim=False)",
+        len(fs) == 1 and fs[0]["grade"] == "fix-now" and not fs[0].get("scrim"),
+    )
+    # U-2 local-noise floor pin (#1674): 1/255 rounding fringe (19,21,27) on
+    # secondary Theme.background (20,22,28) over global_bg Theme.surface
+    # (29,32,40) crosses global CONTENT_FLOOR (|27-40|=13) but deviates by 1
+    # from its local bg — never a Q1 finding, even if multi-component.
+    im_u2 = _canvas(300, 140, bg=(29, 32, 40))
+    _rect(im_u2, 10, 10, 289, 129, color=(20, 22, 28))
+    for k in range(3):
+        _rect(im_u2, 20 + k * 14, 24, 29 + k * 14, 33, color=(19, 21, 27))
+    fs = [f for f in findings_of(im_u2) if f["invariant"] == "Q1"]
+    check(
+        "Q1 U-2 local-noise guard (1/255 rounding fringe on Theme.background) → no finding",
+        not fs,
+    )
+    # Container-fill peel pins (#1674, icon-probe-3.0-392 class): two
+    # surface-raised (38,42,53) tiles on (20,22,28) at scale 3.0 carrying
+    # compliant inner ink (232,234,240) pass; the same tiles carrying
+    # sub-floor inner ink (90,95,110) (2.37:1 on surface-raised) fire fix-now.
+    def tile_fixture(inner_ink: tuple) -> Image.Image:
+        im = _canvas(300, 200, bg=(20, 22, 28))
+        for tx in (40, 88):  # two 44×44 tiles, 4-px gap (≤ 6×3) → ncomp=2
+            _rect(im, tx, 40, tx + 43, 83, color=(38, 42, 53))
+            _rect(im, tx + 18, 58, tx + 24, 62, color=inner_ink)
+        return im
+
+    fs = [f for f in findings_of(tile_fixture((232, 234, 240)), 3.0) if f["invariant"] == "Q1"]
+    check(
+        "Q1 container-fill peel (compliant white glyph inside surface-raised tile) → no finding",
+        not fs,
+    )
+    fs = [f for f in findings_of(tile_fixture((90, 95, 110)), 3.0) if f["invariant"] == "Q1"]
+    check(
+        "Q1 container-fill peel (sub-floor glyph inside surface-raised tile) → fix-now",
+        len(fs) == 1 and fs[0]["grade"] == "fix-now" and not fs[0].get("scrim"),
+    )
+    # Non-text singleton guard pin (#1674): an isolated 8×8 icon (ncomp=1)
+    # or stranded 2×11 vertical stem (ncomp=1) is not a grouped text line.
+    im_singleton = _canvas(200, 120, bg=(255, 255, 255))
+    _rect(im_singleton, 40, 40, 47, 47, color=(85, 147, 110))  # 8×8 icon
+    _rect(im_singleton, 120, 40, 121, 50, color=(111, 112, 112))  # 2×11 stem
+    fs = [f for f in findings_of(im_singleton) if f["invariant"] == "Q1"]
+    check(
+        "Q1 singleton icon / 2-px vertical stem (ncomp=1) → no Q1 finding",
+        not fs,
     )
     r = contrast_ratio((230, 230, 235), (29, 32, 40))
     fs = [f for f in findings_of(q1_fixture((230, 230, 235), 14)) if f["invariant"] == "Q1"]
