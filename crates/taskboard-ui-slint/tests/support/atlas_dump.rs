@@ -5,7 +5,7 @@
 //! family beside the golden corpus (dispatch plan §2.2 — normative).
 //!
 //! Purity seam: everything here consumes `driver::Element` reads and
-//! std fmt/fs — this file never names `i_slint_backend_testing`
+//! std fmt/fs — this file never names the testing-backend crate
 //! (`driver.rs` stays the churn-isolation seam), runs no async, and
 //! owns no clock beyond the date stamp the regen call site passes in.
 //!
@@ -422,6 +422,36 @@ fn rect_coord(
 /// quoting and escaping stay its contract, never hand-rolled.
 fn toml_string(value: &str) -> String {
     toml_edit::Value::from(value).to_string()
+}
+
+/// The typed corpus-verification failures of the sidecar family (the
+/// `golden_manifest::CorpusError` shape, scoped to PNG↔sidecar).
+#[derive(Debug, thiserror::Error)]
+pub enum AtlasCorpusError {
+    #[error("sidecar with no PNG: {0}")]
+    OrphanSidecar(String),
+}
+
+/// Verifies the sidecar family against the committed PNG stems: every
+/// sidecar stem must carry its PNG (the half-present pair is the typed
+/// failure). PNGs without sidecars are the pre-chunk-2 corpus state,
+/// not an error here — the caller logs the count, and the assertion
+/// tightens in chunk 2 when cells land with sidecars by construction.
+///
+/// # Errors
+///
+/// A sidecar stem with no PNG is [`AtlasCorpusError::OrphanSidecar`].
+pub fn verify_sidecar_corpus(
+    png_stems: &[String],
+    sidecar_stems: &[String],
+) -> Result<(), AtlasCorpusError> {
+    let pngs: std::collections::BTreeSet<&str> = png_stems.iter().map(String::as_str).collect();
+    sidecar_stems
+        .iter()
+        .find(|stem| !pngs.contains(stem.as_str()))
+        .map_or(Ok(()), |stem| {
+            Err(AtlasCorpusError::OrphanSidecar((**stem).to_owned()))
+        })
 }
 
 /// The parse-side name fallback (the manifest's `<unnamed>` shape):

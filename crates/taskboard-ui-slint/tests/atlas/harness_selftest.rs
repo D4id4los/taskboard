@@ -115,6 +115,88 @@ fn the_atlas_dump_is_byte_stable_across_runs() {
 const DOCUMENT_NAME: &str = "atlas-harness-pin";
 const CAPTURE_DATE: &str = "2026-12-12";
 
+/// The goldens dir (the corpus tests' input).
+fn goldens_dir() -> PathBuf {
+    PathBuf::from(format!("{}/tests/goldens", env!("CARGO_MANIFEST_DIR")))
+}
+
+/// The committed corpus's PNG stems and sidecar stems (sorted; a
+/// sidecar stem is the file name minus the `.geometry.toml` suffix).
+fn committed_corpus_stems() -> (Vec<String>, Vec<String>) {
+    let mut pngs = Vec::new();
+    let mut sidecars = Vec::new();
+    for entry in std::fs::read_dir(goldens_dir()).expect("the goldens dir is readable") {
+        let name = entry
+            .expect("a dir entry")
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
+        if let Some(stem) = name.strip_suffix(".geometry.toml") {
+            sidecars.push(stem.to_owned());
+        } else if std::path::Path::new(&name)
+            .extension()
+            .is_some_and(|extension| extension == "png")
+        {
+            pngs.push(name.trim_end_matches(".png").to_owned());
+        }
+    }
+    pngs.sort();
+    sidecars.sort();
+    (pngs, sidecars)
+}
+
+/// T6 (dispatch plan §4, the sidecar-absent tolerance): every
+/// committed sidecar stem carries its PNG — the half-present pair is
+/// the typed failure. PNGs without sidecars are the pre-chunk-2
+/// corpus state: the count is logged, never asserted (the assertion
+/// tightens in chunk 2 when cells land with sidecars by
+/// construction).
+#[test]
+fn every_sidecar_bijects_with_the_golden_corpus() {
+    let (pngs, sidecars) = committed_corpus_stems();
+    support::atlas_dump::verify_sidecar_corpus(&pngs, &sidecars)
+        .expect("every sidecar stem carries its PNG");
+    let committed_pngs_without_sidecars = pngs.iter().filter(|png| !sidecars.contains(png)).count();
+    // A log line, not an assertion — the corpus is pre-chunk-2.
+    dbg!(committed_pngs_without_sidecars);
+}
+
+/// T6: every committed sidecar parses with typed fields and every
+/// element row is well-formed — a non-empty role string, a finite
+/// rect, opacity in the unit interval. Vacuously green while no
+/// sidecars are committed (the chunk-1 state); chunk 2's cells give
+/// it its real population.
+#[test]
+fn every_committed_sidecar_parses_with_typed_fields() {
+    let (_, sidecars) = committed_corpus_stems();
+    for stem in sidecars {
+        let path = goldens_dir().join(format!("{stem}.geometry.toml"));
+        let sidecar = support::atlas_dump::read_sidecar(&path)
+            .unwrap_or_else(|error| panic!("sidecar {stem} must parse, got {error:?}"));
+        assert!(
+            !sidecar.name.is_empty() && !sidecar.capture.is_empty(),
+            "sidecar {stem} carries its identity fields"
+        );
+        for (index, row) in sidecar.elements.iter().enumerate() {
+            assert!(
+                !row.role.is_empty(),
+                "sidecar {stem} row {index} renders a role string"
+            );
+            assert!(
+                row.rect.x.is_finite()
+                    && row.rect.y.is_finite()
+                    && row.rect.w.is_finite()
+                    && row.rect.h.is_finite(),
+                "sidecar {stem} row {index} carries a finite rect"
+            );
+            assert!(
+                (0.0..=1.0).contains(&row.opacity),
+                "sidecar {stem} row {index} carries an opacity in the unit interval"
+            );
+        }
+    }
+}
+
 /// The settle-hook table's bijection violations, typed (the guard's
 /// pure half — the fixture test pins each variant, the live test runs
 /// it over the real member sources).
