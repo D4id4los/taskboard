@@ -1284,6 +1284,22 @@ fn us1_s3_confirm_routes_one_remove_for_a_bound_account() {
                     harness.drain_requests().is_empty(),
                     "no double-dispatch after the pre-send clear"
                 );
+
+                // The Confirm-then-dismiss race (the dispatch-plan
+                // trap d): a dismissal landing after the pre-send
+                // clear — scrim click, Escape, or a late Cancel —
+                // routes the cancel funnel, which dispatches nothing
+                // by construction. Pinned explicitly: still exactly
+                // one request, still closed.
+                window.invoke_settings_remove_cancelled();
+                assert!(
+                    harness.drain_requests().is_empty(),
+                    "the post-confirm dismissal dispatches nothing"
+                );
+                assert!(
+                    !facts.get_cascade_open(),
+                    "the post-confirm dismissal leaves the overlay closed"
+                );
             }
         },
     );
@@ -1402,4 +1418,76 @@ fn us3_s1_kiosk_remove_opens_the_same_overlay() {
             "the same affected-board list (Q1a)"
         );
     });
+}
+
+/// US-1/S3 (the armed grammar's busy law over the overlay): a lane op
+/// landing while the overlay holds closes it — the fold's busy law
+/// (the pending lane disarms, the armed-strip pass rules) disarms the
+/// armed posture, and the mount bit follows. The close dispatches
+/// nothing extra; the post-close dismissal funnel stays a no-op; the
+/// overlay can therefore never sit open over a busy lane (why the
+/// host buttons' row mints `enabled: true` unconditionally).
+#[test]
+fn us1_s3_a_busy_lane_closes_the_open_overlay() {
+    use slint::ComponentHandle as _;
+    use taskboard_ui_slint::ConnectionItemKind as K;
+    use taskboard_ui_slint::requests::UiRequest;
+    support::harness::run_journey_with_settings(
+        cascade_state(),
+        cascade_settings(),
+        move |harness| {
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&*harness, no_rows);
+            {
+                let window = harness.handle.window();
+                window.invoke_settings_remove_clicked(0);
+                assert!(
+                    window
+                        .global::<taskboard_ui_slint::SettingsFacts>()
+                        .get_cascade_open(),
+                    "the overlay mounts"
+                );
+            }
+
+            // Drive the lane busy while the overlay holds: the Deck
+            // row's refresh sends a listing whose reply stays HELD —
+            // the pending op keeps the lane busy for the assertions.
+            let deck = item_at(&*harness, K::Deck, "work");
+            harness
+                .handle
+                .window()
+                .invoke_settings_refresh_clicked(deck);
+            let mut requests = harness.drain_requests();
+            assert_eq!(requests.len(), 1, "one listing routed");
+            let UiRequest::ListRemoteBoards { connector, reply } = requests.remove(0) else {
+                panic!("the refresh routes ListRemoteBoards");
+            };
+            assert_eq!(connector, "work", "the listing addresses the row");
+            harness.driver.advance_time(0);
+            {
+                let window = harness.handle.window();
+                let facts = window.global::<taskboard_ui_slint::SettingsFacts>();
+                assert!(
+                    model(&*harness).get_busy(),
+                    "the held listing keeps the lane busy"
+                );
+                assert!(!facts.get_cascade_open(), "the busy law closes the overlay");
+                assert!(
+                    !items(&*harness)[0].armed,
+                    "the busy law disarms the armed posture"
+                );
+
+                // The dismissal funnel over the already-closed
+                // overlay: still zero dispatches (the cancel grammar
+                // is a no-op without the armed subject).
+                window.invoke_settings_remove_cancelled();
+                assert!(
+                    harness.drain_requests().is_empty(),
+                    "the close and the late dismissal dispatched nothing"
+                );
+            }
+            reply.send(Ok(Vec::new())).expect("the reply lane is alive");
+            harness.handle.drain_setting_replies();
+        },
+    );
 }
