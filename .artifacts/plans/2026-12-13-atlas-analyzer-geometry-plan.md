@@ -241,6 +241,22 @@ status-panel-1.0-1000: 2; task-view-0.5-1500-900 / -600-700 /
 11/10; today-2.0-1000/1500: 7/9; widget-catalogue-0.5-500 /
 1.0-1000 / 3.0-3000: 22/22/22.
 
+**Stage-3 note (2026-12-13, oracle divergence confirmed)**: the
+shipped tool measures **300** findings — 38/41 cells exactly as
+recorded above, but the three widget-catalogue cells measure **21**,
+not 22. Stage-3 independently rebuilt the rule from this section's
+prose and swept four sibling-grouping variants (greedy first-fit
+with span extension = the prose above; first-fit with frozen band
+spans; transitive overlap chains; largest-overlap assignment) ×
+rung tolerance {0, 0.25, 0.5, 1, 1.5, 2, 4} × ceiling on/off —
+**no combination reproduces this table** (best per-cell match is the
+shipped prose rule at 38/41; the chain grouping reaches 22/22/22 on
+the catalogue cells but drops to ~20/41 overall). The recorded
+catalogue triplet is not reproducible from any single consistent
+rule; the prose rule (this section's normative text) ships, and the
+divergence is recorded in commit eaaa3c82's body. #1885's substance
+(the off-ladder families) is unaffected.
+
 ### D10 — G3 window-boundary overflow (DEVIATION, added)
 
 **Not in dispatch §2.5.** Recorded reason: the dispatcher's own known
