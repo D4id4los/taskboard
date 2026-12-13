@@ -170,6 +170,45 @@ fn render_text_list_carries_the_field_segments() {
     assert!(!bare_line.contains("1h30m") && !bare_line.contains("starts"));
 }
 
+/// US-2/S1 (AC-1): the stack headers carry each stack's live count in
+/// canonical digit form — 2 and 0 (the honest empty stack renders 0).
+/// Pure render-fn test: no engine, no clock (the rendered-text
+/// exception — canonical data forms in a render fn).
+#[test]
+fn us2_s1_stack_headers_carry_the_live_count() {
+    use taskboard_app::commands::tasks::render_text_list;
+
+    let list = TaskList {
+        stacks: vec![
+            taskboard_app::commands::output::StackGroup {
+                id: "a".to_owned(),
+                title: "A".to_owned(),
+                order: 0,
+                tasks: vec![
+                    task_row("0193a1a2-7b3f-7cc2-9c31-4f8a1c2d3e61", "one", false, 0, "a"),
+                    task_row("0193a1a2-7b3f-7cc2-9c31-4f8a1c2d3e62", "two", false, 1, "a"),
+                ],
+            },
+            taskboard_app::commands::output::StackGroup {
+                id: "b".to_owned(),
+                title: "B".to_owned(),
+                order: 1,
+                tasks: vec![],
+            },
+        ],
+        sync: SyncStatusView::new(&taskboard_domain::SyncStatus::default()),
+    };
+    let text = render_text_list(&list, false);
+    assert!(
+        text.contains("== A (2) =="),
+        "the live count rides the header in digit form: {text:?}"
+    );
+    assert!(
+        text.contains("== B (0) =="),
+        "the empty stack renders its count honestly: {text:?}"
+    );
+}
+
 /// O1b: boards/mutation/login receipts serialize their documented
 /// fields, with no extra secret-bearing surface.
 #[test]

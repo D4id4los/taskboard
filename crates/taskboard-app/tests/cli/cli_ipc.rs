@@ -208,6 +208,11 @@ async fn e2_no_daemon_falls_back_from_the_start() {
     let (_, out, _) = install.run(&["--json", "status"]);
     let view: serde_json::Value = serde_json::from_str(out.trim()).expect("status json");
     assert_eq!(view["daemon"], serde_json::Value::Bool(false));
+    // The fallback read needs a live board to answer (chunk-1 D5: the
+    // zero-board `tasks list` is the typed no-board refusal); the seed
+    // rides the same local fallback boot.
+    let (code, out, err) = install.run(&["boards", "create", "probe"]);
+    assert_eq!(code, Some(0), "seed over the local fallback: {out} {err}");
     let (code, _, err) = install.run(&["tasks", "list"]);
     assert_eq!(code, Some(0), "{err}");
 }
@@ -371,6 +376,23 @@ async fn e6_a_relative_config_spelling_binds_the_relay() {
         "daemon serves status over the relative --config",
     )
     .await;
+
+    // The relayed read needs a live board to answer (chunk-1 D5: the
+    // zero-board `tasks list` is the typed no-board refusal); the seed
+    // rides the same relative-spelling relay.
+    let out = binary_command()
+        .args([
+            "--config",
+            "taskboard.toml",
+            "--json",
+            "boards",
+            "create",
+            "probe",
+        ])
+        .current_dir(&dir)
+        .output()
+        .expect("boards create runs");
+    assert_eq!(out.status.code(), Some(0), "{}", read_to_string(out.stderr));
 
     // A core verb relayed over the socket under that spelling: the
     // daemon's own config must be stripped, not refused.

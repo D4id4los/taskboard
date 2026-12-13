@@ -27,6 +27,29 @@ async fn k3_daemon_holds_the_lock_across_processes() {
     write_test_config(&config, Some("http://127.0.0.1:9"), Some("alice")).expect("write config");
     let lock_sidecar = dir.path().join("taskboard.lock");
 
+    // The offline read after the holder dies needs a live board to
+    // answer (chunk-1 D5: the zero-board `tasks list` is the typed
+    // no-board refusal); the seed boots one-shot before the daemon
+    // ever takes the lock, on the same offline posture.
+    let seeded = binary_command()
+        .args([
+            "--config",
+            config.to_str().unwrap(),
+            "--json",
+            "boards",
+            "create",
+            "probe",
+        ])
+        .env("TASKBOARD_APP_PASSWORD", "pw")
+        .output()
+        .expect("seed boards create boots");
+    assert_eq!(
+        seeded.status.code(),
+        Some(0),
+        "{}",
+        read_to_string(seeded.stderr)
+    );
+
     let mut daemon = spawn_daemon(&config, Some("pw"));
     wait_until(|| lock_sidecar.is_file(), "daemon acquired the lock").await;
 

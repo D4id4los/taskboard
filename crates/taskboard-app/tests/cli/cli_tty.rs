@@ -955,6 +955,28 @@ fn tty_repl_refuses_while_the_daemon_holds_the_database() {
     write_test_config(&config, Some("http://127.0.0.1:1"), Some("alice")).expect("write config");
     let lock_sidecar = dir.path().join("taskboard.lock");
 
+    // The post-release read needs a live board to answer (chunk-1 D5:
+    // the zero-board `tasks list` is the typed no-board refusal); the
+    // seed boots one-shot before the daemon ever takes the lock.
+    let seeded = binary_command()
+        .args([
+            "--config",
+            config.to_str().expect("utf8 path"),
+            "--json",
+            "boards",
+            "create",
+            "probe",
+        ])
+        .env("TASKBOARD_APP_PASSWORD", "tty-lock-secret")
+        .output()
+        .expect("seed boards create boots");
+    assert_eq!(
+        seeded.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&seeded.stderr)
+    );
+
     let mut daemon = binary_command();
     daemon
         .args(["--config", config.to_str().expect("utf8 path"), "daemon"])
@@ -983,6 +1005,7 @@ fn tty_repl_refuses_while_the_daemon_holds_the_database() {
 
     let binary = env!("CARGO_BIN_EXE_taskboard");
     let inner = format!("{} --config {}", binary, config.display());
+
     let mut session = spawn_pty_session(&inner, dir.path(), false, &[]);
     // The session refuses at boot and never reads a line; a dead pty
     // stdin is not a test failure by itself.
@@ -1404,6 +1427,27 @@ fn tty_repl_history_recalls_the_previous_sessions_line() {
 
     let binary = env!("CARGO_BIN_EXE_taskboard");
     let inner = format!("{} --config {}", binary, config.display());
+
+    // The recorded read needs a live board to answer (chunk-1 D5: the
+    // zero-board `tasks list` is the typed no-board refusal); the seed
+    // boots one-shot on the same data home.
+    let seeded = binary_command()
+        .args([
+            "--config",
+            config.to_str().expect("utf8 path"),
+            "--json",
+            "boards",
+            "create",
+            "probe",
+        ])
+        .output()
+        .expect("seed boards create boots");
+    assert_eq!(
+        seeded.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&seeded.stderr)
+    );
 
     // Session 1: one recorded line, then a clean exit.
     let mut session = spawn_pty_session(&inner, dir.path(), true, &[]);
