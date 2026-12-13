@@ -20,7 +20,10 @@ use taskboard_domain::{EveryDays, EveryWeeks, MonthlyAnchor, OccurrenceCount};
 
 use crate::common;
 
-use common::{forbidden_store, standalone_config, tempdir};
+use common::{
+    booted_app, error_envelope, forbidden_store, one_json_line, session_pair, standalone_config,
+    tempdir, vec_io,
+};
 
 /// Seeds board → stack → task through one-shot verbs (each test gets a
 /// fresh db; the board is minted only when the db has none — a second
@@ -1212,63 +1215,12 @@ fn repeat_render_arity_and_distinguishment() {
 
 // ---- the recur preview (US-3, chunk 2 of the read-only twins) ----
 
-/// Boots the dispatch target over the seeded db (the `cli_tasks_show`
-/// shape) for the preview journeys.
-async fn booted_app(config: &AppConfig, dir: &std::path::Path) -> taskboard_app::App {
-    taskboard_app::bootstrap::bootstrap_in(
-        config.clone(),
-        forbidden_store(),
-        Arc::new(taskboard_app::notifications::LogSink),
-        taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
-        taskboard_app::ui::FrontendPosture::Headless,
-    )
-    .await
-    .expect("session boots")
-}
-
-/// The session pair over one booted app (the `dispatch_line` inputs).
-fn session_pair(config: &AppConfig) -> BasicSession {
-    BasicSession {
-        config: config.clone(),
-        store: forbidden_store(),
-        config_path: None,
-    }
-}
-
-/// The `Vec`-backed `CommandIo` with the machine lane on.
-fn vec_io<'a>(out: &'a mut Vec<u8>, err: &'a mut Vec<u8>) -> CommandIo<'a> {
-    CommandIo {
-        out,
-        err,
-        json: true,
-    }
-}
-
 /// Parses one `taskboard …` argv through the real clap surface.
 fn parse_cli(argv: &[&str]) -> Command {
     let mut cmdline = vec!["taskboard"];
     cmdline.extend_from_slice(argv);
     let cli = Cli::try_parse_from(&cmdline).expect("the argv parses");
     cli.command.expect("the argv selects a subcommand")
-}
-
-/// The stdout projection: exactly one line, one JSON value (the
-/// `--json` is-one-line contract, asserted here so every preview test
-/// inherits it).
-fn one_json_line(bytes: &[u8]) -> Value {
-    let text = std::str::from_utf8(bytes).expect("utf8 stdout");
-    let mut lines = text.lines();
-    let line = lines.next().expect("one stdout line");
-    assert_eq!(lines.next(), None, "exactly one stdout line: {text:?}");
-    serde_json::from_str(line).expect("one JSON projection line")
-}
-
-/// The stderr error envelope under `--json` (`report_to`'s shape).
-fn error_envelope(bytes: &[u8]) -> Value {
-    let text = std::str::from_utf8(bytes).expect("utf8 stderr");
-    let mut lines = text.lines();
-    let line = lines.next().expect("one stderr line");
-    serde_json::from_str(line).expect("one JSON error envelope")
 }
 
 /// A standalone config bound to `dir`, mirrored to a real

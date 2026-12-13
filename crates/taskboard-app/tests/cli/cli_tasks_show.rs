@@ -7,28 +7,29 @@
 //! structural assertions only — the canonical data forms inside the
 //! JSON projection are assertable, help/error prose never is.
 
-use std::sync::Arc;
-
 use chrono::{TimeDelta, Utc};
 use clap::Parser;
 use serde_json::Value;
 
 use taskboard_app::cli::{Cli, Command};
 use taskboard_app::commands::boards;
+use taskboard_app::commands::dispatch_line;
 use taskboard_app::commands::labels;
 use taskboard_app::commands::reminders::{self, RemindInvocation};
 use taskboard_app::commands::repeat::{self, BoundSpec, PatternSpec, RepeatInvocation};
 use taskboard_app::commands::stacks;
 use taskboard_app::commands::tasks;
 use taskboard_app::commands::track::{self, LogMode, TrackInvocation};
-use taskboard_app::commands::{BasicSession, CommandIo, dispatch_line};
 use taskboard_app::config::AppConfig;
 use taskboard_domain::TaskChanges;
 use taskboard_domain::{Effort, Importance, Urgency};
 
 use crate::common;
 
-use common::{forbidden_store, standalone_config, tempdir};
+use common::{
+    booted_app, error_envelope, forbidden_store, one_json_line, session_pair, standalone_config,
+    tempdir, vec_io,
+};
 
 /// Parses one `taskboard …` argv through the real clap surface.
 fn parse_cli(argv: &[&str]) -> Command {
@@ -62,56 +63,6 @@ async fn seed_board_stack_task(config: &AppConfig, task: &str) {
     tasks::add(config.clone(), forbidden_store(), task, Some("seed stack"))
         .await
         .expect("task add boots");
-}
-
-/// Boots the dispatch target over the seeded db (the `cli_tasks_json.rs`
-/// shape).
-async fn booted_app(config: &AppConfig, dir: &std::path::Path) -> taskboard_app::App {
-    taskboard_app::bootstrap::bootstrap_in(
-        config.clone(),
-        forbidden_store(),
-        Arc::new(taskboard_app::notifications::LogSink),
-        taskboard_app::bootstrap::BootIdentity::At(dir.to_owned()),
-        taskboard_app::ui::FrontendPosture::Headless,
-    )
-    .await
-    .expect("session boots")
-}
-
-/// The session pair over one booted app (the `dispatch_line` inputs).
-fn session_pair(config: &AppConfig) -> BasicSession {
-    BasicSession {
-        config: config.clone(),
-        store: forbidden_store(),
-        config_path: None,
-    }
-}
-
-/// The `Vec`-backed `CommandIo` with the machine lane on.
-fn vec_io<'a>(out: &'a mut Vec<u8>, err: &'a mut Vec<u8>) -> CommandIo<'a> {
-    CommandIo {
-        out,
-        err,
-        json: true,
-    }
-}
-
-/// The stdout projection: exactly one line, one JSON value (the `--json`
-/// is-one-line contract, asserted here so every read test inherits it).
-fn one_json_line(bytes: &[u8]) -> Value {
-    let text = std::str::from_utf8(bytes).expect("utf8 stdout");
-    let mut lines = text.lines();
-    let line = lines.next().expect("one stdout line");
-    assert_eq!(lines.next(), None, "exactly one stdout line: {text:?}");
-    serde_json::from_str(line).expect("one JSON projection line")
-}
-
-/// The stderr error envelope under `--json` (`report_to`'s shape).
-fn error_envelope(bytes: &[u8]) -> Value {
-    let text = std::str::from_utf8(bytes).expect("utf8 stderr");
-    let mut lines = text.lines();
-    let line = lines.next().expect("one stderr line");
-    serde_json::from_str(line).expect("one JSON error envelope")
 }
 
 /// Decorates the seeded `decorated` task with every badge fact — the
