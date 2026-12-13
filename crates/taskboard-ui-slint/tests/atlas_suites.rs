@@ -36,3 +36,5 @@ mod harness_selftest;
 mod primary;
 #[path = "atlas/settle_hooks.rs"]
 mod settle_hooks;
+#[path = "atlas/surfaces.rs"]
+mod surfaces;

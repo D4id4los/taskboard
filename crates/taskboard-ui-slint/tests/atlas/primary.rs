@@ -47,12 +47,14 @@ const BOARD_META: SurfaceMeta = SurfaceMeta {
     fixture: "golden_state_enriched_at(PINNED_NOW)",
     escape: &[ActionId::NavFocusBoard],
     mount: common::mount_enriched_board,
+    verify: common::no_precondition,
 };
 
 const TODAY_META: SurfaceMeta = SurfaceMeta {
     fixture: "today_overdue_enriched_at(PINNED_NOW)",
     escape: &[],
     mount: common::mount_overdue_today,
+    verify: common::no_precondition,
 };
 
 const TASK_VIEW_META: SurfaceMeta = SurfaceMeta {
@@ -63,6 +65,7 @@ const TASK_VIEW_META: SurfaceMeta = SurfaceMeta {
         ActionId::TaskEdit,
     ],
     mount: common::mount_enriched_board,
+    verify: common::no_precondition,
 };
 
 /// Tier P — board, the reachable sub-grid at height 900 (the chunk

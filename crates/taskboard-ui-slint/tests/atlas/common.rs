@@ -68,13 +68,24 @@ pub(super) const fn cell(
 
 /// The per-surface capture facts: the manifest's fixture-constructor
 /// string (the corpus's verbatim), the typed view escape dispatches in
-/// walk order, and the fixture mount itself (never a `current-view`
-/// poke — the corpus's dispatch-action law).
+/// walk order, the fixture mount itself (never a `current-view` poke —
+/// the corpus's dispatch-action law), and the typed precondition the
+/// job asserts after the walk-in and BEFORE the window push (the
+/// chunk-3 D-3 law: the capture gates on the surface actually being
+/// open — a typed model read, never text — so a walk-in that landed
+/// somewhere else fails loudly instead of recording the wrong frame).
 pub(super) struct SurfaceMeta {
     pub fixture: &'static str,
     pub escape: &'static [ActionId],
     pub mount: fn() -> taskboard_domain::AppState,
+    pub verify: fn(&taskboard_ui_slint::UiHandle),
 }
+
+/// The chunk-2 surfaces' no-op precondition: their escape chains land
+/// on root views whose capture is the chain's own outcome (the
+/// primary matrix predates the D-3 precondition law; nothing to
+/// gate).
+pub(super) fn no_precondition(_: &taskboard_ui_slint::UiHandle) {}
 
 /// The shared matrix-test body: the zone pin, the capture date minted
 /// once per test (the chunk plan D-6 — the regen call site mints it,
@@ -126,7 +137,12 @@ pub(super) fn per_cell_capture(
     for action in surface.escape {
         handle.dispatch_action(*action);
     }
-    driver.advance_time(0); // instantiate conditionals
+    driver.advance_time(0); // instantiate conditionals + deliver the walk-in's writes
+    // The typed precondition, after the walk-in (and its delivery
+    // pass) and before the window push (the D-3 order — the journeys'
+    // dispatch → advance → assert shape): the capture refuses to run
+    // on a frame that is not the surface it names.
+    (surface.verify)(&handle);
     driver.set_window_size(cell.width, cell.height);
     settle_hooks::settle(driver, &handle, cell.hook);
 

@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 
+use crate::common::Cell;
 use crate::settle_hooks::{SETTLE_HOOKS, SettleHook};
 use crate::support;
 use crate::support::atlas_dump::Axes;
@@ -212,12 +213,45 @@ fn every_committed_sidecar_parses_with_typed_fields() {
 /// as its capture fn's settle-table entry — one law, one place.
 #[test]
 fn every_atlas_primary_cell_commits_a_reachable_sidecar_pair() {
-    let goldens = goldens_dir();
-    for (capture_fn, cells) in [
+    every_cell_pair_table_commits([
         ("capture_board_cells", crate::primary::BOARD_CELLS),
         ("capture_today_cells", crate::primary::TODAY_CELLS),
         ("capture_task_view_cells", crate::primary::TASK_VIEW_CELLS),
-    ] {
+    ]);
+}
+
+/// T-3 (the chunk-3 sibling of the corpus assertion above): every
+/// Tier S surface cell commits BOTH halves of its pair under the
+/// same law — PNG present, sidecar parses, `reachable == true`, the
+/// axes equal the cell triple, the design-logical window computed
+/// here, the committed bytes re-render byte-identically, and the
+/// cell settles as its capture fn's table entry.
+#[test]
+fn every_atlas_surface_cell_commits_a_reachable_sidecar_pair() {
+    every_cell_pair_table_commits([
+        (
+            "capture_status_panel_cell",
+            crate::surfaces::STATUS_PANEL_CELLS,
+        ),
+        (
+            "capture_export_dialog_cell",
+            crate::surfaces::EXPORT_DIALOG_CELLS,
+        ),
+        (
+            "capture_habit_history_cell",
+            crate::surfaces::HABIT_HISTORY_CELLS,
+        ),
+        ("capture_stack_view_cell", crate::surfaces::STACK_VIEW_CELLS),
+    ]);
+}
+
+/// The shared corpus-assertion body (one definition — the two named
+/// tests above are its entry points, the duplication-gate law): the
+/// per-cell half-pair verification of the `(capture fn, cell table)`
+/// pairs.
+fn every_cell_pair_table_commits<const N: usize>(pairs: [(&str, &'static [Cell]); N]) {
+    let goldens = goldens_dir();
+    for (capture_fn, cells) in pairs {
         let table_hook = settle_hook_of(capture_fn);
         for cell in cells {
             assert_eq!(
