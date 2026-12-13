@@ -1583,6 +1583,11 @@ impl Adapter {
         // autofocus mount target — the abort-confirm precedent), the
         // destructive Confirm second; the mount binds the host's
         // `initial-focus-index` from this same vec (the #996 law).
+        // Both rows mint `enabled: true`: the fold's busy law (the
+        // pending lane disarms, settings.rs's armed-strip pass rules)
+        // means these rows only ever mint while the lane is idle —
+        // a pending op closes this overlay before any button could
+        // render disabled.
         let buttons = vec![
             crate::DialogButtonModel {
                 label: "Cancel".into(),
