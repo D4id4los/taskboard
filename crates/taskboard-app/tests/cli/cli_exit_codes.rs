@@ -183,6 +183,82 @@ async fn repeat_off_on_seeded_head_exits_zero() {
     assert_eq!(code, 0, "the off receipt exits 0");
 }
 
+/// The recur-preview exit rows (#1230 table; chunk 2 of the CLI
+/// read-only twins, plan §6): `--preview` on a repeating head is the
+/// success receipt (0, the `run_core` contract) and on a rule-less
+/// head the typed `TaskNotRecurring` refusal (1, via `report_to`).
+/// The conflict row is the parse-boundary clap usage error (2),
+/// pinned in `repeat_preview_conflict_is_a_clap_usage_error` below.
+#[tokio::test]
+async fn repeat_preview_repeating_head_exits_zero_rule_less_exits_one() {
+    let dir = tempdir();
+    let (config, config_path) = disk_config(dir.path(), "exitpreview.db");
+    boards::create(config.clone(), forbidden_store(), "seed board", None)
+        .await
+        .expect("board create boots");
+    tasks::add(config.clone(), forbidden_store(), "recurring", None)
+        .await
+        .expect("the repeating head seeded");
+    tasks::add(config.clone(), forbidden_store(), "plain", None)
+        .await
+        .expect("the rule-less head seeded");
+    repeat::repeat(
+        config.clone(),
+        forbidden_store(),
+        RepeatInvocation::Set {
+            task: "recurring".into(),
+            pattern: repeat::PatternSpec::Daily(
+                taskboard_domain::EveryDays::new(1).expect("1 day"),
+            ),
+            bound: repeat::BoundSpec::None,
+        },
+    )
+    .await
+    .expect("the rule set");
+
+    {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let mut io = vec_io(&mut out, &mut err);
+        let code = repeat::repeat_command(
+            &mut io,
+            Some(config_path.clone()),
+            RepeatInvocation::Preview {
+                task: "recurring".into(),
+            },
+        )
+        .await;
+        assert_eq!(code, 0, "the preview success receipt exits 0");
+    }
+    {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let mut io = vec_io(&mut out, &mut err);
+        let code = repeat::repeat_command(
+            &mut io,
+            Some(config_path),
+            RepeatInvocation::Preview {
+                task: "plain".into(),
+            },
+        )
+        .await;
+        assert_eq!(
+            code, 1,
+            "the rule-less preview is the typed refusal (report_to)"
+        );
+    }
+}
+
+/// The clap usage row (chunk 2): `--preview` beside a mode flag is a
+/// parse-boundary refusal — clap's exit 2, never a dispatcher code
+/// (the `repeat-mode` group's `multiple = false` law; no boot occurs).
+#[test]
+fn repeat_preview_conflict_is_a_clap_usage_error() {
+    let err = Cli::try_parse_from(["taskboard", "tasks", "repeat", "t", "--preview", "--daily"])
+        .expect_err("the preview/mode conflict refuses at the parse boundary");
+    assert_eq!(err.exit_code(), 2, "the clap usage convention");
+}
+
 /// Failure legs: an unknown selector is a typed `CommandError`, and
 /// `report_to` yields exit 1. Kills every `*_command -> 0`
 /// replacement (the mutated dispatcher cannot return 1).
