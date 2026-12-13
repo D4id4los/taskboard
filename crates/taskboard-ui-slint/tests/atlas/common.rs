@@ -160,26 +160,36 @@ pub(super) fn per_cell_capture(
     let rows = support::atlas_dump::dump_sorted(handle.window());
     let png = goldens_dir().join(format!("{}.png", cell.name));
     if regen {
-        write_cell(&png, cell, surface, &rows, &snapshot, capture_date);
+        write_cell(&png, cell, surface.fixture, &rows, &snapshot, capture_date);
         return;
     }
-    let bytes = std::fs::read(&png)
+    assert_cell_matches_committed(&png, &snapshot);
+    verify_sidecar_against_capture(cell, &rows);
+}
+
+/// The compare path's pixel half: the committed PNG decodes and
+/// matches the snapshot at the corpus's budgets (the comparator
+/// governs every atlas cell — dispatch plan §2.4). Shared by the
+/// `AppWindow` pipeline and the catalogue probe's job.
+pub(super) fn assert_cell_matches_committed(png: &Path, snapshot: &Rgba8Image) {
+    let bytes = std::fs::read(png)
         .unwrap_or_else(|error| panic!("atlas cell {} readable: {error}", png.display()));
     let committed: Rgba8Image =
         golden_compare::decode_png(&bytes).expect("the committed atlas cell decodes as RGBA8");
-    golden_compare::matches(&committed, &snapshot)
+    golden_compare::matches(&committed, snapshot)
         .unwrap_or_else(|error| panic!("atlas cell {} drifted: {error}", png.display()));
-    verify_sidecar_against_capture(cell, &rows);
 }
 
 /// The regen path (the corpus's protocol): encode + write the PNG,
 /// upsert the manifest row, render + write the sidecar. The encoder is
 /// deterministic, so re-recording an unchanged attached cell rewrites
-/// the same bytes (the chunk plan D-1's safety).
+/// the same bytes (the chunk plan D-1's safety). The fixture string is
+/// the manifest's provenance — the surface metas carry theirs, the
+/// catalogue probe carries its own.
 pub(super) fn write_cell(
     png: &Path,
     cell: &Cell,
-    surface: &SurfaceMeta,
+    fixture: &str,
     rows: &[AtlasElement],
     snapshot: &Rgba8Image,
     capture_date: &str,
@@ -189,7 +199,7 @@ pub(super) fn write_cell(
     std::fs::write(png, bytes).expect("writes");
     support::golden_manifest::record(&support::golden_manifest::GoldenEntry {
         name: cell.name.to_owned(),
-        fixture: surface.fixture.to_owned(),
+        fixture: fixture.to_owned(),
         state: cell.state.to_owned(),
         scale: cell.scale,
         width: cell.width,

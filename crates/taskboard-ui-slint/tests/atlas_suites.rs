@@ -28,6 +28,8 @@ mod support;
 /// platform per process; see #1016).
 pub(crate) const HEADLESS_RENDERER: bool = true;
 
+#[path = "atlas/catalogue.rs"]
+mod catalogue;
 #[path = "atlas/common.rs"]
 mod common;
 #[path = "atlas/harness_selftest.rs"]

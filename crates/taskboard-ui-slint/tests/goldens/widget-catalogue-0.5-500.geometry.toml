@@ -1,0 +1,678 @@
+# harness-generated; do not edit (the regen pass owns this file)
+name = "widget-catalogue-0.5-500"
+axes = { scale = 0.5, width = 500, height = 700 }
+window = { logical-width = 1000.0, logical-height = 1400.0 }
+reachable = true
+capture = "2026-12-13"
+
+[[element]]
+id = ""
+label = "Add a task to begin"
+role = "Text"
+type = "RoleText"
+rect = { x = 8.000, y = 249.000, w = 72.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Catalogue activation stop"
+role = "Button"
+type = "ActivationStop"
+rect = { x = 194.000, y = 474.000, w = 90.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Catalogue editor"
+role = "TextInput"
+type = "MultiLineEditor"
+rect = { x = 86.000, y = 230.000, w = 102.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Catalogue field"
+role = "TextInput"
+type = "TextField"
+rect = { x = 86.000, y = 164.000, w = 102.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Catalogue label"
+role = "Text"
+type = "RoleText"
+rect = { x = 86.000, y = 284.000, w = 102.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Catalogue list row one"
+role = "Text"
+type = "RoleText"
+rect = { x = 194.000, y = 62.000, w = 90.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Catalogue list row two"
+role = "Text"
+type = "RoleText"
+rect = { x = 194.000, y = 78.000, w = 90.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Catalogue notice"
+role = "Text"
+type = "StatusNotice"
+rect = { x = 86.000, y = 8.000, w = 102.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Catalogue radio stop"
+role = "RadioButton"
+type = "RadioStop"
+rect = { x = 194.000, y = 492.000, w = 90.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Catalogue row"
+role = "Text"
+type = "RoleText"
+rect = { x = 12.000, y = 278.000, w = 45.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Catalogue tab stop"
+role = "Tab"
+type = "TabStop"
+rect = { x = 194.000, y = 510.000, w = 90.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Ctrl"
+role = "Text"
+type = "RoleText"
+rect = { x = 10.000, y = 182.000, w = 36.500, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "High"
+role = "Text"
+type = "RoleText"
+rect = { x = 172.000, y = 140.000, w = 14.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "K"
+role = "Text"
+type = "RoleText"
+rect = { x = 52.500, y = 182.000, w = 25.500, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Label colour palette"
+role = "Table"
+type = "FocusScope"
+rect = { x = 194.000, y = 601.000, w = 90.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Low"
+role = "Text"
+type = "RoleText"
+rect = { x = 88.000, y = 140.000, w = 12.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Mood"
+role = "Slider"
+type = "RatingScale"
+rect = { x = 86.000, y = 112.000, w = 102.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Mood"
+role = "Text"
+type = "RoleText"
+rect = { x = 88.000, y = 114.000, w = 98.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Nothing here yet"
+role = "Text"
+type = "EmptyState"
+rect = { x = 8.000, y = 222.000, w = 72.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Nothing here yet"
+role = "Text"
+type = "RoleText"
+rect = { x = 8.000, y = 235.000, w = 72.000, h = 10.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "demo badge"
+role = "Text"
+type = "RoleText"
+rect = { x = 10.000, y = 92.000, w = 68.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "meta"
+role = "Text"
+type = "RoleText"
+rect = { x = 61.000, y = 278.000, w = 15.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 12.000, y = 110.000, w = 6.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 12.000, y = 113.000, w = 6.000, h = 6.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "demo chip"
+role = "Text"
+type = "RoleText"
+rect = { x = 20.000, y = 110.000, w = 58.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "AnchoredOverlayHost::helper"
+label = ""
+role = "None"
+type = "AnchoredOverlay"
+rect = { x = 252.000, y = 346.000, w = 0.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "AnchoredOverlayHost::panel"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 202.000, y = 334.000, w = 100.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 12.000, y = 74.000, w = 8.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 202.000, y = 28.000, w = 8.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
+id = "ChildOverlayPanel::helper"
+label = ""
+role = "None"
+type = "AnchoredOverlay"
+rect = { x = 194.000, y = 400.000, w = 0.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "ChildOverlayPanel::panel"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 198.000, y = 388.000, w = -8.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = "ColourPickerAssembly::bar-scope"
+label = "Hue"
+role = "Slider"
+type = "FocusScope"
+rect = { x = 194.000, y = 585.000, w = 90.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ColourPickerAssembly::colour-field"
+label = "Label colour"
+role = "TextInput"
+type = "TextField"
+rect = { x = 194.000, y = 528.000, w = 70.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "ColourPickerAssembly::sv-scope"
+label = "Shade"
+role = "Slider"
+type = "FocusScope"
+rect = { x = 194.000, y = 549.000, w = 90.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ConfirmStrip::message-text"
+label = "Delete the demo task?"
+role = "Text"
+type = "RoleText"
+rect = { x = 86.000, y = 38.000, w = 62.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = "DialogButton::btn"
+label = ""
+role = "None"
+type = "TextButton"
+rect = { x = 206.000, y = 273.500, w = 64.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "DialogButton::btn"
+label = ""
+role = "None"
+type = "TextButton"
+rect = { x = 274.000, y = 273.500, w = 64.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "Dropdown::field-scope"
+label = "Catalogue dropdown"
+role = "Button"
+type = "FocusScope"
+rect = { x = 194.000, y = 231.500, w = 90.000, h = 13.000 }
+opacity = 1.000
+
+[[element]]
+id = "Dropdown::field-text"
+label = "One"
+role = "Text"
+type = "RoleText"
+rect = { x = 200.000, y = 231.500, w = 74.000, h = 13.000 }
+opacity = 1.000
+
+[[element]]
+id = "Dropdown::flyout-anchor"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 194.000, y = 230.000, w = 90.000, h = 13.000 }
+opacity = 1.000
+
+[[element]]
+id = "DropdownFlyout::flyout-row"
+label = ""
+role = "ListItem"
+type = "MenuRow"
+rect = { x = 194.000, y = 154.000, w = 90.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "DropdownFlyout::flyout-row"
+label = ""
+role = "ListItem"
+type = "MenuRow"
+rect = { x = 194.000, y = 170.000, w = 90.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledValueRow::inner"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 86.000, y = 292.000, w = 0.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledValueRow::row"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 86.000, y = 292.000, w = 102.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledValueRow::value-text-center"
+label = "Catalogue value"
+role = "Text"
+type = "RoleText"
+rect = { x = 110.000, y = 292.000, w = 54.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "MenuRow::check-glyph"
+label = ""
+role = "None"
+type = "Path"
+rect = { x = 272.000, y = 154.000, w = 6.000, h = 6.000 }
+opacity = 1.000
+
+[[element]]
+id = "MenuRow::leading-glyph-icon"
+label = ""
+role = "Image"
+type = "Icon"
+rect = { x = 197.000, y = 175.000, w = 6.000, h = 6.000 }
+opacity = 1.000
+
+[[element]]
+id = "MenuRow::leading-slot"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 198.000, y = 154.000, w = 0.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "MenuRow::leading-slot"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 198.000, y = 170.000, w = 4.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "MenuRow::row-label"
+label = "Catalogue menu row"
+role = "Text"
+type = "RoleText"
+rect = { x = 12.000, y = 298.000, w = 60.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "MenuRow::row-label"
+label = "Flyout one"
+role = "Text"
+type = "RoleText"
+rect = { x = 200.000, y = 154.000, w = 70.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "MenuRow::row-label"
+label = "Flyout two"
+role = "Text"
+type = "RoleText"
+rect = { x = 204.000, y = 170.000, w = 74.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "MenuRow::row-label"
+label = "In 1 h"
+role = "Text"
+type = "RoleText"
+rect = { x = 198.000, y = 208.000, w = 82.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "MenuRow::row-label"
+label = "In 30 min"
+role = "Text"
+type = "RoleText"
+rect = { x = 198.000, y = 192.000, w = 82.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "MenuRow::row-label"
+label = "Shell row one"
+role = "Text"
+type = "RoleText"
+rect = { x = 198.000, y = 124.000, w = 78.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "ModalDialogHost::body"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 202.000, y = 264.000, w = 74.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "ModalDialogHost::buttons-row"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 202.000, y = 277.000, w = 74.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "MultiLineEditor::view-flick"
+label = ""
+role = "None"
+type = "Flickable"
+rect = { x = 90.000, y = 234.000, w = 94.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "MultiLineEditor::view-text"
+label = ""
+role = "Text"
+type = "RoleText"
+rect = { x = 90.000, y = 249.500, w = 94.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "QuickListFlyout::flyout-row"
+label = ""
+role = "None"
+type = "MenuRow"
+rect = { x = 194.000, y = 192.000, w = 90.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "QuickListFlyout::flyout-row"
+label = ""
+role = "None"
+type = "MenuRow"
+rect = { x = 194.000, y = 208.000, w = 90.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::title-role"
+label = "Catalogue section"
+role = "Text"
+type = "RoleText"
+rect = { x = 8.000, y = 200.000, w = 52.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Day"
+role = "Text"
+type = "RoleText"
+rect = { x = 90.000, y = 72.000, w = 40.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Week"
+role = "Text"
+type = "RoleText"
+rect = { x = 138.000, y = 72.000, w = 46.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "Slider::thumb"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 82.000, y = 146.000, w = 8.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
+id = "Slider::track"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 86.000, y = 149.500, w = 102.000, h = 1.000 }
+opacity = 1.000
+
+[[element]]
+id = "StatusNotice::error-text"
+label = "Catalogue notice"
+role = "Text"
+type = "RoleText"
+rect = { x = 86.000, y = 8.000, w = 102.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 238.000, y = 54.000, w = 42.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 198.000, y = 24.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "Catalogue task"
+role = "Text"
+type = "RoleText"
+rect = { x = 238.000, y = 10.000, w = 42.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 216.000, y = 24.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 90.000, y = 164.000, w = 94.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 90.000, y = 186.000, w = 84.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 90.000, y = 208.000, w = 40.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 198.000, y = 528.000, w = 62.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "Colour (six hex digits)"
+role = "Text"
+type = "RoleText"
+rect = { x = 198.000, y = 532.000, w = 72.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "HH:MM"
+role = "Text"
+type = "RoleText"
+rect = { x = 90.000, y = 190.000, w = 26.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "HH:MM"
+role = "Text"
+type = "RoleText"
+rect = { x = 90.000, y = 212.000, w = 26.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "Type here"
+role = "Text"
+type = "RoleText"
+rect = { x = 90.000, y = 167.500, w = 34.000, h = 9.000 }
+opacity = 1.000
+
+[[element]]
+id = "TimeField::field"
+label = "Time"
+role = "TextInput"
+type = "TextField"
+rect = { x = 86.000, y = 208.000, w = 48.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TimeField::flyout-anchor"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 86.000, y = 208.000, w = 102.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TippedField::field"
+label = "Tipped field"
+role = "TextInput"
+type = "TextField"
+rect = { x = 86.000, y = 186.000, w = 92.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TippedField::help-tip"
+label = ""
+role = "None"
+type = "InfoTip"
+rect = { x = 182.000, y = 186.000, w = 6.000, h = 6.000 }
+opacity = 1.000
+
+[[element]]
+id = "TooltipPanel::caption"
+label = ""
+role = "Text"
+type = "RoleText"
+rect = { x = 90.000, y = 326.000, w = 0.000, h = 8.000 }
+opacity = 0.000
