@@ -154,6 +154,14 @@ pub enum Command {
         #[command(subcommand)]
         cmd: ReflectionCmd,
     },
+    /// Review reads over the in-process core: the day-review state and
+    /// the effort-calibration aggregates over the completed tasks of
+    /// the configured trailing windows. Pure reads off the published
+    /// snapshot — the guided review walk itself stays the desktop's.
+    Review {
+        #[command(subcommand)]
+        cmd: ReviewCmd,
+    },
     /// Export time entries to stdout as data (D-T15): CSV by default,
     /// JSON optional. Pipes are the contract — no file writing, no
     /// clipboard — and the payload deliberately bypasses the `--json`
@@ -1953,6 +1961,24 @@ impl CadenceSpec {
             Self::Month => taskboard_domain::reflection::ReviewCadence::Month,
         }
     }
+}
+
+/// The `review` read verbs: the review view's facts as typed output.
+/// Both are flag-less on purpose — the aggregate windows ride the live
+/// `[ui] review_window_*_days` settings (the same lengths the review
+/// view uses), and the status window is the latest closed day window
+/// (the same selection the review view's surfacing card makes), so the
+/// two lanes always agree by construction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
+pub enum ReviewCmd {
+    /// Print the latest closed day window's review state — reviewed, or
+    /// still open — as typed fields.
+    Status,
+    /// Print the effort-calibration aggregates for the two configured
+    /// trailing windows (estimated/actual/gap over the compared rows,
+    /// with the skips that keep the denominator honest) plus the wider
+    /// window's per-task completion ledger.
+    Stats,
 }
 
 /// A curated health-flag name (`--flag`/`--unflag`): the mint's typed
