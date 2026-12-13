@@ -83,6 +83,41 @@ pub struct BoardsListEntry {
     pub deleted: bool,
 }
 
+/// The `boards roster` payload: one row per non-deleted local board,
+/// deterministic order, plus the standalone posture note.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BoardsRosterView {
+    /// One row per live board (non-deleted), D5 order.
+    pub boards: Vec<BoardRosterRow>,
+    /// The standalone posture note, present exactly when no sync
+    /// connector is configured (`skip_serializing_if` — the
+    /// [`ErrorBody`] precedent).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// One board's roster row. Secrets cannot appear: every field derives
+/// from `Board`'s public identity/binding fields.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BoardRosterRow {
+    /// Local board id, uuid hand-over form (the `BoardInfo` precedent:
+    /// domain newtypes carry no serde; the adapter converts at the
+    /// seam).
+    pub id: String,
+    /// Board title, verbatim.
+    pub title: String,
+    /// Archived flag (archived boards stay commandable; the roster is
+    /// the surface that keeps them visible).
+    pub archived: bool,
+    /// The binding's structural channel: `"deck"` | `"files"`, or null
+    /// when unbound. Derived by the one shared detector, kebab at the
+    /// seam.
+    pub channel: Option<String>,
+    /// The binding's connector name (config-minted kebab tag,
+    /// `ConnectorId::as_str`), or null when unbound.
+    pub connector: Option<String>,
+}
+
 /// The list-render due banner: `null` / `"overdue"` / `"due-soon"` in
 /// the `--json` payload. Banner truth only — derived from the task's
 /// own due date, ignoring rules, deliveries, snoozes, and mute.

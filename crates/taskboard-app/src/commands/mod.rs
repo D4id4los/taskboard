@@ -1223,6 +1223,17 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
             .await
         }
         Command::Boards {
+            cmd: BoardsCmd::Roster,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                boards::render_text_roster,
+                move |config, store| async move { boards::roster(config, store).await },
+            )
+            .await
+        }
+        Command::Boards {
             cmd:
                 BoardsCmd::Select {
                     board,
@@ -2393,6 +2404,11 @@ async fn boards_line(
             .await,
             |entries: &Vec<_>| boards::render_text_list(entries),
         ),
+        // The roster read is pure over the session's published snapshot
+        // (the same fold the one-shot boots for; nothing dispatched).
+        BoardsCmd::Roster => {
+            emit_result(io, Ok(boards::roster_on(app)), boards::render_text_roster)
+        }
         BoardsCmd::Select {
             board,
             local_board,
@@ -3367,6 +3383,27 @@ mod ipc_routing_tests {
                 },
             }),
             IpcRoute::IpcOrLocal
+        );
+    }
+
+    /// `boards roster` inherits the boards family's catch-all relay
+    /// lane (D-TC1: a daemon's serving database answers the roster)
+    /// while `boards list` keeps its `Local` pin — the two lanes must
+    /// never swap (the remote listing answers fresh server state).
+    #[test]
+    fn boards_roster_routes_ipc_or_local() {
+        assert_eq!(
+            route_for_ipc(&Command::Boards {
+                cmd: BoardsCmd::Roster,
+            }),
+            IpcRoute::IpcOrLocal
+        );
+        assert_eq!(
+            route_for_ipc(&Command::Boards {
+                cmd: BoardsCmd::List { connector: None },
+            }),
+            IpcRoute::Local,
+            "the remote listing keeps its fresh-server lane"
         );
     }
 

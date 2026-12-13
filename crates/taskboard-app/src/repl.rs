@@ -882,6 +882,9 @@ pub(crate) fn prefill_boards(
             }
             BoardsCmd::Create { .. }
             | BoardsCmd::List { .. }
+            // The roster is inherently plural (no --board flag exists
+            // on it): nothing to prefill.
+            | BoardsCmd::Roster
             | BoardsCmd::Use { .. }
             | BoardsCmd::Move { .. } => {}
         },

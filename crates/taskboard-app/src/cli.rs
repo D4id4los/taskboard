@@ -328,6 +328,9 @@ pub enum BoardsCmd {
         #[arg(long)]
         connector: Option<String>,
     },
+    /// List every local board with its binding attribution (channel and
+    /// connector); archived boards are included, flagged.
+    Roster,
     /// Bind this installation to one board (refuses a rebind; migrates a
     /// local board with `--bind-local-board`; pins the local board with
     /// `--board` when several are live).
