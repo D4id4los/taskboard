@@ -277,15 +277,44 @@ fn us3_s3_preview_conflicts_are_clap_usage_errors() {
     let ok = Cli::try_parse_from(["taskboard", "tasks", "repeat", "t", "--preview"])
         .expect("bare --preview parses (the pure-read mode alone)");
     let Some(Command::Tasks {
-        cmd: TasksCmd::Repeat(_),
+        cmd: repeat @ TasksCmd::Repeat(_),
     }) = ok.command
     else {
         panic!("expected the Repeat variant");
     };
+    // And it collapses to the Preview invocation — the routing input
+    // the dispatchers' mode switch reads (a parse-only pin: the mode
+    // flag alone is useless unless it folds to the pure read).
+    assert!(matches!(
+        repeat::collapse(repeat),
+        Some(repeat::RepeatInvocation::Preview { ref task }) if task == "t"
+    ));
 
+    // The full Part II §7 contract list: the six mutation modes (group
+    // members — `multiple = false` covers each pairwise) and the three
+    // bounds (spelled conflicts on the flag). Every leg refuses at the
+    // parse boundary with clap's ArgumentConflict.
     for (what, extra) in [
         ("preview with a pattern", vec!["--preview", "--daily"]),
+        ("preview with weekly", vec!["--preview", "--weekly"]),
+        ("preview with monthly", vec!["--preview", "--monthly"]),
         ("preview with the clear mode", vec!["--preview", "--off"]),
+        (
+            "preview with the pause mode",
+            vec!["--preview", "--pause", "2027-01-01"],
+        ),
+        (
+            "preview with the resume mode",
+            vec!["--preview", "--resume"],
+        ),
+        (
+            "preview with a weeks bound",
+            vec!["--preview", "--every-weeks", "2"],
+        ),
+        (
+            "preview with an until bound",
+            vec!["--preview", "--until", "2027-01-01"],
+        ),
         (
             "preview with a count bound",
             vec!["--preview", "--count", "3"],
