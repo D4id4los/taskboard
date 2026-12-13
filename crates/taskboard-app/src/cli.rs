@@ -906,6 +906,21 @@ pub struct RepeatArgs {
     /// Exactly one of `--daily`/`--weekly`/`--monthly`/`--off`.
     #[command(flatten)]
     pub mode: RepeatModeFlags,
+    /// Print the resolved rule's projected upcoming occurrences without
+    /// changing anything (nothing is written — the repeat verb's
+    /// read-only mode). Exclusive with every set flag and bound.
+    // clap law (the doc comment above is the `--help` text, so it stays
+    // user-facing): this flag is a `repeat-mode` group member, so the
+    // group's `multiple = false` makes it exclusive with every mutation
+    // mode — usage errors (exit 2), never runtime compares. The bound
+    // flags are not group members; their conflicts are spelled on the
+    // attribute.
+    #[arg(
+        long,
+        group = "repeat-mode",
+        conflicts_with_all = ["every_weeks", "until", "count"]
+    )]
+    pub preview: bool,
     /// The weekly interval (≥ 1); requires `--weekly`.
     #[arg(
         long,
