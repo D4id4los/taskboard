@@ -286,22 +286,6 @@ rect = { x = 170.000, y = 76.000, w = 124.000, h = 48.000 }
 opacity = 1.000
 
 [[element]]
-id = "DialogButton::btn"
-label = ""
-role = "None"
-type = "TextButton"
-rect = { x = 410.000, y = 545.500, w = 128.000, h = 32.000 }
-opacity = 1.000
-
-[[element]]
-id = "DialogButton::btn"
-label = ""
-role = "None"
-type = "TextButton"
-rect = { x = 546.000, y = 545.500, w = 128.000, h = 32.000 }
-opacity = 1.000
-
-[[element]]
 id = "Dropdown::field-scope"
 label = "Catalogue dropdown"
 role = "Button"
@@ -458,7 +442,7 @@ id = "ModalDialogHost::buttons-row"
 label = ""
 role = "None"
 type = "HorizontalLayout"
-rect = { x = 402.000, y = 553.000, w = 148.000, h = 17.000 }
+rect = { x = 402.000, y = 553.000, w = 148.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]

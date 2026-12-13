@@ -34,7 +34,7 @@ id = ""
 label = "Data family"
 role = "RadioGroup"
 type = "SegmentedControl"
-rect = { x = 240.000, y = 266.000, w = 520.000, h = 33.000 }
+rect = { x = 240.000, y = 258.500, w = 520.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -42,7 +42,7 @@ id = ""
 label = "Format"
 role = "RadioGroup"
 type = "SegmentedControl"
-rect = { x = 240.000, y = 307.000, w = 520.000, h = 33.000 }
+rect = { x = 240.000, y = 299.500, w = 520.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -190,27 +190,11 @@ rect = { x = 0.000, y = 0.000, w = 1000.000, h = 64.000 }
 opacity = 1.000
 
 [[element]]
-id = "DialogButton::btn"
-label = ""
-role = "None"
-type = "TextButton"
-rect = { x = 508.000, y = 598.500, w = 128.000, h = 32.000 }
-opacity = 1.000
-
-[[element]]
-id = "DialogButton::btn"
-label = ""
-role = "None"
-type = "TextButton"
-rect = { x = 644.000, y = 598.500, w = 128.000, h = 32.000 }
-opacity = 1.000
-
-[[element]]
 id = "ModalDialogHost::body"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 228.000, y = 254.000, w = 544.000, h = 344.000 }
+rect = { x = 228.000, y = 246.500, w = 544.000, h = 344.000 }
 opacity = 1.000
 
 [[element]]
@@ -218,7 +202,7 @@ id = "ModalDialogHost::buttons-row"
 label = ""
 role = "None"
 type = "HorizontalLayout"
-rect = { x = 228.000, y = 606.000, w = 544.000, h = 17.000 }
+rect = { x = 228.000, y = 598.500, w = 544.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -322,7 +306,7 @@ id = "SegmentedControl::seg-label"
 label = "CSV"
 role = "Text"
 type = "RoleText"
-rect = { x = 248.000, y = 315.000, w = 239.000, h = 17.000 }
+rect = { x = 248.000, y = 307.500, w = 239.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -330,7 +314,7 @@ id = "SegmentedControl::seg-label"
 label = "JSON"
 role = "Text"
 type = "RoleText"
-rect = { x = 503.000, y = 315.000, w = 249.000, h = 17.000 }
+rect = { x = 503.000, y = 307.500, w = 249.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -346,7 +330,7 @@ id = "SegmentedControl::seg-label"
 label = "Pdf today sheet"
 role = "Text"
 type = "RoleText"
-rect = { x = 484.500, y = 274.000, w = 267.500, h = 17.000 }
+rect = { x = 484.500, y = 266.500, w = 267.500, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -362,7 +346,7 @@ id = "SegmentedControl::seg-label"
 label = "Tracking"
 role = "Text"
 type = "RoleText"
-rect = { x = 248.000, y = 274.000, w = 220.500, h = 17.000 }
+rect = { x = 248.000, y = 266.500, w = 220.500, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -378,7 +362,7 @@ id = "TextField::input"
 label = ""
 role = "TextInput"
 type = "TextInput"
-rect = { x = 248.000, y = 348.000, w = 484.000, h = 33.000 }
+rect = { x = 248.000, y = 340.500, w = 484.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -386,7 +370,7 @@ id = "TextField::input"
 label = ""
 role = "TextInput"
 type = "TextInput"
-rect = { x = 248.000, y = 389.000, w = 484.000, h = 33.000 }
+rect = { x = 248.000, y = 381.500, w = 484.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -394,7 +378,7 @@ id = "TextField::input"
 label = ""
 role = "TextInput"
 type = "TextInput"
-rect = { x = 248.000, y = 430.000, w = 484.000, h = 33.000 }
+rect = { x = 248.000, y = 422.500, w = 484.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -402,7 +386,7 @@ id = "TextField::input"
 label = ""
 role = "TextInput"
 type = "TextInput"
-rect = { x = 248.000, y = 471.000, w = 484.000, h = 33.000 }
+rect = { x = 248.000, y = 463.500, w = 484.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -410,7 +394,7 @@ id = "TextField::input"
 label = ""
 role = "TextInput"
 type = "TextInput"
-rect = { x = 248.000, y = 512.000, w = 484.000, h = 33.000 }
+rect = { x = 248.000, y = 504.500, w = 484.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -426,7 +410,7 @@ id = "TextField::placeholder-text"
 label = ""
 role = "Text"
 type = "RoleText"
-rect = { x = 248.000, y = 438.000, w = 4.000, h = 17.000 }
+rect = { x = 248.000, y = 430.500, w = 4.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -434,7 +418,7 @@ id = "TextField::placeholder-text"
 label = ""
 role = "Text"
 type = "RoleText"
-rect = { x = 248.000, y = 479.000, w = 4.000, h = 17.000 }
+rect = { x = 248.000, y = 471.500, w = 4.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -442,7 +426,7 @@ id = "TextField::placeholder-text"
 label = ""
 role = "Text"
 type = "RoleText"
-rect = { x = 248.000, y = 520.000, w = 4.000, h = 17.000 }
+rect = { x = 248.000, y = 512.500, w = 4.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -450,7 +434,7 @@ id = "TextField::placeholder-text"
 label = "2026-11-01"
 role = "Text"
 type = "RoleText"
-rect = { x = 248.000, y = 356.000, w = 74.000, h = 17.000 }
+rect = { x = 248.000, y = 348.500, w = 74.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -458,7 +442,7 @@ id = "TextField::placeholder-text"
 label = "2026-11-21"
 role = "Text"
 type = "RoleText"
-rect = { x = 248.000, y = 397.000, w = 73.000, h = 17.000 }
+rect = { x = 248.000, y = 389.500, w = 73.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -514,7 +498,7 @@ id = "TippedField::field"
 label = "Board filter"
 role = "TextInput"
 type = "TextField"
-rect = { x = 240.000, y = 471.000, w = 500.000, h = 33.000 }
+rect = { x = 240.000, y = 463.500, w = 500.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -522,7 +506,7 @@ id = "TippedField::field"
 label = "Destination file"
 role = "TextInput"
 type = "TextField"
-rect = { x = 240.000, y = 512.000, w = 500.000, h = 33.000 }
+rect = { x = 240.000, y = 504.500, w = 500.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -530,7 +514,7 @@ id = "TippedField::field"
 label = "Since (UTC date)"
 role = "TextInput"
 type = "TextField"
-rect = { x = 240.000, y = 348.000, w = 500.000, h = 33.000 }
+rect = { x = 240.000, y = 340.500, w = 500.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -538,7 +522,7 @@ id = "TippedField::field"
 label = "Task filter"
 role = "TextInput"
 type = "TextField"
-rect = { x = 240.000, y = 430.000, w = 500.000, h = 33.000 }
+rect = { x = 240.000, y = 422.500, w = 500.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -546,7 +530,7 @@ id = "TippedField::field"
 label = "Until (UTC date)"
 role = "TextInput"
 type = "TextField"
-rect = { x = 240.000, y = 389.000, w = 500.000, h = 33.000 }
+rect = { x = 240.000, y = 381.500, w = 500.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -554,7 +538,7 @@ id = "TippedField::help-tip"
 label = ""
 role = "None"
 type = "InfoTip"
-rect = { x = 748.000, y = 348.000, w = 12.000, h = 12.000 }
+rect = { x = 748.000, y = 340.500, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -562,7 +546,7 @@ id = "TippedField::help-tip"
 label = ""
 role = "None"
 type = "InfoTip"
-rect = { x = 748.000, y = 389.000, w = 12.000, h = 12.000 }
+rect = { x = 748.000, y = 381.500, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -570,7 +554,7 @@ id = "TippedField::help-tip"
 label = ""
 role = "None"
 type = "InfoTip"
-rect = { x = 748.000, y = 430.000, w = 12.000, h = 12.000 }
+rect = { x = 748.000, y = 422.500, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -578,7 +562,7 @@ id = "TippedField::help-tip"
 label = ""
 role = "None"
 type = "InfoTip"
-rect = { x = 748.000, y = 471.000, w = 12.000, h = 12.000 }
+rect = { x = 748.000, y = 463.500, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -586,7 +570,7 @@ id = "TippedField::help-tip"
 label = ""
 role = "None"
 type = "InfoTip"
-rect = { x = 748.000, y = 512.000, w = 12.000, h = 12.000 }
+rect = { x = 748.000, y = 504.500, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
