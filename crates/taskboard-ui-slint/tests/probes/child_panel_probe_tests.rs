@@ -69,6 +69,40 @@ fn child_panel(window: &ChildPanelProbe) -> Rect {
     }
 }
 
+// The #1823 modal pair's placed rects (window space), read off the
+// mirrors.
+fn modal_panel(window: &ChildPanelProbe) -> Rect {
+    Rect {
+        x: window.get_modal_panel_x(),
+        y: window.get_modal_panel_y(),
+        w: window.get_modal_panel_width(),
+        h: window.get_modal_panel_height(),
+    }
+}
+
+fn modal_row(window: &ChildPanelProbe) -> Rect {
+    Rect {
+        x: window.get_modal_row_x(),
+        y: window.get_modal_row_y(),
+        w: window.get_modal_row_width(),
+        h: window.get_modal_row_height(),
+    }
+}
+
+fn modal_child_panel(window: &ChildPanelProbe) -> Rect {
+    Rect {
+        x: window.get_modal_child_panel_x(),
+        y: window.get_modal_child_panel_y(),
+        w: window.get_modal_child_panel_width(),
+        h: window.get_modal_child_panel_height(),
+    }
+}
+
+fn modal_child_rect_published(window: &ChildPanelProbe) -> bool {
+    let child = modal_child_panel(window);
+    child.w > 0.0 && child.h > 0.0
+}
+
 /// A point strictly inside `rect`, a fraction in from its top-left
 /// corner.
 fn inside(rect: &Rect, fx: f32, fy: f32) -> (f32, f32) {
@@ -340,5 +374,117 @@ fn cp_b1_scrim_arm_routes_outside_clicks_to_the_child_dismissal() {
 
         assert_eq!(window.get_child_dismissed_count(), 1);
         assert_eq!(window.get_parent_dismissed_count(), 0);
+    });
+}
+
+// -- the #1823 modal catalogue ------------------------------------------
+// The same C-4(a) grammar over a `ModalDialogHost` parent (#1823): the
+// dialog panel's absorbing root routes the dead-space click to
+// `child-dismissed` while `child-open` holds, the child mounts no
+// underlay of its own, and the scrim keeps resolving the parent's own
+// seam (the adapter's child-first ladder).
+
+/// Mounts the modal pair's child on the dialog row rect (the direct
+/// sibling binding) and settles the placement pass.
+fn mount_modal_child(window: &ChildPanelProbe) {
+    window.set_modal_open(true);
+    window.set_modal_child_open(true);
+    window.set_modal_host_child_open(true);
+    assert!(
+        settle(window, modal_child_rect_published),
+        "the modal child's realized rect never published: {:?}",
+        modal_child_panel(window)
+    );
+}
+
+/// The modal fixture invariant: the child places below its anchor row,
+/// and the dialog keeps a dead-space band beside the row (inside the
+/// panel, clear of row and child). Returns the three rects.
+fn assert_modal_fixture_shape(window: &ChildPanelProbe) -> (Rect, Rect, Rect, (f32, f32)) {
+    let panel = modal_panel(window);
+    let row = modal_row(window);
+    let child = modal_child_panel(window);
+    assert!(
+        panel.w > 0.0 && panel.h > 0.0,
+        "the modal panel realizes: {panel:?}"
+    );
+    assert!(
+        row.w > 0.0 && row.h > 0.0,
+        "the modal row realizes: {row:?}"
+    );
+    assert!(
+        child.w > 0.0 && child.h > 0.0,
+        "the modal child panel realizes: {child:?}"
+    );
+    assert!(
+        row.y + row.h <= child.y,
+        "the child places below its anchor row: row {row:?} vs child {child:?}"
+    );
+    // The dead-space band beside the row: clear of the row and of the
+    // child, inside the panel.
+    let (dead_x, dead_y) = (row.x + row.w + 40.0, row.y + row.h / 2.0);
+    assert!(
+        panel.contains(dead_x, dead_y),
+        "the dead-space point sits inside the dialog panel: panel \
+         {panel:?} vs point ({dead_x}, {dead_y})"
+    );
+    assert!(
+        !row.contains(dead_x, dead_y) && !child.contains(dead_x, dead_y),
+        "the dead-space point clears row {row:?} and child {child:?}"
+    );
+    (panel, row, child, (dead_x, dead_y))
+}
+
+/// `cp_1823_modal_knob` (#1823 — the modal host's C-4(a) knob): a
+/// click on the dialog panel's dead space while the child is open
+/// emits `child-dismissed` and never the parent's `dismissed`; the
+/// row beside the child is reached in ONE click; with the knob false
+/// the dead space absorbs silently (the byte-identical default).
+#[test]
+fn cp_1823_modal_knob_deadspace_click_closes_only_the_child_when_child_open() {
+    run_probe(|window| {
+        mount_modal_child(window);
+        let (_, row, _, (dead_x, dead_y)) = assert_modal_fixture_shape(window);
+
+        // The knob on: child-first — only the child's dismissal.
+        pointer_click_at(window.window(), dead_x, dead_y);
+        assert_eq!(window.get_modal_child_dismissed_count(), 1);
+        assert_eq!(window.get_modal_dismissed_count(), 0);
+
+        // The aimed row is reached in one click while the child is
+        // open (the no-underlay grammar: nothing sits between).
+        let (row_x, row_y) = inside(&row, 0.5, 0.5);
+        assert!(!modal_child_panel(window).contains(row_x, row_y));
+        pointer_click_at(window.window(), row_x, row_y);
+        assert_eq!(window.get_modal_row_clicked_count(), 1);
+        assert_eq!(window.get_modal_child_row_clicked_count(), 0);
+        assert_eq!(window.get_modal_dismissed_count(), 0);
+
+        // The knob off (the default posture): the dead space absorbs.
+        window.set_modal_host_child_open(false);
+        pointer_click_at(window.window(), dead_x, dead_y);
+        assert_eq!(window.get_modal_child_dismissed_count(), 1);
+        assert_eq!(window.get_modal_dismissed_count(), 0);
+    });
+}
+
+/// `cp_1823_modal_scrim` (#1823 — the scrim keeps the parent's seam):
+/// the child mounts no underlay, so a click outside the dialog panel
+/// entirely resolves on the scrim's dismissal route (the parent's own
+/// seam — the adapter resolves it child-first) and never emits the
+/// child's dismissal.
+#[test]
+fn cp_1823_modal_scrim_click_resolves_the_parent_seam_with_the_child_open() {
+    run_probe(|window| {
+        mount_modal_child(window);
+        let (panel, _, child, _) = assert_modal_fixture_shape(window);
+        let (x, y) = (2.0, 2.0);
+        assert!(!panel.contains(x, y) && !child.contains(x, y));
+
+        pointer_click_at(window.window(), x, y);
+
+        assert_eq!(window.get_modal_dismissed_count(), 1);
+        assert_eq!(window.get_modal_child_dismissed_count(), 0);
+        assert_eq!(window.get_modal_child_row_clicked_count(), 0);
     });
 }

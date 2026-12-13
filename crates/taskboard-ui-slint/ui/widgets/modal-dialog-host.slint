@@ -9,7 +9,11 @@
 // Laws pinned by the G-catalogue (tests/widget_framework_probe_tests.rs):
 //   - Inside clicks never close (the absorbing panel root, research
 //     §4(a) law: the TouchArea sits before the body in declaration
-//     order, so interactive children are hit-tested above it).
+//     order, so interactive children are hit-tested above it) — with
+//     the one C-4(a) carve (#1254, M3b B2b / #1823): while a nested
+//     child panel is open (`child-open`), a click on the panel's dead
+//     space emits `child-dismissed` (the mount site routes it to the
+//     child's dismiss seam), closing only the child.
 //   - Outside click resolves by kind (R-4): `edit` treats outside
 //     click as accept/save; `confirm` treats it as cancel/dismiss.
 //     Destructive drafts discard only through the cancel seam.
@@ -124,15 +128,26 @@ export component ModalDialogHost inherits Rectangle {
     // pixel-identical) or stays `transparent` for invisible
     // light-dismiss surfaces like `UndoBranchPicker`.
     in property <bool> scrim: true;
+    // The C-4(a) knob (the `AnchoredOverlayHost` pair's knob, extended
+    // here by M3b B2b — #1823): true while a nested child panel is
+    // open over this dialog's panel. Default false — a childless
+    // dialog's panel root keeps absorbing silently (the
+    // byte-identical default).
+    in property <bool> child-open: false;
 
     // The intents (§5.1): `button-invoked` carries the model index;
     // `accepted`/`dismissed` are the two outside-click resolutions.
     // The unmount itself stays the site's flag (the `if (flag)`
     // protocol below) — the adapter restores focus in its dismissal
     // routing (PR #872 machinery).
+    // `child-dismissed` is emitted by a click on the panel's dead
+    // space while `child-open` holds; the mount site routes it to the
+    // child's dismiss seam (the C-4(a) law: a click on the parent's
+    // empty space closes only the child).
     callback button-invoked(int);
     callback accepted();
     callback dismissed();
+    callback child-dismissed();
 
     // The focused-button observation seam (the G-13 probe reads it):
     // -1 while no button holds focus.
@@ -250,9 +265,17 @@ export component ModalDialogHost inherits Rectangle {
         // The absorbing panel root (research §4(a)): clicks inside
         // the panel bounds never close, structurally — declared
         // first so every interactive child is hit-tested above it.
-        TouchArea {
+        // With the C-4(a) knob on (#1823), the click closes only the
+        // child — which makes this an interactive touch (it carries a
+        // `clicked` handler), so it is NAMED: the focus-coverage scan
+        // exempts it by id as a dismissal-class surface (the
+        // `AnchoredOverlayHost::deadspace` twin).
+        deadspace := TouchArea {
             width: 100%;
             height: 100%;
+            clicked => {
+                if (root.child-open) { root.child-dismissed(); }
+            }
         }
 
         body-col := VerticalLayout {
