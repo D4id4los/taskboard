@@ -158,6 +158,9 @@ const SWEPT_ORDER: &[&str] = &[
     "ModalDialogHost",
     // The capture overlay (edit kind).
     "ModalDialogHost",
+    // The capture overlay's target-board dropdown child panel (M3b B2d;
+    // excluded from window-level dropdown-host, no underlay of its own).
+    "ChildOverlayPanel",
     // The recurrence editor (edit kind).
     "ModalDialogHost",
     // The export dialog (confirm kind).
@@ -172,9 +175,9 @@ const SWEPT_ORDER: &[&str] = &[
     "ModalDialogHost",
     // The concentration overlay (confirm kind).
     "ModalDialogHost",
-    // The ONE generic dropdown flyout mount — deliberately last host
-    // (#813): dropdown flyouts hosted inside modal dialogs paint and
-    // hit-test above the modal scrim.
+    // The ONE generic dropdown flyout mount for view-level consumers
+    // whose parents scroll or clip — keeps its last-host position
+    // (#813); modal-embedded capture-target nested in B2d.
     "AnchoredOverlayHost",
     // The tooltip panel (NOT a host — no TouchArea, clicks pass
     // through).
@@ -191,6 +194,7 @@ const SWEPT_NAMED_SITES: &[&str] = &[
     "track-entries-modal-host",
     "board-color-host",
     "menu-host",
+    "capture-host",
     "dropdown-host",
 ];
 
@@ -257,7 +261,7 @@ fn every_window_level_host_mounts_in_the_swept_source_order() {
     assert!(
         tail[name_at..].chars().all(char::is_whitespace),
         "the last host head is dropdown-host's mount (the #813 \
-         modal-over-dropdown order)"
+         view-level dropdown order; modal-embedded capture-target nested in B2d)"
     );
 }
 
@@ -425,14 +429,33 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          #1823 knob's dead space resolves topmost-first, the scrim's \
          dismissed resolves child-first in the adapter",
     ),
-    // The #813 pair: modal dialogs + the generic dropdown host.
+    // M3b B2d: the P4 capture + target-board dropdown pair — nested
+    // inside `capture-unit`, excluded from window-level `dropdown-host`.
+    (
+        "capture-host",
+        "capture-target dropdown child panel",
+        "NestedChild",
+        "the capture target dropdown is the capture modal's nested \
+         ChildOverlayPanel in capture-unit (M3b B2d), bound to \
+         DropdownFacts.anchor-* (C-5 mirrors) with no underlay of its \
+         own so clicking the capture text field focuses it in one \
+         click; capture-host's #1823 deadspace knob closes only the \
+         dropdown, and its edit-kind accepted/dismissed routes resolve \
+         child-first AT THE MOUNT (capture_accepted is shared with \
+         CaptureOverlay's Return commit)",
+    ),
+    // The #813 pair: view-level dropdown consumers keep dropdown-host
+    // at its last-host position; modal-embedded consumers nest as child
+    // panels and are excluded from dropdown-host's gate (M3b B2d).
     (
         "modal-dialog-hosts",
         "dropdown-host",
         "OrderSanctioned",
-        "dropdown-host mounts after every ModalDialogHost (#813); the \
-         only modal-embedded consumer is capture-target; flyout rows \
-         act above the scrim",
+        "dropdown-host keeps #813's last-host position for the 7 \
+         view-level dropdown consumers whose parents scroll or clip \
+         (settings Flickable, board bar, task view, habits); \
+         modal-embedded consumers (capture-target) nest as child \
+         panels and are excluded from dropdown-host's mount gate",
     ),
     // The menu's fly-out: underlay-free, shares the menu host's.
     (
@@ -699,11 +722,11 @@ fn the_nested_child_pairs_declare_after_their_parents_and_bind_their_anchors() {
     // realized panel rect directly.
     assert_eq!(
         count(&src, "ChildOverlayPanel {"),
-        7,
-        "seven child panels are mounted window-level: the editor \
+        8,
+        "eight child panels are mounted window-level: the editor \
          picker + the track grid's two faces (B2a/B2b) + the four \
-         quick-list children of M3b B2c (the editor pair's \
-         grandchild, the timer face, the track panel/modal faces)"
+         quick-list children of M3b B2c + the capture target dropdown \
+         child of M3b B2d"
     );
     let unit_at = src.text[..editor_at]
         .rfind("editor-unit := Rectangle")
@@ -1158,6 +1181,24 @@ fn the_quick_list_children_declare_after_their_parents_and_route_the_ladder() {
     );
 }
 
+fn ui_slint_files() -> (PathBuf, Vec<PathBuf>) {
+    let ui_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let mut stack = vec![ui_root.clone()];
+    let mut slint_files = Vec::new();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("ui dir reads") {
+            let path = entry.expect("dir entry reads").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("slint") {
+                slint_files.push(path);
+            }
+        }
+    }
+    slint_files.sort();
+    (ui_root, slint_files)
+}
+
 /// The quick-list children's parent totality (M3b B2c, the plan's
 /// pinned structural fact): every `TimeField` consumer nests under an
 /// overlay-host parent — the widget instantiates only inside the
@@ -1174,20 +1215,7 @@ fn every_time_field_consumer_nests_under_an_overlay_host_parent() {
     // two simultaneously — start and end); no other view, composition,
     // or widget file may instantiate it without joining the per-parent
     // child-panel grammar.
-    let ui_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
-    let mut stack = vec![ui_root.clone()];
-    let mut slint_files = Vec::new();
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).expect("ui dir reads") {
-            let path = entry.expect("dir entry reads").path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("slint") {
-                slint_files.push(path);
-            }
-        }
-    }
-    slint_files.sort();
+    let (ui_root, slint_files) = ui_slint_files();
     let expected_consumers = [
         ("compositions/date-picker.slint", 1),
         ("compositions/timer-setter.slint", 1),
@@ -1270,6 +1298,236 @@ fn every_time_field_consumer_nests_under_an_overlay_host_parent() {
         assert!(
             found > 0,
             "{marker} instantiates at least once in app-window.slint"
+        );
+    }
+}
+
+/// The P4 capture + target-board dropdown structural contract (M3b
+/// B2d, #1254): the modal-embedded `capture-target` dropdown nests as
+/// `capture-host`'s `ChildOverlayPanel` inside `capture-unit` (no
+/// underlay, `#1823` deadspace knob, mount-site child-first
+/// `accepted`/`dismissed` ladder), `dropdown-host` excludes
+/// `capture-target` and keeps only the 7 view-level consumers,
+/// closed background dropdowns guard `changed anchor-abs-x/y` on
+/// `if (root.open)`, and no other `ModalDialogHost` mounts a
+/// `Dropdown` consumer.
+#[test]
+#[allow(clippy::too_many_lines)] // one mount grammar + totality walk, kept flat
+fn the_capture_target_dropdown_nests_as_child_and_leaves_dropdown_host_for_views() {
+    let src = blanked_ui("app-window.slint");
+    let span = key_root_span(&src);
+    let key_root = &src.text[span.0..span.1];
+
+    let unit_rel = key_root
+        .find("capture-unit := Rectangle")
+        .expect("capture-unit := Rectangle exists inside key-root");
+    let unit_block = block_after(&src, span.0 + unit_rel);
+    let unit_body = &src.text[unit_block.0..unit_block.1];
+
+    let host_rel = unit_body
+        .find("capture-host := ModalDialogHost")
+        .expect("capture-host := ModalDialogHost is declared in capture-unit");
+    let host_block = block_after(&src, unit_block.0 + host_rel);
+    let host_body = &src.text[host_block.0..host_block.1];
+    assert!(
+        host_body.contains("child-open:") && host_body.contains("child-dismissed =>"),
+        "capture-host carries the #1823 C-4(a) deadspace knob"
+    );
+    let dead_route = block_after(
+        &src,
+        host_block.0
+            + host_body
+                .find("child-dismissed =>")
+                .expect("capture-host routes child-dismissed"),
+    );
+    assert!(
+        src.text[dead_route.0..dead_route.1].contains("DropdownFacts.open = false"),
+        "capture-host's deadspace knob closes only the target dropdown"
+    );
+    for (route_head, parent_seam) in [
+        ("accepted => {", "root.capture_accepted()"),
+        ("dismissed => {", "root.capture_dismiss_requested()"),
+    ] {
+        let route_rel = host_body
+            .find(route_head)
+            .unwrap_or_else(|| panic!("capture-host declares `{route_head}`"));
+        let route_block = block_after(&src, host_block.0 + route_rel);
+        let route_body = &src.text[route_block.0..route_block.1];
+        let child = route_body
+            .find("DropdownFacts.open = false")
+            .unwrap_or_else(|| panic!("capture-host's `{route_head}` closes the child first"));
+        let parent = route_body
+            .find(parent_seam)
+            .unwrap_or_else(|| panic!("capture-host's `{route_head}` falls back to {parent_seam}"));
+        assert!(
+            child < parent,
+            "capture-host's `{route_head}` resolves child-first AT THE MOUNT"
+        );
+    }
+
+    let child_rel = unit_body[host_block.1 - unit_block.0..]
+        .find("ChildOverlayPanel {")
+        .expect("capture-unit declares ChildOverlayPanel after capture-host")
+        + (host_block.1 - unit_block.0);
+    assert!(
+        child_rel > host_rel,
+        "capture-target's ChildOverlayPanel declares after capture-host"
+    );
+    let child_block = block_after(&src, unit_block.0 + child_rel);
+    let child_body = &src.text[child_block.0..child_block.1];
+    for binding in [
+        "anchor-x: DropdownFacts.anchor-x;",
+        "anchor-y: DropdownFacts.anchor-y;",
+        "anchor-width: DropdownFacts.anchor-width;",
+        "anchor-height: DropdownFacts.anchor-height;",
+        "viewport-width: root.width;",
+        "viewport-floor: status.y;",
+        "panel-preferred-width: OverlayMenuWidth.menu-width(DropdownFacts.anchor-width, root.width);",
+        "if (capture-unit.target-open): DropdownFlyout",
+        "root.capture-target-picked(index)",
+    ] {
+        assert!(
+            child_body.contains(binding),
+            "capture-unit's ChildOverlayPanel binds `{binding}`"
+        );
+    }
+    assert!(
+        !child_body.contains("scrim: true"),
+        "capture-unit's ChildOverlayPanel stays underlay-free (light-dismiss family)"
+    );
+    for hook in [
+        "changed open => {",
+        "changed panel-x => {",
+        "changed panel-y => {",
+    ] {
+        let rel = child_body
+            .find(hook)
+            .unwrap_or_else(|| panic!("capture-unit's ChildOverlayPanel declares `{hook}`"));
+        let block = block_after(&src, child_block.0 + rel);
+        let body = &src.text[block.0..block.1];
+        assert!(
+            body.contains("if (self.open)") && body.contains("DropdownFacts.panel-"),
+            "`{hook}` mirrors DropdownFacts.panel-* only while self.open"
+        );
+    }
+
+    // Window-level `dropdown-host` excludes `capture-target` from both
+    // its mount gate and its `row-activated` dispatch arm.
+    let dd_rel = key_root
+        .find("dropdown-host := AnchoredOverlayHost")
+        .expect("dropdown-host exists inside key-root");
+    let dd_gate_start = key_root[..dd_rel]
+        .rfind("if (")
+        .expect("dropdown-host has a conditional mount gate");
+    let dd_gate = &key_root[dd_gate_start..dd_rel];
+    assert!(
+        dd_gate.contains("DropdownFacts.consumer != DropdownConsumer.capture-target"),
+        "dropdown-host's mount gate excludes DropdownConsumer.capture-target"
+    );
+    let dd_block = block_after(&src, span.0 + dd_rel);
+    assert!(
+        !src.text[dd_block.0..dd_block.1].contains("DropdownConsumer.capture-target"),
+        "dropdown-host carries no dead capture-target arm"
+    );
+
+    // Closed background dropdowns never clobber `DropdownFacts.anchor-*`
+    // on resize/reflow.
+    let dd_widget = blanked_ui("widgets/dropdown.slint");
+    for hook in ["changed anchor-abs-x => {", "changed anchor-abs-y => {"] {
+        let at = dd_widget
+            .text
+            .find(hook)
+            .unwrap_or_else(|| panic!("dropdown.slint declares `{hook}`"));
+        let block = block_after(&dd_widget, at);
+        let body = &dd_widget.text[block.0..block.1];
+        assert!(
+            body.contains("if (root.open)"),
+            "dropdown.slint `{hook}` guards anchor-fact writes on `if (root.open)`"
+        );
+    }
+
+    // Modal-dropdown totality walk: only the 5 known UI files host a
+    // `Dropdown`, and among all `ModalDialogHost` bodies in
+    // `app-window.slint`, only `CaptureOverlay` (inside `capture-unit`)
+    // hosts one.
+    let (ui_root, slint_files) = ui_slint_files();
+    let expected_dd_files = [
+        ("compositions/board-bar.slint", 2usize),
+        ("compositions/capture-overlay.slint", 1),
+        ("compositions/habits.slint", 1),
+        ("views/settings-view.slint", 1),
+        ("views/task-view.slint", 2),
+    ];
+    let mut seen_dd_files = 0usize;
+    for path in &slint_files {
+        let rel = path
+            .strip_prefix(&ui_root)
+            .expect("under ui_root")
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel == "widgets/dropdown.slint" {
+            continue;
+        }
+        let file = blanked_ui(&rel);
+        let found = count(&file, "Dropdown {") + count(&file, "inherits Dropdown")
+            - count(&file, "inherits Dropdown {");
+        if let Some((_, expected)) = expected_dd_files.iter().find(|(f, _)| *f == rel) {
+            seen_dd_files += 1;
+            assert_eq!(found, *expected, "{rel} Dropdown consumer count matches");
+        } else {
+            assert_eq!(
+                found, 0,
+                "{rel} introduced a new Dropdown consumer; if modal-embedded it must nest as a ChildOverlayPanel"
+            );
+        }
+    }
+    assert_eq!(seen_dd_files, expected_dd_files.len());
+
+    let modal_heads = host_heads(&src, span, "ModalDialogHost");
+    let dd_host_markers = [
+        "Dropdown {",
+        "BoardBar {",
+        "CaptureOverlay {",
+        "HabitsSection {",
+        "SettingsView {",
+        "SettingsPicker {",
+        "TaskView {",
+    ];
+    let mut capture_overlay_seen = 0usize;
+    for head in modal_heads {
+        let block = block_after(&src, head);
+        let body = &src.text[block.0..block.1];
+        for marker in dd_host_markers {
+            if body.contains(marker) {
+                assert!(
+                    marker == "CaptureOverlay {" && head > unit_block.0 && head < unit_block.1,
+                    "ModalDialogHost at byte {head} mounts Dropdown consumer `{marker}` outside capture-unit"
+                );
+                capture_overlay_seen += 1;
+            }
+        }
+    }
+    assert_eq!(
+        capture_overlay_seen, 1,
+        "exactly one ModalDialogHost (capture-host) mounts CaptureOverlay"
+    );
+
+    // Lifecycle close arms: closing capture clears `DropdownFacts.open`
+    // for `CaptureTarget` in both `adapter/sync.rs` and `adapter/refresh.rs`.
+    for (file, fn_marker) in [
+        ("adapter/sync.rs", "pub(in crate::adapter) fn sync("),
+        ("adapter/refresh.rs", "fn push_capture_target("),
+    ] {
+        let rust = blanked_rust(file);
+        let at = rust
+            .text
+            .find(fn_marker)
+            .unwrap_or_else(|| panic!("{file} defines `{fn_marker}`"));
+        let block = block_after(&rust, at);
+        let body = &rust.text[block.0..block.1];
+        assert!(
+            body.contains("DropdownConsumer::CaptureTarget") && body.contains("set_open(false)"),
+            "{file} `{fn_marker}` clears DropdownFacts.open when capture closes"
         );
     }
 }

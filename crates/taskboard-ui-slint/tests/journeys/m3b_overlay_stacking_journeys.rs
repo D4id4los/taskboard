@@ -378,71 +378,196 @@ fn us2_s3_grid_day_click_lands_in_form_field() {
     });
 }
 
-// -- US-3: the modal + dropdown pair (#813's sanctioned order) --------
+// -- US-3: the modal + dropdown pair (M3b B2d nested child) -----------
 
-/// `us3_s1`: with the capture modal up, its target-board field arms
-/// the ONE generic dropdown host — the deliberately-last mount (#813)
-/// — whose flyout paints and hit-tests above the modal scrim.
+/// Recorded uncovered points inside the capture dialog (captured while
+/// the target dropdown is closed per #1023).
+struct CapturePoints {
+    field: (f32, f32),
+    toggle: (f32, f32),
+    deadspace: (f32, f32),
+}
+
+fn open_capture_recording_points(harness: &mut Harness) -> CapturePoints {
+    harness.driver.set_window_size(1000, 900);
+    harness.driver.advance_time(0);
+    harness.handle.dispatch_action(ActionId::CaptureQuick);
+    harness.driver.advance_time(0);
+    harness.driver.hover_at(1.0, 99_999.0);
+    harness.driver.advance_time(0);
+    assert!(harness.handle.window().get_capture_open());
+
+    let field_el = harness
+        .driver
+        .find_all_by_id("CaptureOverlay::capture-field")
+        .into_iter()
+        .next()
+        .expect("CaptureOverlay::capture-field mounts");
+    let field = support::driver::centre(&field_el);
+
+    let toggle_el = harness
+        .driver
+        .find_by_label("Capture target")
+        .expect("Capture target dropdown mounts");
+    let toggle = support::driver::centre(&toggle_el);
+    let pos = toggle_el.absolute_position();
+    let size = toggle_el.size();
+    // Passive "Target" label directly left of the dropdown inside the
+    // dialog panel: falls through to `ModalDialogHost::deadspace`.
+    let deadspace = (pos.x - 16.0, pos.y + size.height / 2.0);
+
+    CapturePoints {
+        field,
+        toggle,
+        deadspace,
+    }
+}
+
+fn click_capture_target_toggle(harness: &mut Harness, pts: &CapturePoints) {
+    harness.driver.click_at(pts.toggle.0, pts.toggle.1);
+    harness.driver.advance_time(0);
+    harness.driver.advance_time(0);
+}
+
+fn dropdown_open(harness: &Harness) -> bool {
+    harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::DropdownFacts>()
+        .get_open()
+}
+
+/// `us3_s1` (US-3/S1, M3b B2d — R-1 hybrid nested child): with the
+/// capture modal up, its target-board dropdown mounts as the modal's
+/// `ChildOverlayPanel` inside `capture-unit` (no underlay of its own,
+/// excluded from window-level `dropdown-host`). Clicking the capture
+/// text field focuses it and accepts keystrokes in ONE click (while
+/// walk-away closes the dropdown); clicking the toggle closes and
+/// re-opens in one click each; resizing over the Board view never lets
+/// closed background dropdowns clobber `DropdownFacts.anchor-*`.
 #[test]
-fn us3_s1_dropdown_mounts_above_modal_scrim() {
+fn us3_s1_capture_dropdown_mounts_as_nested_child() {
     let (state, _board_a, _board_b, _idx) = crate::journeys_support::two_board_state_pinned();
     support::harness::run_journey(state, move |harness| {
+        // Switch to Board view so `BoardBar`'s closed `Dropdown`s are
+        // mounted behind the capture modal for the resize leg.
+        harness.press(ActionId::NavNextView);
         harness.driver.advance_time(0);
-        harness.handle.dispatch_action(ActionId::CaptureQuick);
-        harness.driver.advance_time(0);
-        assert!(harness.handle.window().get_capture_open());
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Board
+        );
 
-        harness.driver.click_by_label("Capture target");
-        harness.driver.advance_time(0);
-        harness.driver.advance_time(0);
+        let pts = open_capture_recording_points(harness);
+        click_capture_target_toggle(harness, &pts);
 
-        let facts = harness
-            .handle
-            .window()
-            .global::<taskboard_ui_slint::DropdownFacts>();
-        assert!(facts.get_open(), "the field click armed the dropdown host");
+        {
+            let facts = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::DropdownFacts>();
+            assert!(facts.get_open(), "the field click armed the child flyout");
+            assert!(
+                facts.get_consumer() == taskboard_ui_slint::DropdownConsumer::CaptureTarget,
+                "the capture modal's consumer discriminates the flyout"
+            );
+            assert!(
+                harness.handle.window().get_capture_open(),
+                "the modal stays up under the child flyout"
+            );
+            assert!(
+                facts.get_panel_y() >= facts.get_anchor_y() + facts.get_anchor_height() - 0.5,
+                "the child flyout mirrors its placed rect below the anchor"
+            );
+            assert!(
+                facts.get_panel_x() >= 0.0,
+                "the child flyout mirrors a clamped horizontal origin"
+            );
+        }
+
+        // One-click leg (the R-1 hybrid win): no child underlay sits
+        // over `capture-field`, so ONE raw click focuses the text field
+        // immediately, walk-away closes the dropdown, and typing enters
+        // the capture buffer straight away.
+        harness.driver.click_at(pts.field.0, pts.field.1);
+        harness.driver.advance_time(0);
+        harness.type_text("nested draft");
+        harness.driver.advance_time(0);
         assert!(
-            facts.get_consumer() == taskboard_ui_slint::DropdownConsumer::CaptureTarget,
-            "the capture modal's consumer discriminates the flyout"
+            !dropdown_open(harness),
+            "walk-away closed the dropdown on the one-click field focus"
         );
         assert!(
             harness.handle.window().get_capture_open(),
-            "the modal stays up under the flyout"
+            "the capture modal stayed open"
+        );
+        harness.assert_commands(&[]);
+        harness.handle.window().invoke_capture_accepted();
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[taskboard_domain::StateCommand::CaptureTask {
+            title: "nested draft".into(),
+            board: None,
+        }]);
+
+        // Toggle leg: open → one click closes → one click re-opens.
+        click_capture_target_toggle(harness, &pts);
+        assert!(dropdown_open(harness), "the toggle opened the child flyout");
+        click_capture_target_toggle(harness, &pts);
+        assert!(
+            !dropdown_open(harness),
+            "the toggle closed the child flyout in ONE click"
+        );
+        click_capture_target_toggle(harness, &pts);
+        assert!(
+            dropdown_open(harness),
+            "the next toggle click re-opened the child flyout"
+        );
+
+        // Resize anchor-clobber leg (D5): resizing while open over
+        // Board view must keep `DropdownFacts.anchor_y` on the centered
+        // capture modal (never clobbered by closed top-bar `bar-dd`).
+        let anchor_y_before = harness
+            .handle
+            .window()
+            .global::<taskboard_ui_slint::DropdownFacts>()
+            .get_anchor_y();
+        harness.driver.set_window_size(700, 900);
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        let anchor_y_after = harness
+            .handle
+            .window()
+            .global::<taskboard_ui_slint::DropdownFacts>()
+            .get_anchor_y();
+        assert!(
+            dropdown_open(harness),
+            "resizing keeps the capture target dropdown open"
+        );
+        assert!(
+            anchor_y_after > 200.0 && (anchor_y_after - anchor_y_before).abs() < 40.0,
+            "closed background dropdowns must not clobber capture's anchor_y \
+             (before={anchor_y_before}, after={anchor_y_after})"
         );
     });
 }
 
-/// `us3_s2` (#813's behavioral face): with the capture modal up and
-/// its dropdown flyout open, a raw click on a flyout row acts (the
-/// pick lands) and never resolves the modal — no accept, no dismiss.
+/// `us3_s2` (US-3/S2, M3b B2d): with the capture modal up and its
+/// nested target-dropdown child panel open, a raw click on a flyout
+/// row acts (the pick lands), closes the flyout, preserves the modal,
+/// and dispatches no commit command.
 #[test]
 fn us3_s2_flyout_row_click_reaches_row_above_modal() {
     let (state, _board_a, _board_b, idx) = crate::journeys_support::two_board_state_pinned();
     support::harness::run_journey(state, move |harness| {
-        harness.driver.advance_time(0);
-        harness.handle.dispatch_action(ActionId::CaptureQuick);
-        harness.driver.advance_time(0);
-        assert!(harness.handle.window().get_capture_open());
+        let pts = open_capture_recording_points(harness);
+        click_capture_target_toggle(harness, &pts);
+        assert!(dropdown_open(harness));
 
-        harness.driver.click_by_label("Capture target");
-        harness.driver.advance_time(0);
-        harness.driver.advance_time(0);
-        assert!(
-            harness
-                .handle
-                .window()
-                .global::<taskboard_ui_slint::DropdownFacts>()
-                .get_open()
-        );
-
-        // The raw click on the flyout row (hit-tested above the
-        // modal's scrim by the #813 mount order). The row's point
-        // reads the host's mirrored facts, never the element query:
-        // the virtualized ListView's fresh rows report stale geometry
-        // (#1023's class). Rows are space-6 tall (the flyout's
-        // one-space-6 pitch, `dropdown-flyout.slint`); the flyout's
-        // rows ARE the capture options (option 0 is the inbox), so
-        // the row index is the capture index.
+        // The raw click on the flyout row inside `capture-unit`'s
+        // `ChildOverlayPanel` (declared after `capture-host`). The row
+        // point reads the mirrored facts, never an element query on
+        // the virtualized ListView (#1023). Rows are space-6 (24 px)
+        // tall; option 0 is the inbox, so `idx` indexes the flyout row.
         let facts = harness
             .handle
             .window()
@@ -475,12 +600,119 @@ fn us3_s2_flyout_row_click_reaches_row_above_modal() {
             "the row click never resolves the modal (no accept, no \
              dismiss — the modal is untouched)"
         );
+        assert!(!dropdown_open(harness), "the select-close drops the flyout");
+        harness.assert_commands(&[]);
+    });
+}
+
+/// `us3_s2` C-4(a) + scrim + Escape ladder leg (M3b B2d): dead-space
+/// clicks close only the dropdown (`#1823` knob), scrim left-clicks
+/// resolve child-first before `#976`'s edit-kind commit-and-close,
+/// scrim right-clicks resolve child-first without committing, and
+/// Escape resolves dropdown-first before discarding capture.
+#[test]
+fn us3_s2_capture_dropdown_deadspace_scrim_and_escape_ladders() {
+    let (state, _board_a, _board_b, _idx) = crate::journeys_support::two_board_state_pinned();
+    support::harness::run_journey(state, move |harness| {
+        let pts = open_capture_recording_points(harness);
+        harness.type_text("keep draft");
+        harness.driver.advance_time(0);
+        click_capture_target_toggle(harness, &pts);
+        assert!(dropdown_open(harness));
+
+        // 1. Panel dead-space C-4(a) leg (#1823): closes ONLY dropdown;
+        // second dead-space click absorbs silently.
+        harness.driver.click_at(pts.deadspace.0, pts.deadspace.1);
+        harness.driver.advance_time(0);
         assert!(
-            !window
-                .global::<taskboard_ui_slint::DropdownFacts>()
-                .get_open(),
-            "the select-close drops the flyout"
+            !dropdown_open(harness),
+            "dead-space click closes the open target dropdown"
         );
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "dead-space click keeps capture modal open"
+        );
+        harness.assert_commands(&[]);
+
+        harness.driver.click_at(pts.deadspace.0, pts.deadspace.1);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "childless dead-space click absorbs silently"
+        );
+        harness.assert_commands(&[]);
+
+        // 2. Scrim left-click 2-rung ladder: Click 1 closes ONLY the
+        // dropdown (draft NOT committed); Click 2 commits and closes
+        // (#976 edit-kind contract preserved).
+        click_capture_target_toggle(harness, &pts);
+        assert!(dropdown_open(harness));
+        harness.driver.click_at(6.0, 6.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !dropdown_open(harness),
+            "first scrim click closes only the target dropdown"
+        );
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "first scrim click keeps capture modal open"
+        );
+        harness.assert_commands(&[]);
+
+        harness.driver.click_at(6.0, 6.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_capture_open(),
+            "second scrim click closes capture modal"
+        );
+        harness.assert_commands(&[taskboard_domain::StateCommand::CaptureTask {
+            title: "keep draft".into(),
+            board: None,
+        }]);
+
+        // 3. Scrim right-click child-first leg: closes ONLY dropdown
+        // (draft NOT committed).
+        let pts = open_capture_recording_points(harness);
+        harness.type_text("right draft");
+        harness.driver.advance_time(0);
+        click_capture_target_toggle(harness, &pts);
+        assert!(dropdown_open(harness));
+        harness.driver.right_click_at(6.0, 6.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !dropdown_open(harness),
+            "scrim right-click closes only the target dropdown"
+        );
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "scrim right-click keeps capture modal open"
+        );
+        harness.assert_commands(&[]);
+
+        // 4. Escape 2-rung ladder: Escape 1 closes ONLY dropdown;
+        // Escape 2 discards draft and closes capture.
+        click_capture_target_toggle(harness, &pts);
+        assert!(dropdown_open(harness));
+        let esc = taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses");
+        harness.stroke(esc);
+        harness.driver.advance_time(0);
+        assert!(
+            !dropdown_open(harness),
+            "first Escape closes only the target dropdown"
+        );
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "first Escape keeps capture modal open"
+        );
+        harness.assert_commands(&[]);
+
+        harness.stroke(esc);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_capture_open(),
+            "second Escape discards draft and closes capture modal"
+        );
+        harness.assert_commands(&[]);
     });
 }
 

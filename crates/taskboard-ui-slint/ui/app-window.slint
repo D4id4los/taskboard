@@ -1997,10 +1997,11 @@ export component AppWindow inherits Window {
     // this family — they are their owning overlay's nested child
     // panels now (the B1 mount grammar); only the dropdown family
     // keeps the window-level mounts.
-    // Note: `dropdown-host` (AnchoredOverlayHost) is mounted after all
-    // `ModalDialogHost` / `FocusOverlay` mounts below (#813) so dropdown
-    // flyouts hosted inside modal dialogs paint and hit-test above the
-    // modal scrim.
+    // Note: modal-embedded dropdowns nest inside their owning dialog's
+    // gated mount unit as a `ChildOverlayPanel` (M3b B2d: `capture-unit`).
+    // Window-level `dropdown-host` (AnchoredOverlayHost) keeps its last-host
+    // position below (#813) for the 7 view-level dropdown consumers whose
+    // parents scroll or clip (settings Flickable, board bar, task view, habits).
     // The board color strip (UX R-4 D-1, #791): the dismissal
     // underlay first, the panel after — the dropdown group's
     // sibling rule (the later sibling absorbs its own clicks, the
@@ -2275,34 +2276,98 @@ export component AppWindow inherits Window {
         // discard-and-close outside click retires here (the W2
         // migration debt). Escape stays the explicit discard
         // (`capture_dismiss_requested` via the action layer).
-        if (root.capture-open): ModalDialogHost {
-            open: true;
-            title: "Capture";
-            kind: DialogKind.edit;
-            body-preferred-width: Theme.dialog-max-width;
-            walk-stops: 2;
-            viewport-floor: status.y;
-            dismissed => root.capture_dismiss_requested();
-            // US-1/AC-1: the outside click commits AND closes — the
-            // accept seam (commit_capture) commits-and-continues by
-            // Return's grammar, so the scrim's accept resolution
-            // chains the existing dismissal seam after it (the buffer
-            // is already cleared; the empty draft never reaches the
-            // commit). No second accept seam is coined; Escape's
-            // explicit discard is untouched.
-            accepted => {
-                root.capture_accepted();
-                root.capture_dismiss_requested();
+        // M3b B2d (pair P4, #1254): capture modal and its target-board
+        // dropdown share one gated mount unit (`capture-unit`). The target
+        // dropdown nests as an underlay-free `ChildOverlayPanel` declared
+        // after `capture-host` so clicking `capture-field` focuses it in ONE
+        // click, while `capture-host`'s `#1823` deadspace knob and edit-kind
+        // `accepted` / `dismissed` routes resolve child-first AT THE MOUNT.
+        if (root.capture-open): capture-unit := Rectangle {
+            width: 100%;
+            height: 100%;
+            property <bool> target-open:
+                DropdownFacts.open && DropdownFacts.consumer == DropdownConsumer.capture-target;
+            capture-host := ModalDialogHost {
+                open: true;
+                child-open: capture-unit.target-open;
+                title: "Capture";
+                kind: DialogKind.edit;
+                body-preferred-width: Theme.dialog-max-width;
+                walk-stops: 2;
+                viewport-floor: status.y;
+                dismissed => {
+                    if (capture-unit.target-open) {
+                        DropdownFacts.open = false;
+                    } else {
+                        root.capture_dismiss_requested();
+                    }
+                }
+                // US-1/AC-1: the outside click commits AND closes — the
+                // accept seam (commit_capture) commits-and-continues by
+                // Return's grammar, so the scrim's accept resolution
+                // chains the existing dismissal seam after it (the buffer
+                // is already cleared; the empty draft never reaches the
+                // commit). No second accept seam is coined; Escape's
+                // explicit discard is untouched. With the target dropdown
+                // open, resolve child-first AT THE MOUNT so the first
+                // scrim click neither commits nor closes capture.
+                accepted => {
+                    if (capture-unit.target-open) {
+                        DropdownFacts.open = false;
+                    } else {
+                        root.capture_accepted();
+                        root.capture_dismiss_requested();
+                    }
+                }
+                child-dismissed => {
+                    DropdownFacts.open = false;
+                }
+                CaptureOverlay {
+                    initial-text: root.capture-initial-text;
+                    target-rows: root.capture-target-rows;
+                    target-index: root.capture-target-index;
+                    target-label: root.capture-target-label;
+                    target-is-inbox: root.capture-target-is-inbox;
+                    capture-edited(text) => root.capture-text-edited(text);
+                    capture_accepted() => root.capture_accepted();
+                    capture-target-picked(i) => root.capture-target-picked(i);
+                }
             }
-            CaptureOverlay {
-                initial-text: root.capture-initial-text;
-                target-rows: root.capture-target-rows;
-                target-index: root.capture-target-index;
-                target-label: root.capture-target-label;
-                target-is-inbox: root.capture-target-is-inbox;
-                capture-edited(text) => root.capture-text-edited(text);
-                capture_accepted() => root.capture_accepted();
-                capture-target-picked(i) => root.capture-target-picked(i);
+            ChildOverlayPanel {
+                open: capture-unit.target-open;
+                anchor-x: DropdownFacts.anchor-x;
+                anchor-y: DropdownFacts.anchor-y;
+                anchor-width: DropdownFacts.anchor-width;
+                anchor-height: DropdownFacts.anchor-height;
+                viewport-width: root.width;
+                viewport-floor: status.y;
+                panel-preferred-width: OverlayMenuWidth.menu-width(DropdownFacts.anchor-width, root.width);
+                changed open => {
+                    if (self.open) {
+                        DropdownFacts.panel-x = self.panel-x;
+                        DropdownFacts.panel-y = self.panel-y;
+                    }
+                }
+                changed panel-x => {
+                    if (self.open) {
+                        DropdownFacts.panel-x = self.panel-x;
+                    }
+                }
+                changed panel-y => {
+                    if (self.open) {
+                        DropdownFacts.panel-y = self.panel-y;
+                    }
+                }
+                if (capture-unit.target-open): DropdownFlyout {
+                    rows: root.capture-target-rows;
+                    width: OverlayMenuWidth.menu-width(DropdownFacts.anchor-width, root.width);
+                    row-activated(index) => {
+                        root.capture-target-picked(index);
+                    }
+                    row-unhovered() => {
+                        TooltipState.unhover();
+                    }
+                }
             }
         }
         // M5 (overlay migration): the recurrence editor on the
@@ -2583,12 +2648,14 @@ export component AppWindow inherits Window {
                 stop-clicked() => root.focus-stop-clicked();
             }
         }
-        // The ONE generic dropdown flyout mount (round-9 chunk 15,
-        // lifted above all ModalDialogHost / FocusOverlay mounts in
-        // #813 so dropdowns inside modals paint and hit-test above the
-        // modal scrim). ActionMenu modal-takeover closes DropdownFacts
-        // explicitly in Rust (`effects.rs` / `seams/context.rs`).
-        if (DropdownFacts.open): dropdown-host := AnchoredOverlayHost {
+        // The ONE generic dropdown flyout mount for the 7 view-level
+        // consumers whose parents scroll or clip (round-9 chunk 15; keeps
+        // its last-host position from #813). Modal-embedded dropdowns
+        // (`capture-target`) nest as child panels inside their owning modal's
+        // mount unit (M3b B2d) and are excluded from this gate. ActionMenu
+        // modal-takeover closes DropdownFacts explicitly in Rust (`effects.rs`
+        // / `seams/context.rs`).
+        if (DropdownFacts.open && DropdownFacts.consumer != DropdownConsumer.capture-target): dropdown-host := AnchoredOverlayHost {
             open: true;
             anchor-x: DropdownFacts.anchor-x;
             anchor-y: DropdownFacts.anchor-y;
@@ -2624,8 +2691,6 @@ export component AppWindow inherits Window {
                         root.board-bar-segment-activated(index);
                     } else if (DropdownFacts.consumer == DropdownConsumer.board-archived) {
                         root.board-bar-archived-activated(index);
-                    } else if (DropdownFacts.consumer == DropdownConsumer.capture-target) {
-                        root.capture-target-picked(index);
                     } else if (DropdownFacts.consumer == DropdownConsumer.habit-create-board) {
                         root.habits-create-board-picked(index);
                     } else {
