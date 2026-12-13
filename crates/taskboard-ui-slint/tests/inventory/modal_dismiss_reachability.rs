@@ -188,6 +188,7 @@ enum ModalSurface {
     HabitQuota,
     HabitEditor,
     DescriptionEditor,
+    CascadeConfirm,
 }
 
 const ALL_MODAL_SURFACES: &[ModalSurface] = &[
@@ -211,6 +212,7 @@ const ALL_MODAL_SURFACES: &[ModalSurface] = &[
     ModalSurface::HabitHistory,
     ModalSurface::HabitQuota,
     ModalSurface::HabitEditor,
+    ModalSurface::CascadeConfirm,
     // M3b-3c (#691): the armed description editor resting at
     // editor-Normal — the flow-mounted pattern (the scope reads the
     // flow + the editor focus + the preset, never a shell boolean).
@@ -251,7 +253,10 @@ impl ModalSurface {
             | Self::HabitHistory
             | Self::HabitQuota
             | Self::HabitEditor
-            | Self::UndoPicker => &[ActionId::MenuDismiss],
+            | Self::UndoPicker
+            // The cascade confirm overlay (#700 chunk 2): the shared
+            // modal-dismiss rung routes the cancel funnel.
+            | Self::CascadeConfirm => &[ActionId::MenuDismiss],
             Self::FocusMode => &[ActionId::FocusModeToggle, ActionId::MenuDismiss],
             Self::TrackEntries | Self::TrackEntryForm => &[ActionId::TaskTrackEntryDismiss],
             Self::ReviewWalk | Self::ReviewPlanner => &[ActionId::ReviewWalkBack],
@@ -287,6 +292,7 @@ impl ModalSurface {
                 | Self::HabitEditor
                 | Self::BoardColorPick
                 | Self::UndoPicker
+                | Self::CascadeConfirm
         )
     }
 
@@ -342,6 +348,10 @@ impl ModalSurface {
             Self::Labels => &[FlowTag::Labels],
             Self::ExportDialog => {
                 shell.export_dialog = true;
+                &[]
+            }
+            Self::CascadeConfirm => {
+                shell.cascade_confirm = true;
                 &[]
             }
             Self::NotificationSurface => {
@@ -553,7 +563,25 @@ fn run_with_preset(
     escape_board: bool,
     body: impl FnOnce(&mut Harness) + Send + 'static,
 ) {
-    let settings = preset_settings(preset);
+    run_with_preset_settings(state, preset, preset_settings(preset), escape_board, body);
+}
+
+/// The settings-hand-over variant (the cascade overlay's connectors —
+/// the fold's account cards): the keymap fields stay the preset's own
+/// (the caller's `settings` never overrides them), the clock stays
+/// pinned by `preset_settings` when the caller builds on it.
+fn run_with_preset_settings(
+    state: AppState,
+    preset: Preset,
+    settings: UiSettings,
+    escape_board: bool,
+    body: impl FnOnce(&mut Harness) + Send + 'static,
+) {
+    let settings = UiSettings {
+        keymap: Keymap::from_preset(preset),
+        keymap_preset: preset,
+        ..settings
+    };
     support::driver::run(
         DriverOptions {
             headless_renderer: crate::HEADLESS_RENDERER,
@@ -1013,6 +1041,52 @@ fn probe_raw_stroke_once(
                 harness.stroke(stroke);
                 harness.driver.advance_time(0);
                 let closed = !harness.handle.window().get_board_color_strip_open();
+                record_outcome(
+                    &out,
+                    surface,
+                    preset,
+                    stroke_label,
+                    closed,
+                    harness.engine.drain(),
+                );
+            });
+        }
+        ModalSurface::CascadeConfirm => {
+            // The cascade confirm overlay (#700 chunk 2): the armed
+            // bound account on the settings view — raw Escape (and the
+            // Emacs Ctrl+g alternate) dismisses with zero commands.
+            let mut state = AppState::default();
+            crate::journeys_support::state_board(
+                &mut state,
+                uuid::Uuid::new_v4(),
+                "bound",
+                Some("work"),
+            );
+            let settings = UiSettings {
+                connectors: vec![crate::journeys_support::connector_row("work")],
+                ..preset_settings(preset)
+            };
+            run_with_preset_settings(state, preset, settings, true, move |harness| {
+                harness.handle.dispatch_action(ActionId::AppSettings);
+                harness.driver.advance_time(0);
+                let _ = harness.drain_requests();
+                harness.handle.window().invoke_settings_remove_clicked(0);
+                harness.driver.advance_time(0);
+                assert!(
+                    harness
+                        .handle
+                        .window()
+                        .global::<taskboard_ui_slint::SettingsFacts>()
+                        .get_cascade_open(),
+                    "cascade overlay opened"
+                );
+                harness.stroke(stroke);
+                harness.driver.advance_time(0);
+                let closed = !harness
+                    .handle
+                    .window()
+                    .global::<taskboard_ui_slint::SettingsFacts>()
+                    .get_cascade_open();
                 record_outcome(
                     &out,
                     surface,
