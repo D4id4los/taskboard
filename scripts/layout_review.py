@@ -10,7 +10,7 @@ code is 0 whenever the run completes; nonzero only for tool errors
 (unreadable corpus, manifest mismatch).
 
 Usage:
-    layout_review.py <goldens-dir> [--out findings.toml]
+    layout_review.py <goldens-dir> [--geometry] [--out findings.toml]
     layout_review.py --emit-md <findings.toml> <report.md>
     layout_review.py --self-test
 
@@ -26,12 +26,37 @@ Invariant catalogue (plan §3, tier-2 additions per the analyzer-invariant-tier2
     I1  icon-size conformance— icon bounding boxes vs Theme.icon-size
                                  12 logical px ±2 (tier 2, #1409; scope:
                                  icon-probe-* goldens only)
+
+Geometry invariants (atlas chunk 4, #1411; reported only under --geometry
+and only for goldens carrying a committed <stem>.geometry.toml sidecar —
+a golden without one behaves exactly as today):
+    G1  target-size floor    — interactive-role elements below the 32
+                                 design-logical px floor on min(w, h)
+                                 (#1460's recorded debt; graded fix-later
+                                 per the 2026-12-12 operator ruling)
+    G2  space-ladder gaps    — exact inter-element sibling gaps off the
+                                 space-* ladder (the sidecar truth behind
+                                 the pixel-band estimate A2 approximates)
+    G3  window-boundary      — element rects crossing the window
+        overflow               boundary (the defect class C1's structural
+                                 exemption cannot see: a bottom run spanning
+                                 > 30% of its edge drops before
+                                 classification)
+
+Coordinate-space law (the sidecar contract): element rects are WINDOW px —
+the same space the PNG pixels live in (the testing platform's scale
+factor is 1; tests/goldens/manifest.toml's header records the semantics).
+Everything compared against a design-logical constant divides by the
+manifest scale first (G1's floor, G2's ladder, G3's reported
+design-logical distance); the element-vs-pixel cross-checks themselves
+are conversion-free.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -288,6 +313,35 @@ SPECK_EXTENT_MAX = 4
 C1_CLASSIFICATIONS = ("real-clip", "thumb", "chrome-speck")
 
 # ---------------------------------------------------------------------------
+# Geometry-mode thresholds (atlas chunk 4, #1411): sidecar-derived invariants
+# over the committed <stem>.geometry.toml files. All rect math is window px
+# (the pixel space — platform scale factor 1); ÷ scale appears only where a
+# design-logical constant is compared (G1's floor, G2's ladder, G3's reported
+# distance). The epsilon absorbs the float round-trip of the dumper's
+# 3-decimal rect format at every "reaches"/"crosses" predicate.
+
+GEOM_EPS_PX = 0.5
+
+# G1 (#1460): the interactive-role floor — roles, never label/type heuristics
+# (exactly the driver's four interactive predicates,
+# tests/support/driver.rs). A non-interactive row below the floor is not a
+# finding; the floor is design-logical (rect ÷ manifest scale).
+G1_INTERACTIVE_ROLES = ("Button", "TextInput", "RadioButton", "Slider")
+G1_FLOOR_LOGICAL = 32.0
+
+# G2: a sibling gap is compliant when gap ÷ scale sits within this tolerance
+# of a space-* rung; gaps above the inter-section ceiling
+# (SECTION_GAP_CEIL_LOGICAL × scale window px — A2's own law) are section
+# breaks, never judged.
+G2_RUNG_TOL_LOGICAL = 0.5
+
+# G2 band-grouping epsilons (chunk-4 plan D6): a row joins a band when their
+# cross-axis intervals overlap by more than BAND_OVERLAP_EPS; a pair whose
+# axis intervals overlap or touch (gap ≤ GAP_TOUCH_EPS) is not a gap.
+BAND_OVERLAP_EPS = 1e-9
+GAP_TOUCH_EPS = 1e-6
+
+# ---------------------------------------------------------------------------
 
 
 def read_manifest(goldens_dir: Path) -> list[dict]:
@@ -304,6 +358,27 @@ def load_golden(goldens_dir: Path, name: str) -> np.ndarray:
     if not path.exists():
         raise SystemExit(f"tool error: golden {name} missing at {path}")
     return np.asarray(Image.open(path).convert("RGB"), dtype=np.int16)
+
+
+def load_sidecar(goldens_dir: Path, name: str) -> tuple[dict | None, str | None]:
+    """The atlas sidecar reader (chunk-4 plan D3): the committed
+    `<stem>.geometry.toml` beside the PNG, parsed with tomllib.
+
+    Returns (sidecar, note). Absent sidecar → (None, None) — that golden's
+    behaviour is exactly the pre-geometry pixel run. A malformed sidecar
+    yields (None, note) naming the file; the note becomes a [[skip]] row
+    (the honest-skip mechanism) instead of a tool crash — parse validity of
+    the committed corpus is already pinned on the Rust side (the atlas
+    suite's bijection/parse tests)."""
+    path = goldens_dir / f"{name}.geometry.toml"
+    if not path.exists():
+        return None, None
+    try:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    except tomllib.TOMLDecodeError as exc:
+        return None, f"geometry sidecar unreadable ({exc}): {path.name}"
+    return data, None
 
 
 def content_mask(rgb: np.ndarray) -> np.ndarray:
@@ -979,6 +1054,171 @@ def detect_i1(
 
 
 # ---------------------------------------------------------------------------
+# Geometry-mode detectors (atlas chunk 4, #1411). Each consumes one parsed
+# sidecar (load_sidecar) — the `axes` header dict and the [[element]] rows —
+# and returns raw finding dicts in the shared shape. Coordinate-space law
+# (module docstring): rects and window bounds are window px; ÷ scale only at
+# design-logical comparisons.
+
+
+def _row_name(el: dict) -> str:
+    """A sidecar row's display name: the accessible label, falling back to
+    the qualified id (the dumper drops rows carrying neither)."""
+    return el.get("label") or el.get("id") or ""
+
+
+def _axis_interval(r: dict, axis: str) -> tuple[float, float]:
+    """The rect's [start, end) interval along `axis`, in window px."""
+    dim = "h" if axis == "y" else "w"
+    return r[axis], r[axis] + r[dim]
+
+
+def _axis_bands(elements: list[dict], axis: str) -> list[list[dict]]:
+    """G2's sibling approximation (chunk-4 plan D6 — the sidecar format is
+    flat, so "siblings" is a geometric approximation, stated as such):
+    along `axis`, rows group into bands by overlap of their cross-axis
+    intervals. Greedy and deterministic: rows sorted by cross-axis start
+    join the first band whose span they overlap by more than
+    BAND_OVERLAP_EPS, extending the band's span; rows inside a band sort
+    along `axis` (stable — equal keys keep the sidecar's committed order).
+    One function serves both axes; no per-axis copies."""
+    cross = "x" if axis == "y" else "y"
+    cross_dim = "w" if cross == "x" else "h"
+    bands: list[dict] = []  # {"lo", "hi": cross-axis span; "rows": [...]}
+    for el in sorted(elements, key=lambda e: e["rect"][cross]):
+        r = el["rect"]
+        lo, hi = r[cross], r[cross] + r[cross_dim]
+        for band in bands:
+            if min(band["hi"], hi) - max(band["lo"], lo) > BAND_OVERLAP_EPS:
+                band["lo"] = min(band["lo"], lo)
+                band["hi"] = max(band["hi"], hi)
+                band["rows"].append(el)
+                break
+        else:
+            bands.append({"lo": lo, "hi": hi, "rows": [el]})
+    for band in bands:
+        band["rows"].sort(key=lambda e: e["rect"][axis])
+    return [band["rows"] for band in bands]
+
+
+def detect_g1(elements: list[dict], scale: float) -> list[dict]:
+    """INV-G1 target-size floor (chunk-4 plan D5; #1460): interactive-role
+    rows below the 32 design-logical px floor on min(w, h) — the role
+    vocabulary is exactly the driver's four interactive predicates, never
+    label/type heuristics. Graded fix-later (operator ruling 2026-12-12):
+    measurement infrastructure; the sub-32px disposition stays #1460's."""
+    findings = []
+    for el in elements:
+        if el.get("role") not in G1_INTERACTIVE_ROLES:
+            continue
+        r = el["rect"]
+        measured = min(r["w"], r["h"])
+        if measured / scale >= G1_FLOOR_LOGICAL:
+            continue
+        findings.append(
+            {
+                "invariant": "G1",
+                "region": (r["x"], r["y"], r["w"], r["h"]),
+                "metric": f"{el.get('role')} '{_row_name(el)}' measures "
+                f"{measured:.1f} window px on its min dimension "
+                f"({measured / scale:.1f} design-logical)",
+                "threshold": f"interactive-role floor {G1_FLOOR_LOGICAL:.0f} design-logical "
+                f"px on min(w, h) ÷ scale {scale}; roles {G1_INTERACTIVE_ROLES}",
+            }
+        )
+    return findings
+
+
+def detect_g2(elements: list[dict], scale: float, axes: dict) -> list[dict]:
+    """INV-G2 space-ladder gaps (chunk-4 plan D6): for each band of
+    _axis_bands, consecutive-row pairs are candidates; the pair's gap
+    (window px) is compliant iff gap ÷ scale sits within
+    G2_RUNG_TOL_LOGICAL of some SPACE_LADDER rung. Overlapping/touching
+    axis intervals are not gaps; gaps above the inter-section ceiling
+    (96 × scale) are section breaks, never judged. Graded fix-later:
+    advisory spacing data — the off-ladder families are #1885's, and
+    threshold recalibration is out of scope for this round."""
+    findings = []
+    for axis in ("y", "x"):
+        for rows in _axis_bands(elements, axis):
+            for a, b in zip(rows, rows[1:]):
+                a_lo, a_hi = _axis_interval(a["rect"], axis)
+                b_lo, _b_hi = _axis_interval(b["rect"], axis)
+                gap = b_lo - a_hi
+                if gap <= GAP_TOUCH_EPS:
+                    continue  # overlap/touch — not a gap
+                if gap > SECTION_GAP_CEIL_LOGICAL * scale:
+                    continue  # inter-section break (A2's ceiling law)
+                logical_gap = gap / scale
+                if any(
+                    abs(logical_gap - rung) <= G2_RUNG_TOL_LOGICAL
+                    for rung in SPACE_LADDER
+                ):
+                    continue
+                nearest = min(SPACE_LADDER, key=lambda rung: abs(logical_gap - rung))
+                if axis == "y":
+                    region = (0.0, a_hi, float(axes["width"]), float(max(1, round(gap))))
+                else:
+                    region = (a_hi, 0.0, float(max(1, round(gap))), float(axes["height"]))
+                findings.append(
+                    {
+                        "invariant": "G2",
+                        "region": region,
+                        "metric": f"off-ladder gap {gap:.1f} window px "
+                        f"({logical_gap:.1f} design-logical; nearest rung {nearest}) "
+                        f"between '{_row_name(a)}' and '{_row_name(b)}' "
+                        f"along the {axis} axis",
+                        "threshold": f"sibling gap within {G2_RUNG_TOL_LOGICAL} logical px "
+                        f"of a space-* rung {SPACE_LADDER} (gap ÷ scale {scale}); ceiling "
+                        f"{SECTION_GAP_CEIL_LOGICAL:.0f} × scale skips inter-section breaks",
+                    }
+                )
+    return findings
+
+
+def detect_g3(elements: list[dict], axes: dict, scale: float) -> list[dict]:
+    """INV-G3 window-boundary overflow (chunk-4 plan D10 — a recorded
+    deviation from dispatch §2.5, added because the dispatcher's known
+    2.0-scale defect is unreachable by C1: its bottom run spans > 30% of
+    the edge and drops under the structural exemption before
+    classification): an element rect crossing the window boundary is one
+    finding. The metric names every crossed boundary with the overflow in
+    window px AND design-logical px; the region is the rect clipped to the
+    window. Graded fix-later (the corpus's live case is #1884)."""
+    findings = []
+    for el in elements:
+        r = el["rect"]
+        crossed = []
+        if r["x"] < -GEOM_EPS_PX:
+            crossed.append(("left", -r["x"]))
+        if r["y"] < -GEOM_EPS_PX:
+            crossed.append(("top", -r["y"]))
+        if r["x"] + r["w"] > axes["width"] + GEOM_EPS_PX:
+            crossed.append(("right", r["x"] + r["w"] - axes["width"]))
+        if r["y"] + r["h"] > axes["height"] + GEOM_EPS_PX:
+            crossed.append(("bottom", r["y"] + r["h"] - axes["height"]))
+        if not crossed:
+            continue
+        x0, y0 = max(r["x"], 0.0), max(r["y"], 0.0)
+        x1 = min(r["x"] + r["w"], float(axes["width"]))
+        y1 = min(r["y"] + r["h"], float(axes["height"]))
+        detail = "; ".join(
+            f"{side} by {dist:.1f} window px ({dist / scale:.1f} design-logical)"
+            for side, dist in crossed
+        )
+        findings.append(
+            {
+                "invariant": "G3",
+                "region": (x0, y0, x1 - x0, y1 - y0),
+                "metric": f"'{_row_name(el)}' rect overflows the window — {detail}",
+                "threshold": f"any rect boundary past the window edge beyond "
+                f"{GEOM_EPS_PX} window px (the C1 structural-exemption blind spot)",
+            }
+        )
+    return findings
+
+
+# ---------------------------------------------------------------------------
 
 
 def logical(region: tuple[int, int, int, int], scale: float) -> dict:
@@ -1081,7 +1321,9 @@ def analyze_golden(
     return findings, skips
 
 
-def run(goldens_dir: Path, out: Path | None) -> tuple[list[dict], list[dict]]:
+def run(
+    goldens_dir: Path, out: Path | None, geometry: bool = False
+) -> tuple[list[dict], list[dict]]:
     manifest = read_manifest(goldens_dir)
     all_findings: list[dict] = []
     skips: list[dict] = []
@@ -1089,7 +1331,24 @@ def run(goldens_dir: Path, out: Path | None) -> tuple[list[dict], list[dict]]:
         name = entry["name"]
         scale = float(entry["axes"]["scale"])
         rgb = load_golden(goldens_dir, name)
+        sidecar, note = load_sidecar(goldens_dir, name) if geometry else (None, None)
+        if note:
+            skips.append({"golden": name, "note": note})
         fs, sk = analyze_golden(rgb, scale, name)
+        if sidecar is not None:
+            # Geometry mode (chunk 4): the sidecar-derived findings ride the
+            # same emission path below; the pixel detectors above and their
+            # findings are untouched.
+            elements = sidecar.get("element", [])
+            axes = sidecar["axes"]
+            geo = (
+                detect_g1(elements, scale)
+                + detect_g2(elements, scale, axes)
+                + detect_g3(elements, axes, scale)
+            )
+            for f in geo:
+                f["grade"] = grade_for(f, name)
+            fs += geo
         for f in fs:
             all_findings.append(
                 {
@@ -1161,7 +1420,7 @@ def emit_md(
         data = tomllib.load(f)
     findings = data.get("finding", [])
     skips = data.get("skip", [])
-    invariants = ["A1", "A2", "T1", "M1", "C1", "Q1", "I1"]
+    invariants = ["A1", "A2", "T1", "M1", "C1", "Q1", "I1", "G1", "G2", "G3"]
     grades = ["accept-as-legacy", "fix-now", "fix-later"]
     by: dict[tuple[str, str], int] = {}
     for fnd in findings:
@@ -1217,10 +1476,22 @@ def emit_md(
     out.append("- **Posture**: advisory-first (binding, plan D6). This report is data,"
     " not a gate — the analyzer reports; it never gates. No CI wiring, no"
     " nextest test, no pre-commit hook references this tool.")
+    has_geometry = any(fnd["invariant"] in ("G1", "G2", "G3") for fnd in findings)
+    if has_geometry:
+        out.append("- **Geometry mode** (atlas chunk 4, #1411): this run consumed the"
+        " committed `<stem>.geometry.toml` sidecars (`--geometry`). G1/G2/G3"
+        " rows are sidecar-derived element-rect findings — window px, with"
+        " design-logical comparisons dividing by the manifest scale; the"
+        " pixel catalogue above is unchanged. A golden without a sidecar"
+        " contributes pixel findings only.")
+        out.append("")
     out.append("- **Run command**:")
     out.append("")
     out.append("  ```sh")
-    out.append(f"  scripts/layout_review.py {goldens_dir} \\")
+    out.append(
+        f"  scripts/layout_review.py {goldens_dir} "
+        + ("--geometry \\" if has_geometry else "\\")
+    )
     out.append(f"      --out .artifacts/reports/{findings_path.name}")
     out.append("  ```")
     out.append("")
@@ -1396,6 +1667,75 @@ def _canvas(w: int, h: int, bg=(29, 32, 40)) -> Image.Image:
 
 def _rect(im: Image.Image, x0, y0, x1, y1, color=(200, 200, 200)) -> None:
     im.paste(color, (x0, y0, x1 + 1, y1 + 1))
+
+
+def _sidecar_text(
+    name: str, scale: float, w: int, h: int, elements: list[dict]
+) -> str:
+    """A minimal committed-shape sidecar for the geometry pins: the atlas
+    dumper's header block + [[element]] rows (3-decimal rects, like the
+    dumper's renderer)."""
+    lines = [
+        f'name = "{name}"',
+        f"axes = {{ scale = {scale}, width = {w}, height = {h} }}",
+        f"window = {{ logical-width = {w / scale}, logical-height = {h / scale} }}",
+        "reachable = true",
+        'capture = "2026-12-13"',
+    ]
+    for el in elements:
+        r = el["rect"]
+        lines += [
+            "",
+            "[[element]]",
+            f'id = "{el.get("id", "")}"',
+            f'label = "{el.get("label", "")}"',
+            f'role = "{el.get("role", "None")}"',
+            f'type = "{el.get("type", "")}"',
+            "rect = {{ x = {:.3f}, y = {:.3f}, w = {:.3f}, h = {:.3f} }}".format(
+                r["x"], r["y"], r["w"], r["h"]
+            ),
+            f"opacity = {el.get('opacity', 1.0):.3f}",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def _geometry_fixture(
+    tmp: Path,
+    name: str,
+    scale: float,
+    elements: list[dict],
+    canvas: Image.Image | None = None,
+) -> dict:
+    """A constructed one-golden corpus dir for the geometry pins (manifest +
+    PNG + sidecar, the run()-loadable shape); returns the parsed sidecar."""
+    if canvas is None:
+        canvas = _canvas(200, 200)
+    w, h = canvas.size
+    tmp.mkdir(parents=True, exist_ok=True)
+    canvas.save(tmp / f"{name}.png")
+    (tmp / f"{name}.geometry.toml").write_text(
+        _sidecar_text(name, scale, w, h, elements), encoding="utf-8"
+    )
+    (tmp / "manifest.toml").write_text(
+        f'[[golden]]\nname = "{name}"\n'
+        f"axes = {{ scale = {scale}, width = {w}, height = {h} }}\n",
+        encoding="utf-8",
+    )
+    sidecar, _note = load_sidecar(tmp, name)
+    assert sidecar is not None
+    return sidecar
+
+
+def _el(label: str, role: str, type_: str, x, y, w, h) -> dict:
+    """One sidecar element row for the geometry pins."""
+    return {
+        "id": "",
+        "label": label,
+        "role": role,
+        "type": type_,
+        "rect": {"x": x, "y": y, "w": w, "h": h},
+        "opacity": 1.0,
+    }
 
 
 def self_test() -> bool:
@@ -1770,6 +2110,168 @@ def self_test() -> bool:
         and fs[0]["grade"] == "fix-later",
     )
 
+    # --- G1 target-size floor (geometry pins run on constructed sidecar
+    # corpora in a tempdir: reader + detectors together) ---------------------
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        sc = _geometry_fixture(
+            tmp,
+            "g1-pin",
+            1.0,
+            [_el("Ok", "Button", "Button", 10, 10, 180, 32)],
+        )
+        fs = detect_g1(sc["element"], 1.0)
+        check("G1 compliant (Button min dim = 32 design-logical) → no G1 finding", not fs)
+
+        sc = _geometry_fixture(
+            tmp,
+            "g1-pin",
+            1.0,
+            [
+                _el("Ok", "Button", "Button", 10, 10, 180, 24),
+                _el("hint", "Text", "RoleText", 10, 40, 180, 24),
+            ],
+        )
+        fs = detect_g1(sc["element"], 1.0)
+        check(
+            "G1 violating (Button 180×24) → one finding at the button's rect;"
+            " role guard (Text at 24 px) → none",
+            len(fs) == 1 and fs[0]["region"] == (10, 10, 180, 24),
+        )
+
+        sc = _geometry_fixture(
+            tmp,
+            "g1-scale",
+            1.5,
+            [_el("b", "Button", "Button", 10, 10, 180, 48)],
+        )
+        fs = detect_g1(sc["element"], 1.5)
+        check("G1 scale pin (48 window px ÷ 1.5 = 32 design-logical) → no finding", not fs)
+        sc = _geometry_fixture(
+            tmp,
+            "g1-scale",
+            1.5,
+            [_el("b", "Button", "Button", 10, 10, 180, 47.9)],
+        )
+        fs = detect_g1(sc["element"], 1.5)
+        check("G1 scale pin (47.9 ÷ 1.5 < 32) → one finding", len(fs) == 1)
+
+        # --- G2 space-ladder gaps ---------------------------------------------
+        sc = _geometry_fixture(
+            tmp,
+            "g2-pin",
+            1.0,
+            [_el("a", "None", "Band", 10, 10, 180, 40), _el("b", "None", "Band", 10, 66, 180, 40)],
+        )
+        fs = detect_g2(sc["element"], 1.0, sc["axes"])
+        check("G2 compliant (16-px rung gap) → no G2 finding", not fs)
+
+        sc = _geometry_fixture(
+            tmp,
+            "g2-pin",
+            1.0,
+            [_el("a", "None", "Band", 10, 10, 180, 40), _el("b", "None", "Band", 10, 68, 180, 40)],
+        )
+        fs = detect_g2(sc["element"], 1.0, sc["axes"])
+        check(
+            "G2 violating (18-px design-logical gap) → one finding on the gap band",
+            len(fs) == 1 and fs[0]["region"] == (0.0, 50.0, 200.0, 18.0),
+        )
+
+        sc = _geometry_fixture(
+            tmp,
+            "g2-pin",
+            1.0,
+            [_el("a", "None", "Band", 10, 10, 180, 40), _el("b", "None", "Band", 10, 40, 180, 40)],
+        )
+        fs = detect_g2(sc["element"], 1.0, sc["axes"])
+        check("G2 overlap exclusion (b starts inside a) → no G2 finding", not fs)
+
+        sc = _geometry_fixture(
+            tmp,
+            "g2-pin",
+            1.0,
+            [_el("a", "None", "Band", 10, 10, 180, 40), _el("b", "None", "Band", 10, 50, 180, 40)],
+        )
+        fs = detect_g2(sc["element"], 1.0, sc["axes"])
+        check("G2 touch exclusion (b flush at a's end) → no G2 finding", not fs)
+
+        sc = _geometry_fixture(
+            tmp,
+            "g2-pin",
+            1.0,
+            [_el("a", "None", "Band", 10, 10, 180, 40), _el("b", "None", "Band", 10, 150, 180, 40)],
+        )
+        fs = detect_g2(sc["element"], 1.0, sc["axes"])
+        check("G2 ceiling exclusion (100-px gap > 96 × scale) → no G2 finding", not fs)
+
+        # --- G3 window-boundary overflow ---------------------------------------
+        sc = _geometry_fixture(
+            tmp,
+            "g3-pin",
+            2.0,
+            [_el("inside", "None", "Panel", 20, 20, 100, 100)],
+        )
+        fs = detect_g3(sc["element"], sc["axes"], 2.0)
+        check("G3 inside (rect fully within the window) → no G3 finding", not fs)
+
+        # exact fit: a rect ending exactly at the window edge is legal
+        # placement, not an overflow (the GEOM_EPS_PX boundary)
+        sc = _geometry_fixture(
+            tmp,
+            "g3-pin",
+            2.0,
+            [_el("exact", "None", "Panel", 0, 0, 200, 200)],
+        )
+        fs = detect_g3(sc["element"], sc["axes"], 2.0)
+        check("G3 exact fit (rect == window, EPS boundary) → no G3 finding", not fs)
+
+        # the corpus's live case (task-view-2.0-900, #1884): rule-list ends
+        # 38 window px past the bottom = 19 design-logical; region clips to
+        # the window
+        sc = _geometry_fixture(
+            tmp,
+            "g3-pin",
+            2.0,
+            [_el("", "None", "RuleList", 16, 778, 968, 160)],
+            canvas=_canvas(1000, 900),
+        )
+        fs = detect_g3(sc["element"], sc["axes"], 2.0)
+        check(
+            "G3 overflow (bottom +38 window px at scale 2.0) → one finding,"
+            " region clipped to the window",
+            len(fs) == 1 and fs[0]["region"] == (16.0, 778.0, 968.0, 122.0),
+        )
+
+        # --- emit-md run command (the report must state the command that
+        # reproduces it): --geometry appears in the emitted run command
+        # iff the findings carry G rows ---------------------------------
+        _geometry_fixture(
+            tmp,
+            "emitmd-pin",
+            1.0,
+            [_el("b", "Button", "Button", 10, 10, 180, 24)],
+        )
+        geo_toml = tmp / "emitmd-geo.toml"
+        run(tmp, geo_toml, geometry=True)
+        geo_md = tmp / "emitmd-geo.md"
+        emit_md(geo_toml, geo_md, str(tmp))
+        plain_toml = tmp / "emitmd-plain.toml"
+        run(tmp, plain_toml, geometry=False)
+        plain_md = tmp / "emitmd-plain.md"
+        emit_md(plain_toml, plain_md, str(tmp))
+
+        def _fence_command(text: str) -> str:
+            # the report's single ```sh fence is its stated run command
+            return text.split("```sh", 1)[1].split("```", 1)[0]
+
+        check(
+            "emit-md run command reproduces the report (--geometry present"
+            " iff the findings carry G rows)",
+            "--geometry" in _fence_command(geo_md.read_text())
+            and "--geometry" not in _fence_command(plain_md.read_text()),
+        )
+
     print()
     if failures:
         print(f"self-test: {len(failures)} failure(s)")
@@ -1801,6 +2303,14 @@ def main(argv: list[str]) -> int:
         " enumerated in the report",
     )
     ap.add_argument("--self-test", action="store_true", help="run the constructed-case pins")
+    ap.add_argument(
+        "--geometry",
+        action="store_true",
+        help="consume the committed <stem>.geometry.toml sidecar beside each"
+        " PNG when present: G1/G2/G3 element-rect findings join the pixel"
+        " catalogue. Goldens without a sidecar behave as today — the flag"
+        " is additive and defaults off",
+    )
     args = ap.parse_args(argv)
 
     if args.self_test:
@@ -1819,12 +2329,12 @@ def main(argv: list[str]) -> int:
     d = Path(args.goldens_dir)
     if not (d / "manifest.toml").exists():
         raise SystemExit(f"tool error: no manifest.toml under {d}")
-    findings, skips = run(d, args.out)
+    findings, skips = run(d, args.out, geometry=args.geometry)
     counts: dict[str, int] = {}
     for f in findings:
         counts[f["invariant"]] = counts.get(f["invariant"], 0) + 1
     print(f"analyzed {len(read_manifest(d))} goldens: {len(findings)} findings")
-    for inv in ("A1", "A2", "T1", "M1", "C1", "Q1", "I1"):
+    for inv in ("A1", "A2", "T1", "M1", "C1", "Q1", "I1", "G1", "G2", "G3"):
         if counts.get(inv):
             print(f"  {inv}: {counts[inv]}")
     for s in skips:
