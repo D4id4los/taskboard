@@ -13,6 +13,8 @@
 #[path = "common/mod.rs"]
 mod common;
 
+#[path = "cli/cli_config_facts.rs"]
+mod cli_config_facts;
 #[path = "cli/cli_editing.rs"]
 mod cli_editing;
 #[path = "cli/cli_exit_codes.rs"]

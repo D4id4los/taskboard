@@ -7,8 +7,8 @@ use taskboard_domain::ReminderOffset;
 
 use crate::cli::ConfigCmd;
 use crate::commands::output::{
-    ConfigBatchSetView, ConfigBatchUnsetView, ConfigPathView, ConfigReloadView, ConfigSetView,
-    ConfigView,
+    ConfigBatchSetView, ConfigBatchUnsetView, ConfigFactApply, ConfigFactRow, ConfigFactsView,
+    ConfigPathView, ConfigReloadView, ConfigSetView, ConfigView,
 };
 use crate::commands::{CommandCtx, CommandError, emit_to, report_to};
 use crate::config::{AppConfig, ConfigError, SinkChoice, SyncBackend};
@@ -44,6 +44,74 @@ pub fn print(config_path: Option<std::path::PathBuf>) -> Result<ConfigView, Comm
         invalid_kind,
         config,
     })
+}
+
+/// The read-only deployment facts inventory (the settings editor's
+/// rows, one CLI front over the same producer): the same decode-only
+/// posture as [`print`] — no validation gate, validity travels in the
+/// payload — the GUI settings' facts producer verbatim (one behavior,
+/// one implementation), and the env-override set sampled over the
+/// write path (env is boot state, sampled once here). Borrowed path:
+/// the read and the env sample resolve the same explicit option
+/// independently (the `path` law), so nothing here consumes it.
+///
+/// # Errors
+///
+/// [`CommandError`] — the `decode` kind for provider failures; never
+/// a validation failure (that travels in the payload).
+pub fn facts(config_path: Option<&std::path::Path>) -> Result<ConfigFactsView, CommandError> {
+    let path = AppConfig::config_path(config_path.map(std::path::Path::to_path_buf));
+    // Decode + db-path fill, no validation gate (the `print` precedent).
+    let config = AppConfig::extract_raw(path.as_deref())?;
+    let invalid_kind = config
+        .validate()
+        .err()
+        .map(|err: ConfigError| err.kind().to_owned());
+    let locked = env_locked_keys(config_path);
+    let facts = crate::ui::settings_facts(&config)
+        .into_iter()
+        .map(|fact| fact_row(fact, &locked))
+        .collect();
+    Ok(ConfigFactsView {
+        config_path: path.as_ref().map(|p| p.display().to_string()),
+        valid: invalid_kind.is_none(),
+        invalid_kind,
+        facts,
+    })
+}
+
+/// The env-override set over the write path (the same path the
+/// mutation arms' env lock samples): a failed read degrades to the
+/// empty set, loud in the log — the facts are a display surface,
+/// never a boot gate (the `resolve_settings_snapshot` law).
+fn env_locked_keys(explicit: Option<&std::path::Path>) -> std::collections::BTreeSet<String> {
+    let write_path = AppConfig::write_path(explicit.map(std::path::Path::to_path_buf));
+    match AppConfig::env_overridden_keys(Some(&write_path)) {
+        Ok(locked) => locked,
+        Err(err) => {
+            tracing::warn!(error = %err, "config facts: the env-override read failed");
+            std::collections::BTreeSet::new()
+        }
+    }
+}
+
+/// One CLI fact row: the producer's row verbatim plus the env-locked
+/// flag — key-set membership over the sampled override set, never
+/// caption text.
+fn fact_row(
+    fact: taskboard_ui_slint::requests::SettingsFact,
+    locked: &std::collections::BTreeSet<String>,
+) -> ConfigFactRow {
+    let apply = match fact.apply {
+        taskboard_ui_slint::requests::SectionApply::Live => ConfigFactApply::Live,
+        taskboard_ui_slint::requests::SectionApply::OnRestart => ConfigFactApply::OnRestart,
+    };
+    ConfigFactRow {
+        key: fact.key.to_owned(),
+        value: fact.value,
+        apply,
+        env_locked: locked.contains(fact.key),
+    }
 }
 
 /// The human-readable config view: deterministic `key: value` lines
@@ -140,6 +208,39 @@ pub fn render_path_text(view: &ConfigPathView) -> String {
         format!("write_path: {}", view.write_path),
     ]
     .join("\n")
+}
+
+/// The human-readable facts view: `print`'s header grammar plus one
+/// `key = value (apply: …)` line per row, the env-locked badge only
+/// when the flag is true. Presentation only — the JSON lane is the
+/// asserted surface; the unset db path renders `(unset)`, the word
+/// `render_text` already uses.
+#[must_use]
+pub fn render_facts_text(view: &ConfigFactsView) -> String {
+    let mut lines = vec![
+        format!(
+            "config_path: {}",
+            view.config_path.as_deref().unwrap_or("(none)")
+        ),
+        format!("valid: {}", view.valid),
+    ];
+    if let Some(kind) = &view.invalid_kind {
+        lines.push(format!("invalid_kind: {kind}"));
+    }
+    for fact in &view.facts {
+        let apply = match fact.apply {
+            ConfigFactApply::Live => "live",
+            ConfigFactApply::OnRestart => "on-restart",
+        };
+        let env = if fact.env_locked { "; env-locked" } else { "" };
+        let value = if fact.value.is_empty() {
+            "(unset)"
+        } else {
+            fact.value.as_str()
+        };
+        lines.push(format!("{} = {value} (apply: {apply}{env})", fact.key));
+    }
+    lines.join("\n")
 }
 
 /// The `config set`/`unset` knob table (T-18, #801): the dotted key
@@ -999,6 +1100,13 @@ pub(crate) async fn handle(cmd: &ConfigCmd, ctx: &mut CommandCtx<'_>) -> u8 {
             emit_to(&mut ctx.io, &view, &render_path_text(&view));
             0
         }
+        ConfigCmd::Facts => match facts(ctx.config_path.as_deref()) {
+            Ok(view) => {
+                emit_to(&mut ctx.io, &view, &render_facts_text(&view));
+                0
+            }
+            Err(err) => report_to(&mut ctx.io, &err),
+        },
         ConfigCmd::Set { ref pairs } => match set_batch(ctx.config_path.clone(), pairs).await {
             Ok(view) => {
                 emit_to(&mut ctx.io, &view, &render_batch_set_text(&view));
@@ -1099,10 +1207,11 @@ pub(crate) async fn handle_daemon(
             emit_to(io, &view, &render_reload_text(&view));
             0
         }
-        // Print/Path stay `IpcRoute::Local` (journey R-2); only
+        // Print/Path/Facts stay `IpcRoute::Local` (journey R-2): the
+        // file-authoritative diagnostics never relay. Only
         // Set/Unset/Reload take the relay lane, so nothing else arrives
         // here.
-        ConfigCmd::Print | ConfigCmd::Path => {
+        ConfigCmd::Print | ConfigCmd::Path | ConfigCmd::Facts => {
             unreachable!("the relay lane carries only config set/unset/reload (R-2)")
         }
     }

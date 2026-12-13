@@ -360,6 +360,20 @@ pub fn standalone_config(dir: &Path, db: &str) -> taskboard_app::config::AppConf
     }
 }
 
+/// A standalone config bound to `dir`, mirrored to a real
+/// `taskboard.toml` (the `*_command` one-shots and every
+/// file-authoritative verb resolve the file, not an injected
+/// `AppConfig`). Same db as [`standalone_config`]; returns
+/// `(config, config path)` over it.
+#[must_use]
+pub fn disk_config(dir: &Path, db: &str) -> (taskboard_app::config::AppConfig, std::path::PathBuf) {
+    let config = standalone_config(dir, db);
+    let config_path = dir.join("taskboard.toml");
+    let toml = format!("[storage]\ndb_path = '{}'\n", dir.join(db).display());
+    std::fs::write(&config_path, toml).expect("config written");
+    (config, config_path)
+}
+
 impl FakeCredentialStore {
     #[must_use]
     pub fn with(server: &str, username: &str, secret: &str) -> Self {

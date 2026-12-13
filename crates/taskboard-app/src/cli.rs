@@ -2005,6 +2005,12 @@ pub enum ConfigCmd {
     /// target — a side-effect-free resolution diagnostic: no decode,
     /// no core boot.
     Path,
+    /// Print the read-only deployment facts inventory: one row per
+    /// read-only config key, each carrying its dotted key, its
+    /// secret-free effective value, when it applies, and whether the
+    /// environment pins it. Decodes the config file directly — the
+    /// same file-authoritative diagnostic posture as `config print`.
+    Facts,
     /// Set one or more knobs in ONE atomic write (T-18, #801; live
     /// propagation #845; batch #910). Each pair is `key value`; the
     /// whole list lands as one document — one prove verdict, one
