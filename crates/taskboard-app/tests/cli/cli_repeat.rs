@@ -1586,3 +1586,87 @@ async fn preview_json_is_one_typed_line() {
         "a successful read writes nothing to the error lane"
     );
 }
+
+/// The `Until` bound ends the preview before the series does
+/// (chunk-2 D2, the `schedule` fold's bound law — plan §4's
+/// Until-bound leg): every listed member lies at or before the bound
+/// and the list stops under the fixed window bound. The bound date
+/// anchors relative to the captured now (the plan §4 date-literal
+/// exception); the assertions stay structural — never a pinned date.
+#[tokio::test]
+async fn preview_of_an_until_bound_stops_before_the_series_does() {
+    let dir = tempdir();
+    let config = standalone_config(dir.path(), "us3until.db");
+    seed(&config, "Todo", "Water plants").await;
+    let now = Utc::now();
+    let through = now
+        .date_naive()
+        .checked_add_signed(chrono::TimeDelta::try_days(2).expect("2 days"))
+        .expect("in-range date");
+    repeat::repeat(
+        config.clone(),
+        forbidden_store(),
+        set_invocation(
+            "Water plants",
+            repeat::PatternSpec::Daily(EveryDays::new(1).unwrap()),
+            repeat::BoundSpec::Until(through),
+        ),
+    )
+    .await
+    .expect("bounded set");
+
+    let app = booted_app(&config, dir.path()).await;
+    let session = session_pair(&config);
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = {
+        let mut io = vec_io(&mut out, &mut err);
+        dispatch_line(
+            &session,
+            &app,
+            parse_cli(&["--json", "tasks", "repeat", "Water plants", "--preview"]),
+            &mut io,
+        )
+        .await
+    };
+    app.shutdown().await;
+
+    assert_eq!(
+        code,
+        0,
+        "the bounded series previews honestly: {}",
+        String::from_utf8_lossy(&err)
+    );
+    let view = one_json_line(&out);
+    let through_iso = through.to_string();
+    assert_eq!(
+        view["rule"]["bound"],
+        format!("until {through_iso}"),
+        "the canonical bound form names the stop"
+    );
+    let occurrences = view["occurrences"]
+        .as_array()
+        .expect("occurrences is an array");
+    assert!(
+        !occurrences.is_empty(),
+        "a series bounded past today still previews its members"
+    );
+    for d in occurrences {
+        let date = NaiveDate::parse_from_str(d.as_str().expect("an ISO date string"), "%Y-%m-%d")
+            .expect("an ISO date");
+        assert!(
+            date <= through,
+            "no member past the bound: {date} > {through}"
+        );
+    }
+    assert!(
+        occurrences.len() < 5,
+        "the bound stops the list under the fixed window bound: {}",
+        occurrences.len()
+    );
+    assert_eq!(
+        occurrences[0].as_str(),
+        view["rule"]["next"].as_str(),
+        "the receipt and the preview fold agree at the bound"
+    );
+}
