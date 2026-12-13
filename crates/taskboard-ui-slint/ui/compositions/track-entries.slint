@@ -77,6 +77,32 @@ export component TrackEntriesPanel inherits Rectangle {
     in property <[TimeSlotRow]> form-end-slots;
     in property <int> form-end-nearest-row: 0;
 
+    // The quick lists' per-field open bits (M3b B2c, the per-parent
+    // binding): the composition owns the toggle state for BOTH form
+    // fields — the composition mirrors the two TimeFields' toggle
+    // publishes (the `quick-open-changed` callbacks write them
+    // imperatively — the one reliable publish, per the widget's quirk
+    // record); the app window's per-parent quick-list child panel
+    // reads them (its own open bit and the per-field content
+    // selection). The form mounts TWO fields at once, so the
+    // composition owns their mutual exclusion: opening one closes the
+    // other's bit (the XOR — the no-underlay world lets a click reach
+    // the sibling field's chevron while a list is open; two child
+    // panels must never co-mount). The class's ladder-facing bit
+    // rides the widgets' mirror.
+    in-out property <bool> start-quick-open: false;
+    in-out property <bool> end-quick-open: false;
+    // Defensive lifecycle clear: the two `TimeField`s live inside
+    // `if (root.form-open)`, so if `form-open` drops to false before
+    // the widgets' `fact-open` watcher runs, neither per-field bit can
+    // linger true over the entries list or into the next form open.
+    changed form-open => {
+        if (!root.form-open) {
+            root.start-quick-open = false;
+            root.end-quick-open = false;
+        }
+    }
+
     // The form's intents (§5.1): no inline side effects — the parse,
     // the seed-on-step, the mask assembly, and the commit gate all
     // live in the adapter/pure layer.
@@ -282,7 +308,18 @@ export component TrackEntriesPanel inherits Rectangle {
                             spacing: Theme.space-2;
                             TimeField {
                                 horizontal-stretch: 1;
-                                flyout-site: 2;
+                                sibling-open: root.end-quick-open;
+                                // The per-parent publish (M3b B2c): the
+                                // widget's toggle flows out through the
+                                // callback; the XOR closes the sibling
+                                // field's bit (the widget's quirk record
+                                // carries the shape).
+                                quick-open-changed(o) => {
+                                    root.start-quick-open = o;
+                                    if (o) {
+                                        root.end-quick-open = false;
+                                    }
+                                }
                                 time-text: root.form-start-text;
                                 validity: root.form-start-validity;
                                 error-hint: root.form-start-hint;
@@ -297,7 +334,18 @@ export component TrackEntriesPanel inherits Rectangle {
                             }
                             TimeField {
                                 horizontal-stretch: 1;
-                                flyout-site: 3;
+                                sibling-open: root.start-quick-open;
+                                // The per-parent publish (M3b B2c): the
+                                // widget's toggle flows out through the
+                                // callback; the XOR closes the start
+                                // field's bit (the start field's comment
+                                // carries the shape).
+                                quick-open-changed(o) => {
+                                    root.end-quick-open = o;
+                                    if (o) {
+                                        root.start-quick-open = false;
+                                    }
+                                }
                                 time-text: root.form-end-text;
                                 validity: root.form-end-validity;
                                 error-hint: root.form-end-hint;

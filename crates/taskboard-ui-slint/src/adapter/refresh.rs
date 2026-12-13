@@ -1358,8 +1358,12 @@ impl Adapter {
     }
 
     /// Clears the setter's draft state (dismiss and commit share it —
-    /// drafts are widget-local, nothing survives the panel).
-    pub(in crate::adapter) fn clear_timer_setter(&mut self) {
+    /// drafts are widget-local, nothing survives the panel). The
+    /// setter's quick list dies with it (M3b B2c — the list never
+    /// outlives its panel): the class's open bit closes here, so the
+    /// commit funnel, the Escape arm and the B3 sibling settle all
+    /// carry the close through the one funnel.
+    pub(in crate::adapter) fn clear_timer_setter(&mut self, window: &AppWindow) {
         self.setter_filter_armed = false;
         self.setter_time = None;
         "--:--".clone_into(&mut self.setter_time_text);
@@ -1368,6 +1372,7 @@ impl Adapter {
         self.setter_composed = None;
         self.setter_fire = None;
         self.timer_when_draft.clear();
+        window.global::<crate::TimeFieldFacts>().set_open(false);
     }
 
     /// The setter popover's pushed halves (r4 D33): the `TimeField`'s
@@ -1777,6 +1782,23 @@ impl Adapter {
             .any(|level| matches!(level.state(), crate::level_state::LevelState::Picker(_)))
         {
             window.set_track_form_grid_open(false);
+        }
+        // The field-hosting levels die with their quick lists (M3b
+        // B2c — the quick list never outlives its panel): the editor
+        // level and the track-form level are the two whose units host
+        // `TimeField` consumers, so their retirement closes the
+        // class's open bit (the picker levels host no TimeField —
+        // the date-only grid mounts — and must not touch it). The
+        // drain is the flow deaths' one funnel: the settle, the
+        // takeover, the chord route all retire levels through here.
+        if retired.iter().any(|level| {
+            matches!(
+                level.state(),
+                crate::level_state::LevelState::DateEditor(_)
+                    | crate::level_state::LevelState::TrackForm(_)
+            )
+        }) {
+            window.global::<crate::TimeFieldFacts>().set_open(false);
         }
     }
 

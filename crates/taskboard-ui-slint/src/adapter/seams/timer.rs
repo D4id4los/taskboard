@@ -221,7 +221,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
 
     });
     install_seam!(window: window.on_timer_setter_dismiss_requested, adapter: adapter; // slint: timer-setter-dismiss-requested
-    bind mut (a, window), args (), {        a.clear_timer_setter();
+    bind mut (a, window), args (), {        a.clear_timer_setter(&window);
     window.set_timer_setter_open(false);
 
     });
@@ -340,7 +340,7 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
         let insist = commit.borrow().setter_insist;
         let ok = window.invoke_timers_create_accepted(label, SharedString::from(text), insist);
         if ok {
-            commit.borrow_mut().clear_timer_setter();
+            commit.borrow_mut().clear_timer_setter(&window);
             window.set_timer_setter_open(false);
         }
         ok

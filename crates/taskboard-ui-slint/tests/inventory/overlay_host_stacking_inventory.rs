@@ -111,30 +111,41 @@ const SWEPT_ORDER: &[&str] = &[
     // M2: the date picker, the editor host's nested child panel
     // (#1206 — the ruled R-1 mount, M3b B2a; no underlay of its own).
     "ChildOverlayPanel",
+    // The editor pair's quick-list grandchild: the picker's own
+    // ChildOverlayPanel (#1254 — the ruled R-1 mount, M3b B2c; the
+    // #1822 grandchild knob rides the picker panel).
+    "ChildOverlayPanel",
     // The habit pause editor (the on-anchor placement).
     "AnchoredOverlayHost",
     // The habit quota popover.
     "AnchoredOverlayHost",
     // The timer setter popover.
     "AnchoredOverlayHost",
+    // The timer setter's quick-list child panel (M3b B2c; the
+    // site-keyed window-level flyout-host retired).
+    "ChildOverlayPanel",
     // The track-entries panel (task-detail gate).
     "AnchoredOverlayHost",
     // The track form's date grid, the panel host's nested child
     // panel (#1254 — the ruled R-1 mount, M3b B2b; no underlay of
     // its own).
     "ChildOverlayPanel",
+    // The track panel's quick-list child panel (M3b B2c — the
+    // form's two TimeFields mount under one per-parent child whose
+    // content selects the open field).
+    "ChildOverlayPanel",
     // The track-entries modal (the non-task-detail twin mount).
     "ModalDialogHost",
     // The grid child's second declaration (the modal twin's face,
     // the same widget mounted per parent).
+    "ChildOverlayPanel",
+    // The track modal's quick-list child panel (M3b B2c).
     "ChildOverlayPanel",
     // The labels overlay (detail mount).
     "ModalDialogHost",
     // The labels overlay (board mount).
     "ModalDialogHost",
     // The board color strip.
-    "AnchoredOverlayHost",
-    // The time-field quick-list flyout (one host, four sites).
     "AnchoredOverlayHost",
     // The action menu host.
     "AnchoredOverlayHost",
@@ -179,7 +190,6 @@ const SWEPT_NAMED_SITES: &[&str] = &[
     "track-entries-host",
     "track-entries-modal-host",
     "board-color-host",
-    "flyout-host",
     "menu-host",
     "dropdown-host",
 ];
@@ -367,6 +377,53 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          gate is view-blind); the modal panel's dead space closes \
          only the child (the #1823 knob), the scrim's dismissed \
          resolves child-first in the adapter",
+    ),
+    // M3b B2c: the P3 time-field quick lists — four NestedChild
+    // mounts, one per parent that hosts a TimeField (the window-level
+    // site-keyed flyout-host retired). The editor pair's mount is a
+    // GRANDCHILD (host → picker child → quick child), routed through
+    // the #1822 knob on the picker panel.
+    (
+        "editor-overlay",
+        "time-quick-list grandchild panel",
+        "NestedChild",
+        "the picker's quick list is the picker panel's own \
+         ChildOverlayPanel (the #1822 grandchild knob routes the \
+         picker's dead space onto the quick list's facts dismissal); \
+         the grandparent host's dead space resolves topmost-first \
+         (the quick list, then the picker), and its underlay's \
+         dismissed routes quick-first at the mount (the seam is \
+         shared with the editor field's focus-lost)",
+    ),
+    (
+        "timer-setter",
+        "time-quick-list child panel",
+        "NestedChild",
+        "the setter's quick list is the setter host's ChildOverlayPanel \
+         (M3b B2c); the host's dead space closes only the list (the \
+         routed knob), and the underlay's dismissed routes quick-first \
+         AT THE MOUNT — the seam is shared with the commit's \
+         close-requested, whose caller must never resolve child-first",
+    ),
+    (
+        "track-entries-host",
+        "time-quick-list child panel",
+        "NestedChild",
+        "the form's two TimeFields mount under ONE per-parent quick \
+         child declared after the grid child (M3b B2c; the \
+         composition's per-field quick-open bits select the content \
+         and XOR the two); the host's dead space resolves \
+         topmost-first (the quick list, then the grid), and the \
+         underlay's dismissed resolves child-first IN THE ADAPTER \
+         (the seam is the host's alone)",
+    ),
+    (
+        "track-entries-modal-host",
+        "time-quick-list child panel",
+        "NestedChild",
+        "the modal face's same per-parent quick child (M3b B2c); the \
+         #1823 knob's dead space resolves topmost-first, the scrim's \
+         dismissed resolves child-first in the adapter",
     ),
     // The #813 pair: modal dialogs + the generic dropdown host.
     (
@@ -642,9 +699,11 @@ fn the_nested_child_pairs_declare_after_their_parents_and_bind_their_anchors() {
     // realized panel rect directly.
     assert_eq!(
         count(&src, "ChildOverlayPanel {"),
-        3,
-        "three child panels are mounted window-level (the editor \
-         picker + the track grid's two faces)"
+        7,
+        "seven child panels are mounted window-level: the editor \
+         picker + the track grid's two faces (B2a/B2b) + the four \
+         quick-list children of M3b B2c (the editor pair's \
+         grandchild, the timer face, the track panel/modal faces)"
     );
     let unit_at = src.text[..editor_at]
         .rfind("editor-unit := Rectangle")
@@ -704,12 +763,32 @@ fn the_nested_child_pairs_declare_after_their_parents_and_bind_their_anchors() {
         let host_block = block_after(&src, host_at);
         let host_body = &src.text[host_block.0..host_block.1];
         assert!(
-            host_body.contains("child-open: root.track-form-grid-open")
-                && host_body
-                    .contains("child-dismissed => root.track-form-grid-dismiss-requested()"),
-            "{host_marker} carries the C-4(a) knob and its route to \
-             the grid's dismiss seam"
+            host_body.contains("root.track-form-grid-open")
+                && host_body.contains(".start-quick-open")
+                && host_body.contains(".end-quick-open")
+                && host_body.contains("child-dismissed => {"),
+            "{host_marker} carries the C-4(a) knob over BOTH nested \
+             children (the grid and the quick list) and routes its \
+             dead-space click topmost-first"
         );
+        {
+            let route_at = host_body
+                .find("child-dismissed => {")
+                .expect("the knob route is a block");
+            let route_block = block_after(&src, host_block.0 + route_at);
+            let route_body = &src.text[route_block.0..route_block.1];
+            let quick = route_body
+                .find("TimeFieldFacts.open = false")
+                .unwrap_or_else(|| panic!("{host_marker} closes the quick list first"));
+            let grid = route_body
+                .find("root.track-form-grid-dismiss-requested()")
+                .unwrap_or_else(|| panic!("{host_marker} falls to the grid's rung"));
+            assert!(
+                quick < grid,
+                "{host_marker}'s dead-space route resolves topmost-first \
+                 (the quick list is declared after the grid)"
+            );
+        }
         let unit_at = src.text[..host_at]
             .rfind(unit_marker)
             .unwrap_or_else(|| panic!("{unit_marker} exists"));
@@ -769,15 +848,19 @@ fn the_track_pair_dismissal_resolves_child_first_in_the_adapter() {
     }
 
     let tracking = blanked_rust("adapter/seams/tracking.rs");
-    // The parent rung's seam: the child-first resolution — the top
-    // flow level (the grid's rung when the grid is open) cancels
-    // before the parent's own close.
+    // The parent rung's seam: the child-first resolution — the QUICK
+    // list's rung first (M3b B2c: the quick panels are the unit's
+    // topmost children), then the top flow level (the grid's rung
+    // when the grid is open), then the parent's own close.
     let dismiss_at = tracking
         .text
         .find("window.on_track_entries_dismiss_requested")
         .expect("the entries dismiss seam is installed");
     let dismiss_block = block_after(&tracking, dismiss_at);
     let dismiss_body = &tracking.text[dismiss_block.0..dismiss_block.1];
+    let quick = dismiss_body
+        .find("TimeFieldFacts")
+        .expect("the quick-list rung reads the class's open bit");
     let child = dismiss_body
         .find("cancel_top_child(")
         .expect("the child rung cancels the top flow level");
@@ -785,9 +868,9 @@ fn the_track_pair_dismissal_resolves_child_first_in_the_adapter() {
         .find("close_track_entries()")
         .expect("the parent rung closes the overlay");
     assert!(
-        child < parent,
-        "child-first: the open-child rung resolves before the \
-         parent's close rung"
+        quick < child && child < parent,
+        "child-first: the quick-list rung, then the top flow level, \
+         then the parent's close rung"
     );
     // The child rung's seam: closes only the picker — never the
     // overlay.
@@ -803,6 +886,392 @@ fn the_track_pair_dismissal_resolves_child_first_in_the_adapter() {
         "the child rung closes only the grid — it never closes the \
          overlay"
     );
+}
+
+/// The P3 quick-list mounts' structural record (M3b B2c): the
+/// site-keyed window-level `flyout-host` is retired — each parent that
+/// hosts a `TimeField` declares its own `ChildOverlayPanel` directly
+/// after the parent (the B1 mount grammar), and every quick list nests
+/// under an overlay-host parent. The ladders route per the B1-grammar
+/// rule: the editor host routes at the mount (its seam is shared with
+/// the editor field's focus-lost), the timer host routes at the mount
+/// (its seam is shared with the commit's close-requested, whose caller
+/// must never resolve child-first), the track hosts route in the
+/// adapter (their seam is each host's own alone).
+#[test]
+#[allow(clippy::too_many_lines)] // one mount grammar, kept flat
+fn the_quick_list_children_declare_after_their_parents_and_route_the_ladder() {
+    let src = blanked_ui("app-window.slint");
+
+    // The window-level site-keyed host is retired, and with it the
+    // facts-global site discrimination (the widget's mirror writes
+    // one class open bit; the per-field identity rides the
+    // compositions' quick-open bindings).
+    assert!(
+        !src.text.contains("flyout-host"),
+        "the site-keyed single flyout-host mount is retired (the \
+         quick lists are the parents' nested child panels)"
+    );
+    let widget = blanked_ui("widgets/time-field.slint");
+    assert!(
+        !widget.text.contains("flyout-site") && !widget.text.contains("site"),
+        "the TimeFieldFacts.site discrimination is retired (the \
+         four-site mirror simplified to the per-parent bindings)"
+    );
+
+    // The editor unit (the grandchild shape): the picker child
+    // carries the #1822 knob routed to the quick list's facts
+    // dismissal; the quick grandchild is declared after the picker,
+    // gated on the picker's open bit AND its own open bit, anchored
+    // on the class facts (the open field's pushed rect).
+    let unit_at = src
+        .text
+        .find("editor-unit := Rectangle")
+        .expect("the editor unit exists");
+    let unit_block = block_after(&src, unit_at);
+    let unit_body = &src.text[unit_block.0..unit_block.1];
+    assert!(
+        unit_body.contains("child-open: root.task-model.date-picker-open || date-pick.quick-open"),
+        "the grandparent host's knob mirrors BOTH nested levels (the \
+         picker and its quick list)"
+    );
+    {
+        let knob_at = unit_body
+            .find("child-dismissed => {")
+            .expect("the grandparent's knob route is a block");
+        let knob_block = block_after(&src, unit_block.0 + knob_at);
+        let knob_body = &src.text[knob_block.0..knob_block.1];
+        let quick = knob_body
+            .find("TimeFieldFacts.open = false")
+            .expect("the grandparent's dead-space route closes the quick list first");
+        let picker = knob_body
+            .find("root.date-picker-dismiss-requested()")
+            .expect("the grandparent's dead-space route falls to the picker's rung");
+        assert!(
+            quick < picker,
+            "the grandparent's dead-space route resolves topmost-first"
+        );
+    }
+    let picker_at = unit_body
+        .find("ChildOverlayPanel {")
+        .expect("the picker child panel is declared in the editor unit");
+    let picker_block = block_after(&src, unit_block.0 + picker_at);
+    let picker_body = &src.text[picker_block.0..picker_block.1];
+    assert!(
+        picker_body.contains("child-open: date-pick.quick-open")
+            && picker_body.contains("child-dismissed => {"),
+        "the picker child carries the #1822 grandchild knob"
+    );
+    {
+        let route_at = picker_body
+            .find("child-dismissed => {")
+            .expect("the picker's knob route is a block");
+        let route_block = block_after(&src, picker_block.0 + route_at);
+        assert!(
+            src.text[route_block.0..route_block.1].contains("TimeFieldFacts.open = false"),
+            "the picker's knob routes to the quick list's facts dismissal"
+        );
+    }
+    // The grandchild search starts AFTER the picker's own block (a
+    // find from `picker_at` would match the picker itself at offset
+    // zero — the search-adjacent trap).
+    let grand_at = unit_body[picker_block.1 - unit_block.0..]
+        .find("ChildOverlayPanel {")
+        .expect("the quick-list grandchild is declared after the picker")
+        + (picker_block.1 - unit_block.0);
+    assert!(
+        grand_at > picker_at,
+        "the quick-list grandchild is declared after its parent (the \
+         picker child panel)"
+    );
+    let grand_block = block_after(&src, unit_block.0 + grand_at);
+    let grand_body = &src.text[grand_block.0..grand_block.1];
+    for binding in [
+        "open: root.task-model.date-picker-open && date-pick.quick-open;",
+        "anchor-x: TimeFieldFacts.anchor-x;",
+        "viewport-floor: status.y;",
+    ] {
+        assert!(
+            grand_body.contains(binding),
+            "the editor unit's quick-list grandchild binds `{binding}`"
+        );
+    }
+
+    // The timer unit: the host and its quick child in ONE gated
+    // mount unit (the grammar — the child is a sibling of the host);
+    // the host's underlay route resolves quick-first AT THE MOUNT
+    // (the seam is shared with the commit's close-requested).
+    let timer_at = src
+        .text
+        .find("timer-unit := Rectangle")
+        .expect("the timer unit exists");
+    let timer_block = block_after(&src, timer_at);
+    let timer_body = &src.text[timer_block.0..timer_block.1];
+    let host_rel = timer_body
+        .find("AnchoredOverlayHost {")
+        .expect("the timer host is declared in its unit");
+    let quick_rel = timer_body[host_rel..]
+        .find("ChildOverlayPanel {")
+        .expect("the timer's quick child is declared after its host")
+        + host_rel;
+    let timer_host_block = block_after(&src, timer_block.0 + host_rel);
+    let timer_host_body = &src.text[timer_host_block.0..timer_host_block.1];
+    assert!(
+        timer_host_body.contains("child-open: timer-setter-panel.quick-open"),
+        "the timer host's knob mirrors its composition's quick-open bit"
+    );
+    {
+        let route_at = timer_host_body
+            .find("dismissed => {")
+            .expect("the timer host's underlay route is a block");
+        let route_block = block_after(&src, timer_host_block.0 + route_at);
+        let route_body = &src.text[route_block.0..route_block.1];
+        let quick = route_body
+            .find("TimeFieldFacts.open = false")
+            .expect("the timer host's underlay route closes the quick list first");
+        let parent = route_body
+            .find("root.timer-setter-dismiss-requested()")
+            .expect("the timer host's underlay route falls to the setter's seam");
+        assert!(
+            quick < parent,
+            "the timer host's underlay route resolves quick-first at \
+             the mount (the B1-grammar rule: the seam is shared with \
+             the commit's close-requested)"
+        );
+    }
+    let timer_quick_block = block_after(&src, timer_block.0 + quick_rel);
+    let timer_quick_body = &src.text[timer_quick_block.0..timer_quick_block.1];
+    for binding in [
+        "open: timer-setter-panel.quick-open;",
+        "anchor-x: TimeFieldFacts.anchor-x;",
+        "focus-nonce: root.timer-setter-quick-nonce;",
+    ] {
+        assert!(
+            timer_quick_body.contains(binding),
+            "the timer face's quick child binds `{binding}`"
+        );
+    }
+
+    // The two track units: the quick child declared after the grid
+    // child, gated on the composition's per-field open bits (the
+    // composition XORs them — one list at a time over the form), the
+    // content selecting the open field per face.
+    for (unit_marker, panel_marker) in [
+        ("track-unit := Rectangle", "track-panel"),
+        ("track-modal-unit := Rectangle", "track-modal-panel"),
+    ] {
+        let unit_at = src
+            .text
+            .find(unit_marker)
+            .unwrap_or_else(|| panic!("{unit_marker} exists"));
+        let unit_block = block_after(&src, unit_at);
+        let unit_body = &src.text[unit_block.0..unit_block.1];
+        let grid_rel = unit_body
+            .find("ChildOverlayPanel {")
+            .expect("the grid child is declared in the track unit");
+        // The quick child search starts AFTER the grid child's own
+        // block (a find from `grid_rel` would match the grid itself
+        // at offset zero — the search-adjacent trap).
+        let grid_block = block_after(&src, unit_block.0 + grid_rel);
+        let quick_rel = unit_body[grid_block.1 - unit_block.0..]
+            .find("ChildOverlayPanel {")
+            .unwrap_or_else(|| panic!("{unit_marker}'s quick child is declared after the grid"))
+            + (grid_block.1 - unit_block.0);
+        let quick_block = block_after(&src, unit_block.0 + quick_rel);
+        let quick_body = &src.text[quick_block.0..quick_block.1];
+        for binding in [
+            &format!("open: {panel_marker}.start-quick-open || {panel_marker}.end-quick-open;"),
+            "anchor-x: TimeFieldFacts.anchor-x;",
+            "viewport-floor: status.y;",
+        ] {
+            assert!(
+                quick_body.contains(binding),
+                "the {unit_marker} face's quick child binds `{binding}`"
+            );
+        }
+        assert!(
+            quick_body.contains(&format!(
+                "if ({panel_marker}.start-quick-open): QuickListFlyout"
+            )) && quick_body.contains(&format!(
+                "if ({panel_marker}.end-quick-open): QuickListFlyout"
+            )),
+            "the {unit_marker} face's quick child selects the open \
+             field's content through the composition's per-field bits"
+        );
+    }
+
+    // The lifecycle rungs (the class's open bit dies with the
+    // surface that hosted it — the quick list never outlives its
+    // panel): the picker's drop funnel, the picker toggle's close
+    // arm, the setter's clear funnel, and the level drain.
+    let due = blanked_rust("adapter/seams/due.rs");
+    let drop_at = due
+        .text
+        .find("pub(in crate::adapter) fn drop_date_picker")
+        .expect("the picker drop funnel exists");
+    let drop_block = block_after(&due, drop_at);
+    assert!(
+        due.text[drop_block.0..drop_block.1].contains("TimeFieldFacts"),
+        "the picker drop funnel closes the quick list (the \
+         grandchild never outlives the picker)"
+    );
+    let toggle_at = due
+        .text
+        .find("window.on_task_date_picker_toggled")
+        .expect("the picker toggle seam exists");
+    let toggle_block = block_after(&due, toggle_at);
+    assert!(
+        due.text[toggle_block.0..toggle_block.1].contains("TimeFieldFacts"),
+        "the picker toggle's close arm closes the quick list"
+    );
+    let refresh = blanked_rust("adapter/refresh.rs");
+    let clear_at = refresh
+        .text
+        .find("fn clear_timer_setter")
+        .expect("the setter clear funnel exists");
+    let clear_block = block_after(&refresh, clear_at);
+    assert!(
+        refresh.text[clear_block.0..clear_block.1].contains("TimeFieldFacts"),
+        "the setter's clear funnel closes the quick list (the list \
+         never outlives the setter)"
+    );
+    let retire_at = refresh
+        .text
+        .find("fn retire_levels")
+        .expect("the level drain exists");
+    let retire_block = block_after(&refresh, retire_at);
+    let retire_body = &refresh.text[retire_block.0..retire_block.1];
+    let quick = retire_body
+        .find("TimeFieldFacts")
+        .expect("the level drain closes the quick list with the level");
+    let date = retire_body
+        .find("LevelState::DateEditor(")
+        .expect("the drain's editor-level guard");
+    let form = retire_body
+        .find("LevelState::TrackForm(")
+        .expect("the drain's track-form guard");
+    assert!(
+        date < quick && form < quick,
+        "the drain's quick-list close is guarded by the two \
+         field-hosting level families (the picker levels host no \
+         TimeField)"
+    );
+}
+
+/// The quick-list children's parent totality (M3b B2c, the plan's
+/// pinned structural fact): every `TimeField` consumer nests under an
+/// overlay-host parent — the widget instantiates only inside the
+/// three hosting compositions, and those compositions instantiate
+/// only inside the gated overlay-host mount units (the editor unit's
+/// picker face, the timer unit, the two track faces). No view-level
+/// `TimeField` consumer exists, so no quick list ever needs the
+/// window-level host treatment the view-level dropdown consumers
+/// keep (#813).
+#[test]
+fn every_time_field_consumer_nests_under_an_overlay_host_parent() {
+    // Walk EVERY `.slint` file under `ui/`: only the three hosting
+    // compositions instantiate `TimeField {` (the track form mounts
+    // two simultaneously — start and end); no other view, composition,
+    // or widget file may instantiate it without joining the per-parent
+    // child-panel grammar.
+    let ui_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let mut stack = vec![ui_root.clone()];
+    let mut slint_files = Vec::new();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("ui dir reads") {
+            let path = entry.expect("dir entry reads").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("slint") {
+                slint_files.push(path);
+            }
+        }
+    }
+    slint_files.sort();
+    let expected_consumers = [
+        ("compositions/date-picker.slint", 1),
+        ("compositions/timer-setter.slint", 1),
+        ("compositions/track-entries.slint", 2),
+    ];
+    let mut seen_consumers = 0usize;
+    for path in &slint_files {
+        let rel = path
+            .strip_prefix(&ui_root)
+            .expect("under ui_root")
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel == "widgets/time-field.slint" {
+            continue;
+        }
+        let src = blanked_ui(&rel);
+        if let Some((_, expected)) = expected_consumers.iter().find(|(f, _)| *f == rel) {
+            seen_consumers += 1;
+            assert_eq!(
+                count(&src, "TimeField {"),
+                *expected,
+                "{rel} instantiates the TimeField widget class"
+            );
+            assert!(
+                !src.text.contains("flyout-site"),
+                "{rel} binds no site key (the per-parent quick-open \
+                 bindings replaced the four-site mirror)"
+            );
+        } else {
+            assert_eq!(
+                count(&src, "TimeField {"),
+                0,
+                "{rel} never instantiates the TimeField widget class \
+                 (no view-level or un-hosted quick-list consumer exists)"
+            );
+        }
+    }
+    assert_eq!(
+        seen_consumers,
+        expected_consumers.len(),
+        "every expected TimeField hosting composition was scanned"
+    );
+
+    // The three hosting compositions instantiate only INSIDE the
+    // balanced `{ ... }` bodies of the four gated overlay-host mount
+    // units (the editor unit's picker face, the timer unit, the two
+    // track faces).
+    let src = blanked_ui("app-window.slint");
+    let span = key_root_span(&src);
+    let legal_units: Vec<(&str, (usize, usize))> = [
+        "editor-unit := Rectangle",
+        "timer-unit := Rectangle",
+        "track-unit := Rectangle",
+        "track-modal-unit := Rectangle",
+    ]
+    .iter()
+    .map(|head| {
+        let rel = src.text[span.0..span.1]
+            .find(head)
+            .unwrap_or_else(|| panic!("{head} exists inside key-root"));
+        (*head, block_after(&src, span.0 + rel))
+    })
+    .collect();
+    for marker in ["DatePicker {", "TimerSetter {", "TrackEntriesPanel {"] {
+        let mut from = span.0;
+        let mut found = 0usize;
+        while let Some(rel) = src.text[from..span.1].find(marker) {
+            let at = from + rel;
+            from = at + marker.len();
+            found += 1;
+            let inside_legal_unit = legal_units
+                .iter()
+                .any(|(_, (start, end))| at > *start && at < *end);
+            assert!(
+                inside_legal_unit,
+                "{marker} at byte {at} instantiates outside every legal \
+                 overlay-host mount unit's balanced body"
+            );
+        }
+        assert!(
+            found > 0,
+            "{marker} instantiates at least once in app-window.slint"
+        );
+    }
 }
 
 /// The editor pair's child-first ladder (M3b B2a): the parent
@@ -822,6 +1291,9 @@ fn the_editor_pair_dismissal_resolves_child_first() {
     let route = editor_body
         .find("dismissed => {")
         .expect("the editor host's underlay route is a block");
+    let quick = editor_body[route..]
+        .find("TimeFieldFacts.open")
+        .expect("the quick-list rung leads the mount route (M3b B2c)");
     let gate = editor_body[route..]
         .find("root.task-model.date-picker-open")
         .expect("the route resolves the open child first");
@@ -832,8 +1304,9 @@ fn the_editor_pair_dismissal_resolves_child_first() {
         .find("root.date-editor-focus-lost()")
         .expect("the parent rung routes to the editor's settle seam");
     assert!(
-        gate < child && child < parent,
-        "child-first: the open-child gate, the child's dismiss seam, then the parent's settle"
+        quick < gate && gate < child && child < parent,
+        "child-first: the quick-list rung, then the picker gate, the \
+         picker's dismiss seam, then the parent's settle"
     );
 
     let due = blanked_rust("adapter/seams/due.rs");

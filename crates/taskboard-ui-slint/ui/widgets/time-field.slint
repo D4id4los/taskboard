@@ -18,26 +18,38 @@
 // Slint negative), so a click on another panel TouchArea is absorbed
 // by that surface's own grammar instead.
 
-// The flyout renders window-level (round-5 D6): the widget mirrors
-// its open state and the anchor's realized window-space geometry into
-// `TimeFieldFacts`; the app window mounts the `QuickListFlyout` panel
-// and the dismissal underlay from those facts. This replaces the old
-// in-widget displaced underlay (the F9 coordinate-space defect).
+// The flyout renders window-level (round-5 D6), as the owning
+// overlay's nested child panel (M3b B2c): the widget mirrors the
+// anchor's realized window-space geometry into `TimeFieldFacts` at
+// click time and across host scrolls; the OPEN state is the owning
+// composition's per-field quick-open bit (the per-parent binding —
+// the site-keyed single window host retired), and the class's open
+// bit in the facts global is the key-ladder's decline fact, written
+// by the widget's `open-mirrored` edge and closed by the dismissal
+// routes.
+// This replaces the old in-widget displaced underlay (the F9
+// coordinate-space defect).
 import { Theme, Typography, RoleText, Semantic } from "../theme.slint";
 import { StatusNotice } from "status-notice.slint";
 import { TextField, FieldValidity } from "text-field.slint";
 import { IconButton, IconKind } from "icon-button.slint";
 
-// The time-field class's mount-truth facts (round-5 D6): one global
-// for the widget class, `site` discriminating the mounted instances
-// (0 = due picker, 1 = timer setter, 2 = track-form start, 3 =
-// track-form end — the track form mounts two simultaneously). The
-// widget mirrors its own `open` and the anchor's realized geometry;
-// the ladder's highlight/seek stay panel-local (the ladder moved into
-// `QuickListFlyout`); the highlight is mirrored out read-only.
+// The time-field class's mount-truth facts (round-5 D6, M3b B2c
+// simplification): one global for the widget class — the OPEN field's
+// anchor geometry plus the class's ladder-facing open bit. The
+// per-instance identity retired with the site-keyed window host: the
+// owning composition's quick-open bit gates its own per-parent child
+// panel, so only the open field's instance reads these facts at a
+// time. The ladder's highlight/seek stay panel-local (the ladder
+// moved into `QuickListFlyout`); the highlight is mirrored out
+// read-only.
 export global TimeFieldFacts {
+    // The class's ladder bit (the adapter's decline arm reads it,
+    // `sync.rs`): true while any quick list is open. Written by
+    // `TimeField`'s `changed open-mirrored` edge and closed by the
+    // dismissal routes; never per-instance site-guarded any more.
     in-out property <bool> open: false;
-    in-out property <int> site: -1;
+
     in-out property <length> anchor-x;
     in-out property <length> anchor-y;
     in-out property <length> anchor-width;
@@ -80,25 +92,60 @@ export component TimeField inherits Rectangle {
     // into that list (00:00 when unset — the adapter's decision).
     in property <[TimeSlotRow]> slot-rows;
     in property <int> nearest-row: 0;
-    // The mount-site discriminator (round-5 D6): which instance's
-    // state the class facts global carries.
-    in property <int> flyout-site: -1;
+    // The open bit: the widget-local toggle (r4 D-3.3, unchanged by
+    // M3b B2c — the measured Slint quirks in the track form's mount
+    // context killed every PUSHED shape tried for it: a two-way
+    // alias's deferred sync re-entered the change cascade with the
+    // stale value and ate the chevron's toggle, and a changed on a
+    // derived of a BOUND open never fired there at all; the unbound
+    // widget-local bit keeps every proven mechanism working). The
+    // state is PUBLISHED to the owning composition through
+    // `quick-open-changed` (the composition's per-field quick-open
+    // bit drives its per-parent child panel), and the class's
+    // ladder-facing bit (`TimeFieldFacts.open`) rides the mirror
+    // below — the site-guarded form retired with the site-keyed
+    // host: only one quick list can be open at a time (the track
+    // composition XORs its two fields), so a class write always
+    // means THIS instance's list.
     in-out property <bool> open: false;
 
-    // The window-mirror loop (round-5 D6): widget → window (open) via
-    // the derived-property wrap, window → widget (close) via the
-    // site-guarded fact read. Both directions are site-guarded; the
-    // loop converges (a close write re-enters as an already-false
-    // no-op, and a closed sibling's guard never fires).
+    // The toggle publish (M3b B2c): the widget's open bit flows OUT
+    // through this callback — the OWNING COMPOSITION binds it and
+    // writes its per-field quick-open bit from the CARGO VALUE (the
+    // composition's imperative write is the one reliable publish;
+    // see the quirk record on the `open` bit above). The class's
+    // ladder-facing bit rides the mirror below.
+    callback quick-open-changed(bool);
+    // Multi-field sibling XOR (M3b B2c, track-entries): true while a
+    // sibling `TimeField` in the same composition owns the open list
+    // (default false for single-field parents). When a sibling opens
+    // under the no-underlay one-click path, `TimeFieldFacts.open`
+    // stays true throughout, so `fact-open` never drops; this edge
+    // clears THIS field's stale local `open` without stomping the
+    // sibling's live `TimeFieldFacts.open = true`.
+    in property <bool> sibling-open: false;
+    changed sibling-open => {
+        if (self.sibling-open && root.open) {
+            root.open = false;
+        }
+    }
     property <bool> open-mirrored: root.open;
     changed open-mirrored => {
-        TimeFieldFacts.site = root.flyout-site;
-        TimeFieldFacts.open = self.open-mirrored;
-        // The anchor geometry rides the click handler below (the
-        // timers idiom: the push happens in the chevron's `clicked`,
-        // where the realized rect is deterministic — the
-        // #954 race's fix shape). The `anchor-abs-*` hooks keep the
-        // mirror live across host scrolls.
+        if (self.open-mirrored || !root.sibling-open) {
+            TimeFieldFacts.open = self.open-mirrored;
+        }
+        root.quick-open-changed(self.open-mirrored);
+    }
+    // The facts close watcher (the window → widget close direction):
+    // the dismissal routes write the class's open bit false (the
+    // knob routes, the panel's own Escape/Return/pick), and every
+    // open instance closes its toggle with it — the publish callback
+    // carries the close into the composition's per-field bit.
+    property <bool> fact-open: TimeFieldFacts.open;
+    changed fact-open => {
+        if (!self.fact-open && root.open) {
+            root.open = false;
+        }
     }
     // The click-time anchor push (round-9 chunk 5, D-2): the opener's
     // realized geometry into the facts global in the same handler
@@ -109,26 +156,26 @@ export component TimeField inherits Rectangle {
         TimeFieldFacts.anchor-width = flyout-anchor.width;
         TimeFieldFacts.anchor-height = flyout-anchor.height;
     }
-    property <bool> fact-open: TimeFieldFacts.open && TimeFieldFacts.site == root.flyout-site;
-    changed fact-open => {
-        if (!self.fact-open && root.open) {
-            root.open = false;
-        }
-    }
     // The anchor geometry, mirrored one-way: window-space by
     // definition (the F9 fix — a host scroll keeps the mirror live
-    // because `absolute-position` tracks it).
+    // because `absolute-position` tracks it). Guarded on `root.open`
+    // so a closed sibling field in a two-field form never clobbers
+    // the open field's anchor coordinates on resize or scroll.
     property <length> anchor-abs-x: flyout-anchor.absolute-position.x;
     property <length> anchor-abs-y: flyout-anchor.absolute-position.y;
     changed anchor-abs-x => {
-        TimeFieldFacts.anchor-x = self.anchor-abs-x;
-        TimeFieldFacts.anchor-width = flyout-anchor.width;
-        TimeFieldFacts.anchor-height = flyout-anchor.height;
+        if (root.open) {
+            TimeFieldFacts.anchor-x = self.anchor-abs-x;
+            TimeFieldFacts.anchor-width = flyout-anchor.width;
+            TimeFieldFacts.anchor-height = flyout-anchor.height;
+        }
     }
     changed anchor-abs-y => {
-        TimeFieldFacts.anchor-y = self.anchor-abs-y;
-        TimeFieldFacts.anchor-width = flyout-anchor.width;
-        TimeFieldFacts.anchor-height = flyout-anchor.height;
+        if (root.open) {
+            TimeFieldFacts.anchor-y = self.anchor-abs-y;
+            TimeFieldFacts.anchor-width = flyout-anchor.width;
+            TimeFieldFacts.anchor-height = flyout-anchor.height;
+        }
     }
 
     // The intents (§5.1: no inline side effects).
@@ -141,8 +188,9 @@ export component TimeField inherits Rectangle {
     // A quick-list pick: minutes-of-day.
     callback picked(int);
     // The chevron's notification half (round-5 F8): the toggle stays
-    // widget-local (D-3.3); the callback lets the consumer's seam set
-    // the steal latch and disarm the digit filter for this open.
+    // widget-local (D-3.3); the consumer's seam sets the steal latch
+    // and disarms the digit filter for this open. M3b B2c adds the
+    // publish callback below (the composition's per-field bit).
     callback quick-toggled();
     // The intra-picker click arm (task-detail-editor UX plan US-2/D-6,
     // #N-5): fired when the field is clicked while

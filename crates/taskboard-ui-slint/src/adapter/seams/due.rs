@@ -127,6 +127,14 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
         editor.focus_steal = true;
     }
     if picker_was_open {
+        // The close arm kills the picker's quick list with it (M3b
+        // B2c — the grandchild never outlives its parent): the class's
+        // open bit closes, the field's watcher closes the toggle, and
+        // the per-parent panel's gate AND unmounts it. Without this,
+        // a stale bit would re-mount the quick panel uninvited on the
+        // next picker open (the composition instance survives the
+        // picker's close).
+        window.global::<crate::TimeFieldFacts>().set_open(false);
         a.refresh_forced(&window);
     } else {
         let _ = a.seed_due_picker(false);
@@ -584,6 +592,10 @@ pub(in crate::adapter) fn drop_date_picker(a: &mut Adapter, window: &AppWindow) 
     if editor.picker.take().is_none() {
         return false;
     }
+    // The picker's death closes its quick list with it (M3b B2c — the
+    // grandchild never outlives its parent; the widget's watcher
+    // chain closes the field's toggle through the facts write).
+    window.global::<crate::TimeFieldFacts>().set_open(false);
     editor.focus_steal = false;
     a.refresh_forced(window);
     true
