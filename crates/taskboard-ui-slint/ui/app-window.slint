@@ -2148,6 +2148,12 @@ export component AppWindow inherits Window {
         // feed `MenuPanelFacts` (the journeys' containment oracle).
         if (KeyboardState.menu-open): menu-host := AnchoredOverlayHost {
             open: true;
+            // M3b B2e (pair P5, C-4(a) law, #1254): root-panel dead space
+            // closes only the non-compact fly-out (level-back) while a
+            // submenu is open, and absorbs silently at root level or in
+            // compact replace mode (where no separate fly-out mounts).
+            child-open: KeyboardState.menu-active-group >= 0
+                && Responsive.current-breakpoint != Breakpoint.compact;
             anchor-x: KeyboardState.menu-pointer-anchored
                 ? KeyboardState.menu-pointer-x - self.panel-width / 2
                 : toolbar.menu-anchor-x + toolbar.menu-anchor-width - self.panel-width;
@@ -2174,6 +2180,7 @@ export component AppWindow inherits Window {
             changed panel-width => { MenuPanelFacts.width = self.panel-width; }
             changed panel-height => { MenuPanelFacts.height = self.panel-height; }
             dismissed => root.menu-dismiss-requested();
+            child-dismissed => root.menu-level-back();
             ActionMenu {
                 host-managed-facts: true;
                 // Usability D6: fill only the space between the anchor
