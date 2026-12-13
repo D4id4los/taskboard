@@ -55,10 +55,41 @@
 //     The knob exists on BOTH parent hosts since M3b B2b (#1823 — the
 //     `ModalDialogHost` panel root gained the routed dead space; its
 //     scrim keeps resolving `accepted`/`dismissed` by kind, the
-//     mount/adapter resolves that route child-first). KNOWN LIMIT of
-//     the knob: a GRANDCHILD over a `ChildOverlayPanel` still falls
-//     through to the grandparent's route (#1822) — the chunk that
-//     first mounts that shape resolves it.
+//     mount/adapter resolves that route child-first).
+//   - THE GRANDCHILD KNOB (#1822, resolved by M3b B2c): a child panel
+//     that itself parents a grandchild (`ChildOverlayPanel` declared
+//     after it in the same mount unit) carries the same knob —
+//     `child-open` mirrors the grandchild's open bit and its
+//     `child-dismissed` routes to the grandchild's dismiss mechanism.
+//     While `child-open` holds, this panel mounts a dead-space
+//     TouchArea BELOW its own rows (the host's deadspace shape): a
+//     click on this panel's empty space then closes ONLY the
+//     grandchild — the C-4(a) law's topmost-only reading at depth
+//     three — instead of falling through to the grandparent's layers,
+//     which would close THIS panel and strand the grandchild (the
+//     #1822 defect: editor host → picker → quick list, a click on the
+//     picker's empty space closed the PICKER).
+//
+//     THE API DECISION (recorded, 2026-12-13): the knob + the
+//     CONDITIONAL layer, mirroring the hosts' knob exactly. (1) A
+//     grandparent-side resolution (teach the grandparent's routes
+//     about the grandchild) cannot work: the fall-through lands on
+//     the grandparent's layers, which cannot tell a click meant for
+//     this panel's dead space from one meant for the grandparent's
+//     own dead space — both would close this panel and strand the
+//     grandchild; the topmost-only law needs the absorber at THIS
+//     level. (2) An ALWAYS-ON dead-space layer is rejected: it would
+//     change the no-underlay law's fall-through for every childless
+//     panel (the track grid's dead-space clicks fall through to its
+//     parent host's routed dead space today — an always-on absorber
+//     would swallow them) and break the byte-identical default the
+//     round's law pins. (3) The full scrim arm is rejected: the
+//     grandchild case is light-dismiss (the parent stays
+//     interactable), not the modal-child shape the arm exists for.
+//     Default off — with `child-open` false the layer never mounts
+//     and the widget is byte-identical to the no-underlay law. The
+//     focus-coverage scan exempts the layer by its named id
+//     (`TouchArea:ChildOverlayPanel::deadspace`) as dismissal-class.
 //   - The unit's Rectangle paints nothing and carries no TouchArea:
 //     the host's underlay is the unit's one pointer surface outside
 //     the panels.
@@ -122,6 +153,15 @@ export component ChildOverlayPanel inherits Rectangle {
     // layers).
     callback dismissed();
 
+    // The C-4(a) knob, grandchild edition (#1822): true while a
+    // grandchild panel is open over THIS panel. Default false — the
+    // no-underlay law's byte-identical default.
+    in property <bool> child-open: false;
+    // Emitted by a click on this panel's dead space while
+    // `child-open` holds; the mount site routes it to the
+    // grandchild's dismiss mechanism.
+    callback child-dismissed();
+
     // The observation seams (the host's pair): the placed panel rect
     // and the helper's flip verdict.
     out property <length> panel-x: panel.x;
@@ -151,8 +191,21 @@ export component ChildOverlayPanel inherits Rectangle {
             ? root.anchor-height
             : panel-col.preferred-height;
 
-        // No dead-space TouchArea: the panel is transparent to the
-        // pointer wherever the mount site's rows do not absorb.
+        // No dead-space TouchArea by default: the panel is
+        // transparent to the pointer wherever the mount site's rows
+        // do not absorb. The #1822 grandchild knob mounts one ONLY
+        // while `child-open` holds — declared before the rows (the
+        // later sibling is hit-tested first, so a click on any row
+        // reaches the row), inside the panel (it bands exactly the
+        // panel's rect), routing the knob's callback. With the knob
+        // false the layer never mounts — the no-underlay law's
+        // byte-identical default. Named for the focus-coverage
+        // scan's dismissal-class exemption.
+        if (root.child-open): deadspace := TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => { root.child-dismissed(); }
+        }
 
         // The geometry calculator (a zero-size element, not a layout
         // child — it computes, it does not render).

@@ -488,3 +488,247 @@ fn cp_1823_modal_scrim_click_resolves_the_parent_seam_with_the_child_open() {
         assert_eq!(window.get_modal_child_row_clicked_count(), 0);
     });
 }
+
+// -- the #1822 grandchild catalogue --------------------------------------
+// The three-level unit (grandparent host → picker child → quick-list
+// grandchild): the picker carries the #1822 knob — `child-open` plus
+// the conditional dead-space layer it mounts ONLY while the
+// grandchild is open — so a click on the picker's empty space closes
+// ONLY the quick list (the C-4(a) law's topmost-only reading), a
+// second click then reaches the grandparent's layers (the picker's
+// own dismissal), and with no grandchild open the picker is as
+// transparent as before (the layer absent — the no-underlay law
+// byte-identical).
+
+fn grand_host_panel(window: &ChildPanelProbe) -> Rect {
+    Rect {
+        x: window.get_grand_host_panel_x(),
+        y: window.get_grand_host_panel_y(),
+        w: window.get_grand_host_panel_width(),
+        h: window.get_grand_host_panel_height(),
+    }
+}
+
+fn grand_picker_panel(window: &ChildPanelProbe) -> Rect {
+    Rect {
+        x: window.get_grand_picker_panel_x(),
+        y: window.get_grand_picker_panel_y(),
+        w: window.get_grand_picker_panel_width(),
+        h: window.get_grand_picker_panel_height(),
+    }
+}
+
+fn grand_picker_row(window: &ChildPanelProbe) -> Rect {
+    Rect {
+        x: window.get_grand_picker_row_x(),
+        y: window.get_grand_picker_row_y(),
+        w: window.get_grand_picker_row_width(),
+        h: window.get_grand_picker_row_height(),
+    }
+}
+
+fn grand_quick_panel(window: &ChildPanelProbe) -> Rect {
+    Rect {
+        x: window.get_grand_quick_panel_x(),
+        y: window.get_grand_quick_panel_y(),
+        w: window.get_grand_quick_panel_width(),
+        h: window.get_grand_quick_panel_height(),
+    }
+}
+
+fn grand_quick_rect_published(window: &ChildPanelProbe) -> bool {
+    let quick = grand_quick_panel(window);
+    quick.w > 0.0 && quick.h > 0.0
+}
+
+/// Mounts the three-level unit: the grandparent host and its picker
+/// child (the unit gate), the quick grandchild open, both knobs bound
+/// as the real mounts bind them (the picker's knob mirrors the
+/// grandchild's open bit; the grandparent's mirrors the picker).
+fn mount_grand(window: &ChildPanelProbe) {
+    window.set_grand_open(true);
+    window.set_grand_host_child_open(true);
+    window.set_grand_quick_open(true);
+    window.set_grand_picker_knob(true);
+    assert!(
+        settle(window, grand_quick_rect_published),
+        "the quick grandchild's realized rect never published: {:?}",
+        grand_quick_panel(window)
+    );
+}
+
+/// The grand fixture invariant: the picker places below the
+/// grandparent's panel (disjoint — the B2a binding), the quick places
+/// below the picker's anchor row INSIDE the picker panel, and the
+/// picker keeps a dead-space band under the quick (inside the picker,
+/// clear of the quick panel and both rows). Returns the rects and the
+/// picker's dead-space point.
+fn assert_grand_fixture_shape(window: &ChildPanelProbe) -> (Rect, Rect, Rect, (f32, f32)) {
+    let host = grand_host_panel(window);
+    let picker = grand_picker_panel(window);
+    let quick = grand_quick_panel(window);
+    assert!(
+        host.w > 0.0 && host.h > 0.0,
+        "the grandparent panel realizes: {host:?}"
+    );
+    assert!(
+        picker.w > 0.0 && picker.h > 0.0,
+        "the picker panel realizes: {picker:?}"
+    );
+    assert!(
+        quick.w > 0.0 && quick.h > 0.0,
+        "the quick panel realizes: {quick:?}"
+    );
+    // The picker is disjoint below the grandparent's panel (the
+    // below-first placement law over the panel-rect anchor).
+    assert!(
+        picker.y >= host.y + host.h,
+        "the picker places below the grandparent's panel: picker \
+         {picker:?} vs host {host:?}"
+    );
+    // The quick places below the picker's anchor row, inside the
+    // picker panel.
+    let row = grand_picker_row(window);
+    assert!(
+        row.y + row.h <= quick.y,
+        "the quick places below the picker's row: row {row:?} vs \
+         quick {quick:?}"
+    );
+    assert!(
+        picker.contains(quick.x + 1.0, quick.y + 1.0),
+        "the quick sits inside the picker panel: quick {quick:?} vs \
+         picker {picker:?}"
+    );
+    // The picker's dead-space point: below the quick panel, inside
+    // the picker, clear of both rows.
+    let (dead_x, dead_y) = (
+        picker.x + picker.w / 2.0,
+        (quick.y + quick.h + picker.y + picker.h) / 2.0,
+    );
+    assert!(
+        picker.contains(dead_x, dead_y),
+        "the dead-space point sits inside the picker panel: picker \
+         {picker:?} vs point ({dead_x}, {dead_y})"
+    );
+    assert!(
+        !quick.contains(dead_x, dead_y) && !row.contains(dead_x, dead_y),
+        "the dead-space point clears the quick {quick:?} and the \
+         picker's row {row:?}"
+    );
+    (host, picker, quick, (dead_x, dead_y))
+}
+
+/// `cp_1822_grandchild_knob` (#1822 — the C-4(a) law's topmost-only
+/// reading at depth three): with the quick grandchild open, a click on
+/// the picker's empty space emits the PICKER's `child-dismissed` (the
+/// route that closes the quick list) and nothing else — never the
+/// grandparent's knob route, never the grandparent's underlay
+/// dismissal, never a row.
+#[test]
+fn cp_1822_grandchild_deadspace_click_closes_only_the_quick_list() {
+    run_probe(|window| {
+        mount_grand(window);
+        let (_, _, _, (dead_x, dead_y)) = assert_grand_fixture_shape(window);
+
+        pointer_click_at(window.window(), dead_x, dead_y);
+
+        assert_eq!(window.get_grand_picker_child_dismissed_count(), 1);
+        assert_eq!(window.get_grand_host_child_dismissed_count(), 0);
+        assert_eq!(window.get_grand_parent_dismissed_count(), 0);
+        assert_eq!(window.get_grand_quick_row_clicked_count(), 0);
+        assert_eq!(window.get_grand_picker_row_clicked_count(), 0);
+        assert_eq!(window.get_grand_editor_row_clicked_count(), 0);
+    });
+}
+
+/// `cp_1822_second_click_reaches_the_grandparent` (#1822 — outside
+/// click closes the topmost ONLY): with the quick list closed again,
+/// the same picker dead-space click falls through the (now
+/// layer-less) picker to the grandparent's underlay — the picker's
+/// own dismissal route (the real mount resolves it onto the picker's
+/// dismiss seam).
+#[test]
+fn cp_1822_second_deadspace_click_falls_through_to_the_grandparent() {
+    run_probe(|window| {
+        mount_grand(window);
+        let (_, _, _, (dead_x, dead_y)) = assert_grand_fixture_shape(window);
+
+        // First click: the quick list closes (its knob route).
+        pointer_click_at(window.window(), dead_x, dead_y);
+        assert_eq!(window.get_grand_picker_child_dismissed_count(), 1);
+
+        // The probe mirrors the real mount's binding: the quick's
+        // open bit dropped, so the picker's knob follows it and the
+        // conditional layer unmounts.
+        window.set_grand_quick_open(false);
+        window.set_grand_picker_knob(false);
+        advance_probe_clock(0);
+
+        // Second click: the layer is gone — the grandparent's layers
+        // receive the click (the picker is transparent again).
+        pointer_click_at(window.window(), dead_x, dead_y);
+        assert_eq!(window.get_grand_parent_dismissed_count(), 1);
+        assert_eq!(window.get_grand_picker_child_dismissed_count(), 1);
+        assert_eq!(window.get_grand_host_child_dismissed_count(), 0);
+    });
+}
+
+/// `cp_1822_no_grandchild_the_picker_stays_transparent` (#1822 — the
+/// byte-identical default): with the grandchild never opened, the
+/// conditional layer does not exist — the same dead-space click falls
+/// through the picker to the grandparent's underlay exactly as the
+/// no-underlay law prescribes.
+#[test]
+fn cp_1822_no_grandchild_the_picker_stays_transparent() {
+    run_probe(|window| {
+        window.set_grand_open(true);
+        window.set_grand_host_child_open(true);
+        assert!(
+            settle(window, |window| {
+                let picker = grand_picker_panel(window);
+                picker.w > 0.0 && picker.h > 0.0
+            }),
+            "the picker panel never realized"
+        );
+        let (_, _, _, (dead_x, dead_y)) = assert_grand_fixture_shape(window);
+
+        pointer_click_at(window.window(), dead_x, dead_y);
+
+        assert_eq!(window.get_grand_parent_dismissed_count(), 1);
+        assert_eq!(window.get_grand_picker_child_dismissed_count(), 0);
+        assert_eq!(window.get_grand_host_child_dismissed_count(), 0);
+        assert_eq!(window.get_grand_quick_row_clicked_count(), 0);
+    });
+}
+
+/// `cp_1822_grandchild_hit_test_order` (#1822 — the B1 order law at
+/// depth three): the quick grandchild declared after the picker
+/// hit-tests above it — a click on the quick's row reaches the quick's
+/// row and nothing beneath, while the picker's own row stays reachable
+/// where the quick does not cover it.
+#[test]
+fn cp_1822_grandchild_rows_hit_test_above_the_picker() {
+    run_probe(|window| {
+        mount_grand(window);
+        let (_, picker, quick, _) = assert_grand_fixture_shape(window);
+
+        // The quick's row: above the picker's layers.
+        let (quick_x, quick_y) = inside(&quick, 0.5, 0.2);
+        pointer_click_at(window.window(), quick_x, quick_y);
+        assert_eq!(window.get_grand_quick_row_clicked_count(), 1);
+        assert_eq!(window.get_grand_picker_row_clicked_count(), 0);
+        assert_eq!(window.get_grand_editor_row_clicked_count(), 0);
+        assert_eq!(window.get_grand_picker_child_dismissed_count(), 0);
+
+        // The picker's row (above the quick's anchor, so uncovered):
+        // reached directly — the one-click law.
+        let row = grand_picker_row(window);
+        let (row_x, row_y) = inside(&row, 0.9, 0.5);
+        assert!(!quick.contains(row_x, row_y));
+        pointer_click_at(window.window(), row_x, row_y);
+        assert_eq!(window.get_grand_picker_row_clicked_count(), 1);
+        assert_eq!(window.get_grand_quick_row_clicked_count(), 1);
+        assert_eq!(window.get_grand_parent_dismissed_count(), 0);
+        assert!(picker.w > 0.0);
+    });
+}

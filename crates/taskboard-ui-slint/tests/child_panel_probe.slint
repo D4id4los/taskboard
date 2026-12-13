@@ -212,6 +212,172 @@ export component ChildPanelProbe inherits Window {
         }
     }
 
+    // ---- The #1822 grandchild pair ----------------------------------
+    // THREE levels in one gated mount unit — the editor pair's real
+    // shape (grandparent host → picker child → quick-list grandchild):
+    // the picker anchors on the grandparent host's realized panel rect
+    // (below placement — disjoint from it, the B2a binding), the
+    // quick grandchild anchors on a row INSIDE the picker panel. The
+    // picker carries the #1822 knob (`child-open` + the conditional
+    // dead-space layer it mounts); the grandparent's knob mirrors the
+    // real unit's binding (picker open). Defaults false: nothing of
+    // this pair mounts unless a cp_1822 test asks.
+    in property <bool> grand-open: false;
+    in property <bool> grand-quick-open: false;
+    // The two knobs, set exactly as the real mounts bind them: the
+    // picker's knob mirrors its grandchild's open bit; the
+    // grandparent's mirrors "a nested child is open" (the picker).
+    in property <bool> grand-picker-knob: false;
+    in property <bool> grand-host-child-open: false;
+    in-out property <int> grand-parent-dismissed-count: 0;
+    in-out property <int> grand-host-child-dismissed-count: 0;
+    in-out property <int> grand-picker-child-dismissed-count: 0;
+    in-out property <int> grand-editor-row-clicked-count: 0;
+    in-out property <int> grand-picker-row-clicked-count: 0;
+    in-out property <int> grand-quick-row-clicked-count: 0;
+    in-out property <length> grand-host-panel-x: 0;
+    in-out property <length> grand-host-panel-y: 0;
+    in-out property <length> grand-host-panel-width: 0;
+    in-out property <length> grand-host-panel-height: 0;
+    in-out property <length> grand-picker-panel-x: 0;
+    in-out property <length> grand-picker-panel-y: 0;
+    in-out property <length> grand-picker-panel-width: 0;
+    in-out property <length> grand-picker-panel-height: 0;
+    in-out property <length> grand-picker-row-x: 0;
+    in-out property <length> grand-picker-row-y: 0;
+    in-out property <length> grand-picker-row-width: 0;
+    in-out property <length> grand-picker-row-height: 0;
+    in-out property <length> grand-quick-panel-x: 0;
+    in-out property <length> grand-quick-panel-y: 0;
+    in-out property <length> grand-quick-panel-width: 0;
+    in-out property <length> grand-quick-panel-height: 0;
+
+    if (root.grand-open): grand-pair := Rectangle {
+        width: 100%;
+        height: 100%;
+
+        grand-host := AnchoredOverlayHost {
+            anchor-x: root.anchor-x;
+            anchor-y: root.anchor-y;
+            anchor-width: root.anchor-width;
+            anchor-height: root.anchor-height;
+            viewport-width: root.width;
+            viewport-floor: root.viewport-floor;
+            panel-preferred-width: Theme.space-15 * 4;
+            child-open: root.grand-host-child-open;
+            dismissed => { root.grand-parent-dismissed-count += 1; }
+            child-dismissed => { root.grand-host-child-dismissed-count += 1; }
+
+            grand-editor-row := Rectangle {
+                height: Theme.space-15 / 3;
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    clicked => { root.grand-editor-row-clicked-count += 1; }
+                }
+            }
+            Rectangle {
+                min-height: Theme.space-15 * 2;
+                max-height: Theme.space-15 * 2;
+            }
+        }
+
+        grand-picker := ChildOverlayPanel {
+            open: true;
+            child-open: root.grand-picker-knob;
+            child-dismissed => { root.grand-picker-child-dismissed-count += 1; }
+            anchor-x: grand-host.panel-x;
+            anchor-y: grand-host.panel-y;
+            anchor-width: grand-host.panel-width;
+            anchor-height: grand-host.panel-height;
+            viewport-width: root.width;
+            viewport-floor: root.viewport-floor;
+            panel-preferred-width: Theme.space-15 * 3;
+
+            grand-picker-row := Rectangle {
+                height: Theme.space-15 / 3;
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    clicked => { root.grand-picker-row-clicked-count += 1; }
+                }
+            }
+            Rectangle {
+                min-height: Theme.space-15 * 5 / 2;
+                max-height: Theme.space-15 * 5 / 2;
+            }
+        }
+
+        grand-quick := ChildOverlayPanel {
+            open: root.grand-quick-open;
+            anchor-x: grand-picker.panel-x + grand-picker-row.x;
+            anchor-y: grand-picker.panel-y + grand-picker-row.y;
+            anchor-width: grand-picker-row.width;
+            anchor-height: grand-picker-row.height;
+            viewport-width: root.width;
+            viewport-floor: root.viewport-floor;
+            panel-preferred-width: Theme.space-15 * 2;
+
+            Rectangle {
+                height: Theme.space-15;
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    clicked => { root.grand-quick-row-clicked-count += 1; }
+                }
+            }
+        }
+
+        AnchorMirror {
+            source-x: grand-host.panel-x;
+            source-y: grand-host.panel-y;
+            source-width: grand-host.panel-width;
+            source-height: grand-host.panel-height;
+            published(x, y, w, h) => {
+                root.grand-host-panel-x = x;
+                root.grand-host-panel-y = y;
+                root.grand-host-panel-width = w;
+                root.grand-host-panel-height = h;
+            }
+        }
+        AnchorMirror {
+            source-x: grand-picker.panel-x;
+            source-y: grand-picker.panel-y;
+            source-width: grand-picker.panel-width;
+            source-height: grand-picker.panel-height;
+            published(x, y, w, h) => {
+                root.grand-picker-panel-x = x;
+                root.grand-picker-panel-y = y;
+                root.grand-picker-panel-width = w;
+                root.grand-picker-panel-height = h;
+            }
+        }
+        AnchorMirror {
+            source-x: grand-picker.panel-x + grand-picker-row.x;
+            source-y: grand-picker.panel-y + grand-picker-row.y;
+            source-width: grand-picker-row.width;
+            source-height: grand-picker-row.height;
+            published(x, y, w, h) => {
+                root.grand-picker-row-x = x;
+                root.grand-picker-row-y = y;
+                root.grand-picker-row-width = w;
+                root.grand-picker-row-height = h;
+            }
+        }
+        AnchorMirror {
+            source-x: grand-quick.panel-x;
+            source-y: grand-quick.panel-y;
+            source-width: grand-quick.panel-width;
+            source-height: grand-quick.panel-height;
+            published(x, y, w, h) => {
+                root.grand-quick-panel-x = x;
+                root.grand-quick-panel-y = y;
+                root.grand-quick-panel-width = w;
+                root.grand-quick-panel-height = h;
+            }
+        }
+    }
+
     // ---- The #1823 modal pair ---------------------------------------
     // The same mount grammar over a `ModalDialogHost` parent: the
     // child declared directly after the modal host in one gated mount
