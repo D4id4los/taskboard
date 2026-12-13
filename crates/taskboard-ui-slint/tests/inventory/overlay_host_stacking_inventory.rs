@@ -461,14 +461,22 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          modal-embedded consumers (capture-target) nest as child \
          panels and are excluded from dropdown-host's mount gate",
     ),
-    // The menu's fly-out: underlay-free, shares the menu host's.
+    // The menu's fly-out (M3b B2e, pair P5, C-4(a) law): underlay-free,
+    // shares the menu host's outside-click underlay (`menu-dismiss-requested()`),
+    // while `menu-host` carries `child-open: KeyboardState.menu-active-group >= 0
+    // && Responsive.current-breakpoint != Breakpoint.compact` and
+    // `child-dismissed => root.menu-level-back()` so root-panel dead space
+    // closes only the non-compact fly-out and absorbs silently at root level
+    // or in compact replace mode.
     (
         "menu-host",
         "fly-out ActionMenu",
         "SharedUnderlay",
         "the fly-out is a plain element (no TouchArea of its own \
-         outside its rows); its dead space falls to the menu host's \
-         underlay (dismisses the whole menu)",
+         outside its rows); outside clicks fall to menu-host's \
+         underlay (dismisses the whole menu), while menu-host's \
+         C-4(a) knob routes root-panel dead space to menu-level-back() \
+         only when a non-compact fly-out is open",
     ),
     // The sanctioned nested stack: walk abort confirm above the walk.
     (
@@ -1203,6 +1211,102 @@ fn the_quick_list_children_declare_after_their_parents_and_route_the_ladder() {
         "the drain's quick-list close is guarded by the two \
          field-hosting level families (the picker levels host no \
          TimeField)"
+    );
+}
+
+/// The P5 menu fly-out C-4(a) contract (M3b B2e, #1254): `menu-host`
+/// carries the `AnchoredOverlayHost` dead-space knob gated on the exact
+/// same non-compact submenu condition as the fly-out `ActionMenu`
+/// sibling, routed to `root.menu-level-back()`, while keeping
+/// `dismissed => root.menu-dismiss-requested()` for outside clicks.
+/// Both hamburger (`active_group`) and card/multi/habit context
+/// (`task_group`) submenus fold into `KeyboardState.menu-active-group`
+/// and clear through `UiEffect::MenuBack`.
+#[test]
+fn the_menu_host_carries_the_c4_deadspace_knob_gated_off_in_compact_mode() {
+    let src = blanked_ui("app-window.slint");
+    let span = key_root_span(&src);
+    let key_root = &src.text[span.0..span.1];
+
+    let menu_rel = key_root
+        .find("menu-host := AnchoredOverlayHost")
+        .expect("menu-host is declared inside key-root");
+    let menu_block = block_after(&src, span.0 + menu_rel);
+    let menu_body = &src.text[menu_block.0..menu_block.1];
+
+    let child_open_at = menu_body
+        .find("child-open:")
+        .expect("menu-host binds child-open for C-4(a) dead space");
+    let child_open_end = menu_body[child_open_at..]
+        .find(';')
+        .expect("child-open binding terminates with `;`");
+    let child_open_expr = &menu_body[child_open_at..child_open_at + child_open_end];
+    for term in [
+        "KeyboardState.menu-active-group >= 0",
+        "Responsive.current-breakpoint != Breakpoint.compact",
+    ] {
+        assert!(
+            child_open_expr.contains(term),
+            "menu-host's child-open expression carries `{term}`"
+        );
+    }
+    assert!(
+        menu_body.contains("child-dismissed => root.menu-level-back();"),
+        "menu-host routes child-dismissed to root.menu-level-back()"
+    );
+    assert!(
+        menu_body.contains("dismissed => root.menu-dismiss-requested();"),
+        "menu-host keeps outside-click dismissal routed to menu-dismiss-requested()"
+    );
+
+    // The fly-out sibling directly after menu-host shares the identical
+    // non-compact submenu gate so the knob and mount cannot drift.
+    let after_menu = &src.text[menu_block.1..span.1];
+    let flyout_at = after_menu
+        .find(": ActionMenu {")
+        .expect("the fly-out ActionMenu declares after menu-host");
+    let flyout_gate = &after_menu[..flyout_at];
+    for term in [
+        "KeyboardState.menu-active-group >= 0",
+        "Responsive.current-breakpoint != Breakpoint.compact",
+    ] {
+        assert!(
+            flyout_gate.contains(term),
+            "the fly-out mount gate carries `{term}` matching menu-host's child-open"
+        );
+    }
+
+    // Dual-group Rust fold: both active_group (hamburger) and task_group
+    // (card/multi/habit context) project into menu-active-group and
+    // step back through MenuBack.
+    let sync_rs = blanked_rust("adapter/sync.rs");
+    let active_at = sync_rs
+        .text
+        .find("fn active_submenu")
+        .expect("Adapter::active_submenu exists");
+    let active_block = block_after(&sync_rs, active_at);
+    let active_body = &sync_rs.text[active_block.0..active_block.1];
+    assert!(
+        active_body.contains("self.shell.menu.active_group")
+            && active_body.contains("self.shell.menu.task_group"),
+        "active_submenu folds both hamburger active_group and context task_group"
+    );
+    assert!(
+        sync_rs.text.contains("set_menu_active_group("),
+        "sync projects active_submenu into KeyboardState.menu-active-group"
+    );
+
+    let shell_rs = blanked_rust("shell.rs");
+    let back_at = shell_rs
+        .text
+        .find("UiEffect::MenuBack =>")
+        .expect("UiEffect::MenuBack arm exists in shell.rs");
+    let back_block = block_after(&shell_rs, back_at);
+    let back_body = &shell_rs.text[back_block.0..back_block.1];
+    assert!(
+        back_body.contains("self.menu.task_group = None;")
+            && back_body.contains("self.menu.active_group = None;"),
+        "UiEffect::MenuBack clears both task_group and active_group"
     );
 }
 
