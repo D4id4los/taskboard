@@ -247,16 +247,17 @@ fn settle_guard(
 }
 
 /// The fn-definition extractor: names of the fns a source text
-/// defines, one per line whose trimmed text starts with `fn ` (or
-/// `pub fn `) and opens a paren right after the name. String literals
-/// and comments never start a line with `fn `, so mention-style text
+/// defines, one per line whose trimmed text starts with `fn ` (after
+/// a leading visibility qualifier — `pub` and the `pub(...)` forms —
+/// so a capture fn in any visibility spelling stays visible to the
+/// law) and opens a paren right after the name. String literals and
+/// comments never start a line with `fn `, so mention-style text
 /// (doc comments, fixture strings) stays invisible to the scan.
 fn defined_fn_names(source: &str) -> Vec<String> {
     source
         .lines()
         .filter_map(|line| {
-            let trimmed = line.trim_start();
-            let trimmed = trimmed.strip_prefix("pub ").unwrap_or(trimmed);
+            let trimmed = strip_visibility(line.trim_start());
             let body = trimmed.strip_prefix("fn ")?;
             let name: String = body
                 .chars()
@@ -266,6 +267,20 @@ fn defined_fn_names(source: &str) -> Vec<String> {
             (!name.is_empty() && opens).then_some(name)
         })
         .collect()
+}
+
+/// Strips a leading visibility qualifier (`pub`, `pub(crate)`,
+/// `pub(super)`, `pub(in path)`) from a trimmed line, so the
+/// extractor sees the `fn` behind it; a line that is not a
+/// visibility-qualified item is returned unchanged.
+fn strip_visibility(line: &str) -> &str {
+    if let Some(rest) = line.strip_prefix("pub(") {
+        return match rest.find(')') {
+            Some(end) => rest[end + 1..].trim_start(),
+            None => line,
+        };
+    }
+    line.strip_prefix("pub ").unwrap_or(line)
 }
 
 /// The `tests/atlas/*.rs` member sources, sorted by path (the live
@@ -313,13 +328,18 @@ fn the_settle_hook_table_bijects_with_the_atlas_captures() {
 /// the guard cannot rot into a no-op while the corpus is
 /// capture-empty. The synthetic capture definitions are assembled at
 /// runtime — this file's own text must never contain a line-initial
-/// `fn capture_` (the live scan above would phantom-match it).
+/// capture definition in any spelling the extractor reads (`fn
+/// capture_`, `pub fn capture_`, `pub(...) fn capture_`), because the
+/// live scan above reads this very file and would phantom-match it.
 #[test]
 fn the_settle_guard_pins_the_synthetic_module() {
     let definition = ["fn ", "capture", "_alpha("].concat();
+    let crate_definition = ["pub(crate) fn ", "capture", "_crate_vis("].concat();
+    let super_definition = ["pub(super) fn ", "capture", "_super_vis("].concat();
     let source = format!(
         "noise line\n{definition} {{}}\n// fn capture_commented() {{}}\n\
-         \"fn capture_in_string() {{}}\"\npub fn capture_late(exported: bool) {{}}\n"
+         \"fn capture_in_string() {{}}\"\npub fn capture_late(exported: bool) {{}}\n\
+         {crate_definition} {{}}\n{super_definition} {{}}\n"
     );
     let sources = vec![("synthetic.rs".to_owned(), source)];
     let names = defined_fn_names(&sources[0].1);
@@ -330,6 +350,14 @@ fn the_settle_guard_pins_the_synthetic_module() {
     assert!(
         names.contains(&"capture_late".to_owned()),
         "a pub fn definition is extracted"
+    );
+    assert!(
+        names.contains(&"capture_crate_vis".to_owned()),
+        "a pub(crate) fn definition is extracted"
+    );
+    assert!(
+        names.contains(&"capture_super_vis".to_owned()),
+        "a pub(super) fn definition is extracted"
     );
     assert!(
         !names.iter().any(|name| name.contains("commented")),
@@ -368,6 +396,8 @@ fn the_settle_guard_pins_the_synthetic_module() {
     let bijective: &[(&str, SettleHook)] = &[
         ("capture_alpha", SettleHook::Trivial),
         ("capture_late", SettleHook::TodayFacts),
+        ("capture_crate_vis", SettleHook::Trivial),
+        ("capture_super_vis", SettleHook::TodayFacts),
     ];
     assert!(
         settle_guard(bijective, &sources).is_ok(),
