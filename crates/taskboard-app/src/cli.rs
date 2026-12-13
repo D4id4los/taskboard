@@ -1010,9 +1010,14 @@ pub enum TimersCmd {
         #[arg(long, value_parser = parse_insistence_flag)]
         insistence: Option<taskboard_domain::Insistence>,
     },
-    /// List the standalone alarms in canonical `(fire_at, id)` order
-    /// (pure read).
+    /// List the standalone alarms — the rule inventory, future fires
+    /// included — in canonical `(fire_at, id)` order (pure read).
     List,
+    /// Print the alarm window's awaiting occurrence rows: what would
+    /// alarm right now (delivered and not yet acked), each with its
+    /// fire instant and insistence. A pure read — nothing is dismissed,
+    /// snoozed, or marked delivered.
+    Occurrences,
     /// Cancel a standalone alarm (uuid | unique ≥8-char uuid prefix |
     /// unique case-folded label prefix). Cancel deletes the row, so a
     /// repeat is a typed unknown-alarm refusal.
