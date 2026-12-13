@@ -695,4 +695,29 @@ capture = \"2026-12-12\"
             assert_eq!(parsed.elements[0].rect.w, 300.0);
         }
     }
+
+    /// T6's pure half — the corpus verifier's own pin (the settle
+    /// guard's fixture-pin rationale): the typed orphan failure must
+    /// fire even while the live corpus test can only walk the green
+    /// path over the sidecar-empty chunk-1 corpus.
+    #[test]
+    fn sidecar_corpus_verification_rejects_orphans_and_accepts_pairs() {
+        let pngs = vec!["board-1.0-1000".to_owned(), "today-1.0-1000".to_owned()];
+        // Green: a sidecar stem that carries its PNG, and the empty
+        // sidecar set (the chunk-1 corpus state).
+        assert!(
+            verify_sidecar_corpus(&pngs, &[pngs[0].clone()]).is_ok(),
+            "a paired sidecar stem is accepted"
+        );
+        assert!(
+            verify_sidecar_corpus(&pngs, &[]).is_ok(),
+            "the sidecar-empty corpus is accepted"
+        );
+        // Red: a sidecar stem with no PNG is the typed half-present
+        // failure naming the orphan.
+        assert!(matches!(
+            verify_sidecar_corpus(&pngs, &["ghost-1.0-1000".to_owned()]),
+            Err(AtlasCorpusError::OrphanSidecar(ref stem)) if stem == "ghost-1.0-1000"
+        ));
+    }
 }
