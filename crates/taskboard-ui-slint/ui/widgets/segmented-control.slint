@@ -26,8 +26,10 @@ export component SegmentedControl inherits Rectangle {
     in property <int> selected-index: 0;
     // Per-segment enablement (r2 D32): defaults to all-true, so every
     // existing consumer is untouched. A disabled segment renders its
-    // label dimmed and swallows the pick — the SettingsButton
-    // `enabled` gate precedent.
+    // label in `Theme.text-secondary` (#1674, 2026-12-13 Option 1
+    // ruling — >= 4.5:1 AA Body on dark/light `surface` and
+    // `surface-sunken`), suppresses hover, and swallows the pick — the
+    // `TextButton` / `IconButton` disabled-gate precedent.
     in property <[bool]> segment-enabled;
     // The a11y name of the group (the RadioGroup's label).
     in property <string> group-label;
@@ -42,8 +44,17 @@ export component SegmentedControl inherits Rectangle {
 
     // A segment is enabled unless the list names it disabled; an
     // empty list (the default) enables everything.
-    function enabled-at(index: int) -> bool {
+    pure function enabled-at(index: int) -> bool {
         root.segment-enabled.length <= index || root.segment-enabled[index]
+    }
+
+    // Observation seam (#1674, `ToggleStrip::slot-icon` precedent):
+    // bound directly by `seg-label` below so probes read the exact
+    // resolved colour per segment index. Disabled segments stay in
+    // `Theme.text-secondary` (never `Theme.border`, which is NonText
+    // 3.0:1).
+    public pure function segment-label-color(index: int) -> color {
+        root.selected-index == index ? Theme.text-primary : Theme.text-secondary
     }
 
     // The grouped look (r2 D26): one bordered container.
@@ -75,8 +86,7 @@ export component SegmentedControl inherits Rectangle {
                 seg-label := RoleText {
                     role: Typography.body;
                     text: option;
-                    text-color: root.selected-index == index ? Theme.text-primary
-                        : root.enabled-at(index) ? Theme.text-secondary : Theme.border;
+                    text-color: root.segment-label-color(index);
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }

@@ -57,6 +57,9 @@ export component TextButton inherits Rectangle {
     // view-side mirroring (the CtaButtonArea `commit-hovered` idiom's
     // observation half).
     out property <bool> focused: scope.has-focus;
+    // Observation seam for widget_framework_probe (#1674, `StatusNotice::
+    // text-color-out` precedent): mirrors the rendered label colour.
+    out property <color> label-color-out: label-text.text-color;
     // The host's grab seam: the FocusScope overlay is widget-internal,
     // so the mount-focus must ride a named function.
     public function request-focus() {
@@ -100,13 +103,13 @@ export component TextButton inherits Rectangle {
             touch.has-hover || scope.has-focus ? Theme.focus-ring-width : 0
         }
     }
-    // The disabled label law (plan §3/B-2): the cta family greys to
-    // Theme.border (the CtaButtonArea/DialogButton treatment); the
-    // normal family keeps SettingsButton's text-secondary.
+    // The disabled label law (#1674, 2026-12-13 Option 1 ruling): every
+    // disabled TextButton (normal and cta alike) renders its label in
+    // `Theme.text-secondary` (>= 4.5:1 AA Body on dark/light `surface`
+    // and `surface-sunken`), retiring the old `Theme.border` CTA
+    // treatment so `Theme.border` stays pure NonText.
     pure function label-color() -> color {
-        !root.enabled
-            ? (root.emphasis == TextButtonEmphasis.cta ? Theme.border : Theme.text-secondary)
-            : Theme.text-primary
+        root.enabled ? Theme.text-primary : Theme.text-secondary
     }
 
     // -- the sizing law (plan §4, R-6) ---------------------------------

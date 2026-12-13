@@ -18,7 +18,7 @@ import { TooltipState } from "../ui/widgets/tooltip.slint";
 export { MaskWalkFacts }
 import { ModalDialogHost, DialogButtonModel, DialogButtonRole, DialogKind } from "../ui/widgets/modal-dialog-host.slint";
 import { AnchoredOverlayHost, OverlayPlacement } from "../ui/widgets/anchored-overlay.slint";
-import { TextButton } from "../ui/widgets/text-button.slint";
+import { TextButton, TextButtonEmphasis } from "../ui/widgets/text-button.slint";
 import { CheckBox } from "../ui/widgets/check-box.slint";
 import { ToggleStrip } from "../ui/widgets/toggle-strip.slint";
 import { SegmentedControl } from "../ui/widgets/segmented-control.slint";
@@ -67,6 +67,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
     // The TextButton proof mount's controls (round-9 W3, plan §3):
     // the customization points the absorption exercises.
     in-out property <string> probe-button-label: "Probe button";
+    in-out property <TextButtonEmphasis> probe-button-emphasis: TextButtonEmphasis.normal;
     in-out property <bool> probe-button-enabled: true;
     in-out property <bool> probe-button-click-through: false;
 
@@ -80,9 +81,11 @@ export component WidgetFrameworkProbeWindow inherits Window {
     // default) keeps the founding state-toggle posture; a pushed row
     // per slot swaps in the mode-selector grammar.
     in-out property <[IconKind]> probe-strip-icons: [];
-    // The SegmentedControl proof mount's controls (#1474): the
-    // description defaults to empty (the tip-less posture).
+    // The SegmentedControl proof mount's controls (#1474, #1674): the
+    // description defaults to empty (the tip-less posture), and
+    // enablement defaults to all-true.
     in-out property <string> probe-seg-description: "";
+    in-out property <[bool]> probe-seg-enabled: [true, true];
 
     // ---- Intent counters (read from Rust) ---------------------------
     in-out property <int> accepted-count: 0;
@@ -139,13 +142,15 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <length> sib1-y: witness1.y;
     in-out property <bool> opener-focused: opener.has-focus;
     in-out property <bool> body-stop-focused: body-stop.has-focus;
-    // The TextButton seams: focus (DialogButton's autofocus half) and
-    // the realized rect (the pointer-channel clicks).
+    // The TextButton seams: focus (DialogButton's autofocus half), the
+    // realized rect (the pointer-channel clicks), and the rendered
+    // label colour (#1674).
     out property <bool> button-focused: probe-button.focused;
     out property <length> button-x: probe-button.x;
     out property <length> button-y: probe-button.y;
     out property <length> button-w: probe-button.width;
     out property <length> button-h: probe-button.height;
+    out property <color> button-label-color: probe-button.label-color-out;
     // The CheckBox seams: the out properties (the view-side facts
     // mirroring consumes exactly these) plus the rendered check bit.
     out property <bool> check-focused: probe-check.focused;
@@ -168,15 +173,20 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <bool> strip-slot0-shows-icon: probe-strip.slot-shows-icon(0);
     out property <bool> strip-slot1-shows-icon: probe-strip.slot-shows-icon(1);
     out property <bool> strip-slot2-shows-icon: probe-strip.slot-shows-icon(2);
-    // The SegmentedControl seams (#1474): the realized origin/extents
-    // (the pointer-channel hover), the typed description seam, and the
-    // selection witness.
+    // The SegmentedControl seams (#1474, #1674): the realized
+    // origin/extents (the pointer-channel hover), the typed description
+    // seam, the selection witness, and per-segment label colours.
     out property <length> seg-x: probe-seg.x;
     out property <length> seg-y: probe-seg.y;
     out property <length> seg-w: probe-seg.width;
     out property <length> seg-h: probe-seg.height;
     out property <string> seg-description: probe-seg.description;
     out property <int> seg-selected: probe-seg.selected-index;
+    out property <color> seg-label-color-0: probe-seg.segment-label-color(0);
+    out property <color> seg-label-color-1: probe-seg.segment-label-color(1);
+    out property <color> theme-text-primary: Theme.text-primary;
+    out property <color> theme-text-secondary: Theme.text-secondary;
+    out property <color> theme-border: Theme.border;
 
     // The opener (the focus-restore target, G-12) and the fixture
     // anchor (G-2..G-5) share the top strip; the sibling witnesses
@@ -257,6 +267,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
         x: Theme.space-2;
         y: Theme.space-8 + Theme.space-7 + Theme.space-7;
         label: root.probe-button-label;
+        emphasis: root.probe-button-emphasis;
         enabled: root.probe-button-enabled;
         click-through: root.probe-button-click-through;
         clicked => { root.button-clicked-count += 1; }
@@ -321,6 +332,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
         y: Theme.space-8 + Theme.space-7 + Theme.space-7 + Theme.space-7 + Theme.space-8;
         width: Theme.space-15;
         options: ["Left", "Right"];
+        segment-enabled: root.probe-seg-enabled;
         group-label: "Probe segment group";
         description: root.probe-seg-description;
         picked(index) => {

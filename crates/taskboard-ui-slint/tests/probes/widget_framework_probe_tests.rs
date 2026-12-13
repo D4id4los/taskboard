@@ -1242,6 +1242,98 @@ fn g_segmented_control_arms_the_tooltip_only_with_a_description() {
     });
 }
 
+/// #1674 Step 2b (2026-12-13 Option 1 ruling): disabled `TextButton` labels
+/// render in `Theme.text-secondary` for both `normal` and `cta` emphasis
+/// (retiring the old `Theme.border` CTA disabled-label rule, whose dark
+/// contrast on `Theme.surface` was 4.25:1).
+#[test]
+fn g_disabled_cta_text_button_label_uses_text_secondary() {
+    run_probe(|window| {
+        assert_ne!(
+            window.get_theme_text_secondary(),
+            window.get_theme_border(),
+            "precondition: Theme.text-secondary and Theme.border are distinct tokens"
+        );
+
+        // Normal emphasis: enabled -> text-primary, disabled -> text-secondary.
+        window.set_probe_button_emphasis(TextButtonEmphasis::Normal);
+        window.set_probe_button_enabled(true);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_button_label_color(),
+            window.get_theme_text_primary(),
+            "enabled normal TextButton renders in Theme.text-primary"
+        );
+        window.set_probe_button_enabled(false);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_button_label_color(),
+            window.get_theme_text_secondary(),
+            "disabled normal TextButton renders in Theme.text-secondary"
+        );
+
+        // CTA emphasis: enabled -> text-primary, disabled -> text-secondary.
+        window.set_probe_button_emphasis(TextButtonEmphasis::Cta);
+        window.set_probe_button_enabled(true);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_button_label_color(),
+            window.get_theme_text_primary(),
+            "enabled CTA TextButton renders in Theme.text-primary"
+        );
+        window.set_probe_button_enabled(false);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_button_label_color(),
+            window.get_theme_text_secondary(),
+            "disabled CTA TextButton renders in Theme.text-secondary (never Theme.border)"
+        );
+    });
+}
+
+/// #1674 Step 2b (2026-12-13 Option 1 ruling): disabled `SegmentedControl`
+/// segments render their label in `Theme.text-secondary` (matching unselected
+/// enabled segments and clearing AA Body >= 4.5:1 on both dark and light
+/// `surface` and `surface-sunken`), while the selected segment stays
+/// `Theme.text-primary`.
+#[test]
+fn g_disabled_segmented_control_label_uses_text_secondary() {
+    run_probe(|window| {
+        assert_ne!(
+            window.get_theme_text_secondary(),
+            window.get_theme_border(),
+            "precondition: Theme.text-secondary and Theme.border are distinct tokens"
+        );
+
+        // All enabled, slot 0 selected: slot 0 -> text-primary, slot 1 -> text-secondary.
+        assert_eq!(
+            window.get_seg_label_color_0(),
+            window.get_theme_text_primary(),
+            "selected segment renders in Theme.text-primary"
+        );
+        assert_eq!(
+            window.get_seg_label_color_1(),
+            window.get_theme_text_secondary(),
+            "unselected enabled segment renders in Theme.text-secondary"
+        );
+
+        // Disable slot 1: label stays Theme.text-secondary (never Theme.border).
+        let disabled_second = slint::VecModel::from(vec![true, false]);
+        window.set_probe_seg_enabled(slint::ModelRc::new(disabled_second));
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_seg_label_color_0(),
+            window.get_theme_text_primary(),
+            "selected segment stays Theme.text-primary"
+        );
+        assert_eq!(
+            window.get_seg_label_color_1(),
+            window.get_theme_text_secondary(),
+            "disabled segment renders in Theme.text-secondary (never Theme.border)"
+        );
+    });
+}
+
 /// #995 currently pins: the raw focus restoration across a
 /// visibility toggle. A scope that held focus is disabled and its
 /// panel hidden and re-shown — the recorded behavior of the testing

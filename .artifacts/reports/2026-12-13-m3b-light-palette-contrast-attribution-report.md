@@ -106,3 +106,29 @@ Per `AGENTS.md` §7, two out-of-scope analyzer bugs discovered during attributio
 
 - `#1912` — `backlog: layout_review.py content_mask blinds T1 and Q1 inside modal dialog panels` (corner-sampled `global_bg` collapses unscrimmed light/dark modal panels into giant connected components discarded by `classify_glyphs`).
 - `#1913` — `backlog: layout_review.py group_lines non-transitive (y0, x0) sort fragments words at ascenders` (splits `"Standalone"` into `"Stan"` + `"dalone"` + `"l"` and strands 2-px `l`/`i` stems; fixing it shifts T1 across 24 goldens, so kept out of Step 2a).
+
+## 7. Step 2b Landed Outcome (2026-12-13 Operator Ruling: Option 1 + Approved Golden Re-Baseline)
+
+The operator ruled **Q1 = Option 1** (rebind disabled `SegmentedControl` and disabled CTA `TextButton` labels from `Theme.border` to `Theme.text-secondary`) and **Q2 = Approved** (re-baseline the 4 affected settings goldens).
+
+- **Slint changes**:
+  - `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint`: extracted `public pure function segment-label-color(index: int) -> color` and rebound disabled/unselected labels to `Theme.text-secondary` (selected stays `Theme.text-primary`).
+  - `crates/taskboard-ui-slint/ui/widgets/text-button.slint`: simplified `label-color()` to `root.enabled ? Theme.text-primary : Theme.text-secondary` across both `normal` and `cta` emphasis, and added `out property <color> label-color-out: label-text.text-color`.
+  - Retired stale disabled-`Theme.border` comments in `ui/widgets/modal-dialog-host.slint` and `ui/compositions/timer-setter.slint`.
+- **Tests added (TDD red -> green)**:
+  - `crates/taskboard-ui-slint/src/token_tests.rs`: `disabled_segmented_control_labels_use_text_secondary_and_meet_aa_body` and `disabled_text_button_labels_use_text_secondary` (structural markup guard + explicit AA Body >= 4.5:1 floor on dark/light `surface` and `surface-sunken`).
+  - `crates/taskboard-ui-slint/tests/probes/widget_framework_probe_tests.rs` (+ `tests/widget_framework_probe.slint`): `g_disabled_cta_text_button_label_uses_text_secondary` and `g_disabled_segmented_control_label_uses_text_secondary` (runtime Slint colour equality against `Theme.text-secondary`).
+- **Goldens re-baselined (exact 4 of 108; all other 104 untouched)**:
+  - `crates/taskboard-ui-slint/tests/goldens/settings-1.0-600.png` — 564 px changed inside `"Standalone"` `(403,217)..(476,228)` and `"On"` `(136,507)..(153,518)` (`#7b8297 -> #a6abbd` on `#1d2028`, 4.25:1 -> 7.12:1).
+  - `crates/taskboard-ui-slint/tests/goldens/settings-1.0-1000.png` — 561 px changed inside `"Standalone"` `(703,217)..(776,228)` and `"On"` `(170,507)..(187,518)` (`#7b8297 -> #a6abbd`).
+  - `crates/taskboard-ui-slint/tests/goldens/settings-1.0-1500.png` — 564 px changed inside `"Standalone"` `(1078,217)..(1151,228)` and `"On"` `(211,507)..(228,518)` (`#7b8297 -> #a6abbd`).
+  - `crates/taskboard-ui-slint/tests/goldens/settings-light-1.0-1000.png` — 448 px changed inside `"Standalone"` `(703,172)..(776,183)` (`#6b7280 -> #5f6368` on `#f7f8f8`, 4.54:1 -> 5.69:1).
+- **Post-Step-2b `layout_review.py` corpus verification (108 goldens)**:
+
+| Stage | Q1 `fix-now` (Dark / Light / Total) | `layout_review.py --self-test` |
+|---|---:|---:|
+| Baseline (`origin/main`) | 54 / 34 / **88** | 66 / 66 |
+| After Step 2a (sampler fixes) | 9 / 0 / **9** | 75 / 75 |
+| **After Step 2b (Option 1 + 4 goldens)** | **0 / 0 / 0** | **75 / 75** |
+
+All 9 C1 findings are resolved (`88 -> 9 -> 0` Q1 `fix-now` across all 108 goldens; `A1` shifted +1 `accept-as-legacy` on `settings-light-1.0-1000` at the darker `"Standalone"` edge, zero new `fix-now`).
