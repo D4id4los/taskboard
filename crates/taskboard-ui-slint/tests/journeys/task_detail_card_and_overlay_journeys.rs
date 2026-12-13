@@ -1506,11 +1506,13 @@ fn om_us2_s3_time_flyout_never_over_its_field_and_the_mirror_tracks() {
     });
 }
 
-/// `om_us1_s1`'s track-entries leg (the M4 sibling law): the form's
-/// date-grid overlay opens window-level — no form-growth on toggle
-/// (the span fields' rects stay put), the grid panel never covers its
-/// date-row anchor, and an outside click drops the grid only (the
-/// form and its mirrors stay).
+/// `om_us1_s1`'s track-entries leg (the M4 sibling law, M3b B2b's
+/// mount): the form's date-grid opens as the entries host's nested
+/// child panel (the ruled R-1 mount — the window-level grid host is
+/// retired) — no form-growth on toggle (the span fields' rects stay
+/// put), the grid panel never covers its date-row anchor, and an
+/// outside click drops the grid only (the child-first ladder's
+/// adapter rung; the form and its mirrors stay).
 #[test]
 fn om_us1_s1_track_form_grid_opens_without_form_growth() {
     let (_fx, state) = fixture::golden_state();

@@ -10,9 +10,9 @@
 //! since RULED R-1 (2026-12-04, the hybrid: the child surfaces nest,
 //! the independents run one at a time) and C-4(a): stage B's chunks
 //! flip the pinned outcomes those rulings replace and re-pin the
-//! flipping journeys in the same commits. The flip-target pins carry
-//! `currently_pins` names and read as stage-A debt until then
-//! (`us1_s2` flips in B2a, `us2_s2` in B2b; the `us4_s2` setter
+//! flipping journeys in the same commits. The stage-A flip targets
+//! carried `currently_pins` names until their chunks flipped them
+//! (`us1_s2` in B2a, `us2_s2` in B2b; the `us4_s2` setter
 //! stacks were re-pinned by chunk B3 — the modality rule,
 //! closes-the-other). No pin may be weakened to pass.
 //!
@@ -213,23 +213,17 @@ fn us1_s3_outside_click_closes_only_the_picker_then_settles_the_editor() {
 
 // -- US-2: the track panel + grid pair (the discriminating pair) ------
 
-/// `us2_s2` (the sweep's discriminating pair): with the track form's
-/// date grid open over the entries panel, a raw click on the panel
-/// area the grid does not cover (the date row — the grid's own
-/// anchor, uncovered by G-2) resolves through the grid's dismissal
-/// underlay — the grid drops and the toggle does NOT act — and the
-/// SECOND click at the same point reaches the panel's toggle (the
-/// grid re-opens).
-///
-/// STAGE-A DEBT PIN (`currently_pins`, AGENTS §5): the operator has
-/// ruled R-1 = the hybrid + C-4(a) (2026-12-04) — under the ruled
-/// contract this click reaches the aimed panel control DIRECTLY (one
-/// click, the nested child panel), and the UX plan's US-2/S2
-/// acceptance names exactly that flip. Chunk B2b re-pins this
-/// journey to the ruled outcome in its own commit; until then this
-/// pins the two-click path the ruling retires.
+/// `us2_s2` (US-2/S2, the ruled contract — M3b B2b): the grid is the
+/// entries host's nested child panel (no underlay of its own), so
+/// with the grid open ONE raw click aimed at the panel reaches the
+/// aimed control directly — the date field takes the click (the
+/// keystroke lands in it) and the grid stays open — the toggle on the
+/// same row acts in that one click, and a click on the panel's dead
+/// space closes ONLY the grid (the C-4(a) ladder; the form and the
+/// overlay stay). (Stage A pinned the two-click path through the
+/// grid's window-level underlay; chunk B2b flipped it.)
 #[test]
-fn us2_s2_panel_click_currently_pins_dismiss_then_second_click_lands() {
+fn us2_s2_panel_click_reaches_panel_one_click() {
     let (_fx, state) = fixture::golden_state();
     support::harness::run_journey(state, move |harness| {
         press_preset(&mut *harness, Preset::Standard, ActionId::NavFocusDown);
@@ -241,8 +235,28 @@ fn us2_s2_panel_click_currently_pins_dismiss_then_second_click_lands() {
         harness.driver.advance_time(0);
         assert!(harness.handle.window().get_track_form_open());
 
-        // Record the toggle's point while the grid is closed.
+        // Record the aimed points while the grid is closed (never an
+        // element query under a mounted overlay, #1023): the date
+        // field, the calendar toggle, and the dead-space band beside
+        // the toggle (the form's right padding strip). All three sit
+        // on the date row, which no grid leg moves (an invalid edit
+        // grows the hint row BELOW the row).
+        let field_point = point_of(harness, "Date");
         let toggle_point = point_of(harness, "Calendar");
+        let dead_point = {
+            let toggle = harness
+                .driver
+                .find_by_label("Calendar")
+                .expect("the calendar toggle mounts");
+            let pos = toggle.absolute_position();
+            let size = toggle.size();
+            (pos.x + size.width + 6.0, pos.y + size.height / 2.0)
+        };
+        let date_text_before = harness
+            .handle
+            .window()
+            .get_track_form_date_text()
+            .to_string();
         harness.driver.click_by_label("Calendar");
         harness.driver.advance_time(0);
         harness.driver.advance_time(0);
@@ -251,30 +265,75 @@ fn us2_s2_panel_click_currently_pins_dismiss_then_second_click_lands() {
             "the calendar toggle opened the grid overlay"
         );
 
-        // Click 1 on the uncovered panel area: the grid's underlay
-        // consumes it (the grid drops; the toggle does not act).
+        // ONE click on the aimed control: the child mounts no
+        // underlay, so the pointer path delivers it — the field takes
+        // the click and the keystroke lands in it (never a
+        // dismissal).
+        harness.driver.click_at(field_point.0, field_point.1);
+        harness.driver.advance_time(0);
+        harness.type_text("2");
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert_eq!(
+                window.get_track_form_date_text(),
+                format!("{date_text_before}2"),
+                "the first click reaches the aimed panel control (the \
+                 keystroke lands in the date field)"
+            );
+            assert!(
+                window.get_track_form_grid_open(),
+                "the aimed click is never a dismissal: the grid stays \
+                 open"
+            );
+            assert!(
+                window.get_track_form_open(),
+                "the form survives the aimed click"
+            );
+        }
+
+        // The toggle on the same row: ONE click acts (its own seam
+        // closes the grid — the forced-unmount pass), ONE more
+        // re-opens it.
         harness.driver.click_at(toggle_point.0, toggle_point.1);
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_track_form_grid_open(),
+            "the toggle acts in the one click"
+        );
+        harness.driver.click_at(toggle_point.0, toggle_point.1);
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_track_form_grid_open(),
+            "the toggle re-opens the grid"
+        );
+
+        // The panel's dead space (no control aimed at): closes ONLY
+        // the grid — the form and the overlay stay, nothing
+        // dispatches (the C-4(a) ladder's child rung).
+        harness.driver.click_at(dead_point.0, dead_point.1);
         harness.driver.advance_time(0);
         {
             let window = harness.handle.window();
             assert!(
                 !window.get_track_form_grid_open(),
-                "the panel click dismisses the grid first (the \
-                 underlay law's two-click path)"
+                "the dead-space click closes only the grid"
             );
             assert!(
                 window.get_track_form_open(),
                 "the form survives the grid's dismissal"
             );
+            assert!(
+                window.get_task_model().track_entries_open,
+                "the overlay stays armed (the parent rung never fired)"
+            );
+            assert!(
+                harness.engine.drain().is_empty(),
+                "closing the child dispatches nothing"
+            );
         }
-
-        // Click 2: the same point reaches the panel's toggle.
-        harness.driver.click_at(toggle_point.0, toggle_point.1);
-        harness.driver.advance_time(0);
-        assert!(
-            harness.handle.window().get_track_form_grid_open(),
-            "the second click lands on the panel (the grid re-opens)"
-        );
     });
 }
 

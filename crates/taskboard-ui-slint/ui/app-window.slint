@@ -1438,93 +1438,60 @@ export component AppWindow inherits Window {
     // is the host's law 4 verbatim with the 360·scale preferred
     // floor; the dismissal layer is the host's (routing verbatim:
     // outside click and the right-button down half).
+    //
+    // M3b B2b (#1254, the ruled R-1 hybrid): the track form's date
+    // grid is the entries host's nested CHILD panel — the B1 mount
+    // grammar (`widgets/child-overlay-panel.slint` header) — for BOTH
+    // faces of the P2 pair. Each face is ONE gated mount unit: the
+    // parent host, then the grid child directly after it, bound to
+    // the composition's field-rect mirrors (TrackPanelFacts
+    // form-grid-anchor-*; the anchor is the form's date row INSIDE
+    // the panel, so the C-5 field-rect mirrors stay — the child
+    // carries its own open flag, so it can never outlive the unit or
+    // linger closed).
+    //
+    // The C-4(a) child-first ladder: with the grid open, a click on
+    // the panel's dead space (the parent's routed knob →
+    // `child-dismissed`) closes ONLY the grid; a click outside the
+    // parent host entirely (the underlay/scrim → `dismissed`)
+    // resolves child-first IN THE ADAPTER (`track-entries-dismiss-
+    // requested` cancels the top flow level — the grid's rung —
+    // before its own close; the seam is the parent's alone, never
+    // shared with a focus-lost, so the adapter-side route is the
+    // B1-grammar rule's spelling here). A click on the panel's own
+    // rows reaches them in ONE click (the stage-A two-click path
+    // through the grid's window-level underlay is retired).
     if (root.current-view == View.task-detail
-            && root.task-model.track-entries-open): track-entries-host := AnchoredOverlayHost {
-        open: true;
-        anchor-x: TrackPanelFacts.anchor-x;
-        anchor-y: TrackPanelFacts.anchor-y;
-        // No anchor-width fact: the placement law reads the anchor's
-        // x/y/height only (the roster singleton carries three arms).
-        anchor-width: 0;
-        anchor-height: TrackPanelFacts.anchor-height;
-        viewport-width: root.width;
-        viewport-floor: status.y;
-        panel-preferred-width: Theme.menu-max-width;
-        // The declared stop inventory (#1259): the entries rows in
-        // pushed order plus the footer's add affordance. The form
-        // surface keeps the degenerate clamp — its fields own the
-        // walk and the list stops are unmounted there.
-        walk-stops: root.track-form-open
-            ? 1
-            : root.task-model.track-entries.length + 1;
-        dismissed => root.track-entries-dismiss-requested();
-        TrackEntriesPanel {
-        rows: root.task-model.track-entries;
-        total: root.task-model.track-entries-total;
-        // The form surface's pushed halves (r4 D-TS4) — the
-        // adapter-owned mirrors (the TimeField contract: the push
-        // re-seeds, the widget never holds state).
-        form-open: root.track-form-open;
-        form-date-text: root.track-form-date-text;
-        form-date-validity: root.track-form-date-validity;
-        form-date-hint: root.track-form-date-hint;
-        form-grid-open: root.track-form-grid-open;
-        form-grid: root.track-form-grid;
-        form-grid-focus: root.track-form-grid-focus;
-        form-start-text: root.track-form-start-text;
-        form-start-validity: root.track-form-start-validity;
-        form-start-hint: root.track-form-start-hint;
-        form-start-slots: root.track-form-start-slots;
-        form-start-nearest-row: root.track-form-start-nearest-row;
-        form-end-text: root.track-form-end-text;
-        form-end-validity: root.track-form-end-validity;
-        form-end-hint: root.track-form-end-hint;
-        form-end-slots: root.track-form-end-slots;
-        form-end-nearest-row: root.track-form-end-nearest-row;
-        row-activated(index) => root.track-entry-row-activated(index);
-        delete-clicked(index) => root.track-entry-delete-clicked(index);
-        armed-index: root.track-armed-index;
-        has-deleted-entries: root.track-has-deleted;
-        deleted-entry-rows: root.track-deleted-rows;
-        restore-armed-index: root.track-restore-armed-index;
-        entry-restore-requested(index) => root.entry-restore-requested(index);
-        entry-restore-cancelled() => root.entry-restore-cancelled();
-        add-requested() => root.track-form-add-requested();
-        date-edited(t) => root.track-form-date-edited(t);
-        date-grid-toggled() => root.track-form-grid-toggled();
-        date-grid-key(k) => root.track-form-grid-key(k);
-        date-day-clicked(c) => root.track-form-day-clicked(c);
-        start-quick-toggled() => root.track-form-start-quick-toggled();
-        end-quick-toggled() => root.track-form-end-quick-toggled();
-        start-edited(t) => root.track-form-start-edited(t);
-        start-stepped(n) => root.track-form-start-stepped(n);
-        start-picked(m) => root.track-form-start-picked(m);
-        end-edited(t) => root.track-form-end-edited(t);
-        end-stepped(n) => root.track-form-end-stepped(n);
-        end-picked(m) => root.track-form-end-picked(m);
-        commit-requested() => root.track-form-commit-requested();
-        }
-    }
-
-    // Centered modal mount for TrackEntries outside TaskDetail (#1711,
-    // #1638): when `Ctrl+Shift+i` opens a task's time-entries history
-    // directly over Today, there is no TaskDetail summary row anchor
-    // (`TrackPanelFacts`), so `ModalDialogHost` centers the panel
-    // symmetrically with `HabitHistoryView` and closes back to Today.
-    if (root.current-view != View.task-detail
-            && root.task-model.track-entries-open): track-entries-modal-host := ModalDialogHost {
-        open: true;
-        title: "Time entries";
-        kind: DialogKind.confirm;
-        body-preferred-width: Theme.dialog-max-width;
-        walk-stops: root.track-form-open
-            ? 1
-            : root.task-model.track-entries.length + 1;
-        viewport-floor: status.y;
-        dismissed => root.track-entries-dismiss-requested();
-        TrackEntriesPanel {
+            && root.task-model.track-entries-open): track-unit := Rectangle {
+        width: 100%;
+        height: 100%;
+        track-entries-host := AnchoredOverlayHost {
+            open: true;
+            child-open: root.track-form-grid-open;
+            anchor-x: TrackPanelFacts.anchor-x;
+            anchor-y: TrackPanelFacts.anchor-y;
+            // No anchor-width fact: the placement law reads the anchor's
+            // x/y/height only (the roster singleton carries three arms).
+            anchor-width: 0;
+            anchor-height: TrackPanelFacts.anchor-height;
+            viewport-width: root.width;
+            viewport-floor: status.y;
+            panel-preferred-width: Theme.menu-max-width;
+            // The declared stop inventory (#1259): the entries rows in
+            // pushed order plus the footer's add affordance. The form
+            // surface keeps the degenerate clamp — its fields own the
+            // walk and the list stops are unmounted there.
+            walk-stops: root.track-form-open
+                ? 1
+                : root.task-model.track-entries.length + 1;
+            dismissed => root.track-entries-dismiss-requested();
+            child-dismissed => root.track-form-grid-dismiss-requested();
+            TrackEntriesPanel {
             rows: root.task-model.track-entries;
             total: root.task-model.track-entries-total;
+            // The form surface's pushed halves (r4 D-TS4) — the
+            // adapter-owned mirrors (the TimeField contract: the push
+            // re-seeds, the widget never holds state).
             form-open: root.track-form-open;
             form-date-text: root.track-form-date-text;
             form-date-validity: root.track-form-date-validity;
@@ -1564,21 +1531,13 @@ export component AppWindow inherits Window {
             end-stepped(n) => root.track-form-end-stepped(n);
             end-picked(m) => root.track-form-end-picked(m);
             commit-requested() => root.track-form-commit-requested();
+            }
         }
-    }
-
-        // M4 (overlay migration): the track form's date grid as a
-        // window-level overlay on the host — the panel-embedded grid
-        // mount is dead (it grew the form's layout on open, the
-        // track-entries sibling of the M1 shift law). The anchor is
-        // the form's date row (the click-time push + keep-alives in
-        // the composition); a light-dismiss outside click drops the
-        // grid only — the form and its mirrors stay. Mounted AFTER
-        // the track-entries panel, so the grid's underlay receives
-        // exactly the clicks the grid panel does not absorb.
-        if (root.task-model.track-entries-open
-                && root.track-form-grid-open): track-grid-host := AnchoredOverlayHost {
-            open: true;
+        // The grid child, task-detail face (M4's window-level host
+        // mount retired): the no-underlay child panel, the same
+        // anchor facts the composition's field-rect mirrors publish.
+        ChildOverlayPanel {
+            open: root.track-form-grid-open;
             anchor-x: TrackPanelFacts.form-grid-anchor-x;
             anchor-y: TrackPanelFacts.form-grid-anchor-y;
             anchor-width: TrackPanelFacts.form-grid-anchor-width;
@@ -1586,9 +1545,12 @@ export component AppWindow inherits Window {
             viewport-width: root.width;
             viewport-floor: status.y;
             panel-preferred-width: Theme.panel-width-slim;
-            walk-stops: 1;
-            dismissed => root.track-form-grid-dismiss-requested();
             DatePicker {
+                // The nested-child no-underlay law (the B2a fact): a
+                // press on the grid's own dead space falls through to
+                // the parent's layers (closing ONLY the grid) instead
+                // of moving focus into the grid scope.
+                grid-focus-on-click: false;
                 show-time: false;
                 caption: "";
                 grid: root.track-form-grid;
@@ -1602,6 +1564,102 @@ export component AppWindow inherits Window {
                 time-field-armed() => { }
             }
         }
+    }
+
+    // Centered modal mount for TrackEntries outside TaskDetail (#1711,
+    // #1638): when `Ctrl+Shift+i` opens a task's time-entries history
+    // directly over Today, there is no TaskDetail summary row anchor
+    // (`TrackPanelFacts`), so `ModalDialogHost` centers the panel
+    // symmetrically with `HabitHistoryView` and closes back to Today.
+    // M3b B2b: the same gated mount unit + nested grid child as the
+    // task-detail face above (#1823's knob — the modal host's panel
+    // root routes the dead-space click child-first; the confirm-kind
+    // scrim keeps its `dismissed` resolution, child-first in the
+    // adapter like the detail face's underlay).
+    if (root.current-view != View.task-detail
+            && root.task-model.track-entries-open): track-modal-unit := Rectangle {
+        width: 100%;
+        height: 100%;
+        track-entries-modal-host := ModalDialogHost {
+            open: true;
+            child-open: root.track-form-grid-open;
+            title: "Time entries";
+            kind: DialogKind.confirm;
+            body-preferred-width: Theme.dialog-max-width;
+            walk-stops: root.track-form-open
+                ? 1
+                : root.task-model.track-entries.length + 1;
+            viewport-floor: status.y;
+            dismissed => root.track-entries-dismiss-requested();
+            child-dismissed => root.track-form-grid-dismiss-requested();
+            TrackEntriesPanel {
+                rows: root.task-model.track-entries;
+                total: root.task-model.track-entries-total;
+                form-open: root.track-form-open;
+                form-date-text: root.track-form-date-text;
+                form-date-validity: root.track-form-date-validity;
+                form-date-hint: root.track-form-date-hint;
+                form-grid-open: root.track-form-grid-open;
+                form-grid: root.track-form-grid;
+                form-grid-focus: root.track-form-grid-focus;
+                form-start-text: root.track-form-start-text;
+                form-start-validity: root.track-form-start-validity;
+                form-start-hint: root.track-form-start-hint;
+                form-start-slots: root.track-form-start-slots;
+                form-start-nearest-row: root.track-form-start-nearest-row;
+                form-end-text: root.track-form-end-text;
+                form-end-validity: root.track-form-end-validity;
+                form-end-hint: root.track-form-end-hint;
+                form-end-slots: root.track-form-end-slots;
+                form-end-nearest-row: root.track-form-end-nearest-row;
+                row-activated(index) => root.track-entry-row-activated(index);
+                delete-clicked(index) => root.track-entry-delete-clicked(index);
+                armed-index: root.track-armed-index;
+                has-deleted-entries: root.track-has-deleted;
+                deleted-entry-rows: root.track-deleted-rows;
+                restore-armed-index: root.track-restore-armed-index;
+                entry-restore-requested(index) => root.entry-restore-requested(index);
+                entry-restore-cancelled() => root.entry-restore-cancelled();
+                add-requested() => root.track-form-add-requested();
+                date-edited(t) => root.track-form-date-edited(t);
+                date-grid-toggled() => root.track-form-grid-toggled();
+                date-grid-key(k) => root.track-form-grid-key(k);
+                date-day-clicked(c) => root.track-form-day-clicked(c);
+                start-quick-toggled() => root.track-form-start-quick-toggled();
+                end-quick-toggled() => root.track-form-end-quick-toggled();
+                start-edited(t) => root.track-form-start-edited(t);
+                start-stepped(n) => root.track-form-start-stepped(n);
+                start-picked(m) => root.track-form-start-picked(m);
+                end-edited(t) => root.track-form-end-edited(t);
+                end-stepped(n) => root.track-form-end-stepped(n);
+                end-picked(m) => root.track-form-end-picked(m);
+                commit-requested() => root.track-form-commit-requested();
+            }
+        }
+        // The grid child, centered-modal face (the twin mount's gate
+        // is complementary per view; the child's own gate is
+        // view-blind).
+        ChildOverlayPanel {
+            open: root.track-form-grid-open;
+            anchor-x: TrackPanelFacts.form-grid-anchor-x;
+            anchor-y: TrackPanelFacts.form-grid-anchor-y;
+            anchor-width: TrackPanelFacts.form-grid-anchor-width;
+            anchor-height: TrackPanelFacts.form-grid-anchor-height;
+            viewport-width: root.width;
+            viewport-floor: status.y;
+            panel-preferred-width: Theme.panel-width-slim;
+            DatePicker {
+                grid-focus-on-click: false;
+                show-time: false;
+                caption: "";
+                grid: root.track-form-grid;
+                focus-on-mount: root.track-form-grid-focus;
+                picker-key(k) => root.track-form-grid-key(k);
+                day-clicked(c) => root.track-form-day-clicked(c);
+                time-field-armed() => { }
+            }
+        }
+    }
 
             // The labels overlay's window-level mount (UX R-3 D-2,
             // #789): the track-entries overlay's pattern — the

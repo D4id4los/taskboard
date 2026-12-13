@@ -165,6 +165,14 @@ export component TrackEntriesPanel inherits Rectangle {
     // the unaddressed landing (no stop mounted at the index — the
     // form surface keeps the degenerate clamp), so the walk never
     // yanks focus out of a mounted stop or a form field.
+    // Click-to-focus off (M3b B2b, the B1 fall-through law): a press
+    // on the panel's dead bands falls through to the parent host's
+    // layers — with the grid child open it closes ONLY the grid (the
+    // C-4(a) routed dead space) instead of being swallowed by the
+    // scope's focus grab. The grab was an invisible no-op (the
+    // scope's keys are the walk's); the keyboard hand-offs below are
+    // programmatic and keep working.
+    focus-on-click: false;
     init => { MaskWalkFacts.cursor = 0; }
     property <int> watch-mask-nonce: MaskWalkFacts.nonce;
     changed watch-mask-nonce => {
@@ -202,6 +210,12 @@ export component TrackEntriesPanel inherits Rectangle {
                     width: 100%;
                     height: 100%;
                     focus-on-tab-navigation: true;
+                    // Click-to-focus off (M3b B2b — the panel-scope's
+                    // fall-through law at the form surface: the scope
+                    // fills the whole form, so an on grab would
+                    // swallow the dead-band presses the C-4(a)
+                    // dead-space route needs).
+                    focus-on-click: false;
                     init => { self.focus(); }
                     VerticalLayout {
                         changed preferred-height => { root.form-layout-height = self.preferred-height; }

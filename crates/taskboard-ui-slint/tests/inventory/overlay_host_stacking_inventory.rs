@@ -119,10 +119,15 @@ const SWEPT_ORDER: &[&str] = &[
     "AnchoredOverlayHost",
     // The track-entries panel (task-detail gate).
     "AnchoredOverlayHost",
+    // The track form's date grid, the panel host's nested child
+    // panel (#1254 — the ruled R-1 mount, M3b B2b; no underlay of
+    // its own).
+    "ChildOverlayPanel",
     // The track-entries modal (the non-task-detail twin mount).
     "ModalDialogHost",
-    // The track form's date grid (anchored INSIDE the panel).
-    "AnchoredOverlayHost",
+    // The grid child's second declaration (the modal twin's face,
+    // the same widget mounted per parent).
+    "ChildOverlayPanel",
     // The labels overlay (detail mount).
     "ModalDialogHost",
     // The labels overlay (board mount).
@@ -173,7 +178,6 @@ const SWEPT_NAMED_SITES: &[&str] = &[
     "habits-pause-host",
     "track-entries-host",
     "track-entries-modal-host",
-    "track-grid-host",
     "board-color-host",
     "flyout-host",
     "menu-host",
@@ -268,7 +272,9 @@ fn every_window_level_host_mounts_in_the_swept_source_order() {
 ///   the click-equivalence seam.
 /// - `AnchoredInsideOlder`: the newer host anchors at a rect INSIDE
 ///   the older host's panel (it must sit there — no re-anchor can
-///   express the need); same two-click consumption shape.
+///   express the need); same two-click consumption shape. (Retired by
+///   M3b B2b: both live instances re-mounted as `NestedChild`; the
+///   vocabulary entry stands until chunk B4's law text retires it.)
 /// - `OrderSanctioned`: the newer host is deliberately mounted after
 ///   the older host's family (#813) so its panel hit-tests above the
 ///   older host's scrim; clicks on the newer panel act, clicks
@@ -330,24 +336,37 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          editor in ONE click, and the parent's underlay/dead space \
          close only the child (the C-4(a) ladder)",
     ),
-    // The discriminating pair (US-2): track panel + grid.
+    // The discriminating pair (US-2): track panel + grid — the ruled
+    // nested mount (M3b B2b).
     (
         "track-entries-host",
-        "track-grid-host",
-        "AnchoredInsideOlder",
-        "the grid anchors at TrackPanelFacts.form-grid-anchor-* (the \
-         date row INSIDE the panel); the underlay consumes panel \
-         clicks (two-click) — the R-1 discriminating pair",
+        "track-form-grid child panel",
+        "NestedChild",
+        "the grid is the entries host's nested ChildOverlayPanel in \
+         the same gated mount unit, bound to the composition's \
+         field-rect mirrors (TrackPanelFacts.form-grid-anchor-* — \
+         the anchor is the date row INSIDE the panel, so the C-5 \
+         mirrors stay); it mounts no underlay, so a panel click \
+         reaches the aimed control in ONE click, the panel's dead \
+         space closes only the child (the routed knob), and the \
+         underlay's dismissed resolves child-first IN THE ADAPTER \
+         (the seam is the parent's alone, never shared with a \
+         focus-lost)",
     ),
-    // The sweep's second live instance of the same mechanism: the
-    // non-task-detail modal twin mounts with the same grid.
+    // The sweep's second live instance, the modal twin: the same
+    // nested mount on the modal face (M3b B2b + #1823's knob — the
+    // dialog panel's dead space routes child-first; the confirm-kind
+    // scrim keeps its dismissed resolution, child-first in the
+    // adapter).
     (
         "track-entries-modal-host",
-        "track-grid-host",
-        "AnchoredInsideOlder",
-        "the same grid mount over the modal twin (the twin mounts' \
-         gates are complementary per view, the grid's own gate is \
-         view-blind)",
+        "track-form-grid child panel",
+        "NestedChild",
+        "the same grid child declared after the modal host (the twin \
+         mounts' gates are complementary per view, the grid's own \
+         gate is view-blind); the modal panel's dead space closes \
+         only the child (the #1823 knob), the scrim's dismissed \
+         resolves child-first in the adapter",
     ),
     // The #813 pair: modal dialogs + the generic dropdown host.
     (
@@ -591,7 +610,8 @@ fn the_stacked_pair_truth_table_carries_the_swept_relations() {
 }
 
 #[test]
-fn the_nested_child_pair_binds_its_parent_directly_and_the_inside_older_pair_reads_its_mirror() {
+#[allow(clippy::too_many_lines)] // one structural mount grammar, kept flat
+fn the_nested_child_pairs_declare_after_their_parents_and_bind_their_anchors() {
     let src = blanked_ui("app-window.slint");
 
     // The #1206 pair is the ruled nested mount (M3b B2a): the editor
@@ -622,8 +642,9 @@ fn the_nested_child_pair_binds_its_parent_directly_and_the_inside_older_pair_rea
     // realized panel rect directly.
     assert_eq!(
         count(&src, "ChildOverlayPanel {"),
-        1,
-        "exactly one child panel is mounted window-level so far (the editor pair)"
+        3,
+        "three child panels are mounted window-level (the editor \
+         picker + the track grid's two faces)"
     );
     let unit_at = src.text[..editor_at]
         .rfind("editor-unit := Rectangle")
@@ -655,18 +676,132 @@ fn the_nested_child_pair_binds_its_parent_directly_and_the_inside_older_pair_rea
         );
     }
 
-    // The track grid mount reads the date-row mirror (the anchor
-    // INSIDE the panel — the discriminating pair's mechanism, until
-    // chunk B2b nests it).
-    let grid_at = src
-        .text
-        .find("track-grid-host := AnchoredOverlayHost")
-        .expect("the track grid mount exists");
-    let grid_block = block_after(&src, grid_at);
-    let grid_body = &src.text[grid_block.0..grid_block.1];
+    // The P2 track pair (M3b B2b): the grid child declared after
+    // BOTH parent hosts, one widget per face, bound to the
+    // composition's field-rect mirrors (C-5 — the anchor is the date
+    // row INSIDE the panel) and gated on the grid's own open flag;
+    // both parents carry the C-4(a) knob routed to the grid's dismiss
+    // seam. The window-level `track-grid-host` mount is retired.
     assert!(
-        grid_body.contains("form-grid-anchor-x") && grid_body.contains("DatePicker"),
-        "the grid mount anchors at the panel's date-row mirror"
+        !src.text.contains("track-grid-host"),
+        "the window-level track grid host mount is retired (the grid \
+         is the parents' nested child panel)"
+    );
+    for (host_marker, unit_marker) in [
+        (
+            "track-entries-host := AnchoredOverlayHost",
+            "track-unit := Rectangle",
+        ),
+        (
+            "track-entries-modal-host := ModalDialogHost",
+            "track-modal-unit := Rectangle",
+        ),
+    ] {
+        let host_at = src
+            .text
+            .find(host_marker)
+            .unwrap_or_else(|| panic!("{host_marker} exists"));
+        let host_block = block_after(&src, host_at);
+        let host_body = &src.text[host_block.0..host_block.1];
+        assert!(
+            host_body.contains("child-open: root.track-form-grid-open")
+                && host_body
+                    .contains("child-dismissed => root.track-form-grid-dismiss-requested()"),
+            "{host_marker} carries the C-4(a) knob and its route to \
+             the grid's dismiss seam"
+        );
+        let unit_at = src.text[..host_at]
+            .rfind(unit_marker)
+            .unwrap_or_else(|| panic!("{unit_marker} exists"));
+        let unit_block = block_after(&src, unit_at);
+        let unit_body = &src.text[unit_block.0..unit_block.1];
+        let child_rel = unit_body
+            .find("ChildOverlayPanel {")
+            .unwrap_or_else(|| panic!("the grid child is declared in {unit_marker}"));
+        assert!(
+            child_rel > unit_body.find(host_marker).expect("the host in the unit"),
+            "the grid child is declared after its parent host (paints \
+             and hit-tests above)"
+        );
+        let child_block = block_after(&src, unit_block.0 + child_rel);
+        let child_body = &src.text[child_block.0..child_block.1];
+        for binding in [
+            "open: root.track-form-grid-open;",
+            "anchor-x: TrackPanelFacts.form-grid-anchor-x;",
+            "anchor-y: TrackPanelFacts.form-grid-anchor-y;",
+            "anchor-width: TrackPanelFacts.form-grid-anchor-width;",
+            "anchor-height: TrackPanelFacts.form-grid-anchor-height;",
+            "grid-focus-on-click: false;",
+        ] {
+            assert!(
+                child_body.contains(binding),
+                "the {host_marker} face's grid child binds `{binding}`"
+            );
+        }
+    }
+}
+
+/// The track pair's child-first ladder (M3b B2b): the parents'
+/// dismissal seam is each host's OWN alone (never shared with a
+/// focus-lost — the B1-grammar rule's adapter-side spelling), so the
+/// mount routes `dismissed` to it plainly and the ADAPTER resolves it
+/// child-first: the dismiss seam cancels the top flow level (the
+/// grid's rung when it is open) before the parent's close rung, and
+/// the grid's own dismiss seam closes only the picker.
+#[test]
+fn the_track_pair_dismissal_resolves_child_first_in_the_adapter() {
+    let src = blanked_ui("app-window.slint");
+    for host_marker in [
+        "track-entries-host := AnchoredOverlayHost",
+        "track-entries-modal-host := ModalDialogHost",
+    ] {
+        let host_at = src
+            .text
+            .find(host_marker)
+            .unwrap_or_else(|| panic!("{host_marker} exists"));
+        let host_block = block_after(&src, host_at);
+        let host_body = &src.text[host_block.0..host_block.1];
+        assert!(
+            host_body.contains("dismissed => root.track-entries-dismiss-requested();"),
+            "{host_marker} routes its dismissal seam plainly (the \
+             adapter owns the child-first ladder)"
+        );
+    }
+
+    let tracking = blanked_rust("adapter/seams/tracking.rs");
+    // The parent rung's seam: the child-first resolution — the top
+    // flow level (the grid's rung when the grid is open) cancels
+    // before the parent's own close.
+    let dismiss_at = tracking
+        .text
+        .find("window.on_track_entries_dismiss_requested")
+        .expect("the entries dismiss seam is installed");
+    let dismiss_block = block_after(&tracking, dismiss_at);
+    let dismiss_body = &tracking.text[dismiss_block.0..dismiss_block.1];
+    let child = dismiss_body
+        .find("cancel_top_child(")
+        .expect("the child rung cancels the top flow level");
+    let parent = dismiss_body
+        .find("close_track_entries()")
+        .expect("the parent rung closes the overlay");
+    assert!(
+        child < parent,
+        "child-first: the open-child rung resolves before the \
+         parent's close rung"
+    );
+    // The child rung's seam: closes only the picker — never the
+    // overlay.
+    let grid_at = tracking
+        .text
+        .find("window.on_track_form_grid_dismiss_requested")
+        .expect("the grid dismiss seam is installed");
+    let grid_block = block_after(&tracking, grid_at);
+    let grid_body = &tracking.text[grid_block.0..grid_block.1];
+    assert!(
+        grid_body.contains("close_entry_date_picker(")
+            && !grid_body.contains("close_track_entries()"),
+        "the child rung closes only the grid — it never closes the \
+         overlay"
     );
 }
 

@@ -149,12 +149,16 @@ pub(in crate::adapter) fn install_tracking_seams(
     install_seam!(window: window.on_track_form_grid_toggled, adapter: adapter; // slint: track-form-grid-toggled
     bind mut (a, window), args (), {        if a.view_state.picker().is_some() {
         // The close half: the child ends `Cancelled` — the exit rides
-        // the one seam and the form ignores it; the refresh is what
-        // unmounts the grid.
+        // the one seam and the form ignores it (no `RefreshNow`
+        // outcome), so the forced pass is what unmounts the grid (the
+        // grid-dismiss seam's M4 shape below; latent until M3b B2b —
+        // the window-level grid's underlay consumed every aimed
+        // toggle click, so no pointer path reached this arm).
         let state = a.state.load();
         let outcomes = a.view_state.close_entry_date_picker(&state);
         a.apply_outcomes(&window, &outcomes);
         a.finish_mutation(&window);
+        a.refresh_forced(&window);
         return;
     }
     let outcomes = a.view_state.open_entry_date_picker();
