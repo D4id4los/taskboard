@@ -168,6 +168,22 @@ const EXEMPT: &[(&str, &str)] = &[
          Escape — the layer is the host's, not a site control",
     ),
     (
+        // The C-4(a) child-first dead space's GRANDCHILD edition
+        // (#1254 M3b B2c / #1822): the child panel's own absorbing
+        // layer, mounted ONLY while a grandchild is open over it
+        // (the knob's conditional). While mounted, a click on the
+        // child panel's empty space closes only the grandchild — so
+        // the scan counts it interactive. Dismissal-class like its
+        // host twins above: the keyboard twin is the grandchild's
+        // Escape / dismiss binding, and a walk must never tab into a
+        // dismissal backstop.
+        "TouchArea:ChildOverlayPanel::deadspace",
+        "the child panel's grandchild dead space (the C-4(a) \
+         topmost-only route at depth three, #1822); the grandchild \
+         closes on Escape — the layer is the widget's, conditional on \
+         the knob, not a site control",
+    ),
+    (
         // The `on-anchor` placement's light-dismiss ring (#1406): the
         // four strips are the host's own `DismissStrip` bands framing
         // the anchor rect's complement (one shared component, one
