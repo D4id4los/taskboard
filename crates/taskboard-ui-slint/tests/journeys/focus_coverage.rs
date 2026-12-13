@@ -155,6 +155,19 @@ const EXEMPT: &[(&str, &str)] = &[
          layer is the host's, not a site control",
     ),
     (
+        // The C-4(a) child-first dead space's modal twin (#1254 M3b
+        // B2b / #1823): the dialog panel's own absorbing root. It
+        // carries a `clicked` handler from #1823's knob on — while
+        // `child-open` holds, a click on the dialog's empty space
+        // closes only the nested child panel — so the scan counts it
+        // interactive. Dismissal-class like its anchored twin above:
+        // the keyboard twin is the child's Escape / dismiss binding.
+        "TouchArea:ModalDialogHost::deadspace",
+        "the modal dialog panel's absorbing dead space (the C-4(a) \
+         child-first route, #1823); the nested child closes on \
+         Escape — the layer is the host's, not a site control",
+    ),
+    (
         // The `on-anchor` placement's light-dismiss ring (#1406): the
         // four strips are the host's own `DismissStrip` bands framing
         // the anchor rect's complement (one shared component, one

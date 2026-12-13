@@ -20,6 +20,7 @@ import {
     OverlayPlacement,
 } from "../ui/widgets/anchored-overlay.slint";
 import { ChildOverlayPanel } from "../ui/widgets/child-overlay-panel.slint";
+import { ModalDialogHost } from "../ui/widgets/modal-dialog-host.slint";
 
 export component ChildPanelProbe inherits Window {
     width: Theme.window-default-width;
@@ -208,6 +209,118 @@ export component ChildPanelProbe inherits Window {
             }
             changed child-verdict => { root.child-flipped = self.child-verdict; }
             changed reference-verdict => { root.reference-flipped = self.reference-verdict; }
+        }
+    }
+
+    // ---- The #1823 modal pair ---------------------------------------
+    // The same mount grammar over a `ModalDialogHost` parent: the
+    // child declared directly after the modal host in one gated mount
+    // unit, anchored on the parent's realized row rect (the direct
+    // sibling binding read through the #954 mirrors — the modal
+    // catalogue's geometry oracle). The row is deliberately narrower
+    // than the panel so the dialog keeps a dead-space band beside it.
+    // Defaults false: the modal's full-surface scrim must never sit
+    // over the anchored pair's legs (one pair mounts per test).
+    in property <bool> modal-open: false;
+    in property <bool> modal-child-open: false;
+    in property <bool> modal-host-child-open: false;
+    in-out property <int> modal-dismissed-count: 0;
+    in-out property <int> modal-child-dismissed-count: 0;
+    in-out property <int> modal-row-clicked-count: 0;
+    in-out property <int> modal-child-row-clicked-count: 0;
+    in-out property <length> modal-panel-x: 0;
+    in-out property <length> modal-panel-y: 0;
+    in-out property <length> modal-panel-width: 0;
+    in-out property <length> modal-panel-height: 0;
+    in-out property <length> modal-row-x: 0;
+    in-out property <length> modal-row-y: 0;
+    in-out property <length> modal-row-width: 0;
+    in-out property <length> modal-row-height: 0;
+    in-out property <length> modal-child-panel-x: 0;
+    in-out property <length> modal-child-panel-y: 0;
+    in-out property <length> modal-child-panel-width: 0;
+    in-out property <length> modal-child-panel-height: 0;
+
+    if (root.modal-open): modal-pair := Rectangle {
+        width: 100%;
+        height: 100%;
+
+        modal-host := ModalDialogHost {
+            open: true;
+            title: "Modal probe";
+            viewport-floor: root.viewport-floor;
+            body-preferred-width: Theme.space-15 * 5;
+            child-open: root.modal-host-child-open;
+            dismissed => { root.modal-dismissed-count += 1; }
+            child-dismissed => { root.modal-child-dismissed-count += 1; }
+
+            modal-row := Rectangle {
+                width: Theme.space-15 * 2;
+                height: Theme.space-15 / 3;
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    clicked => { root.modal-row-clicked-count += 1; }
+                }
+            }
+        }
+
+        modal-child := ChildOverlayPanel {
+            open: root.modal-child-open;
+            anchor-x: modal-host.panel-x + modal-row.x;
+            anchor-y: modal-host.panel-y + modal-row.y;
+            anchor-width: modal-row.width;
+            anchor-height: modal-row.height;
+            viewport-width: root.width;
+            viewport-floor: root.viewport-floor;
+            panel-preferred-width: Theme.space-15 * 2;
+            dismissed => { root.modal-child-dismissed-count += 1; }
+
+            Rectangle {
+                height: Theme.space-15 + Theme.space-2;
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    clicked => { root.modal-child-row-clicked-count += 1; }
+                }
+            }
+        }
+
+        AnchorMirror {
+            source-x: modal-host.panel-x;
+            source-y: modal-host.panel-y;
+            source-width: modal-host.panel-width;
+            source-height: modal-host.panel-height;
+            published(x, y, w, h) => {
+                root.modal-panel-x = x;
+                root.modal-panel-y = y;
+                root.modal-panel-width = w;
+                root.modal-panel-height = h;
+            }
+        }
+        AnchorMirror {
+            source-x: modal-host.panel-x + modal-row.x;
+            source-y: modal-host.panel-y + modal-row.y;
+            source-width: modal-row.width;
+            source-height: modal-row.height;
+            published(x, y, w, h) => {
+                root.modal-row-x = x;
+                root.modal-row-y = y;
+                root.modal-row-width = w;
+                root.modal-row-height = h;
+            }
+        }
+        AnchorMirror {
+            source-x: modal-child.panel-x;
+            source-y: modal-child.panel-y;
+            source-width: modal-child.panel-width;
+            source-height: modal-child.panel-height;
+            published(x, y, w, h) => {
+                root.modal-child-panel-x = x;
+                root.modal-child-panel-y = y;
+                root.modal-child-panel-width = w;
+                root.modal-child-panel-height = h;
+            }
         }
     }
 }

@@ -52,12 +52,13 @@
 //     child's open flag and its `child-dismissed` routes to the
 //     child's EXISTING dismiss seam, so a click on the parent's empty
 //     space closes only the child (outside click closes the topmost).
-//     KNOWN LIMITS of the B1 knob (the route exists on
-//     `AnchoredOverlayHost` alone): a `ModalDialogHost` parent's panel
-//     root absorbs the click and the child stays open (#1823), and a
-//     grandchild over a `ChildOverlayPanel` falls through to the
-//     grandparent's route (#1822) — the chunk that first mounts either
-//     shape resolves it.
+//     The knob exists on BOTH parent hosts since M3b B2b (#1823 — the
+//     `ModalDialogHost` panel root gained the routed dead space; its
+//     scrim keeps resolving `accepted`/`dismissed` by kind, the
+//     mount/adapter resolves that route child-first). KNOWN LIMIT of
+//     the knob: a GRANDCHILD over a `ChildOverlayPanel` still falls
+//     through to the grandparent's route (#1822) — the chunk that
+//     first mounts that shape resolves it.
 //   - The unit's Rectangle paints nothing and carries no TouchArea:
 //     the host's underlay is the unit's one pointer surface outside
 //     the panels.
