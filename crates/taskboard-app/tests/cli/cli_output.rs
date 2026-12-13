@@ -209,6 +209,169 @@ fn us2_s1_stack_headers_carry_the_live_count() {
     );
 }
 
+/// The `tasks show` human lane's decorated shape (chunk-1 D7): one
+/// `field: value` line per present field, in `TaskShowView` field
+/// order, canonical domain text forms only (the repeat receipt's
+/// spellings, the effort and tracked-total phrase glue). Pure render-fn
+/// test: no engine, no clock (the rendered-text exception — canonical
+/// data forms in a render fn).
+#[test]
+fn render_text_show_carries_the_field_segments() {
+    use taskboard_app::commands::output::{DueMarker, RecurRuleReceipt, TaskShowView};
+    use taskboard_app::commands::tasks::render_text_show;
+
+    let start = Utc.timestamp_opt(1_700_000_500, 0).single().unwrap();
+    let decorated = TaskShowView {
+        id: "0193a1a2-7b3f-7cc2-9c31-4f8a1c2d3e71".to_owned(),
+        title: "decorated".to_owned(),
+        done: false,
+        order: 0,
+        stack_id: "0193a1a2-7b3f-7cc2-9c31-4f8a1c2d3e72".to_owned(),
+        stack_title: "col".to_owned(),
+        labels: vec!["urgent".to_owned(), "ops".to_owned()],
+        description: "# Note\nbody text".to_owned(),
+        duedate: Some(start),
+        due_marker: Some(DueMarker::Overdue),
+        scheduled: Some(start),
+        effort: Some(5400),
+        importance: Some("very-high".to_owned()),
+        urgency: Some("low".to_owned()),
+        rule: Some(RecurRuleReceipt {
+            series: "0193a1a2-7b3f-7cc2-9c31-4f8a1c2d3e73".to_owned(),
+            anchor: start.date_naive(),
+            pattern: "daily".to_owned(),
+            bound: "count 5".to_owned(),
+            next: Some(start.date_naive()),
+            paused_until: None,
+        }),
+        reminders_muted: true,
+        tracked_total_seconds: 3_661,
+    };
+    let text = render_text_show(&decorated);
+
+    // The field-order law: one line per present field, TaskShowView
+    // order (a representative chain over every rendered family).
+    let order_chain = [
+        "task: ",
+        "title: ",
+        "state: ",
+        "stack: ",
+        "order: ",
+        "labels: ",
+        "description:",
+        "due: ",
+        "starts: ",
+        "effort: ",
+        "importance: ",
+        "urgency: ",
+        "repeats: ",
+        "bound: ",
+        "next: ",
+        "reminders: ",
+        "tracked: ",
+    ];
+    let positions: Vec<usize> = order_chain
+        .iter()
+        .map(|prefix| {
+            text.lines()
+                .position(|l| l.starts_with(prefix))
+                .unwrap_or_else(|| panic!("a `{prefix}` line must render: {text:?}"))
+        })
+        .collect();
+    let mut sorted = positions.clone();
+    sorted.sort_unstable();
+    assert_eq!(positions, sorted, "fields render in TaskShowView order");
+
+    assert!(text.contains("state: open"), "the open spelling: {text:?}");
+    assert!(text.contains("labels: urgent, ops"), "the joined label set");
+    assert!(
+        text.contains("# Note") && text.contains("body text"),
+        "the Markdown rides verbatim on its own lines"
+    );
+    let due_line = text
+        .lines()
+        .find(|l| l.starts_with("due: "))
+        .expect("due line");
+    assert!(
+        due_line.ends_with(" !"),
+        "the overdue glyph rides the due line: {due_line:?}"
+    );
+    assert!(text.contains("effort: 1h30m"), "the canonical effort form");
+    assert!(text.contains("importance: very-high") && text.contains("urgency: low"));
+    assert!(
+        text.contains("repeats: daily"),
+        "the receipt's pattern form"
+    );
+    assert!(text.contains("bound: count 5"), "the receipt's bound form");
+    assert!(
+        text.contains("next: 2023-11-14"),
+        "the rule's next member in the ISO date form"
+    );
+    assert!(
+        !text.contains("paused:"),
+        "an unpaused series stays silent: {text:?}"
+    );
+    assert!(text.contains("reminders: muted"), "the muted spelling");
+    assert!(
+        text.contains("tracked: 1h 1m 1s"),
+        "the phrase glue keeps every non-zero segment"
+    );
+}
+
+/// The `tasks show` human lane's honest-nulls shape (chunk-1 D7): a
+/// bare task's absent optionals stay silent; the two-arm spellings
+/// (done, unmuted, the all-zero phrase) render. Pure render-fn test.
+#[test]
+fn render_text_show_of_a_bare_task_renders_only_its_identity_and_defaults() {
+    use taskboard_app::commands::output::TaskShowView;
+    use taskboard_app::commands::tasks::render_text_show;
+
+    let bare = TaskShowView {
+        id: "0193a1a2-7b3f-7cc2-9c31-4f8a1c2d3e74".to_owned(),
+        title: "bare".to_owned(),
+        done: true,
+        order: 1,
+        stack_id: "0193a1a2-7b3f-7cc2-9c31-4f8a1c2d3e72".to_owned(),
+        stack_title: "col".to_owned(),
+        labels: vec![],
+        description: String::new(),
+        duedate: None,
+        due_marker: None,
+        scheduled: None,
+        effort: None,
+        importance: None,
+        urgency: None,
+        rule: None,
+        reminders_muted: false,
+        tracked_total_seconds: 0,
+    };
+    let bare_text = render_text_show(&bare);
+    for absent in [
+        "labels:",
+        "description:",
+        "due:",
+        "starts:",
+        "effort:",
+        "importance:",
+        "urgency:",
+        "repeats:",
+        "bound:",
+        "next:",
+        "paused:",
+    ] {
+        assert!(
+            !bare_text.contains(absent),
+            "an absent optional stays silent: {absent:?}: {bare_text:?}"
+        );
+    }
+    assert!(bare_text.contains("state: done"), "the done spelling");
+    assert!(bare_text.contains("reminders: on"), "the unmuted spelling");
+    assert!(
+        bare_text.contains("tracked: 0s"),
+        "the all-zero canonical phrase"
+    );
+}
+
 /// O1b: boards/mutation/login receipts serialize their documented
 /// fields, with no extra secret-bearing surface.
 #[test]
