@@ -1,0 +1,310 @@
+# harness-generated; do not edit (the regen pass owns this file)
+name = "board-1.5-1000"
+axes = { scale = 1.5, width = 1000, height = 900 }
+window = { logical-width = 666.7, logical-height = 600.0 }
+reachable = true
+capture = "2026-12-13"
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 861.000, y = 180.000, w = 19.000, h = 60.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 867.000, y = 180.000, w = 7.000, h = 60.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Board"
+role = "Region"
+type = "BoardView"
+rect = { x = 0.000, y = 96.000, w = 1000.000, h = 770.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Idle"
+role = "Text"
+type = "RoleText"
+rect = { x = 58.000, y = 872.000, w = 31.000, h = 22.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "board"
+role = "Text"
+type = "RoleText"
+rect = { x = 276.000, y = 96.750, w = 198.000, h = 58.500 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "c"
+role = "Text"
+type = "RoleText"
+rect = { x = 42.000, y = 180.000, w = 819.000, h = 60.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "dev"
+role = "Text"
+type = "RoleText"
+rect = { x = 30.000, y = 96.000, w = 198.000, h = 60.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 382.000, y = 12.000, w = 18.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 546.000, y = 12.000, w = 18.000, h = 22.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 382.000, y = 13.000, w = 18.000, h = 18.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 546.000, y = 14.000, w = 18.000, h = 18.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "0"
+role = "Text"
+type = "RoleText"
+rect = { x = 406.000, y = 12.000, w = 104.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "task-1 · 12m"
+role = "Text"
+type = "RoleText"
+rect = { x = 570.000, y = 12.000, w = 193.000, h = 22.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::status"
+label = ""
+role = "None"
+type = "StatusBar"
+rect = { x = 0.000, y = 866.000, w = 1000.000, h = 34.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::toolbar"
+label = ""
+role = "None"
+type = "Toolbar"
+rect = { x = 0.000, y = 0.000, w = 1000.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardBar::baseline"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 0.000, y = 154.500, w = 1000.000, h = 1.500 }
+opacity = 1.000
+
+[[element]]
+id = "BoardBar::tab"
+label = "board"
+role = "Tab"
+type = "TabStop"
+rect = { x = 246.000, y = 96.000, w = 240.000, h = 60.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardBar::tab"
+label = "dev"
+role = "Tab"
+type = "TabStop"
+rect = { x = 0.000, y = 96.000, w = 240.000, h = 60.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-col-ghost"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 922.000, y = 168.000, w = 60.000, h = 680.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-task"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 30.000, y = 776.000, w = 862.000, h = 60.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::columns-scroll"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 0.000, y = 168.000, w = 1000.000, h = 698.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drag-zone"
+label = ""
+role = "None"
+type = "DragArea"
+rect = { x = 30.000, y = 246.000, w = 862.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drop-zone"
+label = ""
+role = "None"
+type = "DropArea"
+rect = { x = 18.000, y = 168.000, w = 886.000, h = 680.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::header"
+label = "c"
+role = "Button"
+type = "Rectangle"
+rect = { x = 30.000, y = 180.000, w = 862.000, h = 60.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::lv"
+label = ""
+role = "None"
+type = "ListView"
+rect = { x = 30.000, y = 246.000, w = 862.000, h = 524.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 54.000, y = 258.000, w = 24.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Board"
+role = "Text"
+type = "RoleText"
+rect = { x = 202.000, y = 24.000, w = 59.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Today"
+role = "Text"
+type = "RoleText"
+rect = { x = 285.000, y = 24.000, w = 61.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 162.000, y = 288.000, w = 718.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 42.000, y = 246.000, w = 48.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "a very long ascii task title that overflows the card column width"
+role = "Text"
+type = "RoleText"
+rect = { x = 162.000, y = 252.000, w = 718.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 96.000, y = 246.000, w = 48.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::inbox-chip"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 376.000, y = 12.000, w = 140.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::menu-button"
+label = ""
+role = "None"
+type = "IconButton"
+rect = { x = 928.000, y = 12.000, w = 48.000, h = 72.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::pill-stop"
+label = "Stop tracking"
+role = "Button"
+type = "TouchArea"
+rect = { x = 769.000, y = 12.000, w = 141.000, h = 72.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::title-text"
+label = "dev"
+role = "Text"
+type = "RoleText"
+rect = { x = 24.000, y = 12.000, w = 148.000, h = 72.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::tracking-pill"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 534.000, y = 12.000, w = 235.000, h = 22.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::view-switcher"
+label = "View"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 190.000, y = 12.000, w = 168.000, h = 72.000 }
+opacity = 1.000
