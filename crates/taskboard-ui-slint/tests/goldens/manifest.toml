@@ -35,7 +35,10 @@
 # Chunk 3's Tier S completes the atlas tier: the no-golden surfaces
 # land at the regular reference cell (scale 1.0, width 1000,
 # height 900) with sidecars, governed by
-# every_atlas_surface_cell_commits_a_reachable_sidecar_pair.
+# every_atlas_surface_cell_commits_a_reachable_sidecar_pair. The
+# widget catalogue rides the probe-window row {0.5, 1.0, 3.0} (the
+# #1411 Q3 ruling) at constant design-logical 1000x1400 — reachable
+# at every scale.
 
 [[golden]]
 name = "board-0.5-600"
@@ -666,3 +669,21 @@ name = "habit-history-1.0-1000"
 fixture = "today_overdue_enriched_at(PINNED_NOW) + one habit at quota"
 state = "habit history; the history overlay over today's habit at quota"
 axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "widget-catalogue-0.5-500"
+fixture = "widget_catalogue_probe.slint composition (45 exported widget components)"
+state = "widget catalogue probe window; all exported widgets at documented defaults"
+axes = { scale = 0.5, width = 500, height = 700 }
+
+[[golden]]
+name = "widget-catalogue-1.0-1000"
+fixture = "widget_catalogue_probe.slint composition (45 exported widget components)"
+state = "widget catalogue probe window; all exported widgets at documented defaults"
+axes = { scale = 1.0, width = 1000, height = 1400 }
+
+[[golden]]
+name = "widget-catalogue-3.0-3000"
+fixture = "widget_catalogue_probe.slint composition (45 exported widget components)"
+state = "widget catalogue probe window; all exported widgets at documented defaults"
+axes = { scale = 3.0, width = 3000, height = 4200 }

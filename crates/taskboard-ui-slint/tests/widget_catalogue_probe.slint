@@ -1,0 +1,457 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The widget catalogue probe (#1411 chunk 3): every exported
+// `ui/widgets/*.slint` component instantiated once in its documented
+// DEFAULT state — the measurement wall the atlas's three-scale cell
+// row {0.5, 1.0, 3.0} captures (the #1411 Q3 ruling), so per-widget
+// geometry is measurable at the corpus's scale edges. The census that
+// pins completeness is source-level (`catalogue.rs`'s
+// every_exported_widget_appears_in_the_catalogue_probe), not a
+// row-count assertion: rows with neither id nor label drop from the
+// dump by the anonymous rule, so popups defaulting closed (and the
+// hidden-default tooltip) correctly contribute none.
+//
+// Token law: Theme/Semantic references only — no literal colours, no
+// font attributes, and no px literals in layout bindings (the cell
+// heights are Theme-token arithmetic; `canvas-w`/`canvas-h` carry the
+// px design constants as property DEFAULTS, not layout bindings, the
+// `card-w` probe precedent). Components needing content to render get
+// minimal two-row demo content (the chunk plan D-4); no hand-tuned
+// showcase geometry or state anywhere.
+//
+// Scale staging: `catalogue-scale` two-ways the theme's base-scale —
+// the capture job stages it BEFORE show (a staged-after-show cell
+// would capture a mixed-scale frame; the renderer-presence assert on
+// the exact staged size is the tripwire). The window's preferred size
+// rides the staged scale too; the per-cell `set_size` in the capture
+// job is the authoritative window push (design-logical 1000×1400 at
+// every scale).
+
+import { Theme, Semantic, DueKind, RoleText, Typography } from "../ui/theme.slint";
+import { Icon, IconKind } from "../ui/widgets/icon.slint";
+import { IconButton } from "../ui/widgets/icon-button.slint";
+import { TextButton } from "../ui/widgets/text-button.slint";
+import { CheckBox } from "../ui/widgets/check-box.slint";
+import { Badge } from "../ui/widgets/badge.slint";
+import { ActionChip } from "../ui/widgets/action-chip.slint";
+import { SidecarChip } from "../ui/widgets/sidecar-chip.slint";
+import { StatusDot } from "../ui/widgets/status-dot.slint";
+import { PlusGlyph } from "../ui/widgets/plus-glyph.slint";
+import { KbdHint } from "../ui/widgets/kbd-hint.slint";
+import { SectionHeader } from "../ui/widgets/section-header.slint";
+import { EmptyState } from "../ui/widgets/empty-state.slint";
+import { ListRow } from "../ui/widgets/list-row.slint";
+import { MenuRow } from "../ui/widgets/menu-row.slint";
+import { PressableRow } from "../ui/widgets/pressable-row.slint";
+import { StatusNotice } from "../ui/widgets/status-notice.slint";
+import { ConfirmStrip } from "../ui/widgets/confirm-strip.slint";
+import { SegmentedControl } from "../ui/widgets/segmented-control.slint";
+import { ToggleStrip } from "../ui/widgets/toggle-strip.slint";
+import { RatingScale } from "../ui/widgets/rating-scale.slint";
+import { Slider } from "../ui/widgets/slider.slint";
+import { TextField } from "../ui/widgets/text-field.slint";
+import { TippedField } from "../ui/widgets/tipped-field.slint";
+import { TimeField } from "../ui/widgets/time-field.slint";
+import { MultiLineEditor } from "../ui/widgets/multi-line-editor.slint";
+import { LabeledValueRow } from "../ui/widgets/labeled-value-row.slint";
+import { InfoTip } from "../ui/widgets/info-tip.slint";
+import { TooltipPanel } from "../ui/widgets/tooltip.slint";
+import { GhostOpener } from "../ui/widgets/ghost-opener.slint";
+import { StatBars } from "../ui/widgets/stat-bars.slint";
+import { TaskCard, TrackCardState } from "../ui/widgets/task-card.slint";
+import { ListView } from "../ui/widgets/listview.slint";
+import { MenuShell } from "../ui/widgets/menu-shell.slint";
+import { DropdownFlyout } from "../ui/widgets/dropdown-flyout.slint";
+import { DropdownRow, DropdownIndicator, DropdownTone } from "../ui/widgets/dropdown.slint";
+import { QuickListFlyout } from "../ui/widgets/quick-list-flyout.slint";
+import { Dropdown } from "../ui/widgets/dropdown.slint";
+import { ModalDialogHost, DialogButtonModel, DialogButtonRole } from "../ui/widgets/modal-dialog-host.slint";
+import { AnchoredOverlayHost } from "../ui/widgets/anchored-overlay.slint";
+import { AnchoredOverlay } from "../ui/widgets/anchored-overlay.slint";
+import { AnchorMirror } from "../ui/widgets/anchored-overlay.slint";
+import { ChildOverlayPanel } from "../ui/widgets/child-overlay-panel.slint";
+import { ActivationStop } from "../ui/widgets/activation-stop.slint";
+import { RadioStop } from "../ui/widgets/focus-stops.slint";
+import { TabStop } from "../ui/widgets/focus-stops.slint";
+import { ColourPickerAssembly } from "../ui/widgets/colour-pickers.slint";
+
+export component WidgetCatalogueProbe inherits Window {
+    background: Theme.background;
+
+    // The design canvas: property defaults carry the constants (the
+    // token lint's px rule covers layout BINDINGS; a property default
+    // is the `card-w: 340px` probe precedent). The preferred size
+    // re-evaluates with the staged base-scale; the capture job's
+    // `set_size` is authoritative.
+    in property <length> canvas-w: 1000px;
+    in property <length> canvas-h: 1400px;
+    preferred-width: canvas-w * Theme.base-scale;
+    preferred-height: canvas-h * Theme.base-scale;
+
+    // The atlas's scale staging seam (the icon probe's `wall-edge`
+    // precedent): staged before `show()`, never after.
+    in-out property <float> catalogue-scale <=> Theme.base-scale;
+
+    // The catalogue ListView's two-row demo model (the minimal demo
+    // content the D-4 law allows; a ListView's only child is its
+    // row `for`).
+    in-out property <[string]> catalogue-list-rows: [
+        "Catalogue list row one",
+        "Catalogue list row two",
+    ];
+
+    HorizontalLayout {
+        padding: Theme.space-4;
+        spacing: Theme.space-3;
+
+        // ---- Column 1: the primitives --------------------------------
+        VerticalLayout {
+            spacing: Theme.space-3;
+
+            // Icon at the documented edge token (kind default).
+            Rectangle {
+                height: Theme.space-5;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: Theme.space-3;
+                    height: Theme.space-3;
+                }
+            }
+            IconButton {
+                height: Theme.space-6;
+                label: "Catalogue icon button";
+            }
+            TextButton {
+                height: Theme.space-6;
+                label: "Catalogue button";
+            }
+            CheckBox {
+                height: Theme.space-6;
+                checked-label: "Catalogue check on";
+                unchecked-label: "Catalogue check";
+            }
+            Rectangle {
+                height: Theme.space-5;
+                Badge {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    text: "demo badge";
+                }
+            }
+            Rectangle {
+                height: Theme.space-5;
+                ActionChip {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    text: "demo chip";
+                }
+            }
+            Rectangle {
+                height: Theme.space-5;
+                SidecarChip {
+                    y: (parent.height - self.height) / 2;
+                    text: "demo sidecar";
+                }
+            }
+            Rectangle {
+                height: Theme.space-5;
+                StatusDot {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    label: "catalogue dot";
+                }
+            }
+            Rectangle {
+                height: Theme.space-5;
+                PlusGlyph {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            KbdHint {
+                height: Theme.space-5;
+                keys: [
+                    "Ctrl",
+                    "K",
+                ];
+            }
+            SectionHeader {
+                height: Theme.space-6;
+                title: "Catalogue section";
+            }
+            EmptyState {
+                height: Theme.space-15;
+                text: "Nothing here yet";
+                hint: "Add a task to begin";
+            }
+            ListRow {
+                height: Theme.space-6;
+                text: "Catalogue row";
+                meta: "meta";
+            }
+            MenuRow {
+                height: Theme.space-6;
+                label: "Catalogue menu row";
+            }
+            PressableRow {
+                height: Theme.space-6;
+                label: "Catalogue pressable row";
+            }
+        }
+
+        // ---- Column 2: the composed inputs ---------------------------
+        VerticalLayout {
+            spacing: Theme.space-3;
+
+            StatusNotice {
+                height: Theme.space-7;
+                text: "Catalogue notice";
+            }
+            ConfirmStrip {
+                height: Theme.space-7;
+                message: "Delete the demo task?";
+                confirm-label: "Delete";
+                cancel-label: "Keep";
+            }
+            SegmentedControl {
+                height: Theme.space-6;
+                options: [
+                    "Day",
+                    "Week",
+                ];
+            }
+            ToggleStrip {
+                height: Theme.space-6;
+                options: [
+                    "One",
+                    "Two",
+                ];
+                checked-mask: [
+                    true,
+                    false,
+                ];
+                icons: [
+                    IconKind.menu,
+                    IconKind.menu,
+                ];
+            }
+            RatingScale {
+                height: Theme.space-7;
+                caption: "Mood";
+                low-label: "Low";
+                high-label: "High";
+            }
+            Slider {
+                height: Theme.space-6;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                value: 0;
+                label: "Catalogue slider";
+            }
+            TextField {
+                height: Theme.space-6;
+                placeholder: "Type here";
+                label: "Catalogue field";
+            }
+            TippedField {
+                height: Theme.space-6;
+                label: "Tipped field";
+                help: "The field's help text";
+                placeholder: "HH:MM";
+            }
+            TimeField {
+                height: Theme.space-6;
+            }
+            MultiLineEditor {
+                height: Theme.space-15;
+                label: "Catalogue editor";
+                initial-text: "Catalogue draft text";
+            }
+            LabeledValueRow {
+                height: Theme.space-6;
+                label: "Catalogue label";
+                value: "Catalogue value";
+            }
+            Rectangle {
+                height: Theme.space-5;
+                InfoTip {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    about: "About the catalogue";
+                    help: "The info tip's help text";
+                }
+            }
+            // The tooltip's DOCUMENTED DEFAULT is hidden (the global
+            // state closed, opacity 0): the row survives the dump (the
+            // walk sees it; the anonymous-drop rule does not fire —
+            // unnamed instances still carry auto element ids), so the
+            // catalogue's default-visibility law is two-valued
+            // (catalogue.rs's capture assertion).
+            Rectangle {
+                height: Theme.space-5;
+                TooltipPanel {
+                    window-width: parent.width;
+                }
+            }
+            GhostOpener {
+                height: Theme.space-6;
+                label: "Catalogue ghost";
+            }
+            StatBars {
+                height: Theme.space-15;
+                bars: [
+                    { base: 0.6, stack: 0.2 },
+                    { base: 0.4, stack: 0.0 },
+                ];
+            }
+        }
+
+        // ---- Column 3: the hosts and surfaces ------------------------
+        VerticalLayout {
+            spacing: Theme.space-3;
+
+            Rectangle {
+                height: Theme.space-15;
+                TaskCard {
+                    width: 100%;
+                    height: 100%;
+                    model: {
+                        title: "Catalogue task",
+                        due-phrase: "1d overdue",
+                        scheduled-phrase: "",
+                        effort-phrase: "",
+                        due-kind: DueKind.overdue,
+                        done: false,
+                        can-done: true,
+                        emphasis: false,
+                        dragging-source: false,
+                        track-state: TrackCardState.none,
+                        decorations: [],
+                    };
+                }
+            }
+            ListView {
+                height: Theme.space-15;
+                for row in catalogue-list-rows: RoleText {
+                    height: Theme.space-6;
+                    role: Typography.body;
+                    text: row;
+                }
+            }
+            MenuShell {
+                row-count: 2;
+                MenuRow {
+                    height: Theme.space-6;
+                    label: "Shell row one";
+                }
+                MenuRow {
+                    height: Theme.space-6;
+                    label: "Shell row two";
+                }
+            }
+            DropdownFlyout {
+                rows: [
+                    { label: "Flyout one", indicator: DropdownIndicator.none, tone: DropdownTone.neutral, selected: true, busy: false },
+                    { label: "Flyout two", indicator: DropdownIndicator.dot, tone: DropdownTone.neutral, selected: false, busy: false },
+                ];
+            }
+            QuickListFlyout {
+                rows: [
+                    { label: "In 30 min", minutes: 30 },
+                    { label: "In 1 h", minutes: 60 },
+                ];
+            }
+            Dropdown {
+                height: Theme.space-6;
+                rows: [
+                    { label: "One", indicator: DropdownIndicator.none, tone: DropdownTone.neutral, selected: true, busy: false },
+                    { label: "Two", indicator: DropdownIndicator.none, tone: DropdownTone.neutral, selected: false, busy: false },
+                ];
+                field-label: "Catalogue dropdown";
+                field-text: "One";
+            }
+            ModalDialogHost {
+                height: Theme.space-15 + Theme.space-7;
+                title: "Catalogue dialog";
+                buttons: [
+                    { label: "Cancel", role: DialogButtonRole.dismiss, enabled: true, autofocus: false },
+                    { label: "Save", role: DialogButtonRole.accept, enabled: true, autofocus: false },
+                ];
+                RoleText {
+                    role: Typography.body;
+                    text: "Catalogue dialog body";
+                }
+            }
+            AnchoredOverlayHost {
+                height: Theme.space-15;
+                anchor-x: Theme.space-4;
+                anchor-y: Theme.space-4;
+                anchor-width: Theme.space-8;
+                anchor-height: Theme.space-6;
+                viewport-width: root.width;
+                Rectangle {
+                    width: Theme.space-15;
+                    height: Theme.space-7;
+                    background: Theme.surface-raised;
+                }
+            }
+            ChildOverlayPanel {
+                height: Theme.space-15;
+                anchor-x: Theme.space-4;
+                anchor-y: Theme.space-4;
+                anchor-width: Theme.space-8;
+                anchor-height: Theme.space-6;
+                Rectangle {
+                    width: Theme.space-15;
+                    height: Theme.space-7;
+                    background: Theme.surface-raised;
+                }
+            }
+            // The placement math component and the anchor mirror: the
+            // overlay family's invisible helpers at their defaults.
+            Rectangle {
+                height: Theme.space-5;
+                AnchoredOverlay {
+                    anchor-x: Theme.space-4;
+                    anchor-y: Theme.space-4;
+                    anchor-width: Theme.space-8;
+                    anchor-height: Theme.space-6;
+                    viewport-width: root.width;
+                    viewport-floor: Theme.space-4;
+                    overlay-width: Theme.space-15;
+                    overlay-height: Theme.space-7;
+                }
+            }
+            Rectangle {
+                height: Theme.space-5;
+                AnchorMirror {
+                    source-x: Theme.space-4;
+                    source-y: Theme.space-4;
+                    source-width: Theme.space-8;
+                    source-height: Theme.space-6;
+                }
+            }
+            ActivationStop {
+                height: Theme.space-5;
+                stop-label: "Catalogue activation stop";
+            }
+            RadioStop {
+                height: Theme.space-5;
+                stop-label: "Catalogue radio stop";
+            }
+            TabStop {
+                height: Theme.space-5;
+                stop-label: "Catalogue tab stop";
+            }
+            ColourPickerAssembly {
+                height: Theme.space-15 * 2;
+                swatches: [
+                    Semantic.success,
+                    Semantic.warning,
+                    Semantic.danger,
+                ];
+            }
+        }
+    }
+}

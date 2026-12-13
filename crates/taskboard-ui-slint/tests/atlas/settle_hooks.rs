@@ -44,6 +44,7 @@ pub const SETTLE_HOOKS: &[(&str, SettleHook)] = &[
     ("capture_export_dialog_cell", SettleHook::Trivial),
     ("capture_habit_history_cell", SettleHook::Trivial),
     ("capture_stack_view_cell", SettleHook::Trivial),
+    ("capture_catalogue_cells", SettleHook::Trivial),
 ];
 
 /// The settle dispatcher (the table's law in execution): a
