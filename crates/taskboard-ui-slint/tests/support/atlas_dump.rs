@@ -111,8 +111,10 @@ pub fn fmt_f32(value: f32) -> String {
 /// The header's one-place float rendering — the §2.3 worked example's
 /// `scale = 1.0` / `logical-width = 1000.0` bytes. Informational
 /// header facts only; the 3-place round-trip law covers rect/opacity.
+/// `pub` so the corpus test re-derives expected header bytes through
+/// the very fn the writer used, never a reimplemented contract.
 #[must_use]
-fn fmt_header_f32(value: f32) -> String {
+pub fn fmt_header_f32(value: f32) -> String {
     format!("{value:.1}")
 }
 
@@ -434,9 +436,12 @@ pub enum AtlasCorpusError {
 
 /// Verifies the sidecar family against the committed PNG stems: every
 /// sidecar stem must carry its PNG (the half-present pair is the typed
-/// failure). PNGs without sidecars are the pre-chunk-2 corpus state,
-/// not an error here — the caller logs the count, and the assertion
-/// tightens in chunk 2 when cells land with sidecars by construction.
+/// failure). PNGs without sidecars are the non-atlas corpus state, not
+/// an error here — the caller logs the count. The atlas tier's own
+/// tightening lives in chunk 2's
+/// `every_atlas_primary_cell_commits_a_reachable_sidecar_pair`, which
+/// enumerates the explicit cell list; this verifier stays the typed
+/// orphan backstop over the whole corpus.
 ///
 /// # Errors
 ///
