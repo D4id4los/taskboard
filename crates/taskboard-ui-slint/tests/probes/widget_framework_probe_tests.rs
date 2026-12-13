@@ -336,11 +336,8 @@ fn g13_button_model_routes_indices_and_lands_the_initial_focus() {
         assert_eq!(window.get_invoked_count(), 1);
         assert_eq!(window.get_invoked_index(), 1, "the index rides");
 
-        // The Cancel button's centre (the cluster's left entry).
-        let cancel = (
-            window.get_panel_x() + window.get_modal_panel_width() - 8.0 - 128.0 - 8.0 - 128.0 / 2.0,
-            save.1,
-        );
+        // The Cancel button's centre (dismiss-role clusters left).
+        let cancel = (window.get_panel_x() + 8.0 + 128.0 / 2.0, save.1);
         click(window, cancel.0, cancel.1);
         assert_eq!(window.get_invoked_count(), 2);
         assert_eq!(window.get_invoked_index(), 0);
@@ -1280,4 +1277,286 @@ fn the_disabled_scope_raw_focus_restoration_currently_pins_the_recorded_behavior
             "the recorded restore lands raw focus on the disabled scope"
         );
     });
+}
+
+// ---- #700 PR #1881 review fixes: DialogButton sizing & role layout ----
+
+fn rect_of(element: &support::driver::Element) -> support::atlas_dump::Rect {
+    let pos = element.absolute_position();
+    let size = element.size();
+    support::atlas_dump::Rect {
+        x: pos.x,
+        y: pos.y,
+        w: size.width,
+        h: size.height,
+    }
+}
+
+/// Reads all currently mounted `DialogButton::btn` rects sorted left-to-right.
+fn dialog_button_rects(window: &WidgetFrameworkProbeWindow) -> Vec<support::atlas_dump::Rect> {
+    let mut rects: Vec<_> = support::driver::find_all_by_id_on(window, "DialogButton::btn")
+        .iter()
+        .map(rect_of)
+        .collect();
+    rects.sort_by(|a, b| a.x.total_cmp(&b.x));
+    rects
+}
+
+/// Every `ModalDialogHost` button border sits strictly inside the
+/// dialog's inner border with >= 1 px clearance on all four sides (at
+/// both 1.0 and 0.5 scale), stays contained inside `buttons-row` (no
+/// vertical overflow), and clears `body` without overlap.
+#[test]
+fn g13_dialog_buttons_sit_strictly_inside_panel_inner_border_and_clear_body() {
+    for scale in [1.0_f32, 0.5_f32] {
+        run_probe(move |window| {
+            window.set_probe_scale(scale);
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(1000.0, 900.0));
+            window.set_probe_preferred_width(560.0 * scale);
+            open_modal(window);
+
+            let body = rect_of(
+                support::driver::find_all_by_id_on(window, "ModalDialogHost::body")
+                    .first()
+                    .expect("ModalDialogHost::body mounts"),
+            );
+            let buttons_row = rect_of(
+                support::driver::find_all_by_id_on(window, "ModalDialogHost::buttons-row")
+                    .first()
+                    .expect("ModalDialogHost::buttons-row mounts"),
+            );
+            let buttons = dialog_button_rects(window);
+            assert_eq!(buttons.len(), 2, "two buttons mount at scale {scale}");
+
+            let panel_x = window.get_panel_x();
+            let panel_y = window.get_panel_y();
+            let panel_w = window.get_modal_panel_width();
+            let panel_h = window.get_modal_panel_height();
+            let border = window.get_modal_panel_border_width();
+            let inner_left = panel_x + border;
+            let inner_right = panel_x + panel_w - border;
+            let inner_top = panel_y + border;
+            let inner_bottom = panel_y + panel_h - border;
+
+            for (i, btn) in buttons.iter().enumerate() {
+                assert!(
+                    btn.x >= inner_left + 1.0,
+                    "scale {scale} btn {i} left clearance: btn.x={} inner_left={inner_left}",
+                    btn.x
+                );
+                assert!(
+                    btn.x + btn.w <= inner_right - 1.0,
+                    "scale {scale} btn {i} right clearance: btn.right={} inner_right={inner_right}",
+                    btn.x + btn.w
+                );
+                assert!(
+                    btn.y >= inner_top + 1.0,
+                    "scale {scale} btn {i} top clearance: btn.y={} inner_top={inner_top}",
+                    btn.y
+                );
+                assert!(
+                    btn.y + btn.h <= inner_bottom - 1.0,
+                    "scale {scale} btn {i} bottom clearance: btn.bottom={} inner_bottom={inner_bottom}",
+                    btn.y + btn.h
+                );
+                assert!(
+                    btn.y >= buttons_row.y - 0.01
+                        && btn.y + btn.h <= buttons_row.y + buttons_row.h + 0.01,
+                    "scale {scale} btn {i} stays inside buttons-row: btn=({},{}) row=({},{})",
+                    btn.y,
+                    btn.h,
+                    buttons_row.y,
+                    buttons_row.h
+                );
+                let gap = btn.y - (body.y + body.h);
+                assert!(
+                    gap >= 8.0 * scale - 0.01,
+                    "scale {scale} btn {i} clears body by >= space-2: gap={gap}"
+                );
+            }
+            close_modal(window);
+        });
+    }
+}
+
+fn assert_dismiss_left_confirm_right(
+    window: &WidgetFrameworkProbeWindow,
+    expected_left_index: i32,
+    expected_right_index: i32,
+) {
+    let btns = dialog_button_rects(window);
+    assert_eq!(btns.len(), 2);
+    let (left, right) = (btns[0], btns[1]);
+    let panel_x = window.get_panel_x();
+    let panel_w = window.get_modal_panel_width();
+    assert!(
+        (left.x - (panel_x + 8.0)).abs() < 0.01,
+        "dismiss button sits flush at left padding: left.x={} expected={}",
+        left.x,
+        panel_x + 8.0
+    );
+    assert!(
+        ((right.x + right.w) - (panel_x + panel_w - 8.0)).abs() < 0.01,
+        "confirm button sits flush at right padding: right.end={} expected={}",
+        right.x + right.w,
+        panel_x + panel_w - 8.0
+    );
+    assert!(
+        right.x - (left.x + left.w) > 8.0,
+        "spacer separates left dismiss and right confirm: left_end={} right_x={}",
+        left.x + left.w,
+        right.x
+    );
+    click(window, left.x + left.w / 2.0, left.y + left.h / 2.0);
+    assert_eq!(
+        window.get_invoked_index(),
+        expected_left_index,
+        "left click preserves dismiss model index"
+    );
+    click(window, right.x + right.w / 2.0, right.y + right.h / 2.0);
+    assert_eq!(
+        window.get_invoked_index(),
+        expected_right_index,
+        "right click preserves confirm model index"
+    );
+}
+
+/// Dismiss-role buttons cluster on the left and accept/destructive
+/// buttons cluster on the right, separated by the horizontal stretch
+/// spacer, while preserving each button's original model index for
+/// invocation, autofocus, and focus-slot observation regardless of
+/// model order.
+#[test]
+fn g13_dismiss_clusters_left_and_confirm_right_preserving_indices() {
+    run_probe(|window| {
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1000.0, 900.0));
+        window.set_probe_preferred_width(560.0);
+
+        // Standard order: [Dismiss (0), Destructive (1)].
+        let standard = vec![
+            DialogButtonModel {
+                label: "Cancel".into(),
+                role: DialogButtonRole::Dismiss,
+                enabled: true,
+                autofocus: true,
+            },
+            DialogButtonModel {
+                label: "Confirm remove".into(),
+                role: DialogButtonRole::Destructive,
+                enabled: true,
+                autofocus: false,
+            },
+        ];
+        window.set_probe_buttons(std::rc::Rc::new(slint::VecModel::from(standard)).into());
+        window.set_probe_initial_focus_index(0);
+        open_modal(window);
+        assert_eq!(
+            window.get_modal_focused_button(),
+            0,
+            "dismiss focuses at index 0"
+        );
+        assert_dismiss_left_confirm_right(window, 0, 1);
+        close_modal(window);
+
+        // Reversed model order: [Accept (0), Dismiss (1)].
+        let reversed = vec![
+            DialogButtonModel {
+                label: "Save".into(),
+                role: DialogButtonRole::Accept,
+                enabled: true,
+                autofocus: false,
+            },
+            DialogButtonModel {
+                label: "Cancel".into(),
+                role: DialogButtonRole::Dismiss,
+                enabled: true,
+                autofocus: true,
+            },
+        ];
+        window.set_probe_buttons(std::rc::Rc::new(slint::VecModel::from(reversed)).into());
+        window.set_probe_initial_focus_index(1);
+        open_modal(window);
+        assert_eq!(
+            window.get_modal_focused_button(),
+            1,
+            "reversed dismiss keeps original focus-slot index 1"
+        );
+        assert_dismiss_left_confirm_right(window, 1, 0);
+        close_modal(window);
+
+        // Single accept button sits flush right (review-walk Step 1 shape).
+        let single = vec![DialogButtonModel {
+            label: "Next".into(),
+            role: DialogButtonRole::Accept,
+            enabled: true,
+            autofocus: false,
+        }];
+        window.set_probe_buttons(std::rc::Rc::new(slint::VecModel::from(single)).into());
+        window.set_probe_initial_focus_index(-1);
+        open_modal(window);
+        let btns = dialog_button_rects(window);
+        assert_eq!(btns.len(), 1);
+        let expected_right = window.get_panel_x() + window.get_modal_panel_width() - 8.0;
+        assert!(
+            ((btns[0].x + btns[0].w) - expected_right).abs() < 0.01,
+            "single accept button sits flush right: end={}",
+            btns[0].x + btns[0].w
+        );
+        close_modal(window);
+    });
+}
+
+/// Long button labels widen past the 4*space-6 floor without clipping
+/// or crossing the panel inner border across 0.5 / 1.0 / 3.0 scales.
+#[test]
+fn g13_long_dialog_button_labels_widen_without_escaping_panel_across_scales() {
+    for scale in [0.5_f32, 1.0_f32, 3.0_f32] {
+        run_probe(move |window| {
+            window.set_probe_scale(scale);
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(1000.0 * scale, 900.0 * scale));
+            window.set_probe_preferred_width(560.0 * scale);
+            let buttons = vec![
+                DialogButtonModel {
+                    label: "Cancel".into(),
+                    role: DialogButtonRole::Dismiss,
+                    enabled: true,
+                    autofocus: false,
+                },
+                DialogButtonModel {
+                    label: "Confirm permanent unbind now".into(),
+                    role: DialogButtonRole::Destructive,
+                    enabled: true,
+                    autofocus: false,
+                },
+            ];
+            window.set_probe_buttons(std::rc::Rc::new(slint::VecModel::from(buttons)).into());
+            open_modal(window);
+
+            let btns = dialog_button_rects(window);
+            assert_eq!(btns.len(), 2);
+            let (left, right) = (btns[0], btns[1]);
+            let border = window.get_modal_panel_border_width();
+            let inner_left = window.get_panel_x() + border;
+            let inner_right = window.get_panel_x() + window.get_modal_panel_width() - border;
+            let inner_bottom = window.get_panel_y() + window.get_modal_panel_height() - border;
+
+            assert!(
+                right.w > 128.0 * scale,
+                "scale {scale}: long label widens past 4*space-6 floor ({}), got {}",
+                128.0 * scale,
+                right.w
+            );
+            assert!(left.x >= inner_left + 1.0);
+            assert!(right.x + right.w <= inner_right - 1.0);
+            assert!(left.x + left.w + 8.0 * scale <= right.x + 0.01);
+            assert!(right.y + right.h <= inner_bottom - 1.0);
+            close_modal(window);
+        });
+    }
 }

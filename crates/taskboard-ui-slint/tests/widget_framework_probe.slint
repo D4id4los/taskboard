@@ -40,6 +40,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
     background: Theme.background;
 
     // ---- Fixture controls (set from Rust) ---------------------------
+    in-out property <float> probe-scale <=> Theme.base-scale;
     in-out property <bool> modal-open: false;
     in-out property <DialogKind> probe-kind: DialogKind.confirm;
     in-out property <length> probe-preferred-width: Theme.dialog-min-width;

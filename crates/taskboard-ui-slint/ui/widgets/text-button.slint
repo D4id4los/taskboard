@@ -121,7 +121,8 @@ export component TextButton inherits Rectangle {
     // VerbButton's content + 2·space-2; regular's SettingsButton
     // `space-6` floor was dead in practice (its centered body label
     // always exceeds it) and is dropped.
-    min-width: root.emphasis == TextButtonEmphasis.cta ? Theme.space-6 * 4
+    min-width: root.emphasis == TextButtonEmphasis.cta
+        ? max(Theme.space-6 * 4, label-text.preferred-width + 2 * Theme.space-2)
         : root.size == TextButtonSize.compact
             ? label-text.preferred-width + 2 * Theme.space-2
             : label-text.preferred-width;

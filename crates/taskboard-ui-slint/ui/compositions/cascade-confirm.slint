@@ -11,22 +11,29 @@
 
 import { Theme, Typography, RoleText } from "../theme.slint";
 import { CascadeBoardRow, CascadeConfirmModel } from "../settings-facts.slint";
+import { Badge } from "../widgets/badge.slint";
 
 // One affected-board row: the local board's title (word-wrapping —
 // Q1a, never elided) beside the connector the binding rides (the
-// badge chip). The hairline top rule mirrors the mockup sheet's row
-// separators.
+// shared Badge primitive, vertically centred). Hairline dividers
+// separate rows inside the inset `Theme.surface` list well so neutral
+// `Badge` chips (`surface-raised`) stay clearly distinct in both dark
+// and light palettes.
 component BoardRow inherits Rectangle {
     in property <CascadeBoardRow> board;
+    in property <bool> show-divider: true;
+    in property <bool> scrollbar-gutter: false;
     VerticalLayout {
         spacing: 0;
-        Rectangle {
+        if (root.show-divider): Rectangle {
             height: Theme.hairline-width;
             background: Theme.border;
         }
         HorizontalLayout {
             padding-top: Theme.space-2;
             padding-bottom: Theme.space-2;
+            padding-left: Theme.space-2;
+            padding-right: root.scrollbar-gutter ? Theme.space-4 : Theme.space-2;
             spacing: Theme.space-2;
             RoleText {
                 role: Typography.body;
@@ -35,20 +42,10 @@ component BoardRow inherits Rectangle {
                 horizontal-stretch: 1;
                 vertical-alignment: center;
             }
-            Rectangle {
-                // The connector badge (the mockup sheet's row badge):
-                // hairline border, badge typography, secondary tone.
-                border-width: Theme.hairline-width;
-                border-color: Theme.border;
-                border-radius: Theme.radius-small;
-                min-width: badge.preferred-width + 2 * Theme.space-2;
-                VerticalLayout {
-                    alignment: center;
-                    badge := RoleText {
-                        role: Typography.badge;
-                        text: root.board.connector;
-                        text-color: Theme.text-secondary;
-                    }
+            VerticalLayout {
+                alignment: center;
+                connector-badge := Badge {
+                    text: root.board.connector;
                 }
             }
         }
@@ -64,10 +61,13 @@ export component CascadeConfirm inherits Rectangle {
     in property <length> viewport-floor;
 
     // The host's height law (modal-dialog-host.slint: the panel caps
-    // at `viewport-floor - 2·space-4`) minus the body-col chrome
-    // (its 2·space-2 padding, its space-2 spacing, and the button
-    // row's space-6 floor) and this body's own fixed chrome — the
-    // height the list may claim before it scrolls.
+    // at `viewport-floor - 2·space-4`) minus the host's body-col chrome
+    // (its 2·space-2 vertical padding, its space-2 spacing between body
+    // and buttons-row, and the button row's space-6 height) and every
+    // internal height of this body (title, wrapped copy, two space-2
+    // gaps, list-well borders, and the bottom breathing pad before the
+    // button row) — the exact height the list may claim before it
+    // scrolls.
     property <length> list-budget: max(
         viewport-floor
             - 2 * Theme.space-4
@@ -75,11 +75,30 @@ export component CascadeConfirm inherits Rectangle {
             - Theme.space-2
             - Theme.space-6
             - title.preferred-height
-            - copy.preferred-height,
+            - copy.preferred-height
+            - 2 * Theme.space-2
+            - Theme.space-1
+            - 2 * Theme.hairline-width,
         0px);
+
+    // Cycle-free overflow mirror for the right-side scrollbar gutter:
+    // binding `BoardRow.padding-right` directly to `flick.content-height
+    // > flick.height` forms a static Slint layout loop through the
+    // wrapping title height. Mirroring the predicate through `init` +
+    // `changed` breaks the cycle; narrowing the row can only keep or
+    // increase wrapped height, so the transition is strictly monotonic.
+    property <bool> list-overflows: false;
+    property <bool> overflow-check: flick.content-height > flick.height;
+    init => {
+        root.list-overflows = self.overflow-check;
+    }
+    changed overflow-check => {
+        root.list-overflows = self.overflow-check;
+    }
 
     VerticalLayout {
         spacing: Theme.space-2;
+        padding-bottom: Theme.space-1;
         title := RoleText {
             role: Typography.heading;
             text: "Remove account and unbind boards?";
@@ -96,50 +115,62 @@ export component CascadeConfirm inherits Rectangle {
                 + "The boards stay on this device with all their content.";
             wrap: TextWrap.word-wrap;
         }
-        // The affected-board list: the viewport auto-tracks the
-        // content's preferred size (the action-menu idiom); the
-        // budget binds the realized height so a longer list scrolls
-        // and a shorter one hugs its content (Q1a).
-        flick := Flickable {
-            height: min(root.list-budget, list.preferred-height);
-            list := VerticalLayout {
-                spacing: 0;
-                for row in root.model.boards: BoardRow {
-                    board: row;
+        // The affected-board list inside a framed `Theme.surface` well:
+        // top and bottom borders bound both short and scrolling lists
+        // cleanly above the button row, and the `surface` ground keeps
+        // neutral `Badge` chips (`surface-raised`) legible in both
+        // palettes. The viewport tracks content up to `list-budget` so
+        // shorter lists hug and overflowing lists scroll (Q1a).
+        list-well := Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius-small;
+            border-width: Theme.hairline-width;
+            border-color: Theme.border;
+            clip: true;
+            height: flick.height + 2 * Theme.hairline-width;
+
+            flick := Flickable {
+                x: Theme.hairline-width;
+                y: Theme.hairline-width;
+                width: parent.width - 2 * Theme.hairline-width;
+                height: min(root.list-budget, list.preferred-height);
+                list := VerticalLayout {
+                    width: 100%;
+                    spacing: 0;
+                    for row[i] in root.model.boards: BoardRow {
+                        board: row;
+                        show-divider: i > 0;
+                        scrollbar-gutter: root.list-overflows;
+                    }
                 }
             }
-        }
-    }
 
-    // The scroll indicator (r2 D30 / action-menu usability D6): an
-    // affordance, only while the list actually overflows its budget —
-    // a clipped tail row with no affordance would let a confirm land
-    // on a list the user believes is complete (Q1a names every board;
-    // the indicator names the scroll). The action-menu/settings
-    // inline copy verbatim (the shared ScrollBar widget still needs
-    // element-reference plumbing Slint 1.18 does not offer — the
-    // third-consumer revisit note on those sites applies here);
-    // painted as the body's topmost chrome, the house idiom's
-    // accepted overlap.
-    if (flick.content-height > flick.height): Rectangle {
-        x: root.width - Theme.space-3;
-        y: flick.y + Theme.space-2;
-        width: Theme.space-1;
-        height: flick.height - 2 * Theme.space-2;
-        background: Theme.surface;
-        border-radius: self.width / 2;
+            // The scroll indicator (r2 D30 / action-menu usability D6):
+            // an affordance only while the list overflows its budget;
+            // each `BoardRow` widens its right padding gutter while
+            // overflowing so the track sits strictly clear of the
+            // connector `Badge` chips.
+            if (flick.content-height > flick.height): scroll-indicator := Rectangle {
+                x: parent.width - Theme.space-2;
+                y: Theme.space-2;
+                width: Theme.space-1;
+                height: parent.height - 2 * Theme.space-2;
+                background: Theme.surface-sunken;
+                border-radius: self.width / 2;
 
-        Rectangle {
-            width: 100%;
-            background: Theme.border;
-            border-radius: parent.width / 2;
-            // The token-derived epsilon guards the zero-overflow
-            // division; the indicator only renders while overflowing.
-            height: max(Theme.space-4, parent.height * parent.height
-                / max(Theme.focus-ring-width / 4, flick.content-height));
-            y: (parent.height - self.height)
-                * (-flick.content-y
-                    / max(Theme.focus-ring-width / 4, flick.content-height - flick.height));
+                Rectangle {
+                    width: 100%;
+                    background: Theme.border;
+                    border-radius: parent.width / 2;
+                    // The token-derived epsilon guards the zero-overflow
+                    // division; the indicator only renders while overflowing.
+                    height: max(Theme.space-4, parent.height * parent.height
+                        / max(Theme.focus-ring-width / 4, flick.content-height));
+                    y: (parent.height - self.height)
+                        * (-flick.content-y
+                            / max(Theme.focus-ring-width / 4, flick.content-height - flick.height));
+                }
+            }
         }
     }
 }

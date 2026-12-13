@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Lowest-layer structural probe for CascadeConfirm mounted inside
+// ModalDialogHost (#700 PR #1881 review fixes): exercises panel-budget
+// clamping on overflowing 22-board lists, button/border clearance,
+// list-to-buttons gap, Badge usage, and scrollbar-gutter clearance at
+// 1.0 and 0.5 scale without instantiating AppWindow or async actors.
+
+import { Theme } from "../ui/theme.slint";
+import { ModalDialogHost, DialogButtonModel, DialogButtonRole, DialogKind } from "../ui/widgets/modal-dialog-host.slint";
+import { CascadeConfirm } from "../ui/compositions/cascade-confirm.slint";
+import { CascadeBoardRow, CascadeConfirmModel } from "../ui/settings-facts.slint";
+
+export { DialogButtonModel, DialogButtonRole, CascadeBoardRow, CascadeConfirmModel }
+
+export component CascadeConfirmProbeWindow inherits Window {
+    preferred-width: Theme.window-default-width;
+    preferred-height: Theme.window-default-height;
+    background: Theme.background;
+
+    in-out property <float> probe-scale <=> Theme.base-scale;
+    in-out property <CascadeConfirmModel> probe-model;
+
+    out property <length> viewport-floor: status.y;
+    out property <length> panel-x: host.panel-x;
+    out property <length> panel-y: host.panel-y;
+    out property <length> panel-w: host.panel-width;
+    out property <length> panel-h: host.panel-height;
+    out property <length> panel-border-width: host.panel-border-width;
+
+    host := ModalDialogHost {
+        open: true;
+        title: "Remove account and unbind boards?";
+        kind: DialogKind.confirm;
+        body-preferred-width: Theme.dialog-max-width;
+        walk-stops: 2;
+        viewport-floor: status.y;
+        initial-focus-index: root.probe-model.initial-focus-index;
+        buttons: root.probe-model.buttons;
+        CascadeConfirm {
+            model: root.probe-model;
+            viewport-floor: status.y;
+        }
+    }
+
+    status := Rectangle {
+        y: root.height - Theme.space-5;
+        width: 100%;
+        height: Theme.space-5;
+        background: Theme.surface;
+    }
+}
