@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! `taskboard timers` (D-R9): the standalone alarm verb family over the
-//! in-process core — add (`--in`/`--at`), list (a pure read), cancel
-//! (uuid/prefix/label-prefix selector). The two-lane shape of every
-//! verb family: one-shot wrappers boot the core over
-//! [`crate::commands::tasks::with_core`], the `*_on` seams run on a
-//! booted session core. Alarms are device-local: no sync lane anywhere.
+//! in-process core — add (`--in`/`--at`), list (a pure read of the rule
+//! inventory), occurrences (the alarm window's awaiting rows,
+//! display-only), cancel (uuid/prefix/label-prefix selector). The
+//! two-lane shape of every verb family: one-shot wrappers boot the core
+//! over [`crate::commands::tasks::with_core`], the `*_on` seams run on
+//! a booted session core. Alarms are device-local: no sync lane
+//! anywhere.
 
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 
 use taskboard_domain::{AdhocAlarmId, AppState, CommandOutcome, StateCommand};
+use taskboard_ui_slint::presentation::{AlarmRow, alarm_window_rows};
 
 use crate::commands::CommandError;
-use crate::commands::output::{TimerAddReceipt, TimerCancelReceipt, TimerRow, TimersList};
+use crate::commands::output::{
+    TimerAddReceipt, TimerCancelReceipt, TimerOccurrenceRow, TimerOccurrences, TimerRow, TimersList,
+};
 use crate::config::AppConfig;
 use crate::secrets::CredentialStore;
 
@@ -57,6 +62,16 @@ pub async fn list(
     store: Arc<dyn CredentialStore>,
 ) -> Result<TimersList, CommandError> {
     crate::commands::tasks::with_core(config, store, async |app| Ok(list_on(app))).await
+}
+
+/// # Errors
+///
+/// [`CommandError`] — typed, see the variant docs.
+pub async fn occurrences(
+    config: AppConfig,
+    store: Arc<dyn CredentialStore>,
+) -> Result<TimerOccurrences, CommandError> {
+    crate::commands::tasks::with_core(config, store, async |app| Ok(occurrences_on(app))).await
 }
 
 /// The `timers add` steps on a booted core (the session seam): execute
@@ -204,6 +219,31 @@ pub fn list_on(app: &crate::App) -> TimersList {
     }
 }
 
+/// The `timers occurrences` steps: a display-only read of the alarm
+/// window's awaiting rows over the same fold the window mounts
+/// ([`alarm_window_rows`] — one projection, two frontends; this is the
+/// CLI frontend). No command is dispatched and nothing is recorded —
+/// the window's ack verbs are the mutation family's. One `now` capture
+/// per invocation (the `list_on` law); the reminder defaults come off
+/// the published settings (the window's own source,
+/// `alarms.rs::run_alarm_pass`), and the day calendar is the CLI
+/// family's `AppConfig::resolved_day_calendar()` seam (it feeds only
+/// tracker nudges, which this fold's filter drops).
+#[must_use]
+pub fn occurrences_on(app: &crate::App) -> TimerOccurrences {
+    let now = chrono::Utc::now();
+    let state = app.engine.shared_state().load_full();
+    let rows = alarm_window_rows(
+        &state,
+        &state.settings.reminder_defaults(),
+        app.config.resolved_day_calendar(),
+        now,
+    );
+    TimerOccurrences {
+        occurrences: occurrence_rows(&rows),
+    }
+}
+
 /// Projects the alarms map onto list rows, canonical `(fire_at, id)`.
 #[must_use]
 pub fn timer_rows(state: &AppState, now: DateTime<Utc>) -> Vec<TimerRow> {
@@ -224,6 +264,24 @@ pub fn timer_rows(state: &AppState, now: DateTime<Utc>) -> Vec<TimerRow> {
                 remaining,
                 insistence: alarm.insistence,
             })
+        })
+        .collect()
+}
+
+/// Maps the window's rows onto the wire projection — a pure field fold
+/// in the producer's own order. The insistence rung is the producer's
+/// derivation, not a guess: [`alarm_window_rows`] filters to
+/// `Insistence::Alarm` payloads only, so every row it returns is
+/// alarm-insistent.
+#[must_use]
+pub fn occurrence_rows(rows: &[AlarmRow]) -> Vec<TimerOccurrenceRow> {
+    rows.iter()
+        .map(|row| TimerOccurrenceRow {
+            alarm_id: row.alarm.as_uuid().to_string(),
+            reminder: row.reminder,
+            occurrence: row.occurrence,
+            title: row.title.clone(),
+            insistence: taskboard_domain::Insistence::Alarm,
         })
         .collect()
 }
@@ -249,6 +307,34 @@ pub fn render_text_list(list: &TimersList) -> String {
             }
             if row.overdue {
                 let _ = write!(line, " [overdue]");
+            }
+            line
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The human-readable `occurrences` rendering. No elapsed phrase — the
+/// window itself renders one at its own render time; this lane carries
+/// state truth only, so two reads of an unchanged state render
+/// identically.
+#[must_use]
+pub fn render_text_occurrences(list: &TimerOccurrences) -> String {
+    use std::fmt::Write as _;
+    if list.occurrences.is_empty() {
+        return "no occurrences awaiting".to_owned();
+    }
+    list.occurrences
+        .iter()
+        .map(|row| {
+            let mut line = format!(
+                "{}  fired at {} (alarm {})",
+                row.title,
+                row.occurrence.to_rfc3339(),
+                row.alarm_id
+            );
+            if row.insistence == taskboard_domain::Insistence::Alarm {
+                let _ = write!(line, " [alarm]");
             }
             line
         })
@@ -296,6 +382,9 @@ pub enum TimersInvocation {
     },
     /// `list` (pure read).
     List,
+    /// `occurrences` (display-only read of the alarm window's awaiting
+    /// rows).
+    Occurrences,
     /// `cancel <selector>`.
     Cancel(String),
 }
@@ -325,6 +414,7 @@ pub fn collapse(cmd: crate::cli::TimersCmd) -> Option<TimersInvocation> {
             })
         }
         crate::cli::TimersCmd::List => Some(TimersInvocation::List),
+        crate::cli::TimersCmd::Occurrences => Some(TimersInvocation::Occurrences),
         crate::cli::TimersCmd::Cancel { selector } => Some(TimersInvocation::Cancel(selector)),
     }
 }
@@ -343,6 +433,15 @@ pub async fn timers_command(
                 config_path,
                 render_text_list,
                 |config, store| async move { list(config, store).await },
+            )
+            .await
+        }
+        TimersInvocation::Occurrences => {
+            super::run_core(
+                io,
+                config_path,
+                render_text_occurrences,
+                |config, store| async move { occurrences(config, store).await },
             )
             .await
         }
@@ -379,6 +478,9 @@ pub async fn timers_line(
     match invocation {
         TimersInvocation::List => {
             crate::commands::emit_result(io, Ok(list_on(app)), render_text_list)
+        }
+        TimersInvocation::Occurrences => {
+            crate::commands::emit_result(io, Ok(occurrences_on(app)), render_text_occurrences)
         }
         TimersInvocation::Cancel(selector) => {
             crate::commands::emit_result(io, cancel_on(app, &selector).await, render_text_cancel)

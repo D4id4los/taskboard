@@ -858,6 +858,41 @@ pub struct TimersList {
     pub timers: Vec<TimerRow>,
 }
 
+/// The `timers occurrences` payload: the alarm window's awaiting rows,
+/// in the window's own canonical order. Built only from the window's
+/// row fold (`taskboard_ui_slint::presentation::alarm_window_rows`) —
+/// never re-derived — so a script sees exactly what the window shows.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TimerOccurrences {
+    /// The awaiting rows, canonical `(occurrence, reminder)` order (the
+    /// producer's own sort; this projection never re-sorts).
+    pub occurrences: Vec<TimerOccurrenceRow>,
+}
+
+/// One awaiting alarm occurrence: the alarm it belongs to, the reminder
+/// ref the window's ack commands carry, the fire instant, the carried
+/// title snapshot, and the insistence rung. Every field is published
+/// state truth — no now-derived field — so two reads of an unchanged
+/// state serialize byte-identically.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TimerOccurrenceRow {
+    /// The adhoc alarm's local uuid (the window row's Cancel target).
+    pub alarm_id: String,
+    /// The reminder ref the window's Dismiss/Snooze commands carry
+    /// (the domain's serde tag form — the `Insistence`-rides-verbatim
+    /// precedent, `TimerRow.insistence`).
+    pub reminder: taskboard_domain::ReminderRef,
+    /// The effective occurrence that fired (state truth, absolute).
+    pub occurrence: chrono::DateTime<chrono::Utc>,
+    /// The title snapshot the domain view assembled (the alarm label) —
+    /// carried, never re-derived.
+    pub title: String,
+    /// How loudly the occurrence insists (`normal`/`alarm`). Every
+    /// window row is `alarm` by the producer's own filter — carried as
+    /// the fold's derivation, per the dispatch contract table.
+    pub insistence: taskboard_domain::Insistence,
+}
+
 /// The `tasks remind --remove` receipt (projected from the pre-execute
 /// rule row — the rule is gone post-execute).
 #[derive(Debug, Clone, Serialize, PartialEq)]

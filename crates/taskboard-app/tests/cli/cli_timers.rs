@@ -15,10 +15,16 @@ use taskboard_app::commands::output::{TimerAddReceipt, TimerCancelReceipt, Timer
 use taskboard_app::commands::timers::{self, TimersInvocation};
 use taskboard_app::commands::{BasicSession, CommandError, CommandIo, dispatch_line};
 use taskboard_app::config::AppConfig;
+use taskboard_domain::{
+    AdhocAlarmId, AdhocWhen, CommandOutcome, Insistence, ReminderRef, StateCommand,
+};
 
 use crate::common;
 
-use common::{forbidden_store, standalone_config, tempdir};
+use common::{
+    booted_app, forbidden_store, one_json_line, session_pair, standalone_config, tempdir, vec_io,
+    wait_until,
+};
 
 /// The `timers list` payload over a fresh boot (the persistence read).
 async fn list(config: &AppConfig) -> TimersList {
@@ -408,4 +414,229 @@ fn timers_render_arity_and_distinguishment() {
     };
     assert_eq!(cancel("tea").split('\n').count(), 1);
     assert_ne!(cancel("tea"), cancel("call"), "the label must surface");
+}
+
+/// Runs one `timers occurrences` argv through the real clap surface and
+/// the session lane (`dispatch_line`), so the test exercises the same
+/// route a user's terminal line takes.
+async fn run_occurrences(
+    session: &BasicSession,
+    app: &taskboard_app::App,
+    io: &mut CommandIo<'_>,
+) -> u8 {
+    let cli = Cli::try_parse_from(["taskboard", "timers", "occurrences"])
+        .expect("the flag-less verb parses");
+    let Some(Command::Timers { cmd }) = cli.command else {
+        panic!("the argv selects the timers group");
+    };
+    dispatch_line(session, app, Command::Timers { cmd }, io).await
+}
+
+/// Seeds one past-due standalone alarm through the real engine command
+/// and waits for the engine's tick batch to record its delivery — the
+/// awaiting fact is the state actor's, never hand-minted. `now` is the
+/// test's single captured instant; the fire stamp anchors one minute
+/// before it (the clock-seam law: relative oracle, anchored fixture).
+/// The engine's immediate-wake law delivers a past-due create without
+/// any fixed wait.
+async fn seed_past_due_alarm(
+    app: &taskboard_app::App,
+    label: &str,
+    now: chrono::DateTime<chrono::Utc>,
+    insistence: Insistence,
+) -> AdhocAlarmId {
+    let outcome = app
+        .engine
+        .execute(StateCommand::CreateAdhocAlarm {
+            label: label.to_owned(),
+            when: AdhocWhen::At(now - chrono::TimeDelta::try_minutes(1).expect("1m")),
+            insistence,
+        })
+        .await
+        .expect("the create executes");
+    let CommandOutcome::AdhocAlarmCreated { alarm } = outcome else {
+        panic!("the create names the minted alarm");
+    };
+    let reminder = ReminderRef::Adhoc(alarm);
+    wait_until(
+        || {
+            app.engine
+                .shared_state()
+                .load()
+                .reminders
+                .deliveries
+                .iter()
+                .any(|d| d.reminder == reminder)
+        },
+        "the engine tick records the past-due alarm's delivery",
+    )
+    .await;
+    alarm
+}
+
+/// US-6/S1 (W-8): an alarm-insistent alarm the engine tick delivered
+/// surfaces as exactly one awaiting row — the alarm id, the window's
+/// reminder ref, the delivered occurrence, the carried title, the
+/// insistence — and the normal-insistence control seeded alongside is
+/// absent (the window's own filter rides the projection, not a copy).
+/// The text lane renders one line for the one row. Exit 0 on both lanes.
+#[tokio::test]
+async fn us6_s1_occurrences_lists_the_awaiting_rows() {
+    let dir = tempdir();
+    let config = standalone_config(dir.path(), "us6-s1.db");
+    let app = booted_app(&config, dir.path()).await;
+    let session = session_pair(&config);
+    let now = Utc::now();
+    let alarm_id = seed_past_due_alarm(&app, "steep the tea", now, Insistence::Alarm).await;
+    seed_past_due_alarm(&app, "quiet tea", now, Insistence::Normal).await;
+
+    // The delivered receipt is the occurrence oracle: state truth the
+    // engine stamped, anchored to the captured `now`.
+    let delivered = {
+        let state = app.engine.shared_state().load_full();
+        state
+            .reminders
+            .deliveries
+            .iter()
+            .find(|d| d.reminder == ReminderRef::Adhoc(alarm_id))
+            .map(|d| d.occurrence)
+            .expect("the delivery waited for above")
+    };
+
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    {
+        let mut io = vec_io(&mut out, &mut err);
+        assert_eq!(run_occurrences(&session, &app, &mut io).await, 0);
+    }
+    let payload = one_json_line(&out);
+    let rows = payload["occurrences"]
+        .as_array()
+        .expect("the typed occurrences array");
+    assert_eq!(
+        rows.len(),
+        1,
+        "the alarm-insistent row only — the Normal control never surfaces"
+    );
+    let row = &rows[0];
+    assert_eq!(row["alarm_id"], alarm_id.as_uuid().to_string());
+    assert_eq!(row["title"], "steep the tea");
+    assert_eq!(row["insistence"], "alarm");
+    let fired = chrono::DateTime::parse_from_rfc3339(row["occurrence"].as_str().expect("rfc3339"))
+        .expect("parseable occurrence")
+        .with_timezone(&Utc);
+    assert_eq!(
+        fired, delivered,
+        "the fire instant is the delivered receipt's"
+    );
+    assert_eq!(
+        row["reminder"]["Adhoc"],
+        alarm_id.as_uuid().to_string(),
+        "the window's ack-verb reminder ref rides verbatim"
+    );
+
+    // Text lane: line arity only — prose is never asserted.
+    let mut text_out = Vec::new();
+    let mut text_err = Vec::new();
+    {
+        let mut io = CommandIo {
+            out: &mut text_out,
+            err: &mut text_err,
+            json: false,
+        };
+        assert_eq!(run_occurrences(&session, &app, &mut io).await, 0);
+    }
+    assert_eq!(text_err, [] as [u8; 0]);
+    assert_eq!(
+        String::from_utf8_lossy(&text_out).lines().count(),
+        1,
+        "one line for the one awaiting row"
+    );
+    app.shutdown().await;
+}
+
+/// US-6/S2: nothing awaiting on a fresh boot — the typed empty payload
+/// under `--json` and the honest one-line empty in the text lane, exit
+/// 0 on both. An empty window is the success shape.
+#[tokio::test]
+async fn us6_s2_empty_awaiting_set_is_a_typed_empty() {
+    let dir = tempdir();
+    let config = standalone_config(dir.path(), "us6-s2.db");
+    let app = booted_app(&config, dir.path()).await;
+    let session = session_pair(&config);
+
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    {
+        let mut io = vec_io(&mut out, &mut err);
+        assert_eq!(run_occurrences(&session, &app, &mut io).await, 0);
+    }
+    let payload = one_json_line(&out);
+    assert_eq!(
+        payload["occurrences"]
+            .as_array()
+            .expect("the typed occurrences array")
+            .len(),
+        0,
+        "the empty set is typed, not a note or a null"
+    );
+
+    let mut text_out = Vec::new();
+    let mut text_err = Vec::new();
+    {
+        let mut io = CommandIo {
+            out: &mut text_out,
+            err: &mut text_err,
+            json: false,
+        };
+        assert_eq!(run_occurrences(&session, &app, &mut io).await, 0);
+    }
+    assert_eq!(text_err, [] as [u8; 0]);
+    assert_eq!(
+        String::from_utf8_lossy(&text_out).lines().count(),
+        1,
+        "the empty family renders its own single line"
+    );
+    app.shutdown().await;
+}
+
+/// US-6/S3: the display-only invariant — the second `--json` read is
+/// byte-identical to the first, and the whole published `AppState` is
+/// equal across the reads: no delivery, dismissal, journal entry, or
+/// `last_updated` stamp moved, because the read dispatches nothing.
+#[tokio::test]
+async fn us6_s3_second_read_is_identical_and_the_journal_untouched() {
+    let dir = tempdir();
+    let config = standalone_config(dir.path(), "us6-s3.db");
+    let app = booted_app(&config, dir.path()).await;
+    let session = session_pair(&config);
+    seed_past_due_alarm(&app, "steep the tea", Utc::now(), Insistence::Alarm).await;
+
+    let mut first = Vec::new();
+    let mut first_err = Vec::new();
+    {
+        let mut io = vec_io(&mut first, &mut first_err);
+        assert_eq!(run_occurrences(&session, &app, &mut io).await, 0);
+    }
+    let state_after_first = app.engine.shared_state().load_full();
+
+    let mut second = Vec::new();
+    let mut second_err = Vec::new();
+    {
+        let mut io = vec_io(&mut second, &mut second_err);
+        assert_eq!(run_occurrences(&session, &app, &mut io).await, 0);
+    }
+    let state_after_second = app.engine.shared_state().load_full();
+
+    assert_eq!(first, second, "byte-identical JSON reads");
+    assert_eq!(
+        String::from_utf8_lossy(&first).lines().count(),
+        1,
+        "one JSON line per read"
+    );
+    assert_eq!(
+        *state_after_first, *state_after_second,
+        "whole-state equality — nothing was recorded between the reads"
+    );
+    app.shutdown().await;
 }
