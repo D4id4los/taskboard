@@ -100,7 +100,7 @@ export component CascadeConfirm inherits Rectangle {
         // content's preferred size (the action-menu idiom); the
         // budget binds the realized height so a longer list scrolls
         // and a shorter one hugs its content (Q1a).
-        Flickable {
+        flick := Flickable {
             height: min(root.list-budget, list.preferred-height);
             list := VerticalLayout {
                 spacing: 0;
@@ -108,6 +108,38 @@ export component CascadeConfirm inherits Rectangle {
                     board: row;
                 }
             }
+        }
+    }
+
+    // The scroll indicator (r2 D30 / action-menu usability D6): an
+    // affordance, only while the list actually overflows its budget —
+    // a clipped tail row with no affordance would let a confirm land
+    // on a list the user believes is complete (Q1a names every board;
+    // the indicator names the scroll). The action-menu/settings
+    // inline copy verbatim (the shared ScrollBar widget still needs
+    // element-reference plumbing Slint 1.18 does not offer — the
+    // third-consumer revisit note on those sites applies here);
+    // painted as the body's topmost chrome, the house idiom's
+    // accepted overlap.
+    if (flick.content-height > flick.height): Rectangle {
+        x: root.width - Theme.space-3;
+        y: flick.y + Theme.space-2;
+        width: Theme.space-1;
+        height: flick.height - 2 * Theme.space-2;
+        background: Theme.surface;
+        border-radius: self.width / 2;
+
+        Rectangle {
+            width: 100%;
+            background: Theme.border;
+            border-radius: parent.width / 2;
+            // The token-derived epsilon guards the zero-overflow
+            // division; the indicator only renders while overflowing.
+            height: max(Theme.space-4, parent.height * parent.height
+                / max(Theme.focus-ring-width / 4, flick.content-height));
+            y: (parent.height - self.height)
+                * (-flick.content-y
+                    / max(Theme.focus-ring-width / 4, flick.content-height - flick.height));
         }
     }
 }
