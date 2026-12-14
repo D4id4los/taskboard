@@ -27,7 +27,10 @@ pub mod recur;
 pub mod reminders;
 pub mod remote;
 pub mod state;
-#[cfg(feature = "test-support")]
+// Compiled whenever test_support compiles (crate tests and the
+// test-support feature alike): the #1533 recorder rides the same
+// dev-facing channel as proptest, and the watch-metric unit tests use
+// it without `--features test-support`.
 pub mod tracing_recorder;
 
 pub use entities::{

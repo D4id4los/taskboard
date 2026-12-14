@@ -74,6 +74,7 @@ pub mod time;
 pub mod tracking;
 pub mod tracking_stats;
 pub mod undo;
+pub mod watch;
 
 /// Kani bounded-model-checking harnesses (compiled only under Kani's
 /// own rustc driver — never by tests, clippy, or coverage).
@@ -152,7 +153,10 @@ pub use persistence::{
     BoxFuture, PersistedState, PersistenceAction, RepositoryError, SyncStateReader, SyncValidators,
     TaskRepository, ValidatorKey, apply_actions,
 };
-pub use pipeline::{apply_files_board_snapshot, apply_push_report, apply_sync_report};
+pub use pipeline::{
+    apply_files_board_snapshot, apply_files_board_snapshot_with_index, apply_push_report,
+    apply_push_report_with_index, apply_sync_report, apply_sync_report_with_index,
+};
 pub use push::{
     CardShape, EntityTables, MaterializedOp, NewCardShape, PushGroup, PushTarget,
     TargetRowPresence, plan_pushes,
@@ -212,4 +216,11 @@ pub use tracking_stats::{
 pub use undo::{
     journal_push_marks, plan_journaled_command, plan_redo, plan_redo_to, plan_undo, plan_undo_to,
     pre_images,
+};
+pub use watch::{
+    OutboxBurstStats, OutboxDrainSite, OutboxWatchThresholds, OutboxWatchVerdict,
+    RemoteIndexRebuildSample, RemoteIndexSite, RemoteIndexWatchThresholds, RemoteIndexWatchVerdict,
+    TombstoneStats, TombstoneWatchThresholds, TombstoneWatchVerdict, analyze_outbox_burst,
+    classify_outbox_burst, classify_remote_index_rebuild, classify_tombstones,
+    emit_outbox_burst_watch, emit_remote_index_watch, emit_tombstone_watch, tombstone_stats,
 };
