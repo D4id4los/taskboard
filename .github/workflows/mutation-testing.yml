@@ -19,6 +19,15 @@ name: Mutation Testing
 #     keep the lane red until fixed. A red-on-survivors complete
 #     sweep STILL advances the delta baseline (see "Delta baseline"
 #     below): only a sweep that did not run to completion refuses.
+#     Measurement window, the #1589 exception: a family whose SPECS
+#     gate column is `measure` — a newly added crate before its first
+#     survivor triage wave — reports its survivors (NEW-SURVIVOR
+#     annotations + the mutants.out artifacts) WITHOUT failing the
+#     shard, because that first survivor set is a MEASUREMENT, not a
+#     gate failure. Arming is a one-token SPECS edit (measure →
+#     enforce) that rides the wave ruling the family's first
+#     survivors; nothing is ever added to the accepted list by this
+#     workflow itself.
 #
 # Root-cause record (#1480, run 46117678610): the old matrix lane
 # referenced ${{ matrix.shard.args }}; matrix.shard is the shard NAME
@@ -133,7 +142,15 @@ jobs:
           fi
 
           # The shard table — the single source of truth. Columns:
-          #   spec-name | slices | apt set | cargo-mutants selection args
+          #   spec-name | slices | apt set | gate | cargo-mutants selection args
+          # gate: `enforce` = a NEW survivor fails the shard (the
+          #   settled #1480 contract). `measure` = the first-sweep
+          #   measurement window (#1589): survivors are reported
+          #   (NEW-SURVIVOR annotations + mutants.out artifacts) but
+          #   never fail the shard, because a family's first survivor
+          #   set is a measurement; the triage wave that rules those
+          #   survivors flips the column to enforce — real gaps on an
+          #   armed family stay red until fixed.
           # Slice counts come from the plan's §4 arithmetic
           # (mutants × s/mutant + 25 min overhead vs the 240-min cap):
           #   domain-behavioural 1408 × 90 s / 12 = ~201 min/job
@@ -149,6 +166,25 @@ jobs:
           # for the file. Slice counts are re-measured and adjusted
           # from the NEXT complete sweep's numbers, not re-sharded
           # here.)
+          # (sync-files + storage-sqlite added 2026-12-14, #1589
+          # operator ruling — the two lane-eligible crates whose tests
+          # need no network; the two Nextcloud transport crates stay
+          # parked until they have network-free tests. Counts measured
+          # via `cargo mutants --list` on main f8b76c41c through
+          # scripts/mutants-gate.sh; per-mutant costs sampled through
+          # scripts/mutants-gate.sh on one file per crate (sync-files
+          # board_gc.rs: 14 mutants in 67 s ≈ 4.8 s/mutant local,
+          # baseline 25 s build + 2 s test, 14/14 caught;
+          # storage-sqlite rewind.rs 'statement' shard 0/2: 13 mutants
+          # in 120 s ≈ 9.2 s/mutant local, baseline 35 s build + 18 s
+          # test, 12 caught + 1 unviable), then planned at ~4x the
+          # local figure for the 4-vCPU CI runners — the first
+          # complete dispatch is the true measurement, adjusted ONLY
+          # here. Both open on gate=measure: their first sweeps'
+          # survivors are a measurement, not a gate failure; the
+          # triage wave that rules them flips the gate column.)
+          #   sync-files        377 × 20 s /  1 = ~151 min/job
+          #   storage-sqlite    283 × 40 s /  2 = ~120 min/job
           # Slices use the tool's --shard k/n (--sharding slice, the
           # default: consecutive source-order ranges, disjoint and
           # complete by construction). The tool's k is ZERO-based
@@ -167,22 +203,24 @@ jobs:
           # unit tests). It sits in the data complement, so the
           # exclusion lives on the data side only (#1480 follow-up).
           declare -a SPECS=(
-            "domain-behavioural|12|minimal|-p taskboard-domain --file crates/taskboard-domain/src/reminders.rs --file crates/taskboard-domain/src/recur.rs --file crates/taskboard-domain/src/habit.rs --file crates/taskboard-domain/src/habit_time.rs --file crates/taskboard-domain/src/days.rs --file crates/taskboard-domain/src/time.rs --file crates/taskboard-domain/src/tracking.rs --file crates/taskboard-domain/src/tracking_stats.rs --file crates/taskboard-domain/src/reflection.rs --file crates/taskboard-domain/src/reflection_stats.rs --file crates/taskboard-domain/src/focus.rs --file crates/taskboard-domain/src/roster.rs --file crates/taskboard-domain/src/settings.rs --file crates/taskboard-domain/src/calibration.rs --file crates/taskboard-domain/src/find.rs --file crates/taskboard-domain/src/order.rs --file crates/taskboard-domain/src/clock.rs"
-            "domain-data|18|minimal|-p taskboard-domain --exclude crates/taskboard-domain/src/reminders.rs --exclude crates/taskboard-domain/src/recur.rs --exclude crates/taskboard-domain/src/habit.rs --exclude crates/taskboard-domain/src/habit_time.rs --exclude crates/taskboard-domain/src/days.rs --exclude crates/taskboard-domain/src/time.rs --exclude crates/taskboard-domain/src/tracking.rs --exclude crates/taskboard-domain/src/tracking_stats.rs --exclude crates/taskboard-domain/src/reflection.rs --exclude crates/taskboard-domain/src/reflection_stats.rs --exclude crates/taskboard-domain/src/focus.rs --exclude crates/taskboard-domain/src/roster.rs --exclude crates/taskboard-domain/src/settings.rs --exclude crates/taskboard-domain/src/calibration.rs --exclude crates/taskboard-domain/src/find.rs --exclude crates/taskboard-domain/src/order.rs --exclude crates/taskboard-domain/src/clock.rs --exclude crates/taskboard-domain/src/verify.rs"
-            "state|1|minimal|-p taskboard-state"
-            "ui-pure|31|full|-p taskboard-ui-slint --file crates/taskboard-ui-slint/src/resolver.rs --file crates/taskboard-ui-slint/src/view_state.rs --file crates/taskboard-ui-slint/src/presentation.rs"
-            "app-pdf|1|full|-p taskboard-app --file crates/taskboard-app/src/commands/mod.rs --file crates/taskboard-app/src/commands/output.rs --features pdf-export"
+            "domain-behavioural|12|minimal|enforce|-p taskboard-domain --file crates/taskboard-domain/src/reminders.rs --file crates/taskboard-domain/src/recur.rs --file crates/taskboard-domain/src/habit.rs --file crates/taskboard-domain/src/habit_time.rs --file crates/taskboard-domain/src/days.rs --file crates/taskboard-domain/src/time.rs --file crates/taskboard-domain/src/tracking.rs --file crates/taskboard-domain/src/tracking_stats.rs --file crates/taskboard-domain/src/reflection.rs --file crates/taskboard-domain/src/reflection_stats.rs --file crates/taskboard-domain/src/focus.rs --file crates/taskboard-domain/src/roster.rs --file crates/taskboard-domain/src/settings.rs --file crates/taskboard-domain/src/calibration.rs --file crates/taskboard-domain/src/find.rs --file crates/taskboard-domain/src/order.rs --file crates/taskboard-domain/src/clock.rs"
+            "domain-data|18|minimal|enforce|-p taskboard-domain --exclude crates/taskboard-domain/src/reminders.rs --exclude crates/taskboard-domain/src/recur.rs --exclude crates/taskboard-domain/src/habit.rs --exclude crates/taskboard-domain/src/habit_time.rs --exclude crates/taskboard-domain/src/days.rs --exclude crates/taskboard-domain/src/time.rs --exclude crates/taskboard-domain/src/tracking.rs --exclude crates/taskboard-domain/src/tracking_stats.rs --exclude crates/taskboard-domain/src/reflection.rs --exclude crates/taskboard-domain/src/reflection_stats.rs --exclude crates/taskboard-domain/src/focus.rs --exclude crates/taskboard-domain/src/roster.rs --exclude crates/taskboard-domain/src/settings.rs --exclude crates/taskboard-domain/src/calibration.rs --exclude crates/taskboard-domain/src/find.rs --exclude crates/taskboard-domain/src/order.rs --exclude crates/taskboard-domain/src/clock.rs --exclude crates/taskboard-domain/src/verify.rs"
+            "state|1|minimal|enforce|-p taskboard-state"
+            "ui-pure|31|full|enforce|-p taskboard-ui-slint --file crates/taskboard-ui-slint/src/resolver.rs --file crates/taskboard-ui-slint/src/view_state.rs --file crates/taskboard-ui-slint/src/presentation.rs"
+            "app-pdf|1|full|enforce|-p taskboard-app --file crates/taskboard-app/src/commands/mod.rs --file crates/taskboard-app/src/commands/output.rs --features pdf-export"
+            "sync-files|1|minimal|measure|-p taskboard-sync-files"
+            "storage-sqlite|2|minimal|measure|-p taskboard-storage-sqlite"
           )
 
           matrix='[]'
           for spec in "${SPECS[@]}"; do
-            IFS='|' read -r name slices apt args <<< "$spec"
+            IFS='|' read -r name slices apt gate args <<< "$spec"
             for ((k = 1; k <= slices; k++)); do
               matrix="$(jq -cn \
                 --argjson arr "$matrix" --arg name "$name" \
                 --argjson k "$k" --argjson n "$slices" \
-                --arg apt "$apt" --arg args "$args" \
-                '$arr + [{spec: $name, k: $k, n: $n, apt: $apt, args: $args}]')"
+                --arg apt "$apt" --arg gate "$gate" --arg args "$args" \
+                '$arr + [{spec: $name, k: $k, n: $n, apt: $apt, gate: $gate, args: $args}]')"
             done
           done
 
@@ -467,13 +505,31 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Report the measurement-window survivors (${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }})
+        # The `measure` half of the gate column (#1589): a family in
+        # its first-sweep measurement window has its survivors
+        # reported — the NEW-SURVIVOR annotations in the accepted-check
+        # step above and the mutants.out artifacts below — without
+        # failing the shard. The sweep itself still counts: the swept
+        # marker above is already uploaded, so a completed complete
+        # sweep advances the delta baseline exactly as an enforced one
+        # would. The SPECS gate column flips to `enforce` in the wave
+        # that rules this family's first survivors; until then the
+        # shard stays green on NEW survivors.
+        if: steps.accepted-check.outcome == 'failure' && matrix.gate == 'measure'
+        run: |
+          echo "::notice::${{ matrix.spec }} is in its first-sweep measurement window (#1589): surviving mutants are a measurement, not a gate failure — triage every NEW-SURVIVOR line in the accepted-check step above into a fix or an accepted-with-reason ruling, then flip this family's SPECS gate column to enforce"
+
       - name: Enforce the accepted baseline (${{ matrix.spec }} ${{ matrix.k }}/${{ matrix.n }})
         # Fails the job (and the lane) on NEW survivors, after the
         # swept marker upload above has recorded that the sweep itself
         # ran to completion. The checker's failure outcome is the only
         # input; its continue-on-error above means this is the step
-        # that makes survivor sets red.
-        if: steps.accepted-check.outcome == 'failure'
+        # that makes survivor sets red. Gated on the SPECS gate
+        # column: `measure` families are in the #1589 measurement
+        # window (the report step above owns them) and never fail
+        # here.
+        if: steps.accepted-check.outcome == 'failure' && matrix.gate == 'enforce'
         run: |
           echo "::error::NEW surviving mutants are not on the accepted baseline — see the accepted-check step above and the uploaded report"
           exit 1

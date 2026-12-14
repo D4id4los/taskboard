@@ -179,12 +179,14 @@ boilerplate). Everything else is a finding.
 
 **Step 6 — Mutation survivors.** `gh run list --workflow
 mutation-testing.yml --limit 12`, then the newest run of each lane
-that has an artifact. Artifact names: `mutation-testing-report-<run
-id>`, `…-ui-pure-<run id>`, `…-app-pdf-<run id>`; `missed.txt` holds
-the survivors. A run whose conclusion is `cancelled` was cut at its
-time cap (#1401), so its artifact lists only the mutants evaluated
-before the cut: say so in one line and triage what is present. Never
-run a sweep.
+that has an artifact. Artifact names (one per shard):
+`mutation-testing-report-<spec>-<k>of<n>-<run id>`; the shard specs
+are the SPECS table in the workflow (currently domain-behavioural,
+domain-data, state, ui-pure, app-pdf, sync-files, storage-sqlite);
+`missed.txt` holds the survivors. A run whose conclusion is
+`cancelled` was cut at its time cap (#1401), so its artifact lists
+only the mutants evaluated before the cut: say so in one line and
+triage what is present. Never run a sweep.
 
 Triage survivors not already dispositioned, at most 40 per run: a
 missing assertion is a real gap (group by behavior, one issue per
