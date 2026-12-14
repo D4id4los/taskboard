@@ -81,6 +81,11 @@ export component WidgetFrameworkProbeWindow inherits Window {
     // default) keeps the founding state-toggle posture; a pushed row
     // per slot swaps in the mode-selector grammar.
     in-out property <[IconKind]> probe-strip-icons: [];
+    // The short-label posture control (M2c stage-3 operator ruling,
+    // 2026-12-14): empty (the default) keeps every existing call site
+    // unchanged; a pushed row renders a short visible label in FRONT
+    // of each chip while the a11y name stays the long option.
+    in-out property <[string]> probe-strip-short-labels: [];
     // The SegmentedControl proof mount's controls (#1474, #1674): the
     // description defaults to empty (the tip-less posture), and
     // enablement defaults to all-true.
@@ -200,6 +205,12 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <length> strip-chip-focus-ring-inset-1: probe-strip.chip-focus-ring-inset(1);
     out property <length> theme-hairline-width: Theme.hairline-width;
     out property <color> semantic-success: Semantic.success;
+    // The short-label posture seams (M2c stage-3 operator ruling,
+    // 2026-12-14): the widget's own per-slot resolution — the visible
+    // short text the leading label renders (empty = no label).
+    out property <string> strip-short-label-0: probe-strip.visible-short-label(0);
+    out property <string> strip-short-label-1: probe-strip.visible-short-label(1);
+    out property <string> strip-short-label-2: probe-strip.visible-short-label(2);
     // The SegmentedControl seams (#1474, #1674): the realized
     // origin/extents (the pointer-channel hover), the typed description
     // seam, the selection witness, and per-segment label colours.
@@ -371,6 +382,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
         y: Theme.space-8 + Theme.space-7 + Theme.space-7 + Theme.space-7 + Theme.space-1;
         options: ["One", "Two", "Three"];
         icons: root.probe-strip-icons;
+        short-labels: root.probe-strip-short-labels;
         checked-mask: [root.probe-strip-flip, !root.probe-strip-flip, false];
         picked(index) => {
             root.strip-picked-count += 1;

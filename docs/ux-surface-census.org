@@ -40,8 +40,12 @@ at UX-plan level — never a chunk-local surprise.
   =widgets/segmented-control.slint::SegmentedControl=), and stage 3
   (the =ToggleStrip= chips' outlined grammar — grey hairline rest
   outline, success checked border + the green check, focus ring
-  inside the outline; =widgets/toggle-strip.slint::ToggleStrip=);
-  stage 4 (dropdown + sibling panels) pending.
+  inside the outline; =widgets/toggle-strip.slint::ToggleStrip=),
+  amended 2026-12-14 (operator render review): the recur weekday
+  strip's chips carry short visible labels in front (Mon..Sun,
+  chrono-derived, a11y names stay long — the dispatcher's
+  beside-the-chip decision on the existing labelled grammar's
+  pattern); stage 4 (dropdown + sibling panels) pending.
 
 - *Status*: =round 9 complete (2026-11-20)= — all eighteen dispatch
   chunks merged 2026-11-18..20: chunk 1 → #969 (keymap chord

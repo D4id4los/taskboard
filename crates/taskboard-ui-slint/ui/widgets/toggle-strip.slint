@@ -56,6 +56,16 @@ export component ToggleStrip inherits HorizontalLayout {
     // The visible-label posture (US-12/S1): each slot renders its
     // option name beside the toggle.
     in property <bool> labelled: false;
+    // The short visible labels (M2c stage-3 operator ruling,
+    // 2026-12-14): a per-slot SHORT name rendered in FRONT of the
+    // chip, so a long-a11y-name strip (the recur weekday toggles,
+    // "Repeats on Tuesdays") still reads slot-by-slot at a glance.
+    // The accessible name stays the (long) option — the short text is
+    // display-only, a separate input from `options`. Empty (the
+    // default) keeps every existing call site unchanged, including
+    // the `labelled` posture's trailing labels (its users push no
+    // short labels; the two label arms never interact).
+    in property <[string]> short-labels;
     // The per-slot tooltip + accessible description, positionally
     // aligned with `options` (US-12/S4's name/role/value pass).
     in property <[string]> descriptions;
@@ -156,9 +166,28 @@ export component ToggleStrip inherits HorizontalLayout {
         return root.descriptions.length > index ? root.descriptions[index] : "";
     }
 
+    // The slot's short visible label (the M2c stage-3 amendment): the
+    // caller's short name where one is pushed, empty otherwise (no
+    // leading label renders — the default posture is untouched). The
+    // probe reads exactly this (the typed resolution, never pixels).
+    public pure function visible-short-label(index: int) -> string {
+        return root.short-labels.length > index ? root.short-labels[index] : "";
+    }
+
     spacing: Theme.space-1;
     for label[i] in root.options: HorizontalLayout {
         spacing: Theme.space-1;
+        // The leading short label (M2c stage-3 operator ruling,
+        // 2026-12-14): display-only caption text IN FRONT of the chip
+        // — the a11y name stays the slot's (long) option on the
+        // button below, so the short text never enters the
+        // accessibility tree as the name.
+        if root.visible-short-label(i) != "": slot-short-label := RoleText {
+            role: Typography.caption;
+            text: root.visible-short-label(i);
+            text-color: Theme.text-secondary;
+            vertical-alignment: center;
+        }
         // The chip (M2c #1708, Q3-B): the slot's own 32px `space-6`
         // box — the wrapper adds no space (min AND max, the
         // IconButton's canonical-square grammar), so the strip seams

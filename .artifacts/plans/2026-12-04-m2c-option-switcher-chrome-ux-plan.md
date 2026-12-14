@@ -276,6 +276,13 @@ Header row is a parser contract — do not rename or reorder columns. -->
     rendered checked or unchecked, Then the semantic icon renders in
     both states (the `slot-shows-icon` gate unchanged) inside the
     same chip chrome — verified by probe (`us93_s4`).
+  - AC-5 (operator render review, 2026-12-14): Given the recur
+    weekday strip's long a11y names, When the chips render, Then each
+    chip carries a short visible label in front (Mon..Sun, pushed
+    chrono-side; the a11y names stay long; the `labelled` posture's
+    users unchanged) — verified by probe (`us93_s5`) and the fit
+    measurements (one row, no wrap/clip, dialog panel width, at 1.0
+    and 0.5, both palettes).
 
 ### US-94 — The dropdown speaks one ring language with a blue cursor row (Q4 + Q5)
 

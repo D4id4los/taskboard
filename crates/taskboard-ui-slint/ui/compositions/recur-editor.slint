@@ -45,6 +45,13 @@ export struct RecurEditorModel {
     weekly-interval-text: string,
     weekly-interval-validity: FieldValidity,
     weekdays-checked: [bool],
+    // The slots' short visible labels (M2c stage-3 operator ruling,
+    // 2026-12-14): Mon..Sun in the canonical index order, derived
+    // chrono-side (`presentation::weekday_short_names` — the crate's
+    // weekday-name source, the `habit_day_phrase` precedent) and
+    // pushed like the editor's other display strings; the strip's
+    // a11y names stay the long options.
+    weekdays-short: [string],
     monthly-mode: int,
     monthly-day-text: string,
     monthly-day-validity: FieldValidity,
@@ -166,13 +173,20 @@ export component RecurEditor inherits Rectangle {
                     // The seven toggles, Mon..Sun (the WeekdaySet
                     // grammar's canonical order): a plain check/clear
                     // pair of tones — checked carries the check glyph
-                    // and the info tone, the label is the hover tip.
+                    // and the success tone (the M2c chip grammar's
+                    // decided Q3-check), the long option is the a11y
+                    // name and the hover tip. The short visible label
+                    // in front of each chip is the M2c stage-3
+                    // operator ruling (2026-12-14): the pushed
+                    // Mon..Sun captions, so the slots read at a
+                    // glance while the a11y names stay long.
                     options: [
                         "Repeats on Mondays", "Repeats on Tuesdays",
                         "Repeats on Wednesdays", "Repeats on Thursdays",
                         "Repeats on Fridays", "Repeats on Saturdays",
                         "Repeats on Sundays",
                     ];
+                    short-labels: root.model.weekdays-short;
                     checked-mask: root.model.weekdays-checked;
                     picked(i) => root.weekday-toggled(i);
                 }

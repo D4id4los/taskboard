@@ -225,10 +225,22 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
   - *Hover*: the IconButton's own =Theme.surface-hover= arm fills the
     chip interior (the CheckBox grammar's hover arm) — no second
     paint, the outline rides on top.
+  - *Short visible labels* (M2c stage-3 operator ruling, 2026-12-14):
+    a per-slot short name (=short-labels=, pushed — the recur
+    editor's Mon..Sun derive from chrono's =Weekday= =Display= via
+    =presentation::weekday_short_names=, the crate's weekday-name
+    source, and ride =RecurEditorModel= like the editor's other
+    display strings) renders a caption IN FRONT of the chip, so a
+    long-a11y-name strip reads slot-by-slot at a glance. The
+    accessible name stays the (long) option — the short text is
+    display-only; empty (the default) keeps every existing call site
+    unchanged, and the =labelled= posture's trailing labels never
+    interact with the leading short labels.
   Observation seams (the probes' typed oracle):
   =chip-border-width=, =chip-border-color=, =chip-checked=,
   =slot-tone=, =chip-focus-ring-width=, =chip-focus-ring-color=,
-  =chip-focus-ring-inset=, =chip-radius=, =focused-slot=.
+  =chip-focus-ring-inset=, =chip-radius=, =focused-slot=,
+  =visible-short-label=.
 - *Segmented control* — =widgets/segmented-control.slint::
   SegmentedControl= — the one-of-N picker (r2 D26; its
   selection/echo/pick grammar is the file header's). The ruled chrome
