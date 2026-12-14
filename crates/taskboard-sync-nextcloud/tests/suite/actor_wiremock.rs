@@ -21,148 +21,25 @@ use std::time::Duration;
 use taskboard_domain::test_support::InMemoryRepository;
 use taskboard_domain::{
     Board, ConnectorId, LocalOp, OpId, PendingOp, PersistedState, PushResult, RemoteBoardId,
-    RemoteEcho, StackClocks, SyncCommand, SyncErrorKind, SyncReport, SystemEvent, Task, TaskClocks,
-    TaskRepository as _,
+    RemoteEcho, SyncCommand, SyncErrorKind, SyncReport, SystemEvent, Task, TaskRepository as _,
 };
-use taskboard_sync_nextcloud::{DeckClient, SyncActorConfig, spawn_sync_actor};
-use tokio::sync::{broadcast, mpsc};
+use taskboard_sync_nextcloud::SyncActorConfig;
+
+use crate::common::FixedClock;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::common;
-use crate::common::FixedClock;
+use crate::common::actor_fixtures::{
+    Actor, WALL_DEADLINE, bound_board, bound_stack, bound_task, cfg, mount_standard_pull,
+    next_report, settings, spawn_with_settings, stack_clocks, task_clocks,
+};
 use crate::common::hermetic::{
     BOARD, STACK, T, board_json, boards_json, card_json, mount_conditional_pull, stacks_json,
     start_server, ts, uuid, wait_subscribed,
 };
 
-/// The cadences the fake reader answers with (the actor reads them
-/// live per cycle — round-5 chunk 5): no poll ticks inside a test
-/// horizon, so cycles fire only on nudges and backoff deadlines (all
-/// test-driven), keeping the request-count observables exact.
-fn settings() -> taskboard_domain::SettingsSnapshot {
-    taskboard_domain::SettingsSnapshot {
-        poll_interval_secs: taskboard_domain::TickSecs::new(3_600).expect("nonzero"),
-        backoff_initial_secs: taskboard_domain::TickSecs::new(1).expect("nonzero"),
-        backoff_max_secs: taskboard_domain::TickSecs::new(4).expect("nonzero"),
-        ..taskboard_domain::SettingsSnapshot::default()
-    }
-}
-
-fn cfg() -> SyncActorConfig {
-    SyncActorConfig {
-        // Every LWW-participating stamp the actor mints is `T + 1000` —
-        // after every fixture stamp, preserving the real-clock orderings.
-        clock: Arc::new(FixedClock::new(ts(T + 1000))),
-        day: taskboard_domain::DayCalendar {
-            day_start_time: chrono::NaiveTime::MIN,
-            offset: taskboard_state::DayRollConfig::disabled().offset,
-        },
-        author: None,
-    }
-}
-
-/// The actor plus every channel half a test needs.
-#[allow(dead_code)] // the repo is kept for symmetry with the I-series harness
-struct Actor {
-    repo: Arc<InMemoryRepository>,
-    commands: mpsc::Sender<SyncCommand>,
-    reports: mpsc::Receiver<SyncReport>,
-    system_tx: broadcast::Sender<SystemEvent>,
-    system_rx: broadcast::Receiver<SystemEvent>,
-    join: tokio::task::JoinHandle<()>,
-}
-
 // ---- deterministic waiting (the only places time moves) ---------------
-
-/// Receives the next report, advancing time only while waiting — actor
-/// timers (retries, backoff, poll deadlines) fire inside this loop and
-/// nowhere else. Bounded in *wall-clock* time (the stepping stays
-/// virtual): a wedged actor fails the test within the deadline instead
-/// of hanging it.
-const WALL_DEADLINE: Duration = Duration::from_secs(30);
-
-async fn next_report(actor: &mut Actor) -> SyncReport {
-    let deadline = std::time::Instant::now() + WALL_DEADLINE;
-    loop {
-        if let Ok(report) = actor.reports.try_recv() {
-            return report;
-        }
-        let reports_open = !actor.reports.is_closed();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "actor produced no report within the deadline (reports channel still open: {reports_open})"
-        );
-        tokio::time::advance(Duration::from_millis(10)).await;
-    }
-}
-
-fn task_clocks() -> TaskClocks {
-    TaskClocks {
-        title: ts(T),
-        description: ts(T),
-        duedate: ts(T),
-        scheduled: ts(T),
-        done: ts(T),
-        position: ts(T),
-        effort: ts(T),
-        importance: ts(T),
-        urgency: ts(T),
-        recur: ts(T),
-        kind: ts(T),
-
-        archived: ts(T),
-        deleted: ts(T),
-    }
-}
-
-fn stack_clocks() -> StackClocks {
-    StackClocks {
-        title: ts(T),
-        order: ts(T),
-        deleted: ts(T),
-    }
-}
-
-fn bound_board() -> Board {
-    Board {
-        id: taskboard_domain::BoardId::from(uuid(1)),
-        remote: Some(taskboard_domain::RemoteBoardBinding {
-            connector: taskboard_domain::ConnectorId::from("nextcloud"),
-            board: RemoteBoardId::deck(BOARD),
-        }),
-        title: "board".into(),
-        color: taskboard_domain::Color::new("00ff00"),
-        archived: false,
-        deleted: false,
-        clocks: taskboard_domain::BoardClocks {
-            title: ts(T),
-            color: taskboard_domain::BoardClocks::epoch(),
-            archived: taskboard_domain::BoardClocks::epoch(),
-            deleted: taskboard_domain::BoardClocks::epoch(),
-        },
-        authors: taskboard_domain::entities::BoardAuthors::default(),
-        remote_seen: Some(ts(T)),
-    }
-}
-
-fn bound_stack(local: u128, remote: u64) -> taskboard_domain::Stack {
-    taskboard_domain::Stack {
-        id: taskboard_domain::StackId::from(uuid(local)),
-        remote: Some(taskboard_domain::RemoteStackRef {
-            board: RemoteBoardId::deck(BOARD),
-            stack: taskboard_domain::RemoteStackId::deck(remote),
-        }),
-        board: taskboard_domain::BoardId::from(uuid(1)),
-        title: "col".into(),
-        order: 0,
-        archived: false,
-        deleted: false,
-        clocks: stack_clocks(),
-        authors: taskboard_domain::entities::StackAuthors::default(),
-        remote_seen: Some(ts(T)),
-    }
-}
 
 fn draft(task_raw: u128, stack_local: u128, title: &str) -> (Task, PendingOp) {
     let task = Task {
@@ -218,40 +95,6 @@ fn repo_with(
     Arc::new(InMemoryRepository::with_state(state))
 }
 
-/// Mounts the standard happy pull: boards listing, the board detail
-/// (authoritative labels read), active stacks, empty archived stacks —
-/// all live, with `ETag`s so conditional follow-ups work.
-async fn mount_standard_pull(server: &MockServer, cards: serde_json::Value) {
-    for (p, body) in [
-        (
-            "/index.php/apps/deck/api/v1.0/boards".to_string(),
-            boards_json(false, &serde_json::json!([])),
-        ),
-        (
-            format!("/index.php/apps/deck/api/v1.0/boards/{BOARD}"),
-            board_json(false, &serde_json::json!([])),
-        ),
-        (
-            format!("/index.php/apps/deck/api/v1.0/boards/{BOARD}/stacks"),
-            stacks_json(&cards),
-        ),
-        (
-            format!("/index.php/apps/deck/api/v1.0/boards/{BOARD}/stacks/archived"),
-            "[]".to_string(),
-        ),
-    ] {
-        Mock::given(method("GET"))
-            .and(path(p))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .insert_header("ETag", "\"gen-1\"")
-                    .set_body_string(body),
-            )
-            .mount(server)
-            .await;
-    }
-}
-
 fn spawn(server: &MockServer, repo: Arc<InMemoryRepository>) -> Actor {
     spawn_with_cfg(server, repo, cfg())
 }
@@ -262,51 +105,6 @@ fn spawn_with_cfg(
     cfg: SyncActorConfig,
 ) -> Actor {
     spawn_with_settings(server, repo, cfg, settings())
-}
-
-/// The fake reader carries the given live settings from the spawn on.
-fn spawn_with_settings(
-    server: &MockServer,
-    repo: Arc<InMemoryRepository>,
-    cfg: SyncActorConfig,
-    settings: taskboard_domain::SettingsSnapshot,
-) -> Actor {
-    repo.set_settings(settings);
-    // Paused-clock harness rule (#1485, operator ruling 2026-11-27 on
-    // the a26 incident): this suite runs under
-    // `#[tokio::test(start_paused)]` against real wiremock I/O, and
-    // tokio's auto-advance jumps the virtual clock to the nearest armed
-    // timer deadline while the runtime waits on real I/O. ANY armed
-    // client transport bound therefore fires spuriously mid-response —
-    // regardless of its value (a 1 h bound was observed firing within
-    // ~10 ms) — retrying the attempt and shifting the pinned request
-    // counts. The only deterministic posture is to arm no client timer
-    // at all: a local wiremock response cannot genuinely stall, and
-    // this is exactly the pre-#1485 posture. Production keeps the real
-    // bounds via `new` (the consts are its only value source); timeout
-    // behaviour is pinned with real sub-second bounds over the real
-    // clock in `timeout_wiremock`.
-    let client = DeckClient::with_test_timeouts(&server.uri(), "u", "t", None, None).unwrap();
-    let (commands, command_rx) = mpsc::channel(16);
-    let (report_tx, report_rx) = mpsc::channel(16);
-    let (system_tx, system_rx) = broadcast::channel(16);
-    let join = spawn_sync_actor(
-        taskboard_domain::ConnectorId::from("nextcloud"),
-        client,
-        repo.clone(),
-        command_rx,
-        report_tx,
-        system_tx.clone(),
-        cfg,
-    );
-    Actor {
-        repo,
-        commands,
-        reports: report_rx,
-        system_tx,
-        system_rx,
-        join,
-    }
 }
 
 /// Nudges a cycle (the ceremony's post-bind nudge) and awaits its report;
@@ -331,6 +129,7 @@ async fn a1_nudge_pushes_the_create_and_pulls_it_back() {
     let server = start_server().await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([card_json(55, "created offline")]),
     )
     .await;
@@ -422,7 +221,7 @@ async fn a2_unchanged_poll_ticks_on_304s_from_the_cache() {
 #[tokio::test(start_paused = true)]
 async fn a3_nudge_storm_collapse_into_one_rerun() {
     let server = start_server().await;
-    mount_standard_pull(&server, serde_json::json!([])).await;
+    mount_standard_pull(&server, &serde_json::json!([]), serde_json::json!([])).await;
 
     let mut actor = spawn(&server, repo_with(&[(2, STACK)], &[]));
     let _ = nudge_and_report(&mut actor).await; // cycle 1
@@ -475,7 +274,7 @@ async fn a4_transport_failure_mid_push_keeps_evidence_and_queue() {
         .expect(3)
         .mount(&server)
         .await;
-    mount_standard_pull(&server, serde_json::json!([])).await;
+    mount_standard_pull(&server, &serde_json::json!([]), serde_json::json!([])).await;
 
     let mut actor = spawn(
         &server,
@@ -597,7 +396,7 @@ async fn a7_offline_episode_broadcasts_lost_once_then_restored() {
 #[tokio::test(start_paused = true)]
 async fn a7b_foreign_network_events_leave_the_loop_unaffected() {
     let server = start_server().await;
-    mount_standard_pull(&server, serde_json::json!([])).await;
+    mount_standard_pull(&server, &serde_json::json!([]), serde_json::json!([])).await;
     let mut actor = spawn(&server, repo_with(&[(2, STACK)], &[]));
 
     actor
@@ -655,7 +454,7 @@ async fn a8_no_board_reported_without_a_persisted_binding() {
         }
     ));
 
-    mount_standard_pull(&server, serde_json::json!([])).await;
+    mount_standard_pull(&server, &serde_json::json!([]), serde_json::json!([])).await;
     let report = nudge_and_report(&mut actor).await;
     assert!(matches!(
         report,
@@ -905,7 +704,7 @@ async fn a13_stack_create_precedes_card_create() {
         })))
         .mount(&server)
         .await;
-    mount_standard_pull(&server, serde_json::json!([])).await;
+    mount_standard_pull(&server, &serde_json::json!([]), serde_json::json!([])).await;
 
     let mut actor = spawn(&server, repo);
     let report = nudge_and_report(&mut actor).await;
@@ -981,7 +780,7 @@ async fn a5_a6_rejection_outcomes_travel_in_the_report() {
         .respond_with(ResponseTemplate::new(400))
         .mount(&server)
         .await;
-    mount_standard_pull(&server, serde_json::json!([])).await;
+    mount_standard_pull(&server, &serde_json::json!([]), serde_json::json!([])).await;
 
     let mut actor = spawn(&server, repo);
     let report = nudge_and_report(&mut actor).await;
@@ -1342,34 +1141,7 @@ async fn a18_remote_moved_card_survives_its_queued_edit() {
     state.stacks.insert(stack_a.id, stack_a);
     let stack_b = bound_stack(3, 8);
     state.stacks.insert(stack_b.id, stack_b);
-    let mut task = Task {
-        id: taskboard_domain::TaskId::from(uuid(10)),
-        remote: Some(taskboard_domain::RemoteCardRef {
-            board: RemoteBoardId::deck(BOARD),
-            stack: taskboard_domain::RemoteStackId::deck(STACK),
-            card: taskboard_domain::RemoteCardId::deck(55),
-        }),
-        title: "edited locally".into(),
-        description: String::new(),
-        duedate: None,
-        scheduled: None,
-        done: None,
-        stack: taskboard_domain::StackId::from(uuid(2)),
-        order: 5,
-        label_memberships: std::collections::BTreeMap::new(),
-        effort: None,
-        importance: None,
-        urgency: None,
-        recur: None,
-        kind: taskboard_domain::entities::TaskKind::Standard,
-
-        archived: false,
-        deleted: false,
-        clocks: task_clocks(),
-        authors: taskboard_domain::entities::TaskAuthors::default(),
-        remote_seen: Some(ts(T)),
-        remote_baseline: None,
-    };
+    let mut task = bound_task();
     task.clocks.title = ts(T + 1);
     state.tasks.insert(task.id, task);
     state.outbox.push(PendingOp {
@@ -1496,7 +1268,12 @@ async fn a21_archive_mismatch_stamp_uses_the_injected_clock() {
     let server = start_server().await;
     let mut archived_card = card_json(55, "archived remotely");
     archived_card["archived"] = serde_json::json!(true);
-    mount_standard_pull(&server, serde_json::json!([archived_card.clone()])).await;
+    mount_standard_pull(
+        &server,
+        &serde_json::json!([]),
+        serde_json::json!([archived_card.clone()]),
+    )
+    .await;
     Mock::given(method("GET"))
         .and(path(format!(
             "/index.php/apps/deck/api/v1.0/boards/{BOARD}/stacks/{STACK}/cards/55"
@@ -1665,34 +1442,9 @@ async fn a22_remote_moved_card_delete_lands_without_a_twin() {
     state.stacks.insert(stack_a.id, stack_a);
     let stack_b = bound_stack(3, 8);
     state.stacks.insert(stack_b.id, stack_b);
-    let task = Task {
-        id: taskboard_domain::TaskId::from(uuid(10)),
-        remote: Some(taskboard_domain::RemoteCardRef {
-            board: RemoteBoardId::deck(BOARD),
-            stack: taskboard_domain::RemoteStackId::deck(STACK),
-            card: taskboard_domain::RemoteCardId::deck(55),
-        }),
-        title: "deleted locally".into(),
-        description: String::new(),
-        duedate: None,
-        scheduled: None,
-        done: None,
-        stack: taskboard_domain::StackId::from(uuid(2)),
-        order: 3,
-        label_memberships: std::collections::BTreeMap::new(),
-        effort: None,
-        importance: None,
-        urgency: None,
-        recur: None,
-        kind: taskboard_domain::entities::TaskKind::Standard,
-
-        archived: false,
-        deleted: false,
-        clocks: task_clocks(),
-        authors: taskboard_domain::entities::TaskAuthors::default(),
-        remote_seen: Some(ts(T)),
-        remote_baseline: None,
-    };
+    let mut task = bound_task();
+    task.title = "deleted locally".into();
+    task.order = 3;
     state.tasks.insert(task.id, task);
     state.outbox.push(PendingOp {
         op_id: OpId(uuid(11)),
@@ -2257,25 +2009,15 @@ async fn a28_archived_twin_dedupes_and_the_flag_is_adopted_with_the_observed_sta
 /// The second board: bound to remote 43 for *this* connector unless a
 /// test re-tags it (A31's foreign-tag shape).
 fn second_board(connector: &str) -> Board {
-    Board {
-        id: taskboard_domain::BoardId::from(uuid(9)),
-        remote: Some(taskboard_domain::RemoteBoardBinding {
-            connector: taskboard_domain::ConnectorId::from(connector),
-            board: RemoteBoardId::deck(43),
-        }),
-        title: "beta board".into(),
-        color: taskboard_domain::Color::new("0000ff"),
-        archived: false,
-        deleted: false,
-        clocks: taskboard_domain::BoardClocks {
-            title: ts(T),
-            color: taskboard_domain::BoardClocks::epoch(),
-            archived: taskboard_domain::BoardClocks::epoch(),
-            deleted: taskboard_domain::BoardClocks::epoch(),
-        },
-        authors: taskboard_domain::entities::BoardAuthors::default(),
-        remote_seen: Some(ts(T)),
-    }
+    let mut board = bound_board();
+    board.id = taskboard_domain::BoardId::from(uuid(9));
+    board.remote = Some(taskboard_domain::RemoteBoardBinding {
+        connector: taskboard_domain::ConnectorId::from(connector),
+        board: RemoteBoardId::deck(43),
+    });
+    board.title = "beta board".into();
+    board.color = taskboard_domain::Color::new("0000ff");
+    board
 }
 
 /// A bound stack under the second board (remote stack 70).
@@ -2770,6 +2512,7 @@ async fn a33_the_probe_gates_the_card_writes_scheduled() {
         mount_capabilities(&server, version).await;
         mount_standard_pull(
             &server,
+            &serde_json::json!([]),
             serde_json::json!([card_json(55, "created offline")]),
         )
         .await;
@@ -2972,6 +2715,7 @@ async fn a34_document_evidence_travels_on_the_report() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -3010,6 +2754,7 @@ async fn a34b_the_1_19_1_listing_shape_confirms_the_anchor() {
     mount_capabilities(&server, Some("1.19.1")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -3050,6 +2795,7 @@ async fn a34c_the_sidecar_skip_trusts_the_cache_only_inside_the_freshness_band()
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -3144,7 +2890,12 @@ async fn a34c_the_sidecar_skip_trusts_the_cache_only_inside_the_freshness_band()
 async fn a35_no_anchor_is_absent_silence() {
     let server = start_server().await;
     mount_capabilities(&server, Some("1.19.0")).await;
-    mount_standard_pull(&server, serde_json::json!([card_json(56, "a plain card")])).await;
+    mount_standard_pull(
+        &server,
+        &serde_json::json!([]),
+        serde_json::json!([card_json(56, "a plain card")]),
+    )
+    .await;
     // Card 56 is unbound: no detail refresh, no anchor anywhere.
     let mut actor = spawn(&server, sidecar::repo_with_bound_anchor());
     let report = nudge_and_report(&mut actor).await;
@@ -3175,6 +2926,7 @@ async fn a36_unreadable_variants_travel_typed() {
         mount_capabilities(&server, Some("1.19.0")).await;
         mount_standard_pull(
             &server,
+            &serde_json::json!([]),
             serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
         )
         .await;
@@ -3222,6 +2974,7 @@ async fn a37_download_failure_folds_nothing_and_still_completes() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -3253,6 +3006,7 @@ async fn a38_cache_downloads_the_content_exactly_once() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -3291,6 +3045,7 @@ async fn a39_two_carriers_only_the_winner_downloads() {
     // Card 55 carries the older stamp, card 56 the newest — 56 wins.
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([
             { "id": 55, "title": sidecar::TITLE, "stackId": STACK, "type": "plain",
               "order": 0, "lastModified": T, "labels": [], "archived": false,
@@ -3356,6 +3111,7 @@ async fn a40_mutated_title_never_matches() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([{ "id": 55, "title": " [Taskboard] app-data ",
                              "stackId": STACK, "type": "plain", "order": 0,
                              "lastModified": T, "labels": [], "archived": false,
@@ -3683,6 +3439,7 @@ async fn f01_flush_uploads_through_the_live_carrier_and_completes_the_op() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -3729,7 +3486,12 @@ async fn f01_flush_uploads_through_the_live_carrier_and_completes_the_op() {
 async fn f02_flush_creates_the_anchor_when_none_exists() {
     let server = start_server().await;
     mount_capabilities(&server, Some("1.19.0")).await;
-    mount_standard_pull(&server, serde_json::json!([card_json(56, "a plain card")])).await;
+    mount_standard_pull(
+        &server,
+        &serde_json::json!([]),
+        serde_json::json!([card_json(56, "a plain card")]),
+    )
+    .await;
     flush_seed::mount_card_create(&server, 70, 200).await;
     flush_seed::mount_upload(&server, 70, 200).await;
 
@@ -3764,7 +3526,12 @@ async fn f02_flush_creates_the_anchor_when_none_exists() {
 async fn f03_rebuild_trigger_flushes_without_queued_ops() {
     let server = start_server().await;
     mount_capabilities(&server, Some("1.19.0")).await;
-    mount_standard_pull(&server, serde_json::json!([card_json(56, "a plain card")])).await;
+    mount_standard_pull(
+        &server,
+        &serde_json::json!([]),
+        serde_json::json!([card_json(56, "a plain card")]),
+    )
+    .await;
     flush_seed::mount_card_create(&server, 70, 200).await;
     flush_seed::mount_upload(&server, 70, 200).await;
 
@@ -3787,7 +3554,12 @@ async fn f03_rebuild_trigger_flushes_without_queued_ops() {
 async fn f04_native_only_board_never_grows_an_anchor() {
     let server = start_server().await;
     mount_capabilities(&server, Some("1.19.0")).await;
-    mount_standard_pull(&server, serde_json::json!([card_json(56, "a plain card")])).await;
+    mount_standard_pull(
+        &server,
+        &serde_json::json!([]),
+        serde_json::json!([card_json(56, "a plain card")]),
+    )
+    .await;
 
     let mut actor = spawn(
         &server,
@@ -3809,6 +3581,7 @@ async fn f05_tombstoned_carrier_restores_then_replaces() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -3850,6 +3623,7 @@ async fn f06_single_title_match_adopts() {
     // attachment: unconfirmed ⇒ Adopt when work exists.
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -3898,6 +3672,7 @@ async fn f07_scheduled_edit_flushes_through_the_document_while_not_native() {
     mount_capabilities(&server, Some("1.17.5")).await; // conservative
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -3945,6 +3720,7 @@ async fn f11_transport_fence_no_upload() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -3980,6 +3756,7 @@ async fn f12_decode_fence_no_upload() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4012,6 +3789,7 @@ async fn f13_format_too_new_fence_no_upload() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4045,6 +3823,7 @@ async fn f14_foreign_board_replaces_with_rebuild() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4091,6 +3870,7 @@ async fn f22_access_denied_fence_no_upload() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4127,6 +3907,7 @@ async fn f23_server_fault_fence_no_upload() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4162,6 +3943,7 @@ async fn f24_failure_form_never_populates_the_cache() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4205,6 +3987,7 @@ async fn f19_rebuild_trigger_widens_the_scope_past_the_group() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([
             sidecar::anchor_card_json(sidecar::CARD, T),
             serde_json::json!({
@@ -4274,6 +4057,7 @@ async fn f20_dismissal_rows_flush_rule_ref_only_through_the_document() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4346,6 +4130,7 @@ async fn f21_habit_and_log_roam_through_the_sidecar_alone() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4473,6 +4258,7 @@ async fn f22_break_rule_and_reserved_dismissals_flush_through_the_sidecar() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4578,6 +4364,7 @@ async fn f15_upload_transport_failure_strands() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4605,6 +4392,7 @@ async fn f16_upload_400_dead_letters_the_primary() {
     mount_capabilities(&server, Some("1.19.0")).await;
     mount_standard_pull(
         &server,
+        &serde_json::json!([]),
         serde_json::json!([sidecar::anchor_card_json(sidecar::CARD, T)]),
     )
     .await;
@@ -4638,7 +4426,12 @@ async fn f16_upload_400_dead_letters_the_primary() {
 async fn f17_anchor_creation_forbidden_strands() {
     let server = start_server().await;
     mount_capabilities(&server, Some("1.19.0")).await;
-    mount_standard_pull(&server, serde_json::json!([card_json(56, "a plain card")])).await;
+    mount_standard_pull(
+        &server,
+        &serde_json::json!([]),
+        serde_json::json!([card_json(56, "a plain card")]),
+    )
+    .await;
     flush_seed::mount_card_create(&server, 70, 403).await;
     flush_seed::mount_upload(&server, 70, 200).await;
 
@@ -4657,7 +4450,12 @@ async fn f17_anchor_creation_forbidden_strands() {
 async fn f18_anchor_creation_400_dead_letters() {
     let server = start_server().await;
     mount_capabilities(&server, Some("1.19.0")).await;
-    mount_standard_pull(&server, serde_json::json!([card_json(56, "a plain card")])).await;
+    mount_standard_pull(
+        &server,
+        &serde_json::json!([]),
+        serde_json::json!([card_json(56, "a plain card")]),
+    )
+    .await;
     flush_seed::mount_card_create(&server, 70, 400).await;
     flush_seed::mount_upload(&server, 70, 200).await;
 
@@ -5819,7 +5617,7 @@ async fn a41_rate_limited_push_abort_floors_the_next_cycle() {
         .respond_with(limited_responder)
         .mount(&server)
         .await;
-    mount_standard_pull(&server, serde_json::json!([])).await;
+    mount_standard_pull(&server, &serde_json::json!([]), serde_json::json!([])).await;
 
     let mut actor = spawn(
         &server,

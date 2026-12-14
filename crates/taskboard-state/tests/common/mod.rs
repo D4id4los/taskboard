@@ -8,7 +8,7 @@
 
 use chrono::TimeZone as _;
 
-use taskboard_domain::idgen::IdGenerator as _;
+use taskboard_domain::idgen::IdGenerator;
 use taskboard_domain::test_support::CountingIds;
 use taskboard_domain::{Board, PersistedState, TaskId};
 
@@ -290,5 +290,161 @@ impl taskboard_domain::persistence::TaskRepository for CountingRepository {
         self.applies
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner.apply(actions)
+    }
+}
+
+// ---- engine-boot plumbing (shared with the watch-metric pins; the
+// Sonar new-code duplication gate keeps one home per harness block) ----
+
+use std::sync::Arc;
+
+use taskboard_domain::{
+    AppState, Clock, ConnectorId, DeckFeatures, NotifierMessage, PushOutcome, RemoteBoard,
+    RemoteBoardSnapshot, SettingsSnapshot, SyncCommand, SyncReport, SystemEvent, TaskRepository,
+    UserDataReport,
+};
+use taskboard_state::{DayRollConfig, EngineHandle};
+
+/// The engine boot's channel plumbing, shared by the engine suite and
+/// the watch-metric pins: every channel pair is built here — the one
+/// home of the spawn arg list — and the driveable halves ride the
+/// return tuple.
+///
+/// # Panics
+///
+/// Panics if the engine fails to boot — a fixture error, not an input
+/// condition.
+#[allow(clippy::too_many_arguments)] // the injected seams ARE the constructor
+pub async fn spawn_engine_with_user_data(
+    repo: Arc<dyn TaskRepository>,
+    ids: Arc<dyn IdGenerator>,
+    clock: Arc<dyn Clock>,
+    settings: SettingsSnapshot,
+    day_roll: DayRollConfig,
+    author: Option<taskboard_domain::ids::AuthorId>,
+) -> (
+    EngineHandle,
+    tokio::sync::mpsc::Receiver<SyncCommand>,
+    tokio::sync::mpsc::Sender<SyncReport>,
+    tokio::sync::mpsc::Sender<UserDataReport>,
+    tokio::sync::broadcast::Sender<SystemEvent>,
+    tokio::sync::mpsc::Receiver<NotifierMessage>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (sync_out, sync_in) = tokio::sync::mpsc::channel::<SyncCommand>(8);
+    let (report_tx, report_rx) = tokio::sync::mpsc::channel::<SyncReport>(8);
+    let (user_data_tx, user_data) = tokio::sync::mpsc::channel::<UserDataReport>(4);
+    let (system_tx, system_rx) = tokio::sync::broadcast::channel::<SystemEvent>(8);
+    let (notifier, notifications) = tokio::sync::mpsc::channel::<NotifierMessage>(64);
+    let (handle, join) = taskboard_state::spawn_state_engine_with_user_data(
+        repo,
+        ids,
+        clock,
+        sync_out,
+        report_rx,
+        user_data,
+        system_tx.clone(),
+        system_rx,
+        notifier,
+        settings,
+        day_roll,
+        author,
+    )
+    .await
+    .expect("engine boots");
+    (
+        handle,
+        sync_in,
+        report_tx,
+        user_data_tx,
+        system_tx,
+        notifications,
+        join,
+    )
+}
+
+/// Polls `predicate` against the shared state with a (paused-time)
+/// deadline — never a fixed sleep.
+pub async fn eventually(handle: &EngineHandle, pred: impl Fn(&AppState) -> bool) {
+    let deadline = std::time::Duration::from_secs(60);
+    tokio::time::timeout(deadline, async {
+        loop {
+            if pred(&handle.shared_state().load_full()) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("predicate satisfied within the deadline");
+}
+
+/// A `Completed` report over `snapshot` with the suites' neutral
+/// defaults: no app-data evidence, no pushes, the conditional-read
+/// triple empty, and the far-future read stamp.
+#[must_use]
+pub fn completed_report(connector: ConnectorId, snapshot: RemoteBoardSnapshot) -> SyncReport {
+    SyncReport::Completed {
+        app_data: taskboard_domain::AppDataEvidence::Absent,
+        duration: std::time::Duration::ZERO,
+        connector,
+        snapshot: Box::new(snapshot),
+        validators: test_validators(),
+        pushes: Vec::new(),
+        read_at: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+        features: DeckFeatures::CONSERVATIVE,
+    }
+}
+
+/// A `Failed` report over `pushes` with the suites' neutral defaults:
+/// zero duration, the network verdict, and the far-future read stamp.
+#[must_use]
+pub fn failed_report(
+    connector: ConnectorId,
+    board: Option<taskboard_domain::RemoteBoardId>,
+    pushes: Vec<PushOutcome>,
+) -> SyncReport {
+    SyncReport::Failed {
+        duration: std::time::Duration::ZERO,
+        board,
+        connector,
+        kind: taskboard_domain::SyncErrorKind::Network,
+        pushes,
+        read_at: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+        features: DeckFeatures::CONSERVATIVE,
+    }
+}
+
+/// A `Completed` Deck report's snapshot over one remote board.
+#[must_use]
+pub fn deck_snapshot(board: RemoteBoard) -> RemoteBoardSnapshot {
+    RemoteBoardSnapshot::Deck(taskboard_domain::DeckBoardSnapshot {
+        board,
+        stacks: Vec::new(),
+        tasks: Vec::new(),
+        labels: Vec::new(),
+    })
+}
+
+/// A `Completed` Files report's snapshot over one files-bound board.
+#[must_use]
+pub fn files_snapshot(board: taskboard_domain::RemoteBoardId) -> RemoteBoardSnapshot {
+    RemoteBoardSnapshot::Files(taskboard_domain::remote::FilesBoardSnapshot {
+        board,
+        up_to_seq: 1,
+        board_row: None,
+        stacks: Vec::new(),
+        tasks: Vec::new(),
+        labels: Vec::new(),
+        sections: None,
+    })
+}
+
+/// The Deck push outcome for `op` with no echo (the stranger-op shape).
+#[must_use]
+pub fn applied_push(op: taskboard_domain::OpId) -> PushOutcome {
+    PushOutcome {
+        op,
+        result: taskboard_domain::PushResult::Applied { echo: None },
     }
 }

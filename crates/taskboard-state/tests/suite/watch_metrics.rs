@@ -6,20 +6,17 @@
 //! structured field values, never log text (AGENTS.md §5).
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use taskboard_domain::test_support::tracing_recorder::{RecordedEvent, TracingRecorder};
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository, mint_board, mint_task};
-use taskboard_domain::{
-    AppState, OpId, PersistedState, PushOutcome, PushResult, RemoteBoard, RemoteBoardId,
-    SettingsSnapshot, SyncErrorKind, SyncReport,
-};
-use taskboard_state::{DayRollConfig, EngineHandle, spawn_state_engine};
+use taskboard_domain::{OpId, PersistedState, RemoteBoard, RemoteBoardId};
+use taskboard_state::EngineHandle;
 use tracing_subscriber::layer::SubscriberExt as _;
 use uuid::Uuid;
 
 use crate::common::{
-    FixedClock, T0, seed_board_state, seed_bound_board_state, test_validators, ts,
+    FixedClock, T0, applied_push, completed_report, deck_snapshot, eventually, failed_report,
+    files_snapshot, seed_board_state, seed_bound_board_state, spawn_engine_with_user_data, ts,
 };
 
 /// The watch events for one `watch_metric` value, oldest first.
@@ -44,31 +41,22 @@ fn dead_task(
 }
 
 /// Boots the engine over `state` with the recorder installed before the
-/// spawn (the boot emits during hydration) and every channel half wired.
+/// spawn (the boot emits during hydration).
 async fn boot(state: PersistedState, recorder: &TracingRecorder) -> EngineHandle {
     let repo = Arc::new(InMemoryRepository::with_state(state));
     let _guard = tracing::subscriber::set_default(
         tracing_subscriber::Registry::default().with(recorder.clone()),
     );
-    let (sync_out, _sync_in) = tokio::sync::mpsc::channel::<taskboard_domain::SyncCommand>(8);
-    let (_report_tx, report_rx) = tokio::sync::mpsc::channel::<SyncReport>(8);
-    let (system_tx, system_rx) = tokio::sync::broadcast::channel(8);
-    let (notifier, _notifications) = tokio::sync::mpsc::channel(64);
-    let (handle, _join) = spawn_state_engine(
-        repo,
-        Arc::new(CountingIds::new()),
-        Arc::new(FixedClock::from_secs(T0)),
-        sync_out,
-        report_rx,
-        system_tx,
-        system_rx,
-        notifier,
-        SettingsSnapshot::default(),
-        DayRollConfig::disabled(),
-        None,
-    )
-    .await
-    .expect("engine boots");
+    let (handle, _sync_in, _report_tx, _user_data_tx, _system_tx, _notifications, _join) =
+        spawn_engine_with_user_data(
+            repo,
+            Arc::new(CountingIds::new()),
+            Arc::new(FixedClock::from_secs(T0)),
+            taskboard_domain::SettingsSnapshot::default(),
+            taskboard_state::DayRollConfig::disabled(),
+            None,
+        )
+        .await;
     handle
 }
 
@@ -151,7 +139,7 @@ async fn boot_hydration_emits_warn_when_tombstone_threshold_exceeded() {
         let dead = dead_task(raw, stack_id, T0 - 86_400);
         state.tasks.insert(dead.id, dead);
     }
-    let mut dead_board = taskboard_domain::test_support::mint_board(8_000, "dead board");
+    let mut dead_board = mint_board(8_000, "dead board");
     dead_board.deleted = true;
     dead_board.clocks.deleted = ts(T0 - 86_400);
     state.boards.insert(dead_board.id, dead_board);
@@ -218,52 +206,30 @@ async fn sync_report_ingestion_emits_remote_index_rebuild_metrics_for_all_three_
     let _guard = tracing::subscriber::set_default(
         tracing_subscriber::Registry::default().with(recorder.clone()),
     );
-    let (sync_out, _sync_in) = tokio::sync::mpsc::channel::<taskboard_domain::SyncCommand>(8);
-    let (report_tx, report_rx) = tokio::sync::mpsc::channel::<SyncReport>(8);
-    let (system_tx, system_rx) = tokio::sync::broadcast::channel(8);
-    let (notifier, _notifications) = tokio::sync::mpsc::channel(64);
-    let (handle, _join) = spawn_state_engine(
-        repo,
-        Arc::new(CountingIds::new()),
-        Arc::new(FixedClock::from_secs(T0)),
-        sync_out,
-        report_rx,
-        system_tx,
-        system_rx,
-        notifier,
-        SettingsSnapshot::default(),
-        DayRollConfig::disabled(),
-        None,
-    )
-    .await
-    .expect("engine boots");
+    let (handle, _sync_in, report_tx, _user_data_tx, _system_tx, _notifications, _join) =
+        spawn_engine_with_user_data(
+            repo,
+            Arc::new(CountingIds::new()),
+            Arc::new(FixedClock::from_secs(T0)),
+            taskboard_domain::SettingsSnapshot::default(),
+            taskboard_state::DayRollConfig::disabled(),
+            None,
+        )
+        .await;
 
     // Arm 1: a Deck snapshot report.
     report_tx
-        .send(SyncReport::Completed {
-            app_data: taskboard_domain::AppDataEvidence::Absent,
-            duration: Duration::ZERO,
-            connector: taskboard_domain::test_support::test_connector(),
-            snapshot: Box::new(taskboard_domain::RemoteBoardSnapshot::Deck(
-                taskboard_domain::DeckBoardSnapshot {
-                    board: RemoteBoard {
-                        id: RemoteBoardId::deck(42),
-                        title: "remote".into(),
-                        color: "00ff00".into(),
-                        archived: false,
-                        deleted_at: None,
-                        last_modified: ts(T0),
-                    },
-                    stacks: vec![],
-                    tasks: vec![],
-                    labels: vec![],
-                },
-            )),
-            validators: test_validators(),
-            pushes: vec![],
-            read_at: chrono::DateTime::<chrono::Utc>::MAX_UTC,
-            features: taskboard_domain::DeckFeatures::CONSERVATIVE,
-        })
+        .send(completed_report(
+            taskboard_domain::test_support::test_connector(),
+            deck_snapshot(RemoteBoard {
+                id: RemoteBoardId::deck(42),
+                title: "remote".into(),
+                color: "00ff00".into(),
+                archived: false,
+                deleted_at: None,
+                last_modified: ts(T0),
+            }),
+        ))
         .await
         .expect("report channel open");
     eventually(&handle, |app| {
@@ -274,26 +240,11 @@ async fn sync_report_ingestion_emits_remote_index_rebuild_metrics_for_all_three_
     .await;
 
     // Arm 2: a Files snapshot report over the files-bound board.
-    let files_snapshot = taskboard_domain::remote::FilesBoardSnapshot {
-        board: RemoteBoardId::files(Uuid::from_u128(3_300)),
-        up_to_seq: 1,
-        board_row: None,
-        stacks: Vec::new(),
-        tasks: Vec::new(),
-        labels: Vec::new(),
-        sections: None,
-    };
     report_tx
-        .send(SyncReport::Completed {
-            app_data: taskboard_domain::AppDataEvidence::Absent,
-            duration: Duration::ZERO,
-            connector: taskboard_domain::ConnectorId::from("files-sync"),
-            snapshot: Box::new(taskboard_domain::RemoteBoardSnapshot::Files(files_snapshot)),
-            validators: test_validators(),
-            pushes: vec![],
-            read_at: chrono::DateTime::<chrono::Utc>::MAX_UTC,
-            features: taskboard_domain::DeckFeatures::CONSERVATIVE,
-        })
+        .send(completed_report(
+            taskboard_domain::ConnectorId::from("files-sync"),
+            files_snapshot(RemoteBoardId::files(Uuid::from_u128(3_300))),
+        ))
         .await
         .expect("report channel open");
     eventually(&handle, |app| app.sync.aggregate().counters.cycles >= 2).await;
@@ -302,18 +253,11 @@ async fn sync_report_ingestion_emits_remote_index_rebuild_metrics_for_all_three_
     // the push outcome addresses a stranger op id, the same tolerated
     // shape the files-lane counter pin uses).
     report_tx
-        .send(SyncReport::Failed {
-            duration: Duration::ZERO,
-            board: Some(RemoteBoardId::deck(42)),
-            connector: taskboard_domain::test_support::test_connector(),
-            kind: SyncErrorKind::Network,
-            pushes: vec![PushOutcome {
-                op: OpId(Uuid::from_u128(5_000)),
-                result: PushResult::Applied { echo: None },
-            }],
-            read_at: chrono::DateTime::<chrono::Utc>::MAX_UTC,
-            features: taskboard_domain::DeckFeatures::CONSERVATIVE,
-        })
+        .send(failed_report(
+            taskboard_domain::test_support::test_connector(),
+            Some(RemoteBoardId::deck(42)),
+            vec![applied_push(OpId(Uuid::from_u128(5_000)))],
+        ))
         .await
         .expect("report channel open");
     eventually(&handle, |app| app.sync.aggregate().counters.failures >= 1).await;
@@ -350,19 +294,4 @@ async fn sync_report_ingestion_emits_remote_index_rebuild_metrics_for_all_three_
             "every rebuild event names its indexed scale"
         );
     }
-}
-
-/// Polls `predicate` against the shared state with a (paused-time)
-/// deadline — never a fixed sleep.
-async fn eventually(handle: &EngineHandle, pred: impl Fn(&AppState) -> bool) {
-    tokio::time::timeout(Duration::from_secs(60), async {
-        loop {
-            if pred(&handle.shared_state().load_full()) {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("predicate satisfied within the deadline");
 }
