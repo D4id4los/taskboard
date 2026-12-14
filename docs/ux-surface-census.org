@@ -45,7 +45,20 @@ at UX-plan level — never a chunk-local surprise.
   strip's chips carry short visible labels in front (Mon..Sun,
   chrono-derived, a11y names stay long — the dispatcher's
   beside-the-chip decision on the existing labelled grammar's
-  pattern); stage 4 (dropdown + sibling panels) pending.
+  pattern); stage 4 landed 2026-12-14 (dropdown + sibling panels:
+  the closed dropdown field wears the grey rest ring and swaps
+  grey → blue under focus at constant geometry (Q5), the field keeps
+  the grey ring while open (Q4), the =MenuShell= panel ring re-points
+  grey (inherited by =DropdownFlyout= + =QuickListFlyout=; the
+  date-picker and board-colour-strip panel rectangles join), the
+  =MenuRow= cursor row carries the 2px blue border over the unchanged
+  hover fill (D-4, absorbed once across the flyout and action-menu
+  rows), and the shared =ColourPickerAssembly='s selected swatch
+  ring re-points to the selection ink =Theme.text-primary= (D-6 —
+  the labels form and the board strip render it by the one-to-one
+  assembly law); US-94/S1–S6 + US-95/S1–S3 landed through the user
+  channels — the modal-driver gap (#1938) keeps the capture-target
+  dropdown's journeys on the task-view mounts).
 
 - *Status*: =round 9 complete (2026-11-20)= — all eighteen dispatch
   chunks merged 2026-11-18..20: chunk 1 → #969 (keymap chord

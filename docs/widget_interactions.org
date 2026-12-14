@@ -111,14 +111,33 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
   =Semantic.tone-color='s =Tone= ladder has no =accent= arm
   (=.accent → Semantic.focus-ring=), and unification would grow the
   Tone vocabulary for exactly one consumer — the
-  anti-speculative-generality law says stay. Probe:
-  =tests/probes/dropdown_probe_tests.rs=.
+  anti-speculative-generality law says stay. The field chrome speaks
+  the M2c one-ring language (Q4/Q5, 2026-12-14): the ring is
+  unconditional-width and the colour carries the state — rest grey
+  (=Theme.border=), focused-and-closed blue
+  (=Semantic.focus-ring=), open grey (the flyout owns the blue: the
+  cursor row only). State table:
+
+  | state                     | ring colour          |
+  | rest (closed, unfocused)  | =Theme.border=       |
+  | focused, closed           | =Semantic.focus-ring= |
+  | open (flyout up)          | =Theme.border=       |
+
+  Probe:
+  =tests/probes/dropdown_probe_tests.rs= (=us94_s1/=us94_s2/=
+  =us94_s3= are the ring-language seams).
 - *Menu shell* — =widgets/menu-shell.slint::MenuShell= (chrome:
-  raised surface, focus-ring border, drop shadow, clip, the row-count
-  height cap behind =cap-rows=) + =widgets/menu-row.slint::MenuRow=
+  raised surface, the grey =Theme.border= panel ring — the M2c
+  one-ring language's panel row (Q4/Q6, 2026-12-14): zero permanent
+  blue on the panel, blue = the cursor row only — drop shadow, clip,
+  the row-count height cap behind =cap-rows=) + =widgets/menu-row.slint::MenuRow=
   (the one row anatomy: the =highlighted=-driven hover-union
   background — the consumer binds the union of its ladder/highlight
-  match and the row's =hover-now=; busy-over-glyph leading slot with
+  match and the row's =hover-now= — with the cursor row's 2px blue
+  =Semantic.focus-ring= border painted over the unchanged hover fill
+  (D-4, absorbed once for the dropdown flyout's rows, the quick-list
+  flyouts, and the action-menu rows; the action-menu's PANEL chrome
+  stays #1813's debt); busy-over-glyph leading slot with
   the collapse law; the check glyph only where =selected= is pushed —
   the dropdown class's law, never on menus; the KbdHint wrapper,
   the submenu chevron, the =text-role= typography, the right-button
@@ -136,7 +155,20 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
   =compositions/action-menu.slint=. Anti-ad-hoc rule: a menu-row
   grammar outside =ui/widgets/menu-row.slint= is a review-blocker;
   the labels roster rows are the recorded form-row stay. Probe:
-  =tests/probes/menu_shell_probe_tests.rs=.
+  =tests/probes/menu_shell_probe_tests.rs= (=us94_s4= the grey panel
+  ring, =us94_s5= the cursor border over the hover fill).
+- *Colour picker assembly* — =widgets/colour-pickers.slint::ColourPickerAssembly=
+  (the one-to-one assembly law, #1446/#1620): the swatch grid's
+  selection ring speaks the ruled selection ink =Theme.text-primary=
+  (D-6, 2026-12-14 — crisp on every swatch hue in both palettes;
+  =Semantic.success= was rejected: green is itself a swatch colour);
+  hover keeps the blue hover treatment and the keyboard cursor keeps
+  its blue arm (the date-picker cursor's twin). Shared-mount
+  consequence: the labels form and the board colour strip render this
+  ring too (every consumer mounts THIS component). The resolution is
+  the widget's own =swatch-border-color= pure function (the
+  ToggleStrip =chip-border-color= seam idiom); probe:
+  =tests/probes/colour_picker_assembly_probe_tests.rs= (=us95_s4=).
 
 ** Activation widgets (buttons)
 
