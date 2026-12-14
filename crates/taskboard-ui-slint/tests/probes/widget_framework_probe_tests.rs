@@ -2161,6 +2161,14 @@ fn us93_s5_short_labels_render_in_front_and_keep_long_a11y_names() {
             .into_iter()
             .next()
             .unwrap_or_else(|| panic!("US-93/S5: the slot-1 short label renders"));
+        // The label's a11y role stays static text — never a button, so
+        // it neither toggles on click nor joins the focus walk (the
+        // display-only law; the labelled posture's trailing labels
+        // share the grammar).
+        assert!(
+            !label.is_accessible_button(),
+            "US-93/S5: the short label carries no button role (display-only)"
+        );
         let chip = support::driver::find_all_by_label_on(window, "Two")
             .into_iter()
             .find(support::driver::Element::is_accessible_button)
