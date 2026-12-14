@@ -1039,9 +1039,7 @@ fn seeded_reflection_entry(
     let mut row = ReflectionEntry {
         id: ReflectionId::from_uuid(uuid::Uuid::from_u128(raw)),
         cadence: ReviewCadence::Day,
-        day: start.date_naive(),
-        window_start: start,
-        window_end: start + chrono::TimeDelta::try_hours(24).unwrap(),
+        at: start,
         text: format!("entry {raw}"),
         attributes: ReflectionAttributes::default(),
         created_at: start + chrono::TimeDelta::try_hours(25).unwrap(),
@@ -1192,6 +1190,8 @@ fn the_entries_overlay_walks_rows_and_the_escape_ladder_steps_back() {
             updated_at: start,
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         },
     );
     support::harness::run_journey(state, move |harness| {
@@ -1315,6 +1315,8 @@ fn the_time_entries_affordance_opens_the_overlay_through_the_real_mount() {
             updated_at: start,
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         },
     );
     support::harness::run_journey(state, move |harness| {

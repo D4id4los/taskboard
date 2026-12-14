@@ -198,7 +198,7 @@ async fn track_log(config_path: &std::path::Path, task: &str, block: chrono::Tim
 /// capture straddling local midnight inside one dispatch's latency) is
 /// the anchored-fixture law's accepted window.
 #[tokio::test]
-async fn us7_s1_status_reflects_a_recorded_day_reflection() {
+async fn us7_s1_currently_pins_the_interim_legless_mint_labeling() {
     let calendar = fixture_calendar();
     let yesterday = calendar
         .today(Utc::now())
@@ -206,23 +206,32 @@ async fn us7_s1_status_reflects_a_recorded_day_reflection() {
         .expect("a predecessor day exists");
     let yesterday_iso = yesterday.to_string();
 
-    // The recorded leg.
+    // The recorded leg. DEBT PIN (the stage-1 plan D-c7 interim): the
+    // mint stamps `at = now` and ignores the `--day` leg (chunk 2
+    // removes the payload legs; chunk 4 owns the verb's window-caller
+    // contract), so a recorded entry labels TODAY on the reading
+    // calendar while `review status` asks about the latest CLOSED day
+    // — the recorded entry does not satisfy yesterday's window, and
+    // the card renders due honestly. The assertion pins the interim
+    // truth; chunk 2/4 reshape it back to a satisfied card.
     let dir = tempdir();
     let (_config, config_path) = disk_config(dir.path(), "us7s1.db");
     journal_add(&config_path, yesterday, "calm evening").await;
     let (code, out, err) = run_review(&config_path, ReviewCmd::Status).await;
     assert_eq!(code, 0, "the status read is a success shape");
     let status = one_json_line(&out);
-    assert_eq!(status["done"], true, "the recorded window reads reviewed");
+    assert_eq!(
+        status["done"], false,
+        "the interim legless mint cannot satisfy the latest closed window"
+    );
     assert_eq!(
         status["window_day"],
         yesterday_iso.as_str(),
         "the latest closed window's label"
     );
-    assert_eq!(
-        status["reviewed_day"],
-        yesterday_iso.as_str(),
-        "the recorded entry's day (the label-match law)"
+    assert!(
+        status["reviewed_day"].is_null(),
+        "no reviewed day when the window reads due"
     );
     assert_eq!(status["cadence"], "day", "the card's cadence word");
     let mut keys: Vec<&str> = status

@@ -13,7 +13,22 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{TaskId, TimeEntryId};
+use crate::ids::{AuthorId, TaskId, TimeEntryId};
+
+/// One field's own write stamp — the `(clock, author)` pair ranked by
+/// the per-field fold law (the time-storage unification's D8). A plain
+/// data pair, deliberately not a newtype: the only invariant — a real
+/// instant — lives in the `DateTime` itself. The `clock` is always the
+/// writing planner's `now`; `by` is `None` when the author is unknown
+/// (the row-level `by` leniency verbatim).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldStamp {
+    /// The field write's clock (the writing planner's `now`).
+    pub clock: DateTime<Utc>,
+    /// The field write's author; `None` = author unknown, not
+    /// "authored by nobody".
+    pub by: Option<AuthorId>,
+}
 
 /// One settled block of tracked work. The open entry (`end: None`) is
 /// the running timer (ADR 0017); nothing ticks — elapsed is always
@@ -65,6 +80,50 @@ pub struct TimeEntry {
     /// `None` here means "author unknown", not "authored by nobody".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<crate::ids::AuthorId>,
+    /// The start leg's own write stamp; `None` = the row predates the
+    /// per-field stamps (pre-unification rows, and a `None`-stamp write).
+    /// The read law synthesizes the effective stamp from the row's true
+    /// last write — never an epoch default (the `TaskClocks` precedent
+    /// rejected for these fields: an epoch rank would let an older
+    /// remote whole-row write outrank the row's newer true stamp).
+    /// Chunk-1 inert: no planner writes them, no consumer reads them
+    /// (the struct halves only; the planners/fold/wire land in later
+    /// chunks of the round).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_stamp: Option<FieldStamp>,
+    /// The end leg's own write stamp; `None` = synthesized, see
+    /// [`TimeEntry::start_stamp`]. The tombstone-per-field primitive:
+    /// a reopen clears `end` and stamps a fresh `end_stamp` (the audit
+    /// F-4 shape, chunk 2's writers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_stamp: Option<FieldStamp>,
+}
+
+impl TimeEntry {
+    /// The start leg's effective write stamp: the stored stamp passes
+    /// through; `None` ranks the leg at the row's true last write
+    /// (`updated_at`, `by`) — the ONE synthesis (the fold, the planner,
+    /// the wire decode, and the storage decode consume these helpers;
+    /// no per-site re-derivation, the D15 shared-helper law).
+    #[must_use]
+    pub fn effective_start_stamp(&self) -> FieldStamp {
+        self.start_stamp.clone().unwrap_or(FieldStamp {
+            clock: self.updated_at,
+            by: self.by,
+        })
+    }
+
+    /// The end leg's effective write stamp; the synthesis law of
+    /// [`TimeEntry::effective_start_stamp`] verbatim (the leg's value
+    /// being `None` — the open entry — is orthogonal: the stamp ranks
+    /// the field's last write regardless).
+    #[must_use]
+    pub fn effective_end_stamp(&self) -> FieldStamp {
+        self.end_stamp.clone().unwrap_or(FieldStamp {
+            clock: self.updated_at,
+            by: self.by,
+        })
+    }
 }
 
 /// What a time entry counts as. `Work` is the default and the
@@ -568,7 +627,87 @@ mod tests {
             updated_at: ts(100),
             kind,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
+    }
+
+    fn author(byte: u8) -> AuthorId {
+        let mut bytes = [0u8; 16];
+        bytes[15] = byte;
+        AuthorId::from_uuid(uuid::Uuid::from_bytes(bytes))
+    }
+
+    /// The synthesis law (D8): a stored stamp passes through; `None`
+    /// ranks the leg at the row's true last write — never an epoch
+    /// default. The legs synthesize independently of the leg *value*
+    /// (an open entry's end stamp still ranks at the row's write).
+    #[test]
+    fn effective_stamps_pass_through_or_synthesize_from_the_row_write() {
+        let stamp = FieldStamp {
+            clock: ts(500),
+            by: Some(author(1)),
+        };
+        let mut row = entry(1, 1_000, Some(2_000));
+        row.updated_at = ts(2_500);
+        row.by = Some(author(2));
+
+        row.start_stamp = Some(stamp.clone());
+        row.end_stamp = Some(stamp.clone());
+        assert_eq!(row.effective_start_stamp(), stamp);
+        assert_eq!(row.effective_end_stamp(), stamp);
+
+        row.start_stamp = None;
+        row.end_stamp = None;
+        assert_eq!(
+            row.effective_start_stamp(),
+            FieldStamp {
+                clock: ts(2_500),
+                by: Some(author(2)),
+            },
+            "None synthesizes from the row's true last write"
+        );
+        assert_eq!(row.effective_end_stamp(), row.effective_start_stamp());
+
+        let open = entry(2, 1_000, None);
+        assert_eq!(
+            open.effective_end_stamp(),
+            FieldStamp {
+                clock: ts(100),
+                by: None,
+            },
+            "the leg value being None (open) is orthogonal to the stamp"
+        );
+    }
+
+    /// The additive serde law (D-c10): a pre-unification payload (no
+    /// stamp keys) decodes with both stamps `None`, and an unstamped row
+    /// serializes without the keys (byte-shape stability of old rows).
+    #[test]
+    fn stamp_keys_decode_default_absent_and_skip_when_none() {
+        let mut row = entry(3, 1_000, Some(2_000));
+        let bare = serde_json::to_string(&row).expect("serializes");
+        assert!(
+            !bare.contains("start_stamp") && !bare.contains("end_stamp"),
+            "an unstamped row's JSON carries no stamp keys"
+        );
+        let decoded: TimeEntry = serde_json::from_str(&bare).expect("decodes");
+        assert_eq!(decoded.start_stamp, None);
+        assert_eq!(decoded.end_stamp, None);
+        assert_eq!(decoded, row);
+
+        let stamped = TimeEntry {
+            start_stamp: Some(FieldStamp {
+                clock: ts(700),
+                by: Some(author(4)),
+            }),
+            ..row.clone()
+        };
+        let json = serde_json::to_string(&stamped).expect("serializes");
+        let decoded: TimeEntry = serde_json::from_str(&json).expect("decodes");
+        assert_eq!(decoded, stamped);
+        row.start_stamp = stamped.start_stamp.clone();
+        assert_eq!(decoded, row);
     }
 
     #[test]
@@ -668,6 +807,8 @@ mod tests {
             updated_at: ts(100),
             kind,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 

@@ -120,6 +120,7 @@ pub fn recur_rule_strategy() -> impl Strategy<Value = RecurRule> {
                     continued_from: from
                         .map(|seed| crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(seed))),
                     paused_until,
+                    pause_span: None,
                 })
             },
         )

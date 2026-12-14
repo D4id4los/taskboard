@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT habit_id, board_id, title, description, target,\n                      sort_order, anchor_time, anchor_day,\n                      COALESCE(paused_until, NULL) AS paused_until,\n                      scheduled_days, reminder,\n                      ck_title, ck_target, ck_order, ck_anchor_time,\n                      COALESCE(ck_description, '1970-01-01T00:00:00+00:00') AS ck_description,\n                      COALESCE(ck_anchor_day, '1970-01-01T00:00:00+00:00') AS ck_anchor_day,\n                      COALESCE(ck_paused_until, '1970-01-01T00:00:00+00:00') AS ck_paused_until,\n\n                      COALESCE(ck_scheduled_days, '1970-01-01T00:00:00+00:00') AS ck_scheduled_days,\n                      COALESCE(ck_reminder, '1970-01-01T00:00:00+00:00') AS ck_reminder,\n                      ck_deleted,\n                      deleted as \"deleted: bool\", continued_from, au_by\n               FROM habits ORDER BY habit_id",
+  "query": "SELECT habit_id, board_id, title, description, target,\n                      sort_order, anchor_time, anchor_day,\n                      COALESCE(paused_until, NULL) AS paused_until,\n                      scheduled_days, reminder,\n                      ck_title, ck_target, ck_order, ck_anchor_time,\n                      COALESCE(ck_description, '1970-01-01T00:00:00+00:00') AS ck_description,\n                      COALESCE(ck_anchor_day, '1970-01-01T00:00:00+00:00') AS ck_anchor_day,\n                      COALESCE(ck_paused_until, '1970-01-01T00:00:00+00:00') AS ck_paused_until,\n\n                      COALESCE(ck_scheduled_days, '1970-01-01T00:00:00+00:00') AS ck_scheduled_days,\n                      COALESCE(ck_reminder, '1970-01-01T00:00:00+00:00') AS ck_reminder,\n                      ck_deleted,\n                      deleted as \"deleted: bool\", continued_from, au_by,\n                      pause_from, pause_until\n               FROM habits ORDER BY habit_id",
   "describe": {
     "columns": [
       {
@@ -236,6 +236,28 @@
             "name": "au_by"
           }
         }
+      },
+      {
+        "name": "pause_from",
+        "ordinal": 24,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "habits",
+            "name": "pause_from"
+          }
+        }
+      },
+      {
+        "name": "pause_until",
+        "ordinal": 25,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "habits",
+            "name": "pause_until"
+          }
+        }
       }
     ],
     "parameters": {
@@ -265,8 +287,10 @@
       false,
       false,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "f44eb43d1d6cd915133779bb4db3c82e6d6994c30c3317f32a0f8ae1fe360a52"
+  "hash": "7acc6ad8ae39d46a6e6748b243a9b02992a82f4b23bab3cac96afd75a01ca96c"
 }

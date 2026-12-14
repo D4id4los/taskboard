@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO time_entries (entry_id, task_id, task_title, start, end, created_at, updated_at, kind, au_by,\n                         ck_start, start_by, ck_end, end_by)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n                   ON CONFLICT(entry_id) DO UPDATE SET\n                       task_id = excluded.task_id,\n                       task_title = excluded.task_title,\n                       start = excluded.start,\n                       end = excluded.end,\n                       created_at = excluded.created_at,\n                       updated_at = excluded.updated_at,\n                       kind = excluded.kind,\n                       au_by = excluded.au_by,\n                       ck_start = excluded.ck_start,\n                       start_by = excluded.start_by,\n                       ck_end = excluded.ck_end,\n                       end_by = excluded.end_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 13
+    },
+    "nullable": []
+  },
+  "hash": "79bb19fb037c9f1e605f667b2f1bfadae4a6be6b24c78572335420693bf8ed29"
+}

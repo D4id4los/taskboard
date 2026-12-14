@@ -220,13 +220,15 @@ struct SyncStatusRow {
     last_success: Option<DateTime<Utc>>,
 }
 
-/// Raw `reminder_rules` row (0020: `kind` + `at_epoch_seconds`).
+/// Raw `reminder_rules` row (0020: `kind` + an at-instant leg; 0033
+/// moved the leg from epoch seconds to the RFC 3339 text form — the
+/// round's one stamp grammar).
 struct ReminderRuleRow {
     rule_id: String,
     task_id: String,
     offset_seconds: i64,
     kind: String,
-    at_epoch_seconds: Option<i64>,
+    at_rfc3339: Option<String>,
     insistence: String,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -256,7 +258,7 @@ struct ReminderSnoozeRow {
     rescheduled_to: DateTime<Utc>,
 }
 
-/// Raw `time_entries` row.
+/// Raw `time_entries` row (0033 adds the per-field stamp columns).
 struct TimeEntryRow {
     entry_id: String,
     task_id: String,
@@ -267,6 +269,10 @@ struct TimeEntryRow {
     updated_at: DateTime<Utc>,
     kind: String,
     au_by: Option<String>,
+    ck_start: Option<String>,
+    start_by: Option<String>,
+    ck_end: Option<String>,
+    end_by: Option<String>,
 }
 
 /// Raw `break_rules` row (0018/0021; board-scoped roaming reminder
@@ -290,13 +296,12 @@ struct ReminderDismissalRow {
 
 /// Raw `reflection_entries` row (0022; the 0008 conventions —
 /// hyphenated-UUID TEXT id, RFC 3339 TEXT stamps, JSON-array flag
-/// columns, `deleted` as the in-place tombstone).
+/// columns, `deleted` as the in-place tombstone; 0033 reshaped the row
+/// to the journaling instant — the window derives at read, D7).
 struct ReflectionEntryRow {
     entry_id: String,
-    day: String,
     cadence: String,
-    window_start: String,
-    window_end: String,
+    at: Option<String>,
     text: String,
     mood: Option<i64>,
     energy: Option<i64>,
@@ -768,12 +773,16 @@ fn decode_reminder_rule(
     // not a clamped value):
     // - `due_offset`: the offset column decodes through the domain
     //   mint (an unrepresentable or positive stored offset is
-    //   corruption); a stray non-NULL epoch is a self-contradictory row.
-    // - `at`: the epoch column is required and must mint a whole-second
-    //   `AtInstant`; NULL is corruption.
+    //   corruption); a stray non-NULL at-instant is a
+    //   self-contradictory row.
+    // - `at`: the RFC 3339 column (0033's text form of the old epoch
+    //   leg) is required and must mint a whole-second `AtInstant`
+    //   exactly as the wire path does; NULL is corruption, a
+    //   sub-second text is `OutOfRange` (a whole-second value can
+    //   always round-trip, so a bad cell is real corruption).
     let kind = match codec::reminder_kind_is_at(row.kind.as_str()) {
         Some(false) => {
-            if row.at_epoch_seconds.is_some() {
+            if row.at_rfc3339.is_some() {
                 return Err(corrupt(
                     DecodeStage::RowBuild,
                     DecodeReason::ConstraintViolation,
@@ -787,11 +796,12 @@ fn decode_reminder_rule(
             )
         }
         Some(true) => {
-            let secs = row
-                .at_epoch_seconds
+            let text = row
+                .at_rfc3339
+                .as_deref()
                 .ok_or(corrupt(DecodeStage::RowBuild, DecodeReason::MissingColumn))?;
-            let dt = chrono::DateTime::from_timestamp(secs, 0)
-                .ok_or(corrupt(DecodeStage::RowBuild, DecodeReason::OutOfRange))?;
+            let dt = decode::clock(text)
+                .map_err(|_| corrupt(DecodeStage::RowBuild, DecodeReason::MalformedClock))?;
             ReminderKind::At(
                 AtInstant::whole_second(dt)
                     .map_err(|_| corrupt(DecodeStage::RowBuild, DecodeReason::OutOfRange))?,
@@ -838,6 +848,9 @@ struct HabitRow {
     anchor_day: Option<String>,
     paused_until: Option<String>,
 
+    pause_from: Option<String>,
+    pause_until: Option<String>,
+
     scheduled_days: Option<String>,
     reminder: Option<String>,
     ck_title: String,
@@ -881,8 +894,45 @@ fn decode_reminder(
     Ok(Some(ovr))
 }
 
+/// The pause span's decode precedence (the 0033 D-c8 decision): the
+/// load-time remap's fresh value wins (the raw legs are NULL until its
+/// UPDATE commits — the map avoids a re-SELECT); otherwise the columns
+/// decode — both NULL -> `None` (unset, no epoch default), both
+/// present -> strict clock decodes, exactly one present -> `Corrupted`
+/// (the reminder kind/arm integrity law applied to an intra-row pair
+/// with no legitimate single-leg writer). This is *not* the parent D4
+/// leniency, which governs span-vs-through-date across different
+/// columns — that cross-field pair decodes as-is on both sides.
+fn decode_pause_span(
+    id: taskboard_domain::ids::HabitId,
+    row: &HabitRow,
+    pause_spans: &std::collections::HashMap<
+        taskboard_domain::ids::HabitId,
+        taskboard_domain::habit::PauseSpan,
+    >,
+) -> Result<Option<taskboard_domain::habit::PauseSpan>, RepositoryError> {
+    if let Some(span) = pause_spans.get(&id) {
+        return Ok(Some(span.clone()));
+    }
+    match (&row.pause_from, &row.pause_until) {
+        (None, None) => Ok(None),
+        (Some(from), Some(until)) => Ok(Some(taskboard_domain::habit::PauseSpan {
+            from: decode::clock(from)?,
+            until: decode::clock(until)?,
+        })),
+        _ => Err(corrupt(
+            DecodeStage::RowBuild,
+            DecodeReason::ConstraintViolation,
+        )),
+    }
+}
+
 fn decode_habit(
     row: &HabitRow,
+    pause_spans: &std::collections::HashMap<
+        taskboard_domain::ids::HabitId,
+        taskboard_domain::habit::PauseSpan,
+    >,
 ) -> Result<(taskboard_domain::ids::HabitId, taskboard_domain::Habit), RepositoryError> {
     let id = taskboard_domain::ids::HabitId::from(
         codec::uuid_from_text(&row.habit_id)
@@ -917,6 +967,7 @@ fn decode_habit(
                 .map_err(|_| corrupt(DecodeStage::RowBuild, DecodeReason::MalformedDate))?,
         ),
     };
+    let pause_span = decode_pause_span(id, row, pause_spans)?;
     // The 0028/0029 payload columns decode strictly through their serde
     // mints (the `anchor_day` posture): NULL = unset, a malformed
     // payload is corruption, never a defaulted value. The clock slots
@@ -978,6 +1029,7 @@ fn decode_habit(
             anchor_day,
             paused_until,
 
+            pause_span,
             scheduled_days,
             reminder,
             clocks,
@@ -1010,10 +1062,16 @@ fn decode_reflection_entry(
         taskboard_domain::reflection::ReviewCadence::parse_text_form(&row.cadence).ok_or(
             corrupt(DecodeStage::RowBuild, DecodeReason::UnknownEnumVariant),
         )?;
-    let day = chrono::NaiveDate::parse_from_str(&row.day, "%Y-%m-%d")
-        .map_err(|_| corrupt(DecodeStage::RowBuild, DecodeReason::MalformedDate))?;
-    let window_start: chrono::DateTime<chrono::Utc> = decode::clock(&row.window_start)?;
-    let window_end: chrono::DateTime<chrono::Utc> = decode::clock(&row.window_end)?;
+    // The journaling instant (0033): nullable in the DDL but never NULL
+    // after the backfill (`created_at` is NOT NULL and the backfill is
+    // `at = created_at`) — NULL is corruption, never a defaulted value
+    // (the parent D3.4 strict-decode posture). The window is NOT stored
+    // any more: it derives at read (`entry_window`, D7).
+    let at: chrono::DateTime<chrono::Utc> = decode::clock(
+        row.at
+            .as_deref()
+            .ok_or(corrupt(DecodeStage::RowBuild, DecodeReason::MissingColumn))?,
+    )?;
     let created_at: chrono::DateTime<chrono::Utc> = decode::clock(&row.created_at)?;
     let updated_at: chrono::DateTime<chrono::Utc> = decode::clock(&row.updated_at)?;
     // The strict rating decode: a stored 0/6+ is a data error, never a
@@ -1048,9 +1106,7 @@ fn decode_reflection_entry(
         taskboard_domain::ReflectionEntry {
             id,
             cadence,
-            day,
-            window_start,
-            window_end,
+            at,
             text: row.text.clone(),
             attributes: taskboard_domain::ReflectionAttributes {
                 mood: rating(row.mood)?,
@@ -1072,6 +1128,23 @@ fn decode_time_entry(row: &TimeEntryRow) -> Result<(TimeEntryId, TimeEntry), Rep
     // Span validity is not re-checked here — the type documents decoded
     // rows as trusted-written; read-side projections clamp.
     let id = TimeEntryId::from(decode::uuid(&row.entry_id)?);
+    // The per-field stamps (0033): NULL clock leg -> `None` field (the
+    // read law synthesizes from the row siblings via the domain's
+    // `effective_*` helpers — never an epoch); a present clock leg
+    // decodes strict. The `by` legs are independent of their clocks
+    // (NULL = author unknown, the 0026 law — no pair-integrity rule
+    // applies to stamps).
+    let stamp = |clock: &Option<String>,
+                 by: &Option<String>|
+     -> Result<Option<taskboard_domain::tracking::FieldStamp>, RepositoryError> {
+        match clock {
+            None => Ok(None),
+            Some(text) => Ok(Some(taskboard_domain::tracking::FieldStamp {
+                clock: decode::clock(text)?,
+                by: decode::author(by.as_deref())?,
+            })),
+        }
+    };
     Ok((
         id,
         TimeEntry {
@@ -1088,6 +1161,8 @@ fn decode_time_entry(row: &TimeEntryRow) -> Result<(TimeEntryId, TimeEntry), Rep
             // pre-0018 row read `Work` (the local default-off decode).
             kind: decode::time_entry_kind(&row.kind)?,
             by: decode::author(row.au_by.as_deref())?,
+            start_stamp: stamp(&row.ck_start, &row.start_by)?,
+            end_stamp: stamp(&row.ck_end, &row.end_by)?,
         },
     ))
 }
@@ -1292,6 +1367,407 @@ async fn remap_habit_events_if_needed(
         "habit event load-then-remap ran (marker set)"
     );
     Ok(Some(synthesized))
+}
+
+/// The COALESCE grammar's epoch text (repo-wide convention): a decoded
+/// clock equal to this is "never written", never a remap candidate.
+const EPOCH_CLOCK_TEXT: &str = "1970-01-01T00:00:00+00:00";
+
+/// The NULL-`ck_paused_until` fallback's clock: the row's newest
+/// written per-field clock, decoded Rust-side and maxed (the
+/// epoch-valued columns are skipped — never the epoch; see the remap
+/// doc's recorded deviation). A row with no written clock at all
+/// cannot arise through any house writer chain — a typed
+/// `MissingColumn` names the divergence.
+async fn fallback_pause_clock(
+    tx: &mut sqlx::SqliteConnection,
+    habit_id_text: &str,
+) -> Result<DateTime<Utc>, RepositoryError> {
+    type FieldClocks = (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let rows: Vec<FieldClocks> = sqlx::query_as(
+        r"SELECT ck_title, ck_deleted, ck_description, ck_anchor_day,
+                  ck_scheduled_days, ck_reminder
+           FROM habits WHERE habit_id = ?",
+    )
+    .bind(habit_id_text)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|e| stmt_error(&e))?;
+    let (ck_title, ck_deleted, ck_description, ck_anchor_day, ck_scheduled_days, ck_reminder) =
+        rows.first()
+            .ok_or(corrupt(DecodeStage::RowBuild, DecodeReason::MissingColumn))?;
+    [
+        Some(ck_title.clone()),
+        Some(ck_deleted.clone()),
+        ck_description.clone(),
+        ck_anchor_day.clone(),
+        ck_scheduled_days.clone(),
+        ck_reminder.clone(),
+    ]
+    .iter()
+    .filter_map(|raw| raw.as_deref())
+    .filter_map(|raw| decode::clock(raw).ok())
+    .filter(|clock| clock.to_rfc3339() != EPOCH_CLOCK_TEXT)
+    .max()
+    .ok_or(corrupt(DecodeStage::RowBuild, DecodeReason::MissingColumn))
+}
+
+/// The load-time pause-span remap (the time-storage unification's D6,
+/// operator ruling 3 — lossy, accepted): every legacy habit row paused
+/// through a stored DATE gets its two span instants computed and
+/// written once. Runs inside the caller's load transaction; **no
+/// marker table** (the stage-1 plan D-c4): the output lives on the
+/// same row it reads, so "already stamped" is expressible in the data
+/// itself — the guard (`pause_from IS NULL AND paused_until IS NOT
+/// NULL`, enforced in both the SELECT and the UPDATE) selects nothing
+/// after the first run, and a post-upgrade pause write populates
+/// `pause_from`, so the pass never overwrites it. Re-running over the
+/// same database is a byte-identical no-op.
+///
+/// Calendar rule (parent D6 verbatim): `pause_until` =
+/// `days::window_start(paused_until + 1 day, 00:00:00, offset)` —
+/// midnight day-start assumed. CLOCK-DISCIPLINE EXCEPTION (recorded,
+/// the stage-1 plan D-c4): `offset` is the migrating device's
+/// *current* `chrono::Local` offset, resolved once per pass — the one
+/// sanctioned wall read of the crate. `coding_guidelines` §2.2's law
+/// does not cover a timezone-offset *resolution* for a one-time,
+/// guarded backfill; the operator ruled this approximation, lossy
+/// accepted (worst cases: a non-midnight day-start preference, DST
+/// drift, foreign-device pauses — display/attribution only, never
+/// coverage, parent D5/D18).
+///
+/// Fallback leniency (recorded deviation from the stage-1 plan D-c4's
+/// letter): a row with `paused_until` set but raw `ck_paused_until`
+/// NULL (no house writer can produce it — the upsert binds the clock
+/// unconditionally — but a foreign writer could) has NO row-level
+/// `updated_at` to fall back to (the habits table never carried one —
+/// the plan's D-c4 named a nonexistent column). The implemented
+/// fallback mints `pause_from` at the row's newest written field clock
+/// — never the epoch (D8's reasoned epoch-deviation applied to the
+/// remap). The guard SELECT reads `ck_paused_until` *raw*, bypassing
+/// the load SELECT's COALESCE.
+///
+/// Returns the freshly computed spans (keyed by habit id) so
+/// `decode_habit` consumes them without re-reading the updated rows;
+/// an empty map means "nothing to do".
+/// The `offset` is injected (the load path passes the device's current
+/// `chrono::Local` offset, resolved once; the unit tests pass
+/// constructed offsets — the clock-discipline seam, `testing_strategy`
+/// §6.2's injected-clock law applied to the calendar input).
+async fn remap_habit_pause_spans(
+    tx: &mut sqlx::SqliteConnection,
+    offset: chrono::FixedOffset,
+) -> Result<
+    std::collections::HashMap<taskboard_domain::ids::HabitId, taskboard_domain::habit::PauseSpan>,
+    RepositoryError,
+> {
+    let mut spans = std::collections::HashMap::new();
+    let legacy: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        r"SELECT habit_id, paused_until, ck_paused_until
+           FROM habits
+           WHERE pause_from IS NULL AND paused_until IS NOT NULL
+           ORDER BY habit_id",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|e| stmt_error(&e))?;
+    for (habit_id_text, paused_until, ck_paused_until) in legacy {
+        let id = taskboard_domain::ids::HabitId::from(
+            codec::uuid_from_text(&habit_id_text)
+                .map_err(|_| corrupt(DecodeStage::RowBuild, DecodeReason::MalformedUuid))?,
+        );
+        let day = chrono::NaiveDate::parse_from_str(
+            paused_until
+                .as_deref()
+                .ok_or(corrupt(DecodeStage::RowBuild, DecodeReason::MissingColumn))?,
+            "%Y-%m-%d",
+        )
+        .map_err(|_| corrupt(DecodeStage::RowBuild, DecodeReason::MalformedDate))?;
+        // `pause_from` = the pause write clock (exact when the pause
+        // was set once). Fallback (recorded deviation from the stage-1
+        // plan D-c4's letter): the habits table has NO row-level
+        // `updated_at` (the plan named a nonexistent column), so the
+        // raw-NULL case — a foreign-written row, no house writer can
+        // produce it — mints at the row's newest written per-field
+        // clock, decoded Rust-side and maxed; the epoch-valued columns
+        // are skipped, so the result is never the epoch (D8's reasoned
+        // epoch-deviation applied to the remap).
+        let from = if let Some(text) = ck_paused_until.as_deref() {
+            decode::clock(text)?
+        } else {
+            fallback_pause_clock(tx, &habit_id_text).await?
+        };
+        // The through-instant: the day-start of the day *after* the
+        // picked through-date (exclusive end, parent D4), midnight
+        // day-start, the pass's resolved offset (the one flooring
+        // definition, `days::window_start`).
+        let until = taskboard_domain::days::window_start(
+            day.checked_add_days(chrono::Days::new(1))
+                .ok_or(corrupt(DecodeStage::RowBuild, DecodeReason::OutOfRange))?,
+            chrono::NaiveTime::MIN,
+            offset,
+        );
+        sqlx::query(
+            r"UPDATE habits SET pause_from = ?, pause_until = ?
+               WHERE habit_id = ? AND pause_from IS NULL AND paused_until IS NOT NULL",
+        )
+        .bind(from.to_rfc3339())
+        .bind(until.to_rfc3339())
+        .bind(&habit_id_text)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| stmt_error(&e))?;
+        spans.insert(id, taskboard_domain::habit::PauseSpan { from, until });
+    }
+    if !spans.is_empty() {
+        tracing::info!(
+            habits = spans.len(),
+            "habit pause spans remapped from the legacy through-dates"
+        );
+    }
+    Ok(spans)
+}
+
+#[cfg(test)]
+mod pause_remap_tests {
+    //! The 0033 pause remap's unit coverage (the stage-1 plan's
+    //! catalogue #7): the midnight rule at a CONSTRUCTED offset, the
+    //! NULL-clock fallback, and the no-marker idempotence guard — the
+    //! offset is injected (the clock-discipline seam), never read off
+    //! the wall here.
+
+    use super::*;
+    use crate::test_support::FixtureDb;
+    use taskboard_domain::persistence::TaskRepository;
+
+    fn habit_uuid(raw: u128) -> uuid::Uuid {
+        uuid::Uuid::from_u128(raw)
+    }
+
+    /// Seeds one habit row in the legacy pause shape (a through-date,
+    /// no span legs) through the port — the upsert binds the span
+    /// columns NULL, exactly the pre-chunk-3 planner posture.
+    async fn seed_paused_habit(db: &FixtureDb, raw: u128, through: &str) {
+        let habit = taskboard_domain::Habit {
+            id: taskboard_domain::ids::HabitId::from(habit_uuid(raw)),
+            board: taskboard_domain::BoardId::from(uuid::Uuid::from_u128(0x900)),
+            title: "water".to_string(),
+            description: String::new(),
+            target: taskboard_domain::HabitTarget::PerDay(
+                taskboard_domain::NonZeroCount::new(3).expect("non-zero"),
+            ),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: taskboard_domain::HabitClocks::all(
+                chrono::TimeZone::timestamp_opt(&chrono::Utc, 100, 0)
+                    .single()
+                    .expect("valid instant"),
+            ),
+            continued_from: None,
+            deleted: false,
+            by: None,
+            paused_until: Some(
+                chrono::NaiveDate::parse_from_str(through, "%Y-%m-%d").expect("date"),
+            ),
+            pause_span: None,
+        };
+        db.repo()
+            .apply(vec![taskboard_domain::PersistenceAction::UpsertHabit(
+                habit,
+            )])
+            .await
+            .expect("seed");
+    }
+
+    async fn run_remap(db: &FixtureDb, offset: chrono::FixedOffset) -> usize {
+        let mut conn = db.pool().acquire().await.expect("connection");
+        remap_habit_pause_spans(&mut conn, offset)
+            .await
+            .expect("remap")
+            .len()
+    }
+
+    /// The midnight rule at a non-UTC offset (the constructed
+    /// `FixedOffset` +02:00): `until` = the day-start of the day after
+    /// the picked through-date — 2026-11-21 00:00 +02:00 =
+    /// 2026-11-20T22:00Z — and `from` = the pause write clock exactly.
+    #[tokio::test]
+    async fn midnight_rule_at_a_constructed_offset() {
+        let mut db = FixtureDb::new().await;
+        seed_paused_habit(&db, 0xA01, "2026-11-20").await;
+        let offset = chrono::FixedOffset::east_opt(2 * 3600).expect("+02:00");
+        let spans = {
+            let mut conn = db.pool().acquire().await.expect("connection");
+            remap_habit_pause_spans(&mut conn, offset)
+                .await
+                .expect("remap")
+        };
+        assert_eq!(spans.len(), 1, "first pass migrates the one legacy row");
+        let span = &spans[&taskboard_domain::ids::HabitId::from(habit_uuid(0xA01))];
+        assert_eq!(
+            span.from,
+            DateTime::parse_from_rfc3339("1970-01-01T00:01:40+00:00")
+                .expect("the seed clock")
+                .with_timezone(&Utc),
+            "pause_from is the pause write clock, exact"
+        );
+        assert_eq!(
+            span.until,
+            DateTime::parse_from_rfc3339("2026-11-20T22:00:00+00:00")
+                .expect("midnight day-start at +02:00")
+                .with_timezone(&Utc),
+            "until is the day-start after the through-date at the injected offset"
+        );
+        db.close().await;
+    }
+
+    /// The same through-date under a different constructed offset
+    /// resolves a different instant — the offset parameter drives the
+    /// arithmetic (the DST-neighborhood demonstration with two fixed
+    /// winter/summer-style offsets; fixed offsets have no transitions,
+    /// so the arithmetic itself is gap-free by construction).
+    #[tokio::test]
+    async fn the_offset_moves_the_through_instant() {
+        let mut db = FixtureDb::new().await;
+        seed_paused_habit(&db, 0xA02, "2026-07-01").await;
+        let winter = chrono::FixedOffset::east_opt(3600).expect("+01:00");
+        let summer = chrono::FixedOffset::east_opt(2 * 3600).expect("+02:00");
+        let until_winter = {
+            let mut conn = db.pool().acquire().await.expect("connection");
+            let spans = remap_habit_pause_spans(&mut conn, winter)
+                .await
+                .expect("remap");
+            assert_eq!(spans.len(), 1);
+            spans[&taskboard_domain::ids::HabitId::from(habit_uuid(0xA02))].until
+        };
+        assert_eq!(
+            until_winter,
+            DateTime::parse_from_rfc3339("2026-07-01T23:00:00+00:00")
+                .expect("July 2nd day-start at +01:00")
+                .with_timezone(&Utc),
+        );
+        // A second row under the summer offset (the winter result is
+        // already stamped and guarded out; a fresh habit exercises the
+        // other offset).
+        seed_paused_habit(&db, 0xA03, "2026-07-01").await;
+        let until_summer = {
+            let mut conn = db.pool().acquire().await.expect("connection");
+            let spans = remap_habit_pause_spans(&mut conn, summer)
+                .await
+                .expect("remap");
+            assert_eq!(spans.len(), 1, "the winter row is guarded out");
+            spans[&taskboard_domain::ids::HabitId::from(habit_uuid(0xA03))].until
+        };
+        assert_eq!(
+            until_summer,
+            DateTime::parse_from_rfc3339("2026-07-01T22:00:00+00:00")
+                .expect("July 2nd day-start at +02:00")
+                .with_timezone(&Utc),
+        );
+        db.close().await;
+    }
+
+    /// The NULL-clock fallback: a foreign-written row (a through-date,
+    /// raw pause clock NULL) mints `from` at the row's newest written
+    /// field clock — never the epoch.
+    #[tokio::test]
+    async fn null_pause_clock_falls_back_to_a_written_field_clock() {
+        let mut db = FixtureDb::new().await;
+        seed_paused_habit(&db, 0xA04, "2026-11-20").await;
+        // Strip the pause write clock raw (the foreign-writer shape no
+        // house writer can produce).
+        sqlx::query("UPDATE habits SET ck_paused_until = NULL WHERE habit_id = ?")
+            .bind(habit_uuid(0xA04).to_string())
+            .execute(db.pool())
+            .await
+            .expect("foreign write");
+        let offset = chrono::FixedOffset::east_opt(0).expect("utc");
+        {
+            let mut conn = db.pool().acquire().await.expect("connection");
+            let spans = remap_habit_pause_spans(&mut conn, offset)
+                .await
+                .expect("remap");
+            let span = &spans[&taskboard_domain::ids::HabitId::from(habit_uuid(0xA04))];
+            assert_eq!(
+                span.from,
+                chrono::TimeZone::timestamp_opt(&chrono::Utc, 100, 0)
+                    .single()
+                    .expect("the seed's field clock"),
+                "the fallback ranks at a written field clock"
+            );
+            assert_ne!(
+                span.from,
+                chrono::TimeZone::timestamp_opt(&chrono::Utc, 0, 0)
+                    .single()
+                    .expect("epoch"),
+                "never the epoch"
+            );
+        }
+        db.close().await;
+    }
+
+    /// The no-marker idempotence guard: the pass runs once (the second
+    /// run is empty), and a MUTATED `paused_until` does not re-trigger
+    /// it — proving the column guard (`pause_from IS NULL`), not a
+    /// marker row.
+    #[tokio::test]
+    async fn the_guard_not_a_marker_skips_stamped_rows() {
+        let mut db = FixtureDb::new().await;
+        seed_paused_habit(&db, 0xA05, "2026-11-20").await;
+        let offset = chrono::FixedOffset::east_opt(0).expect("utc");
+        assert_eq!(run_remap(&db, offset).await, 1, "first pass migrates");
+        assert_eq!(run_remap(&db, offset).await, 0, "second pass is a no-op");
+
+        // Mutate the through-date behind the stamped span (the mixed
+        // posture a foreign writer could produce) — the guard still
+        // skips the row, and the stored span is untouched.
+        sqlx::query("UPDATE habits SET paused_until = '2026-12-24' WHERE habit_id = ?")
+            .bind(habit_uuid(0xA05).to_string())
+            .execute(db.pool())
+            .await
+            .expect("mutate");
+        assert_eq!(
+            run_remap(&db, offset).await,
+            0,
+            "the mutated row stays stamped: the guard, not a marker"
+        );
+        let (pause_from, pause_until): (String, String) =
+            sqlx::query_as("SELECT pause_from, pause_until FROM habits WHERE habit_id = ?")
+                .bind(habit_uuid(0xA05).to_string())
+                .fetch_one(db.pool())
+                .await
+                .expect("raw read");
+        assert_eq!(
+            DateTime::parse_from_rfc3339(&pause_from)
+                .expect("stored from")
+                .with_timezone(&Utc),
+            chrono::TimeZone::timestamp_opt(&chrono::Utc, 100, 0)
+                .single()
+                .expect("the original from"),
+        );
+        assert!(
+            DateTime::parse_from_rfc3339(&pause_until)
+                .expect("stored until")
+                .with_timezone(&Utc)
+                != taskboard_domain::days::window_start(
+                    chrono::NaiveDate::from_ymd_opt(2026, 12, 25).expect("mutated day+1"),
+                    chrono::NaiveTime::MIN,
+                    offset,
+                ),
+            "the span legs were never overwritten by the mutated through-date"
+        );
+        db.close().await;
+    }
 }
 
 /// Raw legacy `habit_log` row (the load SELECT's tuple, in column
@@ -1557,7 +2033,7 @@ impl SqliteTaskRepository {
 
         let reminder_rule_rows = sqlx::query_as!(
             ReminderRuleRow,
-            r#"SELECT rule_id, task_id, offset_seconds, kind, at_epoch_seconds, insistence,
+            r#"SELECT rule_id, task_id, offset_seconds, kind, at_rfc3339, insistence,
                       created_at as "created_at: DateTime<Utc>",
                       updated_at as "updated_at: DateTime<Utc>",
                       au_by
@@ -1670,7 +2146,8 @@ impl SqliteTaskRepository {
                       created_at as "created_at: DateTime<Utc>",
                       updated_at as "updated_at: DateTime<Utc>",
                       kind,
-                      au_by
+                      au_by,
+                      ck_start, start_by, ck_end, end_by
                FROM time_entries ORDER BY entry_id"#
         )
         .fetch_all(&mut *tx)
@@ -1691,7 +2168,8 @@ impl SqliteTaskRepository {
                       COALESCE(ck_scheduled_days, '1970-01-01T00:00:00+00:00') AS ck_scheduled_days,
                       COALESCE(ck_reminder, '1970-01-01T00:00:00+00:00') AS ck_reminder,
                       ck_deleted,
-                      deleted as "deleted: bool", continued_from, au_by
+                      deleted as "deleted: bool", continued_from, au_by,
+                      pause_from, pause_until
                FROM habits ORDER BY habit_id"#
         )
         .fetch_all(&mut *tx)
@@ -1729,9 +2207,14 @@ impl SqliteTaskRepository {
             String,
             String,
             Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
         );
         let habit_time_entry_rows: Vec<HabitTimeEntryRow> = sqlx::query_as(
-            r"SELECT entry_id, habit_id, habit_title, start, end, created_at, updated_at, au_by
+            r"SELECT entry_id, habit_id, habit_title, start, end, created_at, updated_at, au_by,
+                      ck_start, start_by, ck_end, end_by
                FROM habit_time_entries ORDER BY entry_id",
         )
         .fetch_all(&mut *tx)
@@ -1751,7 +2234,7 @@ impl SqliteTaskRepository {
 
         let reflection_rows = sqlx::query_as!(
             ReflectionEntryRow,
-            r#"SELECT entry_id, day, cadence, window_start, window_end, text,
+            r#"SELECT entry_id, cadence, at, text,
                       mood, energy, flags, extra_flags, created_at, updated_at,
                       deleted as "deleted: bool"
                FROM reflection_entries ORDER BY entry_id"#
@@ -2087,6 +2570,12 @@ impl SqliteTaskRepository {
         let remapped =
             remap_habit_events_if_needed(&mut tx, &habit_log_rows, &habit_day_log_rows).await?;
         let remap_ran = remapped.is_some();
+        // The pause-span remap (0033's D6): same load-then-remap
+        // posture, no marker — its writes commit with this transaction
+        // and the returned spans feed the decode below. The offset is
+        // the migrating device's current one, resolved once here (the
+        // D6 ruling's sanctioned wall read lives at this call site).
+        let pause_spans = remap_habit_pause_spans(&mut tx, *chrono::Local::now().offset()).await?;
 
         let mut state = PersistedState {
             boards,
@@ -2102,12 +2591,24 @@ impl SqliteTaskRepository {
                 let mut habits = taskboard_domain::HabitState::default();
                 for row in &habit_rows {
                     let row_key = Uuid::parse_str(&row.habit_id).ok();
-                    let (id, habit) = decode_habit(row)
+                    let (id, habit) = decode_habit(row, &pause_spans)
                         .map_err(|e| e.attached(PersistedTable::Habits, row_key))?;
                     habits.habits.insert(id, habit);
                 }
-                for (entry_id, habit_id, habit_title, start, end, created_at, updated_at, au_by) in
-                    &habit_time_entry_rows
+                for (
+                    entry_id,
+                    habit_id,
+                    habit_title,
+                    start,
+                    end,
+                    created_at,
+                    updated_at,
+                    au_by,
+                    ck_start,
+                    start_by,
+                    ck_end,
+                    end_by,
+                ) in &habit_time_entry_rows
                 {
                     let row_key = Uuid::parse_str(entry_id).ok();
                     let decoded = (|| {
@@ -2141,6 +2642,27 @@ impl SqliteTaskRepository {
                                 let created_at = parse(created_at)?;
                                 let updated_at = parse(updated_at)?;
                                 let by = decode::author(au_by.as_deref())?;
+                                // The per-field stamps (0033): NULL clock
+                                // leg -> `None` field, present leg strict;
+                                // the `by` legs are independent (the 0026
+                                // law) — the `decode_time_entry` stamp
+                                // posture verbatim.
+                                let stamp = |clock: &Option<String>,
+                                             by: &Option<String>|
+                                 -> Result<
+                                    Option<taskboard_domain::tracking::FieldStamp>,
+                                    RepositoryError,
+                                > {
+                                    match clock {
+                                        None => Ok(None),
+                                        Some(text) => {
+                                            Ok(Some(taskboard_domain::tracking::FieldStamp {
+                                                clock: parse(text)?,
+                                                by: decode::author(by.as_deref())?,
+                                            }))
+                                        }
+                                    }
+                                };
                                 taskboard_domain::habit_time::HabitTimeEntry {
                                     id,
                                     habit,
@@ -2150,6 +2672,8 @@ impl SqliteTaskRepository {
                                     created_at,
                                     updated_at,
                                     by,
+                                    start_stamp: stamp(ck_start, start_by)?,
+                                    end_stamp: stamp(ck_end, end_by)?,
                                 }
                             },
                         )
@@ -2913,9 +3437,13 @@ async fn execute_batch(
     // Deletes run after upserts so a batch carrying both for one id
     // mirrors `apply_actions`' sequential last-write-wins semantics.
     for entry in entry_upserts {
+        // The per-field stamps bind the domain fields verbatim, `None`
+        // -> NULL — no synthesis on write (honest storage; synthesis is
+        // the read law, parent D3.2's "NULL <-> absent" belt).
         sqlx::query!(
-            r#"INSERT INTO time_entries (entry_id, task_id, task_title, start, end, created_at, updated_at, kind, au_by)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            r#"INSERT INTO time_entries (entry_id, task_id, task_title, start, end, created_at, updated_at, kind, au_by,
+                         ck_start, start_by, ck_end, end_by)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(entry_id) DO UPDATE SET
                        task_id = excluded.task_id,
                        task_title = excluded.task_title,
@@ -2924,7 +3452,11 @@ async fn execute_batch(
                        created_at = excluded.created_at,
                        updated_at = excluded.updated_at,
                        kind = excluded.kind,
-                       au_by = excluded.au_by"#,
+                       au_by = excluded.au_by,
+                       ck_start = excluded.ck_start,
+                       start_by = excluded.start_by,
+                       ck_end = excluded.ck_end,
+                       end_by = excluded.end_by"#,
             codec::uuid_to_text(entry.id.as_uuid()),
             codec::uuid_to_text(entry.task.as_uuid()),
             entry.task_title,
@@ -2934,6 +3466,10 @@ async fn execute_batch(
             entry.updated_at.to_rfc3339(),
             codec::time_entry_kind_to_text(entry.kind),
             entry.by.map(|a| a.to_string()),
+            entry.start_stamp.as_ref().map(|stamp| stamp.clock.to_rfc3339()),
+            entry.start_stamp.as_ref().and_then(|stamp| stamp.by.map(|a| a.to_string())),
+            entry.end_stamp.as_ref().map(|stamp| stamp.clock.to_rfc3339()),
+            entry.end_stamp.as_ref().and_then(|stamp| stamp.by.map(|a| a.to_string())),
         )
         .execute(&mut *tx)
         .await
@@ -2991,13 +3527,17 @@ async fn execute_batch(
     }
 
     for habit in habit_upserts {
+        // The pause span binds verbatim, `None` -> NULL — the span
+        // columns carry NO COALESCE on the read side either (NULL =
+        // unset, not epoch; the parent D8 epoch-default deviation).
         sqlx::query!(
             r#"INSERT INTO habits (habit_id, board_id, title, description, target, sort_order,
                          anchor_time, anchor_day, paused_until, scheduled_days, reminder,
                          ck_title, ck_target, ck_order, ck_anchor_time, ck_description,
                          ck_anchor_day, ck_paused_until, ck_scheduled_days, ck_reminder,
-                         ck_deleted, deleted, continued_from, au_by)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         ck_deleted, deleted, continued_from, au_by,
+                         pause_from, pause_until)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(habit_id) DO UPDATE SET
                        board_id = excluded.board_id,
                        title = excluded.title,
@@ -3021,7 +3561,9 @@ async fn execute_batch(
                        ck_deleted = excluded.ck_deleted,
                        deleted = excluded.deleted,
                        continued_from = excluded.continued_from,
-                       au_by = excluded.au_by"#,
+                       au_by = excluded.au_by,
+                       pause_from = excluded.pause_from,
+                       pause_until = excluded.pause_until"#,
             codec::uuid_to_text(habit.id.as_uuid()),
             codec::uuid_to_text(habit.board.as_uuid()),
             habit.title,
@@ -3054,6 +3596,11 @@ async fn execute_batch(
                 .continued_from
                 .map(|s| codec::uuid_to_text(s.as_uuid())),
             habit.by.map(|a| a.to_string()),
+            habit.pause_span.as_ref().map(|span| span.from.to_rfc3339()),
+            habit
+                .pause_span
+                .as_ref()
+                .map(|span| span.until.to_rfc3339()),
         )
         .execute(&mut *tx)
         .await
@@ -3067,14 +3614,12 @@ async fn execute_batch(
     // caller-less today; the import fold may add it at #631).
     for entry in reflection_upserts {
         sqlx::query!(
-            r#"INSERT INTO reflection_entries (entry_id, cadence, day, window_start, window_end,
+            r#"INSERT INTO reflection_entries (entry_id, cadence, at,
                          text, mood, energy, flags, extra_flags, created_at, updated_at, deleted)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(entry_id) DO UPDATE SET
                        cadence = excluded.cadence,
-                       day = excluded.day,
-                       window_start = excluded.window_start,
-                       window_end = excluded.window_end,
+                       at = excluded.at,
                        text = excluded.text,
                        mood = excluded.mood,
                        energy = excluded.energy,
@@ -3085,9 +3630,7 @@ async fn execute_batch(
                        deleted = excluded.deleted"#,
             codec::uuid_to_text(entry.id.as_uuid()),
             entry.cadence.text_form(),
-            entry.day.to_string(),
-            entry.window_start.to_rfc3339(),
-            entry.window_end.to_rfc3339(),
+            entry.at.to_rfc3339(),
             entry.text,
             entry.attributes.mood.map(Rating::get),
             entry.attributes.energy.map(Rating::get),
@@ -3130,9 +3673,12 @@ async fn execute_batch(
     // entity upsert discipline (replace by id), no FKs, history
     // outlives the habit.
     for entry in habit_time_upserts {
+        // The per-field stamps bind verbatim, `None` -> NULL (the
+        // time_entries upsert's honest-storage posture).
         sqlx::query(
-            r"INSERT INTO habit_time_entries (entry_id, habit_id, habit_title, start, end, created_at, updated_at, au_by)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            r"INSERT INTO habit_time_entries (entry_id, habit_id, habit_title, start, end, created_at, updated_at, au_by,
+                         ck_start, start_by, ck_end, end_by)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(entry_id) DO UPDATE SET
                        habit_id = excluded.habit_id,
                        habit_title = excluded.habit_title,
@@ -3140,7 +3686,11 @@ async fn execute_batch(
                        end = excluded.end,
                        created_at = excluded.created_at,
                        updated_at = excluded.updated_at,
-                       au_by = excluded.au_by",
+                       au_by = excluded.au_by,
+                       ck_start = excluded.ck_start,
+                       start_by = excluded.start_by,
+                       ck_end = excluded.ck_end,
+                       end_by = excluded.end_by",
         )
         .bind(codec::uuid_to_text(entry.id.as_uuid()))
         .bind(codec::uuid_to_text(entry.habit.as_uuid()))
@@ -3150,6 +3700,20 @@ async fn execute_batch(
         .bind(entry.created_at.to_rfc3339())
         .bind(entry.updated_at.to_rfc3339())
         .bind(entry.by.map(|a| a.to_string()))
+        .bind(entry.start_stamp.as_ref().map(|stamp| stamp.clock.to_rfc3339()))
+        .bind(
+            entry
+                .start_stamp
+                .as_ref()
+                .and_then(|stamp| stamp.by.map(|a| a.to_string())),
+        )
+        .bind(entry.end_stamp.as_ref().map(|stamp| stamp.clock.to_rfc3339()))
+        .bind(
+            entry
+                .end_stamp
+                .as_ref()
+                .and_then(|stamp| stamp.by.map(|a| a.to_string())),
+        )
         .execute(&mut *tx)
         .await
         .map_err(|e| stmt_error(&e))?;
@@ -3282,22 +3846,23 @@ async fn execute_batch(
         // The kind columns are decided by the kind itself: a due-offset
         // row stores the (whole-second, non-positive) offset exactly —
         // the type guarantees no truncation, no divergence between the
-        // evaluated offset and the reloaded one — and a NULL epoch; an
-        // `At` row stores the epoch seconds and a placeholder offset
-        // (the column is NOT NULL from 0004; the decode never reads it
-        // for `At` rows).
-        let (offset_seconds_column, at_epoch_seconds_column) = match rule.kind {
+        // evaluated offset and the reloaded one — and a NULL at-instant;
+        // an `At` row stores the RFC 3339 text (0033's grammar, the
+        // round's one stamp policy) and a placeholder offset (the
+        // column is NOT NULL from 0004; the decode never reads it for
+        // `At` rows).
+        let (offset_seconds_column, at_rfc3339_column) = match rule.kind {
             ReminderKind::DueOffset(offset) => (offset.as_duration().num_seconds(), None),
-            ReminderKind::At(at) => (0, Some(at.as_datetime().timestamp())),
+            ReminderKind::At(at) => (0, Some(at.as_datetime().to_rfc3339())),
         };
         sqlx::query!(
-            r#"INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_epoch_seconds, insistence, created_at, updated_at, au_by)
+            r#"INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_rfc3339, insistence, created_at, updated_at, au_by)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(rule_id) DO UPDATE SET
                        task_id = excluded.task_id,
                        offset_seconds = excluded.offset_seconds,
                        kind = excluded.kind,
-                       at_epoch_seconds = excluded.at_epoch_seconds,
+                       at_rfc3339 = excluded.at_rfc3339,
                        insistence = excluded.insistence,
                        created_at = excluded.created_at,
                        updated_at = excluded.updated_at,
@@ -3306,7 +3871,7 @@ async fn execute_batch(
             codec::uuid_to_text(rule.task.as_uuid()),
             offset_seconds_column,
             codec::reminder_kind_to_text(rule.kind),
-            at_epoch_seconds_column,
+            at_rfc3339_column,
             codec::insistence_to_text(rule.insistence),
             rule.created_at.to_rfc3339(),
             rule.updated_at.to_rfc3339(),
@@ -4545,7 +5110,13 @@ mod habit_event_migration_tests {
         let before = event_table_dump(db.pool()).await;
         assert_ne!(before, [] as [u8; 0]);
 
-        rewind_to(db.pool(), 31, &[]).await.expect("rewind");
+        // Rewinding past 0033 needs the forced-drop restores (D-c3.3):
+        // the replayed 0033 reads the four columns its UPDATE backfills
+        // fill. The strips restore shape only — the fixture's data (the
+        // legacy habit rows) sits in tables 0033 never touches.
+        rewind_to(db.pool(), 31, crate::rewind::TIME_STORAGE_DROPPED_COLUMNS)
+            .await
+            .expect("rewind");
         db.reopen().await;
         let _ = load_events(&db).await;
         assert_eq!(event_table_dump(db.pool()).await, before);

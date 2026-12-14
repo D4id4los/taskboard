@@ -165,6 +165,8 @@ fn arbitrary_action() -> impl Strategy<Value = PersistenceAction> {
             updated_at: ts(1),
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         })
     });
     let entry_delete = any::<u128>().prop_map(|raw| {
@@ -174,9 +176,7 @@ fn arbitrary_action() -> impl Strategy<Value = PersistenceAction> {
         PersistenceAction::UpsertReflectionEntry(taskboard_domain::ReflectionEntry {
             id: taskboard_domain::ReflectionId::from(uuid(raw)),
             cadence: taskboard_domain::ReviewCadence::Day,
-            day: chrono::NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
-            window_start: ts(1),
-            window_end: ts(1 + 86_400),
+            at: ts(1),
             text: "r".into(),
             attributes: taskboard_domain::ReflectionAttributes::default(),
             created_at: ts(1),

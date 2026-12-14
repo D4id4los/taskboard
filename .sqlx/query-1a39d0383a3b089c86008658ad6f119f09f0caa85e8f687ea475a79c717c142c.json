@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_rfc3339, insistence, created_at, updated_at, au_by)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n                   ON CONFLICT(rule_id) DO UPDATE SET\n                       task_id = excluded.task_id,\n                       offset_seconds = excluded.offset_seconds,\n                       kind = excluded.kind,\n                       at_rfc3339 = excluded.at_rfc3339,\n                       insistence = excluded.insistence,\n                       created_at = excluded.created_at,\n                       updated_at = excluded.updated_at,\n                       au_by = excluded.au_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "1a39d0383a3b089c86008658ad6f119f09f0caa85e8f687ea475a79c717c142c"
+}

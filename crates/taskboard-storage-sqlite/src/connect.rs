@@ -205,10 +205,10 @@ mod tests {
             .await
             .expect("migration bookkeeping");
         // The shipped-migration count (one literal per shipped file —
-        // 0032 is the habit event + remap-marker tables, #1519 chunk
-        // 3; the assertion's substance is idempotence: reopening
-        // records no new row).
-        assert_eq!(applied, 32, "each shipped migration recorded exactly once");
+        // 0033 is the time-storage unification's column set + forced
+        // drops, #1521/#1522/#1524; the assertion's substance is
+        // idempotence: reopening records no new row).
+        assert_eq!(applied, 33, "each shipped migration recorded exactly once");
         raw.close().await;
         second.close().await;
     }
@@ -277,7 +277,9 @@ mod tests {
             .run(&raw)
             .await
             .expect("migrate");
-        rewind_to(&raw, 21, &[]).await.expect("rewind");
+        rewind_to(&raw, 21, crate::rewind::REMINDER_EPOCH_COLUMN_RESTORE)
+            .await
+            .expect("rewind");
         raw.close().await;
 
         let repo = open(file.path(), test_connector())
@@ -296,10 +298,7 @@ mod tests {
         let live = taskboard_domain::ReflectionEntry {
             id: taskboard_domain::ids::ReflectionId::from(uuid::Uuid::from_u128(1)),
             cadence: taskboard_domain::reflection::ReviewCadence::Week,
-            day: chrono::NaiveDate::from_ymd_opt(2026, 11, 2).unwrap(),
-            window_start: stamp,
-            window_end: chrono::TimeZone::timestamp_opt(&chrono::Utc, 100 + 7 * 24 * 3600, 0)
-                .unwrap(),
+            at: stamp,
             text: "the week closed loud".to_owned(),
             attributes: taskboard_domain::ReflectionAttributes {
                 mood: taskboard_domain::reflection::Rating::try_new(3).ok(),
@@ -316,9 +315,7 @@ mod tests {
         let gone = taskboard_domain::ReflectionEntry {
             id: taskboard_domain::ids::ReflectionId::from(uuid::Uuid::from_u128(2)),
             cadence: taskboard_domain::reflection::ReviewCadence::Day,
-            day: chrono::NaiveDate::from_ymd_opt(2026, 11, 3).unwrap(),
-            window_start: stamp,
-            window_end: chrono::TimeZone::timestamp_opt(&chrono::Utc, 100 + 24 * 3600, 0).unwrap(),
+            at: stamp,
             text: String::new(),
             attributes: taskboard_domain::ReflectionAttributes::default(),
             created_at: stamp,
@@ -337,6 +334,366 @@ mod tests {
         let state = reopened.load().await.expect("load");
         assert_eq!(state.reflection.entries[&live.id], live);
         assert_eq!(state.reflection.entries[&gone.id], gone);
+        reopened.close().await;
+    }
+
+    /// A pre-B database (the 0032-era schema) upgrades cleanly through
+    /// 0033 (the time-storage unification, the stage-1 plan §2's
+    /// upgrade-test catalogue): the migration applies over raw-inserted
+    /// pre-B rows, every backfill rule of the parent plan's backfill
+    /// table decodes as TYPED values (instants/authors/kinds, never
+    /// text), the four dropped columns are absent from the schema, and
+    /// the idempotence substance holds (a second reopen records no new
+    /// migration row and the pause remap re-runs as a no-op over a
+    /// mutated `paused_until` — the guard, not a marker).
+    ///
+    /// Clock discipline: every fixture instant is anchored
+    /// (`timestamp_opt`); the pause remap's through-instant oracle is
+    /// the same device offset the load path reads (a single-read
+    /// capture, §6.1) — the offset-INJECTED calendar law (constructed
+    /// offsets, the DST case) is pinned by the remap unit tests beside
+    /// the 0032 fixtures, at the layer that can inject it.
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)] // the upgrade fixture IS the backfill table's proof
+    async fn migration_0033_upgrades_a_pre_time_storage_database() {
+        let file = tempfile::Builder::new().suffix(".db").tempfile().unwrap();
+        let raw = SqlitePool::connect(&format!("sqlite://{}?mode=rwc", file.path().display()))
+            .await
+            .expect("raw connect");
+        // Simulate a pre-B database: run the shipped migrations, then
+        // rewind below 0033 — the derived strips drop 0033's added
+        // columns and the fixture ExtraStrips restore the four dropped
+        // columns schema-only (D-c3.3), so the raw pre-B INSERTs find
+        // the columns they name.
+        sqlx::migrate!("./migrations")
+            .run(&raw)
+            .await
+            .expect("migrate");
+        rewind_to(&raw, 32, crate::rewind::TIME_STORAGE_DROPPED_COLUMNS)
+            .await
+            .expect("rewind");
+
+        // The parent chain (reminder_rules.task_id is the family's one
+        // FK).
+        sqlx::query(
+            "INSERT INTO boards (id, title, color, archived, deleted) \
+             VALUES ('00000000-0000-0000-0000-00000000b0a5', 'b', '0000ff', 0, 0)",
+        )
+        .execute(&raw)
+        .await
+        .expect("board");
+        sqlx::query(
+            "INSERT INTO stacks (id, board, title, sort_order, archived, deleted, ck_title, ck_sort_order, ck_deleted) \
+             VALUES ('00000000-0000-0000-0000-0000000fee05', '00000000-0000-0000-0000-00000000b0a5', 's', 1, 0, 0, \
+                     '1970-01-01T00:00:00+00:00', '1970-01-01T00:00:00+00:00', '1970-01-01T00:00:00+00:00')",
+        )
+        .execute(&raw)
+        .await
+        .expect("stack");
+        sqlx::query(
+            "INSERT INTO tasks (id, stack, title, description, sort_order, archived, deleted, ck_title, ck_description, ck_duedate, ck_done, ck_position, ck_labels, ck_archived, ck_deleted) \
+             VALUES ('00000000-0000-0000-0000-00000000defa', '00000000-0000-0000-0000-0000000fee05', 't', '', 0, 0, 0, \
+                     '1970-01-01T00:00:00+00:00', '1970-01-01T00:00:00+00:00', '1970-01-01T00:00:00+00:00', \
+                     '1970-01-01T00:00:00+00:00', '1970-01-01T00:00:00+00:00', '1970-01-01T00:00:00+00:00', \
+                     '1970-01-01T00:00:00+00:00', '1970-01-01T00:00:00+00:00')",
+        )
+        .execute(&raw)
+        .await
+        .expect("task");
+
+        // A closed time entry whose stamps backfill from
+        // (updated_at, au_by).
+        sqlx::query(
+            "INSERT INTO time_entries (entry_id, task_id, task_title, start, end, created_at, updated_at, kind, au_by) \
+             VALUES ('00000000-0000-0000-0000-00000000e501', '00000000-0000-0000-0000-00000000defa', 't', \
+                     '2026-11-05T08:00:00+00:00', '2026-11-05T09:30:00+00:00', \
+                     '2026-11-05T08:00:00+00:00', '2026-11-05T10:00:00+00:00', 'work', \
+                     '00000000-0000-0000-0000-0000000000a9')",
+        )
+        .execute(&raw)
+        .await
+        .expect("time entry");
+
+        // A paused habit (a stored through-date + its pause write
+        // clock).
+        let target = serde_json::to_string(&taskboard_domain::HabitTarget::PerDay(
+            taskboard_domain::habit::NonZeroCount::new(3).expect("non-zero"),
+        ))
+        .expect("target serializes");
+        sqlx::query(
+            "INSERT INTO habits (habit_id, board_id, title, target, sort_order, ck_title, ck_target, ck_order, ck_anchor_time, ck_deleted, deleted, paused_until, ck_paused_until) \
+             VALUES ('00000000-0000-0000-0000-00000000ea01', '00000000-0000-0000-0000-00000000b0a5', 'h', ?, 0, \
+                     '2026-11-10T09:00:00+00:00', '2026-11-10T09:00:00+00:00', '2026-11-10T09:00:00+00:00', \
+                     '2026-11-10T09:00:00+00:00', '2026-11-10T09:00:00+00:00', 0, \
+                     '2026-11-15', '2026-11-10T09:00:00+00:00')",
+        )
+        .bind(&target)
+        .execute(&raw)
+        .await
+        .expect("habit");
+
+        // A habit-time entry (the stamp backfill's twin).
+        sqlx::query(
+            "INSERT INTO habit_time_entries (entry_id, habit_id, habit_title, start, end, created_at, updated_at, au_by) \
+             VALUES ('00000000-0000-0000-0000-00000000eb01', '00000000-0000-0000-0000-00000000ea01', 'h', \
+                     '2026-11-06T06:00:00+00:00', '2026-11-06T06:45:00+00:00', \
+                     '2026-11-06T06:00:00+00:00', '2026-11-06T07:00:00+00:00', \
+                     '00000000-0000-0000-0000-0000000000a9')",
+        )
+        .execute(&raw)
+        .await
+        .expect("habit time entry");
+
+        // A reflection row in the pre-B grammar (stored day/window
+        // legs); the backfill sets `at = created_at` exactly (parent
+        // D7) and the drops remove the legs.
+        sqlx::query(
+            "INSERT INTO reflection_entries (entry_id, day, cadence, window_start, window_end, text, mood, energy, flags, extra_flags, created_at, updated_at, deleted) \
+             VALUES ('00000000-0000-0000-0000-00000000ef01', '2026-11-04', 'week', \
+                     '2026-11-02T00:00:00+00:00', '2026-11-09T00:00:00+00:00', 'closed', 3, NULL, '[]', '[]', \
+                     '2026-11-05T18:30:00+00:00', '2026-11-05T18:30:00+00:00', 0)",
+        )
+        .execute(&raw)
+        .await
+        .expect("reflection entry");
+
+        // The reminder rules: an `at` rule (epoch seconds) and a
+        // due-offset one; the conversion is lossless through
+        // `AtInstant::whole_second` (the whole-second domain).
+        sqlx::query(
+            "INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_epoch_seconds, insistence, created_at, updated_at) \
+             VALUES ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000defa', 0, 'at', \
+                     1793836800, 'normal', '2026-11-01T00:00:00+00:00', '2026-11-01T00:00:00+00:00')",
+        )
+        .execute(&raw)
+        .await
+        .expect("at rule");
+        sqlx::query(
+            "INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_epoch_seconds, insistence, created_at, updated_at) \
+             VALUES ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000defa', -600, 'due_offset', \
+                     NULL, 'normal', '2026-11-01T00:00:00+00:00', '2026-11-01T00:00:00+00:00')",
+        )
+        .execute(&raw)
+        .await
+        .expect("due-offset rule");
+        raw.close().await;
+
+        // The migrating open: 0033 applies and the pause remap runs
+        // inside the load transaction.
+        let repo = open(file.path(), test_connector())
+            .await
+            .expect("migrating open");
+        let state = repo.load().await.expect("load");
+
+        // The stamp backfill: both legs rank at the row's true last
+        // write, as typed values (never text).
+        let author = taskboard_domain::ids::AuthorId::from_uuid(
+            uuid::Uuid::parse_str("00000000-0000-0000-0000-0000000000a9").expect("author"),
+        );
+        let updated_at = chrono::DateTime::parse_from_rfc3339("2026-11-05T10:00:00+00:00")
+            .expect("fixture instant")
+            .with_timezone(&chrono::Utc);
+        let entry = state
+            .tracking
+            .entries
+            .get(&taskboard_domain::TimeEntryId::from(
+                uuid::Uuid::parse_str("00000000-0000-0000-0000-00000000e501").expect("id"),
+            ))
+            .expect("the entry loads");
+        let expected_stamp = taskboard_domain::tracking::FieldStamp {
+            clock: updated_at,
+            by: Some(author),
+        };
+        assert_eq!(
+            entry.effective_start_stamp(),
+            expected_stamp,
+            "the start leg backfills from (updated_at, au_by)"
+        );
+        assert_eq!(
+            entry.effective_end_stamp(),
+            expected_stamp,
+            "the end leg backfills from (updated_at, au_by)"
+        );
+        // The habit-time twin: same backfill law.
+        let habit_time = state
+            .habits
+            .time_log
+            .get(&taskboard_domain::ids::HabitTimeEntryId::from(
+                uuid::Uuid::parse_str("00000000-0000-0000-0000-00000000eb01").expect("id"),
+            ))
+            .expect("the habit-time entry loads");
+        let habit_time_updated = chrono::DateTime::parse_from_rfc3339("2026-11-06T07:00:00+00:00")
+            .expect("fixture instant")
+            .with_timezone(&chrono::Utc);
+        assert_eq!(
+            habit_time.effective_start_stamp(),
+            taskboard_domain::tracking::FieldStamp {
+                clock: habit_time_updated,
+                by: Some(author),
+            },
+            "the habit-time legs backfill identically"
+        );
+        assert_eq!(
+            habit_time.effective_end_stamp(),
+            habit_time.effective_start_stamp()
+        );
+
+        // The pause remap: `pause_from` = the pause write clock
+        // (exact); `pause_until` = the day-start after the picked
+        // through-day on the reading device's calendar (D6). The
+        // through-date itself stays live.
+        let habit = state
+            .habits
+            .habits
+            .get(&taskboard_domain::HabitId::from(
+                uuid::Uuid::parse_str("00000000-0000-0000-0000-00000000ea01").expect("habit"),
+            ))
+            .expect("the habit loads");
+        let pause_from = chrono::DateTime::parse_from_rfc3339("2026-11-10T09:00:00+00:00")
+            .expect("fixture instant")
+            .with_timezone(&chrono::Utc);
+        let span = habit
+            .pause_span
+            .as_ref()
+            .expect("the remap stamps both legs");
+        assert_eq!(span.from, pause_from, "pause_from is the pause write clock");
+        assert_eq!(
+            habit.paused_until,
+            Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 15).expect("through-date")),
+            "the through-date stays live (D6)"
+        );
+        // The through-instant oracle: the same device offset the load
+        // path resolved (single-read capture, §6.1).
+        let device_offset = *chrono::Local::now().offset();
+        let expected_until = taskboard_domain::days::window_start(
+            chrono::NaiveDate::from_ymd_opt(2026, 11, 16).expect("day+1"),
+            chrono::NaiveTime::MIN,
+            device_offset,
+        );
+        assert_eq!(
+            span.until, expected_until,
+            "pause_until is the midnight day-start after the through-date on the device calendar"
+        );
+
+        // The reflection row: `at` == created_at (exact, parent D7) and
+        // the derived window equals the fixture's stored window (zero
+        // drift on the UTC-midnight calendar the fixture used).
+        let reflection = state
+            .reflection
+            .entries
+            .get(&taskboard_domain::ReflectionId::from(
+                uuid::Uuid::parse_str("00000000-0000-0000-0000-00000000ef01").expect("reflection"),
+            ))
+            .expect("the reflection entry loads");
+        let created_at = chrono::DateTime::parse_from_rfc3339("2026-11-05T18:30:00+00:00")
+            .expect("fixture instant")
+            .with_timezone(&chrono::Utc);
+        assert_eq!(reflection.at, created_at, "at == created_at (exact)");
+        let utc_calendar = taskboard_domain::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).expect("utc"),
+        };
+        let derived = taskboard_domain::entry_window(reflection, utc_calendar);
+        assert_eq!(
+            derived.start(),
+            chrono::DateTime::parse_from_rfc3339("2026-11-02T00:00:00+00:00")
+                .expect("fixture window start")
+                .with_timezone(&chrono::Utc),
+            "the derived window reproduces the pre-round stored window"
+        );
+
+        // The reminder rules: the `at` rule round-trips through
+        // `AtInstant` (lossless, whole-second domain); the due-offset
+        // one decodes through the offset mint.
+        let reminders = &state.reminders.rules;
+        let at_rule = reminders
+            .get(&taskboard_domain::ReminderRuleId::from(
+                uuid::Uuid::parse_str("00000000-0000-0000-0000-0000000000a1").expect("rule"),
+            ))
+            .expect("the at rule loads");
+        assert!(
+            matches!(at_rule.kind, taskboard_domain::ReminderKind::At(_)),
+            "the at rule decodes to the At arm"
+        );
+        if let taskboard_domain::ReminderKind::At(instant) = &at_rule.kind {
+            // 1793836800 = 2026-11-05T00:00:00Z.
+            assert_eq!(
+                instant.as_datetime(),
+                chrono::DateTime::parse_from_rfc3339("2026-11-05T00:00:00+00:00")
+                    .expect("fixture instant")
+                    .with_timezone(&chrono::Utc),
+                "the epoch seconds convert losslessly"
+            );
+        }
+        let offset_rule = reminders
+            .get(&taskboard_domain::ReminderRuleId::from(
+                uuid::Uuid::parse_str("00000000-0000-0000-0000-0000000000a2").expect("rule"),
+            ))
+            .expect("the due-offset rule loads");
+        assert!(matches!(
+            offset_rule.kind,
+            taskboard_domain::ReminderKind::DueOffset(_)
+        ));
+
+        // The dropped columns are absent from the schema.
+        let raw = SqlitePool::connect(&format!("sqlite://{}", file.path().display()))
+            .await
+            .expect("raw connect");
+        for (table, column) in [
+            ("reflection_entries", "day"),
+            ("reflection_entries", "window_start"),
+            ("reflection_entries", "window_end"),
+            ("reminder_rules", "at_epoch_seconds"),
+        ] {
+            let exists: (i64,) =
+                sqlx::query_as("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?")
+                    .bind(table)
+                    .bind(column)
+                    .fetch_one(&raw)
+                    .await
+                    .expect("table_info");
+            assert_eq!(exists.0, 0, "{table}.{column} is dropped");
+        }
+        let applied: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+            .fetch_one(&raw)
+            .await
+            .expect("migration bookkeeping");
+        assert_eq!(applied, 33, "0033 is recorded exactly once");
+
+        // The idempotence substance: a second reopen records no new
+        // row, and the remap re-runs as a no-op over a MUTATED
+        // `paused_until` — proving the guard (pause_from IS NULL), not
+        // a marker.
+        sqlx::query("UPDATE habits SET paused_until = '2026-12-24' WHERE habit_id = '00000000-0000-0000-0000-00000000ea01'")
+            .execute(&raw)
+            .await
+            .expect("mutate the through-date");
+        raw.close().await;
+        repo.close().await;
+
+        let reopened = open(file.path(), test_connector()).await.expect("reopen");
+        let state = reopened.load().await.expect("reload");
+        let habit = state
+            .habits
+            .habits
+            .get(&taskboard_domain::HabitId::from(
+                uuid::Uuid::parse_str("00000000-0000-0000-0000-00000000ea01").expect("habit"),
+            ))
+            .expect("the habit loads");
+        assert_eq!(
+            habit.pause_span.as_ref().expect("the span persists").from,
+            pause_from,
+            "the remap guard skips the stamped row: pause_from is untouched"
+        );
+        let raw = SqlitePool::connect(&format!("sqlite://{}", file.path().display()))
+            .await
+            .expect("raw connect");
+        let applied: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+            .fetch_one(&raw)
+            .await
+            .expect("migration bookkeeping");
+        assert_eq!(applied, 33, "the reopen records no new migration row");
+        raw.close().await;
         reopened.close().await;
     }
 
@@ -396,6 +753,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         // The write-back leg rides the EVENT lane (the chunk-5 C5
         // re-key: the legacy log tables have no writer).
@@ -1379,6 +1737,13 @@ mod tests {
                 ("updated_at".to_owned(), "TEXT".to_owned(), 0),
                 ("kind".to_owned(), "TEXT".to_owned(), 0),
                 ("au_by".to_owned(), "TEXT".to_owned(), 0),
+                // 0033's per-field stamp columns (the time-storage
+                // unification — a planned, cited pin edit; the
+                // assertion's substance above is unchanged).
+                ("ck_start".to_owned(), "TEXT".to_owned(), 0),
+                ("start_by".to_owned(), "TEXT".to_owned(), 0),
+                ("ck_end".to_owned(), "TEXT".to_owned(), 0),
+                ("end_by".to_owned(), "TEXT".to_owned(), 0),
             ],
             "D-T9's seven columns plus the 0018 kind tail and 0026's au_by, entry_id the primary key"
         );

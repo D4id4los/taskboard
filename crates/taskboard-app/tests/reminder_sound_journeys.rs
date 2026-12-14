@@ -161,6 +161,8 @@ fn break_state() -> taskboard_domain::AppState {
             updated_at: start,
             kind: taskboard_domain::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         },
     );
     state.reminders.break_rules.insert(

@@ -1287,6 +1287,7 @@ fn seeded_tracker_state() -> PersistedState {
         by: None,
 
         paused_until: None,
+        pause_span: None,
     };
     let mut habits = HabitState::default();
     habits.habits.insert(habit.id, habit);

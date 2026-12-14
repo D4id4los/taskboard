@@ -578,6 +578,8 @@ mod tests {
             updated_at: ts(200),
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         let mut state = state;
         state.tracking.entries.insert(entry.id, entry.clone());

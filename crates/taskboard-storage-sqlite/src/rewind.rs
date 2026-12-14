@@ -36,7 +36,7 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 /// One non-derivable rewind step: a SQL statement the ledger grammar
 /// cannot invert (a data backfill, a table rename rebuild), supplied by
 /// the fixture that rewinds past the migration carrying it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ExtraStrip {
     /// The statement, executed verbatim after the derived strips.
     pub sql: &'static str,
@@ -70,6 +70,48 @@ pub const LEGACY_SYNC_STATUS_SINGLETON: &[ExtraStrip] = &[
     },
 ];
 
+/// The 0033 forced-drop restores (the time-storage unification's
+/// D-c3.3): schema-only `ADD COLUMN`s putting the dropped columns back
+/// under their original types, so a replayed 0033 finds the columns
+/// its UPDATE backfills read. Needed only when the rewinding target
+/// sits BETWEEN a dropped column's birth and 0033 — below a table's
+/// birth the replayed creator re-adds the columns itself, so the
+/// strips must NOT run there (an `ALTER TABLE` over a dropped table
+/// would fail the rewind). Strip-time value loss is invisible to a
+/// fixture that inserts its pre-B rows *after* the rewind (the strips
+/// restore shape, never data).
+///
+/// - [`TIME_STORAGE_DROPPED_COLUMNS`]: targets in `22..=32`
+///   (`reflection_entries` exists since 0022, `reminder_rules`' epoch
+///   column since 0020).
+/// - [`REMINDER_EPOCH_COLUMN_RESTORE`]: targets in `20..=21`
+///   (`reminder_rules` exists, `reflection_entries` does not).
+pub const TIME_STORAGE_DROPPED_COLUMNS: &[ExtraStrip] = &[
+    ExtraStrip {
+        sql: "ALTER TABLE reflection_entries ADD COLUMN day TEXT",
+        why: "0033 dropped the window label (the derived-window law)",
+    },
+    ExtraStrip {
+        sql: "ALTER TABLE reflection_entries ADD COLUMN window_start TEXT",
+        why: "0033 dropped the stored window opening",
+    },
+    ExtraStrip {
+        sql: "ALTER TABLE reflection_entries ADD COLUMN window_end TEXT",
+        why: "0033 dropped the stored window closing",
+    },
+    ExtraStrip {
+        sql: "ALTER TABLE reminder_rules ADD COLUMN at_epoch_seconds INTEGER",
+        why: "0033 dropped the epoch form of the at-instant",
+    },
+];
+
+/// The single-column variant for targets `20..=21` (see the module
+/// doc on [`TIME_STORAGE_DROPPED_COLUMNS`]).
+pub const REMINDER_EPOCH_COLUMN_RESTORE: &[ExtraStrip] = &[ExtraStrip {
+    sql: "ALTER TABLE reminder_rules ADD COLUMN at_epoch_seconds INTEGER",
+    why: "0033 dropped the epoch form of the at-instant",
+}];
+
 /// Everything [`rewind_to`] can fail with. Derived and extra strips and
 /// the ledger delete all run on the caller's pool; a failure leaves the
 /// fixture database unusable by construction (the caller's `expect` is
@@ -90,6 +132,12 @@ enum Parsed {
     /// `ALTER TABLE <t> ADD [COLUMN] <c> …` — inverted by an
     /// `ALTER TABLE <t> DROP COLUMN`.
     AddColumn { table: String, column: String },
+    /// `ALTER TABLE <t> DROP [COLUMN] <c>` — recognized but NOT
+    /// invertible (the dropped data cannot be restored by a strip);
+    /// the derivation consumes it structurally to suppress dead
+    /// ADD inverses, and the canary counts it unstrippable (the
+    /// rewinding fixture restores the column via an [`ExtraStrip`]).
+    DropColumn { table: String, column: String },
     /// A statement the grammar recognizes but cannot invert (data
     /// backfills, renames): skipped by the derivation, reported by the
     /// ledger canary so rewinding fixtures know to supply an
@@ -144,6 +192,22 @@ fn parse_statement(statement: &str) -> Option<Parsed> {
             column: unquote(tokens[column_index]),
         });
     }
+    if head(&["ALTER", "TABLE"]) && upper.get(3).map(String::as_str) == Some("DROP") {
+        // A `DROP [COLUMN]` discards data no derived strip can restore
+        // (0033 is the first carrier — the time-storage unification):
+        // recognized for the derivation's bookkeeping, unstrippable for
+        // the fixture (which names an [`ExtraStrip`] restoring the
+        // column schema-only).
+        let column_index = if upper.get(4).map(String::as_str) == Some("COLUMN") {
+            5
+        } else {
+            4
+        };
+        return upper.get(column_index).map(|_| Parsed::DropColumn {
+            table: unquote(tokens[2]),
+            column: unquote(tokens[column_index]),
+        });
+    }
     if head(&["ALTER", "TABLE"]) && upper.iter().any(|t| t == "RENAME") {
         return Some(Parsed::Unstrippable);
     }
@@ -168,8 +232,23 @@ fn unquote(name: &str) -> String {
 
 /// The derived strip statements for every migration above `target`,
 /// newest first. Recognized-but-unstrippable statements are skipped —
-/// their fixtures carry [`ExtraStrip`]s.
+/// their fixtures carry [`ExtraStrip`]s. A column the ledger itself
+/// drops above the target (the drop-column era, 0033 onward) loses its
+/// ADD inverse: the drop already removed it from the fixture database,
+/// and a second `DROP COLUMN` would fail the rewind — the grammar
+/// reads the ledger's whole segment, not statement-by-statement.
 fn mechanical_strips(target: i64) -> Vec<String> {
+    // The (table, column) pairs the ledger segment above `target`
+    // drops; their ADD inverses are dead.
+    let dropped: std::collections::HashSet<(String, String)> = MIGRATOR
+        .iter()
+        .filter(|m| m.version > target)
+        .flat_map(|m| statements(m.sql.as_ref()))
+        .filter_map(|statement| match parse_statement(&statement) {
+            Some(Parsed::DropColumn { table, column }) => Some((table, column)),
+            _ => None,
+        })
+        .collect();
     let mut strips = Vec::new();
     for migration in MIGRATOR.iter().filter(|m| m.version > target).rev() {
         for statement in statements(migration.sql.as_ref()) {
@@ -178,9 +257,12 @@ fn mechanical_strips(target: i64) -> Vec<String> {
                     strips.push(format!("DROP TABLE IF EXISTS {table}"));
                 }
                 Some(Parsed::AddColumn { table, column }) => {
+                    if dropped.contains(&(table.clone(), column.clone())) {
+                        continue;
+                    }
                     strips.push(format!("ALTER TABLE {table} DROP COLUMN {column}"));
                 }
-                Some(Parsed::Unstrippable) | None => {}
+                Some(Parsed::DropColumn { .. } | Parsed::Unstrippable) | None => {}
             }
         }
     }
@@ -257,12 +339,30 @@ mod tests {
     }
 
     /// The known benign shapes classify unstrippable, never
-    /// unrecognized: renames, data backfills, plain drops.
+    /// unrecognized: renames, data backfills, plain drops — including
+    /// the `ALTER TABLE … DROP [COLUMN]` shape 0033 introduced (the
+    /// grammar recognizes it so rewinding fixtures know to supply the
+    /// column-restoring [`ExtraStrip`]s; a derived strip cannot restore
+    /// dropped data).
     #[test]
     fn classifies_unstrippable_shapes() {
         assert_eq!(
             parse_statement("ALTER TABLE sync_status_new RENAME TO sync_status"),
             Some(Parsed::Unstrippable)
+        );
+        assert_eq!(
+            parse_statement("ALTER TABLE reflection_entries DROP COLUMN day"),
+            Some(Parsed::DropColumn {
+                table: "reflection_entries".to_owned(),
+                column: "day".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse_statement("ALTER TABLE reminder_rules      DROP COLUMN at_epoch_seconds"),
+            Some(Parsed::DropColumn {
+                table: "reminder_rules".to_owned(),
+                column: "at_epoch_seconds".to_owned(),
+            })
         );
         assert_eq!(
             parse_statement(
@@ -331,7 +431,12 @@ mod tests {
             );
             let count = ledger_statements
                 .iter()
-                .filter(|s| parse_statement(s) == Some(Parsed::Unstrippable))
+                .filter(|s| {
+                    matches!(
+                        parse_statement(s),
+                        Some(Parsed::Unstrippable | Parsed::DropColumn { .. })
+                    )
+                })
                 .count();
             if count > 0 {
                 unstrippable.push((migration.version, count));
@@ -344,7 +449,13 @@ mod tests {
         // plan's D-RW — a planned, cited edit; the CREATE INDEX
         // classifies Unstrippable and rewinding fixtures need no
         // ExtraStrip for it, the derived DROP TABLEs take the index
-        // with its table).
+        // with its table), 0033's eight (four UPDATE backfills + the
+        // four forced DROP COLUMNs of the time-storage unification's
+        // D-c3 — a planned, cited edit; the stage-1 plan's `(33, 4)`
+        // named the drops only, the canary's ledger-wide count includes
+        // the backfills; a fixture rewinding past 33 restores the
+        // dropped columns schema-only via [`TIME_STORAGE_DROPPED_COLUMNS`],
+        // the stage-1 plan D-c3.3).
         assert_eq!(
             unstrippable,
             vec![
@@ -355,7 +466,8 @@ mod tests {
                 (9, 1),
                 (16, 1),
                 (21, 1),
-                (32, 1)
+                (32, 1),
+                (33, 8)
             ],
             "the ledger's unstrippable-statement carriers changed; every \
              fixture rewinding past these versions needs its ExtraStrip \

@@ -112,6 +112,136 @@ async fn tasks_schema_matches_the_task_fields_manifest() {
     db.close().await;
 }
 
+/// The 0033 column sets are pinned exactly (the stage-1 plan's
+/// catalogue #3): the stamp pairs on the entry tables, the pause legs
+/// on habits, the journaling instant replacing the stored-window
+/// triple, and the text at-instant replacing the epoch column — no
+/// extras, no leftovers (the `paused_until`/`pause_until` near-name
+/// collision is deliberate and ruled; this pin is the typo net).
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // five pinned column sets are the pin's substance
+async fn migration_0033_column_sets_are_pinned() {
+    // The table-name probe (the PRAGMA argument cannot bind; the
+    // allowlist guard is the audit).
+    async fn columns(pool: &SqlitePool, table: &str) -> BTreeSet<String> {
+        // Audited: the table name is this test's own literal set (never
+        // user data) — PRAGMA cannot bind its argument.
+        assert!(
+            table.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            "table names are test literals"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA table_info({table})")))
+            .fetch_all(pool)
+            .await
+            .expect("table_info");
+        rows.iter()
+            .map(|row| row.get::<String, _>("name"))
+            .collect()
+    }
+    let mut db = FileDb::new().await;
+    let pool = SqlitePool::connect(&format!("sqlite://{}", db.path().display()))
+        .await
+        .expect("raw connection");
+    assert_eq!(
+        columns(&pool, "time_entries").await,
+        BTreeSet::from([
+            "entry_id".into(),
+            "task_id".into(),
+            "task_title".into(),
+            "start".into(),
+            "end".into(),
+            "created_at".into(),
+            "updated_at".into(),
+            "kind".into(),
+            "au_by".into(),
+            "ck_start".into(),
+            "start_by".into(),
+            "ck_end".into(),
+            "end_by".into(),
+        ]),
+    );
+    assert_eq!(
+        columns(&pool, "habit_time_entries").await,
+        BTreeSet::from([
+            "entry_id".into(),
+            "habit_id".into(),
+            "habit_title".into(),
+            "start".into(),
+            "end".into(),
+            "created_at".into(),
+            "updated_at".into(),
+            "au_by".into(),
+            "ck_start".into(),
+            "start_by".into(),
+            "ck_end".into(),
+            "end_by".into(),
+        ]),
+    );
+    assert_eq!(
+        columns(&pool, "habits").await,
+        BTreeSet::from([
+            "habit_id".into(),
+            "board_id".into(),
+            "title".into(),
+            "description".into(),
+            "target".into(),
+            "sort_order".into(),
+            "anchor_time".into(),
+            "anchor_day".into(),
+            "paused_until".into(),
+            "scheduled_days".into(),
+            "reminder".into(),
+            "ck_title".into(),
+            "ck_target".into(),
+            "ck_order".into(),
+            "ck_anchor_time".into(),
+            "ck_description".into(),
+            "ck_anchor_day".into(),
+            "ck_paused_until".into(),
+            "ck_scheduled_days".into(),
+            "ck_reminder".into(),
+            "ck_deleted".into(),
+            "deleted".into(),
+            "continued_from".into(),
+            "au_by".into(),
+            "pause_from".into(),
+            "pause_until".into(),
+        ]),
+    );
+    assert_eq!(
+        columns(&pool, "reflection_entries").await,
+        BTreeSet::from([
+            "entry_id".into(),
+            "cadence".into(),
+            "at".into(),
+            "text".into(),
+            "mood".into(),
+            "energy".into(),
+            "flags".into(),
+            "extra_flags".into(),
+            "created_at".into(),
+            "updated_at".into(),
+            "deleted".into(),
+        ]),
+    );
+    assert_eq!(
+        columns(&pool, "reminder_rules").await,
+        BTreeSet::from([
+            "rule_id".into(),
+            "task_id".into(),
+            "offset_seconds".into(),
+            "kind".into(),
+            "at_rfc3339".into(),
+            "insistence".into(),
+            "created_at".into(),
+            "updated_at".into(),
+            "au_by".into(),
+        ]),
+    );
+    pool.close().await;
+    db.close().await;
+}
+
 #[tokio::test]
 async fn insert_without_the_family_columns_inherits_epoch_defaults() {
     let mut db = FileDb::new().await;
@@ -174,6 +304,7 @@ fn sample_rule() -> taskboard_domain::recur::RecurRule {
         bound: taskboard_domain::recur::RecurBound::None,
         continued_from: None,
         paused_until: None,
+        pause_span: None,
     }
 }
 

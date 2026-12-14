@@ -264,6 +264,7 @@ pub(crate) fn fixture_habit(
         deleted: false,
         by: None,
         paused_until: None,
+        pause_span: None,
     }
 }
 

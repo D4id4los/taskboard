@@ -438,6 +438,7 @@ mod tests {
             deleted,
             paused_until: None,
             by: None,
+            pause_span: None,
         }
     }
 

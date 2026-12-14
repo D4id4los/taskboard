@@ -173,8 +173,8 @@ pub use reflection::{
     DEFAULT_TEMPLATES, HealthFlag, InvalidRating, InvalidReviewWindow, Rating,
     ReflectionAttributes, ReflectionEntry, ReflectionImport, ReflectionState, ReflectionTemplate,
     ReviewCadence, ReviewDue, ReviewWindow, UnknownHealthFlag, compose_reflection_text,
-    compose_reflection_text_with_notes, import_reflections, review_due, review_window, window_done,
-    window_misses,
+    compose_reflection_text_with_notes, entry_window, import_reflections, review_due,
+    review_window, window_done, window_misses,
 };
 pub use reflection_stats::{
     DayRatings, FlagOccurrences, RatingMean, WindowRatings, daily_rating_series, past_entries,

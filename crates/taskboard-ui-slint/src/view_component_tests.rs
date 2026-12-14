@@ -672,6 +672,7 @@ fn recur_editor_edit_preserves_series_identity() {
             bound: taskboard_domain::RecurBound::None,
             continued_from: Some(continued),
             paused_until: Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 24).unwrap()),
+            pause_span: None,
         });
         let (handle, mut commands) = handover_with(state, UiSettings::default().keymap);
         open_task_detail(&handle, task);
@@ -936,6 +937,7 @@ fn fixture_habit(board: taskboard_domain::BoardId) -> taskboard_domain::habit::H
         by: None,
 
         paused_until: None,
+        pause_span: None,
     }
 }
 

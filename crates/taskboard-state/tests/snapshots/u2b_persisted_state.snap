@@ -28,9 +28,7 @@ reflection:
     00000000-0000-0000-0000-00000000000a:
       id: 00000000-0000-0000-0000-00000000000a
       cadence: day
-      day: 2026-11-05
-      window_start: "2026-11-05T00:00:00Z"
-      window_end: "2026-11-06T00:00:00Z"
+      at: "2026-11-05T00:00:00Z"
       text: edited on the peer
       attributes:
         mood: ~

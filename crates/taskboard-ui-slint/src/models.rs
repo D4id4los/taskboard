@@ -1719,8 +1719,12 @@ fn push_review(
     let reflection_week = to_reflection(week_window, week_days);
     let reflection_month = to_reflection(month_window, month_days);
     let reflection_month_empty = reflection_month.empty;
-    let (reflection_rows, reflection_ids) =
-        rows_of_past_entries(&state.reflection, reflection_active, reflection_armed);
+    let (reflection_rows, reflection_ids) = rows_of_past_entries(
+        &state.reflection,
+        reflection_active,
+        reflection_armed,
+        calendar,
+    );
     tables.reflections = reflection_ids;
     let model = ReviewModel {
         week: to_window(&week_report.aggregate),
@@ -1826,13 +1830,21 @@ fn rows_of_past_entries(
     reflection: &taskboard_domain::ReflectionState,
     active: Option<taskboard_domain::ReflectionId>,
     armed: Option<taskboard_domain::ReflectionId>,
+    calendar: taskboard_domain::DayCalendar,
 ) -> (Vec<ReflectionRowModel>, Vec<taskboard_domain::ReflectionId>) {
     let entries = taskboard_domain::past_entries(reflection);
     let ids = entries.iter().map(|row| row.id).collect();
     let rows = entries
         .into_iter()
         .map(|row| ReflectionRowModel {
-            day: SharedString::from(row.day.to_string()),
+            // The ledger's day label derives at read on the viewing
+            // device's calendar (D7 — the row stores the journaling
+            // instant only).
+            day: SharedString::from(
+                taskboard_domain::entry_window(row, calendar)
+                    .day()
+                    .to_string(),
+            ),
             cadence: SharedString::from(row.cadence.text_form()),
             text: SharedString::from(row.text.clone()),
             mood: row.attributes.mood.map_or_else(SharedString::new, |r| {
@@ -5426,6 +5438,7 @@ mod tests {
             bound: taskboard_domain::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         });
         // A fresh open head (reference today at the epoch calendar) is
         // not stale: neutral tone, append-last after importance.
@@ -6026,6 +6039,7 @@ mod tests {
                     deleted: false,
                     by: None,
                     paused_until: None,
+                    pause_span: None,
                 },
             );
             id
@@ -6047,6 +6061,8 @@ mod tests {
                     updated_at: epoch(),
                     kind: taskboard_domain::tracking::TimeEntryKind::Work,
                     by: None,
+                    start_stamp: None,
+                    end_stamp: None,
                 },
             );
         }
@@ -6693,6 +6709,7 @@ mod tests {
                     deleted: false,
                     by: None,
                     paused_until: None,
+                    pause_span: None,
                 };
                 state.habits.habits.insert(habit.id, habit);
 
@@ -6752,6 +6769,7 @@ mod tests {
                     deleted: false,
                     by: None,
                     paused_until: None,
+                    pause_span: None,
                 };
                 state.habits.habits.insert(habit_id, habit);
 
@@ -7054,6 +7072,8 @@ mod tests {
                 updated_at: epoch(),
                 kind: taskboard_domain::tracking::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
         let verb = presentation::detail_tracking_verb(&state, Some(t.id));
@@ -7132,6 +7152,8 @@ mod tests {
             updated_at: end.unwrap_or(start),
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -7463,9 +7485,9 @@ mod tests {
         let mut row = taskboard_domain::ReflectionEntry {
             id: taskboard_domain::ReflectionId::from_uuid(uuid::Uuid::from_u128(raw)),
             cadence: taskboard_domain::ReviewCadence::Day,
-            day: start.date_naive(),
-            window_start: start,
-            window_end: start + chrono::TimeDelta::try_hours(24).unwrap(),
+            // Journaled at the old fixture's window opening: the
+            // derived day label equals the old stored label.
+            at: start,
             text: format!("entry {raw}"),
             attributes: taskboard_domain::ReflectionAttributes::default(),
             created_at: start + chrono::TimeDelta::try_hours(25).unwrap(),
@@ -7615,7 +7637,13 @@ mod tests {
             let model = handle.window().get_review_model();
             assert_eq!(model.reflection_rows.row_count(), 1);
             let row = model.reflection_rows.row_data(0).expect("row");
-            assert_eq!(row.day, older.day.to_string(), "the stored label verbatim");
+            assert_eq!(
+                row.day,
+                taskboard_domain::entry_window(&older, calendar())
+                    .day()
+                    .to_string(),
+                "the derived label verbatim"
+            );
 
             // A journal verb between passes: one entry added, one
             // tombstoned — the ledger tracks the live set newest-first.

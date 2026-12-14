@@ -4385,6 +4385,7 @@ mod tests {
                 by: None,
 
                 paused_until: None,
+                pause_span: None,
             },
         );
         // The delivered key is the window's anchor reading (the same
@@ -4517,6 +4518,8 @@ mod tests {
                 updated_at: now - TimeDelta::minutes(20),
                 kind: taskboard_domain::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
         state.reminders.deliveries.insert(ReminderDelivery {
@@ -5126,6 +5129,8 @@ mod tests {
             updated_at: end.unwrap_or(start),
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -7919,6 +7924,7 @@ mod recur_badge_tests {
             bound,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -7983,6 +7989,7 @@ mod recur_badge_tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         let mut counts = std::collections::BTreeMap::new();
         // Under quota, in grace: the make-up points at yesterday's
@@ -9295,6 +9302,8 @@ mod tracking_pill_and_labels_rows_tests {
             updated_at: now,
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         state.tracking.entries.insert(entry.id, entry);
         assert!(tracked_card(&state, id(1)));
@@ -9380,7 +9389,8 @@ pub fn review_done_day(
     reflection
         .live_entries()
         .any(|entry| {
-            entry.cadence == taskboard_domain::ReviewCadence::Day && entry.day == latest_closed
+            entry.cadence == taskboard_domain::ReviewCadence::Day
+                && calendar.calendar_date(entry.at) == latest_closed
         })
         .then_some(latest_closed)
 }
@@ -9600,6 +9610,7 @@ mod habit_history_tests {
             continued_from: None,
             deleted: false,
             by: None,
+            pause_span: None,
         };
         (
             habit,
@@ -10069,6 +10080,7 @@ mod habit_section_tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -10198,6 +10210,7 @@ mod habit_section_tests {
                 bound: taskboard_domain::recur::RecurBound::None,
                 continued_from: None,
                 paused_until: None,
+                pause_span: None,
             }),
             kind: taskboard_domain::entities::TaskKind::Standard,
             archived: false,
@@ -10406,6 +10419,7 @@ mod habit_section_tests {
             deleted: false,
             by: None,
             paused_until: None,
+            pause_span: None,
         };
         state.habits.habits.insert(foreign, foreign_habit);
         let ids: Vec<_> = {
@@ -10455,6 +10469,7 @@ mod habit_section_tests {
                 deleted: false,
                 by: None,
                 paused_until: None,
+                pause_span: None,
             };
             state.habits.habits.insert(habit.id, habit);
         }
@@ -10479,6 +10494,8 @@ mod habit_section_tests {
             updated_at: start,
             kind,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -10561,6 +10578,8 @@ mod habit_section_tests {
                 updated_at: OVERLAY_T0,
                 kind: *kind,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             };
             entries.insert(e.id, e);
         }
@@ -10574,6 +10593,8 @@ mod habit_section_tests {
             updated_at: OVERLAY_T0,
             kind: open_kind,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         open.created_at = open.start;
         open.updated_at = open.start;
@@ -10822,6 +10843,8 @@ mod track_surfaces_tests {
             updated_at: ts(0),
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -11481,6 +11504,7 @@ mod recur_editor_seeding_tests {
             bound,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -11880,6 +11904,7 @@ mod recur_editor_validity_tests {
             bound: RecurBound::None,
             continued_from: Some(continued),
             paused_until: Some(date(2026, 12, 24)),
+            pause_span: None,
         });
         let rule =
             assemble_recur_draft(&RecurEditorState::fresh(), &ruled, calendar(), now()).unwrap();
@@ -12363,6 +12388,7 @@ mod chip_ink_tests {
             deleted: false,
             by: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -12715,6 +12741,8 @@ mod chip_ink_tests {
                 updated_at: now,
                 kind: taskboard_domain::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
 
@@ -12783,6 +12811,8 @@ mod chip_ink_tests {
                 created_at: now - TimeDelta::minutes(10),
                 updated_at: now,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             }
         };
         // h2 runs (open entry); h1's only entry is closed.
@@ -12899,6 +12929,8 @@ mod chip_ink_tests {
                 created_at: now - TimeDelta::minutes(10),
                 updated_at: now - TimeDelta::minutes(10),
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
         assert_eq!(
@@ -12924,6 +12956,8 @@ mod chip_ink_tests {
                 updated_at: now - TimeDelta::minutes(2),
                 kind: taskboard_domain::tracking::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
         assert_eq!(
@@ -12950,6 +12984,8 @@ mod chip_ink_tests {
                 created_at: now - TimeDelta::minutes(1),
                 updated_at: now - TimeDelta::minutes(1),
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
         assert_eq!(
@@ -13049,20 +13085,16 @@ mod chip_ink_tests {
             .expect("instant");
         let yesterday = chrono::NaiveDate::from_ymd_opt(2026, 12, 2).expect("date");
         let older = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).expect("date");
-        let win = taskboard_domain::review_window(
-            taskboard_domain::ReviewCadence::Day,
-            yesterday,
-            calendar,
-        );
         let mk = |id: u128,
                   cadence: taskboard_domain::ReviewCadence,
                   day: chrono::NaiveDate,
                   deleted: bool| taskboard_domain::ReflectionEntry {
             id: taskboard_domain::ReflectionId::from_uuid(uuid::Uuid::from_u128(id)),
             cadence,
-            day,
-            window_start: win.start(),
-            window_end: win.end(),
+            // Journaled at the fixture day's first instant: the derived
+            // day label equals `day` (zero drift with the old stored
+            // label; the day-distinct cases stay day-distinct).
+            at: calendar.day_first_instant(day),
             text: "ok".to_owned(),
             attributes: taskboard_domain::ReflectionAttributes::default(),
             created_at: now,

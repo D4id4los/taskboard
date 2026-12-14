@@ -198,6 +198,7 @@ fn us2_s1_pill_click_habit_lands_today_habits_row() {
         deleted: false,
         paused_until: None,
         by: None,
+        pause_span: None,
     };
     let habit_id = habit.id;
     state.habits.habits.insert(habit_id, habit);
@@ -211,6 +212,8 @@ fn us2_s1_pill_click_habit_lands_today_habits_row() {
         created_at: now,
         updated_at: now,
         by: None,
+        start_stamp: None,
+        end_stamp: None,
     };
     state.habits.time_log.insert(entry.id, entry);
 

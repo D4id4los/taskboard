@@ -521,6 +521,8 @@ mod tests {
             updated_at: start,
             kind,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 

@@ -81,6 +81,7 @@ fn grid_fixture() -> taskboard_domain::AppState {
         deleted: false,
         paused_until: None,
         by: None,
+        pause_span: None,
     };
     state.habits.habits.insert(habit.id, habit);
     state

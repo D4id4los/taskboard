@@ -1623,6 +1623,8 @@ fn the_track_entries_golden_holds() {
                         updated_at: start,
                         kind: taskboard_domain::tracking::TimeEntryKind::Work,
                         by: None,
+                        start_stamp: None,
+                        end_stamp: None,
                     },
                 );
             };
@@ -1888,16 +1890,14 @@ fn the_review_ledger_golden_holds() {
                 None,
             );
             // The reflection sections (#623 slice B): one rated Day
-            // entry anchored to the same pinned instant — its stored
-            // window_start sits inside both trailing windows and the
-            // running day's bucket, so the sections and the journal
+            // entry anchored to the same pinned instant — its
+            // journaling instant sits inside both trailing windows and
+            // the running day's bucket, so the sections and the journal
             // row render deterministically under the frozen clock.
             let mut journal = taskboard_domain::ReflectionEntry {
                 id: taskboard_domain::ReflectionId::from_uuid(uuid::Uuid::from_u128(0x623)),
                 cadence: taskboard_domain::ReviewCadence::Day,
-                day: (now - chrono::TimeDelta::try_hours(3).unwrap()).date_naive(),
-                window_start: now - chrono::TimeDelta::try_hours(3).unwrap(),
-                window_end: now + chrono::TimeDelta::try_hours(21).unwrap(),
+                at: now - chrono::TimeDelta::try_hours(3).unwrap(),
                 text: "Refit plan held; the reading nook is done.".to_owned(),
                 attributes: taskboard_domain::ReflectionAttributes::default(),
                 created_at: now,
@@ -2938,6 +2938,7 @@ fn stage_daily_series_on_first_task(state: &mut taskboard_domain::AppState) {
         bound: taskboard_domain::RecurBound::None,
         continued_from: None,
         paused_until: None,
+        pause_span: None,
     });
 }
 
@@ -3220,6 +3221,7 @@ fn wave2_habits_state() -> taskboard_domain::AppState {
             deleted: false,
             paused_until: None,
             by: None,
+            pause_span: None,
         };
         let id = habit.id;
         state.habits.habits.insert(id, habit);

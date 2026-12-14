@@ -9710,6 +9710,7 @@ mod edit_recur_tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -10347,6 +10348,7 @@ mod edit_recur_tests {
             deleted: false,
             by: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 

@@ -43,6 +43,8 @@ fn seed_closed_entry(state: &mut AppState, task: taskboard_domain::TaskId) {
             updated_at: end,
             kind: TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         },
     );
 }
@@ -252,6 +254,7 @@ fn seed_habit_with_target(state: &mut AppState, target: HabitTarget) {
         deleted: false,
         by: None,
         paused_until: None,
+        pause_span: None,
     };
     state.habits.habits.insert(habit.id, habit);
 }

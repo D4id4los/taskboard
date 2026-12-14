@@ -580,3 +580,57 @@ The one genuine scope delta — the CLI consumer patch (D-c9) — is
 mandated by the parent §2's own "minimal consumer patches that keep
 the workspace building" clause and changes no CLI behaviour beyond
 the ruled D7 re-keying; it is recorded, not asked.
+
+## 10. Stage-2 amendments (2026-12-14, recorded during implementation)
+
+Corrections discovered while implementing; the §D-c1..D-c12 decisions
+above stand except where a paragraph below amends it. Nothing here
+re-opens a ruled parent decision.
+
+1. **The "No UI consumer" anchor (§0, D-c9's verification) was wrong.**
+   The stage-1 grep missed `\.day` reads on domain `ReflectionEntry` in
+   `taskboard-ui-slint`: `src/presentation.rs` `review_done_day`
+   (production) and `src/models.rs` `rows_of_past_entries` (the
+   ledger's day label, production) both consumed the removed `day`
+   field, plus seven test-fixture construction sites. The dispatcher
+   sanctioned the derive-at-read swaps (the D-c9 mechanism, no new UI
+   surface): `review_done_day` compares
+   `calendar.calendar_date(entry.at) == latest_closed`; the ledger label
+   derives via `entry_window(row, calendar)` with the refresh's
+   calendar; the fixtures mint `at` instants with the zero-drift
+   posture. `taskboard-sync-files/src/journal.rs` and
+   `taskboard-sync-files-nextcloud/src/actor.rs` test fixtures
+   additionally needed the mechanical reshape (outside the §D-c9 set;
+   also sanctioned).
+
+2. **D-c4's fallback named a nonexistent column.** The habits table has
+   no `updated_at` (0017's DDL carries per-field `ck_*` clocks only).
+   The implemented NULL-`ck_paused_until` fallback mints `pause_from`
+   at the row's newest written per-field clock (decoded Rust-side,
+   maxed, epoch-valued columns skipped) — never the epoch, per D-c4's
+   own invariant. Documented at the remap site (repo.rs).
+
+3. **D-c3's canary pin arithmetic.** The plan pinned `(33, 4)` (the
+   four DROP COLUMNs); the canary's ledger-wide count includes the four
+   UPDATE backfills of the same file, so the pin is `(33, 8)`. The
+   column-restoring ExtraStrips are also window-scoped (a rewind below
+   a table's birth must not run the restore — the replayed creator
+   re-adds the column itself): full set for targets `22..=32`, the
+   reminder-only strip for `20..=21` (`rewind.rs`).
+
+4. **The rewind grammar learned the ledger's drops.** 0033's DROP
+   COLUMNs make the historical ADD inverses dead (a second DROP COLUMN
+   would fail the rewind): `mechanical_strips` collects the segment's
+   DropColumn pairs and suppresses their ADD inverses. The `Parsed`
+   grammar grew the structured `DropColumn` variant (recognized,
+   counted unstrippable, non-invertible).
+
+5. **Commit structure.** The stage-1 plan's commit flow assumed the
+   domain struct halves (FieldStamp/PauseSpan) landing before the
+   migration commit. The storage codecs bridge them (the decode
+   constructs the domain rows; the migration changes the schema the
+   codecs read), so the struct halves, the migration, the codecs, and
+   every compile-forced consumer patch are ONE atomic green commit —
+   the stage-1 plan's own migration-commit atomicity (D-c3's "same
+   commit" law) forced it. Commit C (the precision opts) landed
+   separately.

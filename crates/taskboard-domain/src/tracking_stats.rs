@@ -191,6 +191,8 @@ mod tests {
             updated_at: ts(100),
             kind,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 

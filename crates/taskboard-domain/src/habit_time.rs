@@ -21,6 +21,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{AuthorId, HabitId, HabitTimeEntryId};
+use crate::tracking::FieldStamp;
 
 /// One habit time entry (the [`crate::tracking::TimeEntry`] shape,
 /// habit-keyed, no `kind` — D-2 of the plan: no break-reminder consumer
@@ -62,6 +63,18 @@ pub struct HabitTimeEntry {
     /// nobody".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<AuthorId>,
+    /// The start leg's own write stamp (the
+    /// [`crate::tracking::TimeEntry::start_stamp`] twin; `FieldStamp`
+    /// defined once in `tracking.rs`, the D15 single-source law).
+    /// `None` = pre-unification row or a `None`-stamp write; the read
+    /// law synthesizes from the row's true last write. Chunk-1 inert:
+    /// no planner writes them, no consumer reads them yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_stamp: Option<FieldStamp>,
+    /// The end leg's own write stamp; `None` = synthesized, see
+    /// [`HabitTimeEntry::start_stamp`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_stamp: Option<FieldStamp>,
 }
 
 impl HabitTimeEntry {
@@ -69,6 +82,27 @@ impl HabitTimeEntry {
     #[must_use]
     pub fn is_open(&self) -> bool {
         self.end.is_none()
+    }
+
+    /// The start leg's effective write stamp: the stored stamp passes
+    /// through; `None` ranks the leg at the row's true last write —
+    /// the task-side synthesis law, one helper per family (D8/D15).
+    #[must_use]
+    pub fn effective_start_stamp(&self) -> FieldStamp {
+        self.start_stamp.clone().unwrap_or(FieldStamp {
+            clock: self.updated_at,
+            by: self.by,
+        })
+    }
+
+    /// The end leg's effective write stamp; the synthesis law of
+    /// [`HabitTimeEntry::effective_start_stamp`] verbatim.
+    #[must_use]
+    pub fn effective_end_stamp(&self) -> FieldStamp {
+        self.end_stamp.clone().unwrap_or(FieldStamp {
+            clock: self.updated_at,
+            by: self.by,
+        })
     }
 
     /// Duration as of `now`: `end.unwrap_or(now) − start`, clamped at
@@ -129,7 +163,42 @@ mod tests {
             created_at: ts(100),
             updated_at: ts(100),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
+    }
+
+    /// The synthesis law's habit twin (D8): passthrough and the
+    /// `(updated_at, by)` fallback, the task-side test verbatim.
+    #[test]
+    fn effective_stamps_pass_through_or_synthesize_from_the_row_write() {
+        let author = || {
+            let mut bytes = [0u8; 16];
+            bytes[15] = 7;
+            AuthorId::from_uuid(uuid::Uuid::from_bytes(bytes))
+        };
+        let stamp = FieldStamp {
+            clock: ts(500),
+            by: Some(author()),
+        };
+        let mut row = entry(1, 1_000, Some(2_000));
+        row.updated_at = ts(2_500);
+        row.by = Some(author());
+        row.start_stamp = Some(stamp.clone());
+        row.end_stamp = Some(stamp.clone());
+        assert_eq!(row.effective_start_stamp(), stamp);
+        assert_eq!(row.effective_end_stamp(), stamp);
+
+        row.start_stamp = None;
+        row.end_stamp = None;
+        assert_eq!(
+            row.effective_start_stamp(),
+            FieldStamp {
+                clock: ts(2_500),
+                by: Some(author()),
+            },
+            "None synthesizes from the row's true last write"
+        );
     }
 
     #[test]
@@ -141,6 +210,10 @@ mod tests {
         assert!(
             json.contains("\"end\":null"),
             "the open row serializes its null end"
+        );
+        assert!(
+            !json.contains("start_stamp") && !json.contains("end_stamp"),
+            "an unstamped row's JSON carries no stamp keys (D-c10 byte shape)"
         );
     }
 

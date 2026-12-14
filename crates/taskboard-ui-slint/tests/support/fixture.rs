@@ -183,9 +183,7 @@ pub fn add_reflection(
     let entry = taskboard_domain::ReflectionEntry {
         id: taskboard_domain::ReflectionId::from_uuid(uuid::Uuid::now_v7()),
         cadence: taskboard_domain::ReviewCadence::Day,
-        day: window.day(),
-        window_start: window.start(),
-        window_end: window.end(),
+        at: window.start(),
         text: text.to_owned(),
         attributes,
         created_at: now,
@@ -248,6 +246,8 @@ pub fn add_open_entry(
             updated_at: start,
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         },
     );
     id
@@ -330,6 +330,8 @@ pub fn add_completed_task(
                 updated_at: end,
                 kind: taskboard_domain::tracking::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
     }
@@ -645,9 +647,7 @@ pub fn golden_state_at(now: chrono::DateTime<chrono::Utc>) -> (Fixture, AppState
     let entry = taskboard_domain::ReflectionEntry {
         id: taskboard_domain::ReflectionId::from_uuid(uuid::Uuid::now_v7()),
         cadence: taskboard_domain::ReviewCadence::Day,
-        day: window.day(),
-        window_start: window.start(),
-        window_end: window.end(),
+        at: window.start(),
         text: String::new(),
         attributes: taskboard_domain::ReflectionAttributes::default(),
         created_at: now,
@@ -750,6 +750,7 @@ pub fn golden_state_enriched_at(now: chrono::DateTime<chrono::Utc>) -> (Fixture,
         bound: taskboard_domain::RecurBound::None,
         continued_from: None,
         paused_until: None,
+        pause_span: None,
     });
     state.tasks.insert(task2_id, task2);
 
@@ -930,9 +931,7 @@ pub fn today_overdue_state_at(
     let entry = taskboard_domain::ReflectionEntry {
         id: taskboard_domain::ReflectionId::from_uuid(uuid::Uuid::now_v7()),
         cadence: taskboard_domain::ReviewCadence::Day,
-        day: window.day(),
-        window_start: window.start(),
-        window_end: window.end(),
+        at: window.start(),
         text: String::new(),
         attributes: taskboard_domain::ReflectionAttributes::default(),
         created_at: now,

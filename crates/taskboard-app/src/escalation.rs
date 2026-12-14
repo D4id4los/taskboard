@@ -1623,6 +1623,7 @@ mod tests {
                 by: None,
 
                 paused_until: None,
+                pause_span: None,
             },
         );
         let occurrence = T0 - chrono::TimeDelta::try_minutes(30).expect("30 min"); // the window's anchor reading (00:30, midnight day start)

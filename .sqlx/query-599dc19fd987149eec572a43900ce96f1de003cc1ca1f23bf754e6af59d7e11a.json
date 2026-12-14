@@ -1,0 +1,146 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT entry_id, cadence, at, text,\n                      mood, energy, flags, extra_flags, created_at, updated_at,\n                      deleted as \"deleted: bool\"\n               FROM reflection_entries ORDER BY entry_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "entry_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "entry_id"
+          }
+        }
+      },
+      {
+        "name": "cadence",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "cadence"
+          }
+        }
+      },
+      {
+        "name": "at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "name": "text",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "name": "mood",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "mood"
+          }
+        }
+      },
+      {
+        "name": "energy",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "energy"
+          }
+        }
+      },
+      {
+        "name": "flags",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "flags"
+          }
+        }
+      },
+      {
+        "name": "extra_flags",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "extra_flags"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "deleted: bool",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "reflection_entries",
+            "name": "deleted"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "599dc19fd987149eec572a43900ce96f1de003cc1ca1f23bf754e6af59d7e11a"
+}

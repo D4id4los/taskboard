@@ -46,6 +46,7 @@ fn state_habit_at(
         deleted: false,
         paused_until: None,
         by: None,
+        pause_span: None,
     };
     let id = habit.id;
     state.habits.habits.insert(habit.id, habit);
@@ -953,6 +954,7 @@ fn us7_s1_search_mounts_tombstone_history_row() {
         deleted: true,
         paused_until: None,
         by: None,
+        pause_span: None,
     };
     ghost.clocks = HabitClocks::all(fixture::PINNED_NOW);
     state.habits.habits.insert(ghost.id, ghost);
@@ -992,6 +994,7 @@ fn us7_s2_dialog_projects_tombstoned_log() {
             deleted: true,
             paused_until: None,
             by: None,
+            pause_span: None,
         },
     );
     // The retained log (the "log outlives" fact): one window row the
@@ -1039,6 +1042,7 @@ fn us7_s3_dialog_cancel_writes_nothing() {
             deleted: true,
             paused_until: None,
             by: None,
+            pause_span: None,
         },
     );
     run(state, false, move |harness| {
@@ -1280,6 +1284,7 @@ fn us8_state(board: taskboard_domain::BoardId) -> (AppState, HabitId) {
         deleted: false,
         paused_until: None,
         by: None,
+        pause_span: None,
     };
     let id = habit.id;
     state.habits.habits.insert(id, habit);
@@ -1836,6 +1841,7 @@ pub(crate) fn state_habit_weekly(
         deleted: false,
         paused_until: None,
         by: None,
+        pause_span: None,
     };
     let id = habit.id;
     state.habits.habits.insert(habit.id, habit);

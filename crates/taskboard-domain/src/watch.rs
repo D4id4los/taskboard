@@ -832,6 +832,7 @@ mod tests {
             deleted,
             by: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -859,9 +860,7 @@ mod tests {
         crate::reflection::ReflectionEntry {
             id: ReflectionId::from_uuid(Uuid::from_u128(raw)),
             cadence: crate::reflection::ReviewCadence::Week,
-            day: chrono::NaiveDate::from_ymd_opt(2026, 12, 13).unwrap(),
-            window_start: stamp,
-            window_end: stamp,
+            at: stamp,
             text: String::new(),
             attributes: crate::reflection::ReflectionAttributes::default(),
             created_at: stamp,

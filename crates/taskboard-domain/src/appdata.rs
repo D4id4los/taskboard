@@ -3965,6 +3965,7 @@ mod tests {
             bound: crate::recur::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         };
         task.recur = Some(rule.clone());
         task.clocks.recur = ts(2_000);
@@ -4860,6 +4861,8 @@ mod tests {
             updated_at: ts(110),
             kind: TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         let entries = std::collections::BTreeMap::from([(entry.id, entry.clone())]);
         let emitted = time_entries_for(
@@ -5156,6 +5159,8 @@ mod tests {
             updated_at: ts(start + 10),
             kind: crate::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -6258,6 +6263,7 @@ mod habit_section_tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -7027,6 +7033,8 @@ mod author_by_tests {
             created_at: ts(100),
             updated_at: ts(start + 60),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -7092,6 +7100,7 @@ mod author_by_tests {
             deleted: false,
             by: None,
             paused_until: None,
+            pause_span: None,
         };
         let habits = BTreeMap::from([(habit.id, habit)]);
         let now = ts(10_000_000);
@@ -7656,6 +7665,7 @@ mod habit_events_codec_tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         let mut foreign = mine.clone();
         foreign.id = crate::ids::HabitId::from(uuid::Uuid::from_u128(0x43));
@@ -8807,6 +8817,8 @@ mod mutation_kill_tests {
             updated_at: ts(1_100),
             kind: crate::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -8858,6 +8870,7 @@ mod mutation_kill_tests {
             continued_from: None,
             deleted: false,
             by: None,
+            pause_span: None,
         }
     }
 
@@ -8875,6 +8888,8 @@ mod mutation_kill_tests {
             created_at: ts(100),
             updated_at: ts(start + 60),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 

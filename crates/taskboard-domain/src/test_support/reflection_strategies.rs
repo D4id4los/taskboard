@@ -6,7 +6,6 @@
 
 use std::collections::BTreeSet;
 
-use chrono::NaiveDate;
 use proptest::prelude::*;
 
 use crate::ids::ReflectionId;
@@ -57,9 +56,10 @@ fn cadence_strategy() -> impl Strategy<Value = ReviewCadence> {
     ])
 }
 
-/// A whole entry with an arbitrary id. The window is structurally
-/// unconstrained (the import never re-mints windows — stored rows are
-/// data); `updated_at >= created_at`.
+/// A whole entry with an arbitrary id. The journaling instant is
+/// structurally unconstrained (the window derives at read — the row
+/// stores the instant, the time-storage unification's D7);
+/// `updated_at >= created_at`.
 pub fn reflection_entry_strategy() -> impl Strategy<Value = ReflectionEntry> {
     reflection_id_strategy().prop_flat_map(reflection_entry_with_id)
 }
@@ -68,11 +68,10 @@ pub fn reflection_entry_strategy() -> impl Strategy<Value = ReflectionEntry> {
 ///
 /// # Panics
 ///
-/// Never: the date and duration arithmetic is bounded by the ranges.
+/// Never: the duration arithmetic is bounded by the range.
 pub fn reflection_entry_with_id(id: ReflectionId) -> impl Strategy<Value = ReflectionEntry> {
     (
         cadence_strategy(),
-        1_u64..=40_000,
         timestamp_strategy(),
         string_strategy(),
         reflection_attributes_strategy(),
@@ -81,32 +80,15 @@ pub fn reflection_entry_with_id(id: ReflectionId) -> impl Strategy<Value = Refle
         any::<bool>(),
     )
         .prop_map(
-            move |(
+            move |(cadence, at, text, attributes, created_at, bump, deleted)| ReflectionEntry {
+                id,
                 cadence,
-                day_offset,
-                window_start,
+                at,
                 text,
                 attributes,
                 created_at,
-                bump,
+                updated_at: created_at + chrono::TimeDelta::try_seconds(bump).expect("bounded"),
                 deleted,
-            )| {
-                let day = NaiveDate::from_ymd_opt(1972, 1, 1)
-                    .expect("epoch date")
-                    .checked_add_days(chrono::Days::new(day_offset))
-                    .expect("bounded");
-                ReflectionEntry {
-                    id,
-                    cadence,
-                    day,
-                    window_start,
-                    window_end: window_start + chrono::TimeDelta::try_hours(24).expect("24h"),
-                    text,
-                    attributes,
-                    created_at,
-                    updated_at: created_at + chrono::TimeDelta::try_seconds(bump).expect("bounded"),
-                    deleted,
-                }
             },
         )
 }

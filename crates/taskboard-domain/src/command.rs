@@ -3043,6 +3043,8 @@ pub fn plan_command(
                 updated_at: now,
                 kind: *kind,
                 by: author,
+                start_stamp: None,
+                end_stamp: None,
             };
             let mut actions: Vec<PersistenceAction> = closed_rows
                 .iter()
@@ -3177,6 +3179,8 @@ pub fn plan_command(
                 created_at: now,
                 updated_at: now,
                 by: author,
+                start_stamp: None,
+                end_stamp: None,
             };
             let mut actions: Vec<PersistenceAction> = closed_task_rows
                 .iter()
@@ -3270,6 +3274,8 @@ pub fn plan_command(
                 updated_at: now,
                 kind: *kind,
                 by: author,
+                start_stamp: None,
+                end_stamp: None,
             };
             Ok(CommandPlan {
                 actions: vec![
@@ -3376,6 +3382,7 @@ pub fn plan_command(
                 by: author,
 
                 paused_until: None,
+                pause_span: None,
             };
             Ok(CommandPlan {
                 actions: vec![
@@ -3968,8 +3975,10 @@ pub fn plan_command(
             // P-7): a malformed payload is a typed rejection even when
             // the record would have been empty. The planner is
             // calendar-blind (D-J6): the window is caller data,
-            // validated structurally through the mint.
-            let minted = ReviewWindow::try_new(*cadence, *day, window.0, window.1)
+            // validated structurally through the mint. The validation
+            // stays live one more chunk (chunk 2 removes the payload
+            // legs + this rejection together, the stage-1 plan D-c7).
+            ReviewWindow::try_new(*cadence, *day, window.0, window.1)
                 .map_err(|_| CommandError::InvalidReviewWindow)?;
             let mood_rating = mood
                 .map(Rating::try_new)
@@ -3992,11 +4001,12 @@ pub fn plan_command(
             let entry = ReflectionEntry {
                 id,
                 cadence: *cadence,
-                // Label and instants stored verbatim from the minted
-                // window — device-local data, never re-derived at read.
-                day: minted.day(),
-                window_start: minted.start(),
-                window_end: minted.end(),
+                // The interim mint (the stage-1 plan D-c7): the row
+                // stores the journaling instant (`at = now`) and the
+                // payload's day/window legs are ignored — the window
+                // derives at read on the reading device's calendar
+                // (`entry_window`, D7). Chunk 2 removes the legs.
+                at: now,
                 text: text.clone(),
                 attributes: ReflectionAttributes {
                     mood: mood_rating,
@@ -4183,6 +4193,7 @@ pub fn plan_command(
                 by: author,
 
                 paused_until: None,
+                pause_span: None,
             };
             Ok(CommandPlan {
                 actions: vec![
@@ -4232,6 +4243,7 @@ pub fn plan_command(
                 bound: RecurBound::None,
                 continued_from: Some(*id),
                 paused_until: None,
+                pause_span: None,
             };
             let order = app
                 .tasks_in_stack(target_stack)
@@ -10858,6 +10870,8 @@ mod tests {
             updated_at: ts(T0 - 120),
             kind: crate::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -11777,13 +11791,13 @@ mod tests {
                 created_at: ts(T0 - 600),
                 updated_at: ts(T0 - 500),
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             };
         let reflection = crate::reflection::ReflectionEntry {
             id: raw_id(7_902),
             cadence: crate::reflection::ReviewCadence::Day,
-            day: chrono::NaiveDate::from_ymd_opt(2026, 11, 20).expect("valid"),
-            window_start: ts(T0),
-            window_end: ts(T0 + 3_600),
+            at: ts(T0),
             text: "r".into(),
             attributes: crate::reflection::ReflectionAttributes::default(),
             created_at: ts(T0),
@@ -12182,6 +12196,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -13837,6 +13852,7 @@ mod tests {
                 bound: crate::recur::RecurBound::None,
                 continued_from: None,
                 paused_until: None,
+                pause_span: None,
             });
             task.duedate = Some(ts(T0 - 3_600));
         }
@@ -14175,16 +14191,17 @@ mod tests {
 
     fn reflection_app(deleted: bool) -> AppState {
         let (mut app, _outbox) = base();
-        let (day, window) = reflection_window();
+        let (_day, window) = reflection_window();
         let id = crate::ids::ReflectionId::from(uuid::Uuid::from_u128(700));
         app.reflection.entries.insert(
             id,
             crate::reflection::ReflectionEntry {
                 id,
                 cadence: crate::reflection::ReviewCadence::Day,
-                day,
-                window_start: window.0,
-                window_end: window.1,
+                // Journaled at the old window's opening instant: the
+                // derived window equals the pre-round stored window
+                // (zero drift).
+                at: window.0,
                 text: "original".into(),
                 attributes: crate::reflection::ReflectionAttributes {
                     mood: crate::reflection::Rating::try_new(3).ok(),
@@ -14210,7 +14227,7 @@ mod tests {
     }
 
     #[test]
-    fn record_reflection_mints_the_row_with_now_clocks_and_verbatim_window() {
+    fn record_reflection_mints_at_and_not_the_window_legs() {
         let (app, outbox) = base();
         let ids = CountingIds::new();
         let mut command = record_command("shipped the review");
@@ -14243,10 +14260,24 @@ mod tests {
         let CommandOutcome::ReflectionRecorded { entry } = plan.outcome else {
             panic!("wrong receipt");
         };
-        let (day, window) = reflection_window();
-        assert_eq!(entry.day, day, "the label stores verbatim");
-        assert_eq!(entry.window_start, window.0, "byte-equal instants");
-        assert_eq!(entry.window_end, window.1);
+        let (day, _window) = reflection_window();
+        assert_eq!(
+            entry.at,
+            now(),
+            "the journaling instant is the planner's now"
+        );
+        // The interim mint ignores the payload legs: the row's window
+        // is the one its own instant derives on the reading calendar,
+        // never the caller-supplied window (chunk 2 removes the legs;
+        // the zero-drift pin against the old mint arithmetic lives in
+        // `reflection::derived_window_reproduces_the_old_mint_arithmetic`).
+        let derived = crate::reflection::entry_window(&entry, test_day());
+        assert_eq!(derived.day(), test_day().calendar_date(now()));
+        assert_ne!(
+            derived.day(),
+            day,
+            "the payload's day leg does not reach the row"
+        );
         assert_eq!(entry.created_at, now(), "clocks are the planner's now");
         assert_eq!(entry.updated_at, now());
         assert_eq!(entry.cadence, crate::reflection::ReviewCadence::Day);
@@ -14272,6 +14303,12 @@ mod tests {
             &plan.actions[0],
             PersistenceAction::UpsertReflectionEntry(row) if row.id == entry.id
         ));
+        // The payload legs stay until chunk 2 (D-c7): an old-shaped
+        // payload carrying `day`/`window` keys still decodes (the
+        // serde-compat pin, D-c10).
+        let json = serde_json::to_string(&command).expect("serializes");
+        let back: StateCommand = serde_json::from_str(&json).expect("the legs decode");
+        assert_eq!(back, command);
     }
 
     /// The §3-A contract pin: reflection plans enqueue no outbox op of
@@ -15133,6 +15170,8 @@ mod tests {
             created_at: ts(T0 - 120),
             updated_at: ts(T0 - 120),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -15624,6 +15663,7 @@ mod tests {
             bound,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -16238,6 +16278,8 @@ mod tests {
             updated_at: ts(T0 - 600),
             kind: crate::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         app.tracking.entries.insert(open.id, open.clone());
 
@@ -16298,6 +16340,8 @@ mod tests {
             updated_at: ts(T0 - 600),
             kind: crate::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         app.tracking.entries.insert(open.id, open.clone());
 
@@ -17038,6 +17082,8 @@ mod tests {
             created_at: ts(T0 - 600),
             updated_at: ts(T0 - 600),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         app.habits.time_log.insert(open_habit.id, open_habit);
         let open_task = crate::tracking::TimeEntry {
@@ -17050,6 +17096,8 @@ mod tests {
             updated_at: ts(T0 - 300),
             kind: crate::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         app.tracking.entries.insert(open_task.id, open_task);
 
@@ -17362,6 +17410,7 @@ mod series_tests {
             bound,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -18206,6 +18255,7 @@ mod series_tests {
             bound: RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 

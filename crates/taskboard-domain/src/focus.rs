@@ -357,6 +357,8 @@ mod tests {
             updated_at: start,
             kind,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         if let Some(end) = end {
             e.updated_at = end;
