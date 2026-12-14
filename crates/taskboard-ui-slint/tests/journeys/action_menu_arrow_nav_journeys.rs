@@ -123,10 +123,9 @@ fn parent_indexes(harness: &Harness) -> Vec<usize> {
         .collect()
 }
 
-/// Walks the root cursor onto `target` with the preset's `MenuNext`
-/// strokes (wrapping forward, the `MenuNext` law).
-fn cursor_onto(harness: &mut Harness, preset: Preset, target: usize) {
-    let len = ks(harness).get_menu_entries().row_count();
+/// The cursor walk's one body (the root and active-page walkers
+/// share it; only the page-length source differs).
+fn walk_cursor_onto(harness: &mut Harness, preset: Preset, target: usize, len: usize) {
     let start = usize::try_from(selected_index(harness)).expect("the cursor index");
     assert!(start < len && target < len, "the cursor stays on the page");
     let presses = (target + len - start) % len;
@@ -139,6 +138,13 @@ fn cursor_onto(harness: &mut Harness, preset: Preset, target: usize) {
         i32::try_from(target).expect("a small index"),
         "precondition: the cursor walked onto the target row"
     );
+}
+
+/// Walks the root cursor onto `target` with the preset's `MenuNext`
+/// strokes (wrapping forward, the `MenuNext` law).
+fn cursor_onto(harness: &mut Harness, preset: Preset, target: usize) {
+    let len = ks(harness).get_menu_entries().row_count();
+    walk_cursor_onto(harness, preset, target, len);
 }
 
 /// Opens the board card context menu at `(column, row)` (the pointer
@@ -158,18 +164,20 @@ fn open_card_menu(harness: &mut Harness, column: i32, row: i32) {
 /// page's strokes ride the same `MenuNext` machinery).
 fn page_cursor_onto(harness: &mut Harness, preset: Preset, target: usize) {
     let len = page_len(harness);
-    let start = usize::try_from(selected_index(harness)).expect("the cursor index");
-    assert!(start < len && target < len, "the cursor stays on the page");
-    let presses = (target + len - start) % len;
-    let next = menu_next_spelling(preset);
-    for _ in 0..presses {
-        stroke_key(harness, next);
-    }
-    assert_eq!(
-        selected_index(harness),
-        i32::try_from(target).expect("a small index"),
-        "precondition: the cursor walked onto the target row"
-    );
+    walk_cursor_onto(harness, preset, target, len);
+}
+
+/// The root page's `task.delete` row index (the destructive pin both
+/// no-op journeys aim at).
+fn delete_row_index(harness: &Harness) -> usize {
+    let entries = ks(harness).get_menu_entries();
+    (0..entries.row_count())
+        .position(|i| {
+            entries
+                .row_data(i)
+                .is_some_and(|entry| entry.action == "task.delete")
+        })
+        .expect("the delete pin renders")
 }
 
 /// Cursor-walks onto the Labels parent (the LAST parent row, the M2b
@@ -485,14 +493,7 @@ fn us3_s1_right_on_root_leaf_is_strict_noop() {
         );
 
         // The destructive pin: the delete row.
-        let entries = ks(harness).get_menu_entries();
-        let delete = (0..entries.row_count())
-            .position(|i| {
-                entries
-                    .row_data(i)
-                    .is_some_and(|entry| entry.action == "task.delete")
-            })
-            .expect("the delete pin renders");
+        let delete = delete_row_index(harness);
         cursor_onto(harness, Preset::Standard, delete);
         stroke_key(harness, "Right");
         assert!(menu_open(harness), "the destructive row never fires");
@@ -649,14 +650,7 @@ fn us4_s2_space_on_non_toggle_menu_rows_is_noop() {
         assert_eq!(harness.engine.drain(), vec![]);
 
         // A root leaf row (the delete pin).
-        let entries = ks(harness).get_menu_entries();
-        let delete = (0..entries.row_count())
-            .position(|i| {
-                entries
-                    .row_data(i)
-                    .is_some_and(|entry| entry.action == "task.delete")
-            })
-            .expect("the delete pin renders");
+        let delete = delete_row_index(harness);
         cursor_onto(harness, Preset::Standard, delete);
         stroke_key(harness, "Space");
         assert!(menu_open(harness));
