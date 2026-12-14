@@ -9337,6 +9337,157 @@ mod tests {
     }
 
     #[test]
+    fn a_witness_ingest_resurrects_a_strictly_newer_wire_undelete() {
+        // The S6 inverted probe: the witness holds the episode's
+        // tombstones (t1); the snapshot carries the same rows live at a
+        // strictly newer clock (t2). The ingest duel — not the OR —
+        // resolves the leg, so the witness converges live on its first
+        // post-undo ingest.
+        let uuid = Uuid::from_u128(0xF8);
+        let board_row = files_bound_board(uuid);
+        let mut task = bound_task(1);
+        let mut stack = local_stack();
+        let mut label = bound_label(4);
+        task.deleted = true;
+        stack.deleted = true;
+        label.deleted = true;
+        let task_id = task.id;
+        let stack_id = stack.id;
+        let label_id = label.id;
+        let mut wire_task = task.clone();
+        wire_task.deleted = false;
+        wire_task.clocks.deleted = ts(BASE + 600);
+        let mut wire_stack = stack.clone();
+        wire_stack.deleted = false;
+        wire_stack.clocks.deleted = ts(BASE + 600);
+        let mut wire_label = label.clone();
+        wire_label.deleted = false;
+        wire_label.clocks.deleted = ts(BASE + 600);
+        let mut state = base_state(task);
+        state.boards.insert(board_row.id, board_row);
+        state.stacks.insert(stack_id, stack);
+        state.labels.insert(label_id, label);
+        let snap = files_snapshot(
+            uuid,
+            None,
+            vec![wire_stack],
+            vec![wire_task],
+            vec![wire_label],
+            None,
+        );
+        let (app, _) = run_files(&state, &[], &snap);
+        assert!(
+            !app.stacks[&stack_id].deleted,
+            "the witness's tombstoned stack resurrects"
+        );
+        assert!(
+            !app.labels[&label_id].deleted,
+            "the witness's tombstoned label resurrects"
+        );
+        assert!(
+            !app.tasks[&task_id].deleted,
+            "the witness's tombstoned task resurrects"
+        );
+        assert_eq!(
+            app.tasks[&task_id].clocks.deleted,
+            ts(BASE + 600),
+            "clocks stay the field-wise max"
+        );
+    }
+
+    #[test]
+    fn a_witness_ingest_keeps_a_tombstone_on_an_equal_clock_tie() {
+        // The same fixture at t2 == t1: the duel ties and keeps local —
+        // the pinned tie direction, now at the ingest.
+        let uuid = Uuid::from_u128(0xF9);
+        let board_row = files_bound_board(uuid);
+        let mut task = bound_task(1);
+        let mut stack = local_stack();
+        let mut label = bound_label(4);
+        task.deleted = true;
+        stack.deleted = true;
+        label.deleted = true;
+        let task_id = task.id;
+        let stack_id = stack.id;
+        let label_id = label.id;
+        let (wire_stack, wire_task, wire_label) = (stack.clone(), task.clone(), label.clone());
+        let mut state = base_state(task);
+        state.boards.insert(board_row.id, board_row);
+        state.stacks.insert(stack_id, stack);
+        state.labels.insert(label_id, label);
+        let snap = files_snapshot(
+            uuid,
+            None,
+            vec![wire_stack],
+            vec![wire_task],
+            vec![wire_label],
+            None,
+        );
+        let (app, _) = run_files(&state, &[], &snap);
+        assert!(
+            app.stacks[&stack_id].deleted,
+            "the tie keeps the stack tombstoned"
+        );
+        assert!(
+            app.labels[&label_id].deleted,
+            "the tie keeps the label tombstoned"
+        );
+        assert!(
+            app.tasks[&task_id].deleted,
+            "the tie keeps the task tombstoned"
+        );
+    }
+
+    #[test]
+    fn a_witness_ingest_never_resurrects_a_row_the_wire_also_tombstoned() {
+        // The duel is symmetric on the wire: a snapshot row deleted at
+        // a strictly newer clock tombstones the pair (an "ingest only
+        // ever undeletes" implementation would keep the local row).
+        let uuid = Uuid::from_u128(0xFA);
+        let board_row = files_bound_board(uuid);
+        let task = bound_task(1);
+        let stack = local_stack();
+        let label = bound_label(4);
+        let task_id = task.id;
+        let stack_id = stack.id;
+        let label_id = label.id;
+        let mut wire_task = task.clone();
+        wire_task.deleted = true;
+        wire_task.clocks.deleted = ts(BASE + 600);
+        let mut wire_stack = stack.clone();
+        wire_stack.deleted = true;
+        wire_stack.clocks.deleted = ts(BASE + 600);
+        let mut wire_label = label.clone();
+        wire_label.deleted = true;
+        wire_label.clocks.deleted = ts(BASE + 600);
+        let mut state = base_state(task);
+        state.boards.insert(board_row.id, board_row);
+        state.stacks.insert(stack_id, stack);
+        state.labels.insert(label_id, label);
+        let snap = files_snapshot(
+            uuid,
+            None,
+            vec![wire_stack],
+            vec![wire_task],
+            vec![wire_label],
+            None,
+        );
+        let (app, _) = run_files(&state, &[], &snap);
+        assert!(
+            app.stacks[&stack_id].deleted,
+            "the newer wire delete tombstones the stack"
+        );
+        assert!(
+            app.labels[&label_id].deleted,
+            "the newer wire delete tombstones the label"
+        );
+        assert!(
+            app.tasks[&task_id].deleted,
+            "the newer wire delete tombstones the task"
+        );
+    }
+
+    #[test]
     fn the_files_lane_folds_the_habit_event_and_habit_time_sections() {
         let uuid = Uuid::from_u128(0xF6);
         let board_row = files_bound_board(uuid);
