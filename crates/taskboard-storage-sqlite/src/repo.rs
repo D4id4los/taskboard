@@ -1105,8 +1105,11 @@ fn decode_reminder_delivery(
 /// The event-table write (the stage-1 plan's D-FL): replace-by-uuid
 /// spelled as an explicit full-column `ON CONFLICT(id) DO UPDATE` —
 /// identical uuid = identical fact; a tombstone correction is a plain
-/// column write. The stamp grammar is the fixed nanos-UTC form (the
-/// id key's grammar, D-ID), so stored text round-trips byte-stably.
+/// column write. The stamp grammar is the chrono default (`AutoSi`,
+/// D3.1
+/// of the time-storage unification): one precision policy for every
+/// stamp write; pre-unification nanos-width texts still decode (the
+/// round-trip pin beside the 0032 tests).
 ///
 /// NO clock predicate anywhere: the whole-second LWW guards
 /// (`habit_log`/`habit_day_log`, #1095) are row-map machinery for the
@@ -1136,13 +1139,9 @@ async fn upsert_habit_event_row(
     .bind(event.habit.as_uuid().to_string())
     .bind(kind_text)
     .bind(window_text)
-    .bind(event.at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true))
+    .bind(event.at.to_rfc3339())
     .bind(event.by.map(|a| a.to_string()))
-    .bind(
-        event
-            .deleted
-            .map(|t| t.at.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)),
-    )
+    .bind(event.deleted.map(|t| t.at.to_rfc3339()))
     .bind(event.deleted.and_then(|t| t.by.map(|a| a.to_string())))
     .execute(&mut *tx)
     .await
