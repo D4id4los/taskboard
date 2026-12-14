@@ -606,8 +606,9 @@ VIEW-LEVEL dropdown consumers — whose parent is the VIEW, not an
 overlay host, and whose parent scrolls or clips (the settings rows
 inside the settings =Flickable=, the board-bar switcher and
 archived-boards roster, the task view's importance/urgency pickers,
-the Today habit-create form's target-board picker — the seven
-=DropdownConsumer= kinds minus =capture-target=). A parent that
+the Today habit-create form's target-board picker — the
+=DropdownConsumer= kinds minus =capture-target=: the seven
+view-level ones). A parent that
 scrolls or clips cannot host an overflowing child (the round-5 D6
 F9/F14 history is the boundary's proof), so those consumers keep the
 window-level host and its #813 order: =dropdown-host= is mounted
