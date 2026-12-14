@@ -708,10 +708,23 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
 
 - *Coverage:* =cargo-llvm-cov --all-features --workspace --nextest= in CI;
   review diff coverage before merging.
-- *Mutation Testing:* =cargo-mutants= runs weekly (and on demand) against
-  =taskboard-domain= and =taskboard-state=. Surviving mutants are
-  retained as CI artifacts of the =mutation-testing.yml= runs (weekly +
-  manual dispatch); no report file is committed under =.artifacts/=.
+- *Mutation Testing:* =cargo-mutants= runs weekly (Monday 04:00 UTC) as an
+  =--in-diff= delta against the =refs/mutation-baseline/main= ref, and as a
+  complete sweep on the 1st of the month and on demand (=workflow_dispatch=,
+  =scope: complete=), sharded per crate family under the 240-minute
+  per-shard cap (sizing arithmetic and the recipe:
+  =.artifacts/plans/2026-11-28-mutation-lane-redesign-plan.md= §4). The
+  shard families: =domain-behavioural=, =domain-data=, =state=,
+  =ui-pure=, =app-pdf=, =sync-files=, and =storage-sqlite= (#1589,
+  2026-12-14 ruling; the two Nextcloud transport crates stay parked
+  until they have network-free tests). A newly added family opens in a
+  first-sweep *measurement window*: its survivors are reported
+  (per-shard =mutants.out= artifacts + NEW-SURVIVOR annotations) without
+  failing the shard, until the triage wave that rules them baselines
+  =scripts/mutation-accepted.txt= and flips the family's =gate= column to
+  =enforce= in the workflow's SPECS table. Surviving mutants are
+  retained as CI artifacts of the =mutation-testing.yml= runs; no report
+  file is committed under =.artifacts/=.
   - *Scoped local runs (#1739):* always invoke through the sanctioned
     wrapper =scripts/mutants-gate.sh= (=AGENTS.md= §10) and pair
     =--file <path>= with an unanchored =--re '<pattern>'= (or =-F=):
