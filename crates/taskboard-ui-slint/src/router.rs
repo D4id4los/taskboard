@@ -697,8 +697,9 @@ impl UiEffect {
 /// 224 — the 200-byte variant-difference threshold crossed by 8
 /// bytes): the durable fix is chunk 2's pause-payload reshape, which
 /// grows the enum further by ruling and owns the boxing/payload
-/// decision; boxing this enum's 98 `Command` construction sites here
-/// was rejected as production churn outside this chunk's boundary.
+/// decision (#1944 tracks the handoff); boxing this enum's 98
+/// `Command` construction sites here was rejected as production churn
+/// outside this chunk's boundary.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum DispatchOutcome {

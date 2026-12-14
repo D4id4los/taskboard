@@ -1376,9 +1376,10 @@ const EPOCH_CLOCK_TEXT: &str = "1970-01-01T00:00:00+00:00";
 /// The NULL-`ck_paused_until` fallback's clock: the row's newest
 /// written per-field clock, decoded Rust-side and maxed (the
 /// epoch-valued columns are skipped — never the epoch; see the remap
-/// doc's recorded deviation). A row with no written clock at all
-/// cannot arise through any house writer chain — a typed
-/// `MissingColumn` names the divergence.
+/// doc's recorded deviation). Every `ck_*` clock column of the habits
+/// table is a candidate — the newest of them all, not a subset. A row
+/// with no written clock at all cannot arise through any house writer
+/// chain — a typed `MissingColumn` names the divergence.
 async fn fallback_pause_clock(
     tx: &mut sqlx::SqliteConnection,
     habit_id_text: &str,
@@ -1386,13 +1387,18 @@ async fn fallback_pause_clock(
     type FieldClocks = (
         String,
         String,
+        String,
+        String,
+        String,
+        Option<String>,
         Option<String>,
         Option<String>,
         Option<String>,
         Option<String>,
     );
     let rows: Vec<FieldClocks> = sqlx::query_as(
-        r"SELECT ck_title, ck_deleted, ck_description, ck_anchor_day,
+        r"SELECT ck_title, ck_target, ck_order, ck_anchor_time, ck_deleted,
+                  ck_description, ck_anchor_day, ck_paused_until,
                   ck_scheduled_days, ck_reminder
            FROM habits WHERE habit_id = ?",
     )
@@ -1400,14 +1406,29 @@ async fn fallback_pause_clock(
     .fetch_all(&mut *tx)
     .await
     .map_err(|e| stmt_error(&e))?;
-    let (ck_title, ck_deleted, ck_description, ck_anchor_day, ck_scheduled_days, ck_reminder) =
-        rows.first()
-            .ok_or(corrupt(DecodeStage::RowBuild, DecodeReason::MissingColumn))?;
+    let (
+        ck_title,
+        ck_target,
+        ck_order,
+        ck_anchor_time,
+        ck_deleted,
+        ck_description,
+        ck_anchor_day,
+        ck_paused_until,
+        ck_scheduled_days,
+        ck_reminder,
+    ) = rows
+        .first()
+        .ok_or(corrupt(DecodeStage::RowBuild, DecodeReason::MissingColumn))?;
     [
         Some(ck_title.clone()),
+        Some(ck_target.clone()),
+        Some(ck_order.clone()),
+        Some(ck_anchor_time.clone()),
         Some(ck_deleted.clone()),
         ck_description.clone(),
         ck_anchor_day.clone(),
+        ck_paused_until.clone(),
         ck_scheduled_days.clone(),
         ck_reminder.clone(),
     ]

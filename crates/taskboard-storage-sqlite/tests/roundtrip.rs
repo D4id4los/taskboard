@@ -1872,6 +1872,10 @@ async fn habit_pause_span_round_trips() {
             paused_until: ts(150),
             scheduled_days: ts(100),
             reminder: ts(100),
+            // Chunk-1 compile carrier (#1766 CC-1): chunk 2's ck_board
+            // column is the real wiring; the fixture carries the epoch
+            // placeholder.
+            board: ts(0),
             deleted: ts(100),
         },
         paused_until: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()),

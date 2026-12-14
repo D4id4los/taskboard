@@ -455,6 +455,43 @@ async fn a_malformed_at_rfc3339_is_typed_corruption() {
     db.close().await;
 }
 
+/// A NULL journaling instant on a reflection row is a typed corruption
+/// (the stage-1 plan D-c6/D3.4 strict-decode posture): the DDL column
+/// is nullable but the backfill (`at = created_at`, `created_at` NOT
+/// NULL) leaves no legitimate NULL writer — missing is corruption,
+/// never a defaulted value.
+#[tokio::test]
+async fn a_null_reflection_at_is_typed_corruption() {
+    let mut db = FileDb::new().await;
+    let ids = CountingIds::new();
+    let entry = taskboard_domain::ReflectionEntry {
+        id: ids.new_reflection_id(),
+        cadence: taskboard_domain::reflection::ReviewCadence::Day,
+        at: ts(100),
+        text: "the day closed loud".to_owned(),
+        attributes: taskboard_domain::ReflectionAttributes::default(),
+        created_at: ts(100),
+        updated_at: ts(150),
+        deleted: false,
+    };
+    let entry_id = entry.id.as_uuid().to_string();
+    db.repo()
+        .apply(vec![PersistenceAction::UpsertReflectionEntry(entry)])
+        .await
+        .expect("seed");
+    corrupt(
+        &mut db,
+        "UPDATE reflection_entries SET at = NULL WHERE entry_id = ?1",
+        entry_id,
+    )
+    .await;
+    let err = db.repo().load().await.expect_err("entity abort");
+    let detail = detail_of(&err);
+    assert_eq!(detail.table, Some(PersistedTable::Reflection));
+    assert_eq!(detail.reason, Some(DecodeReason::MissingColumn));
+    db.close().await;
+}
+
 #[tokio::test]
 async fn entity_abort_validator_row_names_the_table_without_a_row_key() {
     let mut db = FileDb::new().await;
