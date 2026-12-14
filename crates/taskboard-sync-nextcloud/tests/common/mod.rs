@@ -13,6 +13,7 @@
 // Not every tier's test binary uses every helper.
 #![allow(dead_code)]
 
+pub(crate) mod actor_fixtures;
 pub(crate) mod hermetic;
 pub(crate) mod sync_pair;
 

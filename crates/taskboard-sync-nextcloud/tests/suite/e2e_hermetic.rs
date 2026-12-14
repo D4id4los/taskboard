@@ -31,9 +31,10 @@ use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::common::SteppingClock;
+use crate::common::actor_fixtures::{bound_board, bound_stack, mount_standard_pull};
 use crate::common::hermetic::{
-    BOARD, STACK, T, board_json, boards_json, card_json, mount_conditional_pull, stacks_json,
-    start_server, ts, uuid, wait_subscribed,
+    BOARD, STACK, T, board_json, boards_json, card_json, mount_conditional_pull, start_server, ts,
+    uuid, wait_subscribed,
 };
 
 /// This suite's boards carry the seeded "urgent" label in listings and
@@ -198,44 +199,8 @@ async fn eventually(engine: &taskboard_state::EngineHandle, pred: impl Fn(&AppSt
 /// The seeded state: a bound board + bound stack, nothing else.
 fn seeded_state() -> taskboard_domain::PersistedState {
     let mut state = taskboard_domain::PersistedState::default();
-    let board = taskboard_domain::Board {
-        id: taskboard_domain::BoardId::from(uuid(1)),
-        remote: Some(taskboard_domain::RemoteBoardBinding {
-            connector: taskboard_domain::ConnectorId::from("nextcloud"),
-            board: RemoteBoardId0::deck(BOARD),
-        }),
-        title: "board".into(),
-        color: taskboard_domain::Color::new("00ff00"),
-        archived: false,
-        deleted: false,
-        clocks: taskboard_domain::BoardClocks {
-            title: ts(T),
-            color: taskboard_domain::BoardClocks::epoch(),
-            archived: taskboard_domain::BoardClocks::epoch(),
-            deleted: taskboard_domain::BoardClocks::epoch(),
-        },
-        authors: taskboard_domain::entities::BoardAuthors::default(),
-        remote_seen: Some(ts(T)),
-    };
-    let stack = taskboard_domain::Stack {
-        id: taskboard_domain::StackId::from(uuid(2)),
-        remote: Some(taskboard_domain::RemoteStackRef {
-            board: RemoteBoardId0::deck(BOARD),
-            stack: taskboard_domain::RemoteStackId::deck(STACK),
-        }),
-        board: board.id,
-        title: "col".into(),
-        order: 0,
-        archived: false,
-        deleted: false,
-        clocks: taskboard_domain::StackClocks {
-            title: ts(T),
-            order: ts(T),
-            deleted: ts(T),
-        },
-        authors: taskboard_domain::entities::StackAuthors::default(),
-        remote_seen: Some(ts(T)),
-    };
+    let board = bound_board();
+    let stack = bound_stack(2, STACK);
     state.boards.insert(board.id, board);
     state.stacks.insert(stack.id, stack);
     state
@@ -244,34 +209,7 @@ fn seeded_state() -> taskboard_domain::PersistedState {
 /// Mounts the happy pull with the given cards (fresh `ETag` generation per
 /// response set, so later cycles can go conditional).
 async fn mount_pull(server: &MockServer, cards: serde_json::Value) {
-    for (p, body) in [
-        (
-            "/index.php/apps/deck/api/v1.0/boards".to_string(),
-            boards_json(false, &board_labels()),
-        ),
-        (
-            format!("/index.php/apps/deck/api/v1.0/boards/{BOARD}"),
-            board_json(false, &board_labels()),
-        ),
-        (
-            format!("/index.php/apps/deck/api/v1.0/boards/{BOARD}/stacks"),
-            stacks_json(&cards),
-        ),
-        (
-            format!("/index.php/apps/deck/api/v1.0/boards/{BOARD}/stacks/archived"),
-            "[]".to_string(),
-        ),
-    ] {
-        Mock::given(method("GET"))
-            .and(path(p))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .insert_header("ETag", "\"gen-1\"")
-                    .set_body_string(body),
-            )
-            .mount(server)
-            .await;
-    }
+    mount_standard_pull(server, &board_labels(), cards).await;
 }
 
 // ---------------------------------------------------------------------

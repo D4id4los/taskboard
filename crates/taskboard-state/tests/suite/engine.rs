@@ -25,15 +25,13 @@ use taskboard_domain::{
     StackClocks, StackId, StateCommand, SyncCommand, SyncErrorKind, SyncPhase, SyncReport,
     SystemEvent, TickSecs, UserDataReport,
 };
-use taskboard_state::{
-    DayRollConfig, EngineStartupError, ExecuteError, spawn_state_engine,
-    spawn_state_engine_with_user_data,
-};
+use taskboard_state::{DayRollConfig, EngineStartupError, ExecuteError, spawn_state_engine};
 
 use crate::common;
 
 use crate::common::{
-    FixedClock, FlakyRepository, T0, seed_board_state, seed_bound_board_state, test_validators, ts,
+    FixedClock, FlakyRepository, T0, eventually, seed_board_state, seed_bound_board_state,
+    test_validators, ts,
 };
 
 /// Delegates to an in-memory repository and records every applied batch —
@@ -149,27 +147,16 @@ struct Harness {
 }
 
 async fn spawn(spawner: Spawner) -> Harness {
-    let (sync_out, sync_in) = tokio::sync::mpsc::channel::<SyncCommand>(8);
-    let (report_tx, report_rx) = tokio::sync::mpsc::channel::<SyncReport>(8);
-    let (user_data_tx, user_data) = tokio::sync::mpsc::channel::<UserDataReport>(4);
-    let (system_tx, system_rx) = tokio::sync::broadcast::channel::<SystemEvent>(8);
-    let (notifier, notifications) = tokio::sync::mpsc::channel::<NotifierMessage>(64);
-    let (handle, join) = spawn_state_engine_with_user_data(
-        spawner.repo,
-        spawner.ids,
-        spawner.clock,
-        sync_out,
-        report_rx,
-        user_data,
-        system_tx.clone(),
-        system_rx,
-        notifier,
-        spawner.reminders,
-        spawner.day_roll,
-        spawner.author,
-    )
-    .await
-    .expect("engine boots");
+    let (handle, sync_in, report_tx, user_data_tx, system_tx, notifications, join) =
+        crate::common::spawn_engine_with_user_data(
+            spawner.repo,
+            spawner.ids,
+            spawner.clock,
+            spawner.reminders,
+            spawner.day_roll,
+            spawner.author,
+        )
+        .await;
     Harness {
         handle,
         sync_in,
@@ -198,22 +185,6 @@ impl Harness {
             .next()
             .expect("the fixture has exactly one board")
     }
-}
-
-/// Polls `predicate` against the shared state with a (paused-time)
-/// deadline — never a fixed sleep.
-async fn eventually(handle: &taskboard_state::EngineHandle, pred: impl Fn(&AppState) -> bool) {
-    let deadline = Duration::from_secs(60);
-    tokio::time::timeout(deadline, async {
-        loop {
-            if pred(&handle.shared_state().load_full()) {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("predicate satisfied within the deadline");
 }
 
 /// Drains pending signals and returns how many repaint triggers arrived.

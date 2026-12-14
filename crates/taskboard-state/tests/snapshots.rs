@@ -21,11 +21,11 @@ use std::sync::Arc;
 use taskboard_domain::ReminderKind;
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
 use taskboard_domain::{
-    Color, CommandOutcome, ImportedReflection, LocalOp, NotifierMessage, PushOutcome, PushResult,
-    RedoConsent, ReflectionEntry, RemoteBoard, StateCommand, SyncCommand, SyncErrorKind, SyncPhase,
-    SyncReport, SystemEvent, UserDataReport,
+    Color, CommandOutcome, ImportedReflection, LocalOp, PushOutcome, PushResult, RedoConsent,
+    ReflectionEntry, RemoteBoard, StateCommand, SyncErrorKind, SyncPhase, SyncReport, SystemEvent,
+    UserDataReport,
 };
-use taskboard_state::{DayRollConfig, spawn_state_engine_with_user_data};
+use taskboard_state::DayRollConfig;
 
 use insta::assert_yaml_snapshot;
 
@@ -60,27 +60,16 @@ impl Scenario {
     async fn start_with(state: taskboard_domain::PersistedState) -> Self {
         let repo = Arc::new(InMemoryRepository::with_state(state));
         let clock = Arc::new(FixedClock::from_secs(T0));
-        let (sync_out, _sync_in) = tokio::sync::mpsc::channel::<SyncCommand>(8);
-        let (report_tx, report_rx) = tokio::sync::mpsc::channel::<SyncReport>(8);
-        let (user_data_tx, user_data) = tokio::sync::mpsc::channel::<UserDataReport>(4);
-        let (system_tx, system_rx) = tokio::sync::broadcast::channel::<SystemEvent>(8);
-        let (notifier, _notifications) = tokio::sync::mpsc::channel::<NotifierMessage>(64);
-        let (handle, _join) = spawn_state_engine_with_user_data(
-            repo.clone(),
-            Arc::new(CountingIds::new()),
-            clock.clone(),
-            sync_out,
-            report_rx,
-            user_data,
-            system_tx.clone(),
-            system_rx,
-            notifier,
-            taskboard_domain::SettingsSnapshot::default(),
-            DayRollConfig::disabled(),
-            None,
-        )
-        .await
-        .expect("engine boots");
+        let (handle, _sync_in, report_tx, user_data_tx, system_tx, _notifications, _join) =
+            crate::common::spawn_engine_with_user_data(
+                repo.clone(),
+                Arc::new(CountingIds::new()),
+                clock.clone(),
+                taskboard_domain::SettingsSnapshot::default(),
+                DayRollConfig::disabled(),
+                None,
+            )
+            .await;
         Self {
             handle,
             repo,
@@ -99,30 +88,19 @@ impl Scenario {
     async fn start_series(state: taskboard_domain::PersistedState, clock_secs: i64) -> Self {
         let repo = Arc::new(InMemoryRepository::with_state(state));
         let clock = Arc::new(FixedClock::from_secs(clock_secs));
-        let (sync_out, _sync_in) = tokio::sync::mpsc::channel::<SyncCommand>(8);
-        let (report_tx, report_rx) = tokio::sync::mpsc::channel::<SyncReport>(8);
-        let (user_data_tx, user_data) = tokio::sync::mpsc::channel::<UserDataReport>(4);
-        let (system_tx, system_rx) = tokio::sync::broadcast::channel::<SystemEvent>(8);
-        let (notifier, _notifications) = tokio::sync::mpsc::channel::<NotifierMessage>(64);
-        let (handle, _join) = spawn_state_engine_with_user_data(
-            repo.clone(),
-            Arc::new(CountingIds::new()),
-            clock.clone(),
-            sync_out,
-            report_rx,
-            user_data,
-            system_tx.clone(),
-            system_rx,
-            notifier,
-            taskboard_domain::SettingsSnapshot::default(),
-            DayRollConfig {
-                enabled: true,
-                offset: chrono::FixedOffset::east_opt(0).expect("zero offset"),
-            },
-            None,
-        )
-        .await
-        .expect("engine boots");
+        let (handle, _sync_in, report_tx, user_data_tx, system_tx, _notifications, _join) =
+            crate::common::spawn_engine_with_user_data(
+                repo.clone(),
+                Arc::new(CountingIds::new()),
+                clock.clone(),
+                taskboard_domain::SettingsSnapshot::default(),
+                DayRollConfig {
+                    enabled: true,
+                    offset: chrono::FixedOffset::east_opt(0).expect("zero offset"),
+                },
+                None,
+            )
+            .await;
         Self {
             handle,
             repo,
