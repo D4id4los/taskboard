@@ -132,3 +132,7 @@ The operator ruled **Q1 = Option 1** (rebind disabled `SegmentedControl` and dis
 | **After Step 2b (Option 1 + 4 goldens)** | **0 / 0 / 0** | **75 / 75** |
 
 All 9 C1 findings are resolved (`88 -> 9 -> 0` Q1 `fix-now` across all 108 goldens; `A1` shifted +1 `accept-as-legacy` on `settings-light-1.0-1000` at the darker `"Standalone"` edge, zero new `fix-now`).
+
+- **Stage-3 post-rebase review onto `origin/main` @ `23a2b464` (109 goldens)**:
+  - PR #1881 added `crates/taskboard-ui-slint/tests/goldens/settings-account-cascade-overlay-1.0-1000.png` (capturing `SettingsView` under the dark scrim before `#1674` rebound `SegmentedControl`), which immediately surfaced **2** real Class C1 Q1 `fix-now` findings (`"Stan"` + `"dalone"`, scrim-recovered 4.2:1). Re-baselining `settings-account-cascade-overlay-1.0-1000.png` changed exactly **449 px** inside `"Standalone"` `(703,172)..(776,183)` (`(66,70,84) -> (87,91,103)`, 50%-scrimmed `#7b8297 -> #a6abbd`), bringing post-rebase Q1 `fix-now` to **0 across all 109 committed goldens**.
+  - Tightened `dark_scrim_canvas` in `scripts/layout_review.py` to exclude unscrimmed `Theme.background` `#14161c` `(20,22,28)` (`alarm-window-*`, `icon-probe-*`, `widget-catalogue-*`), with a TDD regression pin (`--self-test` **74/74** `PASS` assertions — `64` baseline + `9` Step 2a + `1` Stage-3 review; `76` output lines), and extracted `_peel_container_fill` / `_resolve_q1_scrim_rgb` / `_eval_q1_line` to keep `detect_q1` below SonarQube's cognitive-complexity limit.
