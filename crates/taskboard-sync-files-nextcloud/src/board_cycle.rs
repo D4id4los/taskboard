@@ -1057,6 +1057,15 @@ async fn drain_board<T: FilesTransport>(
         return Ok(());
     }
     let groups = plan_pushes(&owned_ops, tables, &ownership);
+    // The #138 scale-watch: the drain's burst shape is measured without
+    // touching the grouping or the execution order.
+    let burst = taskboard_domain::analyze_outbox_burst(&owned_ops);
+    let _ = taskboard_domain::emit_outbox_burst_watch(
+        taskboard_domain::OutboxDrainSite::FilesBoardDrain,
+        &burst,
+        groups.len(),
+        taskboard_domain::OutboxWatchThresholds::DEFAULT,
+    );
     // The no-sidecar shape: no Document group exists for this board
     // (the planner pin); the dirty set is the group targets.
     let mut dirty_tasks = BTreeSet::new();
@@ -1305,7 +1314,17 @@ async fn drain_orphans_only(
     };
     let ownership = BoardOwnershipMap::from_boards(&persisted.boards);
     let mut completions: Vec<OpId> = Vec::new();
-    for group in plan_pushes(orphan_ops, tables, &ownership) {
+    // The #138 scale-watch: the orphan drain's burst shape, measured
+    // without touching the grouping or the accounting order.
+    let groups = plan_pushes(orphan_ops, tables, &ownership);
+    let burst = taskboard_domain::analyze_outbox_burst(orphan_ops);
+    let _ = taskboard_domain::emit_outbox_burst_watch(
+        taskboard_domain::OutboxDrainSite::FilesOrphanDrain,
+        &burst,
+        groups.len(),
+        taskboard_domain::OutboxWatchThresholds::DEFAULT,
+    );
+    for group in groups {
         match group.target.row_presence(&tables) {
             TargetRowPresence::Present => {
                 tracing::warn!(
@@ -1772,6 +1791,7 @@ mod tests {
     use taskboard_domain::{Board, LocalOp, PendingOp, Stack, Task};
     use taskboard_sync_files::ids::DeviceId;
     use tokio::sync::mpsc;
+    use tracing_subscriber::layer::SubscriberExt as _;
 
     const SELF: &str = "0193a1b2-c3d4-7cc9-8a2e-5f1e2d3c4b5a";
     const BOARD_UUID: uuid::Uuid = uuid::Uuid::from_u128(0xB0A1D);
@@ -3621,6 +3641,112 @@ mod tests {
                 SyncReport::BoardMoved { .. } => Vec::new(),
             })
             .collect()
+    }
+
+    /// #138 — the board drain's burst pin: 3 duplicate updates on one
+    /// task measure as one distinct entity, 2 coalescible siblings, and
+    /// exactly 1 planned group, under the shared recording layer.
+    #[tokio::test]
+    async fn files_board_drain_emits_outbox_burst_metrics() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let task = TaskId::from_uuid(TASK_UUID);
+        let state = Arc::new(FixedState(state_with(vec![
+            queued_update(0xE1, task),
+            queued_update(0xE2, task),
+            queued_update(0xE3, task),
+        ])));
+        let recorder = taskboard_domain::test_support::tracing_recorder::TracingRecorder::default();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::Registry::default().with(recorder.clone()),
+        );
+        let context = ctx(state, mpsc::channel(8).0);
+        let mut lanes = Lanes::default();
+
+        let ran = run_board_lanes(&fake, &context, &mut lanes).await;
+        assert_eq!(ran, 1, "the owned board's lane ran");
+
+        let bursts: Vec<_> = recorder
+            .recorded_events()
+            .into_iter()
+            .filter(|event| {
+                event.fields.get("watch_metric").map(String::as_str) == Some("outbox_push_burst")
+            })
+            .collect();
+        assert_eq!(bursts.len(), 1, "one burst sample per board drain");
+        let event = &bursts[0];
+        assert_eq!(
+            event.fields.get("site").map(String::as_str),
+            Some("files_board_drain")
+        );
+        assert_eq!(
+            event.fields.get("queued_ops").map(String::as_str),
+            Some("3")
+        );
+        assert_eq!(
+            event.fields.get("distinct_entities").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            event.fields.get("coalescible_ops").map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            event.fields.get("planned_groups").map(String::as_str),
+            Some("1")
+        );
+    }
+
+    /// #138 — the zero-board leg: the standalone orphan drain measures
+    /// its burst (2 duplicate wiped-board updates, 1 synthetic group,
+    /// 1 coalesced sibling).
+    #[tokio::test]
+    async fn files_zero_board_orphan_drain_emits_outbox_burst_metrics() {
+        let fake = FakeFilesTransport::new();
+        let mut state = orphan_only_state();
+        state.outbox.push(PendingOp {
+            op_id: taskboard_domain::OpId(uuid::Uuid::from_u128(ORPHAN_OP + 1)),
+            op: LocalOp::UpdateBoard(BoardId::from_uuid(WIPED_BOARD_UUID)),
+            queued_at: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+        });
+        let recorder = taskboard_domain::test_support::tracing_recorder::TracingRecorder::default();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::Registry::default().with(recorder.clone()),
+        );
+        let context = ctx(Arc::new(FixedState(state)), mpsc::channel(8).0);
+        let mut lanes = Lanes::default();
+
+        run_board_lanes(&fake, &context, &mut lanes).await;
+
+        let bursts: Vec<_> = recorder
+            .recorded_events()
+            .into_iter()
+            .filter(|event| {
+                event.fields.get("watch_metric").map(String::as_str) == Some("outbox_push_burst")
+            })
+            .collect();
+        assert_eq!(bursts.len(), 1, "one burst sample for the orphan drain");
+        let event = &bursts[0];
+        assert_eq!(
+            event.fields.get("site").map(String::as_str),
+            Some("files_orphan_drain")
+        );
+        assert_eq!(
+            event.fields.get("queued_ops").map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            event.fields.get("distinct_entities").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            event.fields.get("coalescible_ops").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            event.fields.get("planned_groups").map(String::as_str),
+            Some("1")
+        );
     }
 
     /// #1255 — the ride: an orphan op rides the first (and only) bound

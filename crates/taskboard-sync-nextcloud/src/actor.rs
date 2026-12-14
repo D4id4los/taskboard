@@ -588,6 +588,10 @@ async fn cycle(
         let mut pushes: Vec<PushOutcome> = Vec::new();
         let mut deferred_flush: Option<taskboard_domain::PushGroup> = None;
         if !board_ops.is_empty() {
+            // The #131 scale-watch: the push overlay's rebuild is timed
+            // here at the actor boundary (the domain stays wall-clock
+            // free) and the sample rides the structured watch event.
+            let index_started = std::time::Instant::now();
             let index = taskboard_domain::RemoteIndex::from_bindings(
                 persisted
                     .tasks
@@ -602,6 +606,18 @@ async fn cycle(
                     .iter()
                     .filter_map(|(id, l)| Some((l.remote?, *id))),
             );
+            let index_elapsed_ms =
+                u64::try_from(index_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let index_sample = taskboard_domain::RemoteIndexRebuildSample::from_persisted_and_index(
+                taskboard_domain::RemoteIndexSite::DeckPushPlan,
+                &persisted,
+                &index,
+                index_elapsed_ms,
+            );
+            let _ = taskboard_domain::emit_remote_index_watch(
+                &index_sample,
+                taskboard_domain::RemoteIndexWatchThresholds::DEFAULT,
+            );
             // Board-scoped overlay: refs of *other* boards must never be
             // visible here — `card_of` stamps the cycle's board id, and an
             // unfiltered overlay would mis-tag foreign refs.
@@ -609,7 +625,17 @@ async fn cycle(
             let mut executor = PushExecutor::new(client, overlay, st.features);
             let ownership =
                 taskboard_domain::ownership::BoardOwnershipMap::from_boards(&persisted.boards);
-            for group in plan_pushes(&board_ops, tables, &ownership) {
+            // The #138 scale-watch: the drain's burst shape is measured
+            // without touching the grouping or the execution order.
+            let groups = plan_pushes(&board_ops, tables, &ownership);
+            let burst = taskboard_domain::analyze_outbox_burst(&board_ops);
+            let _ = taskboard_domain::emit_outbox_burst_watch(
+                taskboard_domain::OutboxDrainSite::DeckBoardDrain,
+                &burst,
+                groups.len(),
+                taskboard_domain::OutboxWatchThresholds::DEFAULT,
+            );
+            for group in groups {
                 // The flush executes post-pull (D-S4 item 4's position
                 // ruling): document groups are stashed, never executed
                 // in the push phase.
@@ -1018,7 +1044,17 @@ async fn drain_standalone_orphans(
     let ownership = taskboard_domain::ownership::BoardOwnershipMap::from_boards(&persisted.boards);
     let mut executor = PushExecutor::new(client, BindingOverlay::orphan_drain(), st.features);
     let mut pushes: Vec<PushOutcome> = Vec::new();
-    for group in plan_pushes(orphan_ops, tables, &ownership) {
+    // The #138 scale-watch: the orphan drain's burst shape, measured
+    // without touching the grouping or the execution order.
+    let groups = plan_pushes(orphan_ops, tables, &ownership);
+    let burst = taskboard_domain::analyze_outbox_burst(orphan_ops);
+    let _ = taskboard_domain::emit_outbox_burst_watch(
+        taskboard_domain::OutboxDrainSite::DeckOrphanDrain,
+        &burst,
+        groups.len(),
+        taskboard_domain::OutboxWatchThresholds::DEFAULT,
+    );
+    for group in groups {
         if matches!(group.target, taskboard_domain::PushTarget::Document(_)) {
             tracing::warn!(
                 connector = %id,
