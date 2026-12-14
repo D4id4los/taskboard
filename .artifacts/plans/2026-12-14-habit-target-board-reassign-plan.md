@@ -10,9 +10,10 @@
   issue #1766; the operator ruling of 2026-12-13 recorded there
   (command shape, sync design, UI posture, read-only label, merge
   hold).
-- **Status**: READY except operator question Q-1 (the CLI `--board`
-  flag, R-3) — chunk 5 waits on Q-1's answer; chunks 1–4 are
-  dispatchable now. **Merge holds**: chunk 2 (SQLite migration) and
+- **Status**: READY — operator rulings 2026-12-14: Q-1 answered
+  **add `--board`** (R-3 confirmed; chunk 5 is dispatchable) and Q-2
+  answered **the UX journey plan is ACCEPTED** (recorded on issue
+  #1766). Chunks 1–5 are dispatchable in the §1 order. **Merge holds**: chunk 2 (SQLite migration) and
   chunk 3 (wire format) are flagged per the operator's 2026-12-13
   ruling — their PRs are opened and handed to the operator, but the
   operator reviews and merges them personally; the dispatcher does
@@ -691,6 +692,10 @@ the census wording against R-3's recorded ruling instead of code.
   to `Verbatim` — benign, documented in the chunk-3 PR body).
 
 ## 8. Operator questions remaining before implementation can start
+
+**ANSWERED 2026-12-14 (operator):** Q-1 = add `--board`; Q-2 = the UX
+journey plan is accepted. Nothing remains open; the questions below
+are kept as the record of what was asked.
 
 - **Q-1** (blocks chunk 5 only): confirm R-3 — add `--board` to
   `habits update`, or record a deliberate CLI gap? The plan

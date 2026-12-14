@@ -14,8 +14,9 @@ retained per the template's own instruction. -->
   UI posture = a `Board` + shared `Dropdown` row mirroring #1314's
   create picker, staged in `HabitEditDraft`, committed on Save habit;
   read-only board label on kiosk AND single-board setups.
-- **Status**: DRAFT — awaiting operator acceptance; dispatch may chunk
-  from it once ACCEPTED.
+- **Status**: ACCEPTED — operator ruling 2026-12-14 ("I accept the
+  plan"), recorded on issue #1766; dispatch chunks from it. The same
+  ruling confirmed R-3: `habits update` gains a `--board` argument.
 - **Surfaces touched**: `ui/views/task-view.slint` (habit-body form),
   `src/adapter/refresh.rs`, `src/adapter/seams/habit.rs`,
   `src/router.rs` (`HabitEditDraft`), `ui/widgets/dropdown.slint`
