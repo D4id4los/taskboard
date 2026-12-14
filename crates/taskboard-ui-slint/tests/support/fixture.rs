@@ -528,6 +528,48 @@ pub fn seed_skip(
     state.habits.events.insert(id, event);
 }
 
+/// Seeds two live labels on `board` — `green` held by every id in
+/// `holders`, `red` by none (the journeys' shared labels roster: the
+/// m2b pill's fixture seed and the arrow-nav menus' vocabulary).
+/// Canonical id order is the mint order; the clocks and the Added
+/// stamp pin to [`PINNED_NOW`] like every seed in this fixture.
+pub fn seed_labels(
+    state: &mut AppState,
+    board: BoardId,
+    holders: &[TaskId],
+) -> (taskboard_domain::LabelId, taskboard_domain::LabelId) {
+    let (green, red) = (
+        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
+        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
+    );
+    let make = |id, title: &str| taskboard_domain::Label {
+        id,
+        remote: None,
+        board,
+        title: title.to_owned(),
+        color: taskboard_domain::Color::new("31cc7c"),
+        deleted: false,
+        clocks: taskboard_domain::LabelClocks {
+            title: PINNED_NOW,
+            color: PINNED_NOW,
+            deleted: PINNED_NOW,
+        },
+        authors: taskboard_domain::entities::LabelAuthors::default(),
+        remote_seen: None,
+    };
+    state.labels.insert(green, make(green, "green"));
+    state.labels.insert(red, make(red, "red"));
+    for id in holders {
+        if let Some(task) = state.tasks.get_mut(id) {
+            task.label_memberships.insert(
+                green,
+                taskboard_domain::entities::MembershipState::Added { at: PINNED_NOW },
+            );
+        }
+    }
+    (green, red)
+}
+
 /// An instant strictly inside `date`'s day window under `calendar`
 /// (the window opening plus one hour) — the event fixture's `at` for
 /// "a completion on this calendar day".

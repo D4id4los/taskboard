@@ -198,49 +198,9 @@ fn open_labels_page(harness: &mut Harness, preset: Preset) -> usize {
     parent
 }
 
-/// The labels fixtures' seed (the m2b roster's twin): two live labels
-/// on the fixture board — `green` held by `holders`, `red` by none.
-fn seed_arrow_labels(
-    state: &mut AppState,
-    board: taskboard_domain::BoardId,
-    holders: &[taskboard_domain::TaskId],
-) -> (taskboard_domain::LabelId, taskboard_domain::LabelId) {
-    let (green, red) = (
-        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
-        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
-    );
-    let make = |id, title: &str| taskboard_domain::Label {
-        id,
-        remote: None,
-        board,
-        title: title.to_owned(),
-        color: taskboard_domain::Color::new("31cc7c"),
-        deleted: false,
-        clocks: taskboard_domain::LabelClocks {
-            title: fixture::PINNED_NOW,
-            color: fixture::PINNED_NOW,
-            deleted: fixture::PINNED_NOW,
-        },
-        authors: taskboard_domain::entities::LabelAuthors::default(),
-        remote_seen: None,
-    };
-    state.labels.insert(green, make(green, "green"));
-    state.labels.insert(red, make(red, "red"));
-    for id in holders {
-        if let Some(task) = state.tasks.get_mut(id) {
-            task.label_memberships.insert(
-                green,
-                taskboard_domain::entities::MembershipState::Added {
-                    at: fixture::PINNED_NOW,
-                },
-            );
-        }
-    }
-    (green, red)
-}
-
 /// The context-menu fixture: the golden state with the seeded label
-/// roster (`green` held by task-0), the board id, and both label ids.
+/// roster (`green` held by task-0, [`fixture::seed_labels`]), the
+/// board id, and both label ids.
 fn labels_fixture() -> (
     fixture::Fixture,
     taskboard_domain::BoardId,
@@ -253,7 +213,7 @@ fn labels_fixture() -> (
         let stack = state.stacks.get(&fx.stack_a).expect("fixture stack");
         stack.board
     };
-    let (green, red) = seed_arrow_labels(&mut state, board, &[fx.task0]);
+    let (green, red) = fixture::seed_labels(&mut state, board, &[fx.task0]);
     (fx, board, green, red, state)
 }
 

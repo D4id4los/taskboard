@@ -809,9 +809,9 @@ fn class_table() -> Vec<(FK, EC, Exp)> {
 /// effect-shaped rows a class cell cannot express (each names its
 /// audit §6 cell).
 /// A held foreign flow's keep (the modal discipline's per-kind cell
-/// — the flow's own named inert): shared by the plan-surface,
-/// series-detach, and planner-verb loops (the matrix's kept
-/// foreign-flow letter; every `FK` arm is total).
+/// — the flow's own named inert): shared by the `RecurIntent`,
+/// plan-surface, series-detach, and planner-verb loops (the matrix's
+/// kept foreign-flow letter; every `FK` arm is total).
 fn held_flow_keep(kind: FK) -> Post {
     match kind {
         FK::Text => K(KTxt),
@@ -929,24 +929,7 @@ fn pair_table() -> Vec<(FK, EK, Exp)> {
         FK::Child,
         FK::PlanChild,
     ] {
-        let keep = match kind {
-            FK::Text => K(KTxt),
-            FK::Due => K(KDue),
-            FK::Move => K(KMove),
-            FK::Drag => K(KDrag),
-            FK::Palette => K(KPal),
-            FK::Capture => K(KCap),
-            FK::FocusOverlay => K(KFoc),
-            FK::TrackList => K(KTrackList),
-            FK::TrackForm => K(KTrackForm),
-            FK::LabelOverlay => K(KLabel),
-            FK::PlanForm => K(KPlanForm),
-            FK::ReviewWalk => K(KWalk),
-            FK::RecurEditor => K(KRecur),
-            FK::Child => K(KChild),
-            FK::PlanChild => K(KPlanChild),
-            FK::None => unreachable!("the loop never names None"),
-        };
+        let keep = held_flow_keep(kind);
         row(kind, E::RecurIntent, exp(Z, keep));
     }
     // -- THE MASK'S OWN WALK (the focus-restoration plan US-2/W-2,
@@ -5236,42 +5219,14 @@ fn a_stale_slot_index_dispatches_nothing() {
 // -- the labels overlay (UX remediation chunk 3, D-2/D-9, #789) --
 
 /// Seeds two live labels on the fixture's board: `green` assigned to
-/// the subject, `red` unassigned — the toggle test's vocabulary.
+/// the subject, `red` unassigned — the toggle test's vocabulary (the
+/// single-holder spelling of [`seed_menu_labels`]).
 fn seed_labels(
     state: &mut AppState,
     board: BoardId,
     subject: TaskId,
 ) -> (taskboard_domain::LabelId, taskboard_domain::LabelId) {
-    let (green, red) = (
-        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
-        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
-    );
-    let make = |id, title: &str| taskboard_domain::Label {
-        id,
-        remote: None,
-        board,
-        title: title.to_owned(),
-        color: taskboard_domain::Color::new("31cc7c"),
-        deleted: false,
-        clocks: taskboard_domain::LabelClocks {
-            title: taskboard_domain::BoardClocks::epoch(),
-            color: taskboard_domain::BoardClocks::epoch(),
-            deleted: taskboard_domain::BoardClocks::epoch(),
-        },
-        authors: taskboard_domain::entities::LabelAuthors::default(),
-        remote_seen: None,
-    };
-    state.labels.insert(green, make(green, "green"));
-    state.labels.insert(red, make(red, "red"));
-    if let Some(task) = state.tasks.get_mut(&subject) {
-        task.label_memberships.insert(
-            green,
-            taskboard_domain::entities::MembershipState::Added {
-                at: taskboard_domain::BoardClocks::epoch(),
-            },
-        );
-    }
-    (green, red)
+    seed_menu_labels(state, board, &[subject])
 }
 
 /// The overlay's assignment toggle (D-9): the row's pushed state
@@ -5355,6 +5310,36 @@ fn the_chip_unassign_dispatches_the_exact_verb() {
 
 // -- M2b: the in-menu Labels submenu (ruling 43a, D-5..D-11) ----------
 
+/// The live label's clocks: every field at the epoch (nothing has
+/// moved since mint).
+fn label_clocks() -> taskboard_domain::LabelClocks {
+    taskboard_domain::LabelClocks {
+        title: BoardClocks::epoch(),
+        color: BoardClocks::epoch(),
+        deleted: BoardClocks::epoch(),
+    }
+}
+
+/// One live label on `board`: the roster swatch, epoch clocks, no
+/// remote and no deletions (the seed helpers' common shape).
+fn live_label(
+    board: BoardId,
+    id: taskboard_domain::LabelId,
+    title: &str,
+) -> taskboard_domain::Label {
+    taskboard_domain::Label {
+        id,
+        remote: None,
+        board,
+        title: title.to_owned(),
+        color: taskboard_domain::Color::new("31cc7c"),
+        deleted: false,
+        clocks: label_clocks(),
+        authors: taskboard_domain::entities::LabelAuthors::default(),
+        remote_seen: None,
+    }
+}
+
 /// The Labels page's row seed: two live labels on `board` — `green`
 /// held by every id in `holders`, `red` held by none (the tri-state's
 /// uniform cells; the mixed cell composes in the multi test).
@@ -5363,34 +5348,18 @@ fn seed_menu_labels(
     board: BoardId,
     holders: &[TaskId],
 ) -> (taskboard_domain::LabelId, taskboard_domain::LabelId) {
-    let (green, red) = (
-        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
-        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
-    );
-    let make = |id, title: &str| taskboard_domain::Label {
-        id,
-        remote: None,
-        board,
-        title: title.to_owned(),
-        color: taskboard_domain::Color::new("31cc7c"),
-        deleted: false,
-        clocks: taskboard_domain::LabelClocks {
-            title: BoardClocks::epoch(),
-            color: BoardClocks::epoch(),
-            deleted: BoardClocks::epoch(),
-        },
-        authors: taskboard_domain::entities::LabelAuthors::default(),
-        remote_seen: None,
-    };
-    state.labels.insert(green, make(green, "green"));
-    state.labels.insert(red, make(red, "red"));
+    let green = taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7());
+    let red = taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7());
+    state
+        .labels
+        .insert(green, live_label(board, green, "green"));
+    state.labels.insert(red, live_label(board, red, "red"));
     for id in holders {
         if let Some(task) = state.tasks.get_mut(id) {
+            let at = BoardClocks::epoch();
             task.label_memberships.insert(
                 green,
-                taskboard_domain::entities::MembershipState::Added {
-                    at: BoardClocks::epoch(),
-                },
+                taskboard_domain::entities::MembershipState::Added { at },
             );
         }
     }
