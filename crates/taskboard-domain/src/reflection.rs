@@ -1118,29 +1118,50 @@ mod tests {
         row
     }
 
-    /// The derivation helper's identity law (#8): for any cadence and
-    /// calendar, `entry_window(e, cal)` equals
-    /// `review_window(e.cadence, cal.calendar_date(e.at), cal)` — one
-    /// flooring, two names.
-    #[test]
-    fn entry_window_equals_the_review_window_of_the_at_date() {
-        for cadence in [
-            ReviewCadence::Day,
-            ReviewCadence::Week,
-            ReviewCadence::Month,
-        ] {
+    // The identity law's strategy pools (statics: `select` borrows
+    // 'static slices). Varied calendars: a day-start across the whole
+    // day, offsets off the meridian — constructed values, never a wall
+    // read.
+    static IDENTITY_CADENCES: [ReviewCadence; 3] = [
+        ReviewCadence::Day,
+        ReviewCadence::Week,
+        ReviewCadence::Month,
+    ];
+    static IDENTITY_OFFSETS: [Option<FixedOffset>; 4] = [
+        FixedOffset::east_opt(0),
+        FixedOffset::east_opt(2 * 3600),
+        FixedOffset::east_opt(-5 * 3600),
+        FixedOffset::east_opt(5 * 3600 + 1_800),
+    ];
+
+    // The derivation helper's identity law (#8, proptest-wide): for
+    // any cadence, instant, and calendar, `entry_window(e, cal)`
+    // equals `review_window(e.cadence, cal.calendar_date(e.at), cal)`
+    // — one flooring, two names. The same equality is the zero-drift
+    // law's content proptest-wide (#9's companion): a row built with
+    // the old mint's arithmetic stores exactly this composition.
+    proptest! {
+        #![proptest_config(proptest_config(256))]
+        #[test]
+        fn entry_window_equals_the_review_window_of_the_at_date(
+            cadence in proptest::sample::select(&IDENTITY_CADENCES),
+            at in timestamp_strategy(),
+            (secs, offset) in (0_u32..86_400, proptest::sample::select(&IDENTITY_OFFSETS)),
+        ) {
+            let offset = offset.expect("the strategy pools are valid offsets");
             let calendar = DayCalendar {
-                day_start_time: chrono::NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
-                offset: FixedOffset::east_opt(2 * 3600).unwrap(),
+                day_start_time: chrono::NaiveTime::from_num_seconds_from_midnight_opt(secs, 0)
+                    .expect("in-day seconds"),
+                offset,
             };
             let row = ReflectionEntry {
                 cadence,
-                at: chrono::Utc.with_ymd_and_hms(2026, 11, 5, 23, 0, 0).unwrap(),
+                at,
                 ..entry(1)
             };
             let derived = entry_window(&row, calendar);
-            let expected = review_window(cadence, calendar.calendar_date(row.at), calendar);
-            assert_eq!(derived, expected);
+            let expected = review_window(cadence, calendar.calendar_date(at), calendar);
+            prop_assert_eq!(derived, expected);
         }
     }
 
