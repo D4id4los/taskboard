@@ -1626,3 +1626,228 @@ fn g13_long_dialog_button_labels_widen_without_escaping_panel_across_scales() {
         });
     }
 }
+
+// ---- M2c stage 2 (#1708): the segmented control's ruled chrome -----
+// One ring language (US-90/91/92): a continuous grey container ring
+// around a sunken track, the segment row inset past the border, the
+// selected fill painting `selection-fill` inside it, the blue focus
+// ring just inside the selection while the grey ring stays visible.
+
+/// The segmented control's `RadioStop` element for `label` (the a11y
+/// address — the stop fills its segment rect, so its realized geometry
+/// is the row-inset oracle; `is_radio_button` skips the sibling
+/// `RoleText` label that shares the option text).
+fn m2c_seg_radio(window: &WidgetFrameworkProbeWindow, label: &str) -> support::driver::Element {
+    support::driver::find_all_by_label_on(window, label)
+        .into_iter()
+        .find(support::driver::Element::is_radio_button)
+        .unwrap_or_else(|| panic!("the {label:?} segment's radio stop renders"))
+}
+
+/// The row-inset law (M2c §2.1): the realized segment row starts one
+/// focus-ring-width inside the container's every edge, so each segment
+/// — and the focus ring painted on its border — sits strictly inside
+/// the grey ring, never over it. The first slot's exact realized
+/// origin is the widget's own `segment-row-x` seam; the element rects
+/// are asserted bounded inside the inset row (the child-box arithmetic
+/// under a painted border is Slint's, not the law's).
+fn m2c_assert_row_inset(window: &WidgetFrameworkProbeWindow, label: &str, what: &str) {
+    let inset = window.get_theme_focus_ring_width();
+    let radio = m2c_seg_radio(window, label);
+    let pos = radio.absolute_position();
+    let size = radio.size();
+    let (gx, gy, gw, gh) = (
+        window.get_seg_x(),
+        window.get_seg_y(),
+        window.get_seg_w(),
+        window.get_seg_h(),
+    );
+    let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+    assert!(
+        pos.x >= gx + inset - 0.5 && pos.x + size.width <= gx + gw - inset + 0.5,
+        "{what}: the {label:?} segment's rect stays inside the inset row \
+         (x {}..{}, row {}..{})",
+        pos.x,
+        pos.x + size.width,
+        gx + inset,
+        gx + gw - inset
+    );
+    assert!(
+        pos.y >= gy + inset - 0.5 && pos.y + size.height <= gy + gh - inset + 0.5,
+        "{what}: the {label:?} segment's rect stays inside the inset row vertically \
+         (y {}..{}, row {}..{})",
+        pos.y,
+        pos.y + size.height,
+        gy + inset,
+        gy + gh - inset
+    );
+    // The exact realized inset origin (the widget's own seam): the
+    // first slot starts one focus-ring-width past the container edge.
+    assert!(
+        near(
+            m2c_seg_radio(window, "Left").absolute_position().x,
+            gx + inset
+        ),
+        "{what}: the segment row starts one focus-ring-width inside the container's left edge \
+         (x {}, expected {})",
+        m2c_seg_radio(window, "Left").absolute_position().x,
+        gx + inset
+    );
+}
+
+/// US-90/S1 (M2c §2.1): at rest the control rings the sunken track
+/// continuously, the selection paints `Theme.selection-fill` inside
+/// the ring at `Theme.radius-inner`, the label tones flip
+/// primary/secondary, and the segment row is inset past the border.
+#[test]
+fn us90_s1_segmented_rest_rings_track_and_selection_fills() {
+    run_probe(|window| {
+        // The container ring: 2px Theme.border at radius-small.
+        assert_eq!(window.get_seg_border_color(), window.get_theme_border());
+        assert_eq!(
+            window.get_seg_border_width(),
+            window.get_theme_focus_ring_width()
+        );
+        assert_eq!(
+            window.get_seg_border_radius(),
+            window.get_theme_radius_small()
+        );
+        // The inner-radius recipe on every segment fill (D-1).
+        assert_eq!(
+            window.get_seg_segment_radius(),
+            window.get_theme_radius_inner()
+        );
+        // The track: the sunken step under the unselected segments.
+        assert_eq!(
+            window.get_seg_track_color(),
+            window.get_theme_surface_sunken()
+        );
+        // The fills (the widget's own resolution): the selected slot
+        // paints the selection anchor; the unselected slot shows the
+        // track through.
+        assert_eq!(
+            window.get_seg_selected_fill(),
+            window.get_theme_selection_fill()
+        );
+        assert_eq!(
+            window.get_seg_unselected_fill(),
+            slint::Color::from_argb_encoded(0),
+            "the unselected slot paints nothing over the track at rest"
+        );
+        // The label tones (the #1674 seams): selected primary,
+        // unselected secondary.
+        assert_eq!(
+            window.get_seg_label_color_0(),
+            window.get_theme_text_primary()
+        );
+        assert_eq!(
+            window.get_seg_label_color_1(),
+            window.get_theme_text_secondary()
+        );
+        // The row-inset geometry, on the widget's own realized seam
+        // and on the radio rects at rest.
+        assert_eq!(window.get_seg_row_x(), window.get_theme_focus_ring_width());
+        m2c_assert_row_inset(window, "Left", "US-90/S1 rest");
+        m2c_assert_row_inset(window, "Right", "US-90/S1 rest");
+    });
+}
+
+/// US-90/S3 (M2c §2.1, D-3): hovering an unselected segment washes
+/// `Theme.surface-hover` over the track and lifts the label to the
+/// primary tone — a cue visible on both palettes; unhover restores.
+#[test]
+fn us90_s3_unselected_hover_washes_and_lifts_label() {
+    run_probe(|window| {
+        // Slot 1's centre (the unselected segment).
+        let x = window.get_seg_x() + 3.0 * window.get_seg_w() / 4.0;
+        let y = window.get_seg_y() + window.get_seg_h() / 2.0;
+
+        hover(window, x, y);
+        // The fill wash rides the widget's own resolution.
+        assert_eq!(
+            window.get_seg_unselected_fill(),
+            window.get_theme_surface_hover(),
+            "US-90/S3: the hovered unselected slot washes surface-hover"
+        );
+        // The label lift.
+        assert_eq!(
+            window.get_seg_label_color_1(),
+            window.get_theme_text_primary(),
+            "US-90/S3: the hovered unselected label lifts to text-primary"
+        );
+
+        hover(window, 1.0, 1.0);
+        assert_eq!(
+            window.get_seg_unselected_fill(),
+            slint::Color::from_argb_encoded(0),
+            "US-90/S3: unhover restores the track"
+        );
+        assert_eq!(
+            window.get_seg_label_color_1(),
+            window.get_theme_text_secondary(),
+            "US-90/S3: unhover restores the rest tone"
+        );
+    });
+}
+
+/// US-91/S1 (M2c §2.1, Q2): with a segment focused, the blue ring
+/// paints on the inset segment rect — just inside the selection,
+/// while the container's grey ring stays visible.
+#[test]
+fn us91_s1_focus_ring_sits_inside_with_grey_ring_visible() {
+    run_probe(|window| {
+        // Walk onto the control (bounded — the fixture's stop count
+        // is finite); the mirror reports which slot holds focus.
+        let mut walked = 0;
+        while !window.get_seg_focus_active() && walked < 32 {
+            press_tab(window);
+            walked += 1;
+        }
+        assert!(
+            window.get_seg_focus_active(),
+            "the walk reaches a segment stop"
+        );
+        assert_eq!(
+            window.get_seg_focused_slot(),
+            0,
+            "the walk lands on the first stop"
+        );
+        // The ring's realized facts (the widget's own gate): one
+        // focus-ring-width wide, on the focused slot only.
+        assert_eq!(
+            window.get_seg_focus_border_width_0(),
+            window.get_theme_focus_ring_width(),
+            "US-91/S1: the focused slot's ring is one focus-ring-width wide"
+        );
+        assert_eq!(
+            window.get_seg_focus_border_color_0(),
+            window.get_semantic_focus_ring(),
+            "US-91/S1: the focused slot's ring paints Semantic.focus-ring"
+        );
+        assert_eq!(
+            window.get_seg_focus_border_width_1(),
+            0.0,
+            "US-91/S1: the unfocused slot paints no ring"
+        );
+        assert_eq!(
+            window.get_seg_focus_border_color_1(),
+            slint::Color::from_argb_encoded(0),
+            "US-91/S1: the unfocused slot paints no ring colour"
+        );
+        // The container ring stays grey (never swapped for the focus
+        // blue, never overpainted) over the sunken track, the inset is
+        // invariant under focus, and the focused segment's rect — the
+        // ring's paint rect — sits inside the grey ring.
+        assert_eq!(
+            window.get_seg_track_color(),
+            window.get_theme_surface_sunken()
+        );
+        assert_eq!(
+            window.get_seg_border_color(),
+            window.get_theme_border(),
+            "US-91/S1: the container's grey ring stays visible while a segment holds focus"
+        );
+        assert_eq!(window.get_seg_row_x(), window.get_theme_focus_ring_width());
+        m2c_assert_row_inset(window, "Left", "US-91/S1 focused");
+    });
+}

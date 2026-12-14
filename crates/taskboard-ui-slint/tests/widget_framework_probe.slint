@@ -9,7 +9,7 @@
 // `open` bit as the gate — the probe reads the realized geometry
 // through two-way mirrors even while closed.
 
-import { Theme } from "../ui/theme.slint";
+import { Theme, Semantic } from "../ui/theme.slint";
 import { MaskWalkFacts } from "../ui/mask-walk-facts.slint";
 import { TooltipState } from "../ui/widgets/tooltip.slint";
 
@@ -187,6 +187,34 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <color> theme-text-primary: Theme.text-primary;
     out property <color> theme-text-secondary: Theme.text-secondary;
     out property <color> theme-border: Theme.border;
+    // The M2c segmented-chrome seam block (#1708 stage 2): the
+    // container's realized ring facts and the palette tokens the
+    // re-chrome binds — the typed oracle the probe tests read
+    // (never pixels).
+    out property <color> seg-border-color: probe-seg.border-color;
+    out property <length> seg-border-width: probe-seg.border-width;
+    out property <length> seg-border-radius: probe-seg.border-radius;
+    out property <color> seg-track-color: probe-seg.background;
+    // The per-slot chrome resolutions (the widget's own public
+    // functions — the probe reads exactly what the slots paint) and
+    // the focus/hover mirrors.
+    out property <color> seg-selected-fill: probe-seg.segment-fill-color(0);
+    out property <color> seg-unselected-fill: probe-seg.segment-fill-color(1);
+    out property <int> seg-focused-slot: probe-seg.focused-slot;
+    out property <bool> seg-focus-active: probe-seg.focused-slot >= 0;
+    out property <length> seg-focus-border-width-0: probe-seg.segment-focus-ring-width(0);
+    out property <length> seg-focus-border-width-1: probe-seg.segment-focus-ring-width(1);
+    out property <color> seg-focus-border-color-0: probe-seg.segment-focus-ring-color(0);
+    out property <color> seg-focus-border-color-1: probe-seg.segment-focus-ring-color(1);
+    out property <length> seg-segment-radius: probe-seg.segment-radius;
+    out property <length> seg-row-x: probe-seg.segment-row-x;
+    out property <length> theme-radius-inner: Theme.radius-inner;
+    out property <color> theme-surface-sunken: Theme.surface-sunken;
+    out property <color> theme-selection-fill: Theme.selection-fill;
+    out property <color> theme-surface-hover: Theme.surface-hover;
+    out property <length> theme-focus-ring-width: Theme.focus-ring-width;
+    out property <length> theme-radius-small: Theme.radius-small;
+    out property <color> semantic-focus-ring: Semantic.focus-ring;
 
     // The opener (the focus-restore target, G-12) and the fixture
     // anchor (G-2..G-5) share the top strip; the sibling witnesses

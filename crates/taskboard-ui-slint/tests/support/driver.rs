@@ -258,6 +258,16 @@ impl Element {
         self.handle.accessible_checked() == Some(true)
     }
 
+    /// The element's accessible-enabled bit (`None` when the element
+    /// carries no `accessible-enabled` property) — the disabled
+    /// control's structural render fact (the M2c disabled-segment
+    /// journeys assert it; the dimmed label tone itself stays the
+    /// widget probes' colour seam).
+    #[must_use]
+    pub fn accessible_enabled(&self) -> Option<bool> {
+        self.handle.accessible_enabled()
+    }
+
     /// Invokes the element's accessible default action (the click
     /// equivalence seam, §7.1).
     pub fn invoke_default_action(&self) {
