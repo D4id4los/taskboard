@@ -92,6 +92,17 @@ impl Harness {
     }
 
     fn exec(&mut self, command: &StateCommand) -> Result<CommandOutcome, CommandError> {
+        self.exec_with_author(None, command)
+    }
+
+    /// `exec` with the acting author explicit (the engine passes the
+    /// resolved device identity through; the author-stamp pins need a
+    /// `Some` to distinguish a fresh stamp from a verbatim ride).
+    fn exec_with_author(
+        &mut self,
+        author: Option<crate::ids::AuthorId>,
+        command: &StateCommand,
+    ) -> Result<CommandOutcome, CommandError> {
         let now = self.tick();
         let plan = plan_journaled_command(
             &self.app(),
@@ -102,7 +113,7 @@ impl Harness {
             &crate::reminders::ReminderDefaults::default(),
             Self::day(),
             now,
-            None,
+            author,
         )?;
         apply_actions(&mut self.disk, &plan.actions);
         self.outbox = self.disk.outbox.clone();
@@ -4075,7 +4086,10 @@ fn undo_of_delete_board_restores_subtree_pre_push() {
     let pre_label = h.disk.labels[&label].clone();
     let pre_rule = h.disk.reminders.rules[&rule_id].clone();
 
-    h.exec(&StateCommand::DeleteBoard { board })
+    // The delete and the undo run as one author (device A): the C1
+    // author-stamp pin needs the acting identity to be visible.
+    let author = crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0xA11CE));
+    h.exec_with_author(Some(author), &StateCommand::DeleteBoard { board })
         .expect("deleted");
     let delete_op = h
         .outbox
@@ -4084,7 +4098,9 @@ fn undo_of_delete_board_restores_subtree_pre_push() {
         .map(|op| op.op_id)
         .expect("the delete wire intent");
 
-    let outcome = h.exec(&StateCommand::Undo).expect("undone");
+    let outcome = h
+        .exec_with_author(Some(author), &StateCommand::Undo)
+        .expect("undone");
     let crate::command::CommandOutcome::UndoneBoardRestored {
         board: restored_board,
         bound,
@@ -4095,12 +4111,25 @@ fn undo_of_delete_board_restores_subtree_pre_push() {
     };
     assert_eq!(restored_board, board);
     assert!(bound, "a pre-push undo keeps the binding (R9c)");
-    // The subtree is live again, verbatim from the pre-images (the
-    // D-3 no-re-stamp law: whole-row equality with the pre rows).
-    assert_eq!(h.disk.boards[&board], pre_board);
+    // The board row is live again: its VALUES stay verbatim from the
+    // pre-image (the narrowed D-3 law) while the liveness stamps
+    // re-mint fresh (C1, 2026-12-14 — a verbatim clock is a live row
+    // dressed in a dead clock, and every LWW layer reads the clock).
+    let mut expected_board = pre_board.clone();
+    expected_board.clocks.deleted = ts(h.now);
+    expected_board.authors.deleted = Some(author);
+    assert_ne!(
+        expected_board.clocks.deleted, pre_board.clocks.deleted,
+        "the board's tombstone clock re-stamps fresh (C1)"
+    );
+    assert_eq!(h.disk.boards[&board], expected_board);
     let mut expected_stack = pre_stack.clone();
     expected_stack.deleted = false;
     expected_stack.clocks.deleted = h.disk.stacks[&stack].clocks.deleted;
+    // The stack restore verb resurrects the STORED tombstone row: its
+    // author slot rides the forward cascade's stamp (stale-Some), the
+    // clocks slot re-stamps (plan §1.3).
+    expected_stack.authors.deleted = Some(author);
     assert_ne!(
         expected_stack.clocks.deleted, pre_stack.clocks.deleted,
         "the tombstone clock re-stamps fresh (the resurrection signal)"
@@ -4116,6 +4145,7 @@ fn undo_of_delete_board_restores_subtree_pre_push() {
     let mut expected_label = pre_label.clone();
     expected_label.deleted = false;
     expected_label.clocks.deleted = h.disk.labels[&label].clocks.deleted;
+    expected_label.authors.deleted = Some(author);
     assert_eq!(h.disk.labels[&label], expected_label);
     // Rules resurrect action-level: VERBATIM (the #900 D-3 law — no
     // re-stamp; rules carry no clock stamps at all).
@@ -4187,15 +4217,7 @@ fn undo_of_pushed_delete_board_restores_unbound() {
         .retain(|op| !matches!(op.op, crate::outbox::LocalOp::DeleteBoard(b) if b == board));
     h.sync();
 
-    let plan = h.exec_plan(&StateCommand::Undo).expect("undone");
-    eprintln!(
-        "PROBE-BATCH: {:#?}",
-        plan.actions
-            .iter()
-            .filter(|a| matches!(a, PersistenceAction::EnqueueOp(_)))
-            .collect::<Vec<_>>()
-    );
-    let outcome = plan.outcome;
+    let outcome = h.exec(&StateCommand::Undo).expect("undone");
     let crate::command::CommandOutcome::UndoneBoardRestored {
         board: restored_board,
         bound,
@@ -4207,10 +4229,17 @@ fn undo_of_pushed_delete_board_restores_unbound() {
     assert_eq!(restored_board, board);
     assert!(!bound, "a pushed undo restores the board UNBOUND (OD-1)");
     assert!(h.disk.boards[&board].remote.is_none());
-    // The subtree is live again, verbatim (stale child refs ride
-    // verbatim too — they are inert under an unbound board).
+    // The subtree is live again: the board row keeps the pre-image's
+    // values verbatim (remote cleared by the pushed posture; stale
+    // child refs ride verbatim too — inert under an unbound board)
+    // and its liveness stamps re-mint fresh (C1, 2026-12-14).
     let mut board_row = pre_board.clone();
     board_row.remote = None;
+    board_row.clocks.deleted = ts(h.now);
+    assert_ne!(
+        board_row.clocks.deleted, pre_board.clocks.deleted,
+        "the board's tombstone clock re-stamps fresh (C1)"
+    );
     assert_eq!(h.disk.boards[&board], board_row);
     let mut expected_stack = pre_stack.clone();
     expected_stack.deleted = false;
@@ -4492,8 +4521,12 @@ proptest! {
         h.exec(&StateCommand::Undo).expect("undone");
         // Equal: every restored row carries the pre values verbatim;
         // only the cleared tombstone clock re-stamps (the verbs' own
-        // semantics). The board row is action-level verbatim.
-        prop_assert_eq!(&h.disk.boards[&board], &pre_board);
+        // semantics). The board row keeps the pre VALUES verbatim while
+        // its liveness stamps re-mint fresh (C1, 2026-12-14 — the D-3
+        // no-re-stamp law narrowed for the board row).
+        let mut expected_board = pre_board.clone();
+        expected_board.clocks.deleted = ts(h.now);
+        prop_assert_eq!(&h.disk.boards[&board], &expected_board);
         for stack in &stacks {
             let row = &h.disk.stacks[stack];
             prop_assert!(!row.deleted);
