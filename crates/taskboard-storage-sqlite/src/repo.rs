@@ -1789,6 +1789,45 @@ mod pause_remap_tests {
         );
         db.close().await;
     }
+
+    /// The remap's completion log (the #1533 recorder convention —
+    /// typed event fields, never log text): the migrated-count event
+    /// fires exactly once for a pass that moved rows and never for a
+    /// no-op pass. Asserted on the recorder's field map, so the
+    /// log-gate's `!spans.is_empty()` guard is mutation-killed without
+    /// asserting message text (AGENTS §5).
+    #[tokio::test]
+    async fn the_remap_logs_its_count_only_when_rows_moved() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        let mut db = FixtureDb::new().await;
+        seed_paused_habit(&db, 0xA06, "2026-11-20").await;
+        let recorder = taskboard_domain::test_support::tracing_recorder::TracingRecorder::default();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::Registry::default().with(recorder.clone()),
+        );
+        let offset = chrono::FixedOffset::east_opt(0).expect("utc");
+        assert_eq!(run_remap(&db, offset).await, 1, "first pass migrates");
+        let count_events =
+            |recorder: &taskboard_domain::test_support::tracing_recorder::TracingRecorder| {
+                recorder
+                    .recorded_events()
+                    .iter()
+                    .filter(|event| event.fields.get("habits").map(String::as_str) == Some("1"))
+                    .count()
+            };
+        assert_eq!(
+            count_events(&recorder),
+            1,
+            "the migrated-count event fires once"
+        );
+        assert_eq!(run_remap(&db, offset).await, 0, "second pass is a no-op");
+        assert_eq!(
+            count_events(&recorder),
+            1,
+            "the no-op pass emits no count event"
+        );
+        db.close().await;
+    }
 }
 
 /// Raw legacy `habit_log` row (the load SELECT's tuple, in column
