@@ -204,6 +204,7 @@ pub fn habit_strategy() -> impl Strategy<Value = Habit> {
                     by,
 
                     paused_until: None,
+                    pause_span: None,
                 }
             },
         )

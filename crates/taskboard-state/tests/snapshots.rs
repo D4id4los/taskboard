@@ -1451,6 +1451,7 @@ fn daily_rule(bound: taskboard_domain::RecurBound) -> taskboard_domain::RecurRul
         bound,
         continued_from: None,
         paused_until: None,
+        pause_span: None,
     }
 }
 
@@ -2739,9 +2740,7 @@ fn wire_entry(id_raw: u128, text: &str, created: i64, updated: i64) -> ImportedR
     ImportedReflection::Entry(ReflectionEntry {
         id: taskboard_domain::ReflectionId::from(uuid::Uuid::from_u128(id_raw)),
         cadence: taskboard_domain::ReviewCadence::Day,
-        day: chrono::NaiveDate::from_ymd_opt(2026, 11, 5).expect("date"),
-        window_start: common::ts(1_793_836_800),
-        window_end: common::ts(1_793_836_800 + 86_400),
+        at: common::ts(1_793_836_800),
         text: text.to_owned(),
         attributes: taskboard_domain::ReflectionAttributes::default(),
         created_at: common::ts(created),

@@ -115,6 +115,7 @@ fn mount_today_with_habit_at_quota() -> taskboard_domain::AppState {
         deleted: false,
         paused_until: None,
         by: None,
+        pause_span: None,
     };
     let id = habit.id;
     state.habits.habits.insert(id, habit);

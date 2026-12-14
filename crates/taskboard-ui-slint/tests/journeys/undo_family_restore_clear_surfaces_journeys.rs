@@ -78,6 +78,7 @@ fn seed_habits(
         deleted,
         by: None,
         paused_until: None,
+        pause_span: None,
     };
     let live = make("water", false);
     let gone = make("buried-habit", true);
@@ -392,6 +393,7 @@ fn seed_second_tombstoned_habit(
             deleted: true,
             by: None,
             paused_until: None,
+            pause_span: None,
         },
     );
     // The roster is id-ordered (the derive's BTreeMap order); the

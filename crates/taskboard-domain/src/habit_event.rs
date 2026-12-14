@@ -985,6 +985,7 @@ mod derivation_tests {
             deleted: false,
             by: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 

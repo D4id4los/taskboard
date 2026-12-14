@@ -51,6 +51,7 @@ fn seed_habit(state: &mut AppState, board: BoardId) -> HabitId {
             deleted: false,
             paused_until: None,
             by: None,
+            pause_span: None,
         },
     );
     id
@@ -70,6 +71,8 @@ fn seed_open_habit_entry(state: &mut AppState, habit: HabitId) -> HabitTimeEntry
             created_at: start,
             updated_at: start,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         },
     );
     id

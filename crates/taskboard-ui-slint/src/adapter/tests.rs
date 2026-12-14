@@ -208,6 +208,7 @@ mod ui_small_inventory_tests {
             deleted: false,
             by: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 

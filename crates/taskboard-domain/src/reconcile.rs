@@ -1330,6 +1330,7 @@ mod tests {
             bound: crate::recur::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 

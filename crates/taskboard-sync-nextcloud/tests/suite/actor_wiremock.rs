@@ -3244,6 +3244,7 @@ mod flush_seed {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         let habit_id = habit.id;
         state.habits.habits.insert(habit.id, habit);

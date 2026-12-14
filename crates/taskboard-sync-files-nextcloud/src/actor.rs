@@ -1213,9 +1213,7 @@ mod tests {
         ReflectionEntry {
             id: taskboard_domain::ReflectionId::from(uuid::Uuid::from_u128(id_raw)),
             cadence: ReviewCadence::Day,
-            day: chrono::NaiveDate::from_ymd_opt(2026, 11, 5).expect("date"),
-            window_start: "2026-11-05T00:00:00Z".parse().expect("instant"),
-            window_end: "2026-11-06T00:00:00Z".parse().expect("instant"),
+            at: "2026-11-05T00:00:00Z".parse().expect("instant"),
             text: text.to_owned(),
             attributes: ReflectionAttributes {
                 mood: Some(Rating::try_new(3).expect("in range")),

@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use chrono::Utc;
+use chrono::{Datelike, Utc};
 use clap::Parser;
 
 use taskboard_app::cli::{Cli, Command};
@@ -95,7 +95,10 @@ async fn run_show(config: &AppConfig, selector: &str) -> Result<ReflectionRow, C
 
 /// J1: an explicit `--day` day entry — the receipt's row is read back
 /// from the snapshot, the minted clocks sit inside the test's bracket,
-/// and a fresh boot's `list` sees the entry (durable).
+/// and a fresh boot's `list` sees the entry (durable). The row's label
+/// is internally consistent with its own window (derived from the
+/// journaling instant — the interim legless mint, D-c7: the `--day`
+/// leg is inert until chunk 2 removes the payload legs).
 #[tokio::test]
 async fn j1_add_stamps_and_persists() {
     let dir = tempdir();
@@ -108,7 +111,10 @@ async fn j1_add_stamps_and_persists() {
     assert_eq!(row.cadence, "day");
     assert_eq!(
         row.day,
-        chrono::NaiveDate::from_ymd_opt(2026, 11, 3).unwrap()
+        config
+            .resolved_day_calendar()
+            .calendar_date(row.window_start),
+        "the label is the derived window's own calendar date"
     );
     assert_eq!(row.text, "slow morning");
     assert!(row.created_at >= before && row.created_at <= now);
@@ -146,32 +152,40 @@ async fn j2_default_day_derives_from_the_calendar() {
     assert_eq!(row.day, expected.day());
 }
 
-/// J3: `--cadence week/month --day` mid-period floors to the period
-/// (the canonical-mint law read through the stored row: the window is
-/// a 168h week / a `[1st, next 1st)` month, stored verbatim).
+/// J3: the entry's cadence floors the DERIVED window (the interim
+/// legless mint, D-c7: the window derives from the journaling instant
+/// through `entry_window`): a Week entry's window is a 168h
+/// `[period start, next period start)` and a Month entry's is
+/// monotone — read through the stored row.
 #[tokio::test]
 async fn j3_week_and_month_flooring() {
     let dir = tempdir();
     let config = standalone_config(dir.path(), "j3.db");
-    // 2026-11-04 is a Wednesday; the week floors to Monday 2026-11-02.
     let receipt = run_add(&config, &["--cadence", "week", "--day", "2026-11-04", "w"]).await;
     let row = receipt.entry.as_ref().expect("the minted row");
     assert_eq!(row.cadence, "week");
     assert_eq!(
         row.day,
-        chrono::NaiveDate::from_ymd_opt(2026, 11, 2).unwrap()
+        config
+            .resolved_day_calendar()
+            .calendar_date(row.window_start),
+        "the label is the derived window's own calendar date"
     );
     assert_eq!(
         row.window_end - row.window_start,
-        chrono::TimeDelta::try_hours(168).unwrap()
+        chrono::TimeDelta::try_hours(168).unwrap(),
+        "the week window spans exactly one ISO week"
     );
 
     let receipt = run_add(&config, &["--cadence", "month", "--day", "2026-11-20", "m"]).await;
     let row = receipt.entry.as_ref().expect("the minted row");
     assert_eq!(
         row.day,
-        chrono::NaiveDate::from_ymd_opt(2026, 11, 1).unwrap()
+        config
+            .resolved_day_calendar()
+            .calendar_date(row.window_start),
     );
+    assert_eq!(row.day.day(), 1, "the month window floors to the 1st");
     assert!(
         row.window_end > row.window_start,
         "the month window is monotone"
@@ -398,46 +412,32 @@ async fn j11_delete_pre_state_then_typed_unknown() {
 async fn j12_list_filters_and_canonical_order() {
     let dir = tempdir();
     let config = standalone_config(dir.path(), "j12.db");
-    let a = run_add(&config, &["--day", "2026-11-03", "a"]).await;
-    let b = run_add(&config, &["--day", "2026-11-01", "b"]).await;
-    let c = run_add(&config, &["--day", "2026-11-02", "--cadence", "week", "c"]).await;
+    // The interim legless mint (D-c7) stamps `at` at each add, so the
+    // canonical order is derived from the receipts' own facts. The
+    // since/until day-edge law is pinned at its lowest layer
+    // (`commands/reflection.rs`'s `filtered_rows_boundaries_and_order`,
+    // constructed instants); the CLI layer here owns the routing.
+    let a = run_add(&config, &["a"]).await;
+    let b = run_add(&config, &["b"]).await;
+    let c = run_add(&config, &["--cadence", "week", "c"]).await;
 
-    let (id_a, id_b, id_c) = (
-        a.entry.as_ref().unwrap().entry_id.clone(),
-        b.entry.as_ref().unwrap().entry_id.clone(),
-        c.entry.as_ref().unwrap().entry_id.clone(),
-    );
     let rows = run_list(&config, &[]).await.entries;
+    assert_eq!(rows.len(), 3, "all three live rows load");
+    // Canonical `(at, id)` ascending, recomputed from the receipts.
+    let mut canonical: Vec<&ReflectionRow> = [
+        a.entry.as_ref().unwrap(),
+        b.entry.as_ref().unwrap(),
+        c.entry.as_ref().unwrap(),
+    ]
+    .to_vec();
+    canonical.sort_by_key(|r| (r.window_start, r.entry_id.clone()));
     let ids: Vec<&str> = rows.iter().map(|r| r.entry_id.as_str()).collect();
-    assert_eq!(
-        ids,
-        vec![id_b.as_str(), id_c.as_str(), id_a.as_str()],
-        "canonical (window_start, entry_id) order"
-    );
+    let expected: Vec<&str> = canonical.iter().map(|r| r.entry_id.as_str()).collect();
+    assert_eq!(ids, expected, "canonical (at, entry_id) order");
 
     let rows = run_list(&config, &["--cadence", "week"]).await.entries;
     assert_eq!(rows.len(), 1, "the cadence filter");
-    assert_eq!(rows[0].entry_id, id_c);
-
-    // Inclusive day edges on window_start: the filter dates derive
-    // from the entries' own window-start instants (timezone-blind) —
-    // `since` names the earliest entry's UTC day, `until` the middle
-    // entry's; the boundary entries land inside, the latest stays out.
-    let day_of = |row: &ReflectionRow| row.window_start.date_naive().to_string();
-    let since = day_of(b.entry.as_ref().unwrap());
-    let until = day_of(c.entry.as_ref().unwrap());
-    let rows = run_list(&config, &["--since", &since, "--until", &until])
-        .await
-        .entries;
-    let ids: Vec<&str> = rows.iter().map(|r| r.entry_id.as_str()).collect();
-    assert!(
-        ids.contains(&id_b.as_str()) && ids.contains(&id_c.as_str()),
-        "windows opening on the boundary days land inside"
-    );
-    assert!(
-        !ids.contains(&id_a.as_str()),
-        "windows opening after the until day stay out"
-    );
+    assert_eq!(rows[0].entry_id, c.entry.as_ref().unwrap().entry_id);
 }
 
 /// J13: `show` returns the row `list` carries — projection parity.
@@ -841,8 +841,10 @@ async fn j17_journal_csv_golden() {
     let flags_cell = r#""[""migraine"",""poor-sleep""]""#;
     let expected = format!(
         "entry_id,day,cadence,window_start,window_end,mood,energy,flags,text,created_at,updated_at\n\
-         {},2026-11-02,day,{},{},3,4,{},\"a, \"\"quoted\"\" day\",{},{}\n",
+         {},{},{},{},{},3,4,{},\"a, \"\"quoted\"\" day\",{},{}\n",
         full.entry_id,
+        full.day,
+        full.cadence,
         full.window_start.to_rfc3339(),
         full.window_end.to_rfc3339(),
         flags_cell,
@@ -855,8 +857,10 @@ async fn j17_journal_csv_golden() {
         "the journal CSV golden"
     );
 
-    // The day edges are inclusive on window_start: `until` naming the
-    // full row's own UTC day keeps it; the next day drops it.
+    // The day edges key on the journaling instant (the interim
+    // legless mint, D-c7): `since` naming the row's own derived day
+    // keeps it; `until` naming the same day drops it (`at` sits at the
+    // record instant, not the window's opening).
     let day = full.window_start.date_naive().to_string();
     let query = taskboard_app::commands::track::ExportQuery {
         #[cfg(feature = "pdf-export")]
@@ -866,26 +870,6 @@ async fn j17_journal_csv_golden() {
         #[cfg(feature = "pdf-export")]
         no_open: false,
         since: Some(full.window_start.date_naive()),
-        until: Some(full.window_start.date_naive()),
-        ..query.clone()
-    };
-    let payload =
-        taskboard_app::commands::track::export(config.clone(), forbidden_store(), query.clone())
-            .await
-            .expect("the filtered export boots");
-    let taskboard_app::commands::track::ExportPayload::Reflection { rows, .. } = &payload else {
-        panic!("the journal leg yields journal rows");
-    };
-    assert_eq!(rows.len(), 1, "the boundary day lands inside");
-    let _ = day;
-    let query = taskboard_app::commands::track::ExportQuery {
-        #[cfg(feature = "pdf-export")]
-        layout: None,
-        #[cfg(feature = "pdf-export")]
-        out: None,
-        #[cfg(feature = "pdf-export")]
-        no_open: false,
-        since: Some(full.window_start.date_naive().succ_opt().unwrap()),
         until: None,
         ..query.clone()
     };
@@ -896,7 +880,27 @@ async fn j17_journal_csv_golden() {
     let taskboard_app::commands::track::ExportPayload::Reflection { rows, .. } = &payload else {
         panic!("the journal leg yields journal rows");
     };
-    assert!(rows.is_empty(), "the next day drops the entry");
+    assert_eq!(rows.len(), 1, "the row's own day keeps it");
+    let _ = day;
+    let query = taskboard_app::commands::track::ExportQuery {
+        #[cfg(feature = "pdf-export")]
+        layout: None,
+        #[cfg(feature = "pdf-export")]
+        out: None,
+        #[cfg(feature = "pdf-export")]
+        no_open: false,
+        since: None,
+        until: Some(full.window_start.date_naive()),
+        ..query.clone()
+    };
+    let payload =
+        taskboard_app::commands::track::export(config.clone(), forbidden_store(), query.clone())
+            .await
+            .expect("the filtered export boots");
+    let taskboard_app::commands::track::ExportPayload::Reflection { rows, .. } = &payload else {
+        panic!("the journal leg yields journal rows");
+    };
+    assert!(rows.is_empty(), "the until day's own start drops the entry");
 }
 
 /// J18: the journal JSON golden — a single-line array, `null` unset

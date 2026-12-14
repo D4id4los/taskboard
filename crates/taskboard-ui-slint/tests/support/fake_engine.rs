@@ -1085,6 +1085,8 @@ impl FakeEngine {
                             updated_at: now,
                             kind,
                             by: None,
+                            start_stamp: None,
+                            end_stamp: None,
                         },
                     );
                 }
@@ -1132,6 +1134,8 @@ impl FakeEngine {
                                 created_at: now,
                                 updated_at: now,
                                 by: None,
+                                start_stamp: None,
+                                end_stamp: None,
                             },
                         );
                     }

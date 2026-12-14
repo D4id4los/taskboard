@@ -26,17 +26,11 @@ fn ts(secs: i64) -> chrono::DateTime<chrono::Utc> {
     chrono::Utc.timestamp_opt(secs, 0).unwrap()
 }
 
-fn day(y: i32, m: u32, d: u32) -> chrono::NaiveDate {
-    chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap()
-}
-
 fn entry(ids: &CountingIds, deleted: bool) -> ReflectionEntry {
     ReflectionEntry {
         id: ids.new_reflection_id(),
         cadence: ReviewCadence::Day,
-        day: day(2026, 11, 3),
-        window_start: ts(100),
-        window_end: ts(100 + 24 * 3600),
+        at: ts(100),
         text: "the day closed loud".to_owned(),
         attributes: ReflectionAttributes {
             mood: Rating::try_new(3).ok(),
@@ -77,9 +71,7 @@ async fn entries_round_trip_including_the_tombstone_and_parked_flags() {
     // (text, ratings, flags, tombstone flip, clocks).
     let edited = ReflectionEntry {
         cadence: ReviewCadence::Month,
-        day: day(2026, 11, 1),
-        window_start: ts(200),
-        window_end: ts(200 + 30 * 24 * 3600),
+        at: ts(200),
         text: String::new(),
         attributes: ReflectionAttributes {
             mood: None,
@@ -118,8 +110,7 @@ async fn cadence_text_forms_round_trip() {
         let row = ReflectionEntry {
             id: ids.new_reflection_id(),
             cadence,
-            window_start: ts(1000 + index * 1000),
-            window_end: ts(2000 + index * 1000),
+            at: ts(1000 + index * 1000),
             ..entry(&ids, false)
         };
         repo.apply(vec![
@@ -191,76 +182,77 @@ async fn corrupt_cells_decode_to_corrupted() {
             .run(&raw)
             .await
             .expect("migrate");
-        for (suffix, day, cadence, start, end, mood, flags) in [
+        // The corrupt slots follow the columns that still exist (at,
+        // cadence, created_at, mood, flags); the `at` slot is an
+        // `Option` so the never-produced post-backfill NULL joins the
+        // matrix (the strict decode, parent D3.4). The old day/window
+        // cases died with their columns (0033).
+        for (suffix, at, cadence, created_at, mood, flags) in [
+            // A malformed journaling instant (the old `window_start`
+            // case's slot — the at column decodes strict).
             (
-                "bad-id",
-                "2026-11-03",
-                "day",
-                "not-a-stamp",
-                "2026-11-04T00:00:00+00:00",
-                "3",
-                "[]",
-            ),
-            (
-                "bad-day",
-                "03/11/2026",
+                "bad-at",
+                Some("not-a-stamp"),
                 "day",
                 "2026-11-03T00:00:00+00:00",
-                "2026-11-04T00:00:00+00:00",
                 "3",
                 "[]",
             ),
             (
                 "bad-cadence",
-                "2026-11-03",
+                Some("2026-11-03T00:00:00+00:00"),
                 "yearly",
                 "2026-11-03T00:00:00+00:00",
-                "2026-11-04T00:00:00+00:00",
                 "3",
                 "[]",
             ),
             (
                 "bad-stamp",
-                "2026-11-03",
+                Some("2026-11-03T00:00:00+00:00"),
                 "day",
-                "2026-11-03T00:00:00+00:00",
                 "yesterday",
                 "3",
                 "[]",
             ),
             (
-                "bad-rating",
-                "2026-11-03",
+                "null-at",
+                None,
                 "day",
                 "2026-11-03T00:00:00+00:00",
-                "2026-11-04T00:00:00+00:00",
+                "3",
+                "[]",
+            ),
+            (
+                "bad-rating",
+                Some("2026-11-03T00:00:00+00:00"),
+                "day",
+                "2026-11-03T00:00:00+00:00",
                 "6",
                 "[]",
             ),
             (
                 "bad-flags-json",
-                "2026-11-03",
+                Some("2026-11-03T00:00:00+00:00"),
                 "day",
                 "2026-11-03T00:00:00+00:00",
-                "2026-11-04T00:00:00+00:00",
                 "3",
                 "{",
             ),
         ] {
             sqlx::query(
-                r"INSERT INTO reflection_entries (entry_id, day, cadence, window_start,
-                       window_end, text, mood, energy, flags, extra_flags, created_at,
+                r"INSERT INTO reflection_entries (entry_id, cadence, at,
+                       text, mood, energy, flags, extra_flags, created_at,
                        updated_at, deleted)
-                   VALUES (?, ?, ?, ?, ?, '', ?, NULL, ?, '[]',
-                           '2026-11-03T00:00:00+00:00', '2026-11-03T00:00:00+00:00', 0)",
+                   VALUES (?, ?, ?, '', ?, NULL, ?, '[]',
+                           ?, ?, 0)",
             )
             .bind(format!("00000000-0000-7100-8000-00000000-{suffix}"))
-            .bind(day)
             .bind(cadence)
-            .bind(start)
-            .bind(end)
+            .bind(at)
             .bind(mood)
             .bind(flags)
+            .bind(created_at)
+            .bind(created_at)
             .execute(&raw)
             .await
             .expect("plant the corrupt row");
@@ -300,11 +292,11 @@ async fn a_stored_zero_rating_is_corruption_not_a_clamp() {
             .await
             .expect("migrate");
         sqlx::query(
-            r"INSERT INTO reflection_entries (entry_id, day, cadence, window_start,
-                   window_end, text, mood, energy, flags, extra_flags, created_at,
+            r"INSERT INTO reflection_entries (entry_id, cadence, at,
+                   text, mood, energy, flags, extra_flags, created_at,
                    updated_at, deleted)
-               VALUES ('00000000-0000-7100-8000-00000000-0000', '2026-11-03', 'day',
-                       '2026-11-03T00:00:00+00:00', '2026-11-04T00:00:00+00:00', '',
+               VALUES ('00000000-0000-7100-8000-00000000-0000', 'day',
+                       '2026-11-03T00:00:00+00:00', '',
                        0, NULL, '[]', '[]',
                        '2026-11-03T00:00:00+00:00', '2026-11-03T00:00:00+00:00', 0)",
         )

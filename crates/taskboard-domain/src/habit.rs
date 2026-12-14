@@ -515,6 +515,27 @@ impl HabitClocks {
     }
 }
 
+/// The habit's pause as two instants (the time-storage unification's
+/// D4) — alongside the kept legacy `paused_until` through-date, which
+/// stays live (the coverage law's input until the containment readers
+/// land in chunk 2; the projections then consult the span alone).
+/// A plain data pair, deliberately not a newtype: no invariant beyond
+/// the `DateTime`s themselves (the A1 posture — a real instant lives
+/// in the type). Both instants are frozen facts resolved once at the
+/// writing device's calendar (D21); they never re-resolve.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PauseSpan {
+    /// The instant the pause was minted (engine `now` at the pause
+    /// command). Inclusive start of the span.
+    pub from: DateTime<Utc>,
+    /// Exclusive end: the morning instant after the picked through-day,
+    /// resolved **at mint time** on the minting device's calendar (the
+    /// one flooring definition, `days::window_start` of day+1 with the
+    /// device's day-start and offset). Operator ruling 5's "inclusive
+    /// day -> end of that local day".
+    pub until: DateTime<Utc>,
+}
+
 /// A habit tracker: a quota per period, manual list order, and an
 /// optional display anchor time. Lives on a board; tombstones like
 /// every entity (the log outlives the tracker — history is never
@@ -572,6 +593,20 @@ pub struct Habit {
     /// it away (no validate-and-forget path).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_until: Option<NaiveDate>,
+
+    /// The pause as two stored instants (the time-storage
+    /// unification's D4): `from` = the pause write instant, `until` =
+    /// the exclusive end-of-through-day instant. Chunk-1 inert: no
+    /// planner writes it, no consumer reads it (chunk 2 owns the
+    /// containment readers; chunk 3 the wire carriage). Deliberate
+    /// cross-field leniency (parent D4): a row carrying a span without
+    /// a through-date, or vice versa (possible only from a foreign
+    /// writer), decodes as-is; the through-date is never authoritative
+    /// once the span readers land. Old serialized rows decode with the
+    /// field `None` (the additive default-absent law); an unpaused
+    /// habit serializes without it — byte-identical wire form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_span: Option<PauseSpan>,
 
     /// The scheduled weekdays *inside* a weekly/monthly canonical
     /// window (HF4, #960). Windows stay ISO-Monday / calendar-1st
@@ -1564,6 +1599,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -2572,6 +2608,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         let today = NaiveDate::from_ymd_opt(2026, 10, 28).unwrap();
         let now = crate::days::window_start(today, day.day_start_time, day.offset)
@@ -2607,6 +2644,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         let today = NaiveDate::from_ymd_opt(2026, 10, 28).unwrap();
         let now = crate::days::window_start(today, day.day_start_time, day.offset)
@@ -2649,6 +2687,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         let today = NaiveDate::from_ymd_opt(2026, 10, 28).unwrap();
         let w = |d: NaiveDate| WindowStart::of_period(PeriodKind::Day, d);
@@ -2922,6 +2961,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         let today = NaiveDate::from_ymd_opt(2026, 10, 28).unwrap(); // a Wednesday
         let now = crate::days::window_start(today, day.day_start_time, day.offset)
@@ -2997,6 +3037,7 @@ mod seam_tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -3028,6 +3069,7 @@ mod seam_tests {
                 bound: crate::recur::RecurBound::None,
                 continued_from: None,
                 paused_until: None,
+                pause_span: None,
             }),
             kind: crate::entities::TaskKind::Standard,
             archived: false,
@@ -3469,6 +3511,7 @@ mod hf4_schedule_tests {
             continued_from: None,
             deleted: false,
             by: None,
+            pause_span: None,
         }
     }
 
@@ -4753,5 +4796,72 @@ mod habit_event_derivation_tests {
                 let posture_shuffled = derive_skip_posture(&habit, shuffled.iter(), day);
                 prop_assert_eq!(posture_shuffled, posture_b);
         }
+    }
+}
+
+#[cfg(test)]
+mod pause_span_serde_tests {
+    //! The pause span's additive serde law (the stage-1 plan's
+    //! catalogue #12): a pre-unification row (no `pause_span` key)
+    //! decodes with the field `None`, and an unpaused habit serializes
+    //! without the key — the pre-round wire form is byte-identical.
+
+    use super::*;
+    use chrono::TimeZone;
+
+    fn ts(secs: i64) -> DateTime<Utc> {
+        Utc.timestamp_opt(secs, 0).single().expect("instant")
+    }
+
+    fn habit() -> Habit {
+        Habit {
+            id: crate::ids::HabitId::from(uuid::Uuid::from_u128(0x608)),
+            board: crate::ids::BoardId::from(uuid::Uuid::from_u128(0x609)),
+            title: "water".into(),
+            description: String::new(),
+            target: HabitTarget::PerDay(NonZeroCount::new(1).expect("non-zero")),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: HabitClocks::all(ts(100)),
+            continued_from: None,
+            deleted: false,
+            by: None,
+            paused_until: None,
+            pause_span: None,
+        }
+    }
+
+    #[test]
+    fn old_rows_without_the_span_key_decode_none_and_serialize_keyless() {
+        let row = habit();
+        let json = serde_json::to_string(&row).expect("serializes");
+        assert!(
+            !json.contains("pause_span"),
+            "an unpaused habit's JSON carries no span key"
+        );
+        let decoded: Habit = serde_json::from_str(&json).expect("decodes");
+        assert_eq!(decoded, row);
+
+        // An old payload carrying the legacy fields but no span key
+        // decodes with the span None (the additive default-absent law).
+        let back: Habit = serde_json::from_str(&json).expect("an old-shaped row decodes");
+        assert_eq!(back.pause_span, None);
+    }
+
+    #[test]
+    fn a_spanned_row_round_trips_the_typed_span() {
+        let mut row = habit();
+        row.paused_until = Some(NaiveDate::from_ymd_opt(2026, 11, 20).expect("date"));
+        row.pause_span = Some(PauseSpan {
+            from: ts(1_700_000_000),
+            until: ts(1_700_086_400),
+        });
+        let json = serde_json::to_string(&row).expect("serializes");
+        let decoded: Habit = serde_json::from_str(&json).expect("decodes");
+        assert_eq!(decoded, row);
+        assert!(json.contains("pause_span"));
     }
 }

@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT entry_id, task_id, task_title,\n                      start as \"start: DateTime<Utc>\",\n                      end as \"end: DateTime<Utc>\",\n                      created_at as \"created_at: DateTime<Utc>\",\n                      updated_at as \"updated_at: DateTime<Utc>\",\n                      kind,\n                      au_by\n               FROM time_entries ORDER BY entry_id",
+  "query": "SELECT rule_id, task_id, offset_seconds, kind, at_rfc3339, insistence,\n                      created_at as \"created_at: DateTime<Utc>\",\n                      updated_at as \"updated_at: DateTime<Utc>\",\n                      au_by\n               FROM reminder_rules ORDER BY rule_id",
   "describe": {
     "columns": [
       {
-        "name": "entry_id",
+        "name": "rule_id",
         "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "time_entries",
-            "name": "entry_id"
+            "table": "reminder_rules",
+            "name": "rule_id"
           }
         }
       },
@@ -20,74 +20,74 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "time_entries",
+            "table": "reminder_rules",
             "name": "task_id"
           }
         }
       },
       {
-        "name": "task_title",
+        "name": "offset_seconds",
         "ordinal": 2,
-        "type_info": "Text",
+        "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "time_entries",
-            "name": "task_title"
+            "table": "reminder_rules",
+            "name": "offset_seconds"
           }
         }
       },
       {
-        "name": "start: DateTime<Utc>",
+        "name": "kind",
         "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "time_entries",
-            "name": "start"
+            "table": "reminder_rules",
+            "name": "kind"
           }
         }
       },
       {
-        "name": "end: DateTime<Utc>",
+        "name": "at_rfc3339",
         "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "time_entries",
-            "name": "end"
+            "table": "reminder_rules",
+            "name": "at_rfc3339"
+          }
+        }
+      },
+      {
+        "name": "insistence",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reminder_rules",
+            "name": "insistence"
           }
         }
       },
       {
         "name": "created_at: DateTime<Utc>",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "time_entries",
+            "table": "reminder_rules",
             "name": "created_at"
           }
         }
       },
       {
         "name": "updated_at: DateTime<Utc>",
-        "ordinal": 6,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "time_entries",
-            "name": "updated_at"
-          }
-        }
-      },
-      {
-        "name": "kind",
         "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "time_entries",
-            "name": "kind"
+            "table": "reminder_rules",
+            "name": "updated_at"
           }
         }
       },
@@ -97,7 +97,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "time_entries",
+            "table": "reminder_rules",
             "name": "au_by"
           }
         }
@@ -118,5 +118,5 @@
       true
     ]
   },
-  "hash": "e04b61c95eda82e5a7f69a0778617bc5752d8013d94df1337f8cccf86cc3c48c"
+  "hash": "9e4cf787dbd5dba67ea302fca6be153efe269a825fac01591076677d23887ba4"
 }

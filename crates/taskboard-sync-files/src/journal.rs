@@ -183,7 +183,7 @@ mod tests {
     use proptest::prelude::*;
     use std::collections::BTreeSet;
 
-    use chrono::{NaiveDate, TimeZone, Utc};
+    use chrono::{TimeZone, Utc};
     use taskboard_domain::reflection::{HealthFlag, Rating, ReflectionAttributes, ReviewCadence};
     use taskboard_domain::test_support::{proptest_config, reflection_entry_strategy};
 
@@ -203,9 +203,7 @@ mod tests {
         ReflectionEntry {
             id: ReflectionId::from(uuid::Uuid::from_u128(id_raw)),
             cadence: ReviewCadence::Day,
-            day: NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
-            window_start: ts(100),
-            window_end: ts(100 + 86_400),
+            at: ts(100),
             text: "the codec round-trips".into(),
             attributes: ReflectionAttributes {
                 mood: Some(Rating::try_new(4).unwrap()),
@@ -262,10 +260,7 @@ mod tests {
         let json = serde_json::to_value(record).unwrap();
         assert_eq!(json["cadence"], serde_json::json!("day"));
         assert_eq!(json["attributes"]["mood"], serde_json::json!(4));
-        assert_eq!(
-            json["window_start"],
-            serde_json::json!("1970-01-01T00:01:40Z")
-        );
+        assert_eq!(json["at"], serde_json::json!("1970-01-01T00:01:40Z"));
     }
 
     #[test]

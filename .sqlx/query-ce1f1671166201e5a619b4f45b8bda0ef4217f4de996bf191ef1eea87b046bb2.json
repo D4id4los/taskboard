@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO reflection_entries (entry_id, cadence, at,\n                         text, mood, energy, flags, extra_flags, created_at, updated_at, deleted)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n                   ON CONFLICT(entry_id) DO UPDATE SET\n                       cadence = excluded.cadence,\n                       at = excluded.at,\n                       text = excluded.text,\n                       mood = excluded.mood,\n                       energy = excluded.energy,\n                       flags = excluded.flags,\n                       extra_flags = excluded.extra_flags,\n                       created_at = excluded.created_at,\n                       updated_at = excluded.updated_at,\n                       deleted = excluded.deleted",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "ce1f1671166201e5a619b4f45b8bda0ef4217f4de996bf191ef1eea87b046bb2"
+}

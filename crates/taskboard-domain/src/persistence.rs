@@ -1761,6 +1761,8 @@ mod tests {
             updated_at: ts(100),
             kind: crate::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -1825,6 +1827,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -3129,6 +3132,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 

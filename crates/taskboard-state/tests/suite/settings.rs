@@ -373,6 +373,7 @@ fn daily_head(day_secs: i64) -> PersistedState {
         bound: taskboard_domain::RecurBound::None,
         continued_from: None,
         paused_until: None,
+        pause_span: None,
     });
     state
 }

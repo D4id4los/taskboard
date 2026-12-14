@@ -9,14 +9,14 @@
 //! correlation, no pattern inference, no advice — the X9 guardrail;
 //! anything beyond juxtaposition is fenced to a future ruling.
 //!
-//! **Membership rule (D-B2)**: an entry joins the window whose
-//! half-open range contains the entry's **stored `window_start`**
-//! instant — stored, never derived at read (the row contract). The
-//! limitation recorded, not papered over: a Week/Month entry's stored
-//! `window_start` is its period floor, so it stamps at the *start* of
-//! its (possibly long) reviewed window, not at the journaling instant.
-//! `created_at` is deliberately not the key: a device-side write
-//! stamp, meaningless across future roaming.
+//! **Membership rule (D-B2, re-keyed by the time-storage
+//! unification's D7)**: an entry joins the window whose half-open
+//! range contains the entry's journaling instant
+//! ([`ReflectionEntry::at`]) — the caller derives the window (via
+//! `entry_window` or the trailing-days walk) and membership keys on
+//! the instant. `created_at` is deliberately not the key: a
+//! device-side write stamp, meaningless across future roaming (and,
+//! post-reshape, never moved by edits).
 //!
 //! Tombstones never enter a fold: every reading re-checks
 //! [`ReflectionEntry::is_live`] — the caller may pass any iterator.
@@ -95,8 +95,10 @@ pub struct WindowRatings {
     pub flags: FlagOccurrences,
 }
 
-/// Folds the live entries whose stored `window_start` lies in
-/// `[window.0, window.1)` — see the module doc's membership rule.
+/// Folds the live entries whose journaling instant (`entry.at`) lies
+/// in `[window.0, window.1)` — see the module doc's membership rule
+/// (the time-storage unification's D7 re-key: the window argument is
+/// the caller's derived window, membership keys on the instant).
 #[must_use]
 pub fn window_ratings<'a>(
     entries: impl IntoIterator<Item = &'a ReflectionEntry>,
@@ -106,7 +108,7 @@ pub fn window_ratings<'a>(
     let mut ratings = WindowRatings::default();
     for entry in entries
         .into_iter()
-        .filter(|entry| entry.is_live() && entry.window_start >= start && entry.window_start < end)
+        .filter(|entry| entry.is_live() && entry.at >= start && entry.at < end)
     {
         ratings.entries += 1;
         ratings.mood.add(entry.attributes.mood);
@@ -161,17 +163,13 @@ pub fn daily_rating_series<'a>(
 }
 
 /// The past-entries reading: every live entry, newest first — ordered
-/// by `(window_start desc, id desc)`, the deterministic companion of
-/// the map's id order. No window and no cap: the ledger is "one place
-/// to look back", and the consumer virtualizes.
+/// by `(at desc, id desc)`, the deterministic companion of the map's
+/// id order. No window and no cap: the ledger is "one place to look
+/// back", and the consumer virtualizes.
 #[must_use]
 pub fn past_entries(state: &ReflectionState) -> Vec<&ReflectionEntry> {
     let mut rows: Vec<&ReflectionEntry> = state.live_entries().collect();
-    rows.sort_by(|a, b| {
-        b.window_start
-            .cmp(&a.window_start)
-            .then_with(|| b.id.cmp(&a.id))
-    });
+    rows.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.id.cmp(&a.id)));
     rows
 }
 
@@ -205,14 +203,13 @@ mod tests {
         Rating::try_new(n).unwrap()
     }
 
-    /// A Day entry whose stored window opens at `start`.
+    /// A Day entry journaled at `start` (midnight-aligned starts: the
+    /// derived window equals the pre-round stored window — zero drift).
     fn entry(raw: u128, start: i64) -> ReflectionEntry {
         ReflectionEntry {
             id: ReflectionId::from(uuid::Uuid::from_u128(raw)),
             cadence: ReviewCadence::Day,
-            day: ts(start).date_naive(),
-            window_start: ts(start),
-            window_end: ts(start + 86_400),
+            at: ts(start),
             text: String::new(),
             attributes: ReflectionAttributes::default(),
             created_at: ts(start + 90_000),
@@ -296,18 +293,18 @@ mod tests {
 
     // 5: D-B2's recorded limitation, pinned by name.
     #[test]
-    fn period_floor_entries_stamp_at_their_window_start() {
-        // A Month entry labeled by its floored first day: its stored
-        // `window_start` (day 0) is weeks before `created_at`.
+    fn period_floor_entries_stamp_at_their_journaling_instant() {
+        // A Month entry journaled at its floored first day: the
+        // journaling instant (day 0) is weeks before `created_at` —
+        // the window key follows the instant, not the write stamp.
         let mut month = rated(1, 0, Some(4), None);
         month.cadence = ReviewCadence::Month;
-        month.window_end = ts(30 * 86_400);
         month.created_at = ts(29 * 86_400);
         month.updated_at = month.created_at;
         let at_floor = window_ratings([&month], (ts(0), ts(86_400)));
         assert_eq!(
             at_floor.entries, 1,
-            "joins the bucket holding the stored floor"
+            "joins the bucket holding the journaling instant"
         );
         let at_write = window_ratings([&month], (ts(29 * 86_400), ts(30 * 86_400)));
         assert_eq!(at_write.entries, 0, "`created_at` is not the key");
@@ -361,9 +358,9 @@ mod tests {
         assert_eq!(series[6].ratings.entries, 0);
     }
 
-    // 8: newest first by (window_start desc, id desc).
+    // 8: newest first by (at desc, id desc).
     #[test]
-    fn past_entries_orders_newest_first_by_window_start_then_id_desc() {
+    fn past_entries_orders_newest_first_by_at_then_id_desc() {
         let old_day = entry(5, 1_000);
         let mut week = entry(2, 5_000);
         week.cadence = ReviewCadence::Week;
@@ -425,10 +422,11 @@ mod tests {
             prop_assert_eq!(mood_total, whole.mood.total);
             let flags_total: usize = series.iter().map(|d| d.ratings.flags.total()).sum();
             prop_assert_eq!(flags_total, whole.flags.total());
-            // The oracle per bucket: live ∧ stamp in the bucket.
+            // The oracle per bucket: live ∧ journaling instant in the
+            // bucket.
             let live_in_window = entries
                 .iter()
-                .filter(|e| e.is_live() && e.window_start >= window.0 && e.window_start < window.1)
+                .filter(|e| e.is_live() && e.at >= window.0 && e.at < window.1)
                 .count();
             prop_assert_eq!(whole.entries, live_in_window);
         }

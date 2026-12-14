@@ -1983,6 +1983,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         state.habits.habits.insert(habit.id, habit);
         let event = taskboard_domain::habit_event::HabitEvent {
@@ -3909,6 +3910,7 @@ mod tests {
             deleted: false,
             by: None,
             paused_until: None,
+            pause_span: None,
         };
         state_a.habits.habits.insert(habit.id, habit);
         let entry = taskboard_domain::HabitTimeEntry {
@@ -3922,6 +3924,8 @@ mod tests {
             created_at: chrono::DateTime::from_timestamp(899_000, 0).unwrap(),
             updated_at: chrono::DateTime::from_timestamp(900_600, 0).unwrap(),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         state_a.habits.time_log.insert(entry.id, entry);
 

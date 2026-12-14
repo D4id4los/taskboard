@@ -1230,6 +1230,8 @@ pub fn fold_time_entries(
                             updated_at: *clock,
                             kind: *kind,
                             by: *by,
+                            start_stamp: None,
+                            end_stamp: None,
                         };
                         tracking.entries.insert(adopted.id, adopted.clone());
                         changes.upserts.push(adopted);
@@ -1328,6 +1330,8 @@ pub fn fold_habit_time_entries(
                             created_at: *created,
                             updated_at: *clock,
                             by: *by,
+                            start_stamp: None,
+                            end_stamp: None,
                         };
                         habits.time_log.insert(adopted.id, adopted.clone());
                         changes.upserts.push(adopted);
@@ -1454,6 +1458,7 @@ pub fn fold_habits(
                             continued_from: *continued_from,
                             deleted: false,
                             by: *by,
+                            pause_span: None,
                         };
                         habits.habits.insert(id, adopted.clone());
                         changes.upserts.push(adopted);
@@ -3298,6 +3303,7 @@ mod tests {
             continued_from: None,
             deleted: false,
             by: None,
+            pause_span: None,
         };
         let mut state = crate::habit::HabitState {
             habits: [(local.id, local.clone())].into_iter().collect(),
@@ -6239,6 +6245,161 @@ mod tests {
 }
 
 #[cfg(test)]
+mod stamp_survival_tests {
+    //! The compile-forced None-carriage's binding proof (the
+    //! dispatcher's condition on the production fold arms): an incoming
+    //! wire record that carries NO stamp/span legs (chunk-1 records)
+    //! must not wipe a local row's stored stamps or pause span — an
+    //! old-wire peer syncing to this device leaves them untouched. The
+    //! `Some(local)` arms assign field-by-field and never mention the
+    //! new fields; these tests pin that.
+
+    use super::*;
+    use crate::ids::{AuthorId, TaskId};
+
+    fn ts(secs: i64) -> chrono::DateTime<chrono::Utc> {
+        chrono::TimeZone::timestamp_opt(&chrono::Utc, secs, 0)
+            .single()
+            .expect("instant")
+    }
+
+    fn author() -> AuthorId {
+        AuthorId::from_uuid(uuid::Uuid::from_u128(0x7))
+    }
+
+    /// A newer wire record folds over a local row that carries both
+    /// stamps: the local stamps survive (the wire has no such legs to
+    /// overwrite them with).
+    #[test]
+    fn a_wire_record_without_stamp_legs_never_wipes_local_stamps() {
+        let task = TaskId::from(uuid::Uuid::from_u128(0x1281));
+        let entry_id = crate::ids::TimeEntryId::from(uuid::Uuid::from_u128(0xE07));
+        let stamp = crate::tracking::FieldStamp {
+            clock: ts(5_000),
+            by: Some(author()),
+        };
+        let mut tracking = crate::tracking::TrackingState {
+            entries: [(
+                entry_id,
+                crate::tracking::TimeEntry {
+                    id: entry_id,
+                    task,
+                    task_title: "local".into(),
+                    start: ts(1_000),
+                    end: Some(ts(2_000)),
+                    created_at: ts(1_000),
+                    updated_at: ts(3_000),
+                    kind: crate::tracking::TimeEntryKind::Work,
+                    by: Some(author()),
+                    start_stamp: Some(stamp.clone()),
+                    end_stamp: Some(stamp.clone()),
+                },
+            )]
+            .into_iter()
+            .collect(),
+        };
+        // The newer wire record (a plain chunk-1 record: no stamp legs
+        // exist on the wire yet).
+        let rows = [(
+            entry_id.as_uuid().to_string(),
+            crate::appdata::TimeEntryRecord::Entry {
+                task: Some("1281".to_owned()),
+                title: "remote title".to_owned(),
+                start: ts(6_000),
+                end: Some(ts(7_000)),
+                created: ts(6_000),
+                clock: ts(8_000),
+                kind: crate::tracking::TimeEntryKind::Work,
+                by: Some(author()),
+            },
+        )]
+        .into_iter()
+        .collect();
+        let cards = [("1281".to_owned(), task)].into_iter().collect();
+        fold_time_entries(&mut tracking, &rows, &cards);
+
+        let local = &tracking.entries[&entry_id];
+        assert_eq!(local.task_title, "remote title", "the fold happened");
+        assert_eq!(local.updated_at, ts(8_000), "the newer clock won");
+        assert_eq!(
+            local.start_stamp,
+            Some(stamp.clone()),
+            "the local start stamp survives the leg-less record"
+        );
+        assert_eq!(
+            local.end_stamp,
+            Some(stamp),
+            "the local end stamp survives the leg-less record"
+        );
+    }
+
+    /// The habit twin: a newer wire `Live` record folds wholesale over
+    /// a local row carrying a pause span — the span survives (the wire
+    /// carries no span legs in chunk 1; chunk 3 owns the carriage).
+    #[test]
+    fn a_wire_record_without_span_legs_never_wipes_the_local_pause_span() {
+        let habit_id = crate::ids::HabitId::from(uuid::Uuid::from_u128(0x606));
+        let board = crate::ids::BoardId::from(uuid::Uuid::from_u128(0x603));
+        let target = crate::habit::HabitTarget::PerDay(crate::habit::NonZeroCount::new(3).unwrap());
+        let span = crate::habit::PauseSpan {
+            from: ts(1_700_000_000),
+            until: ts(1_700_086_400),
+        };
+        let mut habits = crate::habit::HabitState::default();
+        habits.habits.insert(
+            habit_id,
+            crate::habit::Habit {
+                id: habit_id,
+                board,
+                title: "local".into(),
+                description: String::new(),
+                target,
+                order: 0,
+                anchor_time: None,
+                anchor_day: None,
+                scheduled_days: None,
+                reminder: None,
+                clocks: crate::habit::HabitClocks::all(ts(3_000)),
+                continued_from: None,
+                deleted: false,
+                by: Some(author()),
+                paused_until: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 20).expect("date")),
+                pause_span: Some(span.clone()),
+            },
+        );
+        let rows = [(
+            habit_id.as_uuid().to_string(),
+            crate::appdata::HabitRecord::Live {
+                title: "remote title".to_owned(),
+                description: String::new(),
+                target,
+                order: 1,
+                anchor_time: None,
+                anchor_day: None,
+                paused_until: None,
+                scheduled_days: None,
+                reminder: None,
+                clocks: crate::habit::HabitClocks::all(ts(9_000)),
+                continued_from: None,
+                by: Some(author()),
+            },
+        )]
+        .into_iter()
+        .collect();
+        fold_habits(&mut habits, &rows, board);
+
+        let local = &habits.habits[&habit_id];
+        assert_eq!(local.title, "remote title", "the fold happened");
+        assert_eq!(local.clocks.title, ts(9_000), "the newer clock won");
+        assert_eq!(
+            local.pause_span,
+            Some(span),
+            "the local pause span survives the leg-less record"
+        );
+    }
+}
+
+#[cfg(test)]
 mod duplicate_reconcile_tests {
     //! R-dup's clause pins (#150, T-5/T-6/T-8): each detection clause
     //! independently, its near-miss negatives, the survivorship rules,
@@ -6846,6 +7007,8 @@ mod duplicate_reconcile_tests {
             updated_at: crate::merge_testutil::ts(BASE + 300),
             kind: crate::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         tracking.entries.insert(local_id, adjusted.clone());
         let cards = std::collections::BTreeMap::from([(
@@ -6964,6 +7127,7 @@ mod duplicate_reconcile_tests {
             bound: crate::recur::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -7471,6 +7635,7 @@ mod habit_fold_tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -8261,6 +8426,8 @@ mod habit_fold_tests {
             created_at: ts(BASE - 10),
             updated_at: ts(clock),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -8618,6 +8785,8 @@ mod author_duel_tests {
                 updated_at: t,
                 kind: crate::tracking::TimeEntryKind::Work,
                 by,
+                start_stamp: None,
+                end_stamp: None,
             };
             let doc_row = |title: &str, by: Option<AuthorId>| -> crate::appdata::TimeEntryRecord {
                 crate::appdata::TimeEntryRecord::Entry {
@@ -8688,6 +8857,7 @@ mod author_duel_tests {
                 by,
 
                 paused_until: None,
+                pause_span: None,
             };
             let doc_row = |title: &str, by: Option<AuthorId>| crate::appdata::HabitRecord::Live {
                 title: title.to_owned(),
@@ -8858,6 +9028,8 @@ mod author_duel_tests {
                 updated_at: t,
                 kind: crate::tracking::TimeEntryKind::Work,
                 by: Some(a),
+                start_stamp: None,
+                end_stamp: None,
             };
             let mut tracking = crate::tracking::TrackingState {
                 entries: [(entry_id, entry("a-title"))].into_iter().collect(),
@@ -8911,6 +9083,7 @@ mod author_duel_tests {
                 by: Some(a),
 
                 paused_until: None,
+                pause_span: None,
             };
             let mut state = crate::habit::HabitState {
                 habits: [(habit_id, habit("a-habit"))].into_iter().collect(),
@@ -9071,6 +9244,8 @@ mod author_duel_tests {
                 updated_at: t1,
                 kind: crate::tracking::TimeEntryKind::Work,
                 by: Some(b),
+                start_stamp: None,
+                end_stamp: None,
             };
             let rows = [(
                 entry_id.as_uuid().to_string(),
@@ -9126,6 +9301,7 @@ mod author_duel_tests {
                 by: Some(b),
 
                 paused_until: None,
+                pause_span: None,
             };
             let rows = [(
                 habit_id.as_uuid().to_string(),
@@ -9465,6 +9641,8 @@ mod sidecar_convergence_prop {
                     updated_at: ts(fact.clock),
                     kind: crate::tracking::TimeEntryKind::Work,
                     by: fact.by,
+                    start_stamp: None,
+                    end_stamp: None,
                 };
                 let doc = |fact: &Fact| {
                     (
@@ -9517,6 +9695,7 @@ mod sidecar_convergence_prop {
                     by: fact.by,
 
         paused_until: None,
+                    pause_span: None,
     };
                 let doc = |fact: &Fact| {
                     (

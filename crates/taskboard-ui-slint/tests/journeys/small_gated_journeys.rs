@@ -662,6 +662,7 @@ fn seed_repair_habit(state: &mut taskboard_domain::AppState) -> taskboard_domain
             deleted: false,
             by: None,
             paused_until: None,
+            pause_span: None,
         },
     );
     id
@@ -895,6 +896,7 @@ fn us7_s2_row_menu_key_opens_habit_menu() {
             deleted: false,
             by: None,
             paused_until: None,
+            pause_span: None,
         },
     );
     support::harness::run_journey_no_escape(state, move |harness| {
@@ -1374,6 +1376,7 @@ fn us14_s3_habit_pair_unchanged_on_habit_row() {
             deleted: false,
             by: None,
             paused_until: None,
+            pause_span: None,
         };
         state.habits.habits.insert(habit.id, habit);
     }

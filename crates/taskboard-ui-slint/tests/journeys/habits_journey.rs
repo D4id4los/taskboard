@@ -70,6 +70,7 @@ fn state_habit_at(state: &mut AppState, board: taskboard_domain::BoardId, order:
         by: None,
 
         paused_until: None,
+        pause_span: None,
     };
     state.habits.habits.insert(habit.id, habit);
 }
@@ -624,6 +625,7 @@ fn state_second_habit(state: &mut AppState, board: taskboard_domain::BoardId) {
         by: None,
 
         paused_until: None,
+        pause_span: None,
     };
     state.habits.habits.insert(habit.id, habit);
 }
@@ -804,6 +806,7 @@ fn anchored_habit_with_fired_nudge(state: &mut AppState, board: taskboard_domain
         by: None,
 
         paused_until: None,
+        pause_span: None,
     };
     let habit_id = habit.id;
     state.habits.habits.insert(habit.id, habit);
@@ -904,6 +907,7 @@ fn weekly_habit(
         by: None,
 
         paused_until: None,
+        pause_span: None,
     };
     let id = habit.id;
     state.habits.habits.insert(habit.id, habit);

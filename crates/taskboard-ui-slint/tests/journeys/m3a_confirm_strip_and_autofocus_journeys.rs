@@ -584,6 +584,7 @@ fn seed_tombstoned_habit(state: &mut AppState) -> HabitId {
             deleted: true,
             by: None,
             paused_until: None,
+            pause_span: None,
         },
     );
     state.roster.tombstoned_habits = vec![taskboard_domain::RestoreRow {

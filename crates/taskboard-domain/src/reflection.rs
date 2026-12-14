@@ -284,9 +284,13 @@ impl<'de> Deserialize<'de> for ReflectionAttributes {
 }
 
 /// One reflection entry: a self-contained, editable, tombstone-in-place
-/// row (DR-7 D-J2). The window instants are **stored, never derived at
-/// read** — the day-window preference is device-local and may differ
-/// across devices, so a stored entry means the same window everywhere.
+/// row (DR-7 D-J2). The row stores the **journaling instant** (`at`);
+/// the reviewed window derives at read on the *reading* device's
+/// calendar ([`entry_window`] — operator ruling 8, superseding the
+/// old "stored, never derived" contract): a day-start/offset
+/// preference change re-derives history, and the reviewed window is
+/// answered from the true journaling instant. Device-locality is
+/// unchanged (no wire section; the module doc's §1 posture).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReflectionEntry {
     /// The entry's local identity (roaming family — the future
@@ -294,14 +298,11 @@ pub struct ReflectionEntry {
     pub id: ReflectionId,
     /// Which walk/verb produced the entry.
     pub cadence: ReviewCadence,
-    /// The window-date label (the `DayCalendar::today` reading of
-    /// [`window_start`](ReflectionEntry::window_start) at mint time).
-    pub day: NaiveDate,
-    /// The reviewed window's opening instant (stored verbatim).
-    pub window_start: DateTime<Utc>,
-    /// The reviewed window's closing instant, exclusive (stored
-    /// verbatim).
-    pub window_end: DateTime<Utc>,
+    /// The journaling instant: the walk/verb's `now` when the entry was
+    /// minted. Minted once (`= now`, the storage backfill `at =
+    /// created_at` is exact), never moved by edits — `UpdateReflection`
+    /// bumps [`updated_at`](ReflectionEntry::updated_at) only.
+    pub at: DateTime<Utc>,
     /// The free-text body (may be empty).
     pub text: String,
     /// Mood/energy ratings + health flags.
@@ -322,6 +323,17 @@ impl ReflectionEntry {
     pub const fn is_live(&self) -> bool {
         !self.deleted
     }
+}
+
+/// The ONE window derivation for a stored entry (the time-storage
+/// unification's D7): the entry's cadence window floored on the
+/// *reading* device's calendar at the calendar date of
+/// [`ReflectionEntry::at`]. Stats membership, the review walks, the
+/// CLI rows, and the UI projections consume this — never a second
+/// flooring (the D15 single-source law). Pure; `calendar` is data.
+#[must_use]
+pub fn entry_window(entry: &ReflectionEntry, calendar: DayCalendar) -> ReviewWindow {
+    review_window(entry.cadence, calendar.calendar_date(entry.at), calendar)
 }
 
 /// The reflection sub-state, nested in [`crate::state::AppState`] like
@@ -743,9 +755,9 @@ pub fn review_due(
 ) -> Option<ReviewDue> {
     let latest_closed = calendar.today(now).pred_opt()?;
     let window = review_window(ReviewCadence::Day, latest_closed, calendar);
-    let reviewed = reflection
-        .live_entries()
-        .any(|entry| entry.cadence == ReviewCadence::Day && entry.day == window.day());
+    let reviewed = reflection.live_entries().any(|entry| {
+        entry.cadence == ReviewCadence::Day && calendar.calendar_date(entry.at) == window.day()
+    });
     (!reviewed).then_some(ReviewDue { window })
 }
 
@@ -815,9 +827,7 @@ mod tests {
         ReflectionEntry {
             id: ReflectionId::from(uuid::Uuid::from_u128(id)),
             cadence: ReviewCadence::Day,
-            day: NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
-            window_start: ts(100),
-            window_end: ts(100 + 86_400),
+            at: ts(100),
             text: "shipped the reflection family".into(),
             attributes: ReflectionAttributes::default(),
             created_at: ts(200),
@@ -1097,13 +1107,79 @@ mod tests {
     }
 
     fn day_entry(id: u128, day: NaiveDate, cadence: ReviewCadence) -> ReflectionEntry {
+        // The mint posture in fixture form: the entry is journaled at
+        // the window's opening instant (the old mint's stored window
+        // opening, now the `at` instant — the derivation re-floors it
+        // onto the same window, the zero-drift pin).
         let window = review_window(cadence, day, utc_calendar());
         let mut row = entry(id);
         row.cadence = cadence;
-        row.day = window.day();
-        row.window_start = window.start();
-        row.window_end = window.end();
+        row.at = window.start();
         row
+    }
+
+    /// The derivation helper's identity law (#8): for any cadence and
+    /// calendar, `entry_window(e, cal)` equals
+    /// `review_window(e.cadence, cal.calendar_date(e.at), cal)` — one
+    /// flooring, two names.
+    #[test]
+    fn entry_window_equals_the_review_window_of_the_at_date() {
+        for cadence in [
+            ReviewCadence::Day,
+            ReviewCadence::Week,
+            ReviewCadence::Month,
+        ] {
+            let calendar = DayCalendar {
+                day_start_time: chrono::NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
+                offset: FixedOffset::east_opt(2 * 3600).unwrap(),
+            };
+            let row = ReflectionEntry {
+                cadence,
+                at: chrono::Utc.with_ymd_and_hms(2026, 11, 5, 23, 0, 0).unwrap(),
+                ..entry(1)
+            };
+            let derived = entry_window(&row, calendar);
+            let expected = review_window(cadence, calendar.calendar_date(row.at), calendar);
+            assert_eq!(derived, expected);
+        }
+    }
+
+    /// The zero-drift characterization pin (#9): entries built with the
+    /// old mint arithmetic (day label = the calendar date of the
+    /// recording instant, window = `review_window` of that day — the
+    /// pre-round `command.rs` mint shape) re-derive exactly the stored
+    /// window through `entry_window`. Honest scope: the identity holds
+    /// for rows whose recording happened inside the recorded window —
+    /// the walk's only posture; a hypothetical foreign row recorded
+    /// outside its window re-derives by the D7 law, which is the ruled
+    /// semantics, not drift.
+    #[test]
+    fn derived_window_reproduces_the_old_mint_arithmetic() {
+        let calendar = DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: FixedOffset::east_opt(0).unwrap(),
+        };
+        for cadence in [
+            ReviewCadence::Day,
+            ReviewCadence::Week,
+            ReviewCadence::Month,
+        ] {
+            // The old mint: the label is the calendar date of the
+            // recording instant; the window is that label's cadence
+            // window; the recording instant sits inside the window.
+            let recorded_at = chrono::Utc.with_ymd_and_hms(2026, 11, 5, 10, 0, 0).unwrap();
+            let label = calendar.calendar_date(recorded_at);
+            let stored = review_window(cadence, label, calendar);
+            let row = ReflectionEntry {
+                cadence,
+                at: recorded_at,
+                ..entry(2)
+            };
+            let derived = entry_window(&row, calendar);
+            assert_eq!(derived.day(), stored.day());
+            assert_eq!(derived.start(), stored.start());
+            assert_eq!(derived.end(), stored.end());
+        }
     }
 
     fn state_of(rows: Vec<ReflectionEntry>) -> ReflectionState {
@@ -1168,15 +1244,14 @@ mod tests {
         assert!(review_due(&state, utc_calendar(), due_now()).is_some());
     }
 
-    /// The label match is deliberate: an entry minted under a
-    /// different `day_start_time` carries different instants for the
-    /// same day label — it still means "that day".
+    /// The label match is deliberate: an entry journaled at a
+    /// different time of day still carries the same derived day label
+    /// on the reading calendar — it still means "that day".
     #[test]
-    fn review_due_matches_on_the_day_label_not_the_stored_instants() {
+    fn review_due_matches_on_the_day_label_not_the_journaling_time_of_day() {
         let yesterday = NaiveDate::from_ymd_opt(2026, 11, 5).unwrap();
         let mut row = day_entry(1, yesterday, ReviewCadence::Day);
-        row.window_start += chrono::TimeDelta::try_hours(5).unwrap();
-        row.window_end += chrono::TimeDelta::try_hours(5).unwrap();
+        row.at += chrono::TimeDelta::try_hours(5).unwrap();
         let state = state_of(vec![row]);
         assert_eq!(review_due(&state, utc_calendar(), due_now()), None);
     }

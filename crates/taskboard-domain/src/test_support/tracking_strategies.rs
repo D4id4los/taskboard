@@ -45,6 +45,8 @@ pub fn time_entry_strategy() -> impl Strategy<Value = TimeEntry> {
                     updated_at,
                     kind: crate::tracking::TimeEntryKind::Work,
                     by,
+                    start_stamp: None,
+                    end_stamp: None,
                 }
             },
         )

@@ -691,7 +691,16 @@ impl UiEffect {
 }
 
 /// What dispatching an action produced (D16).
+///
+/// `#[allow]` is a measured, named exception (the migration-B chunk's
+/// `RecurRule` span field pushed `size_of::<StateCommand>()` from 216 to
+/// 224 — the 200-byte variant-difference threshold crossed by 8
+/// bytes): the durable fix is chunk 2's pause-payload reshape, which
+/// grows the enum further by ruling and owns the boxing/payload
+/// decision; boxing this enum's 98 `Command` construction sites here
+/// was rejected as production churn outside this chunk's boundary.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum DispatchOutcome {
     /// A domain intent for the engine (via the command mpsc).
     Command(StateCommand),
@@ -902,6 +911,7 @@ impl HabitEditDraft {
             continued_from: None,
             deleted: false,
             by: None,
+            pause_span: None,
         }
     }
 
@@ -2591,6 +2601,7 @@ mod tests {
             continued_from: None,
             deleted: false,
             by: None,
+            pause_span: None,
         })
     }
 
@@ -3758,6 +3769,7 @@ mod tests {
             bound: taskboard_domain::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         };
         ctx.recur_edit_target = Some(task);
         ctx.recur_draft_rule = Some(rule.clone());
@@ -3795,6 +3807,7 @@ mod tests {
             bound: taskboard_domain::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         });
         assert_eq!(
             ActionRouter::dispatch(ActionId::SeriesEditCommit, &ctx),

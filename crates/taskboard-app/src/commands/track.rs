@@ -492,6 +492,8 @@ pub(crate) async fn restore_on(
         updated_at: Utc::now(),
         kind,
         by: None,
+        start_stamp: None,
+        end_stamp: None,
     };
     match app
         .engine
@@ -701,7 +703,9 @@ pub fn export_on(app: &crate::App, query: &ExportQuery) -> Result<ExportPayload,
 }
 
 /// The journal leg (D-J12): the live entries under the inclusive
-/// `window_start` day filters, canonical `(window_start, id)` order.
+/// journaling-instant day filters, canonical `(at, id)` order — the
+/// window derives at read (`entry_window`, D7) and the day filters key
+/// on the entry's own instant on the export's calendar.
 /// `--task`/`--board` under `--what journal` is a typed rejection —
 /// the ruling names `--since`/`--until` the journal leg's only
 /// filters, and silently ignoring a passed filter is the worst
@@ -724,6 +728,7 @@ fn export_reflection_on(
         return Err(CommandError::ExportFiltersNotApplicable);
     }
     let state = app.engine.shared_state().load_full();
+    let calendar = app.config.resolved_day_calendar();
     let since_stamp = query.since.map(day_start);
     let until_stamp = query
         .until
@@ -732,12 +737,15 @@ fn export_reflection_on(
     let mut rows: Vec<&taskboard_domain::ReflectionEntry> = state
         .reflection
         .live_entries()
-        .filter(|entry| since_stamp.is_none_or(|start| entry.window_start >= start))
-        .filter(|entry| until_stamp.is_none_or(|end| entry.window_start < end))
+        .filter(|entry| since_stamp.is_none_or(|start| entry.at >= start))
+        .filter(|entry| until_stamp.is_none_or(|end| entry.at < end))
         .collect();
-    rows.sort_by_key(|entry| (entry.window_start, entry.id));
+    rows.sort_by_key(|entry| (entry.at, entry.id));
     Ok(ExportPayload::Reflection {
-        rows: rows.iter().map(|e| reflection_export_row(e)).collect(),
+        rows: rows
+            .iter()
+            .map(|e| reflection_export_row(e, calendar))
+            .collect(),
         format: query.format.unwrap_or_default(),
     })
 }
@@ -1194,13 +1202,19 @@ const REFLECTION_EXPORT_CSV_HEADER: &str =
 
 /// Projects a live entry onto its export row.
 #[must_use]
-pub fn reflection_export_row(entry: &taskboard_domain::ReflectionEntry) -> ReflectionExportRow {
+pub fn reflection_export_row(
+    entry: &taskboard_domain::ReflectionEntry,
+    calendar: taskboard_domain::DayCalendar,
+) -> ReflectionExportRow {
+    // The window derives at read on the export's calendar (D7); the
+    // receipt columns keep their names and shapes.
+    let window = taskboard_domain::entry_window(entry, calendar);
     ReflectionExportRow {
         entry_id: entry.id.as_uuid().to_string(),
-        day: entry.day,
+        day: window.day(),
         cadence: entry.cadence.text_form().to_owned(),
-        window_start: entry.window_start,
-        window_end: entry.window_end,
+        window_start: window.start(),
+        window_end: window.end(),
         mood: entry
             .attributes
             .mood
@@ -1996,6 +2010,8 @@ mod tests {
             updated_at: ts(100),
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 

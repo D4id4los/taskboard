@@ -74,6 +74,7 @@ fn anchored_habit_met_today() -> (Habit, HabitState) {
         by: None,
 
         paused_until: None,
+        pause_span: None,
     };
     let mut habits = HabitState::default();
     habits.habits.insert(habit.id, habit.clone());

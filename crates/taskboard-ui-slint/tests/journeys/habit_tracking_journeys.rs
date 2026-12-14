@@ -48,6 +48,7 @@ fn state_habit(
         deleted: false,
         paused_until: None,
         by: None,
+        pause_span: None,
     };
     let id = habit.id;
     state.habits.habits.insert(habit.id, habit);
@@ -66,6 +67,8 @@ pub(crate) fn state_open_entry(state: &mut AppState, habit: taskboard_domain::Ha
         created_at: now - chrono::TimeDelta::try_minutes(5).unwrap(),
         updated_at: now - chrono::TimeDelta::try_minutes(5).unwrap(),
         by: None,
+        start_stamp: None,
+        end_stamp: None,
     };
     state.habits.time_log.insert(entry.id, entry);
 }

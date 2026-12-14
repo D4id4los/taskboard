@@ -1452,6 +1452,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 

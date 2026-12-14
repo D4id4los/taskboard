@@ -1022,6 +1022,8 @@ mod tests {
                 updated_at: start,
                 kind: taskboard_domain::tracking::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         )
     }
@@ -1374,6 +1376,7 @@ mod tests {
             bound: taskboard_domain::recur::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         });
         let tables = EntityTables {
             tasks: &tasks,
@@ -1578,6 +1581,7 @@ mod habit_gate_tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         let mut habits = HabitState::default();
         habits
@@ -1712,6 +1716,7 @@ mod habit_gate_tests {
             deleted: true,
             by: None,
             paused_until: None,
+            pause_span: None,
         };
         // A tombstoned definition with NO other sidecar content and one
         // in-window time entry: the habit-time clause fires alone
@@ -1726,6 +1731,8 @@ mod habit_gate_tests {
             created_at: ts(1_699_000_000),
             updated_at: ts(1_699_000_600),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         let mut habits = taskboard_domain::HabitState::default();
         habits.habits.insert(h.id, h);
@@ -1759,6 +1766,8 @@ mod habit_gate_tests {
             created_at: aged_start,
             updated_at: aged_start,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         let mut aged_only = taskboard_domain::HabitState::default();
         aged_only.habits.insert(dead.id, dead);

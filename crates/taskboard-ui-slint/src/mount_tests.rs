@@ -255,6 +255,7 @@ fn us5_ac3_stale_one_shot_clears_at_flow_end() {
             bound: taskboard_domain::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         });
         app.tasks.insert(task_id, task);
         state.store(Arc::new(app));

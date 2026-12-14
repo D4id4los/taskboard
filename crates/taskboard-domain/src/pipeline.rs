@@ -3055,6 +3055,8 @@ mod tests {
             updated_at: ts(BASE),
             kind: crate::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -3753,6 +3755,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         state.habits.habits.insert(habit.id, habit.clone());
 
@@ -3853,6 +3856,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         state.habits.habits.insert(habit.id, habit);
         let expected = state.habits.clone();
@@ -8617,6 +8621,7 @@ mod tests {
             bound: crate::recur::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         });
         task.scheduled = scheduled.map(ts);
         task
@@ -9884,6 +9889,7 @@ mod duplicate_reconcile_tests {
             bound: crate::recur::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         });
         task.scheduled = Some(ts(day1));
         let state = base_state(task);

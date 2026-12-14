@@ -2536,6 +2536,8 @@ fn the_kind_switching_start_tracking_journals_the_tracking_surface() {
             updated_at: ts(999_000),
             kind: crate::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         },
     );
     h.sync();
@@ -3468,6 +3470,7 @@ fn daily_rule() -> crate::recur::RecurRule {
         bound: crate::recur::RecurBound::None,
         continued_from: None,
         paused_until: None,
+        pause_span: None,
     }
 }
 
@@ -3702,9 +3705,9 @@ fn reflection_edits_and_deletes_classify_not_undoable() {
         crate::reflection::ReflectionEntry {
             id,
             cadence: crate::reflection::ReviewCadence::Day,
-            day,
-            window_start: start,
-            window_end: end,
+            // Journaled at the old window's opening: the derived window
+            // equals the pre-round stored window (zero drift).
+            at: start,
             text: "seeded".into(),
             attributes: crate::reflection::ReflectionAttributes::default(),
             created_at: ts(900_000),
@@ -6556,6 +6559,8 @@ fn the_restore_family_new_shapes_round_trip_serde() {
         updated_at: ts(400),
         kind: crate::tracking::TimeEntryKind::Work,
         by: None,
+        start_stamp: None,
+        end_stamp: None,
     };
     let entry = JournalEntry {
         id: ids.new_journal_id(),

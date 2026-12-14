@@ -2479,6 +2479,8 @@ fn the_task_detail_model_carries_the_tracked_total_and_it_freezes_when_closed() 
                 updated_at: start,
                 kind: taskboard_domain::tracking::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
         let rig = rig(state);
@@ -2538,6 +2540,8 @@ fn open_entry_on(state: &mut AppState, task: TaskId) {
             updated_at: start,
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         },
     );
 }
@@ -3497,6 +3501,8 @@ fn seed_effect_precondition(
                 updated_at: now,
                 kind: taskboard_domain::tracking::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             };
             fresh.tracking.entries.insert(entry.id, entry);
             live.store(std::sync::Arc::new(fresh));
@@ -4008,6 +4014,8 @@ fn closed_entry_at(
             updated_at: start,
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         },
     );
     id
@@ -4232,6 +4240,8 @@ fn the_running_rows_edit_seeds_an_empty_end_and_the_mask_keeps_it_open() {
                 updated_at: start,
                 kind: taskboard_domain::tracking::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
         let mut rig = frozen_clock_rig(state, now);
@@ -4401,6 +4411,8 @@ fn the_tracked_today_section_opens_its_task_and_an_empty_day_collapses() {
                 updated_at: start,
                 kind: taskboard_domain::tracking::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
         let journey = rig(state);
@@ -5924,6 +5936,8 @@ fn the_card_track_control_flips_one_shot_per_state() {
             by: None,
             end: None,
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
+            start_stamp: None,
+            end_stamp: None,
         };
         settled.tracking.entries.insert(entry.id, entry);
         rig.handle.test_state().store(Arc::new(settled));

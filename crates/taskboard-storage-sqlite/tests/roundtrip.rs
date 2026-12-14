@@ -229,9 +229,7 @@ fn reflection_entries_strategy()
             let entry = ReflectionEntry {
                 id,
                 cadence,
-                day: chrono::NaiveDate::from_ymd_opt(2026, 11, 2).unwrap(),
-                window_start: Utc.timestamp_opt(stamp, 0).unwrap(),
-                window_end: Utc.timestamp_opt(stamp + 24 * 3600, 0).unwrap(),
+                at: Utc.timestamp_opt(stamp, 0).unwrap(),
                 text: String::new(),
                 attributes: ReflectionAttributes {
                     mood: mood.map(Rating::try_new).transpose().ok().flatten(),
@@ -709,6 +707,7 @@ async fn recur_rule_round_trips_through_sqlite() {
             0xab,
         ))),
         paused_until: None,
+        pause_span: None,
     });
     recurring.clocks.recur = ts(900);
     repo.apply(vec![PersistenceAction::UpsertTask(recurring.clone())])
@@ -1615,6 +1614,8 @@ fn time_entry(id: u128, task: &Task, open: bool) -> taskboard_domain::TimeEntry 
         updated_at: ts(2_500),
         kind: taskboard_domain::tracking::TimeEntryKind::Work,
         by: None,
+        start_stamp: None,
+        end_stamp: None,
     }
 }
 
@@ -1670,6 +1671,8 @@ async fn habit_time_entry_rows_round_trip_including_the_open_row() {
         created_at: ts(999),
         updated_at: ts(2_500),
         by: None,
+        start_stamp: None,
+        end_stamp: None,
     };
     let open = taskboard_domain::habit_time::HabitTimeEntry {
         id: taskboard_domain::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(31)),
@@ -1680,6 +1683,8 @@ async fn habit_time_entry_rows_round_trip_including_the_open_row() {
         created_at: ts(2_999),
         updated_at: ts(3_000),
         by: None,
+        start_stamp: None,
+        end_stamp: None,
     };
     repo.apply(vec![
         PersistenceAction::UpsertHabitTimeEntry(settled.clone()),
@@ -1706,6 +1711,246 @@ async fn habit_time_entry_rows_round_trip_including_the_open_row() {
     let loaded = repo.load().await.expect("load");
     assert_eq!(loaded.habits.time_log.get(&restamped.id), Some(&restamped));
     assert_eq!(loaded.habits.time_log.len(), 2, "replace by id");
+    repo.close().await;
+}
+
+// ---- The per-field stamps + pause span (0033; the stage-1 plan's
+// catalogue #4) ----------------------------------------------------
+
+/// The stamp columns round-trip byte-faithfully: a stamped row decodes
+/// to the exact `(clock, by)` pair it wrote (no synthesis on write,
+/// `None` -> NULL, the honest-storage law).
+#[tokio::test]
+async fn time_entry_stamps_round_trip_byte_faithfully() {
+    let repo = open_memory(taskboard_domain::ConnectorId::from("nextcloud"))
+        .await
+        .expect("open");
+    let b = board(11);
+    let s = stack(2, &b);
+    let t = task(1, &s, BTreeMap::default());
+    let author = taskboard_domain::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0x7));
+    let mut entry = time_entry(20, &t, true);
+    entry.by = Some(author);
+    entry.start_stamp = Some(taskboard_domain::tracking::FieldStamp {
+        clock: ts(1_100),
+        by: Some(author),
+    });
+    entry.end_stamp = Some(taskboard_domain::tracking::FieldStamp {
+        clock: ts(2_100),
+        by: None,
+    });
+    repo.apply(vec![
+        PersistenceAction::UpsertBoard(b),
+        PersistenceAction::UpsertStack(s),
+        PersistenceAction::UpsertTask(t),
+        PersistenceAction::UpsertTimeEntry(entry.clone()),
+    ])
+    .await
+    .expect("apply");
+    let loaded = repo.load().await.expect("load");
+    assert_eq!(
+        loaded.tracking.entries.get(&entry.id),
+        Some(&entry),
+        "both stamps decode to the exact pairs written"
+    );
+    repo.close().await;
+}
+
+/// The synthesis law at the storage boundary: a NULL-stamp row decodes
+/// with `None` fields (never an epoch default), the effective helpers
+/// rank it at the row's true last write, the re-encode keeps the NULLs
+/// (no synthesis on write), and a second decode is identical.
+#[tokio::test]
+async fn time_entry_without_stamps_decodes_synthesized_and_redecodes_stable() {
+    let repo = open_memory(taskboard_domain::ConnectorId::from("nextcloud"))
+        .await
+        .expect("open");
+    let b = board(11);
+    let s = stack(2, &b);
+    let t = task(1, &s, BTreeMap::default());
+    let author = taskboard_domain::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0x9));
+    let mut entry = time_entry(21, &t, false);
+    entry.by = Some(author);
+    entry.updated_at = ts(2_500);
+    repo.apply(vec![
+        PersistenceAction::UpsertBoard(b),
+        PersistenceAction::UpsertStack(s),
+        PersistenceAction::UpsertTask(t),
+        PersistenceAction::UpsertTimeEntry(entry.clone()),
+    ])
+    .await
+    .expect("apply");
+    let loaded = repo.load().await.expect("load");
+    let decoded = loaded.tracking.entries.get(&entry.id).expect("loads");
+    assert_eq!(decoded.start_stamp, None, "NULL decodes to None, not epoch");
+    assert_eq!(decoded.end_stamp, None);
+    let expected = taskboard_domain::tracking::FieldStamp {
+        clock: ts(2_500),
+        by: Some(author),
+    };
+    assert_eq!(
+        decoded.effective_start_stamp(),
+        expected,
+        "the read law ranks the leg at the row's true last write"
+    );
+    assert_eq!(decoded.effective_end_stamp(), expected);
+    // The re-encode keeps the NULLs: no synthesis leaks into storage.
+    repo.apply(vec![PersistenceAction::UpsertTimeEntry(decoded.clone())])
+        .await
+        .expect("re-apply");
+    let reloaded = repo.load().await.expect("reload");
+    assert_eq!(reloaded.tracking.entries.get(&entry.id), Some(decoded));
+    repo.close().await;
+}
+
+/// The habit-time twin of the stamp round-trip.
+#[tokio::test]
+async fn habit_time_entry_stamps_round_trip() {
+    let repo = open_memory(taskboard_domain::ConnectorId::from("nextcloud"))
+        .await
+        .expect("open");
+    let author = taskboard_domain::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0x8));
+    let settled = taskboard_domain::habit_time::HabitTimeEntry {
+        id: taskboard_domain::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(32)),
+        habit: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(600)),
+        habit_title: "meditate".into(),
+        start: ts(1_000),
+        end: Some(ts(2_000)),
+        created_at: ts(999),
+        updated_at: ts(2_500),
+        by: Some(author),
+        start_stamp: Some(taskboard_domain::tracking::FieldStamp {
+            clock: ts(1_050),
+            by: Some(author),
+        }),
+        end_stamp: Some(taskboard_domain::tracking::FieldStamp {
+            clock: ts(2_100),
+            by: None,
+        }),
+    };
+    repo.apply(vec![PersistenceAction::UpsertHabitTimeEntry(
+        settled.clone(),
+    )])
+    .await
+    .expect("apply");
+    let loaded = repo.load().await.expect("load");
+    assert_eq!(
+        loaded.habits.time_log.get(&settled.id),
+        Some(&settled),
+        "the habit-time stamps decode to the exact pairs written"
+    );
+    repo.close().await;
+}
+
+/// The pause span round-trips through the instant columns (typed,
+/// byte-faithful); the legacy through-date column stays live beside it
+/// and the half-populated pair never arises from a house write.
+#[tokio::test]
+async fn habit_pause_span_round_trips() {
+    let mut db = common::FileDb::new().await;
+    let b = board(11);
+    let mut habit = taskboard_domain::Habit {
+        id: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(62)),
+        board: b.id,
+        title: "water".into(),
+        description: String::new(),
+        target: taskboard_domain::HabitTarget::PerDay(
+            taskboard_domain::NonZeroCount::new(3).unwrap(),
+        ),
+        order: 0,
+        anchor_time: None,
+        anchor_day: None,
+        scheduled_days: None,
+        reminder: None,
+        clocks: taskboard_domain::HabitClocks {
+            title: ts(100),
+            description: ts(100),
+            target: ts(100),
+            order: ts(100),
+            anchor_time: ts(100),
+            anchor_day: ts(100),
+            paused_until: ts(150),
+            scheduled_days: ts(100),
+            reminder: ts(100),
+            deleted: ts(100),
+        },
+        paused_until: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()),
+        continued_from: None,
+        deleted: false,
+        by: None,
+        pause_span: Some(taskboard_domain::habit::PauseSpan {
+            from: ts(1_700_000_000),
+            until: ts(1_700_086_400),
+        }),
+    };
+    db.repo()
+        .apply(vec![
+            PersistenceAction::UpsertBoard(b),
+            PersistenceAction::UpsertHabit(habit.clone()),
+        ])
+        .await
+        .expect("apply");
+    // The remap guard skips the row (pause_from is set): the span
+    // survives the reopen exactly.
+    db.reopen().await;
+    let loaded = db.repo().load().await.expect("load");
+    assert_eq!(
+        loaded.habits.habits.get(&habit.id),
+        Some(&habit),
+        "the span and the through-date round-trip together"
+    );
+    // A None span + a None through-date (the unpaused posture) also
+    // round-trips as absence.
+    habit.pause_span = None;
+    habit.paused_until = None;
+    db.repo()
+        .apply(vec![PersistenceAction::UpsertHabit(habit.clone())])
+        .await
+        .expect("apply");
+    db.reopen().await;
+    let loaded = db.repo().load().await.expect("load");
+    assert_eq!(loaded.habits.habits.get(&habit.id), Some(&habit));
+    db.close().await;
+}
+
+/// The reminder `AtInstant` round-trips through the RFC 3339 text
+/// column (0033's grammar) — lossless in the whole-second domain, the
+/// wire-path mint verbatim.
+#[tokio::test]
+async fn reminder_at_instant_round_trips_through_the_text_column() {
+    use taskboard_domain::ids::ReminderRuleId;
+    use taskboard_domain::reminders::{AtInstant, ReminderKind, ReminderRule};
+
+    let repo = open_memory(taskboard_domain::ConnectorId::from("nextcloud"))
+        .await
+        .expect("open");
+    let b = board(11);
+    let s = stack(2, &b);
+    let t = task(1, &s, BTreeMap::default());
+    let rule = ReminderRule {
+        insistence: taskboard_domain::Insistence::Alarm,
+        id: ReminderRuleId::from(uuid::Uuid::from_u128(40)),
+        task: t.id,
+        kind: ReminderKind::At(AtInstant::whole_second(ts(1_800_000_500)).expect("whole-second")),
+        created_at: ts(1_000),
+        updated_at: ts(2_000),
+        by: None,
+    };
+    repo.apply(vec![
+        PersistenceAction::UpsertBoard(b),
+        PersistenceAction::UpsertStack(s),
+        PersistenceAction::UpsertTask(t),
+        PersistenceAction::UpsertReminderRule(rule.clone()),
+    ])
+    .await
+    .expect("apply");
+    let loaded = repo.load().await.expect("load");
+    let decoded = loaded.reminders.rules.get(&rule.id).expect("loads");
+    assert!(
+        matches!(&decoded.kind, ReminderKind::At(instant)
+            if instant.as_datetime() == ts(1_800_000_500)),
+        "the instant round-trips exactly"
+    );
     repo.close().await;
 }
 
@@ -1833,6 +2078,7 @@ async fn recur_rows_survive_a_close_reopen_through_the_real_codec() {
         bound: RecurBound::None,
         continued_from: None,
         paused_until: None,
+        pause_span: None,
     });
     t.clocks.recur = ts(900);
     repo.apply(vec![
@@ -1909,6 +2155,7 @@ async fn habit_rows_survive_a_close_reopen_including_the_tombstone() {
         )),
         deleted: false,
         by: None,
+        pause_span: None,
     };
     let mut gone = live.clone();
     gone.id = taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(61));
@@ -1922,8 +2169,35 @@ async fn habit_rows_survive_a_close_reopen_including_the_tombstone() {
     .expect("apply");
     db.reopen().await;
     let loaded = db.repo().load().await.expect("load");
-    assert_eq!(loaded.habits.habits.get(&live.id), Some(&live));
-    assert_eq!(loaded.habits.habits.get(&gone.id), Some(&gone));
+    // The remap law (0033's D6): a row paused through a stored date
+    // with no span loads with the span backfilled — `from` = the pause
+    // write clock, `until` = the midnight day-start after the
+    // through-date on the device calendar (single-read capture, §6.1;
+    // the offset-INJECTED calendar law is pinned by the remap unit
+    // tests).
+    // The remap is column-guarded, not liveness-guarded (the 0032
+    // precedent: deleted rows are data too) — both rows load with the
+    // span backfilled.
+    let remapped = |mut row: taskboard_domain::Habit| {
+        row.pause_span = Some(taskboard_domain::habit::PauseSpan {
+            from: ts(135),
+            until: taskboard_domain::days::window_start(
+                chrono::NaiveDate::from_ymd_opt(2026, 11, 21).expect("day+1"),
+                chrono::NaiveTime::MIN,
+                *chrono::Local::now().offset(),
+            ),
+        });
+        row
+    };
+    assert_eq!(
+        loaded.habits.habits.get(&live.id),
+        Some(&remapped(live.clone())),
+        "the date-only pause loads with its remapped span"
+    );
+    assert_eq!(
+        loaded.habits.habits.get(&gone.id),
+        Some(&remapped(gone.clone())),
+    );
     db.close().await;
 }
 
@@ -2451,21 +2725,22 @@ async fn self_contradictory_kind_rows_decode_corrupted() {
         db.close().await;
     }
 
-    // kind='at' with a NULL epoch.
+    // kind='at' with a NULL at-instant (the required column, 0033's
+    // text form).
     corrupt(
-        "INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_epoch_seconds, insistence, created_at, updated_at) \
+        "INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_rfc3339, insistence, created_at, updated_at) \
          VALUES ('00000000-0000-0000-0000-000000000033', ?, 0, 'at', NULL, 'normal', '1970-01-01T00:00:16+00:00', '1970-01-01T00:00:16+00:00')",
     )
     .await;
-    // A stray non-NULL epoch on a due-offset row.
+    // A stray non-NULL at-instant on a due-offset row.
     corrupt(
-        "INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_epoch_seconds, insistence, created_at, updated_at) \
-         VALUES ('00000000-0000-0000-0000-000000000034', ?, -60, 'due_offset', 42, 'normal', '1970-01-01T00:00:16+00:00', '1970-01-01T00:00:16+00:00')",
+        "INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_rfc3339, insistence, created_at, updated_at) \
+         VALUES ('00000000-0000-0000-0000-000000000034', ?, -60, 'due_offset', '2026-11-05T00:00:00+00:00', 'normal', '1970-01-01T00:00:16+00:00', '1970-01-01T00:00:16+00:00')",
     )
     .await;
     // Unknown kind text.
     corrupt(
-        "INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_epoch_seconds, insistence, created_at, updated_at) \
+        "INSERT INTO reminder_rules (rule_id, task_id, offset_seconds, kind, at_rfc3339, insistence, created_at, updated_at) \
          VALUES ('00000000-0000-0000-0000-000000000035', ?, -60, 'someday', NULL, 'normal', '1970-01-01T00:00:16+00:00', '1970-01-01T00:00:16+00:00')",
     )
     .await;
@@ -2522,7 +2797,13 @@ async fn pre_0021_database_upgrades_and_backfills_the_board() {
     // Rewind to the pre-0021 world: the derived strips drop the board
     // column and every later migration's object; the reopening open()
     // replays 0021.. in order (the board backfill included).
-    rewind_to(&pool, 20, &[]).await.expect("rewind");
+    rewind_to(
+        &pool,
+        20,
+        taskboard_storage_sqlite::rewind::REMINDER_EPOCH_COLUMN_RESTORE,
+    )
+    .await
+    .expect("rewind");
     sqlx::query(
         "INSERT INTO break_rules (rule_id, label, threshold_seconds, insistence, created_at) \
          VALUES ('00000000-0000-0000-0000-000000000062', 'stretch', 600, 'normal', '1970-01-01T00:00:16+00:00')",
@@ -2549,7 +2830,13 @@ async fn pre_0021_database_upgrades_and_backfills_the_board() {
     // Rewind to the pre-0021 world: the derived strips drop the board
     // column and every later migration's object; the reopening open()
     // replays 0021.. in order (the board backfill included).
-    rewind_to(&pool, 20, &[]).await.expect("rewind");
+    rewind_to(
+        &pool,
+        20,
+        taskboard_storage_sqlite::rewind::REMINDER_EPOCH_COLUMN_RESTORE,
+    )
+    .await
+    .expect("rewind");
     sqlx::query(
         "INSERT INTO break_rules (rule_id, label, threshold_seconds, insistence, created_at) \
          VALUES ('00000000-0000-0000-0000-000000000063', 'ghost', 600, 'normal', '1970-01-01T00:00:16+00:00')",
@@ -2601,6 +2888,7 @@ async fn tracker_receipts_rehydrate_and_still_guard_the_toast() {
         by: None,
 
         paused_until: None,
+        pause_span: None,
     };
     let day = taskboard_domain::days::DayCalendar {
         day_start_time: chrono::NaiveTime::MIN,
@@ -2778,7 +3066,13 @@ mod author_columns {
         let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db.path().display()))
             .await
             .expect("raw connect");
-        rewind_to(&pool, 22, &[]).await.expect("rewind");
+        rewind_to(
+            &pool,
+            22,
+            taskboard_storage_sqlite::rewind::TIME_STORAGE_DROPPED_COLUMNS,
+        )
+        .await
+        .expect("rewind");
         pool.close().await;
 
         db.reopen().await;
@@ -2962,6 +3256,7 @@ mod sidecar_author_slot {
             by,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -3006,6 +3301,8 @@ mod sidecar_author_slot {
             updated_at: ts(500),
             kind: taskboard_domain::tracking::TimeEntryKind::Work,
             by: Some(author(10)),
+            start_stamp: None,
+            end_stamp: None,
         };
         // The habit family's author slot rides the EVENT rows (the
         // chunk-5 C5 re-key: the legacy log tables have no writer; the
@@ -3203,7 +3500,13 @@ mod sidecar_author_slot {
         let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db.path().display()))
             .await
             .expect("raw connect");
-        rewind_to(&pool, 25, &[]).await.expect("rewind");
+        rewind_to(
+            &pool,
+            25,
+            taskboard_storage_sqlite::rewind::TIME_STORAGE_DROPPED_COLUMNS,
+        )
+        .await
+        .expect("rewind");
         pool.close().await;
 
         db.reopen().await;
@@ -3472,6 +3775,7 @@ async fn pre_0027_habit_rows_decode_with_additive_defaults_currently_pins_the_ep
         by: None,
 
         paused_until: None,
+        pause_span: None,
     };
     db.repo()
         .apply(vec![PersistenceAction::UpsertHabit(post.clone())])
@@ -3526,6 +3830,7 @@ async fn the_zero_duration_snooze_normalizes_to_the_mint_default_on_decode() {
         deleted: false,
         by: None,
         paused_until: None,
+        pause_span: None,
     };
     db.repo()
         .apply(vec![PersistenceAction::UpsertHabit(habit)])

@@ -52,6 +52,7 @@ fn state_habit(
         deleted: false,
         paused_until: None,
         by: None,
+        pause_span: None,
     };
     let id = habit.id;
     state.habits.habits.insert(habit.id, habit);
@@ -691,6 +692,7 @@ fn state_habit_with_history(state: &mut AppState) -> taskboard_domain::HabitId {
         continued_from: None,
         deleted: false,
         by: None,
+        pause_span: None,
     };
     let id = habit.id;
     let calendar = fixture::harness_calendar();
@@ -1005,6 +1007,7 @@ fn us9_s1_empty_history_renders_the_typed_empty_state() {
         continued_from: None,
         deleted: false,
         by: None,
+        pause_span: None,
     };
     state.habits.habits.insert(habit.id, habit);
     support::harness::run_journey_no_escape_with_settings(

@@ -677,6 +677,26 @@ pub struct RecurRule {
     /// is date-derived, zero state transition).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_until: Option<NaiveDate>,
+
+    /// The pause as two stored instants (the time-storage
+    /// unification's D4; the [`crate::habit::Habit::pause_span`] twin —
+    /// the type is imported from `habit`, the D15 single-source law).
+    /// Rides the `tasks.recur` JSON column through serde default: old
+    /// builds decode an unknown key tolerantly (no
+    /// `deny_unknown_fields` on the rule), and stored rules carry no
+    /// span until their next pause write mints one (the through-date
+    /// keeps them fully functional — the parent D6 no-JSON-rewrite
+    /// law). Chunk-1 inert: no planner writes it, no consumer reads it.
+    ///
+    /// The payload is `Box`ed deliberately: the rule rides
+    /// `StateCommand` task payloads verbatim, and an inline
+    /// `Option<PauseSpan>` would grow `StateCommand` past
+    /// `clippy::large_enum_variant`'s ratio in the UI dispatcher (the
+    /// chunk-2 pause reshape grows the payloads further by ruling).
+    /// `Box<T>` is serde-transparent — the stored and wire JSON forms
+    /// are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_span: Option<std::boxed::Box<crate::habit::PauseSpan>>,
 }
 
 impl RecurRule {
@@ -838,6 +858,7 @@ pub fn assemble_rule(
         // silently resumes the series. `PauseSeries` stays the only
         // pause *clearer*; this mint only stops the silent lift.
         paused_until: head.recur.as_ref().and_then(|r| r.paused_until),
+        pause_span: None,
     }
 }
 
@@ -1366,6 +1387,7 @@ mod tests {
             bound: RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -1702,6 +1724,7 @@ mod arithmetic_tests {
             bound: RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         };
         // from == to: the single day.
         assert_eq!(
@@ -1761,6 +1784,7 @@ mod arithmetic_tests {
             bound: RecurBound::Until(date(2026, 10, 9)),
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         };
         let got = schedule(&rule, date(2026, 10, 1), date(2026, 10, 31));
         assert_eq!(
@@ -1833,6 +1857,7 @@ mod arithmetic_tests {
             bound: RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         };
         assert_eq!(
             schedule(&rule, date(2026, 10, 2), date(2026, 10, 10)),
@@ -1852,6 +1877,7 @@ mod arithmetic_tests {
             bound: RecurBound::Until(until),
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -1977,6 +2003,7 @@ mod arithmetic_tests {
             bound: RecurBound::Until(until),
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -2415,6 +2442,7 @@ mod arithmetic_tests {
                         bound: RecurBound::None,
                         continued_from: None,
                         paused_until: None,
+                        pause_span: None,
                     },
                     date(y, m, 1),
                     date(y, m, last_day_of(y, m)),
@@ -2838,6 +2866,7 @@ mod next_occurrence_tests {
             bound,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -3065,6 +3094,7 @@ mod pause_tests {
             bound: RecurBound::None,
             continued_from: None,
             paused_until,
+            pause_span: None,
         }
     }
 
@@ -3446,6 +3476,7 @@ mod assemble_rule_tests {
             bound: RecurBound::None,
             continued_from: Some(continued_from),
             paused_until: Some(date(2026, 12, 24)),
+            pause_span: None,
         };
         let now = midnight_utc(date(2026, 10, 21));
         let rule = assemble_rule(
@@ -3580,6 +3611,7 @@ mod assemble_rule_tests {
             bound: RecurBound::None,
             continued_from: None,
             paused_until: Some(date(2026, 12, 1)),
+            pause_span: None,
         };
         let now = midnight_utc(date(2026, 10, 21));
         let rule = assemble_rule(
@@ -3609,6 +3641,7 @@ mod assemble_rule_tests {
             bound: RecurBound::None,
             continued_from: None,
             paused_until: Some(date(2026, 12, 24)),
+            pause_span: None,
         };
         let now = midnight_utc(date(2026, 10, 21));
         for (pattern, bound) in [
@@ -3669,5 +3702,54 @@ mod assemble_rule_tests {
             let fresh_b = assemble_rule(&ruled, daily(), DraftBound::None, calendar(), now);
             prop_assert_ne!(fresh_a.series, fresh_b.series);
         }
+    }
+}
+
+#[cfg(test)]
+mod pause_span_serde_tests {
+    //! The `RecurRule` span's additive serde law: pre-pause rules
+    //! serialize without the key (byte-identical wire form), and a
+    //! spanned rule round-trips through the rule JSON.
+
+    use super::*;
+
+    fn rule() -> RecurRule {
+        RecurRule {
+            series: crate::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(0x5e)),
+            anchor: NaiveDate::from_ymd_opt(2026, 1, 1).expect("date"),
+            pattern: RecurPattern::Daily {
+                every: EveryDays::new(2).expect("non-zero"),
+            },
+            bound: RecurBound::None,
+            continued_from: None,
+            paused_until: None,
+            pause_span: None,
+        }
+    }
+
+    #[test]
+    fn unpause_rules_serialize_without_the_span_key() {
+        let json = rule().text_form();
+        assert!(
+            !json.contains("pause_span"),
+            "an unspanned rule's JSON carries no span key"
+        );
+        let decoded = RecurRule::parse_text_form(&json).expect("decodes");
+        assert_eq!(decoded, rule());
+    }
+
+    #[test]
+    fn a_spanned_rule_round_trips_through_the_rule_json() {
+        let mut rule = rule();
+        rule.pause_span = Some(std::boxed::Box::new(crate::habit::PauseSpan {
+            from: chrono::TimeZone::timestamp_opt(&chrono::Utc, 1_700_000_000, 0)
+                .single()
+                .expect("instant"),
+            until: chrono::TimeZone::timestamp_opt(&chrono::Utc, 1_700_086_400, 0)
+                .single()
+                .expect("instant"),
+        }));
+        let decoded = RecurRule::parse_text_form(&rule.text_form()).expect("decodes");
+        assert_eq!(decoded, rule);
     }
 }

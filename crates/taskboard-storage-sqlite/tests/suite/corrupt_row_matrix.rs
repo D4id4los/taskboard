@@ -146,6 +146,7 @@ async fn entity_abort_middle_habit_log_row_names_the_date_reason() {
         by: None,
 
         paused_until: None,
+        pause_span: None,
     };
     // The chunk-5 C5 re-key: the legacy log tables have no writer, so
     // the entity-abort case rides the EVENT lane (the family's live
@@ -177,6 +178,280 @@ async fn entity_abort_middle_habit_log_row_names_the_date_reason() {
     assert_eq!(detail.table, Some(PersistedTable::HabitEvent));
     assert_eq!(detail.row, Some(uuid::Uuid::from_u128(0x00ab_0001)));
     assert_eq!(detail.reason, Some(DecodeReason::MalformedClock));
+    db.close().await;
+}
+
+/// The 0033 new columns join the matrix (the stage-1 plan's catalogue
+/// #5): a malformed stamp clock, a malformed reminder at-instant text,
+/// and a half-populated pause pair are each a typed corruption naming
+/// the table — never a clamp or a default.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // the entity chain + the corrupt leg are one fixture
+async fn entity_abort_new_stamp_columns_name_typed_corruption() {
+    let mut db = FileDb::new().await;
+    let b = board();
+    let stack = taskboard_domain::entities::Stack {
+        id: taskboard_domain::ids::StackId::from(uuid::Uuid::from_u128(0xfee05)),
+        remote: None,
+        board: b.id,
+        title: "s".into(),
+        order: 1,
+        archived: false,
+        deleted: false,
+        clocks: taskboard_domain::entities::StackClocks {
+            title: taskboard_domain::entities::BoardClocks::epoch(),
+            order: taskboard_domain::entities::BoardClocks::epoch(),
+            deleted: taskboard_domain::entities::BoardClocks::epoch(),
+        },
+        authors: taskboard_domain::entities::StackAuthors::default(),
+        remote_seen: None,
+    };
+    let task = taskboard_domain::entities::Task {
+        id: taskboard_domain::ids::TaskId::from(uuid::Uuid::from_u128(0xdefa)),
+        remote: None,
+        title: "t".into(),
+        description: String::new(),
+        duedate: None,
+        scheduled: None,
+        done: None,
+        stack: stack.id,
+        order: 0,
+        label_memberships: std::collections::BTreeMap::new(),
+        effort: None,
+        importance: None,
+        urgency: None,
+        recur: None,
+        kind: taskboard_domain::entities::TaskKind::Standard,
+        archived: false,
+        deleted: false,
+        clocks: taskboard_domain::entities::TaskClocks {
+            title: taskboard_domain::entities::BoardClocks::epoch(),
+            description: taskboard_domain::entities::BoardClocks::epoch(),
+            duedate: taskboard_domain::entities::BoardClocks::epoch(),
+            scheduled: taskboard_domain::entities::BoardClocks::epoch(),
+            done: taskboard_domain::entities::BoardClocks::epoch(),
+            position: taskboard_domain::entities::BoardClocks::epoch(),
+            effort: taskboard_domain::entities::BoardClocks::epoch(),
+            importance: taskboard_domain::entities::BoardClocks::epoch(),
+            urgency: taskboard_domain::entities::BoardClocks::epoch(),
+            recur: taskboard_domain::entities::BoardClocks::epoch(),
+            kind: taskboard_domain::entities::BoardClocks::epoch(),
+            archived: taskboard_domain::entities::BoardClocks::epoch(),
+            deleted: taskboard_domain::entities::BoardClocks::epoch(),
+        },
+        authors: taskboard_domain::entities::TaskAuthors::default(),
+        remote_seen: None,
+        remote_baseline: None,
+    };
+    let habit = taskboard_domain::Habit {
+        id: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(0x00ab)),
+        board: b.id,
+        title: "habit".into(),
+        description: String::new(),
+        target: taskboard_domain::HabitTarget::PerDay(
+            taskboard_domain::habit::NonZeroCount::new(1).unwrap(),
+        ),
+        order: 0,
+        anchor_time: None,
+        anchor_day: None,
+        scheduled_days: None,
+        reminder: None,
+        clocks: taskboard_domain::HabitClocks::all(ts(100)),
+        continued_from: None,
+        deleted: false,
+        by: None,
+        paused_until: None,
+        pause_span: None,
+    };
+    let reminder_at = taskboard_domain::reminders::ReminderRule {
+        id: taskboard_domain::ids::ReminderRuleId::from(uuid::Uuid::from_u128(0x00a1)),
+        task: task.id,
+        kind: taskboard_domain::reminders::ReminderKind::At(
+            taskboard_domain::reminders::AtInstant::whole_second(ts(5_000)).expect("whole-second"),
+        ),
+        insistence: taskboard_domain::Insistence::Normal,
+        created_at: ts(1_000),
+        updated_at: ts(1_000),
+        by: None,
+    };
+    db.repo()
+        .apply(vec![
+            PersistenceAction::UpsertBoard(b),
+            PersistenceAction::UpsertStack(stack),
+            PersistenceAction::UpsertTask(task),
+            PersistenceAction::UpsertHabit(habit),
+            PersistenceAction::UpsertReminderRule(reminder_at),
+            PersistenceAction::UpsertTimeEntry(taskboard_domain::TimeEntry {
+                id: taskboard_domain::TimeEntryId::from(uuid::Uuid::from_u128(0xE050)),
+                task: taskboard_domain::ids::TaskId::from(uuid::Uuid::from_u128(0xdefa)),
+                task_title: "t".into(),
+                start: ts(1_000),
+                end: Some(ts(2_000)),
+                created_at: ts(1_000),
+                updated_at: ts(2_000),
+                kind: taskboard_domain::tracking::TimeEntryKind::Work,
+                by: None,
+                start_stamp: Some(taskboard_domain::tracking::FieldStamp {
+                    clock: ts(1_100),
+                    by: None,
+                }),
+                end_stamp: None,
+            }),
+        ])
+        .await
+        .expect("seed");
+
+    // A malformed start stamp clock.
+    corrupt(
+        &mut db,
+        "UPDATE time_entries SET ck_start = 'not-a-clock' WHERE entry_id = ?1",
+        format!("{}", uuid::Uuid::from_u128(0xE050)),
+    )
+    .await;
+    let err = db.repo().load().await.expect_err("entity abort");
+    let detail = detail_of(&err);
+    assert_eq!(detail.table, Some(PersistedTable::Tracking));
+    assert_eq!(detail.reason, Some(DecodeReason::MalformedClock));
+    db.close().await;
+}
+
+/// The half-populated pause pair (one leg set, the other NULL) is a
+/// typed corruption — the reminder kind/arm integrity law applied to
+/// an intra-row pair with no legitimate single-leg writer (the
+/// stage-1 plan D-c8 decision).
+#[tokio::test]
+async fn a_half_populated_pause_pair_is_typed_corruption() {
+    let mut db = FileDb::new().await;
+    let habit = taskboard_domain::Habit {
+        id: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(0x00ab)),
+        board: taskboard_domain::ids::BoardId::from(uuid::Uuid::from_u128(0xb0a5)),
+        title: "habit".into(),
+        description: String::new(),
+        target: taskboard_domain::HabitTarget::PerDay(
+            taskboard_domain::habit::NonZeroCount::new(1).unwrap(),
+        ),
+        order: 0,
+        anchor_time: None,
+        anchor_day: None,
+        scheduled_days: None,
+        reminder: None,
+        clocks: taskboard_domain::HabitClocks::all(ts(100)),
+        continued_from: None,
+        deleted: false,
+        by: None,
+        paused_until: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()),
+        pause_span: Some(taskboard_domain::habit::PauseSpan {
+            from: ts(1_700_000_000),
+            until: ts(1_700_086_400),
+        }),
+    };
+    db.repo()
+        .apply(vec![PersistenceAction::UpsertHabit(habit)])
+        .await
+        .expect("seed");
+    // Null one leg raw (the half-pair shape no house writer can
+    // produce).
+    corrupt(
+        &mut db,
+        "UPDATE habits SET pause_until = NULL WHERE habit_id = ?1",
+        format!("{}", uuid::Uuid::from_u128(0x00ab)),
+    )
+    .await;
+    let err = db.repo().load().await.expect_err("entity abort");
+    let detail = detail_of(&err);
+    assert_eq!(detail.table, Some(PersistedTable::Habits));
+    assert_eq!(detail.reason, Some(DecodeReason::ConstraintViolation));
+    db.close().await;
+}
+
+/// A malformed reminder at-instant text (kind='at') is a typed
+/// corruption — the strict decode, the wire path's mint verbatim.
+#[tokio::test]
+async fn a_malformed_at_rfc3339_is_typed_corruption() {
+    let mut db = FileDb::new().await;
+    let b = board();
+    let stack = taskboard_domain::entities::Stack {
+        id: taskboard_domain::ids::StackId::from(uuid::Uuid::from_u128(0xfee05)),
+        remote: None,
+        board: b.id,
+        title: "s".into(),
+        order: 1,
+        archived: false,
+        deleted: false,
+        clocks: taskboard_domain::entities::StackClocks {
+            title: taskboard_domain::entities::BoardClocks::epoch(),
+            order: taskboard_domain::entities::BoardClocks::epoch(),
+            deleted: taskboard_domain::entities::BoardClocks::epoch(),
+        },
+        authors: taskboard_domain::entities::StackAuthors::default(),
+        remote_seen: None,
+    };
+    let task = taskboard_domain::entities::Task {
+        id: taskboard_domain::ids::TaskId::from(uuid::Uuid::from_u128(0xdefa)),
+        remote: None,
+        title: "t".into(),
+        description: String::new(),
+        duedate: None,
+        scheduled: None,
+        done: None,
+        stack: stack.id,
+        order: 0,
+        label_memberships: std::collections::BTreeMap::new(),
+        effort: None,
+        importance: None,
+        urgency: None,
+        recur: None,
+        kind: taskboard_domain::entities::TaskKind::Standard,
+        archived: false,
+        deleted: false,
+        clocks: taskboard_domain::entities::TaskClocks {
+            title: taskboard_domain::entities::BoardClocks::epoch(),
+            description: taskboard_domain::entities::BoardClocks::epoch(),
+            duedate: taskboard_domain::entities::BoardClocks::epoch(),
+            scheduled: taskboard_domain::entities::BoardClocks::epoch(),
+            done: taskboard_domain::entities::BoardClocks::epoch(),
+            position: taskboard_domain::entities::BoardClocks::epoch(),
+            effort: taskboard_domain::entities::BoardClocks::epoch(),
+            importance: taskboard_domain::entities::BoardClocks::epoch(),
+            urgency: taskboard_domain::entities::BoardClocks::epoch(),
+            recur: taskboard_domain::entities::BoardClocks::epoch(),
+            kind: taskboard_domain::entities::BoardClocks::epoch(),
+            archived: taskboard_domain::entities::BoardClocks::epoch(),
+            deleted: taskboard_domain::entities::BoardClocks::epoch(),
+        },
+        authors: taskboard_domain::entities::TaskAuthors::default(),
+        remote_seen: None,
+        remote_baseline: None,
+    };
+    let reminder_at = taskboard_domain::reminders::ReminderRule {
+        id: taskboard_domain::ids::ReminderRuleId::from(uuid::Uuid::from_u128(0x00a1)),
+        task: task.id,
+        kind: taskboard_domain::reminders::ReminderKind::At(
+            taskboard_domain::reminders::AtInstant::whole_second(ts(5_000)).expect("whole-second"),
+        ),
+        insistence: taskboard_domain::Insistence::Normal,
+        created_at: ts(1_000),
+        updated_at: ts(1_000),
+        by: None,
+    };
+    db.repo()
+        .apply(vec![
+            PersistenceAction::UpsertBoard(b),
+            PersistenceAction::UpsertStack(stack),
+            PersistenceAction::UpsertTask(task),
+            PersistenceAction::UpsertReminderRule(reminder_at),
+        ])
+        .await
+        .expect("seed");
+    corrupt(
+        &mut db,
+        "UPDATE reminder_rules SET at_rfc3339 = 'yesterday' WHERE rule_id = ?1",
+        format!("{}", uuid::Uuid::from_u128(0x00a1)),
+    )
+    .await;
+    let err = db.repo().load().await.expect_err("entity abort");
+    let detail = detail_of(&err);
+    assert_eq!(detail.table, Some(PersistedTable::Reminders));
     db.close().await;
 }
 

@@ -246,6 +246,7 @@ pub(crate) fn state_habit(state: &mut AppState, board: taskboard_domain::BoardId
         by: None,
 
         paused_until: None,
+        pause_span: None,
     };
     state.habits.habits.insert(habit.id, habit);
 }
@@ -749,6 +750,7 @@ pub(crate) fn seed_daily_recur(state: &mut AppState, task: TaskId) {
         bound: taskboard_domain::RecurBound::None,
         continued_from: None,
         paused_until: None,
+        pause_span: None,
     };
     state.tasks.get_mut(&task).expect("fixture task").recur = Some(recur);
 }

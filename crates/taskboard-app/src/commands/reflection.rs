@@ -158,7 +158,9 @@ pub async fn add_on(
                 .expect("the record outcome names the minted entry");
             Ok(ReflectionAddReceipt {
                 created: true,
-                entry: Some(reflection_row(stored)),
+                // The handler's already-resolved calendar (no second
+                // clock read; the projection is data-in, data-out).
+                entry: Some(reflection_row(stored, calendar)),
             })
         }
         // The empty record (no text ∧ no attributes): the accepted
@@ -219,7 +221,7 @@ pub async fn edit_on(
                 .expect("the edit outcome names the edited entry");
             Ok(ReflectionEditReceipt {
                 changed: true,
-                entry: reflection_row(stored),
+                entry: reflection_row(stored, app.config.resolved_day_calendar()),
             })
         }
         CommandOutcome::NoOp => {
@@ -230,7 +232,7 @@ pub async fn edit_on(
                 .expect("resolution guarantees the entry exists");
             Ok(ReflectionEditReceipt {
                 changed: false,
-                entry: reflection_row(stored),
+                entry: reflection_row(stored, app.config.resolved_day_calendar()),
             })
         }
         _ => unreachable!("the edit planner answers updated or the unchanged no-op"),
@@ -262,6 +264,7 @@ pub async fn delete_on(
             .entries
             .get(&id)
             .expect("resolution guarantees the entry exists"),
+        app.config.resolved_day_calendar(),
     );
     drop(state);
     app.engine
@@ -280,7 +283,7 @@ pub async fn delete_on(
 pub fn list_on(app: &crate::App, filters: &ListFilters) -> ReflectionsList {
     let state = app.engine.shared_state().load_full();
     ReflectionsList {
-        entries: filtered_rows(&state, filters),
+        entries: filtered_rows(&state, filters, app.config.resolved_day_calendar()),
     }
 }
 
@@ -305,6 +308,7 @@ pub fn show_on(app: &crate::App, selector: &str) -> Result<ReflectionRow, Comman
             .entries
             .get(&id)
             .expect("resolution guarantees the entry exists"),
+        app.config.resolved_day_calendar(),
     ))
 }
 
@@ -362,13 +366,19 @@ pub fn resolve_reflection_entry(
 /// Projects an entity onto its row (state truth; the whole entry,
 /// parked names included).
 #[must_use]
-pub fn reflection_row(entry: &taskboard_domain::ReflectionEntry) -> ReflectionRow {
+pub fn reflection_row(
+    entry: &taskboard_domain::ReflectionEntry,
+    calendar: taskboard_domain::DayCalendar,
+) -> ReflectionRow {
+    // The window derives at read on the viewing device's calendar (D7);
+    // the receipt columns keep their names and shapes.
+    let window = taskboard_domain::entry_window(entry, calendar);
     ReflectionRow {
         entry_id: entry.id.as_uuid().to_string(),
         cadence: entry.cadence.text_form().to_owned(),
-        day: entry.day,
-        window_start: entry.window_start,
-        window_end: entry.window_end,
+        day: window.day(),
+        window_start: window.start(),
+        window_end: window.end(),
         text: entry.text.clone(),
         mood: entry
             .attributes
@@ -410,7 +420,11 @@ pub struct ListFilters {
 /// Only via `expect` on the day successor — unreachable for any
 /// representable filter date (the `day_start` comment).
 #[must_use]
-pub fn filtered_rows(state: &AppState, filters: &ListFilters) -> Vec<ReflectionRow> {
+pub fn filtered_rows(
+    state: &AppState,
+    filters: &ListFilters,
+    calendar: taskboard_domain::DayCalendar,
+) -> Vec<ReflectionRow> {
     let mut rows: Vec<&taskboard_domain::ReflectionEntry> = state
         .reflection
         .live_entries()
@@ -418,17 +432,19 @@ pub fn filtered_rows(state: &AppState, filters: &ListFilters) -> Vec<ReflectionR
         .filter(|entry| {
             filters
                 .since
-                .is_none_or(|since| entry.window_start >= super::track::day_start(since))
+                .is_none_or(|since| entry.at >= super::track::day_start(since))
         })
         .filter(|entry| {
             filters.until.is_none_or(|until| {
                 let next = until.succ_opt().expect("tomorrow exists");
-                entry.window_start < super::track::day_start(next)
+                entry.at < super::track::day_start(next)
             })
         })
         .collect();
-    rows.sort_by_key(|entry| (entry.window_start, entry.id));
-    rows.iter().map(|entry| reflection_row(entry)).collect()
+    rows.sort_by_key(|entry| (entry.at, entry.id));
+    rows.iter()
+        .map(|entry| reflection_row(entry, calendar))
+        .collect()
 }
 
 /// One resolved `journal` invocation: the clap subcommand collapsed to
@@ -774,9 +790,7 @@ mod tests {
         taskboard_domain::ReflectionEntry {
             id: taskboard_domain::ids::ReflectionId::from_uuid(uuid::Uuid::from_u128(id)),
             cadence: ReviewCadence::Day,
-            day: chrono::NaiveDate::from_ymd_opt(2026, 11, 3).unwrap(),
-            window_start: chrono::TimeZone::timestamp_opt(&chrono::Utc, 100, 0).unwrap(),
-            window_end: chrono::TimeZone::timestamp_opt(&chrono::Utc, 100 + 24 * 3600, 0).unwrap(),
+            at: chrono::TimeZone::timestamp_opt(&chrono::Utc, 100, 0).unwrap(),
             text: String::new(),
             attributes: taskboard_domain::ReflectionAttributes::default(),
             created_at: chrono::TimeZone::timestamp_opt(&chrono::Utc, 100, 0).unwrap(),
@@ -870,9 +884,7 @@ mod filtered_rows_tests {
         taskboard_domain::ReflectionEntry {
             id: ReflectionId::from_uuid(Uuid::from_u128(raw)),
             cadence,
-            day: start.date_naive(),
-            window_start: start,
-            window_end: start + chrono::TimeDelta::try_hours(24).unwrap(),
+            at: start,
             text: String::new(),
             attributes: ReflectionAttributes::default(),
             created_at: crate::test_support::frozen_now(),
@@ -916,7 +928,14 @@ mod filtered_rows_tests {
         let state = state_with(&[d2, dead, w1, d1_b, d1.clone()]);
 
         // Unfiltered: live rows only, canonical (window_start, id).
-        let all = filtered_rows(&state, &ListFilters::default());
+        let all = filtered_rows(
+            &state,
+            &ListFilters::default(),
+            taskboard_domain::DayCalendar {
+                day_start_time: chrono::NaiveTime::MIN,
+                offset: chrono::FixedOffset::east_opt(0).unwrap(),
+            },
+        );
         assert_eq!(ids(&all), vec![1, 2, 3, 4]);
 
         // Cadence match/mismatch.
@@ -926,7 +945,11 @@ mod filtered_rows_tests {
                 &ListFilters {
                     cadence: Some(ReviewCadence::Day),
                     ..ListFilters::default()
-                }
+                },
+                taskboard_domain::DayCalendar {
+                    day_start_time: chrono::NaiveTime::MIN,
+                    offset: chrono::FixedOffset::east_opt(0).unwrap()
+                },
             )),
             vec![1, 2, 4]
         );
@@ -939,7 +962,11 @@ mod filtered_rows_tests {
                 &ListFilters {
                     since: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 2).unwrap()),
                     ..ListFilters::default()
-                }
+                },
+                taskboard_domain::DayCalendar {
+                    day_start_time: chrono::NaiveTime::MIN,
+                    offset: chrono::FixedOffset::east_opt(0).unwrap()
+                },
             )),
             vec![4]
         );
@@ -952,7 +979,11 @@ mod filtered_rows_tests {
                 &ListFilters {
                     until: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 1).unwrap()),
                     ..ListFilters::default()
-                }
+                },
+                taskboard_domain::DayCalendar {
+                    day_start_time: chrono::NaiveTime::MIN,
+                    offset: chrono::FixedOffset::east_opt(0).unwrap()
+                },
             )),
             vec![1, 2, 3]
         );
@@ -965,7 +996,11 @@ mod filtered_rows_tests {
                     since: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 2).unwrap()),
                     until: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 2).unwrap()),
                     ..ListFilters::default()
-                }
+                },
+                taskboard_domain::DayCalendar {
+                    day_start_time: chrono::NaiveTime::MIN,
+                    offset: chrono::FixedOffset::east_opt(0).unwrap(),
+                },
             )),
             vec![4]
         );

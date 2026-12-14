@@ -165,6 +165,7 @@ fn the_fake_engine_settle_folds_the_update_task_mask() {
             bound: taskboard_domain::RecurBound::None,
             continued_from: None,
             paused_until: Some(paused_until),
+            pause_span: None,
         });
     }
     support::harness::run_journey(state, move |harness| {
@@ -254,6 +255,7 @@ fn us4_s1_rule_replace_preserves_paused_until() {
         bound: taskboard_domain::RecurBound::None,
         continued_from: None,
         paused_until: chrono::NaiveDate::from_ymd_opt(2026, 12, 1),
+        pause_span: None,
     };
     if let Some(task) = state.tasks.get_mut(&fx.task0) {
         task.recur = Some(paused);
@@ -784,6 +786,8 @@ fn us4_s2_card_pause_routes_stoptracking() {
         by: None,
         end: None,
         kind: taskboard_domain::tracking::TimeEntryKind::Work,
+        start_stamp: None,
+        end_stamp: None,
     };
     state.tracking.entries.insert(entry.id, entry);
     support::harness::run_journey(state, move |harness| {
@@ -1169,6 +1173,7 @@ fn us2_ac2_menu_series_convert_arm_arms_the_confirm_strip() {
         bound: taskboard_domain::RecurBound::None,
         continued_from: None,
         paused_until: None,
+        pause_span: None,
     };
     if let Some(task) = state.tasks.get_mut(&fx.task0) {
         task.recur = Some(rule);
@@ -1631,6 +1636,7 @@ fn om_us1_s1_recur_scrim_click_commits_a_valid_draft_and_nothing_else() {
             bound: taskboard_domain::RecurBound::None,
             continued_from: None,
             paused_until: None,
+            pause_span: None,
         });
     }
     support::harness::run_journey(state, move |harness| {
@@ -1952,6 +1958,7 @@ fn the_menu_reorder_rows_mint_the_gap_index_slots() {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         };
         let _ = &mut h;
         h
