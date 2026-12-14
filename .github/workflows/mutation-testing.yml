@@ -215,6 +215,28 @@ jobs:
           matrix='[]'
           for spec in "${SPECS[@]}"; do
             IFS='|' read -r name slices apt gate args <<< "$spec"
+            # Field guards (#1589; same incident class as the #1480
+            # empty-SHARD_ARGS guard: a hand-edited row must never
+            # mis-parse silently). A gate value that is neither token
+            # would match NEITHER step condition after an accepted-check
+            # failure — report and enforce both skipped, the job green
+            # on unruled survivors — and a zero or empty slice count
+            # drops the family from every sweep while shrinking
+            # finalize's expected marker count to match, so even the
+            # completeness check would not notice. Fail setup loudly.
+            case "$gate" in
+              enforce|measure) ;;
+              *)
+                echo "::error::SPECS row '$name': gate column must be 'enforce' or 'measure', got '${gate:-<empty>}' (#1589 guard)"
+                exit 1
+                ;;
+            esac
+            case "$slices" in
+              ''|0|*[!0-9]*)
+                echo "::error::SPECS row '$name': slices column must be a positive integer, got '${slices:-<empty>}' (#1589 guard)"
+                exit 1
+                ;;
+            esac
             for ((k = 1; k <= slices; k++)); do
               matrix="$(jq -cn \
                 --argjson arr "$matrix" --arg name "$name" \
