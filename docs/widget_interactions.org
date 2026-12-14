@@ -190,7 +190,7 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
 - *Toggle strip* — =widgets/toggle-strip.slint::ToggleStrip= — the
   N-independent-toggle row: =options= (labels, order-stable) +
   =checked-mask= (model-pushed, positionally aligned) + =picked(int)=.
-  Composed of =IconButton= check slots (tone-flipped: =info= when
+  Composed of =IconButton= check slots (tone-flipped: =success= when
   checked, =neutral= otherwise), so each slot inherits the full
   button grammar and a11y for free. Consumers:
   =compositions/recur-editor.slint= (the weekday toggles),
@@ -198,6 +198,37 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
   over a fixed small option set are a =ToggleStrip=; a mutually
   exclusive choice is a =Dropdown= or =SegmentedControl=
   (=widgets/segmented-control.slint::SegmentedControl=) instead.
+  The ruled chrome (M2c option-switcher round, #1708, operator
+  rulings 2026-12-04 — Q3-B + the decided Q3-check; plan D-2; the
+  mockups sheet
+  =.artifacts/reports/2026-12-04-m2c-option-switcher-mockups.html=
+  RULLED DIRECTION section is the visual reference):
+  - *Outlined chips* (Q3-B): every slot self-delimits as a chip —
+    the CheckBox grammar's borders over the slot's own 32px
+    =space-6= box (the chip wrapper adds no space: Slint borders
+    paint inside the box, so the strip's seams and the #1465
+    empty-square law are untouched). The rest outline is one
+    =Theme.hairline-width= of =Theme.border= at =Theme.radius-small=;
+    the checked arm is a =Theme.focus-ring-width=
+    =Semantic.success= border.
+  - *The green check* (the decided Q3-check): the checked slot's
+    glyph tone is =Tone.success= — the check icon colourizes
+    =Semantic.success= through the canonical =Semantic::tone-color=
+    ladder, superseding the #1465-era =Tone.info= (white) reading.
+    The gate is unchanged: the unchecked chip is the empty square.
+  - *Focus inside* (the Q2 law on the chip): the focused slot's 2px
+    =Semantic.focus-ring= ring paints just inside the chip outline —
+    the ring's rect insets by exactly the outline's own width (grey
+    at rest, success when checked), so the outline stays visible
+    outside the ring; the chrome paints after the button, so the
+    button's own hover wash and focus ring never overpaint it.
+  - *Hover*: the IconButton's own =Theme.surface-hover= arm fills the
+    chip interior (the CheckBox grammar's hover arm) — no second
+    paint, the outline rides on top.
+  Observation seams (the probes' typed oracle):
+  =chip-border-width=, =chip-border-color=, =chip-checked=,
+  =slot-tone=, =chip-focus-ring-width=, =chip-focus-ring-color=,
+  =chip-focus-ring-inset=, =chip-radius=, =focused-slot=.
 - *Segmented control* — =widgets/segmented-control.slint::
   SegmentedControl= — the one-of-N picker (r2 D26; its
   selection/echo/pick grammar is the file header's). The ruled chrome

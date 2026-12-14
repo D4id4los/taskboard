@@ -465,6 +465,19 @@ probe mounts no `SegmentedControl`. Cell grammar, fn names, and
 `small_widget_probe_tests.rs` spellings until their own stages land.
 -->
 
+<!-- ERRATUM (2026-12-14, stage-3 landing): the chip probe rows'
+(W-11/W-13/W-14) Test-column file side is re-pointed
+`small_widget_probe_tests.rs` -> `crates/taskboard-ui-slint/tests/
+probes/widget_framework_probe_tests.rs` — the ToggleStrip proof mount
+lives in the widget-framework probe (the implementation plan §3.1's
+spelling: the mount at `widget_framework_probe.slint`, tests in
+`tests/probes/widget_framework_probe_tests.rs` — the mask-flip control
+the chip arms read is the probe's fixture); the small-widget probe's
+static strips carry no flip control. Cell grammar, fn names, and
+§4/§2/§7 untouched. The stage-4 rows (W-15/W-16) keep their
+`small_widget_probe_tests.rs` spellings until their own stage lands.
+-->
+
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
 | W-1 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (inset row, inner-radius corners, `selection-fill`/`surface-sunken` paints) | — | — | — | — | — | US-90/S1 (pure display re-chrome: the `picked(int)` grammar and every consumer command are untouched) | `crates/taskboard-ui-slint/tests/probes/widget_framework_probe_tests.rs::us90_s1_segmented_rest_rings_track_and_selection_fills` |
@@ -477,10 +490,10 @@ probe mounts no `SegmentedControl`. Cell grammar, fn names, and
 | W-8 | `crates/taskboard-ui-slint/ui/theme.slint` + `crates/taskboard-ui-slint/src/palette.rs` | token layer (`surface-sunken`, `selection-fill`, `radius-inner`; palette fields + push; token-test pair table) | — | — | — | — | — | US-92/S1 (data + derived recipe; the 0.5 fold asserts through the journey probe and goldens) | `m2c_option_switcher_chrome_journeys.rs::us92_s1_half_scale_geometry_folds_and_golden_holds` |
 | W-9 | `crates/taskboard-ui-slint/ui/theme.slint` + `crates/taskboard-ui-slint/src/palette.rs` | token layer (the 3.0 fold of the same recipe) | — | — | — | — | — | US-92/S2 (data + derived recipe; the 3.0 fold asserts through the journey probe and goldens) | `m2c_option_switcher_chrome_journeys.rs::us92_s2_triple_scale_geometry_folds_and_golden_holds` |
 | W-10 | `crates/taskboard-ui-slint/ui/theme.slint` + `crates/taskboard-ui-slint/src/palette.rs` + `crates/taskboard-ui-slint/ui/views/settings-view.slint` | token layer + the settings palette picker (light-palette values, live push) | — | — | — | — | — | US-92/S3 (the palette switch rides the existing picker request; no new seam) | `m2c_option_switcher_chrome_journeys.rs::us92_s3_light_palette_pair_and_live_switch` |
-| W-11 | `crates/taskboard-ui-slint/ui/widgets/toggle-strip.slint` | `ToggleStrip` (per-slot chip wrapper: 1px grey outline, empty square per the #1465 gate) | — | — | — | — | — | US-93/S1 (pure display chip grammar; `picked(int)` and the model push untouched; the glyph colour is the decided Q3-check: success green) | `small_widget_probe_tests.rs::us93_s1_unchecked_chip_carries_rest_outline` |
+| W-11 | `crates/taskboard-ui-slint/ui/widgets/toggle-strip.slint` | `ToggleStrip` (per-slot chip wrapper: 1px grey outline, empty square per the #1465 gate) | — | — | — | — | — | US-93/S1 (pure display chip grammar; `picked(int)` and the model push untouched; the glyph colour is the decided Q3-check: success green) | `crates/taskboard-ui-slint/tests/probes/widget_framework_probe_tests.rs::us93_s1_unchecked_chip_carries_rest_outline` |
 | W-12 | `crates/taskboard-ui-slint/ui/widgets/toggle-strip.slint` | `ToggleStrip` (checked chip: 2px `Semantic.success` border + success-coloured check glyph per the decided Q3-check; toggle routing unchanged, re-verified) | — | — | — | — | — | US-93/S2 (the exact pre-round dispatch asserted through the chrome change) | `m2c_option_switcher_chrome_journeys.rs::us93_s2_chip_toggle_paints_success_and_dispatches` |
-| W-13 | `crates/taskboard-ui-slint/ui/widgets/toggle-strip.slint` | `ToggleStrip` (focused chip: blue ring inside the chip outline) | — | — | — | — | — | US-93/S3 (pure display focus geometry; the IconButton focus scope is untouched) | `small_widget_probe_tests.rs::us93_s3_chip_focus_ring_inside_outline` |
-| W-14 | `crates/taskboard-ui-slint/ui/widgets/toggle-strip.slint` | `ToggleStrip` (icons posture: semantic glyphs render in both states inside the chip chrome; the `slot-shows-icon` gate unchanged) | — | — | — | — | — | US-93/S4 (pure display posture parity) | `small_widget_probe_tests.rs::us93_s4_mode_icons_render_in_both_states` |
+| W-13 | `crates/taskboard-ui-slint/ui/widgets/toggle-strip.slint` | `ToggleStrip` (focused chip: blue ring inside the chip outline) | — | — | — | — | — | US-93/S3 (pure display focus geometry; the IconButton focus scope is untouched) | `crates/taskboard-ui-slint/tests/probes/widget_framework_probe_tests.rs::us93_s3_chip_focus_ring_inside_outline` |
+| W-14 | `crates/taskboard-ui-slint/ui/widgets/toggle-strip.slint` | `ToggleStrip` (icons posture: semantic glyphs render in both states inside the chip chrome; the `slot-shows-icon` gate unchanged) | — | — | — | — | — | US-93/S4 (pure display posture parity) | `crates/taskboard-ui-slint/tests/probes/widget_framework_probe_tests.rs::us93_s4_mode_icons_render_in_both_states` |
 | W-15 | `crates/taskboard-ui-slint/ui/widgets/dropdown.slint` | `Dropdown` (closed field's permanent rest ring — Q5) | — | — | — | — | — | US-94/S1 (pure display field chrome; the open ladder and select-close routing are untouched) | `small_widget_probe_tests.rs::us94_s1_closed_field_grey_ring_at_rest` |
 | W-16 | `crates/taskboard-ui-slint/ui/widgets/dropdown.slint` | `Dropdown` (closed field focus: ring grey → blue, same geometry) | — | — | — | — | — | US-94/S2 (pure display focus cue) | `small_widget_probe_tests.rs::us94_s2_closed_field_focus_swaps_grey_to_blue` |
 | W-17 | `crates/taskboard-ui-slint/ui/widgets/menu-shell.slint` + `crates/taskboard-ui-slint/ui/widgets/dropdown.slint` | `MenuShell` (panel border → `Theme.border`; inherited by `DropdownFlyout` + `QuickListFlyout`) + the field's ring kept while open | — | — | — | — | — | US-94/S3 (pure display panel chrome; no callback or command changes) | `m2c_option_switcher_chrome_journeys.rs::us94_s3_open_state_grey_field_ring_and_grey_panel` |

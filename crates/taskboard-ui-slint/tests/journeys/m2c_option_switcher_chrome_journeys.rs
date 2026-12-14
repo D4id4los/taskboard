@@ -2,16 +2,18 @@
 
 //! The M2c option-switcher chrome journeys (UX plan
 //! `.artifacts/plans/2026-12-04-m2c-option-switcher-chrome-ux-plan.md`,
-//! #1708, stage 2's claimed rows US-90/91/92): the segmented control's
-//! re-chromed presentation re-verified through the real surface — the
-//! pre-round dispatch grammar unchanged (US-90/S2, US-91/S2), the
-//! disabled swallow re-verified through the chrome change (US-90/S4,
-//! US-91/S3), and the ruled geometry folding over the kiosk/desktop
-//! scales and the live palette push (US-92/S1–S3). The chrome's own
-//! token facts live in the widget probes
-//! (`widget_framework_probe_tests.rs::us90_s1`/`us90_s3`/`us91_s1`);
-//! this suite drives the mounted app.
+//! #1708; stage 2's claimed rows US-90/91/92 and stage 3's US-93):
+//! the re-chromed presentation re-verified through the real surface —
+//! the pre-round dispatch grammar unchanged (US-90/S2, US-91/S2,
+//! US-93/S2), the disabled swallow re-verified through the chrome
+//! change (US-90/S4, US-91/S3), and the ruled geometry folding over
+//! the kiosk/desktop scales and the live palette push
+//! (US-92/S1–S3). The chrome's own token facts live in the widget
+//! probes (`widget_framework_probe_tests.rs::us90_s1`/`us90_s3`/
+//! `us91_s1`/`us93_s1`/`us93_s3`/`us93_s4`); this suite drives the
+//! mounted app.
 
+use crate::habit_surface_journeys::state_habit_weekly;
 use crate::journeys_support::{no_rows, settle_auto_lists, tab_to};
 use crate::support;
 
@@ -19,6 +21,7 @@ use slint::ComponentHandle as _;
 use support::driver::{Element, JourneyDriver as _};
 use support::fixture;
 use support::harness::{Harness, run_journey, run_journey_with_settings};
+use taskboard_domain::StateCommand;
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::keymap::Preset;
 use taskboard_ui_slint::keymap::stroke::parse;
@@ -335,5 +338,104 @@ fn us92_s3_light_palette_pair_and_live_switch() {
         reply.send(Ok(())).expect("the reply lane is alive");
         harness.handle.drain_setting_replies();
         harness.driver.advance_time(0);
+    });
+}
+
+/// US-93/S2 (W-12): a `ToggleStrip` chip pick routes the exact pre-round
+/// grammar through the chrome change — the click flips the editor's
+/// draft bit (the draft is the single writer; `picked(int)` and the
+/// anchor-seam routing are untouched) and no engine command or request
+/// joins the ride until the save; the save mints exactly the landed
+/// anchor-day update, and a second pick over a fresh draft mints its
+/// own change the same way. The
+/// surface is the habit editor's anchor-day strip (the UX plan's US-93
+/// second entry point, `task-view.slint`'s weekday strip —
+/// single-select-over-multi is the same mask mechanism): the recur
+/// weekly arm's modal content is unreachable through the driver's
+/// pointer/a11y/key channels (the modal-driver gap, #1938; the same
+/// channels no-op on the modal's own `SegmentedControl` radio — a
+/// pre-existing surface fact this round does not change). The paint
+/// half of S2 lives at the probe tier
+/// (`widget_framework_probe_tests.rs::us93_s1`'s checked arm and
+/// glyph tone — the decided Q3-check); this journey owns the dispatch
+/// half.
+#[test]
+fn us93_s2_chip_toggle_paints_success_and_dispatches() {
+    let (_fixture, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit_weekly(&mut state, board);
+    run_journey(state, move |harness| {
+        // Mount the habit editor over the fixture's Today-card habit.
+        harness.handle.window().invoke_habits_row_activated(0);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::HabitEdit);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_habit_model().weekday,
+            2,
+            "typed precondition: the editor seeds the stored Wednesday anchor"
+        );
+
+        // The chip pick (the AT default action lands on the same
+        // `picked` the click hits): the draft takes Thursday — the
+        // pick itself routes nothing (the exact pre-round grammar).
+        harness.driver.click_by_label("Thu");
+        harness.driver.advance_time(0);
+        assert!(
+            harness.drain_requests().is_empty(),
+            "the chip pick routes no request"
+        );
+        harness.assert_commands(&[]);
+        // The save mints exactly the landed anchor-day update — the
+        // change rides typed, nothing else joins.
+        harness.handle.window().invoke_habit_save_clicked();
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [StateCommand::UpdateHabit { changes, .. }] => {
+                assert_eq!(
+                    changes.anchor_day,
+                    Some(Some(taskboard_domain::habit::AnchorDay::Weekday(
+                        chrono::Weekday::Thu
+                    ))),
+                    "the chip pick mints the landed anchor-day change"
+                );
+            }
+            other => panic!("the save routes the update, got {other:?}"),
+        }
+
+        // The second pick re-dispatches over a fresh draft (the fake
+        // engine is a command boundary, not an applier — the reopen
+        // re-seeds the stored Wednesday anchor, the us12_s7 record):
+        // Friday mints its own anchor change — the pick grammar
+        // re-routes through the chrome change with no state carried.
+        harness.handle.window().invoke_habits_row_activated(0);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::HabitEdit);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_habit_model().weekday,
+            2,
+            "typed precondition: the reopen re-seeds the stored Wednesday anchor"
+        );
+        harness.driver.click_by_label("Fri");
+        harness.driver.advance_time(0);
+        assert!(
+            harness.drain_requests().is_empty(),
+            "the second chip pick routes no request"
+        );
+        harness.handle.window().invoke_habit_save_clicked();
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [StateCommand::UpdateHabit { changes, .. }] => {
+                assert_eq!(
+                    changes.anchor_day,
+                    Some(Some(taskboard_domain::habit::AnchorDay::Weekday(
+                        chrono::Weekday::Fri
+                    ))),
+                    "the second pick mints its own anchor-day change"
+                );
+            }
+            other => panic!("the save routes the update, got {other:?}"),
+        }
     });
 }

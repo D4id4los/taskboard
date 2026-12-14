@@ -36,9 +36,12 @@ at UX-plan level — never a chunk-local surprise.
   =.artifacts/plans/2026-12-04-m2c-option-switcher-chrome-plan.md=,
   journey plan =...-chrome-ux-plan.md= (US-90..US-95). Landed:
   stage 1 (the =surface-sunken=/=selection-fill=/=radius-inner=
-  tokens) and stage 2 (the =SegmentedControl= re-chrome,
-  =widgets/segmented-control.slint::SegmentedControl=); stages 3
-  (chips) and 4 (dropdown + sibling panels) pending.
+  tokens), stage 2 (the =SegmentedControl= re-chrome,
+  =widgets/segmented-control.slint::SegmentedControl=), and stage 3
+  (the =ToggleStrip= chips' outlined grammar — grey hairline rest
+  outline, success checked border + the green check, focus ring
+  inside the outline; =widgets/toggle-strip.slint::ToggleStrip=);
+  stage 4 (dropdown + sibling panels) pending.
 
 - *Status*: =round 9 complete (2026-11-20)= — all eighteen dispatch
   chunks merged 2026-11-18..20: chunk 1 → #969 (keymap chord

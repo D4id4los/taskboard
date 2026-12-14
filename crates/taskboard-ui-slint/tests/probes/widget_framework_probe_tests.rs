@@ -1851,3 +1851,262 @@ fn us91_s1_focus_ring_sits_inside_with_grey_ring_visible() {
         m2c_assert_row_inset(window, "Left", "US-91/S1 focused");
     });
 }
+
+// ---- M2c stage 3 (#1708): the ToggleStrip chips' ruled chrome ------
+// The CheckBox grammar's outlined chips (Q3-B + the decided
+// Q3-check): a 1px `Theme.border` rest outline, a 2px
+// `Semantic.success` checked border, the checked glyph colourized
+// `Semantic.success`, and the blue focus ring painting just inside
+// the outline — the outline stays visible.
+
+/// US-93/S1 (M2c §3.1, Q3-B): the chip outline follows the pushed bit
+/// — the unchecked arm is one hairline-width of `Theme.border` around
+/// the empty square (the #1465 gate), the checked arm one
+/// focus-ring-width of `Semantic.success` — at `radius-small`, and
+/// the glyph tone colourizes `Semantic.success` when checked (the
+/// decided Q3-check; the paint half of US-93/S2). The paint tier of
+/// the S2 story: the dispatch half is the journey suite's
+/// `us93_s2_chip_toggle_paints_success_and_dispatches`.
+#[test]
+fn us93_s1_unchecked_chip_carries_rest_outline() {
+    run_probe(|window| {
+        // The founding mask (flip false): slot 1 checked, slots 0/2
+        // unchecked.
+        assert!(
+            !window.get_strip_chip_checked_0() && !window.get_strip_chip_checked_2(),
+            "the unchecked slots render"
+        );
+        assert!(
+            window.get_strip_chip_checked_1(),
+            "the checked slot renders"
+        );
+        // The unchecked arm: the hairline rest outline.
+        assert_eq!(
+            window.get_strip_chip_border_width_0(),
+            window.get_theme_hairline_width(),
+            "US-93/S1: the unchecked chip's outline is one hairline-width"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_color_0(),
+            window.get_theme_border(),
+            "US-93/S1: the unchecked chip's outline paints Theme.border"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_width_2(),
+            window.get_theme_hairline_width(),
+            "US-93/S1: every unchecked chip carries the rest outline"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_color_2(),
+            window.get_theme_border(),
+            "US-93/S1: every unchecked chip's outline paints Theme.border"
+        );
+        // The checked arm: the 2px success outline (the contrast the
+        // rest outline is read against).
+        assert_eq!(
+            window.get_strip_chip_border_width_1(),
+            window.get_theme_focus_ring_width(),
+            "US-93/S1: the checked chip's outline is one focus-ring-width"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_color_1(),
+            window.get_semantic_success(),
+            "US-93/S1: the checked chip's outline paints Semantic.success"
+        );
+        // The corners: radius-small on the chip chrome.
+        assert_eq!(
+            window.get_strip_chip_radius(),
+            window.get_theme_radius_small(),
+            "US-93/S1: the chip outline rounds at radius-small"
+        );
+        // The empty square rides the same chrome (the #1465 gate):
+        // the unchecked slot renders no glyph.
+        assert!(
+            !window.get_strip_slot2_shows_icon(),
+            "US-93/S1: the unchecked slot stays the empty square"
+        );
+        // The decided Q3-check: the checked arm's glyph tone.
+        assert_eq!(
+            window.get_strip_slot1_tone(),
+            Tone::Success,
+            "US-93/S1: the checked chip's glyph tone is success (the Q3-check)"
+        );
+        assert_eq!(
+            window.get_strip_slot0_tone(),
+            Tone::Neutral,
+            "US-93/S1: the unchecked chip's glyph tone stays neutral"
+        );
+
+        // The flip swaps the outline arms with the pushed bits — the
+        // grammar reads the mask alone (the strip stays stateless).
+        window.set_probe_strip_flip(true);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_strip_chip_border_width_0(),
+            window.get_theme_focus_ring_width(),
+            "US-93/S1: the flipped-on slot takes the checked outline width"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_color_0(),
+            window.get_semantic_success(),
+            "US-93/S1: the flipped-on slot takes the success outline"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_width_1(),
+            window.get_theme_hairline_width(),
+            "US-93/S1: the flipped-off slot restores the rest outline"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_color_1(),
+            window.get_theme_border(),
+            "US-93/S1: the flipped-off slot restores the grey outline"
+        );
+    });
+}
+
+/// US-93/S3 (M2c §3.1, the Q2 inside law on the chip): with a slot
+/// focused, the blue ring paints just inside the chip outline — one
+/// focus-ring-width of `Semantic.focus-ring` on the focused slot
+/// only, its rect inset by exactly the outline's own width, and the
+/// outline stays visible outside it (grey at rest, success when
+/// checked).
+#[test]
+fn us93_s3_chip_focus_ring_inside_outline() {
+    run_probe(|window| {
+        // Walk onto the strip (the IconButton slots are tab stops;
+        // bounded walk — the fixture's stop count is finite); the
+        // mirror reports which slot holds focus.
+        let mut walked = 0;
+        while !window.get_strip_focus_active() && walked < 32 {
+            press_tab(window);
+            walked += 1;
+        }
+        assert!(
+            window.get_strip_focus_active(),
+            "the walk reaches a strip slot"
+        );
+        assert_eq!(
+            window.get_strip_focused_slot(),
+            0,
+            "the walk lands on slot 0"
+        );
+        // The ring: one focus-ring-width of Semantic.focus-ring, on
+        // the focused slot only.
+        assert_eq!(
+            window.get_strip_chip_focus_ring_width_0(),
+            window.get_theme_focus_ring_width(),
+            "US-93/S3: the focused slot's ring is one focus-ring-width"
+        );
+        assert_eq!(
+            window.get_strip_chip_focus_ring_color_0(),
+            window.get_semantic_focus_ring(),
+            "US-93/S3: the focused slot's ring paints Semantic.focus-ring"
+        );
+        assert_eq!(
+            window.get_strip_chip_focus_ring_width_1(),
+            0.0,
+            "US-93/S3: the unfocused slot paints no ring"
+        );
+        assert_eq!(
+            window.get_strip_chip_focus_ring_color_1(),
+            slint::Color::from_argb_encoded(0),
+            "US-93/S3: the unfocused slot paints no ring colour"
+        );
+        // The outline stays visible outside the ring: the focused
+        // (unchecked) slot still carries the hairline grey outline,
+        // and the ring's rect insets by exactly that outline — just
+        // inside, never replacing it.
+        assert_eq!(
+            window.get_strip_chip_border_width_0(),
+            window.get_theme_hairline_width(),
+            "US-93/S3: the rest outline stays visible under the ring"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_color_0(),
+            window.get_theme_border(),
+            "US-93/S3: the rest outline keeps its grey under the ring"
+        );
+        assert_eq!(
+            window.get_strip_chip_focus_ring_inset_0(),
+            window.get_strip_chip_border_width_0(),
+            "US-93/S3: the ring's rect is inset by exactly the outline"
+        );
+
+        // The checked arm under focus: the success outline stays
+        // visible and the inset follows the thicker arm — the ring
+        // hugs whichever outline is present.
+        window.set_probe_strip_flip(true);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_strip_chip_border_width_0(),
+            window.get_theme_focus_ring_width(),
+            "US-93/S3: the checked outline stays visible under the ring"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_color_0(),
+            window.get_semantic_success(),
+            "US-93/S3: the checked outline keeps its success colour under the ring"
+        );
+        assert_eq!(
+            window.get_strip_chip_focus_ring_inset_0(),
+            window.get_strip_chip_border_width_0(),
+            "US-93/S3: the ring's inset follows the checked arm's width"
+        );
+    });
+}
+
+/// US-93/S4 (M2c §3.1): the icons posture renders the semantic glyph
+/// in BOTH states inside the same chip chrome — the pushed icons gate
+/// no outline, and the mask flip moves the outline arms without ever
+/// gating the glyph (the mode-selector grammar, unchanged).
+#[test]
+fn us93_s4_mode_icons_render_in_both_states() {
+    run_probe(|window| {
+        let icons = slint::VecModel::from(vec![
+            IconKind::CalendarDays,
+            IconKind::AlarmClock,
+            IconKind::CalendarDays,
+        ]);
+        window.set_probe_strip_icons(slint::ModelRc::new(icons));
+        advance_probe_clock(0);
+        // flip false: slot 1 checked, slots 0/2 unchecked — every
+        // slot shows its semantic icon, and the chrome follows the
+        // mask exactly as in the founding posture.
+        assert!(
+            window.get_strip_slot0_shows_icon()
+                && window.get_strip_slot1_shows_icon()
+                && window.get_strip_slot2_shows_icon(),
+            "US-93/S4: the semantic icons render in the unchecked-arm state"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_width_0(),
+            window.get_theme_hairline_width(),
+            "US-93/S4: the icons posture keeps the rest outline on the unchecked slot"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_color_1(),
+            window.get_semantic_success(),
+            "US-93/S4: the icons posture keeps the checked outline on the checked slot"
+        );
+
+        // The flip: the outline arms swap, the icons never gate.
+        window.set_probe_strip_flip(true);
+        advance_probe_clock(0);
+        assert!(
+            window.get_strip_slot0_shows_icon()
+                && window.get_strip_slot1_shows_icon()
+                && window.get_strip_slot2_shows_icon(),
+            "US-93/S4: the semantic icons render in the checked-arm state too"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_color_0(),
+            window.get_semantic_success(),
+            "US-93/S4: the flipped-on icon slot takes the success outline"
+        );
+        assert_eq!(
+            window.get_strip_chip_border_width_1(),
+            window.get_theme_hairline_width(),
+            "US-93/S4: the flipped-off icon slot takes the rest outline"
+        );
+    });
+}
