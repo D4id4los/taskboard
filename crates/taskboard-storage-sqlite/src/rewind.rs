@@ -381,11 +381,19 @@ mod tests {
     }
 
     /// Statements outside the grammar are `None` — the canary's loud
-    /// signal, never a silent guess.
+    /// signal, never a silent guess. The ALTER TABLE fall-through is
+    /// pinned too: a shape that is neither ADD COLUMN, DROP COLUMN,
+    /// nor RENAME must reach the grammar's end and classify `None`
+    /// (an unknown ALTER variant must trip the canary loudly, not
+    /// masquerade as a recognized unstrippable).
     #[test]
     fn foreign_shapes_do_not_parse() {
         assert_eq!(parse_statement("VACUUM"), None);
         assert_eq!(parse_statement("PRAGMA journal_mode = wal"), None);
+        assert_eq!(
+            parse_statement("ALTER TABLE boards ALTER COLUMN color SET DEFAULT '0000ff'"),
+            None
+        );
     }
 
     /// Comments and statement splits behave: a commented-out statement
