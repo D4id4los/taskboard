@@ -28,6 +28,7 @@ proptest.workspace = true
 tempfile.workspace = true
 criterion.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "time"] }
+tracing-subscriber.workspace = true
 
 [[bench]]
 name = "hot_path"
