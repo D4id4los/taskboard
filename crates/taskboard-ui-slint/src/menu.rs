@@ -814,20 +814,12 @@ pub struct QuickBarEntry {
     pub visible: bool,
 }
 
-/// The task context menu's quick bar (UX-R8 chunk-5 D-2 over D-4's
-/// per-family verdicts): schedule today/tomorrow always shown;
-/// unschedule withheld on an unscheduled subject; the tracking twin's
-/// shown half flips with the subject's tracking state (`tracked_here`
-/// → Stop shown; `tracking_elsewhere` → Start shown greyed; neither
-/// → Start shown). Built once at open; nothing re-derives it while
-/// the menu holds (the D-1 pin covers the bar).
-#[must_use]
-pub fn task_quick_bar(
-    scheduled: bool,
-    tracked_here: bool,
-    tracking_elsewhere: bool,
-) -> Vec<QuickBarEntry> {
-    let mut bar = vec![
+/// The scheduling half every quick bar opens with (UX-R8 chunk-5
+/// D-2): schedule today/tomorrow always shown; unschedule shown when
+/// the caller's aggregate says so — the single bar's subject fact,
+/// the multi bar's any-member fact.
+fn scheduling_entries(unschedule_visible: bool) -> Vec<QuickBarEntry> {
+    vec![
         QuickBarEntry {
             action: ActionId::TaskScheduleToday,
             icon: QuickBarIcon::Calendar,
@@ -847,30 +839,63 @@ pub fn task_quick_bar(
             icon: QuickBarIcon::CalendarMinus,
             tone: QuickBarTone::Neutral,
             enabled: true,
-            visible: scheduled,
+            visible: unschedule_visible,
         },
-    ];
+    ]
+}
+
+/// The tracking twin (the US-1/AC-4 shown half): `start_visible` /
+/// `stop_visible` carry the caller's shown-half verdict (the single
+/// bar's `tracked_here` flip; the multi bar's uniform-or-withheld
+/// rule), and the singleton precondition rides over both — another
+/// task's open entry greys Start.
+fn tracking_entries(
+    tracking_elsewhere: bool,
+    start_visible: bool,
+    stop_visible: bool,
+) -> [QuickBarEntry; 2] {
+    [
+        QuickBarEntry {
+            action: ActionId::TaskTrackStart,
+            icon: QuickBarIcon::Play,
+            tone: QuickBarTone::Neutral,
+            enabled: !tracking_elsewhere,
+            visible: start_visible,
+        },
+        QuickBarEntry {
+            action: ActionId::TaskTrackStop,
+            icon: QuickBarIcon::Stop,
+            tone: QuickBarTone::Neutral,
+            enabled: true,
+            visible: stop_visible,
+        },
+    ]
+}
+
+/// The task context menu's quick bar (UX-R8 chunk-5 D-2 over D-4's
+/// per-family verdicts): schedule today/tomorrow always shown;
+/// unschedule withheld on an unscheduled subject; the tracking twin's
+/// shown half flips with the subject's tracking state (`tracked_here`
+/// → Stop shown; `tracking_elsewhere` → Start shown greyed; neither
+/// → Start shown). Built once at open; nothing re-derives it while
+/// the menu holds (the D-1 pin covers the bar).
+#[must_use]
+pub fn task_quick_bar(
+    scheduled: bool,
+    tracked_here: bool,
+    tracking_elsewhere: bool,
+) -> Vec<QuickBarEntry> {
+    let mut bar = scheduling_entries(scheduled);
     let (start_visible, stop_visible) = if tracked_here {
         (false, true)
     } else {
         (true, false)
     };
-    bar.push(QuickBarEntry {
-        action: ActionId::TaskTrackStart,
-        icon: QuickBarIcon::Play,
-        tone: QuickBarTone::Neutral,
-        // The singleton precondition (the origin US-1/AC-4 shown-half
-        // rule): another task's open entry greys Start.
-        enabled: !tracking_elsewhere,
-        visible: start_visible,
-    });
-    bar.push(QuickBarEntry {
-        action: ActionId::TaskTrackStop,
-        icon: QuickBarIcon::Stop,
-        tone: QuickBarTone::Neutral,
-        enabled: true,
-        visible: stop_visible,
-    });
+    bar.extend(tracking_entries(
+        tracking_elsewhere,
+        start_visible,
+        stop_visible,
+    ));
     bar
 }
 
@@ -893,29 +918,7 @@ pub fn multi_quick_bar(
     let tracked_members = tracked_members.min(count);
     let uniform_tracked = tracked_members == count;
     let uniform_untracked = tracked_members == 0;
-    let mut bar = vec![
-        QuickBarEntry {
-            action: ActionId::TaskScheduleToday,
-            icon: QuickBarIcon::Calendar,
-            tone: QuickBarTone::Neutral,
-            enabled: true,
-            visible: true,
-        },
-        QuickBarEntry {
-            action: ActionId::TaskScheduleTomorrow,
-            icon: QuickBarIcon::CalendarPlus,
-            tone: QuickBarTone::Neutral,
-            enabled: true,
-            visible: true,
-        },
-        QuickBarEntry {
-            action: ActionId::TaskUnschedule,
-            icon: QuickBarIcon::CalendarMinus,
-            tone: QuickBarTone::Neutral,
-            enabled: true,
-            visible: any_scheduled,
-        },
-    ];
+    let mut bar = scheduling_entries(any_scheduled);
     let (start_visible, stop_visible) = if uniform_tracked {
         (false, true)
     } else if uniform_untracked {
@@ -923,23 +926,11 @@ pub fn multi_quick_bar(
     } else {
         (false, false) // mixed: the twin is withheld, not greyed
     };
-    bar.push(QuickBarEntry {
-        action: ActionId::TaskTrackStart,
-        icon: QuickBarIcon::Play,
-        tone: QuickBarTone::Neutral,
-        // The singleton precondition rides over the aggregate: a
-        // uniform-untracked selection still greys Start while another
-        // task tracks.
-        enabled: !tracking_elsewhere,
-        visible: start_visible,
-    });
-    bar.push(QuickBarEntry {
-        action: ActionId::TaskTrackStop,
-        icon: QuickBarIcon::Stop,
-        tone: QuickBarTone::Neutral,
-        enabled: true,
-        visible: stop_visible,
-    });
+    bar.extend(tracking_entries(
+        tracking_elsewhere,
+        start_visible,
+        stop_visible,
+    ));
     bar.push(QuickBarEntry {
         action: ActionId::TaskComplete,
         icon: QuickBarIcon::Check,
