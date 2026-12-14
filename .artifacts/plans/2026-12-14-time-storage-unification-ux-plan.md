@@ -14,14 +14,22 @@ retained per the template's own instruction. -->
   the GUI options are proposed on
   `.artifacts/reports/2026-12-14-time-storage-unification-mockups.html`
   (AGENTS §7 mockup-sheet ruling, 2026-12-04).
-- **Status**: DRAFT — dispatch may chunk from it once the operator
-  records (a) acceptance of this plan and (b) the four mockup picks
-  Q1–Q4 (§1 below states the recommended posture each story currently
-  encodes; a different pick amends the named story/journey rows, not
-  the scope). The engine/storage slice of the round (#1522 reflection
-  instant, the per-endpoint stamps, the encoding unification, the
-  migration itself) is engine-internal — see §1's invisibility
-  ledger; it needs no journey and no matrix row.
+- **Status**: ACCEPTED (as amended 2026-12-14) — the operator ruled
+  on the sheet and the issues: **Q1 = A** (the reopen control on the
+  closed row), **Q2 = A** (the span badge wording), **Q4 = A** (close
+  the runner, then reopen), **Q3 AMENDED** — the pause start is
+  **user-settable** ("not for backdating, but for being able to say
+  'next week I am going on vacation, so this habit will be paused in
+  one week to three weeks'"), the **default start is always now**,
+  and a span whose start lies in the future is a **scheduled pause**;
+  the reflection drops ruled yes; this plan accepted as amended.
+  US-5/US-6 and the scheduled-posture journeys below are the
+  amendment; dispatch chunks from it. One question stays open
+  (Q5, the picker's start-control layout — on the amended sheet).
+  The engine/storage slice of the round (#1522 reflection instant,
+  the per-endpoint stamps, the encoding unification, the migration
+  itself) is engine-internal — see §1's invisibility ledger; it
+  needs no journey and no matrix row.
 - **Surfaces touched**: `ui/compositions/track-entries.slint` (the
   closed-row reopen control), `src/adapter/seams/tracking.rs`,
   `src/models.rs` / `src/presentation.rs` (row projection + pause-badge
@@ -53,16 +61,21 @@ storage round:
    plus a CLI twin `track reopen <id>` which is also the kiosk path
    and the only path for habit time entries (no GUI list surface
    exists for them, R-1).
-2. **A pause remembers when it began.** The habit and series pause
-   becomes a stored span (start instant + end instant) alongside the
-   kept through-date. The badge gains a "since" half
-   ("paused since Dec 10 · through Dec 24" — Q2-A); the pause picker
-   stays exactly as today (one through-date; the start is engine-
-   minted at pause time and never user-set — Q3-A, R-4). Pause
-   coverage semantics are unchanged (R-6): which days are excused is
-   still decided by the stored through-day, so streaks and minted
-   members behave identically; the span is the stored fact for
-   display and for future attribution.
+2. **A pause remembers when it began — and can begin later.** The
+   habit and series pause becomes a stored span (start instant + end
+   instant) alongside the engine-derived through-date. The badge
+   gains a "since" half ("paused since Dec 10 · through Dec 24" —
+   ruled Q2-A), and the pause picker gains a **start field, default
+   today** (ruled Q3 as amended): committing without touching it
+   pauses now; setting a future start **schedules** the pause — the
+   habit keeps counting, streaks/quotas accrue, and nudges keep
+   firing until the start instant passes, then the pause takes hold
+   automatically (nothing sweeps; "is this habit paused at instant
+   t?" is one containment read). The engine plan (D18–D24) owns the
+   predicate, the editing laws, and the fold rule. A scheduled pause
+   renders its own badge ("pauses Dec 20 · through Dec 27" — D22's
+   decision, shown on the sheet): a commitment the user should see
+   before it fires.
 
 **Invisibility ledger** (engine/storage-internal items of this round
 — each is exempt from the UX framework per AGENTS §7, "pure
@@ -80,8 +93,11 @@ Non-goals (each with a home):
 - No GUI list/management surface for habit time entries (reopen reaches
   them via the CLI only). Home: backlog issue filed this round
   (habit-entry edit/delete/reopen surfaces).
-- No backdating of a pause start (Q3-A). Home: this plan R-4; revisit
-  only if a consumer asks.
+- No backdating of a pause start (the ruled Q3: the start is
+  settable for scheduling, never for the past — the engine refuses a
+  start before today, typed). Home: this plan R-4; the picker's
+  prevention choice (refuse-the-commit vs clamp-the-field) is the
+  UI chunk's stage-1 decision backed by the same typed refusal.
 - No undo for `StartTracking`/`StopTracking`/`StartHabitTracking`/
   `StopHabitTracking` (the multi-row composite reopen — R-7). Home:
   recorded on #1521's implementation; a future round may synthesize a
@@ -96,10 +112,10 @@ Non-goals (each with a home):
 |---|---|---|---|---|---|---|---|
 | time_entry.reopen | — (R-2) | E (desktop; kiosk refuses with the overlay — R-3) US-1 | — (R-2) | — (R-2) | — (R-2) | — (R-2) | E US-2 |
 | habit_time_entry.reopen | — (R-1) | — (R-1) | — (R-1) | — (R-1) | — (R-1) | — (R-1) | E US-2 |
-| habit.pause (verb) | — (R-6) | — (R-6) | E (desktop; kiosk greyed — unchanged) US-3 | — (R-6) | — (R-6) | — (R-6) | U (unchanged) |
-| series.pause (verb) | E (unchanged) US-3 | E (unchanged) US-3 | — (R-6) | — (R-6) | — (R-6) | — (R-6) | U (unchanged) |
-| habit.pause_display | — (R-2) | — (R-2) | D (both platforms) US-3 | — (R-2) | — (R-2) | — (R-2) | — (R-1) |
-| series.pause_display | D (both platforms) US-3 | D (both platforms) US-3 | — (R-2) | — (R-2) | — (R-2) | — (R-2) | — (R-1) |
+| habit.pause (verb) | — (R-6) | — (R-6) | E (desktop; kiosk greyed — unchanged picker entry, the form gains the start field — R-4) US-3, US-5, US-6 | — (R-6) | — (R-6) | — (R-6) | E (--from, R-4) US-5/S7 |
+| series.pause (verb) | E (the recur picker gains the start field) US-5, US-6 | E (the recur picker gains the start field) US-5, US-6 | — (R-6) | — (R-6) | — (R-6) | — (R-6) | E (--from, R-4) US-5/S7 |
+| habit.pause_display | — (R-2) | — (R-2) | D (both platforms; active + scheduled postures) US-3, US-5/S5 | — (R-2) | — (R-2) | — (R-2) | — (R-1) |
+| series.pause_display | D (both platforms; active + scheduled postures) US-3, US-5/S5 | D (both platforms; active + scheduled postures) US-3, US-5/S5 | — (R-2) | — (R-2) | — (R-2) | — (R-2) | — (R-1) |
 
 **Rulings** (every deliberate absence):
 
@@ -108,10 +124,11 @@ Non-goals (each with a home):
 | R-1 | `habit_time_entry.reopen` has no GUI cells; `*_pause_display` has no CLI cell | No GUI list surface for habit time entries exists (the fold renders only the running chip, `models.rs` habit_card); the CLI is that family's only management surface, and a CLI badge display would be a text lane with no consumer (`track list` already prints spans). | Backlog issue for habit-entry management surfaces (filed this round) |
 | R-2 | reopen absent on Board/Today/Review/Settings/Capture; display absent outside the owning rows | The entries overlay mounts over the task detail only (census `task.track_entries_open`); pause badges render where habit/recur rows render (Today / Board cards / task detail). | This plan; census rows land with the UI chunk |
 | R-3 | Kiosk: no new gate, no new affordance | The overlay already refuses on kiosk at the view intent's gate (D-TS6); the CLI is the kiosk reopen path (the restore precedent — "the CLI carries the kiosk path"). Zero kiosk-specific code. | This plan |
-| R-4 | The pause picker stays through-date-only; the start is engine-minted, display-only | Mockup Q3-A (recommended). Backdating a pause start has no current consumer; a second picker field would grow the editor for nothing. | This plan; amends US-3 if the operator picks Q3-B |
-| R-5 | Reopening while another entry runs closes the runner at the same `now` | Mockup Q4-A (recommended): the `StartTracking` close-all law verbatim (one running timer app-wide, D-3); a refusal (Q4-B) would add a step with no benefit. | This plan; amends US-1/S4 if the operator picks Q4-B |
-| R-6 | Pause coverage semantics unchanged; the pause verbs' surfaces unchanged | Which days a pause excuses is still decided by the stored through-day (today's law, DST-immune like the recurrence anchor); the span instants are stored facts for display and future attribution, never a second coverage oracle. `PauseHabit`/`PauseSeries` payloads stay date-based. | This plan; the engine plan's decision ledger pins the fold/mint law |
-| R-7 | Undo of a reopen and of a close-by-adjust becomes possible; undo of start/stop tracking stays refused | The reopen is one row (pre-image restore — exact). A stop closes N rows across two families plus dismissal side effects — a composite no single-inverse-command synthesis expresses (the #506 precedent). `NotUndoableReason::TrackingSurface` keeps its serde variant with a re-worded doc. | This plan; the engine plan's ledger carries the classification |
+| R-4 | The pause picker gains a start field (default **today**); a start before today is refused, typed; a future start schedules the pause | RULED Q3 as amended (2026-12-14): "not for backdating … 'next week I am going on vacation'". The default start (today) is whole-window-identical to "now" (the window grain excuses whole windows), so one field serves both postures. The scheduled pause's semantics live in the engine plan D18–D24. | This plan; the UI chunk's stage-1 records the picker's prevention choice (refuse-the-commit vs clamp-the-field) backed by the same typed refusal |
+| R-5 | Reopening while another entry runs closes the runner at the same `now` | RULED Q4-A (2026-12-14): the `StartTracking` close-all law verbatim (one running timer app-wide, D-3); a refusal would add a step with no benefit. | This plan |
+| R-6 | Coverage is span containment; the whole-window grain survives | AMENDED with Q3: which windows a pause excuses is now decided by the span (a window is excused only when it lies WHOLLY inside the span — the recorded D-H5 whole-window law, `habit.rs:700-708`), so a scheduled pause does not excuse today's windows and "paused through Sunday" still ends at Monday's day-start. While the start lies in the future nothing is paused: counts, streaks, quotas and nudges run; containment at `t` is a pure read (no sweep). Series members follow the same rule. `PauseHabit`/`PauseSeries` carry the adapter-resolved span (`PlannedPause`); the engine derives the through-date leg for display and the legacy wire key. | This plan; the engine plan D18–D21 is the normative form |
+| R-7 | Undo of a reopen, a close-by-adjust, AND every pause edit becomes possible; undo of start/stop tracking stays refused | The reopen is one row (pre-image restore — exact); a pause is one row's field triple (pre-image restore — exact, restoring none/scheduled/active postures alike). A stop closes N rows across two families plus dismissal side effects — a composite no single-inverse-command synthesis expresses (the #506 precedent); `NotUndoableReason::TrackingSurface` keeps its serde variant with a re-worded doc, and the pause verbs leave `HabitPolicy` (the fence keeps only the convert composites). | This plan; the engine plan's ledger carries the classification |
+| R-8 | A scheduled pause renders its own badge ("pauses Dec 20 · through Dec 27") rather than nothing | Decided (shown on the amended sheet): a scheduled pause is a real commitment — recognition-over-recall demands it be visible before it fires; a storage-only schedule would ambush the user the morning it activates. Display-only; renders on kiosk (D-P13). | This plan; the sheet renders the posture |
 
 ## 3. User stories
 
@@ -154,23 +171,27 @@ Non-goals (each with a home):
     error exits nonzero and nothing applies — verified by CLI test
     (structural facts only, no text assertions).
 
-### US-3 — The pause badge shows when the pause began
+### US-3 — The pause badge shows the span (active and scheduled postures)
 
-- **Story**: When I pause a habit or series, I want the badge to show
-  since when the pause runs (as well as through when) so that a
-  long-running pause explains itself without opening the editor.
+- **Story**: When I pause a habit or series — now or for later — I
+  want the badge to show the span so that a long-running or
+  upcoming pause explains itself without opening the editor.
 - **Platforms**: both (display renders on kiosk — D-P13)
-- **Entry points**: the existing pause picker (unchanged) + the
-  habit/recur badge display.
+- **Entry points**: the pause picker (US-5) + the habit/recur badge
+  display.
 - **Priority**: P2
 - **Acceptance**:
-  - AC-1: Given a freshly minted pause, When the badge renders, Then
-    it carries the span's start (the pause instant) and the picked
-    through-day — verified by presentation fold test (typed fields,
-    never label text).
-  - AC-2: Given a pause minted before this upgrade (backfilled span),
-    When the badge renders, Then the "since" half shows the
-    approximated backfill start — verified by presentation fold test.
+  - AC-1: Given a freshly minted pause (default start), When the
+    badge renders, Then it carries the active posture (since + the
+    picked through-day) — verified by presentation fold test (typed
+    fields, never label text).
+  - AC-2: Given a scheduled pause (future start), When the badge
+    renders, Then it carries the scheduled posture (pauses-from +
+    through) — verified by presentation fold test.
+  - AC-3: Given a pause minted before this upgrade (backfilled
+    span), When the badge renders, Then the "since" half shows the
+    approximated backfill start — verified by presentation fold
+    test.
 
 ### US-4 — Undo a reopen (and a close-by-adjust) exactly
 
@@ -189,6 +210,65 @@ Non-goals (each with a home):
   - AC-2: Given an adjust that closed an open entry, When the user
     undoes, Then the entry is open again with its pre-adjust stamps
     (the D23 fence retired) — verified by domain undo test.
+
+### US-5 — Schedule a pause for later (the picker's start field)
+
+- **Story**: When I know I'll be away ("next week I am going on
+  vacation"), I want to set a pause that starts by itself in a week
+  so that the habit stops nudging me and stops counting misses only
+  while I am actually away — without me having to remember to pause
+  it on the day.
+- **Platforms**: desktop (the picker; the CLI twin carries kiosk and
+  automation)
+- **Entry points**: the existing pause editor opener (`ActionId::HabitPause`
+  / the recur row's pause affordance); CLI `habits pause --from
+  <date> --until <date>` and `repeat --pause <task> <date> --from
+  <date>`.
+- **Priority**: P1
+- **Acceptance**:
+  - AC-1: Given the picker, When it opens, Then the start field
+    defaults to today and committing without touching it pauses now
+    (the ruled default) — verified by journey test.
+  - AC-2: Given a future start date, When the user commits, Then the
+    scheduled span stores, the habit keeps counting/streaking and
+    its nudges keep firing until the start instant, and the badge
+    shows the scheduled posture — verified by journey test + domain
+    command test.
+  - AC-3: Given a start date before today, When the user commits,
+    Then the engine refuses typed (the picker prevents per its
+    stage-1 choice) and nothing applies — verified by domain command
+    test.
+  - AC-4 (CLI): Given `--from`, When the CLI pause runs, Then the
+    same scheduled span routes — verified by CLI exact-command test.
+
+### US-6 — Edit or cancel a pause (scheduled or active)
+
+- **Story**: When my plans change ("the vacation runs long", "the
+  trip moved", "I'm back early"), I want to move the pause's start
+  or end — or cancel a scheduled pause — so that the pause tracks
+  reality instead of a stale plan.
+- **Platforms**: desktop (the picker); the CLI twin
+- **Entry points**: the pause editor (opener as US-5) over an
+  existing pause; CLI `habits pause` / `repeat --pause` re-issued
+  with the new span, or `habits resume` / `repeat --resume`.
+- **Priority**: P1
+- **Acceptance**:
+  - AC-1: Given an active pause, When the user extends the end, Then
+    the newly-inside windows re-derive as covered (misses dissolve,
+    streaks heal — derived at read, nothing attributed is rewritten)
+    — verified by domain test.
+  - AC-2: Given a scheduled pause, When the user moves its start,
+    Then the span updates with no stats effect (it never covered
+    anything) — verified by domain test.
+  - AC-3: Given a pause whose start would move before today, When
+    the user commits, Then the engine refuses typed — verified by
+    domain command test.
+  - AC-4: Given any pause, When the user cancels/resumes (clear),
+    Then the span and through-date clear together and the badge
+    clears — verified by journey test.
+  - AC-5: Given any pause edit or cancel, When the user undoes, Then
+    the previous posture (none / scheduled / active) restores exactly
+    — verified by domain undo test + journey test.
 
 ## 4. Journey specs
 
@@ -214,9 +294,9 @@ Non-goals (each with a home):
 
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
-| US-3/S1 | Habit row / task card pause picker (unchanged) | Pick a through-date, commit | `StateCommand::PauseHabit { habit, until }` / `StateCommand::PauseSeries { head, until }` (payloads unchanged) | The planner mints the span (`from = now`, `until = end of the picked day on this device's calendar`) alongside the through-date; one clock leg (`clocks.paused_until`) stamps both | Refusals unchanged (rule-less/tombstoned head typed-rejected; unchanged date the accepted no-op) |
-| US-3/S2 | Habit badge / series chip | Observe | — display only | The badge renders the span: "since <start> · through <picked day>" (Q2-A) | A lapsed pause re-arms as today; the display derivation is total (no failure state) |
-| US-3/S3 | Habit row / card | Resume (through-date cleared) | `PauseHabit { until: None }` / `PauseSeries { until: None }` | Span and through-date clear together (one posture, badge hygiene as today) | Resume with nothing set: the accepted no-op |
+| US-3/S1 | Habit row / task card pause picker | Pick a through-date (start untouched = today), commit | `StateCommand::PauseHabit { habit, pause }` / `StateCommand::PauseSeries { head, pause }` (the adapter-resolved `PlannedPause`; default from = today's day-start, whole-window-identical to now) | The engine derives the through-date leg, stores the span, one clock leg stamps the triple; the badge renders the active posture | Refusals unchanged (rule-less/tombstoned head typed-rejected; unchanged span the accepted no-op; a past start the typed refusal — R-4) |
+| US-3/S2 | Habit badge / series chip | Observe | — display only | The badge renders the posture: active = "since <start> · through <picked day>", scheduled = "pauses <from> · through <through>" (Q2-A, R-8) | A lapsed pause re-arms as today; the display derivation is total (no failure state) |
+| US-3/S3 | Habit row / card | Resume / cancel (clear) | `PauseHabit { pause: None }` / `PauseSeries { pause: None }` | Span and through-date clear together (one posture, badge hygiene as today) | Resume with nothing set: the accepted no-op |
 
 ### US-4 — Undo a reopen exactly
 
@@ -225,6 +305,28 @@ Non-goals (each with a home):
 | US-4/S1 | Overlay (US-1) | Reopen a closed entry | `StateCommand::ReopenTimeEntry { id }` | Applied (US-1/S3–S4); one journal entry with the pre-image | Refusals as US-1/S3 |
 | US-4/S2 | Global undo | Undo | `ActionId::Undo` inverse | The row restores closed with exact pre-reopen values and stamps; if the reopen closed a runner, that closure is NOT resurrected by this undo (it was a separate command's fact — undo it separately) | Undo past the entry: nothing-to-undo notice |
 | US-4/S3 | Global undo | Undo an adjust that closed an open entry | `ActionId::Undo` inverse | The pre-image restores the open row (end `None`, stamps exact) — the D23 fence retired (R-7) | Start/stop tracking entries keep refusing (R-7): the picker rows project `undoable == false` |
+
+### US-5 — Schedule a pause for later
+
+| Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
+|---|---|---|---|---|---|
+| US-5/S1 | Habit row / card pause affordance | Open the pause editor | — view intent (the existing opener) | The editor mounts showing **Starts** (default today) and **Through** fields (the ruled layout; Q5's pick renders it) | Editor not mountable: the typed refusal posture as today |
+| US-5/S2 | The editor's fields | Read the defaults | — display only | Starts = today, Through = the draft's through-date; nothing dispatched | — |
+| US-5/S3 | The start field | Set a future start date | — nothing (staged) | The draft stages the start; no command, no state change | A past date: the picker's prevention choice (stage-1 recorded) blocks or arms the refusal |
+| US-5/S4 | The editor's commit | Commit | `StateCommand::PauseHabit { habit, pause: PlannedPause }` / `PauseSeries { head, pause }` (the adapter resolved both instants via this device's calendar) | The engine validates (`until > from`; from's first covered date not before today), stores the span, derives the through-date leg, one clock leg stamps the triple; **the habit keeps counting, streaks/quotas accrue, nudges keep firing** (nothing is paused yet) | Past start: the typed refusal surfaces as the notice, nothing applies; unchanged span: the accepted no-op |
+| US-5/S5 | Habit badge / series chip | Observe | — display only | The scheduled badge renders ("pauses <from> · through <through>", R-8); coverage is unchanged until the start instant | The display derivation is total (no failure state) |
+| US-5/S6 | The badge, after the start instant | Observe | — display only (containment at `t`; no sweep) | The badge flips to the active posture; coverage begins (windows inside the span excuse); nudges disarm automatically | — |
+| US-5/S7 | CLI `habits pause` / `repeat --pause` | Run with `--from <date>` | `StateCommand::PauseHabit` / `PauseSeries` (the same adapter resolution) | The scheduled span routes; the receipt/list phrase carries the span | Unknown subject or a past `--from`: typed error, nothing applies |
+
+### US-6 — Edit or cancel a pause
+
+| Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
+|---|---|---|---|---|---|
+| US-6/S1 | The pause editor over an existing pause | Open it | — view intent | The editor shows the current span (start and through fields populated) | Editor not mountable: the typed refusal posture as today |
+| US-6/S2 | The through field (active pause) | Extend the end; commit | `PauseHabit { pause: PlannedPause }` (new `until`) | The span updates; newly-inside windows re-derive as covered (misses dissolve, streaks heal — derived at read) | A past start in the same edit: the typed refusal (R-4) — nothing applies |
+| US-6/S3 | The start field (scheduled pause) | Move the start; commit | `PauseHabit { pause: PlannedPause }` (new `from`) | The span updates; no stats effect (it never covered anything) | A start before today: the typed refusal |
+| US-6/S4 | The editor's clear affordance (or `habits resume` / `repeat --resume`) | Cancel / resume | `PauseHabit { pause: None }` / `PauseSeries { pause: None }` | Span and through-date clear together; the badge clears; a scheduled pause's countdown simply never fires | Nothing set: the accepted no-op |
+| US-6/S5 | Global undo | Undo any pause edit or cancel | `ActionId::Undo` inverse | The previous posture (none / scheduled / active) restores exactly (the row pre-image; R-7) | Undo past the entry: nothing-to-undo notice |
 
 ## 5. Interaction flows
 
@@ -237,9 +339,15 @@ flowchart TD
     Running -->|US-1/S6, US-4/S2 undo| Restored[Row closed again - pre-image exact]
     CLI[CLI track reopen id] -->|US-2/S1| Reopen
     HabitCLI[CLI track reopen id - habit family] -->|US-2/S1| ReopenHabit[ReopenHabitTimeEntry id]
-    Picker[Pause picker - unchanged] -->|US-3/S1| SpanMint[Engine mints span + keeps through-date]
-    SpanMint -->|US-3/S2 display| Badge[Badge shows since - through]
-    SpanMint -->|US-3/S3 resume| Cleared[Span and through-date clear together]
+    Picker[Pause picker - Starts default today + Through] -->|US-5/S4 commit| SpanMint[Engine validates - stores span - derives through-date]
+    Picker -->|US-5/S3 future start staged| Scheduled[Scheduled span - nothing paused yet]
+    Scheduled -->|US-5/S5 display| SchedBadge[Badge: pauses from - through]
+    Scheduled -->|US-5/S6 start instant passes| Active[Containment at t - coverage begins - nudges disarm]
+    SpanMint -->|US-3/S2 display| Badge[Badge: paused since - through]
+    SpanMint -->|US-6/S2 extend end| ReDerived[Newly-inside windows re-derive - misses dissolve]
+    SpanMint -->|US-6/S4 clear| Cleared[Span and through-date clear together]
+    SpanMint -->|US-6/S5 undo| RestoredPosture[Previous posture restored - pre-image exact]
+    CliPause[CLI pause --from --until] -->|US-5/S7| SpanMint
 ```
 
 ## 6. Wiring inventory
@@ -250,14 +358,18 @@ flowchart TD
 | W-2 | src/adapter/seams/tracking.rs | — | — | the adapter's route arm (new id, existing `route` path) | TaskTrackEntryReopen | StateCommand::ReopenTimeEntry | one-shot row target (the delete's target law) | US-1/S3, US-1/S4 | crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us1_s3_reopen_dispatches_the_command; crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us1_s4_running_timer_closes_first |
 | W-3 | src/models.rs + src/presentation.rs | rows projection | — display only (a projection push, no callback) | the fold gains the per-row reopen affordance flag (closed && not tombstoned) | — | — display only | row model flag | US-1/S1, US-1/S5 | crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us1_s1_overlay_rows_carry_reopen_on_closed_rows; crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us1_s5_reopened_row_renders_running |
 | W-4 | crates/taskboard-app/src/commands/track.rs | — | — | CLI arg routing only | — | StateCommand::ReopenTimeEntry, StateCommand::ReopenHabitTimeEntry | CLI `track reopen <id>` (id resolves both families) | US-2/S1, US-2/S2 | crates/taskboard-app/tests/cli_track_reopen.rs::us2_s1_cli_reopen_routes_by_family; crates/taskboard-app/tests/cli_track_reopen.rs::us2_s2_unknown_id_typed_error |
-| W-5 | src/models.rs + src/presentation.rs | habit badge + recur chip | — display only (a projection push, no callback) | the badge derivation gains the span's start leg (R-4: display of the engine-minted start) | — | — display only | badge fields | US-3/S1, US-3/S2, US-3/S3 | crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us3_s2_badge_carries_span_start; crates/taskboard-ui-slint/tests/journeys/habit_family_journeys.rs::us3_s1_pause_commit_unchanged; crates/taskboard-ui-slint/tests/journeys/habit_family_journeys.rs::us3_s3_resume_unchanged |
-| W-6 | adapter (global undo route) | — | — | the existing undo inverse route (no new seam) | — | — inverse of W-2/W-4's commands (no new command) | n/a | US-1/S6, US-4/S1, US-4/S2, US-4/S3 | crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us4_s2_undo_restores_closed_row_exactly; crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us1_s6_undo_after_overlay_reopen; crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us4_s1_reopen_applied_in_undo_walk; crates/taskboard-domain/src/undo.rs::us4_s3_undo_of_a_closing_adjust_restores_the_open_row |
+| W-5 | src/models.rs + src/presentation.rs | habit badge + recur chip | — display only (a projection push, no callback) | the badge gains the span's posture legs (active "since · through" per ruled Q2-A; scheduled "pauses · through" per R-8; the containment gates at presentation.rs:8307/:2327 and models.rs:3095 ride chunk 2's predicate) | — | — display only | badge fields | US-3/S1, US-3/S2, US-3/S3, US-5/S5, US-5/S6 | crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us3_s2_badge_carries_span_start; crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us5_s5_scheduled_badge_renders; crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us5_s6_badge_flips_active_at_start; crates/taskboard-ui-slint/tests/journeys/habit_family_journeys.rs::us3_s1_pause_commit_unchanged; crates/taskboard-ui-slint/tests/journeys/habit_family_journeys.rs::us3_s3_resume_unchanged |
+| W-6 | adapter (global undo route) | — | — | the existing undo inverse route (no new seam) | — | — inverse of W-2/W-4/W-7's commands (no new command) | n/a | US-1/S6, US-4/S1, US-4/S2, US-4/S3, US-6/S4, US-6/S5 | crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us4_s2_undo_restores_closed_row_exactly; crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us1_s6_undo_after_overlay_reopen; crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs::us4_s1_reopen_applied_in_undo_walk; crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us6_s4_cancel_clears_the_triple; crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us6_s5_undo_restores_the_posture; crates/taskboard-domain/src/undo.rs::us4_s3_undo_of_a_closing_adjust_restores_the_open_row |
+| W-7 | the pause editor composition + src/adapter seams | the picker's Starts field (the ruled layout; default today) | pause-start-edited | the pause draft's new staged field + the amended pause-commit routing (`PlannedPause`; the adapter resolves both instants via the days.rs helpers — the start field is draft-only, the commit is the existing pause-commit affordance re-routed) | — | StateCommand::PauseHabit, StateCommand::PauseSeries | draft field | US-5/S1, US-5/S2, US-5/S3, US-5/S4, US-6/S1, US-6/S2, US-6/S3 | crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us5_s1_pause_editor_opens_with_today_default; crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us5_s2_picker_shows_start_and_through_fields; crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us5_s3_future_start_stages_without_dispatch; crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us5_s4_commit_plans_the_scheduled_span; crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us6_s1_editor_shows_current_span; crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us6_s2_extend_end_re_derives; crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs::us6_s3_scheduled_start_moves |
+| W-8 | crates/taskboard-app/src/commands/habits.rs + repeat.rs | — | — | CLI arg routing only (the pause verbs' `--from`, default today; the receipts' span fields) | — | StateCommand::PauseHabit, StateCommand::PauseSeries | CLI `habits pause --from --until`; `repeat --pause --from` | US-5/S7 | crates/taskboard-app/tests/cli_pause_span.rs::us5_s7_cli_pause_from_plans_the_scheduled_span |
 
 W-3/W-5's reason for `—` in Commands: pure display projections —
-the pause verbs (US-3/S1, US-3/S3) and the reopen commit (W-2) are
-the only dispatchers. W-6 carries no new command: the undo inverse
-restores the journaled pre-image (R-7's classification change lives
-in the engine plan).
+the pause verbs (W-7's commit, US-3/S3, US-6/S4) and the reopen
+commit (W-2) are the only dispatchers. W-6 carries no new command:
+the undo inverse restores the journaled pre-image (R-7's
+classification change lives in the engine plan). W-7's start field
+is draft-only — the commit is the existing pause-commit affordance
+re-routed to the reshaped payload.
 
 ## 7. Command-contract delta
 
@@ -265,26 +377,41 @@ in the engine plan).
 |---|---|---|---|
 | StateCommand | `ReopenTimeEntry` (new) | `id: TimeEntryId`. Planner: unknown id the accepted no-op (the delete's absent law) or typed refusal — the engine plan's ledger decides (delete uses no-op; adjust uses typed); already-open target the typed no-op; stamps `end = None` + fresh `end_stamp`, bumps `updated_at`, applies the close-all law (R-5) to any runner, journals `PreImage::TimeEntry`. Undoable. | US-1, US-2, US-4 |
 | StateCommand | `ReopenHabitTimeEntry` (new) | `id: HabitTimeEntryId`. The twin over the habit family; journals a new `PreImage::HabitTimeEntry` variant (the journal's additive serde law). Undoable. | US-2, US-4 |
+| StateCommand | `PauseHabit` (payload reshaped) | `habit: HabitId`, `pause: Option<PlannedPause>` with `PlannedPause { from, until }` — the adapter resolves both instants (start default today; the ruled Q3), the engine validates (`until > from`; from's first covered date not before today — R-4), stores the span, derives the through-date leg (display + the legacy wire key), one clock leg stamps the triple; `pause: None` resumes/cancels. Undoable (pre-image; R-7). | US-3, US-5, US-6 |
+| StateCommand | `PauseSeries` (payload reshaped) | `head: TaskId`, `pause: Option<PlannedPause>` — the twin over the recurring series; the same validation, derivation and undo law; the recurrence walks apply the same containment (R-6). | US-3, US-5, US-6 |
 | ActionId | `TaskTrackEntryReopen` (new) | Slug `task.track-entry-reopen` (the `TaskTrackEntry*` family's naming); pointer route via W-1's seam; keyboard parity through the row walk (no preset chord — the family is pointer-driven with walk stops, D-P13 posture). | US-1 |
 
 No new `UiRequest`. The reflection command's payload reshape (legs the
-walk supplied removed) and the pause verbs' unchanged payloads are
-engine-internal — the implementation plan's decision ledger carries
-them; they imply no journey.
+walk supplied removed) is engine-internal — the implementation plan's
+decision ledger carries it; it implies no journey.
 
 ## 8. Verification plan
 
 - **Journey tests** (step-ID-named,
-  `crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs`):
+  `crates/taskboard-ui-slint/tests/journeys/track_entry_reopen_journeys.rs`
+  and `crates/taskboard-ui-slint/tests/journeys/pause_span_journeys.rs`):
   `us1_s1_overlay_rows_carry_reopen_on_closed_rows`,
   `us1_s2_reopen_control_resolves_the_row_id`,
   `us1_s3_reopen_dispatches_the_command`,
   `us1_s4_running_timer_closes_first`,
   `us1_s5_reopened_row_renders_running`,
   `us3_s2_badge_carries_span_start`,
-  `us4_s2_undo_restores_closed_row_exactly`;
+  `us4_s2_undo_restores_closed_row_exactly`,
+  `us5_s1_pause_editor_opens_with_today_default`,
+  `us5_s2_picker_shows_start_and_through_fields`,
+  `us5_s3_future_start_stages_without_dispatch`,
+  `us5_s4_commit_plans_the_scheduled_span`,
+  `us5_s5_scheduled_badge_renders`,
+  `us6_s1_editor_shows_current_span`,
+  `us6_s2_extend_end_re_derives`,
+  `us6_s3_scheduled_start_moves`,
+  `us6_s4_cancel_clears_the_triple`,
+  `us6_s5_undo_restores_the_posture`;
   domain undo test (`crates/taskboard-domain/src/undo.rs` test module):
-  `us4_s3_undo_of_a_closing_adjust_restores_the_open_row`.
+  `us4_s3_undo_of_a_closing_adjust_restores_the_open_row`;
+  CLI tests (`crates/taskboard-app/tests/`):
+  `us2_s1_cli_reopen_routes_by_family`, `us2_s2_unknown_id_typed_error`,
+  `us5_s7_cli_pause_from_plans_the_scheduled_span`.
 
   Plan-invented names bound to the behavior-bearing tests (#1285 law —
   the invented names exist only to give the narrative steps evidence
@@ -295,29 +422,37 @@ test-alias: us4_s1_reopen_applied_in_undo_walk -> crates/taskboard-ui-slint/test
 test-alias: us3_s1_pause_commit_unchanged -> crates/taskboard-ui-slint/tests/journeys/habit_family_journeys.rs::us2_s2_pause_commit_routes_the_exact_command
 test-alias: us3_s3_resume_unchanged -> crates/taskboard-ui-slint/tests/journeys/habit_family_journeys.rs::us2_s3_resume_routes_the_none_clear_leg
 
-  (The two habit-family bindings target existing tests on purpose: the
-  pause picker and resume surfaces are unchanged by this round — the
-  alias is the pinned statement that no new picker test is written
-  because no picker behaviour changes.)
+  (The two habit-family bindings target existing tests on purpose:
+  the picker's ENTRY affordance and the resume/clear leg keep their
+  existing evidence; the picker's NEW start field carries its own
+  names above.)
 - **Seam tests**: exact-command assertions on the W-2 route (the
-  `ReopenTimeEntry` payload's id) and the CLI routing tests in W-4
-  (workspace-root resolution contract,
-  `crates/taskboard-app/tests/cli_track_reopen.rs`).
-- **Fold/presentation tests**: the row-affordance flag and badge
-  fields assert typed model facts (flags, instants) — never label
-  text; the domain fold proptests and the two-device walks live in
-  the implementation plan's chunks.
+  `ReopenTimeEntry` payload's id), the W-7 commit (the `PlannedPause`
+  payload's resolved instants), and the CLI routing tests in W-4/W-8
+  (workspace-root resolution contract, `crates/taskboard-app/tests/`).
+- **Fold/presentation tests**: the row-affordance flag and the
+  badge's posture fields assert typed model facts (flags, an
+  active/scheduled enum, instants) — never label text; the domain
+  fold proptests, the two-device walks, and the containment proptest
+  family live in the implementation plan's chunks.
 - **Kiosk gates**: the overlay stays unmountable on kiosk (R-3, the
   existing D-TS6 gate); no journey step claims kiosk dispatch; the
-  CLI is the kiosk path (US-2).
-- **Manual**: the reopened row's rendered span copy and the badge's
-  "since" phrasing — judged only by the stage-3 walkthrough protocol
-  (no text assertions anywhere).
+  CLI is the kiosk path (US-2, US-5/S7); the pause display renders
+  on kiosk (D-P13).
+- **Manual**: the reopened row's rendered span copy, the badge's
+  active/scheduled phrasings, and the picker's start-field placement
+  — judged only by the stage-3 walkthrough protocol (no text
+  assertions anywhere).
 
 ## 9. Definition of done
 
+- [x] Operator rulings recorded (2026-12-14): Q1 = A, Q2 = A, Q3
+      amended (user-settable start, default now), Q4 = A, the
+      reflection drops = yes; this plan ACCEPTED as amended — the
+      journeys reflect the rulings
+- [ ] Q5 (the picker's start-control layout) picked on the amended
+      sheet; the picker journeys render the ruled layout
 - [ ] `scripts/ux-coverage.sh .artifacts/plans/2026-12-14-time-storage-unification-ux-plan.md --gate --root .` exits 0
-- [ ] Operator picks Q1–Q4 recorded as rulings; the story/journey rows they amend updated
 - [ ] Every P1 story's journey completes end-to-end including escapes
 - [ ] Walkthrough protocol executed at stage 3; findings resolved or homed
 - [ ] All matrix absences carry rulings; census slice lands with the UI
