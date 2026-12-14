@@ -1179,8 +1179,11 @@ Report: verdict, findings (functional + mandate + walkthrough), what you fixed, 
    `window_end`** — RULED **yes** (D7 stands).
 6. **The UX journey plan** — RULED **ACCEPTED as amended** (the
    amendment stamp lives in the UX plan's Status).
-7. **Still the operator's (one question, Q5 on the amended sheet)**:
-   the pause picker's start-control layout — the sheet shows two
+7. **Q5 — RULED A (operator, 2026-12-14, recorded on #1524)**: the
+   pause picker's start-control layout is the second, always-visible
+   date field "Starts" beside "Through"; the collapsed "Schedule for
+   later" toggle (B) is rejected, and the default start stays "now".
+   Nothing is open. The amended sheet showed two
    labelled alternatives (a second always-visible date field, the
    recommended one, versus a collapsed "Schedule for later" toggle)
    with a one-line trade-off each. Nothing else is open: the new
