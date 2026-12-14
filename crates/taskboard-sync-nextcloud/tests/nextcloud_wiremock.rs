@@ -35,3 +35,5 @@ mod move_marker;
 mod span_wiremock;
 #[path = "suite/timeout_wiremock.rs"]
 mod timeout_wiremock;
+#[path = "suite/watch_metrics.rs"]
+mod watch_metrics;
