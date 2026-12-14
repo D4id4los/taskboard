@@ -198,6 +198,40 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
   over a fixed small option set are a =ToggleStrip=; a mutually
   exclusive choice is a =Dropdown= or =SegmentedControl=
   (=widgets/segmented-control.slint::SegmentedControl=) instead.
+- *Segmented control* — =widgets/segmented-control.slint::
+  SegmentedControl= — the one-of-N picker (r2 D26; its
+  selection/echo/pick grammar is the file header's). The ruled chrome
+  (M2c option-switcher round, #1708, operator rulings 2026-12-04 —
+  Q1/Q2 + plan D-1/D-3; the mockups sheet
+  =.artifacts/reports/2026-12-04-m2c-option-switcher-mockups.html=
+  RULLED DIRECTION section is the visual reference):
+  - *One ring language*: the container keeps a continuous 2px
+    =Theme.border= ring at =Theme.radius-small= over the sunken
+    =Theme.surface-sunken= track; the segment row is inset past the
+    border by exactly one =Theme.focus-ring-width=, so nothing ever
+    overpaints the ring (the pre-M2c selected fill "the ring
+    suddenly stops" defect is retired).
+  - *Selection*: the selected segment paints the per-palette
+    =Theme.selection-fill= (dark ≡ the raised value, light ≡ the
+    white island) at =Theme.radius-inner= (=radius-small −
+    focus-ring-width=, so the fill's corners meet the ring's inner
+    curve without a sliver); unselected segments show the track.
+    The selection's second cue is the label tone flip
+    (text-primary / text-secondary — #1674's AA floors).
+  - *Focus inside* (Q2): the focused segment's 2px
+    =Semantic.focus-ring= ring paints on the inset segment's own
+    border — just inside the selection, while the container's grey
+    ring stays visible around the whole group.
+  - *Hover* (D-3): an enabled unselected segment under the pointer
+    washes =Theme.surface-hover= and lifts its label to
+    =Theme.text-primary= (the IconButton neutral-hover precedent;
+    the lift is the light palette's hover cue over the sunken
+    track). Disabled segments suppress hover and swallow the pick
+    (r2 D32; the disabled label's =text-secondary= dim is #1674's).
+  Observation seams (the probes' typed oracle):
+  =segment-fill-color=, =segment-label-color=,
+  =segment-focus-ring-width=, =segment-focus-ring-color=,
+  =segment-row-x=, =hovered-slot=, =focused-slot=.
 
 ** Rows
 

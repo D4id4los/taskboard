@@ -3,7 +3,7 @@ name = "task-view-2.0-900"
 axes = { scale = 2.0, width = 1000, height = 900 }
 window = { logical-width = 500.0, logical-height = 450.0 }
 reachable = true
-capture = "2026-12-13"
+capture = "2026-12-14"
 
 [[element]]
 id = ""
@@ -470,11 +470,19 @@ rect = { x = 361.000, y = 808.000, w = 109.000, h = 66.000 }
 opacity = 1.000
 
 [[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 540.000, y = 20.000, w = 224.000, h = 88.000 }
+opacity = 1.000
+
+[[element]]
 id = "SegmentedControl::seg-label"
 label = "Board"
 role = "Text"
 type = "RoleText"
-rect = { x = 560.000, y = 32.000, w = 79.000, h = 64.000 }
+rect = { x = 556.000, y = 36.000, w = 79.000, h = 56.000 }
 opacity = 1.000
 
 [[element]]
@@ -482,7 +490,7 @@ id = "SegmentedControl::seg-label"
 label = "Today"
 role = "Text"
 type = "RoleText"
-rect = { x = 671.000, y = 32.000, w = 81.000, h = 64.000 }
+rect = { x = 667.000, y = 36.000, w = 81.000, h = 56.000 }
 opacity = 1.000
 
 [[element]]
@@ -666,7 +674,7 @@ id = "Toolbar::title-text"
 label = "a very long ascii task title that overflows the card column width"
 role = "Text"
 type = "RoleText"
-rect = { x = 32.000, y = 16.000, w = 488.000, h = 96.000 }
+rect = { x = 32.000, y = 16.000, w = 480.000, h = 96.000 }
 opacity = 1.000
 
 [[element]]
@@ -682,5 +690,5 @@ id = "Toolbar::view-switcher"
 label = "View"
 role = "RadioGroup"
 type = "SegmentedControl"
-rect = { x = 544.000, y = 16.000, w = 224.000, h = 96.000 }
+rect = { x = 536.000, y = 16.000, w = 232.000, h = 96.000 }
 opacity = 1.000

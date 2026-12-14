@@ -9,6 +9,37 @@ standing ruling with its date and authority
 diffs against it. Overturning a ruling is a visible census diff made
 at UX-plan level — never a chunk-local surprise.
 
+- *M2c option-switcher chrome ruling (operator, 2026-12-04, #1708)*:
+  the option-switcher family's presentation language is ruled as
+  **one ring language** — grey 2px =Theme.border= = chrome (the
+  segmented container, the closed dropdown field, every flyout
+  panel), blue =Semantic.focus-ring= = keyboard focus / the open
+  dropdown's cursor row only, =Semantic.success= = on/valid (the
+  checked chips' border + glyph), and the segmented selection reads
+  through the token-tested =selection-fill=/=surface-sunken= pair
+  plus the label tone flip. Rulings Q1 (continuous ring + inset
+  fills + the =radius-inner= recipe, with the strengthened D-1
+  contrast pair), Q2 (blue focus ring just *inside* the selection,
+  grey ring stays visible), Q3 = outlined per-slot chips with the
+  decided Q3-check (green border + green check), Q4 = one ring
+  language with the kept blue cursor mapping inside the open
+  dropdown, Q5 = the closed dropdown field wears the grey ring at
+  rest, Q6 = the sibling panels (quick-lists, date-picker, board
+  colour strip) join in the same pass; the standing no-ad-hoc-
+  surfaces direction applies (the shared widget absorbs a
+  consumer's need once). Visual reference: the mockup sheet's RULLED
+  DIRECTION section
+  (=.artifacts/reports/2026-12-04-m2c-option-switcher-mockups.html=,
+  ruled per
+  =.artifacts/reports/2026-12-04-m2c-option-switcher-mockups-report.md=);
+  implementation plan
+  =.artifacts/plans/2026-12-04-m2c-option-switcher-chrome-plan.md=,
+  journey plan =...-chrome-ux-plan.md= (US-90..US-95). Landed:
+  stage 1 (the =surface-sunken=/=selection-fill=/=radius-inner=
+  tokens) and stage 2 (the =SegmentedControl= re-chrome,
+  =widgets/segmented-control.slint::SegmentedControl=); stages 3
+  (chips) and 4 (dropdown + sibling panels) pending.
+
 - *Status*: =round 9 complete (2026-11-20)= — all eighteen dispatch
   chunks merged 2026-11-18..20: chunk 1 → #969 (keymap chord
   identity), 2 → #1006 (context-menu quick bar, J5 remainder), 3 →

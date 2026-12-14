@@ -3,14 +3,14 @@ name = "today-1.0-600"
 axes = { scale = 1.0, width = 600, height = 900 }
 window = { logical-width = 600.0, logical-height = 900.0 }
 reachable = true
-capture = "2026-12-13"
+capture = "2026-12-14"
 
 [[element]]
 id = ""
 label = "12m 0s"
 role = "Text"
 type = "RoleText"
-rect = { x = 425.750, y = 337.000, w = 45.000, h = 17.000 }
+rect = { x = 425.750, y = 341.000, w = 45.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -18,7 +18,7 @@ id = ""
 label = "12m 0s"
 role = "Text"
 type = "RoleText"
-rect = { x = 535.000, y = 358.000, w = 45.000, h = 32.000 }
+rect = { x = 535.000, y = 362.000, w = 45.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -42,7 +42,7 @@ id = ""
 label = "Habits"
 role = "Region"
 type = "HabitsBlock"
-rect = { x = 12.000, y = 231.000, w = 576.000, h = 32.000 }
+rect = { x = 12.000, y = 235.000, w = 576.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -66,7 +66,7 @@ id = ""
 label = "Timers"
 role = "Region"
 type = "TimersBlock"
-rect = { x = 12.000, y = 76.000, w = 576.000, h = 143.000 }
+rect = { x = 12.000, y = 76.000, w = 576.000, h = 147.000 }
 opacity = 1.000
 
 [[element]]
@@ -82,7 +82,7 @@ id = ""
 label = "Tracked"
 role = "Text"
 type = "RoleText"
-rect = { x = 12.000, y = 337.000, w = 46.000, h = 17.000 }
+rect = { x = 12.000, y = 341.000, w = 46.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -90,7 +90,7 @@ id = ""
 label = "Tracked today"
 role = "Region"
 type = "TrackedTodaySection"
-rect = { x = 12.000, y = 337.000, w = 576.000, h = 53.000 }
+rect = { x = 12.000, y = 341.000, w = 576.000, h = 53.000 }
 opacity = 1.000
 
 [[element]]
@@ -98,7 +98,7 @@ id = ""
 label = "Tracked today total"
 role = "Text"
 type = "Rectangle"
-rect = { x = 308.500, y = 337.000, w = 279.500, h = 17.000 }
+rect = { x = 308.500, y = 341.000, w = 279.500, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -114,7 +114,7 @@ id = ""
 label = "task-1"
 role = "Text"
 type = "RoleText"
-rect = { x = 20.000, y = 358.000, w = 507.000, h = 32.000 }
+rect = { x = 20.000, y = 362.000, w = 507.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -138,7 +138,7 @@ id = ""
 label = "tracking"
 role = "Text"
 type = "RoleText"
-rect = { x = 104.000, y = 536.000, w = 472.000, h = 14.000 }
+rect = { x = 104.000, y = 540.000, w = 472.000, h = 14.000 }
 opacity = 1.000
 
 [[element]]
@@ -162,7 +162,7 @@ id = "CheckBox::box"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 28.000, y = 438.000, w = 16.000, h = 16.000 }
+rect = { x = 28.000, y = 442.000, w = 16.000, h = 16.000 }
 opacity = 1.000
 
 [[element]]
@@ -170,7 +170,7 @@ id = "CheckBox::box"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 28.000, y = 514.000, w = 16.000, h = 16.000 }
+rect = { x = 28.000, y = 518.000, w = 16.000, h = 16.000 }
 opacity = 1.000
 
 [[element]]
@@ -178,7 +178,7 @@ id = "ReviewCardBlock::card-body"
 label = "2026-11-05 reviewed."
 role = "Text"
 type = "RoleText"
-rect = { x = 20.000, y = 302.000, w = 560.000, h = 15.000 }
+rect = { x = 20.000, y = 306.000, w = 560.000, h = 15.000 }
 opacity = 1.000
 
 [[element]]
@@ -186,7 +186,7 @@ id = "ReviewCardBlock::card-title"
 label = "Day review: done ✓"
 role = "Text"
 type = "RoleText"
-rect = { x = 20.000, y = 283.000, w = 560.000, h = 15.000 }
+rect = { x = 20.000, y = 287.000, w = 560.000, h = 15.000 }
 opacity = 1.000
 
 [[element]]
@@ -194,7 +194,7 @@ id = "SectionHeader::count-role"
 label = "0"
 role = "Text"
 type = "RoleText"
-rect = { x = 77.000, y = 231.000, w = 8.000, h = 32.000 }
+rect = { x = 77.000, y = 235.000, w = 8.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -210,7 +210,7 @@ id = "SectionHeader::count-role"
 label = "2"
 role = "Text"
 type = "RoleText"
-rect = { x = 89.000, y = 402.000, w = 8.000, h = 15.000 }
+rect = { x = 89.000, y = 406.000, w = 8.000, h = 15.000 }
 opacity = 1.000
 
 [[element]]
@@ -226,7 +226,7 @@ id = "SectionHeader::disclosure-chevron"
 label = ""
 role = "Image"
 type = "Icon"
-rect = { x = 12.000, y = 241.000, w = 12.000, h = 12.000 }
+rect = { x = 12.000, y = 245.000, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -234,7 +234,7 @@ id = "SectionHeader::disclosure-chevron"
 label = ""
 role = "Image"
 type = "Icon"
-rect = { x = 12.000, y = 403.500, w = 12.000, h = 12.000 }
+rect = { x = 12.000, y = 407.500, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -242,7 +242,7 @@ id = "SectionHeader::header-toggle"
 label = "Habits"
 role = "Button"
 type = "TouchArea"
-rect = { x = 12.000, y = 231.000, w = 73.000, h = 32.000 }
+rect = { x = 12.000, y = 235.000, w = 73.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -250,7 +250,7 @@ id = "SectionHeader::header-toggle"
 label = "Overdue"
 role = "Button"
 type = "TouchArea"
-rect = { x = 12.000, y = 402.000, w = 85.000, h = 15.000 }
+rect = { x = 12.000, y = 406.000, w = 85.000, h = 15.000 }
 opacity = 1.000
 
 [[element]]
@@ -266,7 +266,7 @@ id = "SectionHeader::title-role"
 label = "Habits"
 role = "Text"
 type = "RoleText"
-rect = { x = 32.000, y = 231.000, w = 37.000, h = 32.000 }
+rect = { x = 32.000, y = 235.000, w = 37.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -274,7 +274,7 @@ id = "SectionHeader::title-role"
 label = "Overdue"
 role = "Text"
 type = "RoleText"
-rect = { x = 32.000, y = 402.000, w = 49.000, h = 15.000 }
+rect = { x = 32.000, y = 406.000, w = 49.000, h = 15.000 }
 opacity = 1.000
 
 [[element]]
@@ -286,11 +286,27 @@ rect = { x = 32.000, y = 76.000, w = 40.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 14.000, y = 188.000, w = 572.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 425.000, y = 10.000, w = 113.000, h = 44.000 }
+opacity = 1.000
+
+[[element]]
 id = "SegmentedControl::seg-label"
 label = "Alarm"
 role = "Text"
 type = "RoleText"
-rect = { x = 312.500, y = 194.000, w = 267.500, h = 17.000 }
+rect = { x = 312.500, y = 196.000, w = 265.500, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -298,7 +314,7 @@ id = "SegmentedControl::seg-label"
 label = "Board"
 role = "Text"
 type = "RoleText"
-rect = { x = 435.000, y = 16.000, w = 40.000, h = 32.000 }
+rect = { x = 433.000, y = 18.000, w = 40.000, h = 28.000 }
 opacity = 1.000
 
 [[element]]
@@ -306,7 +322,7 @@ id = "SegmentedControl::seg-label"
 label = "Normal"
 role = "Text"
 type = "RoleText"
-rect = { x = 20.000, y = 194.000, w = 276.500, h = 17.000 }
+rect = { x = 22.000, y = 196.000, w = 274.500, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -314,7 +330,7 @@ id = "SegmentedControl::seg-label"
 label = "Today"
 role = "Text"
 type = "RoleText"
-rect = { x = 491.000, y = 16.000, w = 41.000, h = 32.000 }
+rect = { x = 489.000, y = 18.000, w = 41.000, h = 28.000 }
 opacity = 1.000
 
 [[element]]
@@ -354,7 +370,7 @@ id = "TaskCard::deco-row"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 100.000, y = 467.000, w = 480.000, h = 0.000 }
+rect = { x = 100.000, y = 471.000, w = 480.000, h = 0.000 }
 opacity = 1.000
 
 [[element]]
@@ -362,7 +378,7 @@ id = "TaskCard::deco-row"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 100.000, y = 536.000, w = 480.000, h = 14.000 }
+rect = { x = 100.000, y = 540.000, w = 480.000, h = 14.000 }
 opacity = 1.000
 
 [[element]]
@@ -370,7 +386,7 @@ id = "TaskCard::done-box"
 label = ""
 role = "None"
 type = "CheckBox"
-rect = { x = 20.000, y = 430.000, w = 32.000, h = 32.000 }
+rect = { x = 20.000, y = 434.000, w = 32.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -378,7 +394,7 @@ id = "TaskCard::done-box"
 label = ""
 role = "None"
 type = "CheckBox"
-rect = { x = 20.000, y = 506.000, w = 32.000, h = 32.000 }
+rect = { x = 20.000, y = 510.000, w = 32.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -386,7 +402,7 @@ id = "TaskCard::title-text"
 label = "a very long ascii task title that overflows the card column width"
 role = "Text"
 type = "RoleText"
-rect = { x = 100.000, y = 425.000, w = 480.000, h = 17.000 }
+rect = { x = 100.000, y = 429.000, w = 480.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -394,7 +410,7 @@ id = "TaskCard::title-text"
 label = "task-1"
 role = "Text"
 type = "RoleText"
-rect = { x = 100.000, y = 494.000, w = 480.000, h = 17.000 }
+rect = { x = 100.000, y = 498.000, w = 480.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -402,7 +418,7 @@ id = "TaskCard::track-control"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 56.000, y = 430.000, w = 32.000, h = 32.000 }
+rect = { x = 56.000, y = 434.000, w = 32.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -410,7 +426,7 @@ id = "TaskCard::track-control"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 56.000, y = 506.000, w = 32.000, h = 32.000 }
+rect = { x = 56.000, y = 510.000, w = 32.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -450,7 +466,7 @@ id = "TimersSection::insistence-picker"
 label = "Insistence"
 role = "RadioGroup"
 type = "SegmentedControl"
-rect = { x = 12.000, y = 186.000, w = 576.000, h = 33.000 }
+rect = { x = 12.000, y = 186.000, w = 576.000, h = 37.000 }
 opacity = 1.000
 
 [[element]]
@@ -482,7 +498,7 @@ id = "TodaySectionBlock::context-line"
 label = "board › a"
 role = "Text"
 type = "RoleText"
-rect = { x = 12.000, y = 558.000, w = 576.000, h = 15.000 }
+rect = { x = 12.000, y = 562.000, w = 576.000, h = 15.000 }
 opacity = 1.000
 
 [[element]]
@@ -490,7 +506,7 @@ id = "TodaySectionBlock::context-line"
 label = "dev › c"
 role = "Text"
 type = "RoleText"
-rect = { x = 12.000, y = 475.000, w = 576.000, h = 15.000 }
+rect = { x = 12.000, y = 479.000, w = 576.000, h = 15.000 }
 opacity = 1.000
 
 [[element]]
@@ -498,7 +514,7 @@ id = "TodaySectionBlock::row-viewport-clip"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 12.000, y = 421.000, w = 576.000, h = 152.000 }
+rect = { x = 12.000, y = 425.000, w = 576.000, h = 152.000 }
 opacity = 1.000
 
 [[element]]
@@ -506,7 +522,7 @@ id = "TodaySectionBlock::section-header"
 label = ""
 role = "None"
 type = "SectionHeader"
-rect = { x = 12.000, y = 402.000, w = 576.000, h = 15.000 }
+rect = { x = 12.000, y = 406.000, w = 576.000, h = 15.000 }
 opacity = 1.000
 
 [[element]]
@@ -514,7 +530,7 @@ id = "TodaySectionBlock::today-row"
 label = ""
 role = "None"
 type = "VerticalLayout"
-rect = { x = 12.000, y = 421.000, w = 576.000, h = 69.000 }
+rect = { x = 12.000, y = 425.000, w = 576.000, h = 69.000 }
 opacity = 1.000
 
 [[element]]
@@ -522,7 +538,7 @@ id = "TodaySectionBlock::today-row"
 label = ""
 role = "None"
 type = "VerticalLayout"
-rect = { x = 12.000, y = 490.000, w = 576.000, h = 83.000 }
+rect = { x = 12.000, y = 494.000, w = 576.000, h = 83.000 }
 opacity = 1.000
 
 [[element]]
@@ -530,7 +546,7 @@ id = "TodayView::section-block"
 label = ""
 role = "None"
 type = "TodaySectionBlock"
-rect = { x = 12.000, y = 402.000, w = 576.000, h = 171.000 }
+rect = { x = 12.000, y = 406.000, w = 576.000, h = 171.000 }
 opacity = 1.000
 
 [[element]]
@@ -538,7 +554,7 @@ id = "TodayView::section-block"
 label = ""
 role = "None"
 type = "TodaySectionBlock"
-rect = { x = 12.000, y = 585.000, w = 576.000, h = 0.000 }
+rect = { x = 12.000, y = 589.000, w = 576.000, h = 0.000 }
 opacity = 1.000
 
 [[element]]
@@ -546,7 +562,7 @@ id = "TodayView::section-block"
 label = ""
 role = "None"
 type = "TodaySectionBlock"
-rect = { x = 12.000, y = 597.000, w = 576.000, h = 0.000 }
+rect = { x = 12.000, y = 601.000, w = 576.000, h = 0.000 }
 opacity = 1.000
 
 [[element]]
@@ -554,7 +570,7 @@ id = "TodayView::section-block"
 label = ""
 role = "None"
 type = "TodaySectionBlock"
-rect = { x = 12.000, y = 609.000, w = 576.000, h = 0.000 }
+rect = { x = 12.000, y = 613.000, w = 576.000, h = 0.000 }
 opacity = 1.000
 
 [[element]]
@@ -562,7 +578,7 @@ id = "TodayView::section-block"
 label = ""
 role = "None"
 type = "TodaySectionBlock"
-rect = { x = 12.000, y = 621.000, w = 576.000, h = 0.000 }
+rect = { x = 12.000, y = 625.000, w = 576.000, h = 0.000 }
 opacity = 1.000
 
 [[element]]
@@ -578,7 +594,7 @@ id = "Toolbar::title-text"
 label = "Today"
 role = "Text"
 type = "RoleText"
-rect = { x = 16.000, y = 8.000, w = 399.000, h = 48.000 }
+rect = { x = 16.000, y = 8.000, w = 395.000, h = 48.000 }
 opacity = 1.000
 
 [[element]]
@@ -586,7 +602,7 @@ id = "Toolbar::view-switcher"
 label = "View"
 role = "RadioGroup"
 type = "SegmentedControl"
-rect = { x = 427.000, y = 8.000, w = 113.000, h = 48.000 }
+rect = { x = 423.000, y = 8.000, w = 117.000, h = 48.000 }
 opacity = 1.000
 
 [[element]]
@@ -594,7 +610,7 @@ id = "TrackedTodaySection::row-entry"
 label = ""
 role = "None"
 type = "PressableRow"
-rect = { x = 12.000, y = 358.000, w = 576.000, h = 32.000 }
+rect = { x = 12.000, y = 362.000, w = 576.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -602,5 +618,5 @@ id = "TrackedTodaySection::total-touch"
 label = ""
 role = "None"
 type = "TouchArea"
-rect = { x = 66.000, y = 337.000, w = 234.500, h = 17.000 }
+rect = { x = 66.000, y = 341.000, w = 234.500, h = 17.000 }
 opacity = 1.000
