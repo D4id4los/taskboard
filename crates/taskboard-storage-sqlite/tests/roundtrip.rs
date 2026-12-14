@@ -1709,6 +1709,79 @@ async fn habit_time_entry_rows_round_trip_including_the_open_row() {
     repo.close().await;
 }
 
+// ---- Habit-event stamp precision (the migration-B unification, D3.1) ----
+
+/// The precision unification's lossless pin: rows written by the
+/// pre-unification writer (fixed 9-digit nanos fraction, `Z` suffix)
+/// decode to the same instants after the writes move to the chrono
+/// default (`AutoSi`) — chrono parses any fractional width, and stored
+/// rows are never ordered by timestamp (ADR 0005), so mixed-width text
+/// at rest is harmless. The rows are planted raw: this test owns the
+/// decode seam, not the write grammar.
+#[tokio::test]
+async fn habit_event_precision_round_trips_existing_nanos_values() {
+    let mut db = common::FileDb::new().await;
+    let raw = sqlx::sqlite::SqlitePool::connect(&format!("sqlite://{}", db.path().display()))
+        .await
+        .expect("raw connect");
+    let habit = "00000000-0000-0000-0000-0000000000e1";
+    let author = "00000000-0000-0000-0000-0000000000e9";
+    // The pre-unification stored grammar (fixed nanos fraction, `Z`) on
+    // the live stamp and the tombstone, beside a whole-second twin —
+    // the mixed-width table a migrated database carries.
+    sqlx::query(
+        r"INSERT INTO habit_event (id, habit_id, kind, window, at, au_by, deleted_at, deleted_by)
+               VALUES ('00000000-0000-0000-0000-0000000000e2', ?, 'completion', NULL,
+                       '2026-11-23T10:00:00.123456789Z', NULL,
+                       '2026-11-23T11:30:00.000000001Z', ?)",
+    )
+    .bind(habit)
+    .bind(author)
+    .execute(&raw)
+    .await
+    .expect("nanos-width row");
+    sqlx::query(
+        r"INSERT INTO habit_event (id, habit_id, kind, window, at, au_by, deleted_at, deleted_by)
+               VALUES ('00000000-0000-0000-0000-0000000000e3', ?, 'completion', NULL,
+                       '2026-11-23T10:00:00Z', NULL, NULL, NULL)",
+    )
+    .bind(habit)
+    .execute(&raw)
+    .await
+    .expect("whole-second row");
+    raw.close().await;
+
+    let state = db.repo().load().await.expect("load");
+    let events = &state.habits.events;
+    let event_id = taskboard_domain::habit_event::HabitEventId::from(
+        uuid::Uuid::parse_str("00000000-0000-0000-0000-0000000000e2").expect("fixture uuid"),
+    );
+    let twin_id = taskboard_domain::habit_event::HabitEventId::from(
+        uuid::Uuid::parse_str("00000000-0000-0000-0000-0000000000e3").expect("fixture uuid"),
+    );
+    let at = chrono::DateTime::parse_from_rfc3339("2026-11-23T10:00:00.123456789Z")
+        .expect("fixture instant")
+        .with_timezone(&Utc);
+    let deleted_at = chrono::DateTime::parse_from_rfc3339("2026-11-23T11:30:00.000000001Z")
+        .expect("fixture instant")
+        .with_timezone(&Utc);
+    let whole_second = chrono::DateTime::parse_from_rfc3339("2026-11-23T10:00:00Z")
+        .expect("fixture instant")
+        .with_timezone(&Utc);
+    let tombstoned = &events[&event_id];
+    assert_eq!(tombstoned.at, at, "the nanos-width stamp decodes exactly");
+    assert_eq!(
+        tombstoned.deleted.as_ref().map(|tomb| tomb.at),
+        Some(deleted_at),
+        "the nanos-width tombstone decodes exactly"
+    );
+    assert_eq!(
+        events[&twin_id].at, whole_second,
+        "the twin decodes exactly"
+    );
+    db.close().await;
+}
+
 /// The batch contract's last-write-wins pin: upsert and delete for one
 /// entry id in a single apply batch lands the delete (the statements run
 /// in the fixed partition order, mirroring `apply_actions`' sequence).
