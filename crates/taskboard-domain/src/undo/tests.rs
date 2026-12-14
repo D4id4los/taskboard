@@ -3665,18 +3665,25 @@ fn undo_of_pushed_delete_stack_reposts_as_creates() {
     assert!(!h.disk.stacks[&stack].deleted);
 }
 
+/// The defensive leg of the C4 relaxation (2026-12-14) at stack grain:
+/// a member tombstoned on a stamp strictly OLDER than the recorded
+/// watermark still refuses typed, naming the member. (The test's
+/// previous form pinned the old exact-equality law on an ABOVE-stamp
+/// bump — a scenario the ruled law now reconciles by stamp, pinned by
+/// `undo_of_a_deleted_stack_proceeds_after_an_in_window_task_delete`.)
+/// Unreachable by tombstone-merge monotonicity — every merge maxes —
+/// but the guard keeps the lower bound honest.
 #[test]
-fn undo_of_delete_stack_refuses_field_named_when_a_member_diverged() {
+fn undo_of_a_deleted_stack_refuses_when_a_member_stamp_stands_below_the_recorded() {
     let mut h = Harness::new();
     let board = h.board();
     let (stack, tasks) = seeded_stack(&mut h, board, 2);
     h.exec(&StateCommand::DeleteStack { id: stack })
         .expect("deleted");
-    // A member moved since: bump its tombstone clock (any later writer
-    // on the watermarked field).
+    // A member's tombstone clock stands strictly below the recorded one.
     let member = tasks[0];
     let mut diverged = h.disk.tasks[&member].clone();
-    diverged.clocks.deleted = ts(h.now + 10_000);
+    diverged.clocks.deleted = ts(h.now - 10_000);
     h.disk.tasks.insert(member, diverged);
     h.sync();
     let head_before = h.journal.head;
@@ -3684,9 +3691,9 @@ fn undo_of_delete_stack_refuses_field_named_when_a_member_diverged() {
     assert!(matches!(
         err,
         Err(CommandError::TargetNoLongerInvertible {
+            entity: crate::journal::JournalEntity::Task(entity),
             field: UndoField::Deleted,
-            ..
-        })
+        }) if entity == member
     ));
     // Atomicity: the whole line refuses, the head never moves.
     assert_eq!(h.journal.head, head_before);
@@ -4040,6 +4047,17 @@ fn bind_board(
     bind_stack_and_tasks(h, stack, tasks);
 }
 
+/// The C4 boundary tamper: forges a tombstone stamp strictly past the
+/// harness clock (a foreign write / push echo that outruns the recorded
+/// watermark) and drags the harness clock past it, so the undo's own
+/// tick lands strictly later and its fresh restore stamp is the LWW
+/// winner. Returns the forged instant.
+fn forge_later_deleted_stamp(h: &mut Harness) -> chrono::DateTime<chrono::Utc> {
+    let forged = ts(h.now + 9_999);
+    h.now += 9_999;
+    forged
+}
+
 #[test]
 #[allow(clippy::too_many_lines)] // one composite journey: seed, delete, undo, per-leg asserts
 fn undo_of_delete_board_restores_subtree_pre_push() {
@@ -4273,20 +4291,217 @@ fn undo_of_pushed_delete_board_restores_unbound() {
     );
 }
 
+/// S4a inverted (the C4 relaxation, 2026-12-14, ruling OD-C): a foreign
+/// write that moves the board's tombstone stamp past the recorded
+/// watermark no longer refuses the undo — the composite restore
+/// proceeds and its fresh stamp reverses the newer tombstone by LWW.
+/// The old exact-equality guard refused here forever with no recovery
+/// path (the divergence trap the operator explicitly replaced).
 #[test]
-fn delete_board_undo_refuses_on_newer_foreign_board_write() {
+fn undo_of_delete_board_reverses_a_newer_foreign_board_stamp() {
     let mut h = Harness::new();
     let board = h.board();
-    let (stack, _tasks) = seeded_stack(&mut h, board, 1);
+    let (stack, tasks) = seeded_stack(&mut h, board, 1);
     h.exec(&StateCommand::DeleteBoard { board })
         .expect("deleted");
-    let journal_before = h.journal.clone();
     // A third-party write moves the tombstone's deleted clock.
     let mut diverged = h.disk.boards[&board].clone();
-    diverged.clocks.deleted = ts(h.now + 9_999);
+    diverged.clocks.deleted = forge_later_deleted_stamp(&mut h);
     h.disk.boards.insert(board, diverged);
     h.sync();
-    let diverged_state = h.disk.clone();
+
+    let outcome = h
+        .exec(&StateCommand::Undo)
+        .expect("an at-or-above stamp no longer refuses (C4)");
+    let crate::command::CommandOutcome::UndoneBoardRestored {
+        board: restored_board,
+        ..
+    } = outcome
+    else {
+        panic!("expected UndoneBoardRestored, got {outcome:?}");
+    };
+    assert_eq!(restored_board, board);
+    // The board is live again on the undo's own fresh stamp — the
+    // reversal — and the subtree is restored.
+    assert!(!h.disk.boards[&board].deleted);
+    assert_eq!(h.disk.boards[&board].clocks.deleted, ts(h.now));
+    assert!(!h.disk.stacks[&stack].deleted);
+    assert!(!h.disk.tasks[&tasks[0]].deleted);
+    assert_eq!(h.disk.stacks[&stack].title, "stack");
+}
+
+// ---- the 2026-12-14 board-delete undo restamp batch (C1+C4, #1617/#1645)
+
+/// S4a (the C4 relaxation): a peer's in-window delete of ONE member —
+/// its tombstone stamp strictly past the recorded watermark — no longer
+/// bricks the composite undo. The walk proceeds (at-or-above) and the
+/// restore's fresh stamps reverse the peer delete at the fold (ruling
+/// OD-C); the old exact-equality guard refused forever.
+#[test]
+fn undo_of_delete_board_proceeds_after_an_in_window_child_delete() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let (stack, tasks) = seeded_stack(&mut h, board, 2);
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    // The peer's tombstone lands on one member before the undo.
+    let mut diverged = h.disk.tasks[&tasks[0]].clone();
+    diverged.clocks.deleted = forge_later_deleted_stamp(&mut h);
+    h.disk.tasks.insert(tasks[0], diverged);
+    h.sync();
+
+    let outcome = h
+        .exec(&StateCommand::Undo)
+        .expect("an at-or-above member stamp no longer refuses (C4)");
+    let crate::command::CommandOutcome::UndoneBoardRestored {
+        board: restored, ..
+    } = outcome
+    else {
+        panic!("expected UndoneBoardRestored, got {outcome:?}");
+    };
+    assert_eq!(restored, board);
+    // The whole subtree is live again; the tampered member rides the
+    // restore verb's fresh stamp — the LWW reversal of the peer delete.
+    assert!(!h.disk.boards[&board].deleted);
+    assert_eq!(h.disk.boards[&board].clocks.deleted, ts(h.now));
+    assert!(!h.disk.stacks[&stack].deleted);
+    for task in &tasks {
+        assert!(!h.disk.tasks[task].deleted);
+    }
+    assert_eq!(h.disk.tasks[&tasks[0]].clocks.deleted, ts(h.now));
+}
+
+/// The Deck echo defect (report §3.2): a delete-push echo whose
+/// `last_modified` outran the local delete stamp advanced the board's
+/// `clocks.deleted` past the recorded watermark, and the old
+/// exact-equality guard refused the pushed-case undo forever. C4 admits
+/// at-or-above: the undo proceeds and restores unbound (OD-1).
+#[test]
+fn pushed_undo_of_delete_board_proceeds_after_an_echo_advanced_stamp() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let (stack, tasks) = seeded_stack(&mut h, board, 2);
+    let label = h.label(board);
+    let rule_task = tasks[0];
+    let rule_id = {
+        h.exec(&StateCommand::AddReminderRule {
+            task: rule_task,
+            offset: crate::reminders::ReminderOffset::before(chrono::TimeDelta::minutes(-30))
+                .expect("valid"),
+            at: None,
+            insistence: crate::reminders::Insistence::Normal,
+        })
+        .expect("rule");
+        *h.disk.reminders.rules.keys().next().expect("rule row")
+    };
+    bind_board(&mut h, board, stack, &tasks);
+    let pre_board = h.disk.boards[&board].clone();
+    let pre_stack = h.disk.stacks[&stack].clone();
+    let pre_label = h.disk.labels[&label].clone();
+    let pre_rule = h.disk.reminders.rules[&rule_id].clone();
+
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    // The push boundary lands: the delete op was delivered (the R-U9
+    // pass flips the flag; the op left the outbox).
+    {
+        let entry = h.disk.journal.entries.last_mut().expect("the delete entry");
+        entry.pushed = true;
+    }
+    h.disk
+        .outbox
+        .retain(|op| !matches!(op.op, crate::outbox::LocalOp::DeleteBoard(b) if b == board));
+    // The echo advances the tombstone past the recorded stamp the way
+    // `adopt_board_after_delete_push` would (merge.rs): the deleted
+    // clock maxes to the echo's `last_modified` and the binding clears.
+    let mut echoed = h.disk.boards[&board].clone();
+    let echo_stamp = forge_later_deleted_stamp(&mut h);
+    echoed.clocks.deleted = echo_stamp;
+    echoed.remote = None;
+    echoed.remote_seen = Some(echo_stamp);
+    h.disk.boards.insert(board, echoed);
+    h.sync();
+
+    let outcome = h
+        .exec(&StateCommand::Undo)
+        .expect("an echo-advanced stamp no longer refuses (C4)");
+    let crate::command::CommandOutcome::UndoneBoardRestored {
+        board: restored,
+        bound,
+        ..
+    } = outcome
+    else {
+        panic!("expected UndoneBoardRestored, got {outcome:?}");
+    };
+    assert_eq!(restored, board);
+    assert!(!bound, "a pushed undo restores the board UNBOUND (OD-1)");
+    let mut expected_board = pre_board.clone();
+    expected_board.remote = None;
+    expected_board.clocks.deleted = ts(h.now);
+    assert_eq!(h.disk.boards[&board], expected_board);
+    let mut expected_stack = pre_stack.clone();
+    expected_stack.deleted = false;
+    expected_stack.clocks.deleted = h.disk.stacks[&stack].clocks.deleted;
+    assert_eq!(h.disk.stacks[&stack], expected_stack);
+    let mut expected_label = pre_label.clone();
+    expected_label.deleted = false;
+    expected_label.clocks.deleted = h.disk.labels[&label].clocks.deleted;
+    assert_eq!(h.disk.labels[&label], expected_label);
+    for task in &tasks {
+        assert!(!h.disk.tasks[task].deleted);
+    }
+    assert_eq!(h.disk.reminders.rules[&rule_id], pre_rule);
+}
+
+/// The honest live-row refusal keeps its shape under C4: with the
+/// delete entry still the head, a board row that is live again — the
+/// repeat-undo / concurrent-restore state (a peer's wire undelete
+/// landed through sync) — has nothing left to undo and refuses typed
+/// with zero actions. The board-row twin of the child tombstone-stand
+/// pins below.
+#[test]
+fn undo_of_delete_board_refuses_when_the_board_is_already_live() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let (stack, tasks) = seeded_stack(&mut h, board, 1);
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    // The row is live again while the delete entry is still the head
+    // (the peer-restore posture; the repeat-undo state's row shape).
+    let mut resurrected = h.disk.boards[&board].clone();
+    resurrected.deleted = false;
+    h.disk.boards.insert(board, resurrected);
+    h.sync();
+    let live_state = h.disk.clone();
+
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the live board row refuses the undo");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            entity: crate::journal::JournalEntity::Board(entity),
+            field: crate::journal::UndoField::Deleted,
+        } if entity == board
+    ));
+    // Zero actions: the live state stood untouched.
+    assert_eq!(h.disk.boards[&board], live_state.boards[&board]);
+    assert_eq!(h.disk.stacks[&stack], live_state.stacks[&stack]);
+    assert_eq!(h.disk.tasks[&tasks[0]], live_state.tasks[&tasks[0]]);
+}
+
+/// The absent-row refusal keeps its shape under C4: a hard-removed
+/// board row (an external sweep / eviction) has nothing to restore —
+/// typed refusal, the same variant.
+#[test]
+fn undo_of_delete_board_refuses_when_the_board_row_is_absent() {
+    let mut h = Harness::new();
+    let board = h.board();
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    // The board row is hard-removed (an external sweep / eviction).
+    h.disk.boards.remove(&board);
+    h.sync();
     let err = h.exec(&StateCommand::Undo);
     assert!(matches!(
         err,
@@ -4295,12 +4510,90 @@ fn delete_board_undo_refuses_on_newer_foreign_board_write() {
             field: crate::journal::UndoField::Deleted,
         }) if entity == board
     ));
-    assert_eq!(h.disk.boards[&board], diverged_state.boards[&board]);
-    assert_eq!(
-        h.disk.stacks[&stack].deleted,
-        diverged_state.stacks[&stack].deleted
+}
+
+/// The `DeletedStack` twin of the in-window member delete (C4): one
+/// member's tombstone stamp strictly past the recorded watermark no
+/// longer bricks the stack composite — the walk proceeds at-or-above
+/// and the restore's fresh stamps reverse the peer delete (ruling
+/// OD-C); the old exact-equality guard refused forever.
+#[test]
+fn undo_of_a_deleted_stack_proceeds_after_an_in_window_task_delete() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let (stack, tasks) = seeded_stack(&mut h, board, 2);
+    h.exec(&StateCommand::DeleteStack { id: stack })
+        .expect("deleted");
+    // The peer's tombstone lands on one member before the undo.
+    let mut diverged = h.disk.tasks[&tasks[0]].clone();
+    diverged.clocks.deleted = forge_later_deleted_stamp(&mut h);
+    h.disk.tasks.insert(tasks[0], diverged);
+    h.sync();
+
+    h.exec(&StateCommand::Undo)
+        .expect("an at-or-above member stamp no longer refuses (C4)");
+    assert!(!h.disk.stacks[&stack].deleted);
+    for task in &tasks {
+        assert!(!h.disk.tasks[task].deleted);
+    }
+    assert_eq!(h.disk.tasks[&tasks[0]].clocks.deleted, ts(h.now));
+    assert_eq!(h.disk.stacks[&stack].title, "stack");
+}
+
+/// The undo → redo → undo consequence (the pair-of-laws posture,
+/// design §5 risk 5): the redo re-runs the delete cascade with FRESH
+/// tombstone stamps on the re-adopted entry (no new journal node — the
+/// recorded watermark stays the original delete's), so the row stands
+/// tombstoned on a stamp strictly above the recorded one. Under the
+/// new C4 law the second undo proceeds; the old exact-equality guard
+/// refused it permanently.
+#[test]
+fn undo_after_a_redo_proceeds_on_the_redos_own_stamps() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let (stack, tasks) = seeded_stack(&mut h, board, 2);
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let delete_entry = h.journal.head.expect("the delete entry");
+    let delete_stamp = h.disk.boards[&board].clocks.deleted;
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert!(!h.disk.boards[&board].deleted);
+
+    // The redo re-arms the consent ceremony; the confirmed exit
+    // re-runs the cascade with fresh stamps and re-adopts the entry.
+    let outcome = h
+        .exec(&StateCommand::Redo {
+            consent: RedoConsent::Confirmed,
+        })
+        .expect("the confirmed redo commits");
+    let CommandOutcome::Redone { entry } = outcome else {
+        panic!("expected Redone, got {outcome:?}");
+    };
+    assert_eq!(entry, delete_entry, "the redo branch is adopted");
+    assert!(h.disk.boards[&board].deleted, "the cascade re-ran");
+    assert_ne!(
+        h.disk.boards[&board].clocks.deleted, delete_stamp,
+        "the re-delete stamps a fresh tombstone clock"
     );
-    assert_eq!(h.journal, journal_before);
+
+    // The second undo: the row is tombstoned on the redo's own stamp
+    // (≥ the recorded watermark) — the walk proceeds.
+    let outcome = h
+        .exec(&StateCommand::Undo)
+        .expect("an at-or-above stamp on the re-adopted entry proceeds (C4)");
+    let crate::command::CommandOutcome::UndoneBoardRestored {
+        board: restored, ..
+    } = outcome
+    else {
+        panic!("expected UndoneBoardRestored, got {outcome:?}");
+    };
+    assert_eq!(restored, board);
+    assert!(!h.disk.boards[&board].deleted);
+    assert_eq!(h.disk.boards[&board].clocks.deleted, ts(h.now));
+    assert!(!h.disk.stacks[&stack].deleted);
+    for task in &tasks {
+        assert!(!h.disk.tasks[task].deleted);
+    }
 }
 
 #[test]

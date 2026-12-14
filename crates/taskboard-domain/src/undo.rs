@@ -2207,11 +2207,11 @@ fn synthesize_undo(
         InverseClass::DeletedStack => {
             // The composite restore (D-3): the entry's pre-images hold
             // the stack (before: `Some`) and every cascaded task. The
-            // watermark check is all-or-nothing over the whole set
-            // (D-3.1): the stack row must still exist, still be
-            // tombstoned, on the recorded `deleted` stamp — and every
-            // member likewise — before *any* inverse is returned, so a
-            // divergence refuses the whole line with zero actions.
+            // watermark check is all-or-nothing over the whole set:
+            // the stack row must still exist, still be tombstoned on
+            // a stamp at-or-above the recorded `deleted` one (a lower
+            // bound, not equality; 2026-12-14) — every member alike —
+            // before *any* inverse returns; a divergence refuses the whole line with zero actions.
             let Some(stack_id) = images.iter().find_map(|image| match image {
                 PreImage::Stack {
                     id,
@@ -2229,12 +2229,12 @@ fn synthesize_undo(
             let Some(current_stack) = app.stacks.get(&stack_id) else {
                 return Err(refuse(stack_entity, UndoField::Deleted));
             };
-            if !current_stack.deleted || current_stack.clocks.deleted != clocks.deleted {
+            if !current_stack.deleted || current_stack.clocks.deleted < clocks.deleted {
                 return Err(refuse(stack_entity, UndoField::Deleted));
             }
             // The members: exactly the entry's own pre-image set (D-4),
-            // in pre-image order; anything individually deleted or
-            // restored since diverges on its `deleted` stamp.
+            // in pre-image order; a member restored-since (live) or
+            // absent refuses; any at-or-above tombstone reconciles.
             let mut inverses = vec![StateCommand::RestoreStack { id: stack_id }];
             for image in images {
                 let PreImage::Task {
@@ -2252,7 +2252,7 @@ fn synthesize_undo(
                 let Some(current) = app.tasks.get(id) else {
                     return Err(refuse(entity, UndoField::Deleted));
                 };
-                if !current.deleted || current.clocks.deleted != clocks.deleted {
+                if !current.deleted || current.clocks.deleted < clocks.deleted {
                     return Err(refuse(entity, UndoField::Deleted));
                 }
                 inverses.push(StateCommand::RestoreTask {
@@ -2267,8 +2267,9 @@ fn synthesize_undo(
             // §2.2): the same all-or-nothing `deleted`-stamp walk as
             // `DeletedStack`, at board grain — the board row and every
             // cascaded stack / task / label must still stand tombstoned
-            // on the recorded stamps before ANY inverse is returned, so
-            // a divergence refuses the whole line with zero actions.
+            // on stamps at-or-above the recorded ones (a lower bound,
+            // not equality; 2026-12-14) before ANY inverse is returned,
+            // so a divergence refuses the whole line with zero actions.
             // The board's own row is restored action-level in
             // `plan_undo` (no `RestoreBoard` verb exists — the #900
             // action-level precedent; binding kept pre-push, unbound
@@ -2277,8 +2278,7 @@ fn synthesize_undo(
             // (stacks, then tasks, then labels). Rule rows carry no
             // stamps (D19): the `plan_undo` resurrect's divergence
             // guard is the owning task's watermark, and the tasks are
-            // restored first in this same batch — that ordering is
-            // load-bearing.
+            // restored first in this same batch — ordering is load-bearing.
             let Some(board_id) = images.iter().find_map(|image| match image {
                 PreImage::Board {
                     id,
@@ -2295,7 +2295,7 @@ fn synthesize_undo(
             let Some(current_board) = app.boards.get(&board_id) else {
                 return Err(refuse(board_entity, UndoField::Deleted));
             };
-            if !current_board.deleted || current_board.clocks.deleted != clocks.deleted {
+            if !current_board.deleted || current_board.clocks.deleted < clocks.deleted {
                 return Err(refuse(board_entity, UndoField::Deleted));
             }
             let mut inverses = Vec::new();
@@ -2315,7 +2315,7 @@ fn synthesize_undo(
                 let Some(current) = app.stacks.get(id) else {
                     return Err(refuse(entity, UndoField::Deleted));
                 };
-                if !current.deleted || current.clocks.deleted != stack_clocks.deleted {
+                if !current.deleted || current.clocks.deleted < stack_clocks.deleted {
                     return Err(refuse(entity, UndoField::Deleted));
                 }
                 inverses.push(StateCommand::RestoreStack { id: *id });
@@ -2336,7 +2336,7 @@ fn synthesize_undo(
                 let Some(current) = app.tasks.get(id) else {
                     return Err(refuse(entity, UndoField::Deleted));
                 };
-                if !current.deleted || current.clocks.deleted != clocks.deleted {
+                if !current.deleted || current.clocks.deleted < clocks.deleted {
                     return Err(refuse(entity, UndoField::Deleted));
                 }
                 inverses.push(StateCommand::RestoreTask {
@@ -2359,7 +2359,7 @@ fn synthesize_undo(
                 let Some(current) = app.labels.get(id) else {
                     return Err(refuse(entity, UndoField::Deleted));
                 };
-                if !current.deleted || current.clocks.deleted != label_clocks.deleted {
+                if !current.deleted || current.clocks.deleted < label_clocks.deleted {
                     return Err(refuse(entity, UndoField::Deleted));
                 }
                 inverses.push(StateCommand::RestoreLabel { id: *id });
