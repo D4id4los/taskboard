@@ -323,3 +323,34 @@ zombie tasks reappearing after every sync", "Resurrect-as-new-card is
 backlogged") are superseded — the zombie fear stays dead for *synced*
 cards (guard 1: tombstones never resurrect), and the backlog item is
 implemented by this amendment.
+
+* Amendment 2026-12-14 — the undo is the restore verb (#1617/#1645)
+
+**Amendment 2026-12-14 (board-delete undo, #1617/#1645, operator
+ruling 2026-12-14):** the *Tombstone defense* sentence "the tombstone
+never clears without an explicit restore verb (none exists)" is
+superseded — the undo IS the restore verb: the composite
+=InverseClass::DeletedBoard= restore re-creates the board row with its
+VALUES verbatim and a FRESH =(clock, author)= liveness stamp
+(=clocks.deleted = now=, =authors.deleted = author=, minted at restore
+time from the injected clock and the acting actor — change C1 of the
+accepted design). The fresh stamp beats older tombstones at every
+layer that duels =deleted= by clock (the board row's engine write, the
+files-lane wire fold, the files-lane ingest), which is what kills the
+restoring device's self-revert. The Echo paragraph stands:
+=adopt_board_after_delete_push= still advances the deleted clock and
+clears the binding — what changes is that a subsequent undo is no
+longer refused by the advanced stamp. The undo's own watermark guard
+narrows from exact stamp equality to a lower bound (change C4): it
+refuses only when a pre-imaged row is absent, live again (the
+repeat-undo / concurrent-restore state), or — defensively, unreachable
+by tombstone-merge monotonicity — tombstoned on a strictly older
+stamp; any at-or-above tombstone (an echo-advanced push echo, a later
+peer delete) is the same liveness episode and the restore's fresh
+stamp reconciles it by LWW, silently (rulings OD-A/OD-C — no conflict
+UI, no receipt). Design:
+=.artifacts/plans/2026-12-14-board-delete-undo-no-loss-design-plan.md=
+(§2 C1/C4); chunk-1 plan:
+=.artifacts/plans/2026-12-14-board-delete-undo-chunk1-restamp-guard-plan.md=.
+The single-entity delete-undo walks (=DeleteTask=, =DeleteLabel=,
+=DeleteHabit=) keep exact-equality guards in this chunk.
