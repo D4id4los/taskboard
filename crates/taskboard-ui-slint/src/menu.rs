@@ -1321,6 +1321,12 @@ mod tests {
             ActionId::MenuPrevious,
             ActionId::MenuInvoke,
             ActionId::MenuDismiss,
+            // Dated absorption 2026-12-14 (#1789): the arrow-nav
+            // grammar's trio joined group-less — menu-scoped motion
+            // verbs (the quartet above's siblings).
+            ActionId::MenuSubmenuOpen,
+            ActionId::MenuLevelBack,
+            ActionId::MenuToggle,
             ActionId::StatusHolderKill,
             ActionId::StatusLockForceUnlock,
             ActionId::StatusDaemonRestart,

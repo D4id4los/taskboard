@@ -187,6 +187,12 @@ enum EK {
     CloseMenu,
     MenuBack,
     MenuNext,
+    /// The arrow-nav grammar's keys (#1789): pure menu navigation,
+    /// the matrix never sees a flow interaction (the menu-family
+    /// keys' pattern — the class cells decide).
+    MenuSubmenuOpen,
+    MenuLevelBack,
+    MenuToggleSelected,
     /// The notification verbs' placement (the menu family's letter;
     /// the matrix never sees them — `apply_effect` applies first).
     NotificationVerb,
@@ -315,6 +321,11 @@ fn key_of(effect: &UiEffect) -> EK {
         UiEffect::CloseMenu => EK::CloseMenu,
         UiEffect::MenuBack => EK::MenuBack,
         UiEffect::MenuNext => EK::MenuNext,
+        // The arrow-nav grammar (#1789): the menu family's placement
+        // (no flow interaction; the class cells decide).
+        UiEffect::MenuSubmenuOpen => EK::MenuSubmenuOpen,
+        UiEffect::MenuLevelBack => EK::MenuLevelBack,
+        UiEffect::MenuToggleSelected => EK::MenuToggleSelected,
         // The notification verbs ride the menu family's placement:
         // applied in `apply_effect` before the table — the matrix
         // never sees them (the menu-family keys' pattern).
@@ -1694,6 +1705,11 @@ fn all_effects(fx: &Fixture) -> Vec<UiEffect> {
         UiEffect::MenuBack,
         UiEffect::MenuNext,
         UiEffect::MenuPrevious,
+        // The arrow-nav grammar (#1789): pure menu navigation, the
+        // cursor motion rows' siblings (zero commands on every flow).
+        UiEffect::MenuSubmenuOpen,
+        UiEffect::MenuLevelBack,
+        UiEffect::MenuToggleSelected,
         UiEffect::FocusToday,
         UiEffect::OpenInbox,
         UiEffect::BeginCapture,
@@ -3211,6 +3227,11 @@ fn dismiss_class(effect: &UiEffect) -> DismissClass {
         UiEffect::Exit
         | UiEffect::MenuNext
         | UiEffect::MenuPrevious
+        // The arrow-nav grammar (#1789): pure menu navigation — no
+        // anchor moves (the cursor motion rows' Survive row).
+        | UiEffect::MenuSubmenuOpen
+        | UiEffect::MenuLevelBack
+        | UiEffect::MenuToggleSelected
         | UiEffect::SetMode(_)
         | UiEffect::FocusNext
         | UiEffect::FocusPrev
@@ -3390,6 +3411,11 @@ fn walk_effects(fx: &Fixture, second: BoardId) -> Vec<UiEffect> {
         UiEffect::Exit,
         UiEffect::MenuNext,
         UiEffect::MenuPrevious,
+        // The arrow-nav grammar (#1789): pure menu navigation — the
+        // tooltip survives (the cursor motion rows' siblings).
+        UiEffect::MenuSubmenuOpen,
+        UiEffect::MenuLevelBack,
+        UiEffect::MenuToggleSelected,
         UiEffect::SetMode(Mode::Normal),
         UiEffect::SetMode(Mode::Insert),
         UiEffect::FocusNext,

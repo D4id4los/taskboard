@@ -572,11 +572,20 @@ expression: rows
             - Escape
           action: menu.dismiss
         - sequence:
+            - Space
+          action: menu.toggle
+        - sequence:
             - Up
           action: menu.previous
         - sequence:
             - Down
           action: menu.next
+        - sequence:
+            - Left
+          action: menu.level-back
+        - sequence:
+            - Right
+          action: menu.submenu-open
     - context: palette
       bindings:
         - sequence:
@@ -1487,6 +1496,15 @@ expression: rows
             - Escape
           action: menu.dismiss
         - sequence:
+            - Space
+          action: menu.toggle
+        - sequence:
+            - Ctrl+b
+          action: menu.level-back
+        - sequence:
+            - Ctrl+f
+          action: menu.submenu-open
+        - sequence:
             - Ctrl+g
           action: menu.dismiss
         - sequence:
@@ -1495,6 +1513,12 @@ expression: rows
         - sequence:
             - Ctrl+p
           action: menu.previous
+        - sequence:
+            - Left
+          action: menu.level-back
+        - sequence:
+            - Right
+          action: menu.submenu-open
     - context: palette
       bindings:
         - sequence:
@@ -2022,11 +2046,26 @@ expression: rows
             - Escape
           action: menu.dismiss
         - sequence:
+            - Space
+          action: menu.toggle
+        - sequence:
+            - h
+          action: menu.level-back
+        - sequence:
             - j
           action: menu.next
         - sequence:
             - k
           action: menu.previous
+        - sequence:
+            - l
+          action: menu.submenu-open
+        - sequence:
+            - Left
+          action: menu.level-back
+        - sequence:
+            - Right
+          action: menu.submenu-open
     - context: palette
       bindings:
         - sequence:

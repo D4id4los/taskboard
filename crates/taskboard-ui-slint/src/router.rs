@@ -112,6 +112,18 @@ pub enum UiEffect {
     MenuBack,
     MenuNext,
     MenuPrevious,
+    /// Open the submenu of the menu row under the cursor (#1789): a
+    /// parent-row-only opener — the adapter's arm absorbs the stroke
+    /// when no parent row holds the cursor (the strict no-op).
+    MenuSubmenuOpen,
+    /// Step back from an open submenu to the root page (#1789): the
+    /// menu stays open, the root cursor restores onto the parent row;
+    /// a strict no-op at the root page.
+    MenuLevelBack,
+    /// The focused toggleable menu row's in-place toggle (#1789): the
+    /// `Labels ▸` page's live label toggles; every other row is
+    /// absorbed by the adapter's arm.
+    MenuToggleSelected,
     /// The notification surface's per-verb dispatch (US-6/W-6, D-N1):
     /// routed over the walk's selected row — the adapter applies the
     /// exact seam body the row's button callback runs (the click ≡
@@ -661,6 +673,12 @@ impl UiEffect {
             | Self::MenuBack
             | Self::MenuNext
             | Self::MenuPrevious
+            // The arrow-nav grammar (#1789): pure menu navigation —
+            // the menu family's letter (no anchor moves, no flow
+            // settles).
+            | Self::MenuSubmenuOpen
+            | Self::MenuLevelBack
+            | Self::MenuToggleSelected
             | Self::InvokeSelected
             // The notification verbs ride the menu family's letter:
             // applied in `apply_effect` before the table (the
@@ -1616,6 +1634,11 @@ impl ActionRouter {
             // level. The full close is the dismissal layer's and the
             // toggle's — the adapter applies `CloseMenu` directly.
             ActionId::MenuDismiss => DispatchOutcome::UiEffect(UiEffect::MenuBack),
+            // The arrow-nav grammar (#1789): pure menu navigation,
+            // one effect per verb (the cursor quartet's siblings).
+            ActionId::MenuSubmenuOpen => DispatchOutcome::UiEffect(UiEffect::MenuSubmenuOpen),
+            ActionId::MenuLevelBack => DispatchOutcome::UiEffect(UiEffect::MenuLevelBack),
+            ActionId::MenuToggle => DispatchOutcome::UiEffect(UiEffect::MenuToggleSelected),
             // Mode flips (D10): ordinary ui-internal actions.
             ActionId::ModeInsert => DispatchOutcome::UiEffect(UiEffect::SetMode(Mode::Insert)),
             ActionId::ModeNormal => DispatchOutcome::UiEffect(UiEffect::SetMode(Mode::Normal)),
@@ -3530,6 +3553,21 @@ mod tests {
         assert_eq!(
             ActionRouter::dispatch(ActionId::MenuNext, &ctx),
             DispatchOutcome::UiEffect(UiEffect::MenuNext)
+        );
+        assert_eq!(
+            ActionRouter::dispatch(ActionId::MenuSubmenuOpen, &ctx),
+            DispatchOutcome::UiEffect(UiEffect::MenuSubmenuOpen),
+            "menu.submenu-open routes its own effect (#1789)"
+        );
+        assert_eq!(
+            ActionRouter::dispatch(ActionId::MenuLevelBack, &ctx),
+            DispatchOutcome::UiEffect(UiEffect::MenuLevelBack),
+            "menu.level-back routes its own effect (#1789)"
+        );
+        assert_eq!(
+            ActionRouter::dispatch(ActionId::MenuToggle, &ctx),
+            DispatchOutcome::UiEffect(UiEffect::MenuToggleSelected),
+            "menu.toggle routes the toggle-selected effect (#1789)"
         );
         assert_eq!(
             ActionRouter::dispatch(ActionId::ModeInsert, &ctx),

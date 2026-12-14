@@ -618,6 +618,12 @@ mod tests {
             ActionId::MenuPrevious,
             ActionId::MenuInvoke,
             ActionId::MenuDismiss,
+            // The arrow-nav grammar (#1789, the 2026-12-13 ruling):
+            // bound in every preset's `ContextId::Menu` (the
+            // no-second-class gate).
+            ActionId::MenuSubmenuOpen,
+            ActionId::MenuLevelBack,
+            ActionId::MenuToggle,
             // Round-1 chunk 3 (D28b): the settings opener ships bound
             // in every preset (global) and closes via Escape in the
             // Settings context.
@@ -674,6 +680,89 @@ mod tests {
             Preset::Vi.rows().iter().map(|(a, _, _)| *a).collect();
         for verb in [ActionId::ModeInsert, ActionId::ModeNormal] {
             assert!(vi_bound.contains(&verb), "vi misses {verb}");
+        }
+    }
+
+    /// #1789 (the arrow-nav ruling, 2026-12-13): every preset binds
+    /// the menu arrow grammar in `ContextId::Menu` — `Right` opens a
+    /// parent row, `Left` steps back, `Space` toggles, with the Vi
+    /// `l`/`h` and Emacs `Ctrl+f`/`Ctrl+b` twins — and none of the
+    /// seven strokes resolves to a menu arrow-nav action in the
+    /// Palette or Focus-Mode chains (the overlays' text inputs own
+    /// them, R-5).
+    #[test]
+    fn every_preset_binds_menu_arrow_nav_and_keeps_palette_focus_isolated() {
+        const NAV_ACTIONS: [ActionId; 3] = [
+            ActionId::MenuSubmenuOpen,
+            ActionId::MenuLevelBack,
+            ActionId::MenuToggle,
+        ];
+        const OVERLAY_STROKES: [&str; 7] = ["Left", "Right", "Space", "h", "l", "Ctrl+b", "Ctrl+f"];
+        for preset in [Preset::Standard, Preset::Emacs, Preset::Vi] {
+            let keymap = Keymap::from_preset(preset);
+            let menu_chain = [ContextId::Menu];
+            let resolved = |spelling: &str| {
+                let seq = stroke::parse(spelling).expect("a preset spelling parses");
+                keymap.resolve(&menu_chain, &[seq])
+            };
+            assert_eq!(
+                resolved("Right"),
+                Some(ActionId::MenuSubmenuOpen),
+                "{preset:?}: Right opens parent rows"
+            );
+            assert_eq!(
+                resolved("Left"),
+                Some(ActionId::MenuLevelBack),
+                "{preset:?}: Left steps back"
+            );
+            assert_eq!(
+                resolved("Space"),
+                Some(ActionId::MenuToggle),
+                "{preset:?}: Space toggles"
+            );
+            if preset == Preset::Vi {
+                assert_eq!(
+                    resolved("l"),
+                    Some(ActionId::MenuSubmenuOpen),
+                    "vi: l is the Right twin"
+                );
+                assert_eq!(
+                    resolved("h"),
+                    Some(ActionId::MenuLevelBack),
+                    "vi: h is the Left twin"
+                );
+            }
+            if preset == Preset::Emacs {
+                assert_eq!(
+                    resolved("Ctrl+f"),
+                    Some(ActionId::MenuSubmenuOpen),
+                    "emacs: C-f is the Right twin"
+                );
+                assert_eq!(
+                    resolved("Ctrl+b"),
+                    Some(ActionId::MenuLevelBack),
+                    "emacs: C-b is the Left twin"
+                );
+            }
+
+            // The isolation (R-5): the overlays' total chains never
+            // resolve one of the three new actions for any of the
+            // seven strokes.
+            for chain in [
+                &[ContextId::Palette, ContextId::ViInsert, ContextId::Global][..],
+                &[ContextId::FocusMode, ContextId::ViInsert, ContextId::Global][..],
+            ] {
+                for spelling in OVERLAY_STROKES {
+                    let seq = stroke::parse(spelling).expect("a preset spelling parses");
+                    let action = keymap.resolve(chain, &[seq]);
+                    assert!(
+                        !matches!(action, Some(a) if NAV_ACTIONS.contains(&a)),
+                        "{preset:?}: {spelling} in the {chain:?} chain must \
+                         never resolve to a menu arrow-nav action, got \
+                         {action:?}"
+                    );
+                }
+            }
         }
     }
 

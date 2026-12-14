@@ -1298,9 +1298,23 @@ fn the_menu_host_carries_the_c4_deadspace_knob_gated_off_in_compact_mode() {
     let back_block = block_after(&shell_rs, back_at);
     let back_body = &shell_rs.text[back_block.0..back_block.1];
     assert!(
-        back_body.contains("self.menu.task_group = None;")
-            && back_body.contains("self.menu.active_group = None;"),
-        "UiEffect::MenuBack clears both task_group and active_group"
+        back_body.contains("self.step_menu_back_if_submenu(menu_len)"),
+        "UiEffect::MenuBack steps down through the shared rung"
+    );
+    // #1789: the step-down rung moved into the shared helper (the
+    // arrow-nav `MenuLevelBack` rides the SAME rung, root no-op
+    // aside) — the invariant lives there now: the rung clears both
+    // group kinds, whatever arm calls it.
+    let rung_at = shell_rs
+        .text
+        .find("fn step_menu_back_if_submenu")
+        .expect("the shared step-down rung exists in shell.rs");
+    let rung_block = block_after(&shell_rs, rung_at);
+    let rung_body = &shell_rs.text[rung_block.0..rung_block.1];
+    assert!(
+        rung_body.contains("self.menu.task_group = None;")
+            && rung_body.contains("self.menu.active_group = None;"),
+        "the step-down rung clears both task_group and active_group"
     );
 }
 

@@ -62,6 +62,7 @@ impl Preset {
                 ALARM_WINDOW_ROWS,
                 NOTIFICATION_ROWS,
                 MODAL_DISMISS_ROWS,
+                MENU_SUBMENU_ROWS,
             ]),
             Self::Emacs => chained(&[
                 EMACS_S0,
@@ -80,6 +81,7 @@ impl Preset {
                 NOTIFICATION_ROWS,
                 EMACS_MODAL_DISMISS_ROWS,
                 MODAL_DISMISS_ROWS,
+                MENU_SUBMENU_ROWS,
             ]),
             Self::Vi => chained(&[
                 VI_S0,
@@ -101,6 +103,7 @@ impl Preset {
                 LABELS_CONTROL_WALK_ROWS,
                 BOARD_COLOUR_CONTROL_WALK_ROWS,
                 MODAL_DISMISS_ROWS,
+                MENU_SUBMENU_ROWS,
             ]),
         }
     }
@@ -519,6 +522,16 @@ const EMACS_MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
         ContextId::BoardColorPick,
         &["Ctrl+g"],
     ),
+];
+
+/// Arrow-key submenu navigation + Space toggle rows shared by all
+/// three presets in `ContextId::Menu` (#1789, operator ruling
+/// 2026-12-13). Scoped strictly to `ContextId::Menu` so `Palette`
+/// and `FocusMode` text inputs never intercept Left/Right/Space.
+const MENU_SUBMENU_ROWS: &[(ActionId, ContextId, &[&str])] = &[
+    (ActionId::MenuSubmenuOpen, ContextId::Menu, &["Right"]),
+    (ActionId::MenuLevelBack, ContextId::Menu, &["Left"]),
+    (ActionId::MenuToggle, ContextId::Menu, &["Space"]),
 ];
 
 /// The preset chain (the parts in the resolver's row order — the
@@ -1693,6 +1706,12 @@ static EMACS_S1: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::MenuInvoke, ContextId::Menu, &["Return"]),
     (ActionId::MenuDismiss, ContextId::Menu, &["Ctrl+g"]),
     (ActionId::MenuDismiss, ContextId::Menu, &["Escape"]),
+    // The arrow-nav twins (#1789, the 2026-12-13 ruling): C-f opens
+    // the focused parent row's page, C-b steps back (the isearch
+    // family's letter, menu-scoped so the palette's field never
+    // sees it).
+    (ActionId::MenuSubmenuOpen, ContextId::Menu, &["Ctrl+f"]),
+    (ActionId::MenuLevelBack, ContextId::Menu, &["Ctrl+b"]),
     // UndoPicker (#1693, Batch 2a ruling 8b): the Emacs menu vocabulary;
     // both Ctrl+g and Escape dismiss.
     (ActionId::MenuNext, ContextId::UndoPicker, &["Ctrl+n"]),
@@ -2035,6 +2054,11 @@ static VI_S0B: &[(ActionId, ContextId, &[&str])] = &[
     (ActionId::MenuPrevious, ContextId::Menu, &["k"]),
     (ActionId::MenuInvoke, ContextId::Menu, &["Return"]),
     (ActionId::MenuDismiss, ContextId::Menu, &["Escape"]),
+    // The arrow-nav twins (#1789, the 2026-12-13 ruling): vim's
+    // horizontal motions, menu-scoped (the palette's field never
+    // sees them — the palette rides arrows, its comment below).
+    (ActionId::MenuSubmenuOpen, ContextId::Menu, &["l"]),
+    (ActionId::MenuLevelBack, ContextId::Menu, &["h"]),
     // UndoPicker (#1693, Batch 2a ruling 8b): the Vi menu vocabulary.
     (ActionId::MenuNext, ContextId::UndoPicker, &["j"]),
     (ActionId::MenuPrevious, ContextId::UndoPicker, &["k"]),

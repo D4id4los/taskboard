@@ -790,6 +790,17 @@ pub enum ActionId {
     MenuPrevious,
     MenuInvoke,
     MenuDismiss,
+    /// Open the submenu of the menu row under the cursor (#1789, the
+    /// 2026-12-13 ruling): parent rows only — a leaf or toggle row
+    /// absorbs the stroke (the strict no-op).
+    MenuSubmenuOpen,
+    /// Step back from an open submenu to the root page with the root
+    /// cursor restored (#1789); a strict no-op at the root — only the
+    /// dismissal grammar closes from there.
+    MenuLevelBack,
+    /// Toggle the focused toggleable menu row in place (#1789): the
+    /// `Labels ▸` page's live toggles — every other row absorbs it.
+    MenuToggle,
     ModeInsert,
     ModeNormal,
     PickerLeft,
@@ -1031,6 +1042,9 @@ impl ActionId {
             Self::MenuPrevious => "menu.previous",
             Self::MenuInvoke => "menu.invoke",
             Self::MenuDismiss => "menu.dismiss",
+            Self::MenuSubmenuOpen => "menu.submenu-open",
+            Self::MenuLevelBack => "menu.level-back",
+            Self::MenuToggle => "menu.toggle",
             Self::ModeInsert => "mode.insert",
             Self::ModeNormal => "mode.normal",
             Self::PickerLeft => "picker.left",
@@ -3238,6 +3252,40 @@ pub const REGISTRY: &[ActionEntry] = &[
         description: "Steps the menu back one level, or closes it at the top level.",
         menu_group: None,
     },
+    // The arrow-nav grammar (#1789, the 2026-12-13 ruling): scoped
+    // STRICTLY to `ContextId::Menu` so the Palette and Focus-Mode
+    // text inputs never intercept Left/Right/Space (R-5). Group-less
+    // rows — the menu.rs census carries them.
+    ActionEntry {
+        id: ActionId::MenuSubmenuOpen,
+        label: "Open submenu",
+        contexts: &[ContextId::Menu],
+        category: Category::Menu,
+        enabled: true,
+        menu_rank: 900,
+        description: "Opens the submenu of the menu row under the cursor.",
+        menu_group: None,
+    },
+    ActionEntry {
+        id: ActionId::MenuLevelBack,
+        label: "Step back in menu",
+        contexts: &[ContextId::Menu],
+        category: Category::Menu,
+        enabled: true,
+        menu_rank: 900,
+        description: "Returns from an open submenu to the menu's root page without closing the menu.",
+        menu_group: None,
+    },
+    ActionEntry {
+        id: ActionId::MenuToggle,
+        label: "Toggle menu item",
+        contexts: &[ContextId::Menu],
+        category: Category::Menu,
+        enabled: true,
+        menu_rank: 900,
+        description: "Toggles the focused toggleable menu row in place without closing the menu.",
+        menu_group: None,
+    },
     ActionEntry {
         id: ActionId::ModeInsert,
         label: "Enter insert mode",
@@ -3447,6 +3495,10 @@ mod tests {
             ActionId::MenuPrevious,
             ActionId::MenuInvoke,
             ActionId::MenuDismiss,
+            // The arrow-nav grammar (#1789).
+            ActionId::MenuSubmenuOpen,
+            ActionId::MenuLevelBack,
+            ActionId::MenuToggle,
             ActionId::ModeInsert,
             ActionId::ModeNormal,
             ActionId::PickerLeft,

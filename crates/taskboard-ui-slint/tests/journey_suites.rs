@@ -21,6 +21,8 @@ mod support;
 /// platform per process; see #1016).
 pub(crate) const HEADLESS_RENDERER: bool = true;
 
+#[path = "journeys/action_menu_arrow_nav_journeys.rs"]
+mod action_menu_arrow_nav_journeys;
 #[path = "journeys/action_roundup_and_walk_journeys.rs"]
 mod action_roundup_and_walk_journeys;
 #[path = "journeys/batch2a_undo_tracking_journeys.rs"]

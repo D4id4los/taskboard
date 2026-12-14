@@ -188,14 +188,11 @@ impl Adapter {
                     // Checked first to match `scope_stack` precedence: a
                     // hamburger menu opened over another overlay closes
                     // before the overlay underneath.
-                    let was_submenu = self.active_submenu().is_some();
-                    self.shell.apply(&effect, self.root_entries.len());
-                    if was_submenu {
+                    if self.active_submenu().is_some() {
                         // Restored to the root page: the active page is
-                        // the root page again.
-                        self.menu_entries = self.root_entries.clone();
-                        self.sync_menu_models(window);
-                        self.finish_mutation(window);
+                        // the root page again (the shared step-down —
+                        // the arrow-nav level-back's funnel, #1789).
+                        self.step_menu_level_back(window);
                     } else {
                         // The ladder's close leg (#1115): the root's
                         // MenuBack is the full close — it funnels
@@ -268,6 +265,40 @@ impl Adapter {
                     self.settings_remove_cancelled(window);
                 } else {
                     self.apply_close_menu(window);
+                }
+            }
+            UiEffect::MenuLevelBack => {
+                // The arrow-nav level-back (#1789): the same step-down
+                // funnel the Escape ladder's submenu legs ride, but a
+                // strict no-op everywhere else — the root page NEVER
+                // closes (only the dismissal grammar does), and a
+                // closed menu absorbs the stroke.
+                if self.shell.menu.open && self.active_submenu().is_some() {
+                    self.step_menu_level_back(window);
+                }
+            }
+            UiEffect::MenuSubmenuOpen => {
+                // The arrow-nav opener (#1789): parent rows only — a
+                // leaf or toggle row under the cursor absorbs the
+                // stroke (the strict no-op; nothing activates).
+                if let Some(index) = self.shell.selected_entry()
+                    && let Some(sub) = self.menu_entries.get(index).and_then(|e| e.submenu)
+                {
+                    self.activate_submenu(window, sub);
+                }
+            }
+            UiEffect::MenuToggleSelected => {
+                // The arrow-nav toggle (#1789): the `Labels ▸` page's
+                // live toggles — the same funnel `Return` rides
+                // (`invoke_entry`'s labels arm). Every other row
+                // absorbs the stroke; kiosk refuses typed inside
+                // `toggle_menu_label`.
+                if self.shell.menu.open
+                    && self.shell.menu.task_group == Some(crate::menu::TaskMenuGroup::Labels)
+                    && let Some(index) = self.shell.selected_entry()
+                    && let Some(&label) = self.menu_label_ids.get(index)
+                {
+                    self.toggle_menu_label(window, label);
                 }
             }
             UiEffect::NotificationVerb(verb) => {
@@ -631,6 +662,22 @@ impl Adapter {
         // The direct callers (toggle, dismissal layer, mouse invoke)
         // bypass `route`'s trailing sync; the shared helper keeps the
         // globals identical to it (r2 D12).
+        self.finish_mutation(window);
+    }
+
+    /// The open submenu's step-down to the root page (#1789): the
+    /// shell's rung (the Escape ladder's submenu legs) plus the
+    /// adapter's page restore — the root entries back into the active
+    /// page model and the Labels side table cleared with the page it
+    /// indexed (the `apply_close_menu` hygiene's step-down twin; the
+    /// menu stays open, so the habit-confirm staging deliberately
+    /// does NOT disarm — that law stays close-only).
+    pub(in crate::adapter) fn step_menu_level_back(&mut self, window: &AppWindow) {
+        self.shell
+            .apply(&UiEffect::MenuLevelBack, self.root_entries.len());
+        self.menu_entries = self.root_entries.clone();
+        self.menu_label_ids.clear();
+        self.sync_menu_models(window);
         self.finish_mutation(window);
     }
 

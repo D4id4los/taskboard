@@ -1811,6 +1811,33 @@ expression: rows
   menu_rank: 900
   description: "Steps the menu back one level, or closes it at the top level."
   menu_group: ~
+- id: menu.submenu-open
+  label: Open submenu
+  contexts:
+    - menu
+  category: menu
+  enabled: true
+  menu_rank: 900
+  description: Opens the submenu of the menu row under the cursor.
+  menu_group: ~
+- id: menu.level-back
+  label: Step back in menu
+  contexts:
+    - menu
+  category: menu
+  enabled: true
+  menu_rank: 900
+  description: "Returns from an open submenu to the menu's root page without closing the menu."
+  menu_group: ~
+- id: menu.toggle
+  label: Toggle menu item
+  contexts:
+    - menu
+  category: menu
+  enabled: true
+  menu_rank: 900
+  description: Toggles the focused toggleable menu row in place without closing the menu.
+  menu_group: ~
 - id: mode.insert
   label: Enter insert mode
   contexts:
