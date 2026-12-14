@@ -1,6 +1,10 @@
-# [Design Plan — DESIGN, awaiting operator rulings] Board-delete undo with zero data loss (#1617, #1645)
+# [Design Plan — ACCEPTED] Board-delete undo with zero data loss (#1617, #1645)
 
 - **Date**: 2026-12-14
+- **Status**: **ACCEPTED — operator ruling 2026-12-14** ("I approve
+  your board delete undo design as recommended", recorded on #1617 and
+  #1645): every §6 decision is taken as recommended (A–F). The §7 chunk
+  list is dispatchable.
 - **Kind**: design-stage proposal — the recommended design, its
   behaviour per interleaving, cost, risks, rejected alternatives, and
   the decisions that are genuinely the operator's. No code. **The chunk
