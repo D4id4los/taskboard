@@ -28,6 +28,9 @@ tracing-subscriber = { workspace = true, optional = true }
 [dev-dependencies]
 proptest.workspace = true
 serde_json.workspace = true
+# The #1533 recorder layer's registry (unit tests of the watch emitters
+# assert typed levels + structured fields through it, no log text).
+tracing-subscriber.workspace = true
 
 [features]
 test-support = ["dep:proptest", "dep:tracing-subscriber"]

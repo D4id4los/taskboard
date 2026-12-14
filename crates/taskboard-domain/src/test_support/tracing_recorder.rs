@@ -28,12 +28,26 @@ pub struct SpanRecord {
 /// One observed event's fields (keyed; values rendered via `Debug`).
 pub type EventRecord = BTreeMap<String, String>;
 
+/// One observed event: its level plus the field map. The level-aware
+/// view the watch-metric tests assert on (`tracing::Level`, never log
+/// text).
+#[derive(Debug, Clone)]
+pub struct RecordedEvent {
+    /// The event's level (`DEBUG`/`INFO`/`WARN`/...).
+    pub level: tracing::Level,
+    /// The event's fields, keyed; values rendered as strings.
+    pub fields: EventRecord,
+}
+
 /// A `Visit` that renders every field kind into its string form.
 struct FieldCollector(BTreeMap<String, String>);
 
 impl Visit for FieldCollector {
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
         self.0.insert(field.name().to_owned(), format!("{value:?}"));
+    }
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        self.0.insert(field.name().to_owned(), value.to_string());
     }
     fn record_i64(&mut self, field: &Field, value: i64) {
         self.0.insert(field.name().to_owned(), value.to_string());
@@ -54,6 +68,8 @@ impl Visit for FieldCollector {
 pub struct TracingRecorder {
     pub spans: Arc<Mutex<Vec<SpanRecord>>>,
     pub events: Arc<Mutex<Vec<EventRecord>>>,
+    /// The level-aware view, recorded alongside [`Self::events`].
+    pub recorded_events: Arc<Mutex<Vec<RecordedEvent>>>,
 }
 
 impl TracingRecorder {
@@ -75,6 +91,16 @@ impl TracingRecorder {
     #[must_use]
     pub fn events(&self) -> Vec<EventRecord> {
         self.events.lock().expect("recorder lock").clone()
+    }
+
+    /// Every observed event with its `tracing::Level`, oldest first.
+    ///
+    /// # Panics
+    ///
+    /// Only if the recorder's mutex is poisoned by a panicking test.
+    #[must_use]
+    pub fn recorded_events(&self) -> Vec<RecordedEvent> {
+        self.recorded_events.lock().expect("recorder lock").clone()
     }
 }
 
@@ -100,6 +126,17 @@ impl<S: Subscriber> Layer<S> for TracingRecorder {
     fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
         let mut collector = FieldCollector(BTreeMap::new());
         event.record(&mut collector);
-        self.events.lock().expect("recorder lock").push(collector.0);
+        let fields = collector.0;
+        self.events
+            .lock()
+            .expect("recorder lock")
+            .push(fields.clone());
+        self.recorded_events
+            .lock()
+            .expect("recorder lock")
+            .push(RecordedEvent {
+                level: *event.metadata().level(),
+                fields,
+            });
     }
 }

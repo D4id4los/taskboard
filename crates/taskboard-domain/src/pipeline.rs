@@ -443,7 +443,7 @@ fn keep_label_intent(
 // Still one fixed-order sequence after the R9 decision table was extracted
 // into `apply_push_outcomes`; the numbered sections ARE the design.
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)] // the injected seams ARE the constructor
-pub fn apply_sync_report(
+pub fn apply_sync_report_with_index(
     current: &AppState,
     outbox: &[PendingOp],
     snapshot: &DeckBoardSnapshot,
@@ -455,6 +455,7 @@ pub fn apply_sync_report(
     app_data: &crate::messages::AppDataEvidence,
     features: crate::capabilities::DeckFeatures,
     day: crate::days::DayCalendar,
+    mut ctx: RemoteIndex,
 ) -> (
     AppState,
     Vec<PersistenceAction>,
@@ -488,7 +489,6 @@ pub fn apply_sync_report(
     let mut resurrect_enqueues: Vec<PersistenceAction> = Vec::new();
 
     // ---- 1. Push outcomes (R9*) ------------------------------------
-    let mut ctx = RemoteIndex::from_state(current);
     let mut op_results = apply_push_outcomes(
         pushes,
         outbox,
@@ -1851,7 +1851,7 @@ fn actions_for_changed_entities(
 /// carry no diff reference.
 #[allow(clippy::too_many_lines)] // one section per stage, the Deck entry's shape
 #[allow(clippy::too_many_arguments)] // the Deck entry's injected-seams shape (ids/now are separate by design)
-pub fn apply_files_board_snapshot(
+pub fn apply_files_board_snapshot_with_index(
     current: &AppState,
     outbox: &[PendingOp],
     snapshot: &crate::remote::FilesBoardSnapshot,
@@ -1860,6 +1860,7 @@ pub fn apply_files_board_snapshot(
     ids: &dyn IdGenerator,
     now: DateTime<Utc>,
     connector: &crate::ids::ConnectorId,
+    mut ctx: RemoteIndex,
 ) -> (AppState, Vec<PersistenceAction>) {
     let _span = tracing::debug_span!(
         "apply_files_board_snapshot",
@@ -1877,7 +1878,6 @@ pub fn apply_files_board_snapshot(
     let mut labels = current.labels.clone();
 
     // ---- 1. Push outcomes (R9*) — the Deck arm's machinery ----------
-    let mut ctx = RemoteIndex::from_state(current);
     let op_results = apply_push_outcomes(
         pushes,
         outbox,
@@ -2101,7 +2101,7 @@ pub fn apply_files_board_snapshot(
 /// future push path that adopts remotely-created entities would need
 /// it).
 #[allow(clippy::too_many_arguments)] // the injected-seams shape, matched to apply_sync_report's
-pub fn apply_push_report(
+pub fn apply_push_report_with_index(
     current: &AppState,
     outbox: &[PendingOp],
     pushes: &[PushOutcome],
@@ -2110,6 +2110,7 @@ pub fn apply_push_report(
     now: DateTime<Utc>,
     board: Option<crate::ids::BoardId>,
     features: crate::capabilities::DeckFeatures,
+    mut ctx: RemoteIndex,
 ) -> (AppState, Vec<PersistenceAction>) {
     let _ = ids;
     let _span = tracing::debug_span!(
@@ -2128,7 +2129,6 @@ pub fn apply_push_report(
     let mut tasks = current.tasks.clone();
     let mut labels = current.labels.clone();
 
-    let mut ctx = RemoteIndex::from_state(current);
     let op_results = apply_push_outcomes(
         pushes,
         outbox,
@@ -2620,6 +2620,102 @@ fn cascade_board(
             op_results.insert(entry.op_id, false);
         }
     }
+}
+
+// ---------------------------------------------------------------------
+// The backwards-compatible entries: each builds the push-outcome
+// [`RemoteIndex`] from `current` exactly as the bodies always did, then
+// delegates to the injected seam. The state engine's observed builds
+// (`#131`'s scale-watch timing) call the `*_with_index` seams directly —
+// the index is built once at the timed boundary and handed in.
+// ---------------------------------------------------------------------
+
+/// [`apply_sync_report_with_index`] with the index built from
+/// `current` — the historical spelling.
+#[allow(clippy::too_many_arguments)] // the injected-seams shape (ids/now are separate by design)
+pub fn apply_sync_report(
+    current: &AppState,
+    outbox: &[PendingOp],
+    snapshot: &DeckBoardSnapshot,
+    pushes: &[PushOutcome],
+    read_at: DateTime<Utc>,
+    ids: &dyn IdGenerator,
+    now: DateTime<Utc>,
+    connector: &crate::ids::ConnectorId,
+    app_data: &crate::messages::AppDataEvidence,
+    features: crate::capabilities::DeckFeatures,
+    day: crate::days::DayCalendar,
+) -> (
+    AppState,
+    Vec<PersistenceAction>,
+    Vec<crate::messages::SystemEvent>,
+) {
+    apply_sync_report_with_index(
+        current,
+        outbox,
+        snapshot,
+        pushes,
+        read_at,
+        ids,
+        now,
+        connector,
+        app_data,
+        features,
+        day,
+        RemoteIndex::from_state(current),
+    )
+}
+
+/// [`apply_files_board_snapshot_with_index`] with the index built from
+/// `current` — the historical spelling.
+#[allow(clippy::too_many_arguments)] // the injected-seams shape (ids/now are separate by design)
+pub fn apply_files_board_snapshot(
+    current: &AppState,
+    outbox: &[PendingOp],
+    snapshot: &crate::remote::FilesBoardSnapshot,
+    pushes: &[PushOutcome],
+    read_at: DateTime<Utc>,
+    ids: &dyn IdGenerator,
+    now: DateTime<Utc>,
+    connector: &crate::ids::ConnectorId,
+) -> (AppState, Vec<PersistenceAction>) {
+    apply_files_board_snapshot_with_index(
+        current,
+        outbox,
+        snapshot,
+        pushes,
+        read_at,
+        ids,
+        now,
+        connector,
+        RemoteIndex::from_state(current),
+    )
+}
+
+/// [`apply_push_report_with_index`] with the index built from
+/// `current` — the historical spelling.
+#[allow(clippy::too_many_arguments)] // the injected-seams shape (ids/now are separate by design)
+pub fn apply_push_report(
+    current: &AppState,
+    outbox: &[PendingOp],
+    pushes: &[PushOutcome],
+    read_at: DateTime<Utc>,
+    ids: &dyn IdGenerator,
+    now: DateTime<Utc>,
+    board: Option<crate::ids::BoardId>,
+    features: crate::capabilities::DeckFeatures,
+) -> (AppState, Vec<PersistenceAction>) {
+    apply_push_report_with_index(
+        current,
+        outbox,
+        pushes,
+        read_at,
+        ids,
+        now,
+        board,
+        features,
+        RemoteIndex::from_state(current),
+    )
 }
 
 #[cfg(test)]
