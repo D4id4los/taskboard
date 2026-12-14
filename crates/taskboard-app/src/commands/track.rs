@@ -703,9 +703,13 @@ pub fn export_on(app: &crate::App, query: &ExportQuery) -> Result<ExportPayload,
 }
 
 /// The journal leg (D-J12): the live entries under the inclusive
-/// journaling-instant day filters, canonical `(at, id)` order — the
-/// window derives at read (`entry_window`, D7) and the day filters key
-/// on the entry's own instant on the export's calendar.
+/// day filters, canonical `(window_start, id)` order — the window
+/// derives at read (`entry_window`, D-c9) and the day filters key on
+/// the derived window's opening, the pre-round stored-window
+/// semantics through the one derivation (zero drift). The raw
+/// journaling instant is NOT the filter key: on a shifted calendar its
+/// UTC date can trail the window's, which would re-bucket entries the
+/// stored-window law kept.
 /// `--task`/`--board` under `--what journal` is a typed rejection —
 /// the ruling names `--since`/`--until` the journal leg's only
 /// filters, and silently ignoring a passed filter is the worst
@@ -734,13 +738,16 @@ fn export_reflection_on(
         .until
         .map(|date| date.succ_opt().expect("tomorrow exists"))
         .map(day_start);
+    let window_open = |entry: &taskboard_domain::ReflectionEntry| {
+        taskboard_domain::entry_window(entry, calendar).start()
+    };
     let mut rows: Vec<&taskboard_domain::ReflectionEntry> = state
         .reflection
         .live_entries()
-        .filter(|entry| since_stamp.is_none_or(|start| entry.at >= start))
-        .filter(|entry| until_stamp.is_none_or(|end| entry.at < end))
+        .filter(|entry| since_stamp.is_none_or(|start| window_open(entry) >= start))
+        .filter(|entry| until_stamp.is_none_or(|end| window_open(entry) < end))
         .collect();
-    rows.sort_by_key(|entry| (entry.at, entry.id));
+    rows.sort_by_key(|entry| (window_open(entry), entry.id));
     Ok(ExportPayload::Reflection {
         rows: rows
             .iter()

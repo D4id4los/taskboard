@@ -425,6 +425,15 @@ pub fn filtered_rows(
     filters: &ListFilters,
     calendar: taskboard_domain::DayCalendar,
 ) -> Vec<ReflectionRow> {
+    // The day edges and the sort key hit the DERIVED window's opening
+    // (D-c9: the listing filters/sorts derive the window) — the
+    // pre-round stored-window semantics through the one derivation,
+    // never the raw journaling instant (whose UTC date can trail the
+    // window's on a shifted calendar, re-bucketing rows the stored
+    // window kept).
+    let window_open = |entry: &taskboard_domain::ReflectionEntry| {
+        taskboard_domain::entry_window(entry, calendar).start()
+    };
     let mut rows: Vec<&taskboard_domain::ReflectionEntry> = state
         .reflection
         .live_entries()
@@ -432,16 +441,16 @@ pub fn filtered_rows(
         .filter(|entry| {
             filters
                 .since
-                .is_none_or(|since| entry.at >= super::track::day_start(since))
+                .is_none_or(|since| window_open(entry) >= super::track::day_start(since))
         })
         .filter(|entry| {
             filters.until.is_none_or(|until| {
                 let next = until.succ_opt().expect("tomorrow exists");
-                entry.at < super::track::day_start(next)
+                window_open(entry) < super::track::day_start(next)
             })
         })
         .collect();
-    rows.sort_by_key(|entry| (entry.at, entry.id));
+    rows.sort_by_key(|entry| (window_open(entry), entry.id));
     rows.iter()
         .map(|entry| reflection_row(entry, calendar))
         .collect()
@@ -914,7 +923,10 @@ mod filtered_rows_tests {
     /// The boundary table (plan §3 #20): cadence match/mismatch, the
     /// inclusive `since` day-start, the exclusive `until` next-day
     /// boundary, the tombstone exclusion, and the `(window_start, id)`
-    /// canonical order.
+    /// canonical order — the key is the DERIVED window's opening, so
+    /// the Week fixture's floor (2026-11-01 is a Sunday; the week
+    /// window opens Monday 2026-10-26) sorts before the Day rows, the
+    /// same position the pre-round mint's stored floor had.
     #[test]
     fn filtered_rows_boundaries_and_order() {
         let d1 = taskboard_domain::ReflectionEntry {
@@ -927,7 +939,8 @@ mod filtered_rows_tests {
         let dead = entry(5, ReviewCadence::Day, day(1), true);
         let state = state_with(&[d2, dead, w1, d1_b, d1.clone()]);
 
-        // Unfiltered: live rows only, canonical (window_start, id).
+        // Unfiltered: live rows only, canonical (window_start, id) —
+        // the Week row's derived floor leads.
         let all = filtered_rows(
             &state,
             &ListFilters::default(),
@@ -936,7 +949,7 @@ mod filtered_rows_tests {
                 offset: chrono::FixedOffset::east_opt(0).unwrap(),
             },
         );
-        assert_eq!(ids(&all), vec![1, 2, 3, 4]);
+        assert_eq!(ids(&all), vec![3, 1, 2, 4]);
 
         // Cadence match/mismatch.
         assert_eq!(
@@ -972,7 +985,8 @@ mod filtered_rows_tests {
         );
 
         // `until` is exclusive at the *next* day start — the boundary
-        // the mutant flips: day 1 stays in, day 2 is out.
+        // the mutant flips: day 1 stays in (the Week floor leads the
+        // canonical order), day 2 is out.
         assert_eq!(
             ids(&filtered_rows(
                 &state,
@@ -985,7 +999,7 @@ mod filtered_rows_tests {
                     offset: chrono::FixedOffset::east_opt(0).unwrap()
                 },
             )),
-            vec![1, 2, 3]
+            vec![3, 1, 2]
         );
 
         // Combined window [day2, day2]: only the day-2 row.

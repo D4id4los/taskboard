@@ -413,8 +413,11 @@ async fn j12_list_filters_and_canonical_order() {
     let dir = tempdir();
     let config = standalone_config(dir.path(), "j12.db");
     // The interim legless mint (D-c7) stamps `at` at each add, so the
-    // canonical order is derived from the receipts' own facts. The
-    // since/until day-edge law is pinned at its lowest layer
+    // fixtures cannot name distinct days — every row derives the same
+    // window, and the canonical order's window ties break by id on
+    // both sides (the receipts' `window_start` IS the production sort
+    // key: the listing derives the window via `entry_window`, D-c9).
+    // The since/until day-edge law is pinned at its lowest layer
     // (`commands/reflection.rs`'s `filtered_rows_boundaries_and_order`,
     // constructed instants); the CLI layer here owns the routing.
     let a = run_add(&config, &["a"]).await;
@@ -423,7 +426,8 @@ async fn j12_list_filters_and_canonical_order() {
 
     let rows = run_list(&config, &[]).await.entries;
     assert_eq!(rows.len(), 3, "all three live rows load");
-    // Canonical `(at, id)` ascending, recomputed from the receipts.
+    // Canonical `(window_start, id)` ascending, recomputed from the
+    // receipts (the production key is the derived window's opening).
     let mut canonical: Vec<&ReflectionRow> = [
         a.entry.as_ref().unwrap(),
         b.entry.as_ref().unwrap(),
@@ -433,7 +437,7 @@ async fn j12_list_filters_and_canonical_order() {
     canonical.sort_by_key(|r| (r.window_start, r.entry_id.clone()));
     let ids: Vec<&str> = rows.iter().map(|r| r.entry_id.as_str()).collect();
     let expected: Vec<&str> = canonical.iter().map(|r| r.entry_id.as_str()).collect();
-    assert_eq!(ids, expected, "canonical (at, entry_id) order");
+    assert_eq!(ids, expected, "canonical (window_start, entry_id) order");
 
     let rows = run_list(&config, &["--cadence", "week"]).await.entries;
     assert_eq!(rows.len(), 1, "the cadence filter");
@@ -857,11 +861,13 @@ async fn j17_journal_csv_golden() {
         "the journal CSV golden"
     );
 
-    // The day edges key on the journaling instant (the interim
-    // legless mint, D-c7): `since` naming the row's own derived day
-    // keeps it; `until` naming the same day drops it (`at` sits at the
-    // record instant, not the window's opening).
-    let day = full.window_start.date_naive().to_string();
+    // The day edges key on the DERIVED window's opening (D-c9 — the
+    // stored-window semantics through the one derivation; the filter
+    // dates anchor to the receipt's own window instant, so the block
+    // is deterministic on any device calendar): `since` and `until`
+    // naming the row's own window day keep it (both edges inclusive);
+    // the next day drops it.
+    let day = full.window_start.date_naive();
     let query = taskboard_app::commands::track::ExportQuery {
         #[cfg(feature = "pdf-export")]
         layout: None,
@@ -869,7 +875,27 @@ async fn j17_journal_csv_golden() {
         out: None,
         #[cfg(feature = "pdf-export")]
         no_open: false,
-        since: Some(full.window_start.date_naive()),
+        since: Some(day),
+        until: Some(day),
+        ..query.clone()
+    };
+    let payload =
+        taskboard_app::commands::track::export(config.clone(), forbidden_store(), query.clone())
+            .await
+            .expect("the filtered export boots");
+    let taskboard_app::commands::track::ExportPayload::Reflection { rows, .. } = &payload else {
+        panic!("the journal leg yields journal rows");
+    };
+    assert_eq!(rows.len(), 1, "the boundary day lands inside");
+    let _ = day.to_string();
+    let query = taskboard_app::commands::track::ExportQuery {
+        #[cfg(feature = "pdf-export")]
+        layout: None,
+        #[cfg(feature = "pdf-export")]
+        out: None,
+        #[cfg(feature = "pdf-export")]
+        no_open: false,
+        since: Some(day.succ_opt().expect("tomorrow exists")),
         until: None,
         ..query.clone()
     };
@@ -880,27 +906,7 @@ async fn j17_journal_csv_golden() {
     let taskboard_app::commands::track::ExportPayload::Reflection { rows, .. } = &payload else {
         panic!("the journal leg yields journal rows");
     };
-    assert_eq!(rows.len(), 1, "the row's own day keeps it");
-    let _ = day;
-    let query = taskboard_app::commands::track::ExportQuery {
-        #[cfg(feature = "pdf-export")]
-        layout: None,
-        #[cfg(feature = "pdf-export")]
-        out: None,
-        #[cfg(feature = "pdf-export")]
-        no_open: false,
-        since: None,
-        until: Some(full.window_start.date_naive()),
-        ..query.clone()
-    };
-    let payload =
-        taskboard_app::commands::track::export(config.clone(), forbidden_store(), query.clone())
-            .await
-            .expect("the filtered export boots");
-    let taskboard_app::commands::track::ExportPayload::Reflection { rows, .. } = &payload else {
-        panic!("the journal leg yields journal rows");
-    };
-    assert!(rows.is_empty(), "the until day's own start drops the entry");
+    assert!(rows.is_empty(), "the next day drops the entry");
 }
 
 /// J18: the journal JSON golden — a single-line array, `null` unset
