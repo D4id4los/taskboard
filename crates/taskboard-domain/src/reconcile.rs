@@ -1470,6 +1470,156 @@ mod tests {
         let merged = merge_task_pair(&local, &bound, DeletedDuel::Absorb);
         assert!(merged.deleted);
     }
+
+    // ---- the ingest-vs-absorb deleted duel (C2, board-delete undo) ----
+
+    fn author(hex: u128) -> crate::ids::AuthorId {
+        crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(hex))
+    }
+
+    #[test]
+    fn an_ingest_duel_lets_a_strictly_newer_wire_undelete_resurrect_the_stack_pair() {
+        let mut local = stack(2, "col", false);
+        local.deleted = true;
+        local.clocks.deleted = ts(100);
+        let mut bound = stack(1, "col", true);
+        bound.deleted = false;
+        bound.authors.deleted = Some(author(0xB0));
+        bound.clocks.deleted = ts(200);
+        let merged = merge_stack_pair(&local, &bound, DeletedDuel::Ingest);
+        assert!(
+            !merged.deleted,
+            "the strictly newer wire undelete resurrects"
+        );
+        assert_eq!(
+            merged.clocks.deleted,
+            ts(200),
+            "clocks stay the field-wise max"
+        );
+    }
+
+    #[test]
+    fn an_ingest_duel_lets_a_strictly_newer_wire_undelete_resurrect_the_label_pair() {
+        let mut local = label(2, "urgent", false);
+        local.deleted = true;
+        local.clocks.deleted = ts(100);
+        let mut bound = label(1, "urgent", true);
+        bound.deleted = false;
+        bound.authors.deleted = Some(author(0xB0));
+        bound.clocks.deleted = ts(200);
+        let merged = merge_label_pair(&local, &bound, DeletedDuel::Ingest);
+        assert!(
+            !merged.deleted,
+            "the strictly newer wire undelete resurrects"
+        );
+        assert_eq!(
+            merged.clocks.deleted,
+            ts(200),
+            "clocks stay the field-wise max"
+        );
+    }
+
+    #[test]
+    fn an_ingest_duel_lets_a_strictly_newer_wire_undelete_resurrect_the_task_pair() {
+        let s = stack(1, "s", false);
+        let mut local = task(11, s.id, "t", false);
+        local.deleted = true;
+        local.authors.deleted = Some(author(0xA1));
+        local.clocks.deleted = ts(100);
+        let mut bound = task(10, s.id, "t", true);
+        bound.deleted = false;
+        bound.authors.deleted = Some(author(0xB0));
+        bound.clocks.deleted = ts(200);
+        let merged = merge_task_pair(&local, &bound, DeletedDuel::Ingest);
+        assert!(
+            !merged.deleted,
+            "the strictly newer wire undelete resurrects"
+        );
+        assert_eq!(
+            merged.clocks.deleted,
+            ts(200),
+            "clocks stay the field-wise max"
+        );
+        assert_eq!(
+            merged.authors.deleted,
+            Some(author(0xB0)),
+            "the author slot follows the duel winner"
+        );
+    }
+
+    #[test]
+    fn an_ingest_duel_keeps_local_deleted_on_an_equal_clock_tie() {
+        // Equal clocks, the local tombstone authored, the wire row
+        // authorless: `Some(_) > None` keeps local — the pinned tie
+        // direction (a tie neither deletes nor resurrects).
+        let s = stack(1, "s", false);
+        let mut local = task(11, s.id, "t", false);
+        local.deleted = true;
+        local.authors.deleted = Some(author(0xA1));
+        local.clocks.deleted = ts(100);
+        let mut bound = task(10, s.id, "t", true);
+        bound.deleted = false;
+        bound.authors.deleted = None;
+        bound.clocks.deleted = ts(100);
+        let merged = merge_task_pair(&local, &bound, DeletedDuel::Ingest);
+        assert!(merged.deleted, "the tie keeps the local tombstone");
+        assert_eq!(
+            merged.authors.deleted,
+            Some(author(0xA1)),
+            "the tie keeps local's author slot"
+        );
+    }
+
+    #[test]
+    fn an_ingest_duel_lets_a_strictly_newer_wire_delete_tombstone_the_pair() {
+        // The duel is symmetric: a strictly newer wire tombstone wins
+        // exactly like a strictly newer wire undelete does.
+        let s = stack(1, "s", false);
+        let mut local = task(11, s.id, "t", false);
+        local.deleted = false;
+        local.clocks.deleted = ts(100);
+        let mut bound = task(10, s.id, "t", true);
+        bound.deleted = true;
+        bound.authors.deleted = Some(author(0xB0));
+        bound.clocks.deleted = ts(200);
+        let merged = merge_task_pair(&local, &bound, DeletedDuel::Ingest);
+        assert!(merged.deleted, "the strictly newer wire delete tombstones");
+        assert_eq!(
+            merged.clocks.deleted,
+            ts(200),
+            "clocks stay the field-wise max"
+        );
+        assert_eq!(
+            merged.authors.deleted,
+            Some(author(0xB0)),
+            "the author slot follows the duel winner"
+        );
+    }
+
+    #[test]
+    fn absorb_and_ingest_disagree_on_the_same_fixture() {
+        // The design's risk-1 pin: the identical local-tombstoned-older
+        // / bound-live-newer fixture must resurrect under the ingest
+        // rule and stay deleted under the duplicate-collapse rule — a
+        // swapped argument at either caller class flips one half.
+        let s = stack(1, "s", false);
+        let mut local = task(11, s.id, "t", false);
+        local.deleted = true;
+        local.clocks.deleted = ts(100);
+        let mut bound = task(10, s.id, "t", true);
+        bound.deleted = false;
+        bound.clocks.deleted = ts(200);
+        let absorbed = merge_task_pair(&local, &bound, DeletedDuel::Absorb);
+        assert!(
+            absorbed.deleted,
+            "the collapse rule keeps an absorbed undelete dead"
+        );
+        let ingested = merge_task_pair(&local, &bound, DeletedDuel::Ingest);
+        assert!(
+            !ingested.deleted,
+            "the ingest rule resurrects the same pair"
+        );
+    }
 }
 
 #[cfg(test)]

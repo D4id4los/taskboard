@@ -7417,6 +7417,25 @@ mod duplicate_reconcile_tests {
             "the label membership OR-folds onto the survivor"
         );
     }
+
+    #[test]
+    fn absorb_keeps_the_undelete_absorbed_even_when_strictly_newer() {
+        // The series-twin survivor merge keeps the duplicate-collapse
+        // rule on the deleted leg (the Absorb pin at the collapse
+        // caller): the doomed twin's strictly newer live row must not
+        // resurrect the tombstoned survivor — an absorbed duplicate's
+        // undelete is not a liveness fact.
+        let survivor = twin(1, 1, Some(DAY1), false, true);
+        let mut doomed = twin(2, 1, Some(DAY1), false, false);
+        doomed.clocks.deleted = ts(BASE + 500);
+
+        let merged = series_survivor_merge(&survivor, &doomed);
+        assert!(
+            merged.deleted,
+            "an absorbed twin's undelete never resurrects the survivor"
+        );
+        assert_eq!(merged.clocks.deleted, ts(BASE + 500));
+    }
 }
 
 #[cfg(test)]
