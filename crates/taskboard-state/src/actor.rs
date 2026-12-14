@@ -31,8 +31,8 @@ use taskboard_domain::{
     NotifierMessage, PersistedState, PersistenceAction, ReminderFiring, RepositoryError,
     SettingsSnapshot, SidecarHealth, StateCommand, SyncCommand, SyncCounters, SyncPhase,
     SyncStateReader, SyncStates, SyncStatus, SystemEvent, TaskRepository, UserDataReport,
-    ValidatorKey, apply_push_report, apply_sync_report, import_reflections, journal_push_marks,
-    notifications_for, plan_day_rolls, plan_journaled_command,
+    ValidatorKey, apply_push_report_with_index, apply_sync_report_with_index, import_reflections,
+    journal_push_marks, notifications_for, plan_day_rolls, plan_journaled_command,
 };
 
 use crate::config::DayRollConfig;
@@ -375,6 +375,15 @@ pub async fn spawn_state_engine_with_user_data(
         labels = persisted.labels.len(),
         outbox = persisted.outbox.len(),
         "state engine hydrated"
+    );
+    // The #135 scale-watch diagnostics: the tombstone/DB-bloat inventory
+    // rides the same hydrated data — no extra storage query, no
+    // migration; the oldest-tombstone age comes from the injected clock,
+    // never the wall clock.
+    let tombstones = taskboard_domain::tombstone_stats(&persisted, clock.now());
+    let _ = taskboard_domain::emit_tombstone_watch(
+        &tombstones,
+        taskboard_domain::TombstoneWatchThresholds::DEFAULT,
     );
     let mut core = EngineCore::from_persisted(persisted);
     core.set_settings(settings);
@@ -1093,6 +1102,27 @@ fn forward_sync_now(sync_outs: &mut Vec<mpsc::Sender<SyncCommand>>) -> bool {
     forwarded
 }
 
+/// The #131 scale-watch seam: times the [`RemoteIndex`] rebuild off the
+/// engine's state, emits the structured watch verdict, and returns the
+/// index for the pipeline call. The `std::time::Instant` lives here at
+/// the actor boundary — the domain stays wall-clock-free (AGENTS §2).
+fn build_observed_remote_index(
+    app: &AppState,
+    site: taskboard_domain::RemoteIndexSite,
+) -> taskboard_domain::RemoteIndex {
+    let started = std::time::Instant::now();
+    let index = taskboard_domain::RemoteIndex::from_state(app);
+    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let sample = taskboard_domain::RemoteIndexRebuildSample::from_state_and_index(
+        site, app, &index, elapsed_ms,
+    );
+    let _ = taskboard_domain::emit_remote_index_watch(
+        &sample,
+        taskboard_domain::RemoteIndexWatchThresholds::DEFAULT,
+    );
+    index
+}
+
 #[allow(clippy::too_many_lines)] // one report, three arms; the arms ARE the design
 #[allow(clippy::too_many_arguments)] // the injected seams ARE the constructor
 async fn ingest_sync_report(
@@ -1185,8 +1215,13 @@ async fn ingest_sync_report(
                     )
                 }
                 taskboard_domain::RemoteBoardSnapshot::Deck(snapshot) => {
-                    let (merged, mut batch, system_events) = apply_sync_report(
-                        &core.app(),
+                    let app = core.app();
+                    let ctx = build_observed_remote_index(
+                        &app,
+                        taskboard_domain::RemoteIndexSite::DeckSyncReport,
+                    );
+                    let (merged, mut batch, system_events) = apply_sync_report_with_index(
+                        &app,
                         core.outbox(),
                         &snapshot,
                         &pushes,
@@ -1197,6 +1232,7 @@ async fn ingest_sync_report(
                         &app_data,
                         features,
                         day,
+                        ctx,
                     );
                     // The pipeline's broadcast verdicts (R3's resurrect is the
                     // only producer today): upgrade-or-drop like the storage
@@ -1247,16 +1283,23 @@ async fn ingest_sync_report(
                     // The files lane raises no system events: its
                     // deletions settle as ordinary field duels — there
                     // is no echo machinery to resurrect against.
-                    let (merged, mut batch) = taskboard_domain::apply_files_board_snapshot(
-                        &core.app(),
-                        core.outbox(),
-                        &snapshot,
-                        &pushes,
-                        read_at,
-                        ids,
-                        now,
-                        &connector,
+                    let app = core.app();
+                    let ctx = build_observed_remote_index(
+                        &app,
+                        taskboard_domain::RemoteIndexSite::FilesBoardSnapshot,
                     );
+                    let (merged, mut batch) =
+                        taskboard_domain::apply_files_board_snapshot_with_index(
+                            &app,
+                            core.outbox(),
+                            &snapshot,
+                            &pushes,
+                            read_at,
+                            ids,
+                            now,
+                            &connector,
+                            ctx,
+                        );
                     append_status_if_changed(core, &mut batch, &merged.sync);
                     // The files report carries no pull validators (its
                     // change detection is the chunk watermark, not an
@@ -1349,8 +1392,11 @@ async fn ingest_sync_report(
             // same vanish-from-the-map rule the counters lane applies.
             let cycle_board =
                 board.and_then(|remote| resolve_board(&core.app(), &connector, remote));
-            let (merged, mut batch) = apply_push_report(
-                &core.app(),
+            let app = core.app();
+            let ctx =
+                build_observed_remote_index(&app, taskboard_domain::RemoteIndexSite::PushReport);
+            let (merged, mut batch) = apply_push_report_with_index(
+                &app,
                 core.outbox(),
                 &pushes,
                 read_at,
@@ -1358,6 +1404,7 @@ async fn ingest_sync_report(
                 now,
                 cycle_board,
                 features,
+                ctx,
             );
             append_status_if_changed(core, &mut batch, &merged.sync);
             // Board-scoped verdict: the report names its failing board.

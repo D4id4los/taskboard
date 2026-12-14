@@ -32,3 +32,5 @@ mod sqlite_smoke;
 mod tracking;
 #[path = "suite/undo.rs"]
 mod undo;
+#[path = "suite/watch_metrics.rs"]
+mod watch_metrics;
