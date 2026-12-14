@@ -12,6 +12,26 @@
 # they get a backlog: issue and stay off this list until fixed.
 # A stale entry (the mutant got killed) is reported informationally
 # by the checker and should be pruned editorially.
+#
+# Line carry, 2026-12-14 (stage-2 implementation of #1766 chunk 1,
+# feat/domain-habit-board-move; no new ruling — same mutants, shifted
+# lines): the chunk's additive clock slot / CommandError variant /
+# UpdateHabit board leg / undo board leg inserted lines above thirteen
+# existing entries (the command.rs 1279 coordinate carries three
+# entries), so their line numbers moved. Only the numbers were
+# rewritten (entries byte-identical otherwise); each new line was
+# verified by reading the source at it. Shifts: habit.rs 3269→3313
+# (the HabitClocks.board slot + ::all line + the slot's serde test
+# above it), command.rs 1279→1294 and 2381→2396, 2395→2410 (the
+# HabitBoardNotLive variant, +15), command.rs 3648→3715 (variant +
+# the arm's board leg and flush pair, +67), undo.rs 3684→3694,
+# 3697→3707, 3844→3854, 3845→3855 (the inverse's board leg, +10).
+# Stage-3 corrections: stage 2's 3648→3710 was off by five (3710 is
+# the early return, the `<` is at 3715) — fixed; and after the rebase
+# onto main's C1 re-stamp insert (+9 in plan_undo's board pre-block,
+# #1617/#1645), every undo.rs entry below this chunk's insert moved
+# +9 more: 3694→3703, 3707→3716, 3854→3863, 3855→3864 (each new line
+# read and verified on the merged file).
 
 # Unkillable by design: the caption constants are producing text, and
 # AGENTS.md §5's no-text-assertions rule forbids asserting it. Any
@@ -85,9 +105,9 @@ crates/taskboard-domain/src/recur.rs:104:9: delete match arm 1 in nth_token # te
 crates/taskboard-domain/src/recur.rs:106:9: delete match arm 3 in nth_token # text-producing (class a): display phrase/label; exact string not assertable per AGENTS §5 — issue #1600
 #
 # Class (b) — equivalent / unkillable, with proof:
-crates/taskboard-domain/src/command.rs:1279:37: replace match guard count_done_in_series(app, rule.series) >= n.get() with false in plan_day_rolls # equivalent (class b): guard arm documented unreachable-in-practice (count-exhausted series suppress at completion upstream) — issue #1601
-crates/taskboard-domain/src/command.rs:1279:37: replace match guard count_done_in_series(app, rule.series) >= n.get() with true in plan_day_rolls # equivalent (class b): guard arm documented unreachable-in-practice (count-exhausted series suppress at completion upstream) — issue #1601
-crates/taskboard-domain/src/command.rs:1279:76: replace >= with < in plan_day_rolls # equivalent (class b): guard arm documented unreachable-in-practice (count-exhausted series suppress at completion upstream) — issue #1601
+crates/taskboard-domain/src/command.rs:1294:37: replace match guard count_done_in_series(app, rule.series) >= n.get() with false in plan_day_rolls # equivalent (class b): guard arm documented unreachable-in-practice (count-exhausted series suppress at completion upstream) — issue #1601
+crates/taskboard-domain/src/command.rs:1294:37: replace match guard count_done_in_series(app, rule.series) >= n.get() with true in plan_day_rolls # equivalent (class b): guard arm documented unreachable-in-practice (count-exhausted series suppress at completion upstream) — issue #1601
+crates/taskboard-domain/src/command.rs:1294:76: replace >= with < in plan_day_rolls # equivalent (class b): guard arm documented unreachable-in-practice (count-exhausted series suppress at completion upstream) — issue #1601
 crates/taskboard-domain/src/pipeline.rs:301:15: replace || with && in keep_stack_intent # log-only (class b): the mutated predicate guards only a tracing::debug! span; no test-observable behaviour — issue #1603
 crates/taskboard-domain/src/pipeline.rs:351:15: replace || with && in keep_board_intent # log-only (class b): the mutated predicate guards only a tracing::debug! span; no test-observable behaviour — issue #1603
 crates/taskboard-domain/src/pipeline.rs:403:15: replace || with && in keep_label_intent # log-only (class b): the mutated predicate guards only a tracing::debug! span; no test-observable behaviour — issue #1603
@@ -110,7 +130,7 @@ crates/taskboard-domain/src/merge.rs:2267:23: delete ! in apply_remote_soft_dele
 #
 # Wave 2b — domain longtail (PR #1649, plus next_due_instant per the
 # dispatcher's recommendation, operator-accepted).
-crates/taskboard-domain/src/habit.rs:3269:61: replace match guard wd != chrono::Weekday::Mon with true in nudge_day # equivalent (class b): the newly matched arm can only be reached under a Week window whose period_start floors to Monday, so offset = 0.wrapping_sub(0) % 7 = 0 and the arm returns start verbatim — identical to the fallthrough — issue #1610
+crates/taskboard-domain/src/habit.rs:3313:61: replace match guard wd != chrono::Weekday::Mon with true in nudge_day # equivalent (class b): the newly matched arm can only be reached under a Week window whose period_start floors to Monday, so offset = 0.wrapping_sub(0) % 7 = 0 and the arm returns start verbatim — identical to the fallthrough — issue #1610
 crates/taskboard-domain/src/reminders.rs:1069:16: delete ! in stale_deliveries # equivalent (class b): every consulted delivery is older than now − horizon (≥ 90 d) while tracker_effective_occurrence lands strictly after the cutoff, so eff != row.occurrence holds and the occurrence check alone yields the same verdict — issue #1608
 crates/taskboard-domain/src/reminders.rs:228:9: replace AtInstant::text_form -> String with String::new() # text-producing (class a): the receipt/row wire-rendering of an absolute instant; no parser consumes the form (decode paths are the serde epoch tuple and whole_second), so a kill needs exactly the substring assertions AGENTS §5 forbids — issue #1608
 crates/taskboard-domain/src/reminders.rs:228:9: replace AtInstant::text_form -> String with "xyzzy".into() # text-producing (class a): the receipt/row wire-rendering of an absolute instant; no parser consumes the form (decode paths are the serde epoch tuple and whole_second), so a kill needs exactly the substring assertions AGENTS §5 forbids — issue #1608
@@ -138,9 +158,9 @@ crates/taskboard-ui-slint/src/presentation.rs:2868:42: replace < with <= in time
 # Wave 2d — command.rs plan_command ResetBoard-probe equivalents
 # (PR #1656, items 34-36); re-measured post-merge at shifted lines
 # (2175→2216, 2189→2230, 3399→3440; the file grew above the probe).
-crates/taskboard-domain/src/command.rs:2381:17: replace || with && in plan_command # equivalent (class b): the ResetBoard reminder probe can only decide the no-op when board content is empty, and an empty board's board_tasks is empty — the rules/deliveries legs are false whenever the disjunction is decisive — issue #1601
-crates/taskboard-domain/src/command.rs:2395:17: replace || with && in plan_command # equivalent (class b): same probe, muted leg — the muted membership scan runs over the empty board_tasks set whenever the disjunction is decisive — issue #1601
-crates/taskboard-domain/src/command.rs:3648:23: replace < with <= in plan_command # equivalent (class b): the derived == *count early return directly above makes count < derived and count <= derived reach-equivalent — issue #1601
+crates/taskboard-domain/src/command.rs:2396:17: replace || with && in plan_command # equivalent (class b): the ResetBoard reminder probe can only decide the no-op when board content is empty, and an empty board's board_tasks is empty — the rules/deliveries legs are false whenever the disjunction is decisive — issue #1601
+crates/taskboard-domain/src/command.rs:2410:17: replace || with && in plan_command # equivalent (class b): same probe, muted leg — the muted membership scan runs over the empty board_tasks set whenever the disjunction is decisive — issue #1601
+crates/taskboard-domain/src/command.rs:3715:23: replace < with <= in plan_command # equivalent (class b): the derived == *count early return directly above makes count < derived and count <= derived reach-equivalent — issue #1601
 #
 # --- 2026-11-30 wave 3: accepted additions (operator ruling 2026-11-30; sources: PR #1649 "Proposed accepted" items 1-4, issue #1604 items 1-10; see the 2026-11-28 sweep report's Wave 3 section) ---
 # All ten undo.rs lines measured POST-deletion of the two unread
@@ -171,12 +191,12 @@ crates/taskboard-domain/src/undo.rs:343:63: replace match guard event.habit == *
 crates/taskboard-domain/src/undo.rs:1403:13: delete match arm event_inverse @(StateCommand::TombstoneHabitEvent{..} | StateCommand::RestoreHabitEvent{..}) in plan_undo # equivalent (class b): within one undo batch the event inverses address disjoint rows (minted ids ∉ pre ids by capture construction), and the event-verb planners read only the addressed row + the unchanged habit row — planning against app vs the accumulated habit_view is identical in every reachable batch — issue #1604
 crates/taskboard-domain/src/undo.rs:1527:72: replace != with == in plan_undo # equivalent (class b): the batch's EnqueueOps come only from composite restore inverses (CreateStack/CreateTask re-POSTs) and rule resurrects' UpdateAppData — no writer produces UpdateBoard/DeleteBoard/FlushBoardAppData, so the board-op retain arm never fires — issue #1604
 crates/taskboard-domain/src/undo.rs:1545:84: replace != with == in plan_undo # equivalent (class b): DeleteRemoteCard/DeleteRemoteStack ops are produced only by the sync reconcile pipeline, never by command planning — unreachable in the batch — issue #1604
-crates/taskboard-domain/src/undo.rs:3693:9: replace WalkMirror::outbox -> Vec<PendingOp> with vec![] # equivalent (class b): every outbox read inside walk steps is retraction-shaped and compensated — the Case-1 FailOps address the undo entry's own ops, which the pushed-edit leg's entry-ops retraction fails anyway; undo- and redo-path probes produce identical batches under the mutant — issue #1604
-crates/taskboard-domain/src/undo.rs:3706:27: replace + with - in walk_budget # equivalent (class b): the maximum walk distance is entries.len() - 1 edges (head→oldest ancestor through the parent chain), so len - 1 still bounds every walk; the len + 1 headroom is unreachable — issue #1604
-crates/taskboard-domain/src/undo.rs:3706:27: replace + with * in walk_budget # equivalent (class b): same arithmetic — len * 1 == len ≥ len - 1 bounds every walk — issue #1604
-crates/taskboard-domain/src/undo.rs:3853:15: replace += with *= in plan_redo_to # equivalent (class b): the counter only guards a non-terminating planner stall; legitimate walks consume ≤ len - 1 steps, strictly below every mutated threshold, so the guard body is unreachable in any terminating run — issue #1604
-crates/taskboard-domain/src/undo.rs:3854:18: replace > with == in plan_redo_to # equivalent (class b): the counter only guards a non-terminating planner stall; legitimate walks consume ≤ len - 1 steps, strictly below every mutated threshold, so the guard body is unreachable in any terminating run — issue #1604
-crates/taskboard-domain/src/undo.rs:3854:18: replace > with >= in plan_redo_to # equivalent (class b): the counter only guards a non-terminating planner stall; legitimate walks consume ≤ len - 1 steps, strictly below every mutated threshold, so the guard body is unreachable in any terminating run — issue #1604
+crates/taskboard-domain/src/undo.rs:3703:9: replace WalkMirror::outbox -> Vec<PendingOp> with vec![] # equivalent (class b): every outbox read inside walk steps is retraction-shaped and compensated — the Case-1 FailOps address the undo entry's own ops, which the pushed-edit leg's entry-ops retraction fails anyway; undo- and redo-path probes produce identical batches under the mutant — issue #1604
+crates/taskboard-domain/src/undo.rs:3716:27: replace + with - in walk_budget # equivalent (class b): the maximum walk distance is entries.len() - 1 edges (head→oldest ancestor through the parent chain), so len - 1 still bounds every walk; the len + 1 headroom is unreachable — issue #1604
+crates/taskboard-domain/src/undo.rs:3716:27: replace + with * in walk_budget # equivalent (class b): same arithmetic — len * 1 == len ≥ len - 1 bounds every walk — issue #1604
+crates/taskboard-domain/src/undo.rs:3863:15: replace += with *= in plan_redo_to # equivalent (class b): the counter only guards a non-terminating planner stall; legitimate walks consume ≤ len - 1 steps, strictly below every mutated threshold, so the guard body is unreachable in any terminating run — issue #1604
+crates/taskboard-domain/src/undo.rs:3864:18: replace > with == in plan_redo_to # equivalent (class b): the counter only guards a non-terminating planner stall; legitimate walks consume ≤ len - 1 steps, strictly below every mutated threshold, so the guard body is unreachable in any terminating run — issue #1604
+crates/taskboard-domain/src/undo.rs:3864:18: replace > with >= in plan_redo_to # equivalent (class b): the counter only guards a non-terminating planner stall; legitimate walks consume ≤ len - 1 steps, strictly below every mutated threshold, so the guard body is unreachable in any terminating run — issue #1604
 #
 # --- 2026-11-30 wave 4: accepted additions (operator ruling 2026-11-30; source: PR #1688 "Proposed accepted lines" items 2-8, issue #1603; see the 2026-11-28 sweep report's Wave 4 section) ---
 # All seven lines measured POST-deletion of the unread RemoteIndex::board_by_ref

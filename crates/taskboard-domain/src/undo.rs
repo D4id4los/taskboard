@@ -3120,6 +3120,16 @@ fn synthesize_undo(
                 check(UndoField::HabitAnchorTime, |clocks| clocks.anchor_time)?;
                 changes.anchor_time = Some(pre.anchor_time);
             }
+            if pre.board != current.board {
+                // The board leg (D8): the restore re-runs the planner's
+                // full move contract — stamps `clocks.board`/`clocks.order`
+                // and appends the order on the restored board. The
+                // watermark is `HabitClocks.board` itself: a second move
+                // between the entry and its undo advances it and the
+                // check refuses `UndoField::Board`.
+                check(UndoField::Board, |clocks| clocks.board)?;
+                changes.board = Some(pre.board);
+            }
             if pre.continued_from != current.continued_from {
                 // The double-option round-trip at the seam (D25's
                 // successor law): the pre value restores verbatim; the

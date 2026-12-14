@@ -370,6 +370,10 @@ pub enum UndoField {
     /// the window's whole `(id, tombstone-state)` set is compared
     /// elementwise — the field names the refused scope.
     HabitEvents,
+    /// The habit board-placement's write clock (`HabitClocks.board`,
+    /// #1766 D8): a board move between the entry and its undo advanced
+    /// it and the restore refuses.
+    Board,
 }
 
 /// The persisted undo line (R-U10): the entries in append order

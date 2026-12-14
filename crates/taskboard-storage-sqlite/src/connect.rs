@@ -417,7 +417,14 @@ mod tests {
 
         let reopened = open(file.path(), test_connector()).await.expect("reopen");
         let state = reopened.load().await.expect("load");
-        assert_eq!(state.habits.habits[&habit.id], habit);
+        // Chunk-1 intermediate state (#1766 CC-1), pinned as debt: no
+        // `ck_board` column yet (chunk 2's migration 0033 is the real
+        // wiring), so the board STAMP decodes the epoch placeholder
+        // while the placement and every other clock round-trip
+        // byte-equal.
+        let mut expected = habit.clone();
+        expected.clocks.board = chrono::TimeZone::timestamp_opt(&chrono::Utc, 0, 0).unwrap();
+        assert_eq!(state.habits.habits[&habit.id], expected);
         assert_eq!(
             state.habits.events[&event.id], event,
             "the event round-trips"

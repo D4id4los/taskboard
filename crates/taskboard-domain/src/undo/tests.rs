@@ -797,6 +797,260 @@ fn move_habit_round_trips_restoring_the_pre_image_order() {
     assert_eq!(h.disk.habits.habits[&habit].order, 42);
 }
 
+/// A habit plus a second live board to move it to (the board-move
+/// undo tests' fixture).
+fn habit_on_first_of_two_boards(
+    h: &mut Harness,
+) -> (
+    crate::ids::HabitId,
+    crate::ids::BoardId,
+    crate::ids::BoardId,
+) {
+    let b1 = h.board();
+    let b2 = h.board();
+    let habit = {
+        match h
+            .exec(&StateCommand::CreateHabit {
+                board: b1,
+                title: "habit".into(),
+                target: habit_target(),
+            })
+            .expect("created")
+        {
+            CommandOutcome::HabitCreated(id) => id,
+            other => panic!("expected HabitCreated, got {other:?}"),
+        }
+    };
+    (habit, b1, b2)
+}
+
+fn board_move(to: crate::ids::BoardId) -> crate::messages::HabitChanges {
+    crate::messages::HabitChanges {
+        board: Some(to),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn update_habit_board_atomic_with_field_edits_journals_one_pre_row_entry() {
+    // DC-2 atomicity: the board leg rides the same `UpdateHabit` batch
+    // as every other leg — one journal entry, one undo step, and the
+    // `PreImage::Habit` snapshot carries the pre board and pre order.
+    let mut h = Harness::new();
+    let (habit, b1, b2) = habit_on_first_of_two_boards(&mut h);
+    let pre = h.disk.habits.habits[&habit].clone();
+    let entries_before = h.journal.entries.len();
+    h.exec(&StateCommand::UpdateHabit {
+        habit,
+        changes: crate::messages::HabitChanges {
+            title: Some("renamed".into()),
+            board: Some(b2),
+            ..Default::default()
+        },
+    })
+    .expect("moved and renamed in one mask");
+    assert_eq!(
+        h.journal.entries.len(),
+        entries_before + 1,
+        "one journal entry for the combined mask"
+    );
+    let UndoFacts::PreImages { images, .. } = &h.journal.entries.last().unwrap().facts else {
+        panic!("UpdateHabit journals PreImages");
+    };
+    let Some(PreImage::Habit {
+        before: Some(before),
+        ..
+    }) = images
+        .iter()
+        .find(|image| matches!(image, PreImage::Habit { id, .. } if *id == habit))
+    else {
+        panic!("the combined mask captured the pre entity");
+    };
+    assert_eq!(before.board, b1, "the pre row carries the pre board");
+    assert_eq!(before.order, pre.order, "the pre row carries the pre order");
+    assert_eq!(before.title, pre.title);
+    let after = &h.disk.habits.habits[&habit];
+    assert_eq!(after.board, b2);
+    assert_eq!(after.title, "renamed");
+}
+
+#[test]
+fn undo_of_a_move_restores_board_and_order() {
+    let mut h = Harness::new();
+    let (habit, b1, b2) = habit_on_first_of_two_boards(&mut h);
+    // A sibling on the target board: the move appends after it, so the
+    // restored order is distinguishable from a stale carry-over.
+    {
+        match h
+            .exec(&StateCommand::CreateHabit {
+                board: b2,
+                title: "target sibling".into(),
+                target: habit_target(),
+            })
+            .expect("created")
+        {
+            CommandOutcome::HabitCreated(_) => {}
+            other => panic!("expected HabitCreated, got {other:?}"),
+        }
+    }
+    let pre = h.disk.habits.habits[&habit].clone();
+    h.exec(&StateCommand::UpdateHabit {
+        habit,
+        changes: board_move(b2),
+    })
+    .expect("moved");
+    let moved = &h.disk.habits.habits[&habit];
+    assert_eq!(moved.board, b2);
+    assert_eq!(moved.order, 1, "appended after the target board's sibling");
+    // The inverse's synthesized changeset names the board leg (and
+    // nothing else — every other field matches its pre image).
+    let entry = h.journal.entries.last().unwrap();
+    let UndoFacts::PreImages { images, watermark } = &entry.facts else {
+        panic!("the move journals PreImages");
+    };
+    let inverses =
+        synthesize_undo(&h.app(), entry, images, watermark, Harness::day()).expect("inverts");
+    let [
+        StateCommand::UpdateHabit {
+            habit: inverse_habit,
+            changes,
+        },
+    ] = &inverses[..]
+    else {
+        panic!("one inverse command for one habit edit");
+    };
+    assert_eq!(*inverse_habit, habit);
+    assert_eq!(changes.board, Some(b1), "the inverse's board leg");
+    assert_eq!(changes.title, None, "the title leg stays untouched");
+    // The undo runs that inverse through the ordinary planner: the
+    // restore re-stamps both clocks (its own planner run's `now`).
+    h.exec(&StateCommand::Undo).expect("undone");
+    let restored = &h.disk.habits.habits[&habit];
+    assert_eq!(restored.board, b1);
+    assert_eq!(restored.order, pre.order, "the pre-move order restored");
+    assert_eq!(restored.title, pre.title);
+    assert_eq!(
+        restored.clocks.board,
+        ts(h.now),
+        "re-stamped by the inverse's own planner run"
+    );
+    assert_eq!(restored.clocks.order, ts(h.now));
+}
+
+#[test]
+fn undo_board_watermark_fires_when_board_clock_advanced() {
+    // A second board move between a move and its undo advances
+    // `clocks.board`; the first entry's watermark then refuses the
+    // restore typed (the board leg's `UndoField::Board`).
+    let mut h = Harness::new();
+    let (habit, b1, b2) = habit_on_first_of_two_boards(&mut h);
+    h.exec(&StateCommand::UpdateHabit {
+        habit,
+        changes: board_move(b2),
+    })
+    .expect("move one");
+    h.exec(&StateCommand::UpdateHabit {
+        habit,
+        changes: board_move(b1),
+    })
+    .expect("move two");
+    // The head undo pops move two (restore B2) — it must succeed.
+    h.exec(&StateCommand::Undo).expect("the second move undoes");
+    assert_eq!(h.disk.habits.habits[&habit].board, b2);
+    // The next undo pops move one — its watermark names the board
+    // clock move two advanced.
+    let err = h.exec(&StateCommand::Undo).expect_err("refused");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            field: UndoField::Board,
+            ..
+        }
+    ));
+    assert!(
+        h.disk.habits.habits[&habit].is_live(),
+        "state untouched by the refusal"
+    );
+}
+
+#[test]
+fn undo_board_watermark_checks_only_the_board_clock() {
+    // The board leg's watermark is scoped to `HabitClocks.board`: a
+    // same-board reorder between the move and its undo advances
+    // `clocks.order` alone — the board check passes and the restore
+    // proceeds (the restore re-stamps the order through its own
+    // planner run; the D2.2 leg stamps both clocks together).
+    let mut h = Harness::new();
+    let (habit, b1, b2) = habit_on_first_of_two_boards(&mut h);
+    h.exec(&StateCommand::UpdateHabit {
+        habit,
+        changes: board_move(b2),
+    })
+    .expect("moved");
+    let move_entry = h.journal.entries.last().unwrap().id;
+    h.exec(&StateCommand::MoveHabit { habit, order: 5 })
+        .expect("reordered on the target board");
+    h.exec(&StateCommand::Undo).expect("the reorder undoes");
+    assert_eq!(h.disk.habits.habits[&habit].board, b2);
+    // Aim the line's head at the move entry (the reorder's own entry
+    // must not intercept — this test owns the board watermark's
+    // scope).
+    let mut journal = h.journal.clone();
+    journal.head = Some(move_entry);
+    h.journal = journal;
+    h.exec(&StateCommand::Undo)
+        .expect("the move undo passes the board watermark");
+    let restored = &h.disk.habits.habits[&habit];
+    assert_eq!(
+        restored.board, b1,
+        "the restore proceeds despite the order churn"
+    );
+    assert_eq!(
+        restored.clocks.board,
+        ts(h.now),
+        "the restore's own planner stamp"
+    );
+}
+
+#[test]
+fn undo_of_a_move_refuses_typed_when_source_board_deleted() {
+    // DC-2: restoring onto a dead board would forge placement — the
+    // inverse's synthesized `UpdateHabit` hits the planner's live-board
+    // guard and the undo surfaces the typed refusal, nothing applied.
+    let mut h = Harness::new();
+    let (habit, b1, b2) = habit_on_first_of_two_boards(&mut h);
+    h.exec(&StateCommand::UpdateHabit {
+        habit,
+        changes: board_move(b2),
+    })
+    .expect("moved");
+    let move_entry = h.journal.entries.last().unwrap().id;
+    h.exec(&StateCommand::DeleteBoard { board: b1 })
+        .expect("source board deleted (no habit cascade — the habit rides)");
+    assert!(h.disk.habits.habits[&habit].is_live());
+    // Aim the line's head at the move entry (the delete's own entry
+    // must not intercept — this test owns the move inverse's guard).
+    let mut journal = h.journal.clone();
+    journal.head = Some(move_entry);
+    let err = plan_undo(
+        &h.app(),
+        &h.outbox,
+        &journal,
+        UndoScope::Global,
+        &h.ids,
+        &crate::reminders::ReminderDefaults::default(),
+        Harness::day(),
+        ts(h.now + 60),
+        None,
+    )
+    .expect_err("refused");
+    assert!(matches!(err, CommandError::HabitBoardNotLive { .. }));
+    assert_eq!(
+        h.disk.habits.habits[&habit].board, b2,
+        "nothing applied by the refused undo"
+    );
+}
+
 #[test]
 fn habit_reorder_undo_restores_the_section() {
     // The reorder inverse class (chunk A1 D1, #1198): the section's

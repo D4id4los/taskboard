@@ -954,6 +954,10 @@ fn domain_error_kind(err: &taskboard_domain::CommandError) -> &'static str {
         // HF4 R-6: the daily habit's typed refusal (the field is a
         // weekly/monthly extension by construction).
         D::ScheduledDaysOnDailyHabit(_) => "scheduled-days-on-daily-habit",
+        // #1766 D2.1: the board-move target's live-board refusal
+        // (absent/tombstoned/archived alike — the domain guard's one
+        // variant; chunk 5 owns the CLI flag that surfaces it).
+        D::HabitBoardNotLive { .. } => "habit-board-not-live",
         // The undo line's refusals are their own surface family
         // (ADR 0019); `EngineRouted` is the catalogue's totality arm.
         D::EngineRouted => "engine-routed",
@@ -1028,6 +1032,8 @@ fn undo_field_kind(field: taskboard_domain::UndoField) -> &'static str {
         F::HabitAnchorTime => "habit-anchor-time",
         F::HabitLogCount => "habit-log-count",
         F::HabitEvents => "habit-events",
+        // #1766 D8: the board-placement watermark's field.
+        F::Board => "board",
     }
 }
 
