@@ -24,8 +24,10 @@ retained per the template's own instruction. -->
   and a span whose start lies in the future is a **scheduled pause**;
   the reflection drops ruled yes; this plan accepted as amended.
   US-5/US-6 and the scheduled-posture journeys below are the
-  amendment; dispatch chunks from it. One question stays open
-  (Q5, the picker's start-control layout — on the amended sheet).
+  amendment; dispatch chunks from it. Q5 (the picker's start-control
+  layout) RULED **A** 2026-12-14 (#1524): a second, always-visible
+  date field "Starts" beside "Through"; no "Schedule for later"
+  toggle. Every question of the round is now ruled.
   The engine/storage slice of the round (#1522 reflection instant,
   the per-endpoint stamps, the encoding unification, the migration
   itself) is engine-internal — see §1's invisibility ledger; it
@@ -450,8 +452,9 @@ test-alias: us3_s3_resume_unchanged -> crates/taskboard-ui-slint/tests/journeys/
       amended (user-settable start, default now), Q4 = A, the
       reflection drops = yes; this plan ACCEPTED as amended — the
       journeys reflect the rulings
-- [ ] Q5 (the picker's start-control layout) picked on the amended
-      sheet; the picker journeys render the ruled layout
+- [x] Q5 (the picker's start-control layout) RULED **A** 2026-12-14
+      (#1524) — the second, always-visible "Starts" date field; the
+      picker journeys render the ruled layout (sheet §2.3, layout A)
 - [ ] `scripts/ux-coverage.sh .artifacts/plans/2026-12-14-time-storage-unification-ux-plan.md --gate --root .` exits 0
 - [ ] Every P1 story's journey completes end-to-end including escapes
 - [ ] Walkthrough protocol executed at stage 3; findings resolved or homed

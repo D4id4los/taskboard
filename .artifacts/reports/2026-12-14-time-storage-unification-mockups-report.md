@@ -62,7 +62,8 @@
 - §3 renamed **Ruled direction**: renders the winning combination
   (the row control, the active badge, the scheduled badge).
 - §4: Q1/Q2/Q4 rows marked RULED with the picks, Q3 marked RULED AS
-  AMENDED, and the one open **Q5** (the start-control layout).
+  AMENDED, and **Q5** RULED A (2026-12-14, #1524; the start-control
+  layout is the always-visible "Starts" field).
 
 ## 4. Token changes per option
 
@@ -80,10 +81,12 @@ in wording only, not in chrome. No `ui/theme.slint` change proposed.
   captures any pause surface, so **no golden changes**; the census's
   golden notes get a dated line, not a re-baseline.
 
-## 6. The one open question (Q5)
+## 6. Q5 — RULED A (operator, 2026-12-14, recorded on #1524)
 
-Which start-control layout: **A** the second always-visible date field
-(recommended) or **B** the collapsed "Schedule for later" toggle.
+The start-control layout is **A**, the second always-visible date field
+"Starts" beside "Through" (default "now"); **B**, the collapsed
+"Schedule for later" toggle, is rejected. The sheet's §2.3 layout A
+is the build target for the pause-picker journeys.
 Everything else in the round is ruled; the dispatcher sends this sheet
 to the operator for Q5 alone.
 
