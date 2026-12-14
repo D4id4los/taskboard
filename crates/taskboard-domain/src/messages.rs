@@ -1148,6 +1148,15 @@ pub struct HabitChanges {
         skip_serializing_if = "Option::is_none"
     )]
     pub continued_from: Option<Option<crate::ids::SeriesId>>,
+    /// New target board (#1766 D1). **Plain single option**, NOT the
+    /// `anchor_time`/`reminder` double-option twin: a board is
+    /// reassigned, never cleared — `None` = untouched, `Some(to)` =
+    /// move. The planner refuses a non-live target typed
+    /// (`CommandError::HabitBoardNotLive`) before any plan exists, and
+    /// stamps `clocks.board`/`clocks.order` and appends the order on
+    /// the target board on change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<crate::ids::BoardId>,
 }
 
 /// Sparse label edit: `None` = untouched.
@@ -1547,6 +1556,44 @@ mod tests {
         assert_eq!(cleared_desc.description, Some(String::new()));
         let untouched_desc: HabitChanges = serde_json::from_str("{}").unwrap();
         assert_eq!(untouched_desc.description, None);
+    }
+
+    /// The board leg is a plain single option (D1: a board is
+    /// reassigned, never cleared — no clear-vs-untouched ambiguity, so
+    /// NOT the `anchor_time`/`reminder` double-option twin). Absent
+    /// decodes `None` (untouched), a uuid decodes `Some`, and a `None`
+    /// leg skips the key on the wire — an untouched mask's journal
+    /// bytes are unchanged by the field.
+    #[test]
+    fn habit_changes_board_is_plain_single_option_serde() {
+        let untouched: HabitChanges = serde_json::from_str("{}").unwrap();
+        assert_eq!(untouched.board, None, "absent field = untouched");
+        let to = crate::ids::BoardId::from(uuid::Uuid::from_u128(0x0e8b));
+        let set = HabitChanges {
+            board: Some(to),
+            ..HabitChanges::default()
+        };
+        let back: HabitChanges =
+            serde_json::from_str(r#"{"board":"00000000-0000-0000-0000-000000000e8b"}"#).unwrap();
+        assert_eq!(
+            back, set,
+            "a uuid decodes Some (a reassignment, never a clear)"
+        );
+        let json = serde_json::to_value(&set).unwrap();
+        assert_eq!(
+            json.get("board"),
+            Some(&serde_json::Value::String(
+                "00000000-0000-0000-0000-000000000e8b".into(),
+            ))
+        );
+        let round: HabitChanges = serde_json::from_value(json).unwrap();
+        assert_eq!(round, set);
+        // An untouched mask serializes without the key at all.
+        let empty_json = serde_json::to_value(HabitChanges::default()).unwrap();
+        assert!(
+            empty_json.get("board").is_none(),
+            "None skips the key (the change-mask additive law)"
+        );
     }
 
     #[test]

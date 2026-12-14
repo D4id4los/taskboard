@@ -474,6 +474,16 @@ pub struct HabitClocks {
     /// `description`.
     #[serde(default = "epoch_clock")]
     pub reminder: DateTime<Utc>,
+    /// Board-placement write clock (`Habit.board` — contested content,
+    /// it roams and competes; the write side of a target-board
+    /// reassignment, #1766 D3).
+    ///
+    /// Deliberate decode leniency: journals and wire rows written
+    /// before this change carry no `board` stamp; the default is the
+    /// epoch (never-written), so they lose every board duel exactly
+    /// alike.
+    #[serde(default = "epoch_clock")]
+    pub board: DateTime<Utc>,
     /// Tombstone clock.
     pub deleted: DateTime<Utc>,
 }
@@ -499,6 +509,7 @@ impl HabitClocks {
 
             scheduled_days: now,
             reminder: now,
+            board: now,
             deleted: now,
         }
     }
@@ -1585,6 +1596,39 @@ mod tests {
             Utc.timestamp_opt(0, 0).unwrap(),
             "the roamed anchor-day clock defaults to the epoch (never written)"
         );
+    }
+
+    #[test]
+    fn habit_clocks_board_decodes_default_absent_epoch() {
+        // Older journals and wire rows (written before the board slot)
+        // carry no `board` stamp; the decode defaults to the epoch
+        // (never-written), so they lose every board duel exactly alike
+        // (D3 — the `description` slot's leniency law). A stamped
+        // payload serializes the stamp and round-trips.
+        let legacy = serde_json::json!({
+            "title": "2026-11-18T01:44:56.618026998Z",
+            "target": "2026-11-18T01:44:56.618026998Z",
+            "order": "2026-11-18T01:44:56.618026998Z",
+            "anchor_time": "2026-11-18T01:44:56.618026998Z",
+            "deleted": "2026-11-18T01:44:56.618026998Z",
+        });
+        let clocks: HabitClocks = serde_json::from_value(legacy).expect("legacy shape decodes");
+        assert_eq!(
+            clocks.board,
+            Utc.timestamp_opt(0, 0).unwrap(),
+            "the roamed board clock defaults to the epoch (never written)"
+        );
+        let stamped = HabitClocks {
+            board: Utc.timestamp_opt(1_000_000, 0).unwrap(),
+            ..HabitClocks::all(Utc.timestamp_opt(900_000, 0).unwrap())
+        };
+        let json = serde_json::to_value(stamped).unwrap();
+        assert!(
+            json.get("board").is_some(),
+            "the board stamp serializes (additive-always, the clock-slot law)"
+        );
+        let back: HabitClocks = serde_json::from_value(json).expect("stamped shape decodes");
+        assert_eq!(back, stamped);
     }
 
     #[test]

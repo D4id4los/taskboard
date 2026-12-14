@@ -204,6 +204,21 @@ pub enum CommandError {
     /// at the boundary, never minted inert.
     #[error("scheduled days cannot be set on a daily habit")]
     ScheduledDaysOnDailyHabit(HabitId),
+    /// The `UpdateHabit.board` target is not a live board (absent,
+    /// tombstoned, or archived): a habit is placed on a live board only
+    /// (D2.1 — refused typed before any plan exists; the UI offers live
+    /// boards only, the CLI surfaces this variant). A placement onto an
+    /// archived board is refused even though the archived board itself
+    /// stays commandable (EC-1: unlike `live_board_of`'s
+    /// commandability law, *placement onto* is a different question —
+    /// one variant names absent+deleted+archived alike).
+    #[error("habit board target is not a live board")]
+    HabitBoardNotLive {
+        /// The habit being moved.
+        habit: HabitId,
+        /// The refused target board.
+        board: BoardId,
+    },
     /// No reflection entry with this id exists.
     #[error("unknown reflection entry")]
     UnknownReflection(crate::ids::ReflectionId),
@@ -3384,6 +3399,24 @@ pub fn plan_command(
             {
                 return Err(CommandError::ScheduledDaysOnDailyHabit(*id));
             }
+            // D2.1 (the R-6 no-validate-and-forget law): a move onto a
+            // board that is absent, tombstoned, or archived is refused
+            // typed before any plan exists — a habit is placed on a
+            // live board only. The archived check is the placement
+            // guard's own (EC-1), not `live_board_of`'s commandability
+            // law: archived boards stay commandable, but a habit cannot
+            // be placed onto one.
+            if let Some(to) = changes.board {
+                match app.boards.get(&to) {
+                    Some(b) if !b.deleted && !b.archived => {}
+                    _ => {
+                        return Err(CommandError::HabitBoardNotLive {
+                            habit: *id,
+                            board: to,
+                        });
+                    }
+                }
+            }
             let mut updated = stored.clone();
             if let Some(title) = &changes.title
                 && updated.title != *title
@@ -3446,16 +3479,50 @@ pub fn plan_command(
                 // Seam data, not contested content: no clock slot.
                 updated.continued_from = continued_from;
             }
+            if let Some(to) = changes.board
+                && updated.board != to
+            {
+                // A placement is contested content on BOTH legs: the
+                // board stamp wins the placement duel on the wire, and
+                // the order stamp wins the order duel — the appended
+                // order is fresh contested content, so a move that
+                // skips the order stamp loses its LWW duel silently.
+                updated.board = to;
+                updated.clocks.board = now;
+                updated.order = crate::habit::append_order_after(
+                    app.habits
+                        .habits
+                        .values()
+                        .filter(|h| h.is_live() && h.board == to && h.id != *id)
+                        .map(|h| h.order),
+                );
+                updated.clocks.order = now;
+            }
             if updated == *stored {
                 // A mask naming only unchanged values plans zero actions
                 // (no clock churn onto the future sync wire).
                 return Ok(no_op());
             }
+            // D2.2: a real move flushes BOTH boards (source-then-target
+            // — the source section must learn the habit left before the
+            // target section's row lands); the dedup keeps the
+            // unchanged-board edit at the single-flush shape. The
+            // current board may be a tombstone here (an undo restoring
+            // off a since-deleted target): the flush is a board-id
+            // document upload, resolved by the upload itself
+            // (`run_flush`'s fence reads no local `deleted` flag), so
+            // flushing a tombstoned board is tolerated bookkeeping.
+            let target_board = updated.board;
+            let moved_board = stored.board != target_board;
+            let mut actions = vec![
+                PersistenceAction::UpsertHabit(updated),
+                board_flush(stored.board, ids, now),
+            ];
+            if moved_board {
+                actions.push(board_flush(target_board, ids, now));
+            }
             Ok(CommandPlan {
-                actions: vec![
-                    PersistenceAction::UpsertHabit(updated),
-                    board_flush(stored.board, ids, now),
-                ],
+                actions,
                 outcome: CommandOutcome::Applied,
             })
         }
@@ -12266,6 +12333,7 @@ mod tests {
                     scheduled_days: None,
                     reminder: None,
                     continued_from: Some(Some(series)),
+                    board: None,
                 },
             },
         )
@@ -12373,6 +12441,263 @@ mod tests {
         )
         .unwrap();
         assert_eq!(noop, no_op());
+    }
+
+    /// Two live boards with the habit on the first. The habit's own
+    /// order is deliberately the fixture's greatest (the
+    /// off-by-inclusion trap: a move mints from the TARGET board's
+    /// live orders, never from the moved habit's own).
+    fn board_move_app() -> (AppState, Vec<PendingOp>, BoardId, BoardId) {
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let b2 = BoardId::from(uuid::Uuid::from_u128(u128::from(BOARD + 1)));
+        app.boards.insert(b2, board(BOARD + 1, true));
+        app.habits.habits.get_mut(&habit_id()).unwrap().order = 50;
+        (app, outbox, board_id(), b2)
+    }
+
+    fn board_change(to: BoardId) -> crate::HabitChanges {
+        crate::HabitChanges {
+            board: Some(to),
+            ..crate::HabitChanges::default()
+        }
+    }
+
+    #[test]
+    fn update_habit_board_refused_typed_when_target_not_live() {
+        // Unknown target board: the Err return IS the nothing-planned
+        // pin — the planner refuses before any plan exists (R-6).
+        let (app, outbox, _b1, _b2) = board_move_app();
+        let stranger = BoardId::from(uuid::Uuid::from_u128(999_999));
+        let err = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes: board_change(stranger),
+            },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, CommandError::HabitBoardNotLive { habit, board }
+                if habit == habit_id() && board == stranger),
+            "an absent board refuses typed, payload naming the move"
+        );
+        // Tombstoned target board: the same refusal.
+        let (mut app, outbox, _b1, b2) = board_move_app();
+        app.boards.get_mut(&b2).unwrap().deleted = true;
+        let err = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes: board_change(b2),
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, CommandError::HabitBoardNotLive { board, .. } if board == b2));
+        // Archived target board: placed-onto is refused even though the
+        // board itself stays commandable (EC-1 — unlike `live_board_of`,
+        // the placement guard checks the archived flag too).
+        let (mut app, outbox, _b1, b2) = board_move_app();
+        app.boards.get_mut(&b2).unwrap().archived = true;
+        let err = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes: board_change(b2),
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, CommandError::HabitBoardNotLive { board, .. } if board == b2));
+    }
+
+    #[test]
+    fn update_habit_board_change_stamps_both_clocks_and_flushes_both_boards() {
+        let (mut app, outbox, b1, b2) = board_move_app();
+        // A sibling on the target board at order 7: the move must mint
+        // 8 — never 51 (H's own pre-move order is not the max input).
+        let mut sibling = habit_row(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        sibling.id = HabitId::from(uuid::Uuid::from_u128(601));
+        sibling.board = b2;
+        sibling.order = 7;
+        app.habits.habits.insert(sibling.id, sibling);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes: board_change(b2),
+            },
+        )
+        .unwrap();
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        // Upsert first, then the source flush, then the target flush
+        // (source-then-target, D2.2) — the exact batch shape.
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("wrong action");
+        };
+        assert_eq!(updated.board, b2);
+        assert_eq!(updated.clocks.board, now(), "the placement stamp");
+        assert_eq!(
+            updated.clocks.order,
+            now(),
+            "the appended order is fresh contested content (skipping the stamp loses the LWW duel)"
+        );
+        assert_eq!(
+            updated.order, 8,
+            "append_order_after the target board's live orders, excluding the moved habit"
+        );
+        assert!(matches!(
+            &plan.actions[1],
+            PersistenceAction::EnqueueOp(pending)
+                if matches!(pending.op, LocalOp::FlushBoardAppData(b) if b == b1)
+        ));
+        assert!(matches!(
+            &plan.actions[2],
+            PersistenceAction::EnqueueOp(pending)
+                if matches!(pending.op, LocalOp::FlushBoardAppData(b) if b == b2)
+        ));
+        assert_eq!(plan.actions.len(), 3);
+    }
+
+    #[test]
+    fn update_habit_same_board_plans_zero_actions() {
+        let (app, outbox, b1, _b2) = board_move_app();
+        // The unchanged-mask law extends to the board leg: re-naming the
+        // stored board is a no-op (zero actions, no clock churn).
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes: board_change(b1),
+            },
+        )
+        .unwrap();
+        assert_eq!(plan, no_op());
+    }
+
+    #[test]
+    fn update_habit_board_move_on_paused_habit_stamps_and_keeps_pause() {
+        // DC-1 row 9: a pause is date-based display/walk data, not
+        // placement — the pause rides, both stamps apply.
+        let (mut app, outbox, _b1, b2) = board_move_app();
+        app.habits.habits.get_mut(&habit_id()).unwrap().paused_until = Some(ymd(2026, 12, 20));
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes: board_change(b2),
+            },
+        )
+        .unwrap();
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("wrong action");
+        };
+        assert_eq!(updated.board, b2);
+        assert_eq!(updated.paused_until, Some(ymd(2026, 12, 20)));
+        assert_eq!(updated.clocks.board, now());
+        assert_eq!(updated.clocks.order, now());
+    }
+
+    #[test]
+    fn update_habit_board_move_rides_the_conversion_seam() {
+        // DC-1 row 10: the conversion seam is orthogonal to placement —
+        // the link rides untouched, the move still stamps.
+        let (mut app, outbox, _b1, b2) = board_move_app();
+        let series = crate::ids::SeriesId::from(uuid::Uuid::from_u128(777));
+        app.habits
+            .habits
+            .get_mut(&habit_id())
+            .unwrap()
+            .continued_from = Some(series);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::UpdateHabit {
+                habit: habit_id(),
+                changes: board_change(b2),
+            },
+        )
+        .unwrap();
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("wrong action");
+        };
+        assert_eq!(updated.board, b2);
+        assert_eq!(updated.continued_from, Some(series));
+        assert_eq!(updated.clocks.board, now());
+        assert_eq!(updated.clocks.order, now());
+    }
+
+    proptest! {
+        /// The append-equivalence property (D2.2): moving H to board B
+        /// mints exactly the order a fresh `CreateHabit` on B would
+        /// mint at the same state — one past B's greatest live order,
+        /// H's own (source-board) order never gating the append.
+        /// Random orders put any of the three rows above any other, so
+        /// the exclusion/max/+1 decision points are exercised on every
+        /// ordering relation.
+        #[test]
+        fn proptest_board_move_append_order_matches_fresh_append(
+            h_order in 0i64..40,
+            src_order in 0i64..40,
+            tgt_order in 0i64..40,
+        ) {
+            let (mut app, outbox, _b1, b2) = board_move_app();
+            let mut src_sibling = habit_row(crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).unwrap(),
+            ));
+            src_sibling.id = HabitId::from(uuid::Uuid::from_u128(601));
+            src_sibling.order = src_order;
+            let mut tgt_sibling = src_sibling.clone();
+            tgt_sibling.id = HabitId::from(uuid::Uuid::from_u128(602));
+            tgt_sibling.board = b2;
+            tgt_sibling.order = tgt_order;
+            app.habits.habits.insert(src_sibling.id, src_sibling);
+            app.habits.habits.insert(tgt_sibling.id, tgt_sibling);
+            // The moved habit's own order is randomized too — it must
+            // never gate the append (the exclusion trap).
+            app.habits.habits.get_mut(&habit_id()).unwrap().order = h_order;
+            let plan = run(
+                &app,
+                &outbox,
+                &StateCommand::UpdateHabit {
+                    habit: habit_id(),
+                    changes: board_change(b2),
+                },
+            )
+            .unwrap();
+            let PersistenceAction::UpsertHabit(moved) = &plan.actions[0] else {
+                panic!("wrong action");
+            };
+            // The equivalence oracle: a fresh create on the same
+            // pre-move state (through the public planner, no seams).
+            let create_plan = run(
+                &app,
+                &outbox,
+                &StateCommand::CreateHabit {
+                    board: b2,
+                    title: "fresh".into(),
+                    target: crate::habit::HabitTarget::PerDay(
+                        crate::habit::NonZeroCount::new(1).unwrap(),
+                    ),
+                },
+            )
+            .unwrap();
+            let PersistenceAction::UpsertHabit(fresh) = &create_plan.actions[0] else {
+                panic!("wrong action");
+            };
+            prop_assert_eq!(moved.order, fresh.order, "a move appends exactly like a fresh create");
+            prop_assert_eq!(moved.board, b2);
+            prop_assert_eq!(moved.clocks.board, now());
+            prop_assert_eq!(moved.clocks.order, now());
+        }
     }
 
     #[test]

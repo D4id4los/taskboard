@@ -30,6 +30,17 @@ fn ts(secs: i64) -> chrono::DateTime<Utc> {
     Utc.timestamp_opt(secs, 0).unwrap()
 }
 
+/// Chunk-1 intermediate state (#1766 CC-1), pinned as debt: the habits
+/// row carries no `ck_board` column yet (chunk 2's migration 0033 is
+/// the real wiring), so the board STAMP decodes to the epoch
+/// placeholder while the placement and every other clock round-trip
+/// byte-equal. Chunk 2 upgrades the affected assertions back to the
+/// full-row equality (its `habit_ck_board_round_trips` acceptance).
+fn with_epoch_board_placeholder(mut habit: taskboard_domain::Habit) -> taskboard_domain::Habit {
+    habit.clocks.board = ts(0);
+    habit
+}
+
 fn task_clocks(secs: i64) -> TaskClocks {
     let t = ts(secs);
     TaskClocks {
@@ -1813,6 +1824,10 @@ async fn habit_rows_survive_a_close_reopen_including_the_tombstone() {
 
             scheduled_days: ts(128),
             reminder: ts(0),
+            // Chunk-1 compile carrier (#1766 CC-1): chunk 2's ck_board
+            // column is the real wiring; the fixture carries the epoch
+            // placeholder.
+            board: ts(0),
             deleted: ts(140),
         },
         paused_until: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()),
@@ -2965,14 +2980,16 @@ mod sidecar_author_slot {
             Some(&plain_break),
             "the authorless break rule stays None"
         );
+        // The habit legs ride `with_epoch_board_placeholder` (the file
+        // helper's chunk-1 intermediate-state debt note).
         assert_eq!(
             loaded.habits.habits.get(&authored_habit.id),
-            Some(&authored_habit),
+            Some(&with_epoch_board_placeholder(authored_habit.clone())),
             "the authored habit's slot roundtrips"
         );
         assert_eq!(
             loaded.habits.habits.get(&plain_habit.id),
-            Some(&plain_habit),
+            Some(&with_epoch_board_placeholder(plain_habit)),
             "the authorless habit stays None"
         );
         assert_eq!(
@@ -3294,9 +3311,14 @@ mod sidecar_author_slot {
 // `habits` rows (no description / anchor_day / ck_description /
 // ck_anchor_day columns written) decode with the additive defaults —
 // description empty, anchor day unset, the new clocks at the epoch —
-// and a post-field habit round-trips both fields byte-equal.
+// and a post-field habit round-trips every pre-#1766 field
+// byte-equal. Named `_currently_pins_...` (AGENTS §5 debt spelling):
+// until chunk 2's `ck_board` column lands, the board STAMP pins the
+// epoch placeholder instead of a byte-equal round-trip (the file
+// helper's note).
 #[tokio::test]
-async fn pre_0027_habit_rows_decode_with_additive_defaults() {
+async fn pre_0027_habit_rows_decode_with_additive_defaults_currently_pins_the_epoch_board_placeholder()
+ {
     let mut db = common::FileDb::new().await;
     let b = board(71);
     db.repo()
@@ -3384,7 +3406,11 @@ async fn pre_0027_habit_rows_decode_with_additive_defaults() {
         .expect("seed");
     db.reopen().await;
     let loaded = db.repo().load().await.expect("reload");
-    assert_eq!(loaded.habits.habits.get(&post.id), Some(&post));
+    assert_eq!(
+        loaded.habits.habits.get(&post.id),
+        Some(&with_epoch_board_placeholder(post)),
+        "the placement rides (board_id since 0017); only the stamp decodes the epoch placeholder"
+    );
 }
 
 /// The decode choke point normalizes a zero-duration snooze to the mint

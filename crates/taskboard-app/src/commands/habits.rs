@@ -775,6 +775,9 @@ pub async fn update_on(
             SeamEdit::Link(series) => Some(series),
             SeamEdit::Unlink => None,
         }),
+        // Chunk-1 compile carrier (#1766 CC-1): chunk 5 routes the real
+        // `--board` flag into this leg.
+        board: None,
     };
     let mut mask_hit = false;
     match app

@@ -514,6 +514,9 @@ async fn us5_editor_changeset_maps_each_field_and_preserves_untouched_clocks() {
                     snooze: taskboard_domain::habit::HabitSnooze::Hours(3),
                 })),
                 continued_from: None,
+                // Chunk-1 compile carrier (#1766 CC-1): the board leg
+                // stays untouched here; chunk 4/5 own the surfaces.
+                board: None,
             },
         })
         .await

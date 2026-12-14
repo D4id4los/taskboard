@@ -950,6 +950,11 @@ fn decode_habit(
                 .as_deref()
                 .unwrap_or("1970-01-01T00:00:00+00:00"),
         )?,
+        // Chunk-1 compile carrier only (#1766 CC-1): the real wiring is
+        // chunk 2's `ck_board` column (migration 0033, the same
+        // COALESCE shape); until it lands the stamp decodes to the
+        // epoch placeholder (never-written), losing every board duel.
+        board: decode::clock("1970-01-01T00:00:00+00:00")?,
         deleted: decode::clock(&row.ck_deleted)?,
     };
     let continued_from = row
