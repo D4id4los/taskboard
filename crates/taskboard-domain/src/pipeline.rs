@@ -1958,7 +1958,14 @@ pub fn apply_files_board_snapshot_with_index(
         bound.board = board_id;
         bound.remote = None;
         if let Some(local) = stacks.get(&row.id).cloned() {
-            stacks.insert(row.id, crate::reconcile::merge_stack_pair(&local, &bound));
+            stacks.insert(
+                row.id,
+                crate::reconcile::merge_stack_pair(
+                    &local,
+                    &bound,
+                    crate::reconcile::DeletedDuel::Ingest,
+                ),
+            );
         } else {
             stacks.insert(row.id, bound);
         }
@@ -1968,7 +1975,14 @@ pub fn apply_files_board_snapshot_with_index(
         bound.board = board_id;
         bound.remote = None;
         if let Some(local) = labels.get(&row.id).cloned() {
-            labels.insert(row.id, crate::reconcile::merge_label_pair(&local, &bound));
+            labels.insert(
+                row.id,
+                crate::reconcile::merge_label_pair(
+                    &local,
+                    &bound,
+                    crate::reconcile::DeletedDuel::Ingest,
+                ),
+            );
         } else {
             labels.insert(row.id, bound);
         }
@@ -1977,7 +1991,14 @@ pub fn apply_files_board_snapshot_with_index(
         let mut bound = row.clone();
         bound.remote = None;
         if let Some(local) = tasks.get(&row.id).cloned() {
-            tasks.insert(row.id, crate::reconcile::merge_task_pair(&local, &bound));
+            tasks.insert(
+                row.id,
+                crate::reconcile::merge_task_pair(
+                    &local,
+                    &bound,
+                    crate::reconcile::DeletedDuel::Ingest,
+                ),
+            );
         } else {
             tasks.insert(row.id, bound);
         }

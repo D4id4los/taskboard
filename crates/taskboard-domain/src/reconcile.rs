@@ -30,6 +30,24 @@ use crate::outbox::{LocalOp, PendingOp};
 use crate::persistence::PersistenceAction;
 use crate::state::AppState;
 
+/// How a pair merge resolves the `deleted` leg.
+///
+/// `Absorb` is the duplicate-collapse rule: either side's tombstone
+/// survives (the OR the crash-window collapse and the series-twin
+/// survivor merge were designed for — design plan §1.4, report §1.4).
+///
+/// `Ingest` is the files-lane wire rule: the incoming row's
+/// `deleted` fact duels the local row's by the `(clock, author)`
+/// tuple (`authored_remote_wins`); a strictly newer undelete
+/// resurrects, a tie keeps local. This makes the ingest agree with
+/// the wire fold it consumes (both clock duels) and with ADR 0004's
+/// deletion rule (OD-B).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeletedDuel {
+    Absorb,
+    Ingest,
+}
+
 /// The normalized match key: `trim()` + simple case folding. Exactly
 /// that — no Unicode normalization, no collation (fuzzy growth is the
 /// design's out-list).
@@ -129,7 +147,8 @@ pub fn plan_reconcile(
             continue;
         };
         matched_stacks.insert(local_id);
-        let survivor = merge_stack_pair(&stacks[&local_id], &stacks[&bound_id]);
+        let survivor =
+            merge_stack_pair(&stacks[&local_id], &stacks[&bound_id], DeletedDuel::Absorb);
         let absorbed = neutralized_stack(&stacks[&local_id], &stacks[&bound_id]);
         // Re-parent the absorbed stack's children to the survivor (this
         // is what makes the task pass's "within one stack row" exact).
@@ -166,7 +185,8 @@ pub fn plan_reconcile(
             continue;
         };
         matched_labels.insert(local_id);
-        let survivor = merge_label_pair(&labels[&local_id], &labels[&bound_id]);
+        let survivor =
+            merge_label_pair(&labels[&local_id], &labels[&bound_id], DeletedDuel::Absorb);
         let absorbed = neutralized_label(&labels[&local_id], &labels[&bound_id]);
         // Edge rewrites: every task holding a membership under the
         // absorbed label id re-keys it to the survivor (tombstones re-key
@@ -215,7 +235,7 @@ pub fn plan_reconcile(
         // re-enter as a merge candidate).
         matched_tasks.insert(local_id);
         matched_tasks.insert(bound_id);
-        let survivor = merge_task_pair(&tasks[&local_id], &tasks[&bound_id]);
+        let survivor = merge_task_pair(&tasks[&local_id], &tasks[&bound_id], DeletedDuel::Absorb);
         let absorbed = neutralized_task(&tasks[&local_id], &tasks[&bound_id]);
         tasks.insert(local_id, survivor.clone());
         tasks.insert(bound_id, absorbed.clone());
@@ -279,8 +299,9 @@ fn task_bound_ids(tasks: &BTreeMap<TaskId, Task>) -> Vec<TaskId> {
 /// The merged survivor of a stack pair: the local row's id with the
 /// bound row's remote identity; fields resolve by the newer clock
 /// (tie ⇒ the bound row's value); clocks are the field-wise max.
+/// `deleted_duel` picks the `deleted` leg's rule (see [`DeletedDuel`]).
 #[must_use]
-pub fn merge_stack_pair(local: &Stack, bound: &Stack) -> Stack {
+pub(crate) fn merge_stack_pair(local: &Stack, bound: &Stack, deleted_duel: DeletedDuel) -> Stack {
     let lc = &local.clocks;
     let bc = &bound.clocks;
     Stack {
@@ -298,7 +319,22 @@ pub fn merge_stack_pair(local: &Stack, bound: &Stack) -> Stack {
         } else {
             local.archived
         },
-        deleted: local.deleted || bound.deleted,
+        deleted: match deleted_duel {
+            DeletedDuel::Absorb => local.deleted || bound.deleted,
+            DeletedDuel::Ingest => {
+                let deleted_duel_wire_wins = crate::merge::authored_remote_wins(
+                    bc.deleted,
+                    bound.authors.deleted,
+                    lc.deleted,
+                    local.authors.deleted,
+                );
+                if deleted_duel_wire_wins {
+                    bound.deleted
+                } else {
+                    local.deleted
+                }
+            }
+        },
         clocks: StackClocks {
             title: lc.title.max(bc.title),
             order: lc.order.max(bc.order),
@@ -350,8 +386,9 @@ pub fn merge_board_pair(
 }
 
 /// The merged survivor of a label pair (same rules as stacks).
+/// `deleted_duel` picks the `deleted` leg's rule (see [`DeletedDuel`]).
 #[must_use]
-pub fn merge_label_pair(local: &Label, bound: &Label) -> Label {
+pub(crate) fn merge_label_pair(local: &Label, bound: &Label, deleted_duel: DeletedDuel) -> Label {
     let lc = &local.clocks;
     let bc = &bound.clocks;
     Label {
@@ -360,7 +397,22 @@ pub fn merge_label_pair(local: &Label, bound: &Label) -> Label {
         board: local.board,
         title: pick(&local.title, &bound.title, lc.title, bc.title),
         color: pick(&local.color, &bound.color, lc.color, bc.color),
-        deleted: local.deleted || bound.deleted,
+        deleted: match deleted_duel {
+            DeletedDuel::Absorb => local.deleted || bound.deleted,
+            DeletedDuel::Ingest => {
+                let deleted_duel_wire_wins = crate::merge::authored_remote_wins(
+                    bc.deleted,
+                    bound.authors.deleted,
+                    lc.deleted,
+                    local.authors.deleted,
+                );
+                if deleted_duel_wire_wins {
+                    bound.deleted
+                } else {
+                    local.deleted
+                }
+            }
+        },
         clocks: LabelClocks {
             title: lc.title.max(bc.title),
             color: lc.color.max(bc.color),
@@ -385,12 +437,28 @@ pub fn neutralized_label(local: &Label, bound: &Label) -> Label {
 /// The merged survivor of a task pair: every field resolves by the
 /// newer clock (tie ⇒ the bound row's value); clocks are the field-wise
 /// max; the composite position is one field (one clock).
+/// `deleted_duel` picks the `deleted` leg's rule (see [`DeletedDuel`]).
 #[must_use]
 #[allow(clippy::too_many_lines)] // one paired field block per field; the length is the schema's
-pub fn merge_task_pair(local: &Task, bound: &Task) -> Task {
+pub(crate) fn merge_task_pair(local: &Task, bound: &Task, deleted_duel: DeletedDuel) -> Task {
     let lc = &local.clocks;
     let bc = &bound.clocks;
     let position_local_wins = lc.position > bc.position;
+    // The deleted leg's duel (C2): under `Ingest` the incoming row's
+    // liveness fact duels the local tombstone by the `(clock, author)`
+    // tuple (a strictly newer wire undelete resurrects; a tie keeps
+    // local) and the author slot follows the duel winner; under
+    // `Absorb` the duplicate-collapse OR stands with the plain clock
+    // pick. `clocks.deleted` maxes in both modes (merge monotonicity).
+    let deleted_duel_wire_wins = match deleted_duel {
+        DeletedDuel::Absorb => None,
+        DeletedDuel::Ingest => Some(crate::merge::authored_remote_wins(
+            bc.deleted,
+            bound.authors.deleted,
+            lc.deleted,
+            local.authors.deleted,
+        )),
+    };
     Task {
         id: local.id,
         remote: bound.remote,
@@ -467,7 +535,11 @@ pub fn merge_task_pair(local: &Task, bound: &Task) -> Task {
         } else {
             local.archived
         },
-        deleted: local.deleted || bound.deleted,
+        deleted: match deleted_duel_wire_wins {
+            Some(true) => bound.deleted,
+            Some(false) => local.deleted,
+            None => local.deleted || bound.deleted,
+        },
         // The author slot follows its field's winner (the paired-write
         // rule): the same clocks pick the author that picked the value.
         authors: crate::entities::TaskAuthors {
@@ -533,12 +605,16 @@ pub fn merge_task_pair(local: &Task, bound: &Task) -> Task {
                 lc.archived,
                 bc.archived,
             ),
-            deleted: pick(
-                &local.authors.deleted,
-                &bound.authors.deleted,
-                lc.deleted,
-                bc.deleted,
-            ),
+            deleted: match deleted_duel_wire_wins {
+                Some(true) => bound.authors.deleted,
+                Some(false) => local.authors.deleted,
+                None => pick(
+                    &local.authors.deleted,
+                    &bound.authors.deleted,
+                    lc.deleted,
+                    bc.deleted,
+                ),
+            },
         },
         clocks: TaskClocks {
             title: lc.title.max(bc.title),
@@ -920,7 +996,7 @@ mod tests {
             LabelId::from(uuid::Uuid::from_u128(0xa1)),
             crate::entities::MembershipState::Added { at: ts(150) },
         );
-        let merged = merge_task_pair(&local, &bound);
+        let merged = merge_task_pair(&local, &bound, DeletedDuel::Absorb);
         assert_eq!(
             merged.label_memberships[&LabelId::from(uuid::Uuid::from_u128(0xa0))],
             crate::entities::MembershipState::Removed { at: ts(200) },
@@ -962,7 +1038,7 @@ mod tests {
         local.clocks.description = ts(100);
         bound.clocks.description = ts(300);
         bound.description = "bound desc".into();
-        let merged = merge_task_pair(&local, &bound);
+        let merged = merge_task_pair(&local, &bound, DeletedDuel::Absorb);
         assert_eq!(merged.title, "local title");
         assert_eq!(merged.description, "bound desc");
         assert_eq!(merged.clocks.title, ts(200));
@@ -1196,7 +1272,7 @@ mod tests {
         local.archived = true;
         bound.clocks.order = ts(100);
         bound.order = 9;
-        let merged = merge_stack_pair(&local, &bound);
+        let merged = merge_stack_pair(&local, &bound, DeletedDuel::Absorb);
         assert_eq!(merged.order, 5);
         assert!(merged.archived);
 
@@ -1209,7 +1285,7 @@ mod tests {
         bound.clocks.order = ts(150);
         bound.order = 9;
         bound.archived = false;
-        let merged = merge_stack_pair(&local, &bound);
+        let merged = merge_stack_pair(&local, &bound, DeletedDuel::Absorb);
         assert_eq!(merged.order, 9, "ties go to the bound row");
         assert!(!merged.archived);
     }
@@ -1219,13 +1295,13 @@ mod tests {
         let local = stack(2, "col", false);
         let mut bound = stack(1, "col", true);
         bound.deleted = true;
-        let merged = merge_stack_pair(&local, &bound);
+        let merged = merge_stack_pair(&local, &bound, DeletedDuel::Absorb);
         assert!(merged.deleted);
 
         let mut local = stack(2, "col", false);
         local.deleted = true;
         let bound = stack(1, "col", true);
-        let merged = merge_stack_pair(&local, &bound);
+        let merged = merge_stack_pair(&local, &bound, DeletedDuel::Absorb);
         assert!(merged.deleted);
     }
 
@@ -1234,13 +1310,13 @@ mod tests {
         let local = label(2, "urgent", false);
         let mut bound = label(1, "urgent", true);
         bound.deleted = true;
-        let merged = merge_label_pair(&local, &bound);
+        let merged = merge_label_pair(&local, &bound, DeletedDuel::Absorb);
         assert!(merged.deleted);
 
         let mut local = label(2, "urgent", false);
         local.deleted = true;
         let bound = label(1, "urgent", true);
-        let merged = merge_label_pair(&local, &bound);
+        let merged = merge_label_pair(&local, &bound, DeletedDuel::Absorb);
         assert!(merged.deleted);
     }
 
@@ -1315,7 +1391,7 @@ mod tests {
         bound.kind = crate::entities::TaskKind::Standard;
         bound.archived = false;
 
-        let merged = merge_task_pair(&local, &bound);
+        let merged = merge_task_pair(&local, &bound, DeletedDuel::Absorb);
         assert_eq!(merged.duedate, Some(ts(200)));
         assert_eq!(merged.scheduled, Some(ts(200)));
         assert_eq!(merged.done, Some(ts(100)));
@@ -1362,7 +1438,7 @@ mod tests {
         bound.archived = false;
         // All field clocks equal on both rows.
 
-        let merged = merge_task_pair(&local, &bound);
+        let merged = merge_task_pair(&local, &bound, DeletedDuel::Absorb);
         assert_eq!(merged.duedate, Some(ts(50)), "ties go to the bound row");
         assert_eq!(merged.scheduled, Some(ts(50)));
         assert_eq!(merged.done, Some(ts(50)));
@@ -1385,13 +1461,13 @@ mod tests {
         let local = task(11, s.id, "t", false);
         let mut bound = task(10, s.id, "t", true);
         bound.deleted = true;
-        let merged = merge_task_pair(&local, &bound);
+        let merged = merge_task_pair(&local, &bound, DeletedDuel::Absorb);
         assert!(merged.deleted);
 
         let mut local = task(11, s.id, "t", false);
         local.deleted = true;
         let bound = task(10, s.id, "t", true);
-        let merged = merge_task_pair(&local, &bound);
+        let merged = merge_task_pair(&local, &bound, DeletedDuel::Absorb);
         assert!(merged.deleted);
     }
 }
@@ -1682,7 +1758,7 @@ mod proptests {
         fn task_merge_newer_clock_wins_and_clocks_are_fieldwise_max(
             (local, bound) in task_pair_strategy(),
         ) {
-            let merged = merge_task_pair(&local, &bound);
+            let merged = merge_task_pair(&local, &bound, DeletedDuel::Absorb);
             prop_assert_eq!(merged.id, local.id, "the local row survives");
             prop_assert_eq!(merged.remote, bound.remote, "the survivor adopts the ref");
             prop_assert_eq!(merged.clocks.title, local.clocks.title.max(bound.clocks.title));
@@ -1700,13 +1776,13 @@ mod proptests {
             labels in label_clock_pair_strategy(),
         ) {
             let (local_s, bound_s) = stacks;
-            let merged_s = merge_stack_pair(&local_s, &bound_s);
+            let merged_s = merge_stack_pair(&local_s, &bound_s, DeletedDuel::Absorb);
             prop_assert_eq!(merged_s.clocks.title, local_s.clocks.title.max(bound_s.clocks.title));
             prop_assert_eq!(merged_s.clocks.order, local_s.clocks.order.max(bound_s.clocks.order));
             prop_assert_eq!(merged_s.clocks.deleted, local_s.clocks.deleted.max(bound_s.clocks.deleted));
 
             let (local_l, bound_l) = labels;
-            let merged_l = merge_label_pair(&local_l, &bound_l);
+            let merged_l = merge_label_pair(&local_l, &bound_l, DeletedDuel::Absorb);
             prop_assert_eq!(merged_l.clocks.title, local_l.clocks.title.max(bound_l.clocks.title));
             prop_assert_eq!(merged_l.clocks.color, local_l.clocks.color.max(bound_l.clocks.color));
             prop_assert_eq!(merged_l.clocks.deleted, local_l.clocks.deleted.max(bound_l.clocks.deleted));
