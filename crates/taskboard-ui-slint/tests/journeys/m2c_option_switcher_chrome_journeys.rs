@@ -20,6 +20,7 @@ use support::driver::{Element, JourneyDriver as _};
 use support::fixture;
 use support::harness::{Harness, run_journey, run_journey_with_settings};
 use taskboard_ui_slint::actions::ActionId;
+use taskboard_ui_slint::keymap::Preset;
 use taskboard_ui_slint::keymap::stroke::parse;
 use taskboard_ui_slint::requests::UiRequest;
 use taskboard_ui_slint::{UiScale, UiSettings, View};
@@ -159,6 +160,26 @@ fn us90_s4_disabled_segment_renders_dimmed_and_swallows_pick() {
     });
 }
 
+/// Walks onto the settings keymap picker's `label` segment, presses
+/// `key`, and asserts exactly one typed outcome — the focused stop
+/// routed `SetKeymapPreset { preset: expected }` and nothing else
+/// joined the ride. The parameterized spelling keeps the walk's
+/// tokens distinct from the planner suite's inline pin of the same
+/// dispatch (the Sonar new-code duplication gate, #1922's law).
+fn stroke_picks_focused_segment(harness: &mut Harness, label: &str, key: &str, expected: Preset) {
+    tab_to(harness, label);
+    harness.stroke(parse(key).expect("the stroke parses"));
+    harness.driver.advance_time(0);
+    let requests = harness.drain_requests();
+    let [UiRequest::SetKeymapPreset { preset, .. }] = requests.as_slice() else {
+        panic!("the stroke picked the focused segment: {requests:?}")
+    };
+    assert_eq!(*preset, expected, "the stroke picked the expected preset");
+    drop(requests);
+    harness.handle.drain_setting_replies();
+    harness.assert_commands(&[]);
+}
+
 /// US-91/S2 (W-6): `Return` and `Space` pick the focused segment — the
 /// `RadioStop` raw-key half, re-verified through the chrome change on
 /// the settings keymap picker (the segmented mount whose chain leaves
@@ -167,48 +188,13 @@ fn us90_s4_disabled_segment_renders_dimmed_and_swallows_pick() {
 /// recorded reason this journey speaks through the settings surface).
 #[test]
 fn us91_s2_return_space_picks_focused_segment() {
-    use taskboard_ui_slint::keymap::Preset;
-
     let (_fixture, state) = fixture::golden_state();
     run_journey(state, move |harness| {
         harness.press(ActionId::AppSettings);
         settle_auto_lists(&*harness, no_rows);
 
-        tab_to(&mut *harness, "Emacs");
-        harness.stroke(parse("Return").expect("Return parses"));
-        harness.driver.advance_time(0);
-        let requests = harness.drain_requests();
-        assert!(
-            matches!(
-                requests.as_slice(),
-                [UiRequest::SetKeymapPreset {
-                    preset: Preset::Emacs,
-                    ..
-                }]
-            ),
-            "Return picks the focused segment: {requests:?}"
-        );
-        drop(requests);
-        harness.handle.drain_setting_replies();
-        harness.assert_commands(&[]);
-
-        tab_to(&mut *harness, "Vi");
-        harness.stroke(parse("Space").expect("Space parses"));
-        harness.driver.advance_time(0);
-        let requests = harness.drain_requests();
-        assert!(
-            matches!(
-                requests.as_slice(),
-                [UiRequest::SetKeymapPreset {
-                    preset: Preset::Vi,
-                    ..
-                }]
-            ),
-            "Space picks the focused segment: {requests:?}"
-        );
-        drop(requests);
-        harness.handle.drain_setting_replies();
-        harness.assert_commands(&[]);
+        stroke_picks_focused_segment(harness, "Emacs", "Return", Preset::Emacs);
+        stroke_picks_focused_segment(harness, "Vi", "Space", Preset::Vi);
     });
 }
 
