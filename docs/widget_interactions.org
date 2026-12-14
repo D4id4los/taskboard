@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 #+TITLE: Widget Interactions — the base-widget taxonomy
-#+DATE: 2026-11-18 (taxonomy extended 2026-11-20, round-9 chunk 18)
-#+STATUS: CURRENT (round-9 O-6 centralization wave landed)
+#+DATE: 2026-11-18 (taxonomy extended 2026-11-20, round-9 chunk 18; overlay stacking law landed 2026-12-14, M3b B4)
+#+STATUS: CURRENT (round-9 O-6 centralization wave landed; M3b overlay stacking contract in force)
 
 * Purpose & scope
 
@@ -36,7 +36,9 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
   Customization points: =title=, =body-preferred-width= (defaults to
   =Theme.dialog-min-width=), =walk-stops=, =buttons=, =kind=
   (=edit= vs =confirm= — the R-4 outside-click resolution),
-  =initial-focus-index=, =viewport-floor=, =open=; seams
+  =initial-focus-index=, =viewport-floor=, =open=, the C-4(a) child
+  knob =child-open=/=child-dismissed= (#1823 — the panel-root dead
+  space routes it; the scrim keeps its kind resolution); seams
   =button-invoked(int)=/=accepted()=/=dismissed()=. Mount protocol:
   =if (site-open-flag): ModalDialogHost { open: true; ... }= as a
   =key-root= sibling in the modal-class block, the site wiring the
@@ -52,14 +54,33 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
   =viewport-floor=, =placement=, =panel-preferred-width= (defaults to
   =Theme.menu-min-width=), =walk-stops=, =open=; light-dismiss intent
   =dismissed()= — the unmount stays the site's flag and the adapter
-  restores opener focus in its dismissal routing), and =AnchorMirror=
+  restores opener focus in its dismissal routing; the C-4(a) child
+  knob =child-open=/=child-dismissed= — a routed panel dead space,
+  the overlay stacking law's clause 3), and =AnchorMirror=
   (the zero-render producer-side mirror: bind =source-x/y/width/height=
   to the anchor's rects and the =published= callback; absorbs the
   #954 per-site =changed absolute-position= idiom — one copy instead
-  of the former ~7). Anti-ad-hoc rule: re-declaring the
+  of the former ~7; the NESTED-pair sites no longer use it — the
+  child binds the parent's realized rect directly, stacking-law
+  clause 1). Anti-ad-hoc rule: re-declaring the
   backdrop/panel sibling pair outside the hosts is a review-blocker.
   Probe: =tests/widget_framework_probe.slint= + =_tests.rs=
   (G-1..G-13).
+- *Child overlay panel* — =widgets/child-overlay-panel.slint::
+  ChildOverlayPanel= (M3b B1, #1254): the nested pair's second
+  surface — the window-space =ChildOverlayPanel= declared directly
+  after its parent host inside one gated mount unit, mounting NO
+  underlay of its own (a missed click falls through to the parent's
+  layers). Customization points: =anchor-x/y/width/height=,
+  =viewport-width=, =viewport-floor=, =placement=,
+  =panel-preferred-width=, =panel-max-width=, =open= (the child's
+  own flag), the optional =scrim= arm (the modal-child shape; paints
+  nothing — undecided visual; no live consumer), the #1822
+  grandchild knob =child-open=/=child-dismissed=; observation seams
+  =panel-x/y/width/height=, =flipped=. The mount grammar and the
+  no-underlay law are the overlay stacking law's clauses 1–2 (its
+  header is the normative text); hand-declaring an underlay-free
+  overlay sibling outside this widget is a review-blocker.
 
 ** Flyouts, dropdowns, menus
 
@@ -334,122 +355,325 @@ StepperField (no consumer beyond icon pairs), Tabs (SegmentedControl
 Toast (the notification surface exists), a color-picker dialog (the
 swatch row suffices until asked).
 
-* Stacked window-level overlay hosts (#1254 — the stage-A record; the
-  law text lands in chunk B4)
+* The overlay stacking law (#1254 — the ruled contract, M3b stage B landed)
 
-Intake: =#1254= (found during #1206's diagnosis). This section is the
-M3b overlay-stacking stage-A sweep's record: what TODAY's host grammar
-does when two window-level overlay hosts are up at once. It was
-written with the law PENDING (the sweep must not pre-state the
-contract it feeds). The operator has SINCE RULED (2026-12-04,
-recorded on the plans branch): **R-1 = the HYBRID** — the five child
-surfaces nest inside the parent's host as ONE standard no-underlay
-child panel, and the independent surfaces (undo picker, menu opened
-over an open surface, the timer-setter / habit-quota / habit-pause
-twins) run one independent overlay at a time; **C-4 = option (a)** —
-a click on the parent's empty space closes ONLY the child. The pair
-table below stays TODAY's mechanism (stage B re-writes its rows to
-the ruled relations — a NestedChild relation joins the vocabulary,
-the StackedAccepted chord rows convert to ExclusiveByAdapter — and
-chunk B4 lands the final law text here); none of the ruled contract
-is in force yet.
+Intake: =#1254= (found during #1206's diagnosis). The operator ruled
+the contract on 2026-12-04 (**R-1 = the HYBRID**; **C-4 = option
+(a)**; recorded in the UX journey plan
+=.artifacts/plans/2026-12-04-m3b-overlay-stacking-contract-ux-plan.md=
+§2), and the ruled stage-B chunks B1, B2a–B2e and B3 are LANDED. This
+section is the law's home (the stage-A "the law: pending R-1" record
+is superseded; its two-click mechanism notes survive only as this
+section's provenance). The law's structural pins:
+=tests/inventory/overlay_host_stacking_inventory.rs= (the swept mount
+order + the typed pair table); the behavior pins:
+=tests/journeys/m3b_overlay_stacking_journeys.rs=; the widget:
+=widgets/child-overlay-panel.slint= (its header carries the mount
+grammar verbatim). The ruled contract changes NO command: no
+=StateCommand= / =UiRequest= / =ActionId= was added or changed — the
+law is hit-routing + mount grammar + adapter presentation flags only.
 
-The mechanism (today): every window-level host mounts as a key-root
-sibling; later mount = hit-tested first. A non-=on-anchor=
-=AnchoredOverlayHost= mounts a full-window absorbing dismissal underlay;
-a =ModalDialogHost= mounts a full-window scrim whose dismissal
-TouchArea resolves by =DialogKind=. Consequently, when a newer host is
-open, a raw pointer click ANYWHERE outside the newer host's own panel —
-including on an older host's panel — resolves through the NEWER host's
-underlay/scrim first (the light-dismiss law). The older host's panel
-controls act through the click-equivalence seam, or on a second click
-after the newer host dismisses: the "two-click path". The one
-non-absorbing host is the =on-anchor= placement (the habit-pause
-editor): its four light-dismiss strips band the anchor complement and
-clicks INSIDE the anchor rect pass through to the live fields beneath.
-Two window-level elements are not hosts and consume no clicks: the
+The base mechanism the law sits on (unchanged): every window-level
+host mounts as a =key-root= sibling; later mount = hit-tested first.
+A non-=on-anchor= =AnchoredOverlayHost= mounts a full-window absorbing
+dismissal underlay; a =ModalDialogHost= mounts a full-window scrim
+whose dismissal TouchArea resolves by =DialogKind=. Between hosts —
+i.e. for the INDEPENDENT surfaces of clause 4 — a raw pointer click
+anywhere outside the newer host's own panel resolves through the
+NEWER host's underlay/scrim first (the light-dismiss law). The one
+non-absorbing host placement is =on-anchor= (the habit-pause editor):
+its four light-dismiss strips band the anchor complement and clicks
+INSIDE the anchor rect pass through to the live fields beneath. Two
+window-level elements are not hosts and consume no clicks: the
 tooltip panel (no TouchArea) and the board drag ghost (which the
 DragMove flow's XOR keeps alone anyway).
 
-** The swept mount order (the z-order spine)
+** Law clause 1 — nesting (the C-2 mount grammar)
+
+The five child surfaces (P1 editor + date picker; P2 track panel/modal
++ form date grid; P3 time field + quick list; P4 capture dialog +
+target dropdown; P5 menu + fly-out) do NOT stack a second window-level
+host on the first: the second surface mounts INSIDE the parent's
+mount unit — P1–P4 as a =ChildOverlayPanel=, P5 as the recorded
+pre-widget conforming fly-out (clause 2) — one host, one underlay,
+both surfaces in one mount unit. The grammar
+(=widgets/child-overlay-panel.slint= header, the law's normative
+text):
+
+- The pair is ONE GATED MOUNT UNIT: a plain full-size =Rectangle=
+  under the parent's presentation gate holding the parent host and,
+  directly after it, the child panel as its window-space SIBLING —
+  never a child of the host's contents, never at a distance (slint
+  does not let a sibling name an id declared inside an =if (…): id :=
+  …= element; the unit is how "declared directly after the parent
+  host" is realized). Landed units: =editor-unit= (editor-overlay +
+  picker child + quick-list grandchild), =timer-unit= (setter host +
+  quick-list child), =track-unit= and =track-modal-unit= (entries
+  host/modal host + grid child + quick-list child), =capture-unit=
+  (capture-host + target-dropdown child) — all in =ui/app-window.slint=.
+- The gate: the unit carries the parent's presentation gate; the
+  child carries its OWN open flag on =open= (the host protocol's open
+  bit — a closed child is not painted and not hit-tested), so the
+  child can never outlive its parent and a closed child never
+  lingers on screen.
+- Order: declared after the parent, so the later sibling paints and
+  hit-tests above the parent panel.
+- Anchor: bound to the parent's realized geometry DIRECTLY
+  (=editor-overlay.panel-*=) — no facts-global round trip (the #1206
+  =AnchorMirror= keep-alive carve retired with B2a). Where the anchor
+  is a row INSIDE the parent's panel (the track grid's date field,
+  the quick lists' open TimeField), the composition's field-rect
+  mirrors stay (C-5): the child binds the mirrored rect
+  (=TrackPanelFacts.form-grid-anchor-*=, =TimeFieldFacts.anchor-*=).
+- Depth: each surface parents AT MOST ONE nested level, and a child
+  panel may itself parent the next (=ChildOverlayPanel= declared
+  after it in the same unit): the editor pair's quick list is the
+  picker panel's own child (host → picker → quick list), routed
+  through the #1822 grandchild knob (clause 3). A child whose root
+  is a click-to-focus =FocusScope= turns that off at the mount
+  (=DatePicker.grid-focus-on-click: false=, B2a) so its dead-space
+  press falls through instead of moving focus and settling the
+  parent.
+- The unit's =Rectangle= paints nothing and carries no TouchArea: the
+  parent host's underlay is the unit's one pointer surface outside
+  the panels.
+
+** Law clause 2 — the no-underlay child panel
+
+=widgets/child-overlay-panel.slint::ChildOverlayPanel= is the ONE
+sanctioned child-surface widget — the menu fly-out's construction
+promoted into the library (B1). It mounts no dismissal underlay and
+no absorbing dead space: a click that does not land on the child's
+own rows falls through to whatever sits beneath — the parent panel's
+routed dead space, or the parent host's underlay outside the parent
+panel. The child owns its rows' clicks; the parent's layers own
+everything else. Geometry is the =AnchoredOverlay= helper verbatim
+(the host's below-first/above-flip/clamp placement laws and width
+law); the panel body is =@children=; chrome belongs to the mount
+site exactly as on the host. An optional =scrim= arm exists for the
+modal-child shape (a child whose parent must NOT stay interactable);
+it paints nothing (the translucent/blurred backdrop is an undecided
+visual — the #1254 scrim mockups) and NO M3b pair mounts it. The
+ad-hoc non-host shape RETIRES into the library: hand-declaring a new
+underlay-free overlay sibling outside =ChildOverlayPanel= is a
+review-blocker (the same anti-ad-hoc rule as the backdrop/panel
+pair). The menu fly-out =ActionMenu= (P5) is the recorded
+pre-widget conforming mount — underlay-free, sharing the menu host's
+single underlay — left in place by B2e (no re-mount; its C-4(a) face
+is the host's routed dead space, clause 3).
+
+** Law clause 3 — the C-4(a) dead-space law (close only the child)
+
+A click on the parent's empty space while a child is open closes
+ONLY the child (outside click closes the topmost). The knob: the
+parent host carries =in property <bool> child-open= + =callback
+child-dismissed()= (both host families: =widgets/anchored-overlay.slint=
+and, since #1823, =widgets/modal-dialog-host.slint= — the modal's
+panel-root dead space routes the knob while its scrim keeps
+resolving =accepted=/=dismissed= by kind); the host's dead-space
+TouchArea emits =child-dismissed= while =child-open= holds and
+absorbs silently otherwise (byte-identical default). =child-open=
+mirrors the child's open flag (or the OR of a multi-child unit's
+flags); =child-dismissed= routes to the child's EXISTING dismiss
+seam — no new seams. At depth three the child panel that parents a
+grandchild carries the same knob (#1822): while it holds, the panel
+mounts a dead-space TouchArea BELOW its own rows, so a click on the
+picker's empty space closes ONLY the quick list — the law's
+topmost-only reading at depth three — instead of stranding the
+grandchild under a closed parent.
+
+Where the child-first ladder runs — the B1-grammar rule (resolved by
+the B2a erratum): a parent whose dismissal seam is its OWN alone may
+route adapter-side; one whose seam is shared with a focus-lost or a
+commit routes AT THE MOUNT. The landed spellings:
+
+- Editor pair (P1) and timer pair (P3 setter face): routed AT THE
+  MOUNT — the editor's =dismissed= resolves quick-first, then the
+  picker (=date-picker-dismiss-requested=), then the editor's settle
+  (=date-editor-focus-lost=, shared with the field's own focus-lost);
+  the setter's =dismissed= resolves the quick list first, then
+  =timer-setter-dismiss-requested= (shared with the commit's
+  =close-requested=, whose caller must never resolve child-first).
+- Track pairs (P2, both faces): routed IN THE ADAPTER — the parents'
+  =track-entries-dismiss-requested= seam is each host's own alone,
+  so the adapter's funnel resolves quick-list → top flow level (the
+  grid's rung) → the parent's close; the grid's own dismiss seam
+  (=track-form-grid-dismiss-requested=) closes only the grid.
+- Capture pair (P4): routed AT THE MOUNT — =capture_accepted= is
+  shared with =CaptureOverlay='s Return commit, so capture-host's
+  edit-kind =accepted=/=dismissed= and the #1823 dead space resolve
+  the dropdown first (=DropdownFacts.open = false=) before the
+  accept/dismiss seams.
+- Menu fly-out (P5): the one deliberate perceivable delta (pinned by
+  =us5_s1_menu_root_deadspace_level_back=) — =menu-host= carries
+  =child-open: KeyboardState.menu-active-group >= 0 &&
+  Responsive.current-breakpoint != Breakpoint.compact= and routes
+  =child-dismissed => menu-level-back()=: with a non-compact fly-out
+  open, a click on the root panel's dead space closes only the
+  fly-out (the same semantics as Escape and the fly-out's own back
+  row); at root level or in compact replace mode (no separate
+  fly-out mounts) the dead space absorbs as before. Outside the menu
+  host entirely, =dismissed => menu-dismiss-requested()= closes the
+  whole menu (unchanged).
+
+** Law clause 4 — the modality rule (the independent surfaces)
+
+Every surface that is NOT a nested child (the undo picker, the menu,
+the timer-setter / habit-quota / habit-pause popovers, and the other
+VM modals) runs ONE INDEPENDENT OVERLAY AT A TIME, and the rule is
+CLOSES-THE-OTHER everywhere — never refuse (B3; extended by the
+operator's B3b ruling Q28(a): NO exceptions). One funnel implements
+it: =Adapter::settle_sibling_popovers=
+(=src/adapter/sync.rs::settle_sibling_popovers=) disarms the three
+popovers through their existing dismissal funnels (and restores focus
+to the opener's element when a takeover unmounted a focused panel);
+every independent opener runs it before arming itself, keeping only
+itself. The per-surface table (the B3 table, landed):
+
+| Opener | Evidence | Settles before mounting |
+|---+---+---|
+| Menu (=UiEffect::OpenMenu=) | =src/adapter/effects.rs= (the settle_foreign_flow / tooltip / DropdownFacts / editing-facts trio + =settle_sibling_popovers=) | flows, dropdown flyouts, tooltip, editing facts, the three popovers |
+| Undo picker (=UiEffect::UndoBranchesOpen=) | =src/adapter/effects.rs= (the same trio + the settle) | flows, tooltip, menu (shell), editing facts, the three popovers |
+| Timer-setter (=on_timers_setter_opened=) | =src/adapter/seams/timer.rs= | habit-quota + habit-pause |
+| Habit-quota (the =(Flow::None, UiEffect::HabitQuotaEdit)= arm) | =src/adapter/interpret.rs= | timer-setter + habit-pause |
+| Habit-pause (the =(_, UiEffect::HabitPauseOpen)= arm + the =on_habits_pause_asked= seam) | =src/adapter/interpret.rs=, =src/adapter/seams/habit.rs= | timer-setter + habit-quota |
+| Command palette, export dialog, and the flow chords (capture, focus overlay, review walk) — B3b | the =OpenPalette= / =ExportDialogOpen= / =BeginCapture= / =ToggleFocusMode= / =OpenReviewWalk= arms in =src/adapter/interpret.rs= | the three popovers (the mask-less setter and pause editor are the live victims; the quota arm is defensive — its own total mask already blocks every chord) |
+
+Pointer-grammar note: the twins' DIRECT openers are pointer clicks
+outside the other popover's panel, so the first underlay eats the
+second opener's click — the direct pointer face was always
+exclusive. B3 converts the accidental exclusion into the structural
+adapter invariant above, retiring the one live NON-pointer route
+(the stage-A finding: the setter arms no masking key head, so
+Global chords resolved over it, and the menu's quota row interposed
+a co-open). The stage-A doorway wrinkle (bare Escape closing the
+armed setter first while a chord-opened menu floated above it) is
+retired with the route: no chord-opened host floats over an armed
+popover any more.
+
+** The swept mount order (the z-order spine, post-M3b)
 
 The exhaustive mount-order list is pinned structurally by
-=tests/inventory/overlay_host_stacking_inventory.rs= (re-run the sweep
-before touching it). Source order inside =key-root=, later = on top:
+=tests/inventory/overlay_host_stacking_inventory.rs= (=SWEPT_ORDER=;
+re-run the sweep before touching it). Source order inside =key-root=,
+later = on top (H = =AnchoredOverlayHost=, M = =ModalDialogHost=,
+C = =ChildOverlayPanel=; the five gated mount units are the indented
+groups):
 
-1. editor-overlay (the due/scheduled editor; task-detail gate)
-2. the date picker — re-anchored on the editor panel (#1206)
-3. habits-pause-host (=on-anchor=)
-4. the habit quota popover
-5. the timer setter popover
-6. track-entries-host (the entries panel; task-detail gate)
-7. track-entries-modal-host (the non-task-detail twin; =ModalDialogHost=)
-8. track-grid-host (the form's date grid; anchored INSIDE the panel)
-9. the labels overlay (detail mount) — modal
-10. the labels overlay (board mount) — modal
-11. board-color-host
-12. flyout-host (the time-field quick list; one host, four sites)
-13. menu-host (the action menu)
-14. the menu-host's ActionMenu child, then the fly-out ActionMenu (not
-    a host — underlay-free, shares the menu host's underlay)
-15. the undo branch picker (scrim: false) — modal
-16. capture (edit kind), recur editor (edit kind), export, palette,
-    habit history, review walk, walk abort confirm, concentration —
-    all modals
-17. dropdown-host — deliberately LAST host (#813: dropdown flyouts
-    hosted inside modal dialogs paint and hit-test above the modal
-    scrim)
-18. the tooltip panel, then the drag ghost (non-hosts)
+1. =editor-unit= — editor-overlay (the due/scheduled editor; H)
+   - the date picker (C; the P1 child, bound to the editor panel)
+   - the editor's quick list (C; the picker's grandchild, P3)
+2. habits-pause-host (=on-anchor=; H)
+3. the habit quota popover (H)
+4. =timer-unit= — the timer setter popover (H)
+   - the setter's quick list (C)
+5. =track-unit= — track-entries-host (the entries panel; H)
+   - the form's date grid (C; the P2 child, detail face)
+   - the form's quick lists (C)
+6. =track-modal-unit= — track-entries-modal-host (M)
+   - the form's date grid (C; the P2 child, modal face)
+   - the form's quick lists (C)
+7. the labels overlay (detail mount) — modal
+8. the labels overlay (board mount) — modal
+9. board-color-host (H)
+10. =menu-host= (the action menu; H)
+    - the menu-host's ActionMenu child (the root panel page), then
+      the fly-out ActionMenu (not a host — underlay-free, shares the
+      menu host's underlay; the P5 pair)
+11. the undo branch picker (scrim: false) — modal
+12. =capture-unit= — capture (edit kind; M)
+    - the capture target-board dropdown (C; the P4 child, excluded
+      from =dropdown-host=)
+13. recur editor (edit kind), export, palette, habit history, review
+    walk, walk abort confirm, concentration, cascade confirm — all
+    modals
+14. dropdown-host — still the LAST host (see the #813 law below)
+15. the tooltip panel, then the drag ghost (non-hosts)
 
-** The pair table (today's mechanism; the R-1 evidence)
+The window-level site-keyed =flyout-host= (the four-site quick list
+host) and the window-level =track-grid-host= RETIRED with B2b/B2c —
+their surfaces are mount-unit children now.
 
-Co-open pairs and their click-consumption verdict (the full typed
-table with its adapter-source assertions lives in the inventory):
+** The #813 law — dropdown-host stays last, for the view-level consumers
 
-| Older host | Newer host | Relation (today) | Click aimed at the older panel |
+The mount POSITION survives unchanged: =dropdown-host= remains a
+window-level =AnchoredOverlayHost= and keeps its late (=last host=)
+position. The REASON is re-worded (the old reason — "dropdown
+flyouts hosted inside modal dialogs paint and hit-test above the
+modal scrim" — is void: since B2d no modal-embedded window-level
+dropdown consumer remains). The law: =dropdown-host= exists FOR THE
+VIEW-LEVEL dropdown consumers — whose parent is the VIEW, not an
+overlay host, and whose parent scrolls or clips (the settings rows
+inside the settings =Flickable=, the board-bar switcher and
+archived-boards roster, the task view's importance/urgency pickers,
+the Today habit-create form's target-board picker — the seven
+=DropdownConsumer= kinds minus =capture-target=). A parent that
+scrolls or clips cannot host an overflowing child (the round-5 D6
+F9/F14 history is the boundary's proof), so those consumers keep the
+window-level host and its #813 order: =dropdown-host= is mounted
+after every other host (and the tooltip panel after it, #813's
+tooltip half) so the flyout and its row tooltips paint and hit-test
+above whatever is open. The mount gate excludes
+=DropdownConsumer.capture-target= — modal-embedded dropdowns are
+nested =ChildOverlayPanel= mounts inside their owning modal's mount
+unit from B2d on (a new modal-embedded dropdown consumer joins that
+grammar, never =dropdown-host=; the inventory's totality walk pins
+it). The takeovers keep the class single-open: OpenMenu closes
+=DropdownFacts= (=ExclusiveByAdapter=).
+
+** The pair annex (the ruled relations)
+
+The stage-A truth table re-written to the ruled relations (the typed
+table with its adapter-source assertions:
+=tests/inventory/overlay_host_stacking_inventory.rs= =PAIR_TABLE=).
+Vocabulary changes with the ruling: =NestedChild= joins;
+=ReAnchored= and =AnchoredInsideOlder= RETIRE (no live rows — both
+former instances re-mounted as =NestedChild=); the =StackedAccepted=
+chord rows become =ExclusiveByAdapter= (and =ExclusiveByPointerGrammar=
+has no live rows either — the interposed route it scoped retired
+with B3); unchanged: =OrderSanctioned=, =SharedUnderlay=,
+=ExclusiveByFlow=, =ExclusiveByMountCondition=, =ExclusiveByAdapter=,
+=ExclusiveByMask=.
+
+| Older surface | Newer surface | Relation (ruled) | A click aimed at the older surface |
 |---+---+---+---|
-| editor-overlay | date-picker | ReAnchored (#1206 keep-alive; G-2 keeps the panels disjoint) | the picker's underlay consumes it: picker dismisses, second click reaches the editor (the affordances also act through the seam) |
-| track-entries-host | track-grid-host | AnchoredInsideOlder (the grid must sit on its field inside the panel) | the grid's underlay consumes it: grid dismisses, second click reaches the panel — THE R-1 DISCRIMINATING PAIR |
-| track-entries-modal-host | track-grid-host | AnchoredInsideOlder (the sweep's second live instance of the same mechanism — the grid's gate is view-blind) | same two-click shape |
-| modal dialogs | dropdown-host | OrderSanctioned (#813; the only modal-embedded consumer is capture-target) | flyout rows act above the scrim; clicks elsewhere resolve through the flyout's underlay |
+| editor-overlay | date-picker | NestedChild (the P1 child; =editor-unit=) | reaches the editor in ONE click (no child underlay); the parent's dead space closes only the open child |
+| editor-overlay | quick-list grandchild | NestedChild (the P3 editor face; host → picker → list) | one click onto the editor; dead space closes the TOPMOST child (list, then picker) |
+| timer-setter | quick-list child | NestedChild (the P3 timer face; =timer-unit=) | one click onto the setter; the routed dead space closes only the list |
+| track-entries-host | track-form grid | NestedChild (the P2 detail face) | one click onto the aimed panel control; dead space closes only the topmost child |
+| track-entries-host | quick-list child | NestedChild (the P3 track face) | same one-click shape; topmost-first dead space |
+| track-entries-modal-host | track-form grid | NestedChild (the P2 modal face; the #1823 knob) | one click onto the modal panel's controls; dead space closes only the child |
+| track-entries-modal-host | quick-list child | NestedChild (the P3 modal face) | same shape |
+| capture-host | capture-target dropdown | NestedChild (the P4 child; =capture-unit=) | one click onto the capture field; the #1823 dead space / scrim routes close only the dropdown |
+| any modal | dropdown-host | OrderSanctioned (#813, view-level consumers only — see the #813 law above) | flyout rows act above the scrim; clicks elsewhere resolve through the flyout's underlay |
 | review walk | walk abort confirm | OrderSanctioned (the sanctioned nested stack) | the confirm's scrim consumes; resolves by its kind |
-| menu-host | fly-out ActionMenu | SharedUnderlay (the fly-out adds no underlay) | the fly-out's dead space falls to the menu host's underlay (dismisses the whole menu) |
-| habits-quota | menu-host / undo-picker | ExclusiveByMask (the stage-3 revision — the journey oracle REFUTED the original sweep's StackedAccepted claim: the quota's arming head is a TOTAL mask, the resolver's visible chain truncates at it, so no Global chord resolves while the quota is armed; the pointer route is underlay-exclusive the same way — no co-open route exists) | no co-open: the chords never resolve; the quota's underlay eats every outside click |
-| timer-setter | menu-host / undo-picker | StackedAccepted (the stage-A revision's finding: the setter arms NO masking key head at all — =scope_stack= has no setter arm — so the same Global chords resolve over the plain view chain; and no takeover arm closes the setter: OpenMenu settles flows/tooltip/dropdown/editing facts only, UndoBranchesOpen only the shell menu) | the newer host's underlay/scrim consumes: two-click |
-| habits-quota | timer-setter | StackedAccepted (the stage-A revision's re-verdict: the DIRECT pointer route is exclusive — each popover's own opener is inert while the other is armed, the pinned =us4_s1= face, and the quota's own mask blocks every chord while the QUOTA is armed — but the menu over the armed SETTER lists the quota row, whose arm re-arms the row subject for its one dispatch, so the quota arms while the setter stays; no adapter cross-close closes the setter) | once the interposed menu closes, the setter (the later mount) consumes the quota panel's clicks: two-click |
+| menu-host | fly-out ActionMenu | SharedUnderlay (+ the C-4(a) routed dead space, clause 3) | root-panel dead space: level-back only while the non-compact fly-out is open; outside the host: the whole menu dismisses |
+| habits-quota | menu-host / undo-picker | ExclusiveByMask (the quota's arming head is a TOTAL mask — no chord resolves; the pointer route is underlay-exclusive the same way) | no co-open exists |
+| cascade-confirm | menu-host / undo-picker | ExclusiveByMask (the same total-mask shape) | no co-open exists |
+| timer-setter | menu-host / undo-picker / palette / export / flow chords | ExclusiveByAdapter (B3/B3b: the settle disarms the setter before the opener mounts) | no co-open exists (the former StackedAccepted rows) |
+| habits-pause | menu-host / undo-picker / palette / export / flow chords | ExclusiveByAdapter (B3/B3b: the same settle; the pause editor is mask-less like the setter) | no co-open exists |
+| habits-quota | timer-setter / habits-pause | ExclusiveByAdapter (the pairwise cross-close) | no co-open exists |
+| timer-setter | habits-pause | ExclusiveByAdapter (the pairwise cross-close) | no co-open exists |
+| track-entries-host | track-entries-modal-host | ExclusiveByMountCondition (complementary view gates) | cannot co-open |
+| labels detail | labels board | ExclusiveByMountCondition (complementary view gates) | cannot co-open |
+| menu-host | dropdown-host | ExclusiveByAdapter (OpenMenu closes =DropdownFacts=) | cannot co-open |
+| menu-host | undo-picker | ExclusiveByAdapter (UndoBranchesOpen closes the shell menu) | cannot co-open |
 
-Exclusivity laws that keep pairs from co-opening: the flow machine's
-XOR (one Flow at a time: date editor, recur editor, track entries,
-palette, capture, concentration, review walk, drag ghost);
-complementary view gates (track host vs track modal host; labels
-detail vs labels board); the adapter takeovers (OpenMenu closes
-DropdownFacts; UndoBranchesOpen closes the shell menu). Stage B's
-chunk B3 (the modality rule, closes-the-other over the existing
-seams) retires the whole StackedAccepted chord family — the
-timer-setter rows above included — into ExclusiveByAdapter.
+Exclusivity laws beyond the table: the flow machine's XOR (one Flow
+at a time: date editor, recur editor, track entries, palette,
+capture, concentration, review walk, drag ghost) keeps the
+flow-armed hosts from co-opening by construction. Every
+=ExclusiveByAdapter= row above is one funnel
+(=settle_sibling_popovers=, clause 4) or a named takeover arm.
 
-One doorway wrinkle the chord stacks carry (the stage-3 revision's
-record, pinned by the =us4_s2= journey): with the menu or undo
-picker floating over the ARMED setter, bare Escape closes the
-SETTER first — the setter's doorway arm (keyscope special case A)
-runs ahead of the resolver, so the overlying scope's Escape never
-gets a say while the setter is armed — and the overlying surface
-stays armed (its own way out over that stack is the pointer
-outside-click; the post-setter keyboard ladder is not pinned by
-stage A). Chunk B2e/B3's routed child-first ladders restructure
-this stack.
-
-Sweep provenance: the M3b overlay-stacking stage-A sweep (2026-12-04,
-chunk M3b-1a), pair-table revised by the stage-3 review (the
-timer-setter chord routes: the setter arms no key mask, so the
-Global-bound menu/undo-picker chords resolve over it, and the
-menu-row quota arm interposes a co-open route — the original sweep's
-ExclusiveByPointerGrammar verdict scoped the exclusivity correctly to
-the direct pointer face but its "no co-open route exists" basis
-overclaimed); the journeys pin the load-bearing verdicts
-(=tests/journeys/m3b_overlay_stacking_journeys.rs=). R-2's disposition
-of this table (sanctioned-by-law / re-anchored / forward-rebuilt /
-made-exclusive per pair) is stage B, after the ruling.
+Provenance: the M3b overlay-stacking stage-A sweep (2026-12-04,
+chunk M3b-1a) swept the mounts, wrote the two-click pair table, and
+landed the inventory; the stage-3 review revised the table's chord
+rows (the setter's mask-less routes); the operator ruled R-1 the
+hybrid + C-4(a) (2026-12-04); chunks B1/B2a–B2e/B3 landed the ruled
+mounts, ladders and cross-closes (2026-12-04..13); this law text is
+chunk B4. The journeys pin the load-bearing verdicts
+(=tests/journeys/m3b_overlay_stacking_journeys.rs=).
 
 * The single key scope (§5.1) — the key-scope containment law (#870)
 
@@ -689,9 +913,12 @@ Pending adopters: break-rules roster, File-to candidate rows
   whose last consumer disappears is deleted in the same change that
   removes the consumer (the stage-3 review gate enforces this; the
   =Anti-ad-hoc= siblings above are the same law on the mount side).
-- One-open-overlay exclusivity: the newest host mounts above the
-  older one (sibling order); the palette/menu grammar stays the
-  one-modal-at-a-time rule.
+- Overlay stacking: a second surface over a mounted overlay is either
+  the parent host's nested =ChildOverlayPanel= (the mount grammar's
+  clauses above) or an INDEPENDENT surface under the modality rule —
+  one independent overlay at a time, the opener closing the armed one
+  (closes-the-other). Never a bare window-level host stacked on a
+  host: the full law is the "Overlay stacking law" section.
 - Tone→colour is =theme.slint::tone-color= / =tone-fill= — the
   canonical ladders (chunk 16; #952 closed). Widgets call the
   functions; no conditional Tone chains outside =theme.slint=
@@ -712,7 +939,11 @@ The six steps a new dialog site performs:
 1. Declare the open flag in the model (the unmount condition).
 2. Mount =if (flag): <Host> { open: true; ... }= at the correct
    sibling position (anchored block, then modal block — later siblings
-   win the hit test).
+   win the hit test). A surface nested INSIDE another overlay is not
+   a second host: it mounts as the parent's =ChildOverlayPanel= in
+   one gated mount unit per the overlay stacking law's clauses 1–3
+   (the parent gate + the child's own open flag; the C-4(a) knob
+   routed per the B1-grammar rule).
 3. Inject =viewport-floor= (=status.y=) and the anchor facts (via
    =AnchorMirror= for anchored sites).
 4. Wire the intents (=accepted/dismissed/button-invoked/closed=) to
