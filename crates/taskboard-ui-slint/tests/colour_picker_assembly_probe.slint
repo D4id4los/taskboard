@@ -17,7 +17,7 @@
 //   grid y 145–249 with 32 px cells / 4 px gaps (cell (col,row) at
 //   x = col·36 … +32, y = 145 + row·36 … +32).
 
-import { Theme } from "../ui/theme.slint";
+import { Theme, Semantic } from "../ui/theme.slint";
 import { ColourPickerAssembly, PickMode } from "../ui/widgets/colour-pickers.slint";
 
 export global AssemblyProbe {
@@ -91,4 +91,19 @@ export component ColourPickerAssemblyProbe inherits Window {
     out property <int> cursor: assembly.cursor;
     // The entry field's live text: the re-seed edge's observable half.
     out property <string> field-text: assembly.colour-field-text;
+    // The theme seams the typed colour assertions read (equality
+    // against the token, never a pin of its value).
+    out property <color> theme-border: Theme.border;
+    out property <color> theme-text-primary: Theme.text-primary;
+    out property <color> semantic-focus-ring: Semantic.focus-ring;
+    // The swatch cell's realized border colours (US-95/S4's seams,
+    // #1708 stage 4) through the widget's own resolution (the
+    // ToggleStrip `chip-border-color` idiom): the armed swatch's ring
+    // at rest, the hover arm, the unselected hairline.
+    out property <color> swatch-selected-border-color:
+        assembly.swatch-border-color(AssemblyProbe.swatch-selected, false);
+    out property <color> swatch-hover-border-color:
+        assembly.swatch-border-color(0, true);
+    out property <color> swatch-unselected-border-color:
+        assembly.swatch-border-color(0, false);
 }

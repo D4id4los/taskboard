@@ -100,6 +100,16 @@ export component MenuRow inherits Rectangle {
     // height), the action menu's rows stay content-sized (today's
     // wrapper preferred — the primitive fills its wrapper).
     background: root.highlighted ? Theme.surface-hover : transparent;
+    // The cursor row's border (D-4, the M2c one-ring language,
+    // #1708 stage 4): the highlighted row carries the 2px blue
+    // `Semantic.focus-ring` border OVER the unchanged hover fill —
+    // absorbed ONCE for the dropdown flyout's rows, the quick-list
+    // flyouts, and the action-menu rows (the one-anatomy law; the
+    // action-menu's PANEL chrome stays #1813's debt — the ROW
+    // anatomy is this law's letter). Un-highlighted rows carry no
+    // border: the cursor is the panel's only blue.
+    border-width: root.highlighted ? Theme.focus-ring-width : 0;
+    border-color: Semantic.focus-ring;
 
     // The focus/overlay pair (the action menu row's exact shape): the
     // TouchArea owns the mouse — hover, click, and the right-button

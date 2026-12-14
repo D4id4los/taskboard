@@ -187,6 +187,26 @@ export component ColourPickerAssembly inherits Rectangle {
         root.swatch-clicked(self.cursor);
     }
 
+    // The swatch cell's border-colour resolution (the ToggleStrip
+    // `chip-border-color` seam idiom): ONE function, the cells bind it
+    // and the probes read it. The arms are the D-6 ruling's (#1708
+    // stage 4): the hovered cell keeps the blue hover treatment, the
+    // keyboard cursor keeps its blue arm (the date-picker cursor's
+    // twin), the SELECTED swatch wears the selection ink
+    // `Theme.text-primary` — crisp on every swatch hue in both
+    // palettes (`Semantic.success` was rejected in D-6: green is
+    // itself a swatch colour) — and the default is the hairline grey
+    // (SC 1.4.11's always-on edge, the width arm's twin). The
+    // selected arm re-points off focus-blue wherever it renders: the
+    // labels form and the board strip mount THIS assembly, so both
+    // panels render the selection ink too (the one-to-one assembly
+    // law, #1446/#1620).
+    public pure function swatch-border-color(index: int, hovered: bool) -> color {
+        return hovered || (root.grid-focused && index == root.cursor)
+            ? Semantic.focus-ring
+            : index == root.swatch-selected ? Theme.text-primary : Theme.border;
+    }
+
     VerticalLayout {
         spacing: Theme.space-2;
 
@@ -485,9 +505,7 @@ export component ColourPickerAssembly inherits Rectangle {
                     border-width: index == root.swatch-selected
                         || (root.grid-focused && index == root.cursor)
                         ? Theme.focus-ring-width : Theme.hairline-width;
-                    border-color: cell-touch.has-hover || index == root.swatch-selected
-                        || (root.grid-focused && index == root.cursor)
-                        ? Semantic.focus-ring : Theme.border;
+                    border-color: root.swatch-border-color(index, cell-touch.has-hover);
                     cell-touch := TouchArea {
                         mouse-cursor: MouseCursor.pointer;
                         clicked => root.swatch-clicked(index);

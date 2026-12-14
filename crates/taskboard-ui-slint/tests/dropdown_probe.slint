@@ -11,7 +11,7 @@
 // exposed `field-h` and the before-stop sits above the dropdown in the
 // declaration order (the Tab walk reaches it first).
 
-import { Theme } from "../ui/theme.slint";
+import { Theme, Semantic } from "../ui/theme.slint";
 import { Dropdown, DropdownConsumer, DropdownFacts, DropdownRow, DropdownIndicator, DropdownTone } from "../ui/widgets/dropdown.slint";
 // The facts global re-exported for the Rust-side `global::<>` seam
 // (the overlay-migration probe's idiom).
@@ -143,6 +143,18 @@ export component DropdownProbeWindow inherits Window {
     in-out property <length> flyout-panel-w: DropdownFacts.panel-width;
     // The Tab walk's continuation stop (declared after the dropdown).
     in-out property <bool> after-focus: after.has-focus;
+    // The theme seams the typed colour/geometry assertions read
+    // (equality against the token, never a pin of its value — the
+    // menu-shell probe's idiom).
+    out property <color> theme-border: Theme.border;
+    out property <length> theme-focus-ring-width: Theme.focus-ring-width;
+    out property <color> semantic-focus-ring: Semantic.focus-ring;
+    // The realized field chrome (US-94/S1–S3's observation seams,
+    // #1708 stage 4): the field Rectangle's own border, read through
+    // the mount (the menu-shell probe's `probe-shell.border-*`
+    // idiom — built-in properties are readable from the instance).
+    out property <length> field-border-width: dd.border-width;
+    out property <color> field-border-color: dd.border-color;
 
     dd := FourRows {
         row-activated(i) => {

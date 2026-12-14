@@ -2043,7 +2043,10 @@ export component AppWindow inherits Window {
             background: Theme.surface-raised;
             border-radius: Theme.radius-small;
             border-width: Theme.focus-ring-width;
-            border-color: Semantic.focus-ring;
+            // The grey panel ring (the M2c one-ring language's panel
+            // row, Q6/D-6, #1708 stage 4) — the selected swatch's
+            // ring inside is the assembly's own selection ink.
+            border-color: Theme.border;
             drop-shadow-blur: Theme.shadow-blur;
             drop-shadow-color: Theme.surface-hover;
             // The walk clamp's host half (US-2/W-2, D-W2; the labels
