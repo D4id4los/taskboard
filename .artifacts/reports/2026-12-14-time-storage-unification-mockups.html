@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en" data-palette="dark">
+<head>
+<meta charset="utf-8">
+<title>&#8249;topic&#8257; — GUI design-exploration mockups &#8249;#issue&#8257;</title>
+<!--
+  ============================================================
+  HOW TO USE THIS TEMPLATE (the AGENTS.md §7 mockup-sheet rule)
+  ============================================================
+
+  Copy this file to `.artifacts/reports/YYYY-MM-DD-<topic>-mockups.html`
+  (on the round's branch), fill every "FILL:" slot, and
+  delete nothing below except these instructions. The companion note
+  goes next to it as `…-mockups-report.md`.
+
+  1. TOKENS — the `<style id="mockup-tokens">` block below is generated.
+     Regenerate (whenever ui/theme.slint or src/palette.rs moved, and
+     ALWAYS instead of hand-copying a colour value):
+
+         python3 scripts/mockup-tokens.py --html
+
+     and splice its whole output over the existing block (the block is
+     drift-gated: `python3 scripts/mockup-tokens.py --check` must stay
+     green in the committed template). Reference values ONLY as
+     var(--color-*) / var(--semantic-*) / var(--<geometry>) — never as
+     literals.
+
+  2. PALETTE + SCALE — the sheet is a single document whose every token
+     resolves under `:root[data-palette="dark"|"light"]`; the switch
+     buttons flip `data-palette` on <html> and the whole sheet re-skins.
+     Specimen cells set `--base-scale` (the app's [ui] scale: 1 or the
+     true kiosk 0.5) and `--zoom` (1x/2x magnification for judging
+     hairlines). Tokens are `calc(Npx * var(--base-scale))`, so a .s05
+     cell re-resolves every token to the real kiosk rendering; widget
+     dimensions multiply by `var(--u)` (= scale × zoom px).
+
+  3. CURRENT LOOK — show it as a crop of the committed golden PNG
+     wherever a golden captures the state
+     (`crates/taskboard-ui-slint/tests/goldens/*.png`):
+
+       <figure class="golden-crop"
+               style="--gc-src:url('../../crates/taskboard-ui-slint/tests/goldens/<name>-1.0-1000.png');
+                      --gc-x:120; --gc-y:330; --gc-w:330; --gc-h:34; --gc-natural-w:1000">
+         <img src="../../crates/taskboard-ui-slint/tests/goldens/<name>-1.0-1000.png" alt="">
+       </figure>
+
+     Coordinates are source pixels (x/y = the crop's top-left, w/h = its
+     size, natural-w = the PNG's pixel width); the crop auto-zooms with
+     the cell. Path convention: a repo-relative URL works when the
+     operator opens the sheet from their checkout; when the sheet must
+     travel (attached, shared), inline the bytes as a data: URL instead —
+     never a http(s) link (the sheet must stay self-contained/offline).
+     Label it with the golden's name. Where NO golden exists, rebuild the
+     widget in HTML/CSS from source and label it "approximated from
+     source" — the honesty banner and the ledger must say which is which.
+
+  4. HONESTY — every alternative is an HTML approximation, not a render
+     of the real widget; never re-baseline a golden for a mockup; a
+     mockup is not acceptance (the operator's pick is recorded as a
+     ruling before the UX journey plan is finalised).
+
+  5. SIZES — mock at real pixel sizes from the tokens (the precedents:
+     .artifacts/reports/2026-12-04-m2c-option-switcher-mockups.html and
+     2026-12-04-independent-overlay-scrim-mockups.html — same directory
+     on their branches).
+-->
+<style>
+  /* ===== page scaffold — every colour/spacing is a token reference;
+     the data-palette switch re-skins the entire sheet ===== */
+  :root {
+    --page-bg: var(--color-background);
+    --pane: var(--color-surface);
+    --pane-raised: var(--color-surface-raised);
+    --fg: var(--color-text-primary);
+    --fg-dim: var(--color-text-secondary);
+    --edge: var(--color-border);
+    --accent: var(--color-focus-ring);
+    --defect: var(--semantic-danger);
+    --ok: var(--semantic-success);
+    --code-bg: var(--color-surface-hover);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 32px 64px;
+    background: var(--page-bg); color: var(--fg);
+    font-family: var(--typography-family-sans), system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 40px 0 8px; border-bottom: 2px solid var(--edge); padding-bottom: 4px; }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { max-width: 110ch; }
+  code {
+    background: var(--code-bg); padding: 1px 4px; border-radius: 3px;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+    font-size: 12.5px;
+  }
+  .meta { color: var(--fg-dim); font-size: 13px; }
+  .banner {
+    border: 1px solid var(--edge); background: var(--pane-raised);
+    border-left: 4px solid var(--accent);
+    padding: 10px 14px; border-radius: 4px; margin: 14px 0 4px;
+  }
+  .banner.honesty { border-left-color: var(--defect); }
+  .banner.ruled { border-left-color: var(--ok); }
+  table { border-collapse: collapse; margin: 8px 0; background: var(--pane-raised); }
+  th, td { border: 1px solid var(--edge); padding: 4px 10px; font-size: 13px; text-align: left; }
+  th { background: var(--pane); }
+  .swatch {
+    display: inline-block; width: 12px; height: 12px; vertical-align: -2px;
+    border: 1px solid var(--edge);
+  }
+
+  /* ===== palette switch ===== */
+  .switch {
+    display: inline-flex; gap: 6px; margin: 10px 0; vertical-align: middle;
+  }
+  .switch button {
+    font: 600 12px/1 var(--typography-family-sans), system-ui, sans-serif;
+    padding: 6px 12px; border-radius: var(--radius-small);
+    border: var(--focus-ring-width) solid var(--edge);
+    background: var(--pane-raised); color: var(--fg-dim); cursor: pointer;
+  }
+  .switch button[aria-pressed="true"] {
+    color: var(--fg); border-color: var(--accent);
+  }
+
+  /* ===== scale + zoom cells: every design px = var(--u);
+     a cell's --base-scale override re-resolves EVERY token inside it,
+     so .s05 is the true kiosk-scale rendering ===== */
+  .cellrow { margin: 0 0 14px; }
+  .cell-label {
+    font-size: 12px; color: var(--fg-dim); margin-bottom: 6px;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+  .s10 { --base-scale: 1; } .s05 { --base-scale: 0.5; }
+  .z1 { --zoom: 1; } .z2 { --zoom: 2; }
+  .stage, .spec { --u: calc(var(--base-scale, 1) * var(--zoom, 1) * 1px); }
+  .stage { padding: 18px; border-radius: 4px; background: var(--pane); min-height: 46px; }
+
+  /* ===== specimen furniture ===== */
+  .specrow { display: flex; align-items: flex-end; gap: 26px; flex-wrap: wrap; }
+  .spec { position: relative; }
+  .spec .cap {
+    font-size: 11px; color: var(--fg-dim); margin-top: 6px; max-width: 34ch; line-height: 1.35;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+  .statelabel {
+    font-size: 10px; color: var(--fg-dim); font-family: var(--typography-family-mono), ui-monospace, monospace;
+    margin-bottom: 4px; letter-spacing: .03em;
+  }
+  /* numbered defect callouts over the CURRENT specimens */
+  .callout { position: absolute; border: 1.5px dashed var(--defect); border-radius: 4px; pointer-events: none; }
+  .callout .tag {
+    position: absolute; top: 0; left: 0;
+    background: var(--defect); color: var(--color-surface-raised);
+    font: 700 10px/1 var(--typography-family-mono), monospace;
+    padding: 3px 5px; border-radius: 0 0 3px 0; white-space: nowrap;
+  }
+
+  /* ===== golden crop helper: a region of a committed golden PNG by
+     coordinates. object-fit:none renders the bitmap 1:1 inside the
+     img's w×h window and object-position shifts the wanted region into
+     it (coordinates are source pixels — NOT multiplied by zoom); the
+     transform then magnifies that crop, and the figure reserves the
+     zoomed box so page flow stays correct. ===== */
+  .golden-crop {
+    position: relative; overflow: hidden; margin: 0;
+    width: calc(var(--gc-w, 0) * var(--zoom, 1) * 1px);
+    height: calc(var(--gc-h, 0) * var(--zoom, 1) * 1px);
+    background: var(--pane-raised);
+  }
+  .golden-crop > img {
+    display: block; max-width: none;
+    object-fit: none;
+    object-position: calc(var(--gc-x, 0) * -1px) calc(var(--gc-y, 0) * -1px);
+    width: calc(var(--gc-w, 0) * 1px);
+    height: calc(var(--gc-h, 0) * 1px);
+    transform: scale(var(--zoom, 1));
+    transform-origin: 0 0;
+  }
+  /* the crop's caption goes on the wrapping .spec (the .golden-crop box
+     itself is overflow:hidden — a caption inside it would be clipped) */
+  .spec > figcaption {
+    font-size: 11px; color: var(--fg-dim); margin-top: 6px; max-width: 60ch;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+
+  /* ===== option cards (ALTERNATIVES) ===== */
+  .optrow { display: flex; gap: 18px; flex-wrap: wrap; align-items: stretch; margin: 10px 0; }
+  .optcard {
+    background: var(--pane-raised); border: 1px solid var(--edge); border-radius: 6px;
+    padding: 12px 14px 14px; min-width: 480px; flex: 1 1 480px;
+  }
+  .optcard h4 { margin: 0 0 2px; font-size: 13px; }
+  .optcard .trade { font-size: 12.5px; color: var(--fg-dim); margin: 2px 0 8px; max-width: 100ch; }
+  .optcard .states { font-size: 12px; color: var(--fg-dim); margin: 8px 0 0; }
+  .optcard .states b { color: var(--fg); font-weight: 600; }
+  .rec-badge {
+    display: inline-block; background: var(--accent); color: var(--pane-raised);
+    font: 700 10px/1 var(--typography-family-mono), monospace;
+    padding: 3px 6px; border-radius: 3px; margin-left: 6px; vertical-align: 2px;
+  }
+
+  /* ===== typography helpers (roles from the token block) ===== */
+  .t-body { font-size: calc(var(--typography-body-size) * var(--zoom, 1)); font-weight: var(--typography-body-weight); }
+  .t-caption { font-size: calc(var(--typography-caption-size) * var(--zoom, 1)); }
+
+  /* FILL: per-widget specimen CSS goes here — dimensions as
+     calc(N * var(--u)), colours/geometry ONLY as var(--token) refs;
+     a token used outside a .s10/.s05 cell still resolves (--base-scale
+     falls back to 1), and anything that must magnify with the cell's
+     zoom multiplies by var(--zoom, 1). */
+  .placeholder-specimen {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: calc(33 * var(--u, 1px)); padding: 0 calc(8 * var(--u, 1px));
+    background: var(--color-surface-raised);
+    border: calc(var(--focus-ring-width) * var(--zoom, 1)) solid var(--color-border);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    color: var(--color-text-secondary);
+  }
+</style>
+<!-- Theme tokens: regenerate with `python3 scripts/mockup-tokens.py --html`
+     and splice its whole output over the <style> block below. Every value
+     in a mockup sheet must come from these vars — never hand-copy one. -->
+<!-- Theme tokens: regenerate with `python3 scripts/mockup-tokens.py --html`
+     and replace this whole block. Do not hand-edit the values. -->
+<style id="mockup-tokens">
+/* Generated by scripts/mockup-tokens.py from crates/taskboard-ui-slint/ui/theme.slint
+   and crates/taskboard-ui-slint/src/palette.rs — do not hand-edit.
+   Regenerate: python3 scripts/mockup-tokens.py --html (splice the whole
+   <style id="mockup-tokens"> block into the sheet). */
+/* Skipped — not mechanically mappable (never guessed):
+   - Theme.layout-today-two-column-min-width: unmappable length expression 'TwoColumnBreakpoint.expansive-min-width' (the literal lives in the referenced source, not here)
+   - Theme.radius-inner: unmappable length expression 'Theme.radius-small - Theme.focus-ring-width' (the literal lives in the referenced source, not here)
+   - Semantic.tone-color: conditional tone-ladder function — not mapped; compose mockup colours from the --semantic-* values instead
+   - Semantic.tone-fill: conditional tone-ladder function — not mapped; compose mockup colours from the --semantic-* values instead
+   */
+:root {
+  --base-scale: 1.0; /* the app's [ui] scale — override per mockup cell */
+  --color-picker-hue-red: #ff0000; /* palette-invariant */
+  --color-picker-hue-yellow: #ffff00; /* palette-invariant */
+  --color-picker-hue-green: #00ff00; /* palette-invariant */
+  --color-picker-hue-cyan: #00ffff; /* palette-invariant */
+  --color-picker-hue-blue: #0000ff; /* palette-invariant */
+  --color-picker-hue-magenta: #ff00ff; /* palette-invariant */
+  --color-picker-sv-white: #ffffff; /* palette-invariant */
+  --color-picker-sv-black: #000000; /* palette-invariant */
+  --space-1: calc(4px * var(--base-scale));
+  --space-2: calc(8px * var(--base-scale));
+  --space-3: calc(12px * var(--base-scale));
+  --space-4: calc(16px * var(--base-scale));
+  --space-5: calc(24px * var(--base-scale));
+  --space-6: calc(32px * var(--base-scale));
+  --space-7: calc(48px * var(--base-scale));
+  --space-8: calc(64px * var(--base-scale));
+  --space-15: calc(96px * var(--base-scale));
+  --card-title-min-width: calc(84px * var(--base-scale));
+  --layout-severing-max-width: 99999px;
+  --resize-handle-width: calc(10px * var(--base-scale));
+  --icon-size: calc(12px * var(--base-scale));
+  --radius-small: calc(4px * var(--base-scale));
+  --radius-medium: calc(8px * var(--base-scale));
+  --focus-ring-width: calc(2px * var(--base-scale));
+  --shadow-blur: calc(12px * var(--base-scale));
+  --color-shadow-color: var(--color-surface-hover); /* alias — reference, not data */
+  --hairline-width: calc(1px * var(--base-scale));
+  --rule-width: calc(2px * var(--base-scale));
+  --window-default-width: calc(1024px * var(--base-scale));
+  --window-default-height: calc(640px * var(--base-scale));
+  --dialog-min-width: calc(280px * var(--base-scale));
+  --dialog-max-width: calc(560px * var(--base-scale));
+  --menu-min-width: calc(200px * var(--base-scale));
+  --menu-max-width: calc(360px * var(--base-scale));
+  --panel-width: calc(420px * var(--base-scale));
+  --panel-width-narrow: calc(300px * var(--base-scale));
+  --panel-width-slim: calc(280px * var(--base-scale));
+  --journal-field-width: calc(160px * var(--base-scale));
+  --journal-field-narrow: calc(140px * var(--base-scale));
+  --typography-family-sans: "Inter";
+  --typography-family-mono: "JetBrains Mono";
+  --typography-display-size: calc(30px * var(--base-scale));
+  --typography-display-weight: 700;
+  --typography-display-family: var(--typography-family-sans);
+  --typography-title-size: calc(20px * var(--base-scale));
+  --typography-title-weight: 700;
+  --typography-title-family: var(--typography-family-sans);
+  --typography-heading-size: calc(16px * var(--base-scale));
+  --typography-heading-weight: 600;
+  --typography-heading-family: var(--typography-family-sans);
+  --typography-body-size: calc(14px * var(--base-scale));
+  --typography-body-weight: 400;
+  --typography-body-family: var(--typography-family-sans);
+  --typography-body-emphasized-size: calc(14px * var(--base-scale));
+  --typography-body-emphasized-weight: 600;
+  --typography-body-emphasized-family: var(--typography-family-sans);
+  --typography-caption-size: calc(12px * var(--base-scale));
+  --typography-caption-weight: 400;
+  --typography-caption-family: var(--typography-family-sans);
+  --typography-badge-size: calc(11px * var(--base-scale));
+  --typography-badge-weight: 600;
+  --typography-badge-family: var(--typography-family-sans);
+  --typography-mono-size: calc(12.5px * var(--base-scale));
+  --typography-mono-weight: 400;
+  --typography-mono-family: var(--typography-family-mono);
+  --semantic-offline: var(--color-text-secondary); /* alias — reference, not data */
+  --semantic-focus-ring: var(--color-focus-ring); /* alias — reference, not data */
+}
+:root[data-palette="dark"] {
+  --color-background: #14161c;
+  --color-surface: #1d2028;
+  --color-surface-raised: #262a35;
+  --color-surface-hover: #303545;
+  --color-surface-sunken: #101218;
+  --color-selection-fill: #262a35;
+  --color-text-primary: #e8eaf0;
+  --color-text-secondary: #a6abbd;
+  --color-border: #7b8297;
+  --color-focus-ring: #7aa2f7;
+  --color-scrim: #0b0d1280;
+  --semantic-success: #6fd98b;
+  --semantic-warning: #e8c268;
+  --semantic-danger: #eb8680;
+  --semantic-overdue: #ff9e64;
+  --semantic-sync-active: #7aa2f7;
+}
+:root[data-palette="light"] {
+  --color-background: #ffffff;
+  --color-surface: #f7f8f8;
+  --color-surface-raised: #eef0f2;
+  --color-surface-hover: #e2e6ea;
+  --color-surface-sunken: #dfe3e8;
+  --color-selection-fill: #ffffff;
+  --color-text-primary: #333333;
+  --color-text-secondary: #5f6368;
+  --color-border: #6b7280;
+  --color-focus-ring: #3a63a8;
+  --color-scrim: #1a1c2280;
+  --semantic-success: #1d6f3e;
+  --semantic-warning: #7a5f00;
+  --semantic-danger: #a03a32;
+  --semantic-overdue: #8a4416;
+  --semantic-sync-active: #3a63a8;
+}
+</style>
+</head>
+<body>
+
+<h1>Time-storage unification — reopen verb and pause-span wording</h1>
+<p class="meta">
+  Design round for issues <strong>#1521</strong> (reopen a closed time entry) and
+  <strong>#1524</strong> (habit/series pause becomes a stored span), on the
+  <code>time-storage-unification</code> round. Stage-1 mockups committed on
+  <code>feat/design-time-storage-unification</code>, 2026-12-14. Companion note:
+  <code>.artifacts/reports/2026-12-14-time-storage-unification-mockups-report.md</code>.
+</p>
+
+<div class="banner">
+  <strong>How to read this sheet.</strong>
+  Every specimen is sized from the real theme tokens (the block at the top of
+  <code>&lt;head&gt;</code>), at real pixel sizes. The switch below flips the whole sheet
+  between the dark and light palettes; inside each section the cells show app scale 1.0 and —
+  where it matters — the true kiosk 0.5, each at sheet zoom 1x/2x (a .05-cell hairline is a
+  real 0.5-scale hairline). The ruling questions are <a href="#questions">numbered at the
+  bottom</a> and phrased to be answerable without reading any code.
+</div>
+<div class="banner honesty">
+  <strong>What is measured vs approximated.</strong>
+  Current-look specimens are crops of the committed goldens where a golden captures the state
+  (named per crop). No committed golden captures a <em>populated</em> entries list or a
+  <em>paused</em> habit row, so those states and every alternative below are HTML
+  approximations, <em>not</em> renders of the real widget; browser antialiasing differs from
+  Slint's by up to half a pixel. The full per-claim ledger is <a href="#ledger">§5</a>.
+  Nothing here is approved until the operator rules; goldens are never re-baselined for a mockup.
+</div>
+<div class="banner ruled" id="ruled-banner">
+  <strong>Ruled so far:</strong> none yet — this sheet is the proposal.
+</div>
+
+<div class="switch" role="group" aria-label="palette switch">
+  <button type="button" id="btn-dark" aria-pressed="true">dark palette</button>
+  <button type="button" id="btn-light" aria-pressed="false">light palette</button>
+</div>
+
+<!-- ============================== 1 — CURRENT ============================== -->
+<h2>1 — The current look</h2>
+
+<h3>1.1 The entries overlay — closed entries have no way back</h3>
+<div class="cellrow s10 z1">
+  <div class="cell-label">scale 1.0 — sheet zoom 1x</div>
+  <div class="stage specrow">
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-src:url('../../crates/taskboard-ui-slint/tests/goldens/track-entries-1.0-1000.png');
+                  --gc-x:620; --gc-y:372; --gc-w:380; --gc-h:70; --gc-natural-w:1000">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/track-entries-1.0-1000.png"
+             alt="crop of the committed track-entries golden"></div>
+      <figcaption>measured — crop of <code>track-entries-1.0-1000.png</code>:
+        the entries overlay mounted on the task detail (empty state; the task detail's
+        Tracked row behind it)</figcaption>
+    </figure>
+    <figure class="spec">
+      <div style="width: 300px; background: var(--color-surface-raised);
+                  border: calc(var(--hairline-width)) solid var(--color-border);
+                  border-radius: calc(var(--radius-small)); padding: calc(var(--space-2))">
+        <div style="font-size: calc(var(--typography-caption-size)); color: var(--color-text-secondary);
+                    display: flex; justify-content: space-between; padding: 0 calc(var(--space-1)) calc(var(--space-1))">
+          <span>Tracked</span><span>1h 05m</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center;
+                    padding: calc(var(--space-1)) calc(var(--space-2));
+                    border-radius: calc(var(--radius-small));">
+          <div>
+            <div class="t-body">yesterday 09:00 &#8211; 10:05</div>
+            <div class="t-caption" style="color: var(--color-text-secondary)">1h 05m &#8212; closed</div>
+          </div>
+          <span class="t-caption" style="color: var(--color-text-secondary)">del</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center;
+                    padding: calc(var(--space-1)) calc(var(--space-2));
+                    background: var(--color-surface-hover); border-radius: calc(var(--radius-small));">
+          <div>
+            <div class="t-body">11:00 &#8211; &#9654; running</div>
+            <div class="t-caption" style="color: var(--semantic-sync-active)">open &#8212; the running timer</div>
+          </div>
+        </div>
+      </div>
+      <div class="callout" style="left:310px; top:14px; width:64px; height:40px"><span class="tag">1 no reopen</span></div>
+      <figcaption>approximated from source &#8212; a populated list. The closed row's only
+        controls are activate-to-edit and the armed delete
+        (<code>track-entries.slint</code>: <code>row-activated</code>,
+        <code>delete-clicked</code>); there is no way to make a closed entry run again.</figcaption>
+    </figure>
+  </div>
+</div>
+<p class="cap">Tag meanings: 1 = the closed row has no reopen affordance &#8212; a stopped entry can
+never be resumed; the only path is delete + re-log, which rewrites the start.
+Root causes with <code>file:line</code> anchors live in the companion report.</p>
+
+<h3>1.2 The habit pause badge — one date, no start</h3>
+<div class="cellrow s10 z1">
+  <div class="cell-label">scale 1.0 — sheet zoom 1x</div>
+  <div class="stage specrow">
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-src:url('../../crates/taskboard-ui-slint/tests/goldens/today-habits-1.0-1000.png');
+                  --gc-x:8; --gc-y:160; --gc-w:560; --gc-h:100; --gc-natural-w:1000">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/today-habits-1.0-1000.png"
+             alt="crop of the committed today-habits golden"></div>
+      <figcaption>measured &#8212; crop of <code>today-habits-1.0-1000.png</code>: the habit
+        rows section (no paused habit in the fixture)</figcaption>
+    </figure>
+    <figure class="spec">
+      <div style="width: 340px; background: var(--color-surface-raised);
+                  border: calc(var(--hairline-width)) solid var(--color-border);
+                  border-radius: calc(var(--radius-small)); padding: calc(var(--space-2))">
+        <div style="display: flex; justify-content: space-between; align-items: center;
+                    padding: calc(var(--space-1)) calc(var(--space-2));">
+          <span class="t-body">hydrate&nbsp; 2/2</span>
+          <span class="t-caption" style="background: var(--color-surface-hover);
+                       border: calc(var(--hairline-width)) solid var(--color-border);
+                       border-radius: calc(var(--radius-small));
+                       padding: 2px calc(var(--space-2));
+                       color: var(--color-text-secondary)">&#9208; paused through Dec 24</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center;
+                    padding: calc(var(--space-1)) calc(var(--space-2));">
+          <span class="t-body">stretch&nbsp; 0/1</span>
+        </div>
+      </div>
+      <div class="callout" style="left:190px; top:6px; width:150px; height:26px"><span class="tag">2 no start</span></div>
+      <figcaption>approximated from source &#8212; a paused habit's badge names only the
+        through-date. When the pause began is stored nowhere the user can see.</figcaption>
+    </figure>
+  </div>
+</div>
+<p class="cap">Tag meanings: 2 = the pause badge shows the end day only; the span's start
+(the moment the pause was minted) is invisible.</p>
+
+<!-- ============================== 2 — ALTERNATIVES ============================== -->
+<h2>2 — Alternatives</h2>
+
+<h3>2.1 Where does "Reopen" live? (Q1)</h3>
+<p class="meta">The entries overlay's rows today are <code>PressableRow</code> walk stops:
+activation edits the row; the armed delete is the row's second control
+(<code>track-entries.slint</code>). There is no per-row context menu on this
+surface &#8212; a menu would be new grammar introduced here.</p>
+<div class="optrow">
+  <div class="optcard">
+    <h4>A — a per-row Reopen control on closed rows <span class="rec-badge">recommended</span></h4>
+    <p class="trade">Follows the overlay's own per-row control grammar (the armed delete's
+      sibling) &#8212; the verb sits on the row it acts on; keyboard parity through the row
+      walk like the delete control.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">closed row</div>
+        <div style="width: 300px; background: var(--color-surface-raised);
+                    border: calc(var(--hairline-width)) solid var(--color-border);
+                    border-radius: calc(var(--radius-small)); padding: calc(var(--space-1)) calc(var(--space-2));
+                    display: flex; justify-content: space-between; align-items: center">
+          <span class="t-body">yesterday 09:00 &#8211; 10:05 &#183; 1h 05m</span>
+          <span class="t-caption" style="border: calc(var(--hairline-width)) solid var(--color-border);
+                       border-radius: calc(var(--radius-small));
+                       padding: 2px calc(var(--space-2)); color: var(--color-text-secondary)">&#8635; Reopen</span>
+        </div></div>
+      <div class="spec"><div class="statelabel">open row (unchanged)</div>
+        <div style="width: 300px; background: var(--color-surface-hover);
+                    border: calc(var(--hairline-width)) solid var(--color-border);
+                    border-radius: calc(var(--radius-small)); padding: calc(var(--space-1)) calc(var(--space-2))"
+             class="t-body">&#9654; 11:00 &#8211; running</div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> only <em>closed</em> rows grow
+      the control; open rows render exactly as today (nothing to reopen).</p>
+  </div>
+  <div class="optcard">
+    <h4>B — introduce a per-row context menu, with Reopen as an item</h4>
+    <p class="trade">Zero permanent chrome (the verb lives in a menu) &#8212; but it
+      introduces a menu grammar this surface has never had, one more widget to keep
+      keyboard-walkable, and one more click per reopen.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">closed row</div>
+        <div style="width: 280px; background: var(--color-surface-raised);
+                    border: calc(var(--hairline-width)) solid var(--color-border);
+                    border-radius: calc(var(--radius-small)); padding: calc(var(--space-1)) calc(var(--space-2))"
+             class="t-body">yesterday 09:00 &#8211; 10:05&nbsp; &#183;&nbsp; 1h 05m</div></div>
+      <div class="spec"><div class="statelabel">its context menu</div>
+        <div style="width: 190px; background: var(--color-surface-raised);
+                    border: calc(var(--focus-ring-width)) solid var(--color-focus-ring);
+                    border-radius: calc(var(--radius-small)); padding: calc(var(--space-1)) 0">
+          <div class="t-body" style="padding: calc(var(--space-1)) calc(var(--space-3))">Edit&#8230;</div>
+          <div class="t-body" style="padding: calc(var(--space-1)) calc(var(--space-3));
+                      background: var(--color-surface-hover)">Reopen</div>
+          <div class="t-body" style="padding: calc(var(--space-1)) calc(var(--space-3));
+                      color: var(--semantic-danger)">Delete</div>
+        </div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> the context menu of a
+      <em>closed</em> row gains a "Reopen" item (open rows' menu is unchanged &#8212; nothing
+      to reopen); no row chrome changes.</p>
+  </div>
+  <div class="optcard">
+    <h4>C — a Reopen action inside the edit form</h4>
+    <p class="trade">Groups it with editing, but hides a state-changing verb behind
+      edit-then-scroll, and risks "edit the end field" confusion (the end field must stay
+      non-clearable &#8212; the reopen is a separate act, ADR 0017's law).</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">edit form (closed row)</div>
+        <div style="width: 280px; background: var(--color-surface-raised);
+                    border: calc(var(--hairline-width)) solid var(--color-border);
+                    border-radius: calc(var(--radius-small)); padding: calc(var(--space-2))">
+          <div class="t-caption" style="color: var(--color-text-secondary)">Start&nbsp; 09:00&nbsp; &#183;&nbsp; End&nbsp; 10:05</div>
+          <div style="margin-top: calc(var(--space-2)); display: flex; gap: calc(var(--space-2))">
+            <span class="t-body" style="border: calc(var(--hairline-width)) solid var(--color-border);
+                        border-radius: calc(var(--radius-small));
+                        padding: calc(var(--space-1)) calc(var(--space-3))">Save</span>
+            <span class="t-body" style="border: calc(var(--focus-ring-width)) solid var(--color-focus-ring);
+                        border-radius: calc(var(--radius-small));
+                        padding: calc(var(--space-1)) calc(var(--space-3))">Reopen</span>
+          </div>
+        </div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> the edit form of a closed row
+      gains a second commit verb beside Save.</p>
+  </div>
+</div>
+
+<h3>2.2 What does a pause badge say now that the span is stored? (Q2, Q3)</h3>
+<div class="optrow">
+  <div class="optcard">
+    <h4>A — span-aware badge, start shown, only the end day set <span class="rec-badge">recommended</span></h4>
+    <p class="trade">The stored start becomes visible ("since Dec 10") &#8212; the picker stays
+      exactly as today (a through-date); the start is minted by the engine at pause time and
+      is never user-set.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">habit badge</div>
+        <span class="t-caption" style="background: var(--color-surface-hover);
+                     border: calc(var(--hairline-width)) solid var(--color-border);
+                     border-radius: calc(var(--radius-small));
+                     padding: 2px calc(var(--space-2)); color: var(--color-text-secondary)">&#9208; paused since Dec 10 &#183; through Dec 24</span></div>
+      <div class="spec"><div class="statelabel">series (recur) badge</div>
+        <span class="t-caption" style="background: var(--color-surface-hover);
+                     border: calc(var(--hairline-width)) solid var(--color-border);
+                     border-radius: calc(var(--radius-small));
+                     padding: 2px calc(var(--space-2)); color: var(--color-text-secondary)">&#9208; paused since Dec 10 &#183; through Dec 24</span></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> the badge gains the "since"
+      half; the pause editor's picker is unchanged (one through-date); resume unchanged.</p>
+  </div>
+  <div class="optcard">
+    <h4>B — badge wording unchanged ("paused through Dec 24")</h4>
+    <p class="trade">Zero visual change &#8212; the span is stored but invisible; "since" lives
+      only in a tooltip if anywhere.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">habit badge</div>
+        <span class="t-caption" style="background: var(--color-surface-hover);
+                     border: calc(var(--hairline-width)) solid var(--color-border);
+                     border-radius: calc(var(--radius-small));
+                     padding: 2px calc(var(--space-2)); color: var(--color-text-secondary)">&#9208; paused through Dec 24</span></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> none &#8212; the storage change is
+      invisible on the surface.</p>
+  </div>
+</div>
+
+<div class="cellrow s05 z2">
+  <div class="cell-label">the same options at kiosk 0.5 — 2x (the reopen control's touch target is the real trade-off here)</div>
+  <div class="stage specrow">
+    <div class="spec"><div class="statelabel">A row control @0.5</div>
+      <div style="width: 200px; background: var(--color-surface-raised);
+                  border: calc(var(--hairline-width)) solid var(--color-border);
+                  border-radius: calc(var(--radius-small)); padding: calc(var(--space-1)) calc(var(--space-2));
+                  display: flex; justify-content: space-between">
+        <span class="t-body">09:00 &#8211; 10:05</span>
+        <span class="t-caption" style="border: calc(var(--hairline-width)) solid var(--color-border);
+                     border-radius: calc(var(--radius-small));
+                     padding: 1px calc(var(--space-1)); color: var(--color-text-secondary)">&#8635;</span>
+      </div></div>
+    <div class="spec"><div class="statelabel">B menu @0.5</div>
+      <div style="width: 140px; background: var(--color-surface-raised);
+                  border: calc(var(--hairline-width)) solid var(--color-border);
+                  border-radius: calc(var(--radius-small)); padding: calc(var(--space-1)) 0">
+        <div class="t-body" style="padding: calc(var(--space-1)) calc(var(--space-3))">Edit&#8230;</div>
+        <div class="t-body" style="padding: calc(var(--space-1)) calc(var(--space-3));
+                    background: var(--color-surface-hover)">Reopen</div>
+      </div></div>
+  </div>
+</div>
+
+<!-- ============================== 3 — RECOMMENDED SET ============================== -->
+<h2 id="ruled">3 — Recommended set</h2>
+<div class="banner">
+  <strong>Recommended set: Q1-A + Q2-A (+ Q3 = the start is engine-minted, display-only).</strong>
+  The reopen verb rides the overlay's existing per-row control grammar (the armed delete's
+  sibling; keyboard parity through the row walk; the kiosk refuses the overlay at the view
+  gate as today, with the CLI as the kiosk path). The pause badge gains the stored start; the
+  picker stays date-only. Goldens touched if ruled:
+  <code>track-entries-1.0-1000.png</code> captures the overlay's <em>empty</em> state, so even
+  Q1-A leaves it unchanged (the new control renders only on closed rows, and the fixture has
+  none); no pause golden exists to touch.
+</div>
+
+<!-- ============================== 4 — QUESTIONS ============================== -->
+<h2 id="questions">4 — Questions the operator must rule on</h2>
+<p>Answer by number (e.g. "Q1-A, Q2-A"). Phrased for a non-reader of the code; the trade-offs
+reference the cards in §2. The numbered questions are also posted on issues #1521 / #1524.</p>
+<table>
+  <tr><th>#</th><th>Question</th><th>Choices / notes</th></tr>
+  <tr><td><strong>Q1</strong></td><td>Where should "Reopen" live for a closed time entry, so a stopped timer can run again?</td>
+      <td><strong>A</strong> a small control on the closed row itself (recommended &#8212; the overlay's rows already carry their controls inline; keyboard parity via the row walk) &#183;
+          <strong>B</strong> a new right-click / keyboard menu on overlay rows, with Reopen as an item (no permanent buttons, but a new menu grammar for this surface) &#183;
+          <strong>C</strong> a button inside the edit form (grouped with editing, but buries a state change one level deep)</td></tr>
+  <tr><td><strong>Q2</strong></td><td>The pause now remembers when it started. Should the badge show it?</td>
+      <td><strong>A</strong> "paused since Dec 10 &#183; through Dec 24" (recommended &#8212; the stored fact becomes visible) &#183;
+          <strong>B</strong> keep "paused through Dec 24" (storage invisible)</td></tr>
+  <tr><td><strong>Q3</strong></td><td>Should the user be able to choose when a pause starts (backdating), or is the start always "now"?</td>
+      <td><strong>A</strong> always now, shown read-only (recommended &#8212; simplest; backdating a pause start has no current use) &#183;
+          <strong>B</strong> a second picker field for the start (more control, more UI)</td></tr>
+  <tr><td><strong>Q4</strong></td><td>When you reopen an old entry while another timer is running, what should happen?</td>
+      <td><strong>A</strong> the running timer stops now, the reopened entry becomes the running timer (recommended &#8212; same rule as starting a different task today) &#183;
+          <strong>B</strong> refuse with a message until the user stops the running timer first (extra step, no benefit)</td></tr>
+</table>
+
+<!-- ============================== 5 — LEDGER ============================== -->
+<h2 id="ledger">5 — Verification ledger (measured vs approximated)</h2>
+<table>
+  <tr><th>Claim</th><th>Status</th><th>Evidence</th></tr>
+  <tr><td>The entries overlay's on-screen position and empty state</td><td>measured</td>
+      <td>pixel crop of <code>crates/taskboard-ui-slint/tests/goldens/track-entries-1.0-1000.png</code></td></tr>
+  <tr><td>The habits section's row look (unpaused)</td><td>measured</td>
+      <td>pixel crop of <code>crates/taskboard-ui-slint/tests/goldens/today-habits-1.0-1000.png</code></td></tr>
+  <tr><td>A populated entries list (closed + open rows)</td><td>approximated from source</td>
+      <td>no committed golden captures a populated overlay; rows rebuilt from
+          <code>ui/compositions/track-entries.slint</code> at token sizes</td></tr>
+  <tr><td>A paused habit badge / a paused series badge</td><td>approximated from source</td>
+      <td>no committed golden captures a paused row; badge rebuilt from the pause-badge
+          derivation (<code>crates/taskboard-ui-slint/src/models.rs</code>) at token sizes</td></tr>
+  <tr><td>The row-control look (option A) / the context-menu look (option B)</td><td>approximated from source</td>
+      <td>the overlay's per-row control idiom (<code>ui/compositions/track-entries.slint</code>,
+          the armed delete's control) and the shared dropdown/menu grammar
+          (<code>ui/compositions/dropdown.slint</code>) &#8212; no golden of either exists</td></tr>
+  <tr><td>Browser rendering of borders/corners</td><td>approximated</td>
+      <td>differs from Skia/Slint by up to half a pixel on curves</td></tr>
+</table>
+
+<p class="meta">End of sheet &#8212; branch <code>feat/design-time-storage-unification</code>, 2026-12-14. Mockups only:
+no implementation, no golden re-baselines, nothing approved until the operator rules.</p>
+
+<script>
+  // The palette switch: flips data-palette on <html>; every token in the
+  // sheet (page chrome included) resolves under :root[data-palette=…].
+  (function () {
+    var root = document.documentElement;
+    var dark = document.getElementById("btn-dark");
+    var light = document.getElementById("btn-light");
+    function pick(name) {
+      root.dataset.palette = name;
+      dark.setAttribute("aria-pressed", String(name === "dark"));
+      light.setAttribute("aria-pressed", String(name === "light"));
+    }
+    dark.addEventListener("click", function () { pick("dark"); });
+    light.addEventListener("click", function () { pick("light"); });
+    // A shared/attached sheet can pin its palette via the URL hash (#light).
+    pick(location.hash === "#light" ? "light" : "dark");
+  })();
+</script>
+</body>
+</html>
