@@ -2035,7 +2035,8 @@ pub fn detect_series_twins(
 /// window could not have (D-5c).
 #[must_use]
 pub fn series_survivor_merge(survivor: &Task, doomed: &Task) -> Task {
-    let mut merged = crate::reconcile::merge_task_pair(survivor, doomed);
+    let mut merged =
+        crate::reconcile::merge_task_pair(survivor, doomed, crate::reconcile::DeletedDuel::Absorb);
     // `merge_task_pair` fixes the binding from its *bound* argument (the
     // doomed row here); the survivor's own remote history persists.
     merged.remote = survivor.remote;
