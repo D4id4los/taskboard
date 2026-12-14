@@ -3,7 +3,7 @@ name = "board-1.5-1000"
 axes = { scale = 1.5, width = 1000, height = 900 }
 window = { logical-width = 666.7, logical-height = 600.0 }
 reachable = true
-capture = "2026-12-13"
+capture = "2026-12-14"
 
 [[element]]
 id = ""
@@ -66,7 +66,7 @@ id = "ActionChip::swatch"
 label = ""
 role = "None"
 type = "VerticalLayout"
-rect = { x = 382.000, y = 12.000, w = 18.000, h = 20.000 }
+rect = { x = 386.500, y = 12.000, w = 18.000, h = 20.000 }
 opacity = 1.000
 
 [[element]]
@@ -74,7 +74,7 @@ id = "ActionChip::swatch"
 label = ""
 role = "None"
 type = "VerticalLayout"
-rect = { x = 546.000, y = 12.000, w = 18.000, h = 22.000 }
+rect = { x = 549.000, y = 12.000, w = 18.000, h = 22.000 }
 opacity = 1.000
 
 [[element]]
@@ -82,7 +82,7 @@ id = "ActionChip::swatch-square"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 382.000, y = 13.000, w = 18.000, h = 18.000 }
+rect = { x = 386.500, y = 13.000, w = 18.000, h = 18.000 }
 opacity = 1.000
 
 [[element]]
@@ -90,7 +90,7 @@ id = "ActionChip::swatch-square"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 546.000, y = 14.000, w = 18.000, h = 18.000 }
+rect = { x = 549.000, y = 14.000, w = 18.000, h = 18.000 }
 opacity = 1.000
 
 [[element]]
@@ -98,7 +98,7 @@ id = "ActionChip::text-host"
 label = "0"
 role = "Text"
 type = "RoleText"
-rect = { x = 406.000, y = 12.000, w = 104.000, h = 20.000 }
+rect = { x = 410.500, y = 12.000, w = 102.500, h = 20.000 }
 opacity = 1.000
 
 [[element]]
@@ -106,7 +106,7 @@ id = "ActionChip::text-host"
 label = "task-1 · 12m"
 role = "Text"
 type = "RoleText"
-rect = { x = 570.000, y = 12.000, w = 193.000, h = 22.000 }
+rect = { x = 573.000, y = 12.000, w = 191.500, h = 22.000 }
 opacity = 1.000
 
 [[element]]
@@ -214,11 +214,19 @@ rect = { x = 54.000, y = 258.000, w = 24.000, h = 24.000 }
 opacity = 1.000
 
 [[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 191.500, y = 15.000, w = 168.000, h = 66.000 }
+opacity = 1.000
+
+[[element]]
 id = "SegmentedControl::seg-label"
 label = "Board"
 role = "Text"
 type = "RoleText"
-rect = { x = 202.000, y = 24.000, w = 59.000, h = 48.000 }
+rect = { x = 203.500, y = 27.000, w = 59.000, h = 42.000 }
 opacity = 1.000
 
 [[element]]
@@ -226,7 +234,7 @@ id = "SegmentedControl::seg-label"
 label = "Today"
 role = "Text"
 type = "RoleText"
-rect = { x = 285.000, y = 24.000, w = 61.000, h = 48.000 }
+rect = { x = 286.500, y = 27.000, w = 61.000, h = 42.000 }
 opacity = 1.000
 
 [[element]]
@@ -266,7 +274,7 @@ id = "Toolbar::inbox-chip"
 label = ""
 role = "None"
 type = "ActionChip"
-rect = { x = 376.000, y = 12.000, w = 140.000, h = 20.000 }
+rect = { x = 380.500, y = 12.000, w = 138.500, h = 20.000 }
 opacity = 1.000
 
 [[element]]
@@ -282,7 +290,7 @@ id = "Toolbar::pill-stop"
 label = "Stop tracking"
 role = "Button"
 type = "TouchArea"
-rect = { x = 769.000, y = 12.000, w = 141.000, h = 72.000 }
+rect = { x = 770.500, y = 12.000, w = 139.500, h = 72.000 }
 opacity = 1.000
 
 [[element]]
@@ -290,7 +298,7 @@ id = "Toolbar::title-text"
 label = "dev"
 role = "Text"
 type = "RoleText"
-rect = { x = 24.000, y = 12.000, w = 148.000, h = 72.000 }
+rect = { x = 24.000, y = 12.000, w = 146.500, h = 72.000 }
 opacity = 1.000
 
 [[element]]
@@ -298,7 +306,7 @@ id = "Toolbar::tracking-pill"
 label = ""
 role = "None"
 type = "ActionChip"
-rect = { x = 534.000, y = 12.000, w = 235.000, h = 22.000 }
+rect = { x = 537.000, y = 12.000, w = 233.500, h = 22.000 }
 opacity = 1.000
 
 [[element]]
@@ -306,5 +314,5 @@ id = "Toolbar::view-switcher"
 label = "View"
 role = "RadioGroup"
 type = "SegmentedControl"
-rect = { x = 190.000, y = 12.000, w = 168.000, h = 72.000 }
+rect = { x = 188.500, y = 12.000, w = 174.000, h = 72.000 }
 opacity = 1.000

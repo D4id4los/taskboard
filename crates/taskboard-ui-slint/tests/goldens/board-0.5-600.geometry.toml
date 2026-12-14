@@ -3,7 +3,7 @@ name = "board-0.5-600"
 axes = { scale = 0.5, width = 600, height = 900 }
 window = { logical-width = 1200.0, logical-height = 1800.0 }
 reachable = true
-capture = "2026-12-13"
+capture = "2026-12-14"
 
 [[element]]
 id = ""
@@ -150,11 +150,19 @@ rect = { x = 2.000, y = 34.000, w = 596.000, h = 13.000 }
 opacity = 1.000
 
 [[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 512.000, y = 5.000, w = 57.000, h = 22.000 }
+opacity = 1.000
+
+[[element]]
 id = "SegmentedControl::seg-label"
 label = "Board"
 role = "Text"
 type = "RoleText"
-rect = { x = 517.000, y = 8.000, w = 20.000, h = 16.000 }
+rect = { x = 516.000, y = 9.000, w = 20.000, h = 14.000 }
 opacity = 1.000
 
 [[element]]
@@ -162,7 +170,7 @@ id = "SegmentedControl::seg-label"
 label = "Today"
 role = "Text"
 type = "RoleText"
-rect = { x = 545.000, y = 8.000, w = 21.000, h = 16.000 }
+rect = { x = 544.000, y = 9.000, w = 21.000, h = 14.000 }
 opacity = 1.000
 
 [[element]]
@@ -218,7 +226,7 @@ id = "Toolbar::title-text"
 label = "dev"
 role = "Text"
 type = "RoleText"
-rect = { x = 8.000, y = 4.000, w = 499.000, h = 24.000 }
+rect = { x = 8.000, y = 4.000, w = 497.000, h = 24.000 }
 opacity = 1.000
 
 [[element]]
@@ -226,5 +234,5 @@ id = "Toolbar::view-switcher"
 label = "View"
 role = "RadioGroup"
 type = "SegmentedControl"
-rect = { x = 513.000, y = 4.000, w = 57.000, h = 24.000 }
+rect = { x = 511.000, y = 4.000, w = 59.000, h = 24.000 }
 opacity = 1.000

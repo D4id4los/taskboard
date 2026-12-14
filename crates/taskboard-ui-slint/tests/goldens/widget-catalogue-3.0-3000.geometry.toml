@@ -3,7 +3,7 @@ name = "widget-catalogue-3.0-3000"
 axes = { scale = 3.0, width = 3000, height = 4200 }
 window = { logical-width = 1000.0, logical-height = 1400.0 }
 reachable = true
-capture = "2026-12-13"
+capture = "2026-12-14"
 
 [[element]]
 id = ""
@@ -486,11 +486,19 @@ rect = { x = 48.000, y = 1200.000, w = 308.000, h = 96.000 }
 opacity = 1.000
 
 [[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 514.000, y = 414.000, w = 600.000, h = 84.000 }
+opacity = 1.000
+
+[[element]]
 id = "SegmentedControl::seg-label"
 label = "Day"
 role = "Text"
 type = "RoleText"
-rect = { x = 532.000, y = 432.000, w = 240.500, h = 51.000 }
+rect = { x = 538.000, y = 438.000, w = 234.500, h = 51.000 }
 opacity = 1.000
 
 [[element]]
@@ -498,7 +506,7 @@ id = "SegmentedControl::seg-label"
 label = "Week"
 role = "Text"
 type = "RoleText"
-rect = { x = 820.500, y = 432.000, w = 275.500, h = 51.000 }
+rect = { x = 820.500, y = 438.000, w = 269.500, h = 51.000 }
 opacity = 1.000
 
 [[element]]
