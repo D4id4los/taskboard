@@ -257,20 +257,23 @@ impl KeymapShell {
                 // The Escape ladder (UX-R8 chunk-5 D-5): the task
                 // family's page steps down first, then the main
                 // group's, then the close.
-                if self.menu.task_group.is_some() {
-                    self.menu.task_group = None;
-                    self.menu.selected = self.menu.root_selected;
-                    self.menu.len = menu_len;
-                } else if self.menu.active_group.is_some() {
-                    self.menu.active_group = None;
-                    self.menu.selected = self.menu.root_selected;
-                    self.menu.len = menu_len;
+                if self.step_menu_back_if_submenu(menu_len) {
+                    // Stepped back: the root page restored.
                 } else if self.undo_picker {
                     // The picker's Escape ladder (UF2 AC-4): the first
                     // Escape closes the picker with nothing dispatched.
                     self.undo_picker = false;
                 } else {
                     self.menu = MenuState::default();
+                }
+            }
+            UiEffect::MenuLevelBack => {
+                // The arrow-nav level-back (#1789): the same step-down
+                // the Escape ladder's submenu legs ride, but the ROOT
+                // page is a strict no-op — only the dismissal grammar
+                // closes the menu.
+                if self.menu.open {
+                    let _ = self.step_menu_back_if_submenu(menu_len);
                 }
             }
             UiEffect::MenuNext => {
@@ -458,7 +461,12 @@ impl KeymapShell {
             // The export dialog's mount bit is the adapter's VM (the
             // J2 export plan W-1) — the shell records nothing.
             | UiEffect::ExportDialogOpen
-            | UiEffect::ExportDialogClose => {}
+            | UiEffect::ExportDialogClose
+            // The arrow-nav grammar's opener and toggle (#1789): the
+            // adapter's arms perform them (the submenu page mount and
+            // the label toggle); the shell records nothing.
+            | UiEffect::MenuSubmenuOpen
+            | UiEffect::MenuToggleSelected => {}
         }
         true
     }
@@ -471,6 +479,27 @@ impl KeymapShell {
             .open
             .then_some(self.menu.selected)
             .filter(|_| self.menu.len > 0)
+    }
+
+    /// The menu step-down's one rung (#1789): a task-family page
+    /// steps to the root first, then a main group's page — the root
+    /// cursor restored onto the parent row both times. `true` when a
+    /// page stepped (the caller decides the root-page answer: the
+    /// Escape ladder closes, the arrow-nav level-back no-ops).
+    fn step_menu_back_if_submenu(&mut self, menu_len: usize) -> bool {
+        if self.menu.task_group.is_some() {
+            self.menu.task_group = None;
+            self.menu.selected = self.menu.root_selected;
+            self.menu.len = menu_len;
+            true
+        } else if self.menu.active_group.is_some() {
+            self.menu.active_group = None;
+            self.menu.selected = self.menu.root_selected;
+            self.menu.len = menu_len;
+            true
+        } else {
+            false
+        }
     }
 
     /// The picker's selected row index, if any (the adapter's
@@ -576,6 +605,68 @@ mod tests {
         shell.apply(&UiEffect::OpenMenu, 5);
         shell.menu.active_group = Some(MenuGroup::Mode);
         shell.apply(&UiEffect::CloseMenu, 0);
+        assert_eq!(shell.menu, MenuState::default());
+    }
+
+    /// #1789 (US-2): the level-back step-down mirrors the `MenuBack`
+    /// submenu legs exactly — a task-family page steps to the root
+    /// with the root cursor restored, a main group's page likewise —
+    /// while the ROOT page is a strict no-op (the menu STAYS open,
+    /// unlike `MenuBack`'s closing root leg) and a closed menu is
+    /// inert.
+    #[test]
+    fn menu_level_back_steps_back_from_submenu_and_noops_at_root() {
+        use crate::actions::MenuGroup;
+        let mut shell = KeymapShell::default();
+        shell.apply(&UiEffect::OpenMenu, 10);
+        shell.menu.root_selected = 3;
+
+        // The task family's page steps down first (the ladder's
+        // first rung).
+        shell.menu.task_group = Some(crate::menu::TaskMenuGroup::Labels);
+        shell.menu.selected = 1;
+        shell.menu.len = 2;
+        shell.apply(&UiEffect::MenuLevelBack, 10);
+        assert_eq!(
+            shell.menu,
+            MenuState {
+                open: true,
+                selected: 3,
+                len: 10,
+                active_group: None,
+                task_group: None,
+                root_selected: 3,
+            },
+            "the task family steps back with the root cursor restored"
+        );
+
+        // A main group's page steps down the same way.
+        shell.menu.active_group = Some(MenuGroup::Task);
+        shell.menu.selected = 5;
+        shell.menu.len = 4;
+        shell.apply(&UiEffect::MenuLevelBack, 10);
+        assert_eq!(
+            shell.menu,
+            MenuState {
+                open: true,
+                selected: 3,
+                len: 10,
+                active_group: None,
+                task_group: None,
+                root_selected: 3,
+            },
+            "the main group steps back with the root cursor restored"
+        );
+
+        // At the root: a strict no-op — the menu STAYS open (the
+        // MenuBack contrast: the root leg closes).
+        let before = shell.menu;
+        shell.apply(&UiEffect::MenuLevelBack, 10);
+        assert_eq!(shell.menu, before, "the root page never closes");
+
+        // A closed menu is inert.
+        shell.apply(&UiEffect::CloseMenu, 0);
+        shell.apply(&UiEffect::MenuLevelBack, 0);
         assert_eq!(shell.menu, MenuState::default());
     }
 
