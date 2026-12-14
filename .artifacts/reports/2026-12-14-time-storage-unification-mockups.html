@@ -375,7 +375,17 @@
   Nothing here is approved until the operator rules; goldens are never re-baselined for a mockup.
 </div>
 <div class="banner ruled" id="ruled-banner">
-  <strong>Ruled so far:</strong> none yet — this sheet is the proposal.
+  <strong>Ruled so far</strong> (operator, 2026-12-14 — recorded on #1521/#1522/#1524):
+  <strong>Q1 = A</strong> (the reopen control on the closed row) ·
+  <strong>Q2 = A</strong> (the span badge wording) ·
+  <strong>Q4 = A</strong> (close the runner, then reopen) ·
+  <strong>Q3 AMENDED</strong> — the pause start is <em>user-settable</em>
+  ("not for backdating, but for being able to say 'next week I am going on
+  vacation'"), the <strong>default start is always now</strong>, and a span
+  whose start lies in the future is a <strong>scheduled pause</strong> ·
+  the UX journey plan is <strong>ACCEPTED as amended</strong>.
+  §3 renders the winning combination; the original options stay unchanged
+  below. One new question (Q5, the start-control layout) is this sheet's.
 </div>
 
 <div class="switch" role="group" aria-label="palette switch">
@@ -602,6 +612,157 @@ surface &#8212; a menu would be new grammar introduced here.</p>
   </div>
 </div>
 
+<h3>2.3 The pause picker with a settable start (Q5 — the new question)</h3>
+<p class="meta">Ruled Q3 (amended): the start is user-settable, the default
+always now/today. The current picker is one typed through-date field plus
+cancel (<code>habits.slint</code>: <code>pause-until-picked</code> /
+<code>pause-cancelled</code>); no committed golden captures it, so the
+current look is approximated from source. Two layouts for the start field
+are reasonable &#8212; both shown, one recommended, Q5 rules.</p>
+<div class="optrow">
+  <div class="optcard">
+    <h4>Current — one through-date field <span class="rec-badge" style="background: var(--fg-dim)">today</span></h4>
+    <p class="trade">Approximated from source: a single typed date
+      (<code>strict %Y-%m-%d</code>), commit, cancel.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">pause editor (rest)</div>
+        <div style="width: 300px; background: var(--color-surface-raised);
+                    border: calc(var(--focus-ring-width)) solid var(--color-focus-ring);
+                    border-radius: calc(var(--radius-small)); padding: calc(var(--space-2))">
+          <div class="t-caption" style="color: var(--color-text-secondary)">Pause through</div>
+          <div class="t-body" style="background: var(--color-surface-sunken);
+                      border: calc(var(--hairline-width)) solid var(--color-border);
+                      border-radius: calc(var(--radius-small));
+                      padding: calc(var(--space-1)) calc(var(--space-2)); margin-top: calc(var(--space-1))">2026-12-24</div>
+          <div style="margin-top: calc(var(--space-2)); display: flex; gap: calc(var(--space-2))">
+            <span class="t-body" style="border: calc(var(--focus-ring-width)) solid var(--color-focus-ring);
+                        border-radius: calc(var(--radius-small));
+                        padding: calc(var(--space-1)) calc(var(--space-3))">Pause</span>
+            <span class="t-body" style="padding: calc(var(--space-1)) calc(var(--space-3));
+                        color: var(--color-text-secondary)">Cancel</span>
+          </div>
+        </div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs proposed:</b> no start field —
+      a pause always begins the moment it is committed.</p>
+  </div>
+  <div class="optcard">
+    <h4>A — a second always-visible date field: "Starts" <span class="rec-badge">recommended</span></h4>
+    <p class="trade">Symmetric with the Through field — both dates always
+      visible, one reading, no modes; the default today makes "pause now"
+      the zero-extra-input path.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">pause editor (proposed)</div>
+        <div style="width: 320px; background: var(--color-surface-raised);
+                    border: calc(var(--focus-ring-width)) solid var(--color-focus-ring);
+                    border-radius: calc(var(--radius-small)); padding: calc(var(--space-2))">
+          <div style="display: flex; gap: calc(var(--space-2))">
+            <div style="flex: 1">
+              <div class="t-caption" style="color: var(--color-text-secondary)">Starts</div>
+              <div class="t-body" style="background: var(--color-surface-sunken);
+                          border: calc(var(--hairline-width)) solid var(--color-border);
+                          border-radius: calc(var(--radius-small));
+                          padding: calc(var(--space-1)) calc(var(--space-2)); margin-top: calc(var(--space-1))">2026-12-20</div>
+            </div>
+            <div style="flex: 1">
+              <div class="t-caption" style="color: var(--color-text-secondary)">Through</div>
+              <div class="t-body" style="background: var(--color-surface-sunken);
+                          border: calc(var(--hairline-width)) solid var(--color-border);
+                          border-radius: calc(var(--radius-small));
+                          padding: calc(var(--space-1)) calc(var(--space-2)); margin-top: calc(var(--space-1))">2026-12-27</div>
+            </div>
+          </div>
+          <div class="t-caption" style="color: var(--color-text-secondary); margin-top: calc(var(--space-2))">
+            Pauses Dec 20 &#183; through Dec 27 &#8212; counts normally until then</div>
+          <div style="margin-top: calc(var(--space-2)); display: flex; gap: calc(var(--space-2))">
+            <span class="t-body" style="border: calc(var(--focus-ring-width)) solid var(--color-focus-ring);
+                        border-radius: calc(var(--radius-small));
+                        padding: calc(var(--space-1)) calc(var(--space-3))">Pause</span>
+            <span class="t-body" style="padding: calc(var(--space-1)) calc(var(--space-3));
+                        color: var(--color-text-secondary)">Cancel</span>
+          </div>
+        </div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> the second field
+      + the live preview line; editing an existing pause shows the current
+      span in the same two fields; a start before today refuses typed.</p>
+  </div>
+  <div class="optcard">
+    <h4>B — a collapsed "Schedule for later" toggle revealing the start field</h4>
+    <p class="trade">Keeps the common case (pause now) a one-field form —
+      but adds a mode, hides the schedule behind a click, and makes an
+      existing scheduled pause look like a toggled state.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">pause editor (schedule armed)</div>
+        <div style="width: 300px; background: var(--color-surface-raised);
+                    border: calc(var(--focus-ring-width)) solid var(--color-focus-ring);
+                    border-radius: calc(var(--radius-small)); padding: calc(var(--space-2))">
+          <div class="t-body" style="display: flex; justify-content: space-between">
+            <span>Schedule for later</span><span style="color: var(--semantic-sync-active)">on</span>
+          </div>
+          <div style="display: flex; gap: calc(var(--space-2)); margin-top: calc(var(--space-2))">
+            <div style="flex: 1">
+              <div class="t-caption" style="color: var(--color-text-secondary)">Starts</div>
+              <div class="t-body" style="background: var(--color-surface-sunken);
+                          border: calc(var(--hairline-width)) solid var(--color-border);
+                          border-radius: calc(var(--radius-small));
+                          padding: calc(var(--space-1)) calc(var(--space-2)); margin-top: calc(var(--space-1))">2026-12-20</div>
+            </div>
+            <div style="flex: 1">
+              <div class="t-caption" style="color: var(--color-text-secondary)">Through</div>
+              <div class="t-body" style="background: var(--color-surface-sunken);
+                          border: calc(var(--hairline-width)) solid var(--color-border);
+                          border-radius: calc(var(--radius-small));
+                          padding: calc(var(--space-1)) calc(var(--space-2)); margin-top: calc(var(--space-1))">2026-12-27</div>
+            </div>
+          </div>
+          <div style="margin-top: calc(var(--space-2)); display: flex; gap: calc(var(--space-2))">
+            <span class="t-body" style="border: calc(var(--focus-ring-width)) solid var(--color-focus-ring);
+                        border-radius: calc(var(--radius-small));
+                        padding: calc(var(--space-1)) calc(var(--space-3))">Pause</span>
+            <span class="t-body" style="padding: calc(var(--space-1)) calc(var(--space-3));
+                        color: var(--color-text-secondary)">Cancel</span>
+          </div>
+        </div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> a toggle row +
+      the revealed field; the toggle-off form is today's one-field form.</p>
+  </div>
+</div>
+<div class="cellrow s10 z2">
+  <div class="cell-label">the scheduled badge (R-8's decided posture; active beside it for contrast) — 2x</div>
+  <div class="stage specrow">
+    <div class="spec"><div class="statelabel">scheduled</div>
+      <span class="t-caption" style="background: var(--color-surface-hover);
+                   border: calc(var(--hairline-width)) solid var(--color-border);
+                   border-radius: calc(var(--radius-small));
+                   padding: 2px calc(var(--space-2)); color: var(--color-text-secondary)">&#9208; pauses Dec 20 &#183; through Dec 27</span></div>
+    <div class="spec"><div class="statelabel">active (ruled Q2-A)</div>
+      <span class="t-caption" style="background: var(--color-surface-hover);
+                   border: calc(var(--hairline-width)) solid var(--color-border);
+                   border-radius: calc(var(--radius-small));
+                   padding: 2px calc(var(--space-2)); color: var(--color-text-secondary)">&#9208; paused since Dec 10 &#183; through Dec 24</span></div>
+  </div>
+</div>
+<div class="cellrow s05 z2">
+  <div class="cell-label">the picker layouts at kiosk 0.5 — 2x</div>
+  <div class="stage specrow">
+    <div class="spec"><div class="statelabel">A two fields @0.5</div>
+      <div style="width: 200px; background: var(--color-surface-raised);
+                  border: calc(var(--hairline-width)) solid var(--color-border);
+                  border-radius: calc(var(--radius-small)); padding: calc(var(--space-1)) calc(var(--space-2));
+                  display: flex; gap: calc(var(--space-1))">
+        <span class="t-body">12-20</span><span class="t-body" style="color: var(--color-text-secondary)">&#8594;</span><span class="t-body">12-27</span>
+      </div></div>
+    <div class="spec"><div class="statelabel">B toggle+field @0.5</div>
+      <div style="width: 200px; background: var(--color-surface-raised);
+                  border: calc(var(--hairline-width)) solid var(--color-border);
+                  border-radius: calc(var(--radius-small)); padding: calc(var(--space-1)) calc(var(--space-2))">
+        <div class="t-caption" style="color: var(--semantic-sync-active)">Schedule for later: on</div>
+        <div class="t-body" style="margin-top: calc(var(--space-1))">12-20 &#8594; 12-27</div>
+      </div></div>
+  </div>
+</div>
 <div class="cellrow s05 z2">
   <div class="cell-label">the same options at kiosk 0.5 — 2x (the reopen control's touch target is the real trade-off here)</div>
   <div class="stage specrow">
@@ -626,38 +787,54 @@ surface &#8212; a menu would be new grammar introduced here.</p>
   </div>
 </div>
 
-<!-- ============================== 3 — RECOMMENDED SET ============================== -->
-<h2 id="ruled">3 — Recommended set</h2>
+<!-- ============================== 3 — RULLED DIRECTION ============================== -->
+<h2 id="ruled">3 — Ruled direction (Q1-A, Q2-A, Q3 amended, Q4-A — recorded 2026-12-14)</h2>
 <div class="banner">
-  <strong>Recommended set: Q1-A + Q2-A (+ Q3 = the start is engine-minted, display-only).</strong>
-  The reopen verb rides the overlay's existing per-row control grammar (the armed delete's
-  sibling; keyboard parity through the row walk; the kiosk refuses the overlay at the view
-  gate as today, with the CLI as the kiosk path). The pause badge gains the stored start; the
-  picker stays date-only. Goldens touched if ruled:
-  <code>track-entries-1.0-1000.png</code> captures the overlay's <em>empty</em> state, so even
-  Q1-A leaves it unchanged (the new control renders only on closed rows, and the fixture has
-  none); no pause golden exists to touch.
+  <strong>Ruled set: Q1-A + Q2-A + Q4-A, with Q3 AMENDED to a user-settable
+  start (default now/today; future start = a scheduled pause).</strong>
+  The reopen verb rides the overlay's existing per-row control grammar (the
+  armed delete's sibling; keyboard parity through the row walk; the kiosk
+  refuses the overlay at the view gate as today, with the CLI as the kiosk
+  path). The pause badge gains the stored start; the picker gains the start
+  field (layout: Q5 below). The scheduled posture renders its own badge
+  (decided, R-8: a commitment must be visible before it fires). Goldens:
+  <code>track-entries-1.0-1000.png</code> captures the overlay's <em>empty</em>
+  state, so the row control leaves it unchanged; no pause golden exists to
+  touch.
+  <div style="margin-top: 10px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center">
+    <span class="t-caption" style="border: calc(var(--hairline-width)) solid var(--color-border);
+                 border-radius: calc(var(--radius-small));
+                 padding: 2px calc(var(--space-2)); color: var(--color-text-secondary)">&#8635; Reopen &#8212; on closed rows (Q1-A)</span>
+    <span class="t-caption" style="background: var(--color-surface-hover);
+                 border: calc(var(--hairline-width)) solid var(--color-border);
+                 border-radius: calc(var(--radius-small));
+                 padding: 2px calc(var(--space-2)); color: var(--color-text-secondary)">&#9208; paused since Dec 10 &#183; through Dec 24 (Q2-A)</span>
+    <span class="t-caption" style="background: var(--color-surface-hover);
+                 border: calc(var(--hairline-width)) solid var(--color-border);
+                 border-radius: calc(var(--radius-small));
+                 padding: 2px calc(var(--space-2)); color: var(--color-text-secondary)">&#9208; pauses Dec 20 &#183; through Dec 27 (the scheduled posture, Q3 amended)</span>
+  </div>
 </div>
 
 <!-- ============================== 4 — QUESTIONS ============================== -->
-<h2 id="questions">4 — Questions the operator must rule on</h2>
-<p>Answer by number (e.g. "Q1-A, Q2-A"). Phrased for a non-reader of the code; the trade-offs
-reference the cards in §2. The numbered questions are also posted on issues #1521 / #1524.</p>
+<h2 id="questions">4 — Questions</h2>
+<p>Q1, Q2, Q4 are RULED (2026-12-14, recorded above and on the issues);
+Q3 was ruled <em>as amended</em> (user-settable start, default now). The one
+open question is Q5 — answer by letter. Phrased for a non-reader of the
+code; the trade-offs reference the cards in §2.3.</p>
 <table>
   <tr><th>#</th><th>Question</th><th>Choices / notes</th></tr>
   <tr><td><strong>Q1</strong></td><td>Where should "Reopen" live for a closed time entry, so a stopped timer can run again?</td>
-      <td><strong>A</strong> a small control on the closed row itself (recommended &#8212; the overlay's rows already carry their controls inline; keyboard parity via the row walk) &#183;
-          <strong>B</strong> a new right-click / keyboard menu on overlay rows, with Reopen as an item (no permanent buttons, but a new menu grammar for this surface) &#183;
-          <strong>C</strong> a button inside the edit form (grouped with editing, but buries a state change one level deep)</td></tr>
+      <td><strong>RULED: A</strong> — a small control on the closed row itself (2026-12-14). (Options B the per-row context menu and C the edit-form button remain on record above, unchanged.)</td></tr>
   <tr><td><strong>Q2</strong></td><td>The pause now remembers when it started. Should the badge show it?</td>
-      <td><strong>A</strong> "paused since Dec 10 &#183; through Dec 24" (recommended &#8212; the stored fact becomes visible) &#183;
-          <strong>B</strong> keep "paused through Dec 24" (storage invisible)</td></tr>
-  <tr><td><strong>Q3</strong></td><td>Should the user be able to choose when a pause starts (backdating), or is the start always "now"?</td>
-      <td><strong>A</strong> always now, shown read-only (recommended &#8212; simplest; backdating a pause start has no current use) &#183;
-          <strong>B</strong> a second picker field for the start (more control, more UI)</td></tr>
+      <td><strong>RULED: A</strong> — "paused since Dec 10 &#183; through Dec 24" (2026-12-14).</td></tr>
+  <tr><td><strong>Q3</strong></td><td>Should the user be able to choose when a pause starts?</td>
+      <td><strong>RULED: AMENDED</strong> (2026-12-14) — the start is user-settable, the default always now; a future start schedules the pause; a start before today refuses. (The original A/B wordings remain on record above.)</td></tr>
   <tr><td><strong>Q4</strong></td><td>When you reopen an old entry while another timer is running, what should happen?</td>
-      <td><strong>A</strong> the running timer stops now, the reopened entry becomes the running timer (recommended &#8212; same rule as starting a different task today) &#183;
-          <strong>B</strong> refuse with a message until the user stops the running timer first (extra step, no benefit)</td></tr>
+      <td><strong>RULED: A</strong> — the running timer stops at the same instant; the reopened entry becomes the running timer (2026-12-14).</td></tr>
+  <tr><td><strong>Q5</strong></td><td>How should the start field sit in the pause picker (§2.3's cards)?</td>
+      <td><strong>A</strong> a second always-visible date field, "Starts" beside "Through" (recommended — both dates one reading apart, no modes; today's default keeps "pause now" at zero extra input) &#183;
+          <strong>B</strong> a collapsed "Schedule for later" toggle that reveals the start field (the pause-now case stays a one-field form, but the schedule hides behind a click and an existing schedule reads as a toggled state)</td></tr>
 </table>
 
 <!-- ============================== 5 — LEDGER ============================== -->
@@ -668,6 +845,17 @@ reference the cards in §2. The numbered questions are also posted on issues #15
       <td>pixel crop of <code>crates/taskboard-ui-slint/tests/goldens/track-entries-1.0-1000.png</code></td></tr>
   <tr><td>The habits section's row look (unpaused)</td><td>measured</td>
       <td>pixel crop of <code>crates/taskboard-ui-slint/tests/goldens/today-habits-1.0-1000.png</code></td></tr>
+  <tr><td>The current pause editor (one through-date field + cancel)</td><td>approximated from source</td>
+      <td>no committed golden captures the editor; rebuilt from
+          <code>ui/compositions/habits.slint</code>'s pause grammar
+          (<code>pause-until-picked</code> / <code>pause-cancelled</code>,
+          strict <code>%Y-%m-%d</code>) at token sizes</td></tr>
+  <tr><td>The proposed pickers (§2.3's A and B) and the scheduled badge</td><td>approximated from source</td>
+      <td>new surfaces — nothing to measure; token-sized HTML</td></tr>
+  <tr><td>The §3 ruled renders</td><td>approximated from source</td>
+      <td>the ruled combination rendered as HTML; nothing is a real-widget
+          render until the UI chunk lands and goldens are re-baselined by
+          its own evidence, never for a mockup</td></tr>
   <tr><td>A populated entries list (closed + open rows)</td><td>approximated from source</td>
       <td>no committed golden captures a populated overlay; rows rebuilt from
           <code>ui/compositions/track-entries.slint</code> at token sizes</td></tr>
@@ -682,8 +870,9 @@ reference the cards in §2. The numbered questions are also posted on issues #15
       <td>differs from Skia/Slint by up to half a pixel on curves</td></tr>
 </table>
 
-<p class="meta">End of sheet &#8212; branch <code>feat/design-time-storage-unification</code>, 2026-12-14. Mockups only:
-no implementation, no golden re-baselines, nothing approved until the operator rules.</p>
+<p class="meta">End of sheet &#8212; branch <code>feat/design-time-storage-unification</code>, amended 2026-12-14 after the
+operator's rulings (Q1-A, Q2-A, Q3 amended to the user-settable start, Q4-A; the UX plan accepted as amended).
+Mockups only: no implementation, no golden re-baselines; Q5 (the picker's start-control layout) is the one open question.</p>
 
 <script>
   // The palette switch: flips data-palette on <html>; every token in the
