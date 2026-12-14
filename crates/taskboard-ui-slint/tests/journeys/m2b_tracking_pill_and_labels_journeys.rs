@@ -20,52 +20,9 @@ use support::harness::Harness;
 
 use slint::ComponentHandle as _;
 use slint::Model as _;
-use taskboard_domain::{AppState, StateCommand};
+use taskboard_domain::StateCommand;
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::{KeyboardState, View};
-
-/// The pill's fixture seed (the labels tests' roster): two live
-/// labels on the fixture board — `green` held by `holders`, `red` by
-/// none. Canonical id order is the mint order (the adapter tests'
-/// `seed_menu_labels` twin).
-fn seed_pill_labels(
-    state: &mut AppState,
-    board: taskboard_domain::BoardId,
-    holders: &[taskboard_domain::TaskId],
-) -> (taskboard_domain::LabelId, taskboard_domain::LabelId) {
-    let (green, red) = (
-        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
-        taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7()),
-    );
-    let make = |id, title: &str| taskboard_domain::Label {
-        id,
-        remote: None,
-        board,
-        title: title.to_owned(),
-        color: taskboard_domain::Color::new("31cc7c"),
-        deleted: false,
-        clocks: taskboard_domain::LabelClocks {
-            title: fixture::PINNED_NOW,
-            color: fixture::PINNED_NOW,
-            deleted: fixture::PINNED_NOW,
-        },
-        authors: taskboard_domain::entities::LabelAuthors::default(),
-        remote_seen: None,
-    };
-    state.labels.insert(green, make(green, "green"));
-    state.labels.insert(red, make(red, "red"));
-    for id in holders {
-        if let Some(task) = state.tasks.get_mut(id) {
-            task.label_memberships.insert(
-                green,
-                taskboard_domain::entities::MembershipState::Added {
-                    at: fixture::PINNED_NOW,
-                },
-            );
-        }
-    }
-    (green, red)
-}
 
 /// The Labels submenu's walk (US-5/S1): open the context menu over
 /// the board card at `(column, row)`, invoke the LAST submenu-parent
@@ -366,7 +323,7 @@ fn us5_s1_labels_parent_opens_tri_state_page() {
         let stack = state.stacks.get(&fx.stack_a).expect("fixture stack");
         stack.board
     };
-    let (green, red) = seed_pill_labels(&mut state, board, &[fx.task0]);
+    let (green, red) = fixture::seed_labels(&mut state, board, &[fx.task0]);
     support::harness::run_journey(state, move |harness| {
         let parent = open_labels_page(harness, 0, 0);
         // The parent's position: immediately before the pinned delete
@@ -440,7 +397,7 @@ fn us5_s2_toggle_dispatches_and_flips_in_place() {
         let stack = state.stacks.get(&fx.stack_a).expect("fixture stack");
         stack.board
     };
-    let (_green, red) = seed_pill_labels(&mut state, board, &[fx.task0]);
+    let (_green, red) = fixture::seed_labels(&mut state, board, &[fx.task0]);
     support::harness::run_journey(state, move |harness| {
         open_labels_page(harness, 0, 0);
         // Toggle the unchecked red leaf.
@@ -496,7 +453,7 @@ fn us5_s4_kiosk_rows_greyed_and_inert() {
         let stack = state.stacks.get(&fx.stack_a).expect("fixture stack");
         stack.board
     };
-    seed_pill_labels(&mut state, board, &[fx.task0]);
+    fixture::seed_labels(&mut state, board, &[fx.task0]);
     support::harness::run_journey_with_settings(
         state,
         taskboard_ui_slint::UiSettings {
@@ -545,7 +502,7 @@ fn us6_s1_multi_tri_state_rows() {
         let stack = state.stacks.get(&fx.stack_a).expect("fixture stack");
         stack.board
     };
-    let (_green, red) = seed_pill_labels(&mut state, board, &[fx.task0]);
+    let (_green, red) = fixture::seed_labels(&mut state, board, &[fx.task0]);
     for id in [fx.task0, fx.task1] {
         state
             .tasks
@@ -627,7 +584,7 @@ fn us6_s2_s3_multi_toggle_fills_or_clears_all_members() {
         let stack = state.stacks.get(&fx.stack_a).expect("fixture stack");
         stack.board
     };
-    let (green, _red) = seed_pill_labels(&mut state, board, &[fx.task0]);
+    let (green, _red) = fixture::seed_labels(&mut state, board, &[fx.task0]);
     support::harness::run_journey(state, move |harness| {
         harness.handle.dispatch_action(ActionId::NavFocusBoard);
         harness.driver.advance_time(0);
