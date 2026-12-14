@@ -662,6 +662,22 @@ rect = { x = 362.000, y = 372.000, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 172.000, y = 182.000, w = 28.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 207.000, y = 181.000, w = 30.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
 id = "TooltipPanel::caption"
 label = ""
 role = "Text"

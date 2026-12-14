@@ -1814,7 +1814,10 @@ fn edit_habit_subjectless_dispatch_mounts_nothing_currently_pins_refusal() {
 /// The journeys' weekly habit fixture: a `PerWeek` target anchored on
 /// Wednesday with no scheduled-days mask (the anchor strip + the
 /// schedule picker both mount).
-fn state_habit_weekly(state: &mut AppState, board: taskboard_domain::BoardId) -> HabitId {
+pub(crate) fn state_habit_weekly(
+    state: &mut AppState,
+    board: taskboard_domain::BoardId,
+) -> HabitId {
     let habit = taskboard_domain::habit::Habit {
         id: HabitId::from_uuid(uuid::Uuid::now_v7()),
         board,

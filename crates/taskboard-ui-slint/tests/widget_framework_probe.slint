@@ -9,7 +9,7 @@
 // `open` bit as the gate — the probe reads the realized geometry
 // through two-way mirrors even while closed.
 
-import { Theme, Semantic } from "../ui/theme.slint";
+import { Theme, Semantic, Tone } from "../ui/theme.slint";
 import { MaskWalkFacts } from "../ui/mask-walk-facts.slint";
 import { TooltipState } from "../ui/widgets/tooltip.slint";
 
@@ -173,6 +173,33 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <bool> strip-slot0-shows-icon: probe-strip.slot-shows-icon(0);
     out property <bool> strip-slot1-shows-icon: probe-strip.slot-shows-icon(1);
     out property <bool> strip-slot2-shows-icon: probe-strip.slot-shows-icon(2);
+    // The M2c chip-chrome seam block (#1708 stage 3): the per-slot
+    // chip resolutions (the widget's own public functions — the probe
+    // reads exactly what the slots paint), the focus mirror, the
+    // glyph tone (the decided Q3-check's decision surface), and the
+    // tokens the grammar binds.
+    out property <length> strip-chip-border-width-0: probe-strip.chip-border-width(0);
+    out property <length> strip-chip-border-width-1: probe-strip.chip-border-width(1);
+    out property <length> strip-chip-border-width-2: probe-strip.chip-border-width(2);
+    out property <color> strip-chip-border-color-0: probe-strip.chip-border-color(0);
+    out property <color> strip-chip-border-color-1: probe-strip.chip-border-color(1);
+    out property <color> strip-chip-border-color-2: probe-strip.chip-border-color(2);
+    out property <bool> strip-chip-checked-0: probe-strip.chip-checked(0);
+    out property <bool> strip-chip-checked-1: probe-strip.chip-checked(1);
+    out property <bool> strip-chip-checked-2: probe-strip.chip-checked(2);
+    out property <Tone> strip-slot0-tone: probe-strip.slot-tone(0);
+    out property <Tone> strip-slot1-tone: probe-strip.slot-tone(1);
+    out property <length> strip-chip-radius: probe-strip.chip-radius;
+    out property <int> strip-focused-slot: probe-strip.focused-slot;
+    out property <bool> strip-focus-active: probe-strip.focused-slot >= 0;
+    out property <length> strip-chip-focus-ring-width-0: probe-strip.chip-focus-ring-width(0);
+    out property <length> strip-chip-focus-ring-width-1: probe-strip.chip-focus-ring-width(1);
+    out property <color> strip-chip-focus-ring-color-0: probe-strip.chip-focus-ring-color(0);
+    out property <color> strip-chip-focus-ring-color-1: probe-strip.chip-focus-ring-color(1);
+    out property <length> strip-chip-focus-ring-inset-0: probe-strip.chip-focus-ring-inset(0);
+    out property <length> strip-chip-focus-ring-inset-1: probe-strip.chip-focus-ring-inset(1);
+    out property <length> theme-hairline-width: Theme.hairline-width;
+    out property <color> semantic-success: Semantic.success;
     // The SegmentedControl seams (#1474, #1674): the realized
     // origin/extents (the pointer-channel hover), the typed description
     // seam, the selection witness, and per-segment label colours.

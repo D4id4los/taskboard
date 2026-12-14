@@ -3,7 +3,7 @@
 // composition over the check-glyph IconButton row — the recur
 // editor's seven weekday toggles are the founding consumer. The strip
 // owns no state: the slots render the pushed `checked-mask` (the
-// info/neutral tone flip) and every click reports its index through
+// success/neutral tone flip) and every click reports its index through
 // `picked` — the model push is the single writer, exactly like the
 // CheckBox's state-less grammar.
 //
@@ -15,8 +15,28 @@
 // `descriptions` arms every slot's tooltip + accessible description.
 // All three default to the founding icon-only posture, so existing
 // call sites are unchanged.
+//
+// The ruled chip chrome (M2c option-switcher round, #1708, 2026-12-04
+// operator rulings Q3-B + the decided Q3-check; D-2): every slot
+// self-delimits as an outlined chip — the CheckBox grammar's
+// borders over the slot's own 32px `space-6` box (the wrapper adds no
+// space, so the strip seams and the #1465 empty-square law are
+// untouched): one `Theme.hairline-width` `Theme.border` rest outline
+// at `radius-small`, a `Theme.focus-ring-width` `Semantic.success`
+// checked border, the hover wash inside the chip (the IconButton's
+// own `surface-hover` arm fills it), and the focused slot's
+// `Semantic.focus-ring` ring painting just INSIDE the outline — the
+// outline stays visible outside it (grey at rest, success when
+// checked; the chrome overlay paints after the button, so the
+// button's own focus ring and wash never overpaint the outline).
+// The checked glyph colourizes `Semantic.success` (the decided
+// Q3-check, superseding #1465's info-tone reading — the gate itself
+// is unchanged); the unchecked chip is the empty square. The
+// per-slot resolutions are the widget's own public pure functions
+// (the `SegmentedControl` segment-* precedent — each widget stays
+// self-contained; the two grammars share the gates' shape, not code).
 
-import { Theme, Tone, Typography } from "../theme.slint";
+import { Theme, Semantic, Tone, Typography } from "../theme.slint";
 import { IconButton, IconKind } from "icon-button.slint";
 import { RoleText } from "../theme.slint";
 
@@ -60,18 +80,75 @@ export component ToggleStrip inherits HorizontalLayout {
         return root.icons.length > index ? root.icons[index] : IconKind.check;
     }
 
-    // The slot's glyph gate (#1465, ruling 1 default): the founding
-    // state-toggle posture renders the check only in the CHECKED arm
-    // — the unchecked slot is the empty IconButton square (the tone
-    // flip stays the secondary cue). A slot with a pushed semantic
-    // `icons` entry shows it in BOTH states: those glyphs are
-    // semantic identities (mode selectors), not state signals. The
-    // gate rides IconButton's `shows-icon` (no glyph renders nothing
-    // by itself) — the slot geometry is invariant under the mask
-    // flip.
+    // The slot's glyph gate (#1465, ruling 1 default — cross-referenced
+    // by the decided M2c Q3-check): the founding state-toggle posture
+    // renders the check only in the CHECKED arm — the unchecked slot
+    // is the empty IconButton square (the tone flip stays the
+    // secondary cue). A slot with a pushed semantic `icons` entry
+    // shows it in BOTH states: those glyphs are semantic identities
+    // (mode selectors), not state signals. The gate rides IconButton's
+    // `shows-icon` (no glyph renders nothing by itself) — the slot
+    // geometry is invariant under the mask flip.
     public pure function slot-shows-icon(index: int) -> bool {
         return root.icons.length > index || root.checked-mask[index];
     }
+
+    // ---- The M2c chip grammar (#1708 stage 3, D-2) --------------------
+    // The per-slot chrome resolutions — the bindings below paint
+    // through exactly these, and the probe reads them (the
+    // `SegmentedControl::segment-*` precedent; self-contained per
+    // widget, the shape shared, not the code).
+
+    // The chip outline's width: the CheckBox grammar's two arms — the
+    // rest outline one hairline, the checked arm one focus-ring-width
+    // (Q3-B's 1px rest / 2px checked reading of D-2).
+    public pure function chip-border-width(index: int) -> length {
+        return root.checked-mask[index] ? Theme.focus-ring-width : Theme.hairline-width;
+    }
+
+    // The chip outline's colour: grey chrome at rest, success green
+    // when checked.
+    public pure function chip-border-color(index: int) -> color {
+        return root.checked-mask[index] ? Semantic.success : Theme.border;
+    }
+
+    // The model-pushed bit (the outline arms' input, mirrored for the
+    // probe — the strip owns no state).
+    public pure function chip-checked(index: int) -> bool {
+        return root.checked-mask[index];
+    }
+
+    // The slot glyph's tone — the decided Q3-check's one-line
+    // decision surface: the checked arm colourizes `Semantic.success`
+    // through IconButton's canonical `Semantic::tone-color` ladder,
+    // the rest arm stays neutral.
+    public pure function slot-tone(index: int) -> Tone {
+        return root.checked-mask[index] ? Tone.success : Tone.neutral;
+    }
+
+    // The focus ring's width/colour gates (the
+    // `SegmentedControl::segment-focus-ring-*` shape): one
+    // focus-ring-width of `Semantic.focus-ring` on the focused slot
+    // only.
+    public pure function chip-focus-ring-width(index: int) -> length {
+        return root.focused-slot == index ? Theme.focus-ring-width : 0;
+    }
+
+    public pure function chip-focus-ring-color(index: int) -> color {
+        return root.focused-slot == index ? Semantic.focus-ring : transparent;
+    }
+
+    // The focus ring rect's realized inset within the chip — the
+    // outline's own width, so the blue ring paints just inside the
+    // outline and the outline stays visible (US-93/S3); the recipe's
+    // inner-curve radius follows it.
+    public pure function chip-focus-ring-inset(index: int) -> length {
+        return root.chip-border-width(index);
+    }
+
+    // The chip corner radius (the probe's radius seam, the
+    // `segment-radius` precedent).
+    out property <length> chip-radius: Theme.radius-small;
 
     // The slot's description: the caller's text where one is pushed,
     // empty otherwise (no description renders, the founding posture).
@@ -82,25 +159,61 @@ export component ToggleStrip inherits HorizontalLayout {
     spacing: Theme.space-1;
     for label[i] in root.options: HorizontalLayout {
         spacing: Theme.space-1;
-        slot-btn := IconButton {
-            icon: root.slot-icon(i);
-            shows-icon: root.slot-shows-icon(i);
-            tone: root.checked-mask[i] ? Tone.info : Tone.neutral;
-            label: label;
-            description: root.slot-description(i);
-            clicked => { root.picked(i); }
-            property <int> watch-focus-nonce: root.focus-nonce;
-            changed watch-focus-nonce => {
-                if (i == 0) {
-                    self.grab();
+        // The chip (M2c #1708, Q3-B): the slot's own 32px `space-6`
+        // box — the wrapper adds no space (min AND max, the
+        // IconButton's canonical-square grammar), so the strip seams
+        // and the #1465 empty-square law hold unchanged; Slint
+        // borders paint inside the box.
+        chip := Rectangle {
+            min-width: Theme.space-6;
+            max-width: Theme.space-6;
+            min-height: Theme.space-6;
+            slot-btn := IconButton {
+                width: 100%;
+                height: 100%;
+                icon: root.slot-icon(i);
+                shows-icon: root.slot-shows-icon(i);
+                tone: root.slot-tone(i);
+                label: label;
+                description: root.slot-description(i);
+                clicked => { root.picked(i); }
+                property <int> watch-focus-nonce: root.focus-nonce;
+                changed watch-focus-nonce => {
+                    if (i == 0) {
+                        self.grab();
+                    }
+                }
+                property <bool> slot-focused: self.focused;
+                changed slot-focused => {
+                    if (self.slot-focused) {
+                        root.focused-slot = i;
+                    } else if (root.focused-slot == i) {
+                        root.focused-slot = -1;
+                    }
                 }
             }
-            property <bool> slot-focused: self.focused;
-            changed slot-focused => {
-                if (self.slot-focused) {
-                    root.focused-slot = i;
-                } else if (root.focused-slot == i) {
-                    root.focused-slot = -1;
+            // The chip chrome, declared after the button so the
+            // outline and the focus ring paint OVER the button's own
+            // hover wash and focus ring (children render in
+            // declaration order) — the outline survives both, and the
+            // ring sits just inside it (US-93/S3).
+            chip-chrome := Rectangle {
+                width: 100%;
+                height: 100%;
+                border-radius: root.chip-radius;
+                border-width: root.chip-border-width(i);
+                border-color: root.chip-border-color(i);
+                // The blue focus ring: one outline-width inside the
+                // outline, the recipe's inner-curve radius with it —
+                // the ring hugs whichever arm is present.
+                chip-focus-ring := Rectangle {
+                    x: root.chip-focus-ring-inset(i);
+                    y: root.chip-focus-ring-inset(i);
+                    width: parent.width - 2 * root.chip-focus-ring-inset(i);
+                    height: parent.height - 2 * root.chip-focus-ring-inset(i);
+                    border-radius: Theme.radius-small - root.chip-focus-ring-inset(i);
+                    border-width: root.chip-focus-ring-width(i);
+                    border-color: root.chip-focus-ring-color(i);
                 }
             }
         }
