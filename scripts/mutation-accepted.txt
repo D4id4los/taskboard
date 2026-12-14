@@ -178,13 +178,23 @@ crates/taskboard-domain/src/undo.rs:3845:18: replace > with >= in plan_redo_to #
 # 1318:35 (`*=`) landed TIMEOUT in the post-deletion sweep (a timeout is
 # not a kill; 1318:35 was MISSED in the pre-deletion sweeps — known
 # MISSED↔TIMEOUT flap on log-only sites).
-crates/taskboard-domain/src/pipeline.rs:1099:29: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
-crates/taskboard-domain/src/pipeline.rs:1113:33: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
-crates/taskboard-domain/src/pipeline.rs:1224:39: replace += with -= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
-crates/taskboard-domain/src/pipeline.rs:1224:39: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
-crates/taskboard-domain/src/pipeline.rs:1247:39: replace += with -= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
-crates/taskboard-domain/src/pipeline.rs:1247:39: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
-crates/taskboard-domain/src/pipeline.rs:1318:35: replace += with *= in apply_sync_report # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+# Rename carry, 2026-12-14 (stage-3 review of feat/observability-scale-watch-metrics,
+# no new ruling — same mutants, new enclosing function name): the observability
+# instrumentation PR turned the three pipeline entries into injected-seam
+# `*_with_index` spellings (the push-outcome RemoteIndex is built once at the
+# timed actor boundary; the historical spellings remain as thin delegators
+# placed after the last non-test function). Lines 596, 1099, 1113, 1224,
+# 1247, 1318 are byte-identical at their pre-change numbers (verified in
+# review against origin/main), so the mutants are unchanged except that
+# cargo-mutants now names the enclosing function `apply_sync_report_with_index`;
+# the wave-4 lines above and Q32's 596:17 below are carried accordingly.
+crates/taskboard-domain/src/pipeline.rs:1099:29: replace += with *= in apply_sync_report_with_index # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1113:33: replace += with *= in apply_sync_report_with_index # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1224:39: replace += with -= in apply_sync_report_with_index # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1224:39: replace += with *= in apply_sync_report_with_index # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1247:39: replace += with -= in apply_sync_report_with_index # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1247:39: replace += with *= in apply_sync_report_with_index # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
+crates/taskboard-domain/src/pipeline.rs:1318:35: replace += with *= in apply_sync_report_with_index # log-only (class b): the settled/cancelled-op counter feeds only a tracing::debug! field; no test-observable behaviour — issue #1603
 #
 # --- 2026-12-01 wave 5: accepted additions (operator ruling Q20, 2026-12-01; source: scheduled weekly delta run 46445588268, 2026-11-30; see the 2026-11-28 sweep report's Wave 5 section) ---
 # The two OD-4 consent-caption survivors of PR #1661 (the armed
@@ -206,7 +216,7 @@ crates/taskboard-domain/src/pipeline.rs:56:5: replace op_task_id -> Option<TaskI
 crates/taskboard-domain/src/pipeline.rs:66:5: replace op_stack_id -> Option<StackId> with None # log-only (class b): operator ruling 2026-11-29 (PR #1651 item 3; omitted in #1662 local run, generated on CI); helper feeds only a tracing::debug! field (pipeline.rs:2365) — issue #1603
 crates/taskboard-domain/src/pipeline.rs:76:5: replace op_label_id -> Option<LabelId> with None # log-only (class b): operator ruling 2026-11-29 (PR #1651 item 5; omitted in #1662 local run, generated on CI); helper feeds only a tracing::debug! field (pipeline.rs:2412) — issue #1603
 crates/taskboard-domain/src/pipeline.rs:83:5: replace op_board_id -> Option<BoardId> with None # log-only (class b): operator ruling 2026-11-29 (PR #1651 item 7; omitted in #1662 local run, generated on CI); helper feeds only a tracing::debug! field (pipeline.rs:2393) — issue #1603
-crates/taskboard-domain/src/pipeline.rs:596:17: replace && with || in apply_sync_report # equivalent (class b): operator ruling 2026-11-29 (PR #1651 item 10, wave-2 line 597:17 shifted -1 by #1680 board_by_ref deletion); loop body continues on non-CreateStack entries and a dead-lettered CreateStack is unbound (remote == None, skipped at :607) — issue #1603
+crates/taskboard-domain/src/pipeline.rs:596:17: replace && with || in apply_sync_report_with_index # equivalent (class b): operator ruling 2026-11-29 (PR #1651 item 10, wave-2 line 597:17 shifted -1 by #1680 board_by_ref deletion); loop body continues on non-CreateStack entries and a dead-lettered CreateStack is unbound (remote == None, skipped at :607) — issue #1603
 #
 # --- 2026-12-02 second complete mutation sweep: ruling Q31 — two UI-crate equivalents (operator ruling 2026-12-02; names byte-exact from sweep 2's all-missed.txt, run 46679934700, main @ 32fbb5b4; the other five UI survivors were killed by the landed UI chunk, PR #1736) ---
 crates/taskboard-ui-slint/src/view_state.rs:1952:72: replace + with - in ViewState::switch_plan_pane # equivalent (class c): operator ruling Q31 2026-12-02 — the pane index is in {0, 1} and the switch is a toggle, so + and - coincide on every reachable input (sweep line 1905; 1907 after PR #1736; 1912 after the Q31/Q32 measurement; 1952 after M1a #1699 + rebase onto main — same line content, col 72 still the toggle's +) — issue #1602
