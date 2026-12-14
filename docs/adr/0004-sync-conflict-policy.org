@@ -354,3 +354,29 @@ UI, no receipt). Design:
 =.artifacts/plans/2026-12-14-board-delete-undo-chunk1-restamp-guard-plan.md=.
 The single-entity delete-undo walks (=DeleteTask=, =DeleteLabel=,
 =DeleteHabit=) keep exact-equality guards in this chunk.
+
+* Amendment 2026-12-14 — the files-lane ingest duels =deleted= by clock (C2)
+
+**Amendment 2026-12-14 (board-delete undo chunk 2, #1617/#1645,
+ruling OD-B of the accepted design):** the files-lane ingest's
+=deleted= leg on the entity pair merges (=merge_stack_pair=,
+=merge_label_pair=, =merge_task_pair=, via the new =pub(crate)=
+=DeletedDuel= parameter) is now a clock duel — the same rule this ADR
+states for the Deck lane: the incoming row's liveness fact duels the
+local row's by the =(clock, author)= tuple (=authored_remote_wins=);
+a strictly newer wire undelete resurrects, a tie keeps local, and the
+task pair's deleted-author slot follows the duel winner. Until now the
+ingest OR'd the flag, overruling the wire fold it consumes (the wire
+said live, the engine kept it dead) — a witness device held the
+episode's tombstones against the undo's strictly newer =false@t2=
+stamp (report §3.1 S6); with the duel it converges live on its first
+post-undo ingest. The duplicate-collapse paths keep the OR by passing
+=DeletedDuel::Absorb= (=plan_reconcile='s three pair steps and
+=series_survivor_merge= — an absorbed duplicate's undelete is not a
+liveness fact; design §5 risk 1 pins both caller classes by test).
+=merge_board_pair= is untouched (its =deleted= leg is already the
+clock duel). =clocks.deleted= stays the field-wise max in both modes
+(merge monotonicity; the proptest pins are unchanged). Design:
+=.artifacts/plans/2026-12-14-board-delete-undo-no-loss-design-plan.md=
+(§2 C2); chunk-2 plan:
+=.artifacts/plans/2026-12-14-board-delete-undo-chunk2-ingest-deleted-duel-plan.md=.
