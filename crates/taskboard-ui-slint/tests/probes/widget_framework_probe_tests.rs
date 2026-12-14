@@ -2110,3 +2110,71 @@ fn us93_s4_mode_icons_render_in_both_states() {
         );
     });
 }
+
+// ---- M2c stage-3 amendment (operator ruling, 2026-12-14) -----------
+// The short visible labels: a per-slot short name rendered in FRONT
+// of the chip while the accessible name stays the (long) option —
+// the recur weekday strip's grammar (Mon..Sun beside the chips).
+
+/// US-93/S5 (M2c stage-3 amendment): with `short-labels` pushed, each
+/// slot renders its short visible text in FRONT of the chip — the
+/// label element leads the chip's own box — while the chip button's
+/// accessible name stays the long option (no a11y regression) and the
+/// founding/labelled postures are unchanged when the list is empty.
+#[test]
+fn us93_s5_short_labels_render_in_front_and_keep_long_a11y_names() {
+    run_probe(|window| {
+        // The default posture: no short labels — the resolution stays
+        // empty and the founding render is unchanged.
+        assert_eq!(
+            window.get_strip_short_label_0(),
+            "",
+            "US-93/S5: the default posture renders no short label"
+        );
+
+        // Push the short names: the resolution hands each slot its
+        // short text.
+        let shorts = slint::VecModel::from(vec![
+            slint::SharedString::from("Aj"),
+            slint::SharedString::from("Bj"),
+            slint::SharedString::from("Cj"),
+        ]);
+        window.set_probe_strip_short_labels(slint::ModelRc::new(shorts));
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_strip_short_label_0(),
+            "Aj",
+            "US-93/S5: slot 0 resolves its pushed short label"
+        );
+        assert_eq!(
+            window.get_strip_short_label_2(),
+            "Cj",
+            "US-93/S5: slot 2 resolves its pushed short label"
+        );
+
+        // The leading label renders as its own static text element,
+        // positioned IN FRONT of the chip (its rect leads the chip
+        // button's rect), while the chip button's accessible name
+        // stays the long option — both addressed through the a11y
+        // tree (the labels' typed presence, the geometry law).
+        let label = support::driver::find_all_by_label_on(window, "Bj")
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("US-93/S5: the slot-1 short label renders"));
+        let chip = support::driver::find_all_by_label_on(window, "Two")
+            .into_iter()
+            .find(support::driver::Element::is_accessible_button)
+            .unwrap_or_else(|| panic!("US-93/S5: the slot-1 chip keeps its long a11y name"));
+        assert!(
+            label.absolute_position().x + label.size().width <= chip.absolute_position().x + 0.5,
+            "US-93/S5: the short label leads its chip (label {:?} ends at {}, chip starts at {})",
+            "Bj",
+            label.absolute_position().x + label.size().width,
+            chip.absolute_position().x
+        );
+        assert!(
+            (label.absolute_position().y - chip.absolute_position().y).abs() < 1.0,
+            "US-93/S5: the short label rides the chip's row (no label-above layout)"
+        );
+    });
+}

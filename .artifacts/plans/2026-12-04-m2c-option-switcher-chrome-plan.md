@@ -434,6 +434,17 @@ run: no ToggleStrip scene exists); structural suite green. Commit:
 `feat(ui): ToggleStrip slots become outlined chips with the CheckBox
 grammar's success state (#1708, Q3/Q3-check ruled)`.
 
+> **Amendment (operator render review, 2026-12-14):** the chips need
+> short visible labels in front (Mon..Sun) so the recur weekday
+> strip reads slot-by-slot; the dispatcher ruled the label BESIDE the
+> chip (the existing labelled grammar's pattern — no label-above
+> layout). Realized as the `short-labels` input (a11y names stay
+> long; the labels derive chrono-side via
+> `presentation::weekday_short_names` and ride `RecurEditorModel`);
+> the catalogue atlas cells were re-baselined by the stage (outside
+> this plan's zero-golden prediction — the corpus instantiates every
+> exported widget).
+
 ---
 
 ## 4. Stage 4 — Dropdown + sibling panels (branch `feat/ui-m2c-dropdown-sibling-chrome`)

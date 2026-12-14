@@ -1736,6 +1736,26 @@ pub fn habit_day_phrase(day: taskboard_domain::AnchorDay) -> String {
     }
 }
 
+/// The weekday strip's short visible labels (M2c stage-3 operator
+/// ruling, 2026-12-14): `Mon..Sun` in the canonical index order, one
+/// per `RecurEditorModel::weekdays_short` slot. The names derive from
+/// chrono's `Weekday` `Display` — the crate's weekday-name source
+/// (the `habit_day_phrase` precedent), not a hard-coded list — so a
+/// future localized name source changes exactly this function.
+#[must_use]
+pub fn weekday_short_names() -> [String; 7] {
+    [
+        chrono::Weekday::Mon,
+        chrono::Weekday::Tue,
+        chrono::Weekday::Wed,
+        chrono::Weekday::Thu,
+        chrono::Weekday::Fri,
+        chrono::Weekday::Sat,
+        chrono::Weekday::Sun,
+    ]
+    .map(|weekday| weekday.to_string())
+}
+
 /// The habit card's scheduled-slot phrase (H2 D2): the time chip,
 /// the day chip joining it when the field is set — one mono slot,
 /// empty string = absent (the due-phrase pattern). HF4 (US-5/S3, R-6):

@@ -809,6 +809,15 @@ impl Adapter {
             weekly_interval_text: SharedString::from(draft.weekly_interval.clone()),
             weekly_interval_validity: flavour(weekly),
             weekdays_checked: ModelRc::new(slint::VecModel::from(draft.weekdays.to_vec())),
+            // The short visible labels (M2c stage-3 operator ruling,
+            // 2026-12-14): Mon..Sun from the chrono-derived source —
+            // pushed, never hard-coded at the mount.
+            weekdays_short: ModelRc::new(slint::VecModel::from(
+                crate::presentation::weekday_short_names()
+                    .into_iter()
+                    .map(SharedString::from)
+                    .collect::<Vec<_>>(),
+            )),
             monthly_mode: match draft.monthly_mode {
                 crate::level_state::MonthlyMode::OnDay => 0,
                 crate::level_state::MonthlyMode::NthWeekday => 1,
@@ -846,6 +855,12 @@ impl Adapter {
             weekdays_checked: ModelRc::new(slint::VecModel::from(vec![
                 false, false, false, false, false, false, false,
             ])),
+            weekdays_short: ModelRc::new(slint::VecModel::from(
+                crate::presentation::weekday_short_names()
+                    .into_iter()
+                    .map(SharedString::from)
+                    .collect::<Vec<_>>(),
+            )),
             monthly_mode: 0,
             monthly_day_text: SharedString::new(),
             monthly_day_validity: crate::FieldValidity::Neutral,
