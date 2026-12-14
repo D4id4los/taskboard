@@ -485,3 +485,38 @@ fn us6_s1_sv_scope_live_accessible_description() {
         );
     });
 }
+
+/// US-95/S4 (#1708 stage 4, D-6's swatch re-point): the SELECTED
+/// swatch's ring is the selection ink `Theme.text-primary` — crisp on
+/// every swatch hue in both palettes (the ruled rejection of
+/// `Semantic.success`: green is itself a swatch colour). Hover keeps
+/// the blue treatment; an unselected cell keeps the hairline grey.
+/// The widget's own resolution is the seam (the `ToggleStrip`
+/// `chip-border-color` idiom); the shared-mount consequence — the
+/// labels form and the board strip render this ring too — is the
+/// one-to-one assembly law, pixel-pinned by the labels/strip goldens.
+#[test]
+fn us95_s4_selected_swatch_ring_is_selection_ink() {
+    run_probe(|window| {
+        window
+            .global::<AssemblyProbe>()
+            .set_swatches(derived_palette());
+        window.global::<AssemblyProbe>().set_swatch_selected(4);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_swatch_selected_border_color(),
+            window.get_theme_text_primary(),
+            "the selected swatch wears the selection ink"
+        );
+        assert_eq!(
+            window.get_swatch_hover_border_color(),
+            window.get_semantic_focus_ring(),
+            "hover keeps the blue treatment"
+        );
+        assert_eq!(
+            window.get_swatch_unselected_border_color(),
+            window.get_theme_border(),
+            "an unselected cell keeps the hairline grey"
+        );
+    });
+}

@@ -57,6 +57,8 @@ export component MenuShellProbe inherits Window {
     // (equality against the token, never a pin of its value).
     out property <color> theme-surface-raised: Theme.surface-raised;
     out property <color> theme-surface-hover: Theme.surface-hover;
+    out property <color> theme-border: Theme.border;
+    out property <color> semantic-focus-ring: Semantic.focus-ring;
     out property <length> theme-focus-ring-width: Theme.focus-ring-width;
     out property <length> theme-radius-small: Theme.radius-small;
     out property <length> theme-space-6: Theme.space-6;
@@ -65,6 +67,11 @@ export component MenuShellProbe inherits Window {
     out property <bool> disabled-row-hoverable: disabled-row.hover-now;
     // The in-list posture's row (the flyouts' list-item shape).
     out property <length> list-row-height: list-row.height;
+    // The cursor row's realized border (US-94/S5's seam, #1708
+    // stage 4): the highlighted row's blue focus border over the
+    // hover fill, read through the mount.
+    out property <length> plain-row-border-width: plain-row.border-width;
+    out property <color> plain-row-border-color: plain-row.border-color;
 
     VerticalLayout {
         // The plain row: label + preset hint + submenu chevron — the
@@ -145,6 +152,7 @@ export component MenuShellProbe inherits Window {
     out property <length> shell-height: probe-shell.height;
     out property <color> shell-background: probe-shell.background;
     out property <length> shell-border-width: probe-shell.border-width;
+    out property <color> shell-border-color: probe-shell.border-color;
     out property <length> shell-radius: probe-shell.border-radius;
     out property <bool> shell-clips: probe-shell.clip;
     probe-shell := MenuShell {

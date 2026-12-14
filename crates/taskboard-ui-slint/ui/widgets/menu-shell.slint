@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The menu-panel shell (round-9 W6, O-6 / #954): the chrome of the
-// menu family's window-level panels — raised surface, focus-ring
-// border, drop shadow, clip, and the row-count height cap
+// menu family's window-level panels — raised surface, the GREY
+// `Theme.border` panel ring (the M2c one-ring language's panel row,
+// Q4/Q6 #1708 stage 4: zero permanent blue on the panel — the blue
+// belongs to the cursor row, the MenuRow border), drop shadow, clip,
+// and the row-count height cap
 // (min(row-count·space-6, space-6·6)) — the cap is the shell's
 // unconditional law (#1128 removed the toggleable knob 2026-11-22; a
 // future uncapped consumer grows an explicit height mode only when
@@ -29,7 +32,7 @@ export component MenuShell inherits Rectangle {
     height: min(root.row-count * Theme.space-6, Theme.space-6 * 6);
     background: Theme.surface-raised;
     border-width: Theme.focus-ring-width;
-    border-color: Semantic.focus-ring;
+    border-color: Theme.border;
     border-radius: root.corner-radius;
     drop-shadow-blur: Theme.shadow-blur;
     drop-shadow-color: Theme.surface-hover;

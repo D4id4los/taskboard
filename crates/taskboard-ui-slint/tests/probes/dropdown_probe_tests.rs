@@ -371,3 +371,87 @@ fn the_flyout_panel_holds_the_readable_row_floor_on_a_narrow_anchor() {
         );
     });
 }
+
+// ---- US-94: the one-ring language (#1708 stage 4) --------------------
+
+/// US-94/S1 (W-15, Q5): the closed field wears the grey `Theme.border`
+/// ring at rest — `focus-ring-width` wide with no focus in play. The
+/// RED until the chrome edit: the pre-round field rendered width 0 at
+/// rest (no ring), the blue arm fired only under the focus gate.
+#[test]
+fn us94_s1_closed_field_grey_ring_at_rest() {
+    run_probe(|window| {
+        assert!(!window.get_open(), "closed at mount");
+        assert!(!window.get_field_focused(), "unfocused at mount");
+        assert_eq!(
+            window.get_field_border_width(),
+            window.get_theme_focus_ring_width(),
+            "the rest ring is the focus-ring width"
+        );
+        assert_eq!(
+            window.get_field_border_color(),
+            window.get_theme_border(),
+            "the rest ring is the grey border token"
+        );
+    });
+}
+
+/// US-94/S2 (W-16, Q5): Tab focus swaps the ring grey → blue with the
+/// SAME width and geometry (the universal focus law). The geometry
+/// invariance is the pin: both arms are unconditional-width after the
+/// chrome edit, so the focus cue is a recolour, never a resize.
+#[test]
+fn us94_s2_closed_field_focus_swaps_grey_to_blue() {
+    run_probe(|window| {
+        assert_eq!(
+            window.get_field_border_color(),
+            window.get_theme_border(),
+            "the rest ring starts grey"
+        );
+        let (x, y, h) = (
+            window.get_field_x(),
+            window.get_field_y(),
+            window.get_field_h(),
+        );
+        key(window, K::Tab);
+        assert!(window.get_field_focused(), "the walk lands on the field");
+        assert!(!window.get_open(), "the field stays closed");
+        assert_eq!(
+            window.get_field_border_color(),
+            window.get_semantic_focus_ring(),
+            "the focused closed ring is the blue focus token"
+        );
+        assert_eq!(
+            window.get_field_border_width(),
+            window.get_theme_focus_ring_width(),
+            "the width is the same under focus"
+        );
+        assert_eq!(window.get_field_x(), x, "no geometry moved on focus");
+        assert_eq!(window.get_field_y(), y, "no geometry moved on focus");
+        assert_eq!(window.get_field_h(), h, "no geometry moved on focus");
+    });
+}
+
+/// US-94/S3 (W-17, Q4): the flyout-up field KEEPS the grey ring —
+/// zero permanent blue on the open pair (the panel's ring is the
+/// `MenuShell`'s grey, the menu-shell probe's `us94_s4` seam; the blue
+/// belongs to the cursor row only). RED until the chrome edit: the
+/// pre-round field dropped its ring entirely while open (width 0).
+#[test]
+fn us94_s3_open_field_keeps_grey_ring() {
+    run_probe(|window| {
+        let (x, y) = field_center(window);
+        click(window, x, y);
+        assert!(window.get_open(), "the field click opens");
+        assert_eq!(
+            window.get_field_border_color(),
+            window.get_theme_border(),
+            "the open field keeps the grey ring"
+        );
+        assert_eq!(
+            window.get_field_border_width(),
+            window.get_theme_focus_ring_width(),
+            "the open field's ring keeps the ring width"
+        );
+    });
+}

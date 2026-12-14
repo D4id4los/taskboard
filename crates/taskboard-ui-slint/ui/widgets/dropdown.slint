@@ -551,9 +551,24 @@ export component Dropdown inherits Rectangle {
             }
         }
     }
-    // The field's focus ring.
-    border-width: field-scope.has-focus && !root.open ? Theme.focus-ring-width : 0;
-    border-color: Semantic.focus-ring;
+    // The field's ring — the one-ring language's field row (Q4/Q5,
+    // #1708 stage 4): the ring is unconditional-width; the COLOUR
+    // carries the state. State table: rest grey / focus blue / open
+    // grey —
+    //   closed, unfocused        Theme.border       (the Q5 rest ring)
+    //   closed, field focused    Semantic.focus-ring (the universal
+    //                                             focus law, same
+    //                                             geometry)
+    //   open (flyout up)         Theme.border       (zero permanent
+    //                                             blue on the pair;
+    //                                             the blue belongs
+    //                                             to the cursor row,
+    //                                             MenuRow's border)
+    // (radius `Theme.radius-small`, the grammar, and every
+    // open/close/dispatch path untouched — display chrome only.)
+    border-width: Theme.focus-ring-width;
+    border-color: (field-scope.has-focus && !root.open)
+        ? Semantic.focus-ring : Theme.border;
     background: Theme.surface-raised;
 
     // The flyout is window-level now (round-5 D6 — the override note

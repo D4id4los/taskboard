@@ -129,8 +129,10 @@ export component DatePicker inherits Rectangle {
     // absolute-context height would stretch the grid rows).
     height: panel.preferred-height;
     border-radius: Theme.radius-medium;
-    border-width: Theme.focus-ring-width;
-    border-color: Semantic.focus-ring;
+    // The grey panel ring (the M2c one-ring language's panel row,
+    // Q6/D-5, #1708 stage 4) — the cell cursor's own blue/success
+    // grammar below is already the ruled language and stays.
+    border-color: Theme.border;
     drop-shadow-blur: Theme.shadow-blur;
     drop-shadow-color: Theme.surface-hover;
 

@@ -299,6 +299,60 @@ fn the_shell_caps_at_six_rows() {
     });
 }
 
+// ---- US-94: the one-ring language (#1708 stage 4) --------------------
+
+/// US-94/S4 (W-17, Q4/Q6): the shell's panel ring is the GREY
+/// `Theme.border` — the flyout family's panel chrome (`DropdownFlyout`
+/// and `QuickListFlyout` inherit it). RED until the re-point: the
+/// pre-round shell wore the permanent focus-blue.
+#[test]
+fn us94_s4_shell_panel_ring_is_grey() {
+    run_probe(|window| {
+        settle(window);
+        assert_eq!(
+            window.get_shell_border_color(),
+            window.get_theme_border(),
+            "the panel ring is the grey border token"
+        );
+    });
+}
+
+/// US-94/S5 (W-18, D-4): the highlighted (cursor) row carries the
+/// 2px blue focus border OVER the unchanged hover fill — the kept Q4
+/// mapping. RED until the edit: the pre-round row had no border at
+/// all. The un-highlighted row carries no border (the cursor is the
+/// only blue on the panel).
+#[test]
+fn us94_s5_cursor_row_carries_blue_border_over_hover_fill() {
+    run_probe(|window| {
+        settle(window);
+        window.set_plain_row_highlight_driver(true);
+        settle(window);
+        assert_eq!(
+            window.get_plain_row_border_width(),
+            window.get_theme_focus_ring_width(),
+            "the cursor row's border is the ring width"
+        );
+        assert_eq!(
+            window.get_plain_row_border_color(),
+            window.get_semantic_focus_ring(),
+            "the cursor row's border is the blue focus token"
+        );
+        assert_eq!(
+            window.get_plain_row_background(),
+            window.get_theme_surface_hover(),
+            "the hover fill stays under the cursor border"
+        );
+        window.set_plain_row_highlight_driver(false);
+        settle(window);
+        assert_eq!(
+            window.get_plain_row_border_width(),
+            0.0,
+            "the un-highlighted row carries no border"
+        );
+    });
+}
+
 // ---- G-3: AnchorMirror edges ----------------------------------------
 
 /// The publish edges: `published` fires once on init with the bound

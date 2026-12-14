@@ -2,31 +2,42 @@
 
 //! The M2c option-switcher chrome journeys (UX plan
 //! `.artifacts/plans/2026-12-04-m2c-option-switcher-chrome-ux-plan.md`,
-//! #1708; stage 2's claimed rows US-90/91/92 and stage 3's US-93):
-//! the re-chromed presentation re-verified through the real surface —
-//! the pre-round dispatch grammar unchanged (US-90/S2, US-91/S2,
-//! US-93/S2), the disabled swallow re-verified through the chrome
-//! change (US-90/S4, US-91/S3), and the ruled geometry folding over
-//! the kiosk/desktop scales and the live palette push
-//! (US-92/S1–S3). The chrome's own token facts live in the widget
-//! probes (`widget_framework_probe_tests.rs::us90_s1`/`us90_s3`/
-//! `us91_s1`/`us93_s1`/`us93_s3`/`us93_s4`); this suite drives the
-//! mounted app.
+//! #1708; stage 2's claimed rows US-90/91/92, stage 3's US-93, and
+//! stage 4's US-94/US-95): the re-chromed presentation re-verified
+//! through the real surface — the pre-round dispatch grammar unchanged
+//! (US-90/S2, US-91/S2, US-93/S2, US-94/S5, US-95/S3), the disabled
+//! swallow re-verified through the chrome change (US-90/S4, US-91/S3),
+//! the ruled geometry folding over the kiosk/desktop scales and the
+//! live palette push (US-92/S1–S3), and the one-ring language's
+//! open/ladder/commit/escape grammar routed through the re-chromed
+//! surfaces via the user channels (US-94/S3–S6, US-95/S1–S3 —
+//! #1938's modal law kept: no journey mounts on a `ModalDialogHost`
+//! surface). The chrome's own token facts live in the widget probes
+//! (`widget_framework_probe_tests.rs::us90_s1`/`us90_s3`/
+//! `us91_s1`/`us93_s1`/`us93_s3`/`us93_s4`,
+//! `dropdown_probe_tests.rs::us94_s1`/`us94_s2`/`us94_s3`,
+//! `menu_shell_probe_tests.rs::us94_s4`/`us94_s5`,
+//! `colour_picker_assembly_probe_tests.rs::us95_s4`); this suite
+//! drives the mounted app.
 
 use crate::habit_surface_journeys::state_habit_weekly;
-use crate::journeys_support::{no_rows, settle_auto_lists, tab_to};
+use crate::journeys_support::{local_midnight, no_rows, settle_auto_lists, tab_to};
 use crate::support;
 
 use slint::ComponentHandle as _;
+use slint::Model as _;
 use support::driver::{Element, JourneyDriver as _};
 use support::fixture;
 use support::harness::{Harness, run_journey, run_journey_with_settings};
 use taskboard_domain::StateCommand;
-use taskboard_ui_slint::actions::ActionId;
+use taskboard_ui_slint::actions::{ActionId, ContextId};
 use taskboard_ui_slint::keymap::Preset;
 use taskboard_ui_slint::keymap::stroke::parse;
 use taskboard_ui_slint::requests::UiRequest;
-use taskboard_ui_slint::{UiScale, UiSettings, View};
+use taskboard_ui_slint::{
+    DropdownConsumer, DropdownFacts, DropdownLadder, MaskWalkFacts, TimeFieldFacts, UiScale,
+    UiSettings, View,
+};
 
 /// The toolbar switcher's segment stop for `label`.
 ///
@@ -437,5 +448,486 @@ fn us93_s2_chip_toggle_paints_success_and_dispatches() {
             }
             other => panic!("the save routes the update, got {other:?}"),
         }
+    });
+}
+
+// -- stage 4: the dropdown + sibling panels' one-ring language ----------
+// (US-94/US-95, Q4/Q5/Q6; plan
+// `.artifacts/plans/2026-12-14-m2c-stage4-dropdown-sibling-chrome-plan.md`
+// §4.3). The grammar is the pre-round's — these journeys route it
+// through the re-chromed surfaces via the USER channels (walk + raw
+// strokes + a11y default actions), the round's zero-delta proof; the
+// chrome tokens live at the probe tier and the pixel tier (the
+// re-baselined goldens). Every surface here is driver-reachable (the
+// plan §1.3 verdicts): no ModalDialogHost mount.
+
+/// The enriched detail fixture: task-0 carries both priority levels so
+/// the importance/urgency dropdowns mount with real rows and a
+/// mid-ladder anchor (the detail-focus suite's fixture shape). Returns
+/// the state and task-0's id (the pick journeys' exact-command pin).
+fn priority_fixture() -> (taskboard_domain::AppState, taskboard_domain::TaskId) {
+    let (_fixture, mut state) = fixture::golden_state();
+    let mut task0 = state
+        .tasks
+        .values()
+        .find(|t| t.title == "task-0")
+        .expect("fixture task-0")
+        .clone();
+    task0.importance = Some(taskboard_domain::Importance::Normal);
+    task0.urgency = Some(taskboard_domain::Urgency::Low);
+    let id = task0.id;
+    state.tasks.insert(id, task0);
+    (state, id)
+}
+
+/// Opens the task detail over the fixture's first board card (the
+/// detail-focus suite's shared preamble over the default keymap).
+fn open_detail_first_card(harness: &mut Harness) {
+    harness.press(ActionId::NavFocusDown);
+    harness.press(ActionId::TaskEdit);
+    harness.driver.advance_time(0);
+    assert_eq!(
+        harness.handle.window().get_current_view(),
+        View::TaskDetail,
+        "the detail is open"
+    );
+}
+
+/// Walks the detail's control ladder until the addressed cell holds
+/// focus (labels are element addresses): the directional verb in the
+/// normal chain, the native Tab under insert mode (a ladder step onto
+/// a text field engages insert — the in-field guard lawfully consumes
+/// the chords there; the detail-focus suite's recorded grammar).
+fn walk_to(harness: &mut Harness, address: &str) {
+    let mut guard = 0;
+    while harness.driver.focused_label().as_deref() != Some(address) {
+        assert!(
+            guard < 60,
+            "the walk never landed on {address:?} (at {:?})",
+            harness.driver.focused_label()
+        );
+        if harness.chain().contains(&ContextId::ViInsert) {
+            harness.stroke(parse("Tab").expect("Tab parses"));
+        } else {
+            harness.press(ActionId::NavFocusDown);
+        }
+        harness.driver.advance_time(0);
+        guard += 1;
+    }
+}
+
+/// US-94/S3 (W-17): the open dropdown pair renders the ruled ring
+/// language — the field keeps its grey ring, the flyout panel wears
+/// the `MenuShell`'s grey ring, and blue appears only on the cursor
+/// row. The view does not expose the realized border colours (the
+/// plan §4.3's fallback), so the token facts are the probe tier's
+/// (`dropdown_probe_tests.rs::us94_s3`,
+/// `menu_shell_probe_tests.rs::us94_s4`) and the pixel tier's (the
+/// re-baselined task-view family); this journey owns the USER-CHANNEL
+/// open — the walk lands the field, the field's Return routes the
+/// external intent, the adapter arms the picker — with zero engine
+/// traffic (a display-only row).
+#[test]
+fn us94_s3_open_state_grey_field_ring_and_grey_panel() {
+    let (state, _task0) = priority_fixture();
+    run_journey(state, move |harness| {
+        open_detail_first_card(&mut *harness);
+        walk_to(&mut *harness, "Importance");
+        harness.stroke(parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().global::<DropdownFacts>().get_open(),
+            "the field's Return opened the picker through the routed intent"
+        );
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .global::<DropdownFacts>()
+                .get_consumer(),
+            DropdownConsumer::TaskImportance,
+            "the importance kind opened"
+        );
+        assert!(
+            harness.handle.window().get_task_model().importance_open,
+            "the adapter armed the picker"
+        );
+        harness.assert_commands(&[]);
+        assert!(
+            harness.drain_requests().is_empty(),
+            "the open routed no request"
+        );
+    });
+}
+
+/// US-94/S4 (W-18): the ladder keys move the cursor over the
+/// re-chromed rows — the highlighted row carries the blue focus
+/// border over the hover fill at the probe tier
+/// (`menu_shell_probe_tests.rs::us94_s5`); here the ladder's routing
+/// re-verifies through the chrome change: the arrows move the class
+/// facts' highlight and bump the typed ladder counter, dispatching
+/// nothing.
+#[test]
+fn us94_s4_cursor_row_carries_blue_focus_border() {
+    let (state, _task0) = priority_fixture();
+    run_journey(state, move |harness| {
+        open_detail_first_card(&mut *harness);
+        walk_to(&mut *harness, "Importance");
+        harness.stroke(parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().global::<DropdownFacts>().get_open(),
+            "the picker is open"
+        );
+        let anchor = harness
+            .handle
+            .window()
+            .global::<DropdownFacts>()
+            .get_highlight();
+        let moves = harness
+            .handle
+            .window()
+            .global::<DropdownLadder>()
+            .get_moves();
+        harness.stroke(parse("Down").expect("Down parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .global::<DropdownFacts>()
+                .get_highlight(),
+            anchor + 1,
+            "Down moved the cursor"
+        );
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<DropdownLadder>()
+                .get_moves()
+                > moves,
+            "the move bumped the typed ladder counter"
+        );
+        harness.stroke(parse("Up").expect("Up parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .global::<DropdownFacts>()
+                .get_highlight(),
+            anchor,
+            "Up moved the cursor back"
+        );
+        harness.assert_commands(&[]);
+        assert!(
+            harness.drain_requests().is_empty(),
+            "the ladder dispatched nothing"
+        );
+    });
+}
+
+/// US-94/S5 (W-19): activating a row routes the exact pre-round
+/// command, closes with the select-close, and refocuses the field —
+/// the pick grammar re-verified through the re-chromed rows on the
+/// task-view mount (the plan §1.3's re-homing of the capture-mount
+/// seam journey: #1938 keeps the capture overlay's content out of the
+/// user channels' reach). The slot order is the presentation's
+/// [unset, `VeryLow`, `Low`, `Normal`, `High`, `VeryHigh`]: the fixture's Normal
+/// anchors slot 3, Down arms slot 4, Return commits exactly
+/// `Importance::High`.
+#[test]
+fn us94_s5_pick_selects_closes_and_dispatches() {
+    let (state, task0) = priority_fixture();
+    run_journey(state, move |harness| {
+        open_detail_first_card(&mut *harness);
+        walk_to(&mut *harness, "Importance");
+        harness.stroke(parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().global::<DropdownFacts>().get_open(),
+            "the picker opened"
+        );
+        harness.stroke(parse("Down").expect("Down parses"));
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [StateCommand::UpdateTask { id, changes }] => {
+                assert_eq!(*id, task0, "the update named the open task");
+                assert_eq!(
+                    changes.importance,
+                    Some(Some(taskboard_domain::Importance::High)),
+                    "the pick committed the exact importance slot"
+                );
+                assert_eq!(changes.urgency, None, "the sibling mask stayed untouched");
+            }
+            other => panic!("the pick routed the update, got {other:?}"),
+        }
+        assert!(
+            !harness.handle.window().global::<DropdownFacts>().get_open(),
+            "the select-close ended the flyout"
+        );
+        assert!(
+            !harness.handle.window().get_task_model().importance_open,
+            "the adapter settled the picker"
+        );
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Importance"),
+            "the field refocuses after the select-close"
+        );
+        assert!(
+            harness.drain_requests().is_empty(),
+            "the pick routed no request"
+        );
+    });
+}
+
+/// US-94/S6 (W-20): Escape closes the open picker without dispatching
+/// — the zero-dispatch contract re-verified through the chrome change
+/// on the user-channel path (the seam-opened twin is the labels
+/// suite's `us6_s2`; the dismissal restore's deep assertions stay
+/// there — one behavior, one test). The modal-dismiss reachability
+/// inventory re-verifies green in the structural suite (expected: zero
+/// changes — the escape grammar is untouched).
+#[test]
+fn us94_s6_escape_closes_without_dispatch() {
+    let (state, _task0) = priority_fixture();
+    run_journey(state, move |harness| {
+        open_detail_first_card(&mut *harness);
+        walk_to(&mut *harness, "Importance");
+        harness.stroke(parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().global::<DropdownFacts>().get_open(),
+            "the picker opened"
+        );
+        harness.stroke(parse("Down").expect("Down parses"));
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().global::<DropdownFacts>().get_open(),
+            "Escape closed the flyout"
+        );
+        assert!(
+            !harness.handle.window().get_task_model().importance_open,
+            "the adapter settled the dismissal"
+        );
+        harness.assert_commands(&[]);
+        assert!(harness.drain_requests().is_empty(), "Escape never selects");
+    });
+}
+
+/// Opens the due editor over the fixture's first card through the
+/// pointer channel (the action-roundup suite's preamble: the today
+/// view's card affordance).
+fn open_due_editor(harness: &mut Harness) {
+    harness.press(ActionId::NavFocusDown);
+    harness.press(ActionId::NavNextView);
+    harness.press(ActionId::NavNextView);
+    harness.driver.click_by_label("Edit due date");
+    harness.driver.advance_time(0);
+}
+
+/// US-95/S1 (W-21): the time-field quick list opens through its
+/// chevron's user channel, its rows mount window-side, and the panel
+/// `FocusScope`'s ladder is unchanged — the arrows move the class
+/// facts' highlight, Escape closes the topmost child only (the editor
+/// survives), zero dispatches. The grey panel ring + blue cursor rows
+/// are the MenuShell/MenuRow absorption's pixels: the probe tier's
+/// seams (`menu_shell_probe_tests.rs::us94_s4`/`us94_s5`) and the
+/// quick-list goldens' re-baseline own them.
+#[test]
+fn us95_s1_quick_list_flyout_grey_ring_blue_cursor() {
+    let (_fixture, mut state) = fixture::journey_state();
+    let task0_id = *state.tasks.keys().next().expect("fixture task");
+    state
+        .tasks
+        .get_mut(&task0_id)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 30));
+    run_journey(state, move |harness| {
+        open_due_editor(&mut *harness);
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "the due editor opened with its picker"
+        );
+        harness.driver.click_by_label("Quick times");
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<TimeFieldFacts>()
+                .get_open(),
+            "the chevron opened the quick list"
+        );
+        let rows = harness.driver.find_all_by_id("QuickListFlyout::flyout-row");
+        assert!(!rows.is_empty(), "the quick-list rows mount while open");
+        let anchor = harness
+            .handle
+            .window()
+            .global::<TimeFieldFacts>()
+            .get_highlight();
+        harness.stroke(parse("Down").expect("Down parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .global::<TimeFieldFacts>()
+                .get_highlight(),
+            anchor + 1,
+            "the panel FocusScope ladder still moves the highlight"
+        );
+        harness.stroke(parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness
+                .handle
+                .window()
+                .global::<TimeFieldFacts>()
+                .get_open(),
+            "Escape closed the quick list"
+        );
+        assert!(
+            harness.handle.window().get_task_model().due_open,
+            "the editor survived the child's close (topmost only)"
+        );
+        harness.assert_commands(&[]);
+        assert!(
+            harness.drain_requests().is_empty(),
+            "the quick list routed nothing on its own"
+        );
+    });
+}
+
+/// US-95/S2 (W-22): the due editor's date-picker panel opens through
+/// the editor path and its cell grammar is unchanged — the cursor
+/// anchors on the seeded due (January 2030's deterministic grid), the
+/// picker's arrows move it a day, Escape closes the editor clean, and
+/// zero commands ride. The grey panel ring is the re-point's pixel
+/// (the re-baselined `due-editor-datepicker` golden) — the panel's
+/// border colour is not exposed as a journey seam.
+#[test]
+fn us95_s2_date_picker_panel_grey_ring() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task0)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 30));
+    run_journey(state, move |harness| {
+        open_due_editor(&mut *harness);
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "the picker is default-open"
+        );
+        let cursor_index = |harness: &Harness| -> Option<usize> {
+            let grid = harness.handle.window().get_task_model().date_grid;
+            let mut flat = 0usize;
+            for r in 0..grid.row_count() {
+                let row = grid.row_data(r).expect("row");
+                for c in 0..row.row_count() {
+                    if row.row_data(c).expect("cell").cursor {
+                        return Some(flat);
+                    }
+                    flat += 1;
+                }
+            }
+            None
+        };
+        // January 2030 opens on a Tuesday: one Monday-first leading
+        // blank puts the 30th at flat index 30 (the roundup suite's
+        // deterministic anchor).
+        assert_eq!(cursor_index(&*harness), Some(30), "the due anchors");
+        // Down-in-field hands focus to the grid (the chunk-3
+        // focus-on-mount seam) and arms the DatePicker context —
+        // PickerRight resolves only there (the roundup suite's
+        // recorded grammar).
+        harness.stroke(parse("Down").expect("Down parses"));
+        harness.driver.advance_time(0);
+        harness.press(ActionId::PickerRight);
+        harness.driver.advance_time(0);
+        assert_eq!(cursor_index(&*harness), Some(31), "one day forward");
+        harness.stroke(parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().date_picker_open,
+            "the editor closed clean"
+        );
+        harness.assert_commands(&[]);
+        assert!(
+            harness.drain_requests().is_empty(),
+            "the picker's grammar routed nothing on its own"
+        );
+    });
+}
+
+/// US-95/S3 (W-23): the board colour strip arms through the action,
+/// the masked walk reaches the grid stop, and a Return picks the
+/// armed swatch — routing the exact pre-round `SetBoardColor` and
+/// ending the flow (the pointer-pick twin is the m3b suite's
+/// `us1_s2`; this journey owns the keyboard path through the
+/// re-chromed panel). The grid's cursor arms on the armed board's
+/// palette index (recognition over recall); the fixture board's empty
+/// colour echoes no ring, so the cursor clamps to slot 0. The
+/// selected swatch's selection-ink ring is the probe tier's
+/// (`colour_picker_assembly_probe_tests.rs::us95_s4`) plus the
+/// strip/labels goldens' re-baseline.
+#[test]
+fn us95_s3_board_colour_strip_grey_ring_and_selected_swatch() {
+    let (_fixture, state) = fixture::journey_state();
+    let board = state.boards.values().next().expect("fixture board").id;
+    let armed_hex = state
+        .boards
+        .get(&board)
+        .expect("the armed board")
+        .color
+        .as_str()
+        .to_owned();
+    let derived = taskboard_ui_slint::presentation::derived_swatches();
+    let armed_index = derived
+        .iter()
+        .position(|hex| *hex == armed_hex)
+        .unwrap_or(0);
+    let expected = derived[armed_index].clone();
+    run_journey(state, move |harness| {
+        harness.press(ActionId::BoardColorEdit);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_board_color_strip_open(),
+            "the action armed the strip"
+        );
+        // The masked walk reaches the grid stop (the strip's stop 4 —
+        // panel scope, entry field, SV, hue, grid; the m3b suite's
+        // raw-Tab walk idiom).
+        tab_to(&mut *harness, "Board colour palette");
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .global::<MaskWalkFacts>()
+                .get_cursor(),
+            4,
+            "the walk's cursor sits on the grid stop"
+        );
+        harness.stroke(parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[StateCommand::SetBoardColor {
+            board,
+            color: taskboard_domain::Color::new(&expected),
+        }]);
+        assert!(
+            !harness.handle.window().get_board_color_strip_open(),
+            "the commit ends the flow"
+        );
+        assert!(
+            harness.drain_requests().is_empty(),
+            "the pick routed no request"
+        );
     });
 }
