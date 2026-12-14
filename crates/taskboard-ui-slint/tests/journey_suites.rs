@@ -85,6 +85,8 @@ mod labels_palette_journeys;
 mod m1b_audio_posture_and_live_settings_journeys;
 #[path = "journeys/m2b_tracking_pill_and_labels_journeys.rs"]
 mod m2b_tracking_pill_and_labels_journeys;
+#[path = "journeys/m2c_option_switcher_chrome_journeys.rs"]
+mod m2c_option_switcher_chrome_journeys;
 #[path = "journeys/m3a_confirm_strip_and_autofocus_journeys.rs"]
 mod m3a_confirm_strip_and_autofocus_journeys;
 #[path = "journeys/m3b_board_colour_entry_journeys.rs"]

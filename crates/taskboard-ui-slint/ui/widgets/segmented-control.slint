@@ -16,6 +16,23 @@
 // with the always-rendered focus ring and the IconButton raw-key
 // half — bare Return/Space pick the focused segment. Pointer, raw
 // keys, and the AT default action all funnel into `picked`.
+//
+// The ruled chrome (M2c option-switcher round, #1708, 2026-12-04
+// operator rulings Q1/Q2 + D-1/D-3): one ring language. The container
+// keeps its continuous grey 2px `Theme.border` ring at `radius-small`
+// and sinks to the `Theme.surface-sunken` track; the segment row is
+// inset past the border by exactly one `Theme.focus-ring-width` so
+// the ring is never overpainted (the "the ring suddenly stops"
+// defect this replaces), the selected segment paints the per-palette
+// `Theme.selection-fill` at the `Theme.radius-inner` recipe
+// (`radius-small − focus-ring-width`, so the fill's corners meet the
+// ring's inner curve without a sliver), and the focused segment's
+// `Semantic.focus-ring` ring paints on that inset rect — just inside
+// the selection while the grey ring stays visible (Q2). An
+// unselected segment under the pointer washes `Theme.surface-hover`
+// and lifts its label to `Theme.text-primary` (D-3 — the
+// IconButton neutral-hover precedent; the lift is the light
+// palette's hover cue over the sunken track).
 
 import { Theme, Semantic, Typography, RoleText } from "../theme.slint";
 import { RadioStop } from "focus-stops.slint";
@@ -48,98 +65,180 @@ export component SegmentedControl inherits Rectangle {
         root.segment-enabled.length <= index || root.segment-enabled[index]
     }
 
+    // Per-slot pointer/focus mirrors (the `ToggleStrip::focused-slot`
+    // pattern): a parent cannot address an element inside a `for`,
+    // so each slot writes whichever slot the pointer hovers or the
+    // walk focuses (`-1` when none). The chrome resolutions below
+    // read the mirrors, and the slot paints bind through the same
+    // resolutions — the probe reads exactly what the widget paints.
+    out property <int> hovered-slot: -1;
+    out property <int> focused-slot: -1;
+    // The realized inset row's origin (the M2c §2.1 probe seam): one
+    // focus-ring-width inside the container — the ring-never-stops
+    // geometry law, realized.
+    out property <length> segment-row-x: seg-inset.x;
+
+    // The D-1 chrome resolution (the slot background's own binding,
+    // shared with the probe): the selected segment paints the
+    // per-palette selection anchor; an enabled unselected segment
+    // washes `surface-hover` under the pointer (D-3); the rest show
+    // the sunken track through.
+    public pure function segment-fill-color(index: int) -> color {
+        if (root.selected-index == index) {
+            return Theme.selection-fill;
+        }
+        if (root.enabled-at(index) && root.hovered-slot == index) {
+            return Theme.surface-hover;
+        }
+        return transparent;
+    }
+
+    // The Q2 focus ring's width and colour gates: one focus-ring-width
+    // of `Semantic.focus-ring` on the focused slot only — painted on
+    // the inset segment rect, it sits just inside the selection while
+    // the grey container ring stays visible.
+    public pure function segment-focus-ring-width(index: int) -> length {
+        root.focused-slot == index ? Theme.focus-ring-width : 0
+    }
+
+    public pure function segment-focus-ring-color(index: int) -> color {
+        root.focused-slot == index ? Semantic.focus-ring : transparent
+    }
+
+    // The inner-radius recipe bound by every segment fill (D-1).
+    out property <length> segment-radius: Theme.radius-inner;
+
     // Observation seam (#1674, `ToggleStrip::slot-icon` precedent):
     // bound directly by `seg-label` below so probes read the exact
     // resolved colour per segment index. Disabled segments stay in
     // `Theme.text-secondary` (never `Theme.border`, which is NonText
-    // 3.0:1).
+    // 3.0:1); the D-3 hover lift is enabled-segments-only for the
+    // same reason the hover fill is.
     public pure function segment-label-color(index: int) -> color {
-        root.selected-index == index ? Theme.text-primary : Theme.text-secondary
+        if (root.selected-index == index
+                || (root.enabled-at(index) && root.hovered-slot == index)) {
+            return Theme.text-primary;
+        }
+        return Theme.text-secondary;
     }
 
-    // The grouped look (r2 D26): one bordered container.
+    // The ruled chrome (r2 D26 + M2c #1708): one continuous bordered
+    // container over the sunken track — the ring is never overpainted,
+    // the selection lives inside it.
     border-radius: Theme.radius-small;
     border-width: Theme.focus-ring-width;
     border-color: Theme.border;
-    background: Theme.surface;
+    background: Theme.surface-sunken;
     accessible-role: AccessibleRole.radio-group;
     accessible-label: root.group-label;
     accessible-description: root.description;
 
-    min-height: options-layout.preferred-height;
+    min-height: options-layout.preferred-height + 2 * Theme.focus-ring-width;
 
-    options-layout := HorizontalLayout {
-        for option[index] in root.options: Rectangle {
-            horizontal-stretch: 1;
-            // Selected → raised + primary; unselected hover → the
-            // established hover language (action-menu rows).
-            background: root.selected-index == index ? Theme.surface-raised
-                : (root.enabled-at(index) && seg-touch.has-hover) ? Theme.surface-hover
-                : transparent;
-            border-radius: Theme.radius-small;
-            border-width: seg-focus.has-focus ? Theme.focus-ring-width : 0;
-            border-color: Semantic.focus-ring;
-            min-height: seg-label.preferred-height + 2 * Theme.space-2;
+    // The inset row (M2c #1708, Q1/Q2): a padding layout directly
+    // under the container preserves Slint's automatic preferred-size
+    // forwarding while insetting `seg-inset` (and `options-layout`)
+    // by one focus-ring-width on every edge, so the segments — and
+    // the focus ring painted on them — sit strictly inside the grey
+    // ring.
+    HorizontalLayout {
+        padding: Theme.focus-ring-width;
 
-            HorizontalLayout {
-                padding: Theme.space-2;
-                seg-label := RoleText {
-                    role: Typography.body;
-                    text: option;
-                    text-color: root.segment-label-color(index);
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
+        seg-inset := Rectangle {
+            options-layout := HorizontalLayout {
+                for option[index] in root.options: Rectangle {
+                    horizontal-stretch: 1;
+                    // Selected → the selection anchor; unselected hover →
+                    // the established hover wash (D-3); the rest show the
+                    // sunken track through.
+                    background: root.segment-fill-color(index);
+                    border-radius: root.segment-radius;
+                    border-width: root.segment-focus-ring-width(index);
+                    border-color: root.segment-focus-ring-color(index);
+                    min-height: seg-label.preferred-height + 2 * Theme.space-2;
 
-            // The a11y half (the icon-button overlay pattern): a real
-            // tab stop carrying the RadioButton role; AT activation
-            // lands on the same `picked` the click hits. The scope's
-            // grammar lives in `RadioStop` (#1065) — the pick gate is
-            // this closure's (a disabled segment still absorbs the
-            // stroke, r2 D32: the pick is swallowed, not passed on).
-            seg-focus := RadioStop {
-                width: 100%;
-                height: 100%;
-                stop-label: option;
-                stop-checked: root.selected-index == index;
-                stop-enabled: root.enabled-at(index);
-                activated => {
-                    if (root.enabled-at(index)) {
-                        root.picked(index);
+                    HorizontalLayout {
+                        padding: Theme.space-2;
+                        seg-label := RoleText {
+                            role: Typography.body;
+                            text: option;
+                            text-color: root.segment-label-color(index);
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
-                }
-            }
-            // A click picks without taking focus: the timers form's
-            // click-a-rung-then-Return-to-submit flow keeps Return in
-            // the field (the TextField "click never moves focus"
-            // precedent).
-            seg-touch := TouchArea {
-                // The blanket-rule tooltip arm (#1474): armed only by a
-                // non-empty `description` — defaulting call sites stay
-                // tip-less. The group description anchors to the
-                // hovered segment's rect (the CheckBox grammar's
-                // derived-property wrap).
-                property <bool> hover-guard: self.has-hover;
-                changed hover-guard => {
-                    if (self.hover-guard && root.description != "") {
-                        TooltipState.hover(
-                            root.group-label,
-                            root.description,
-                            [],
-                            self.absolute-position.x,
-                            self.absolute-position.y,
-                            self.width,
-                            self.height,
-                        );
-                    } else {
-                        TooltipState.unhover();
+
+                    // The a11y half (the icon-button overlay pattern): a real
+                    // tab stop carrying the RadioButton role; AT activation
+                    // lands on the same `picked` the click hits. The scope's
+                    // grammar lives in `RadioStop` (#1065) — the pick gate is
+                    // this closure's (a disabled segment still absorbs the
+                    // stroke, r2 D32: the pick is swallowed, not passed on).
+                    seg-focus := RadioStop {
+                        width: 100%;
+                        height: 100%;
+                        stop-label: option;
+                        stop-checked: root.selected-index == index;
+                        stop-enabled: root.enabled-at(index);
+                        // The focus mirror (the ToggleStrip pattern):
+                        // whichever slot holds focus writes
+                        // `focused-slot`, the width gate's input.
+                        property <bool> slot-focused: self.has-focus;
+                        changed slot-focused => {
+                            if (self.slot-focused) {
+                                root.focused-slot = index;
+                            } else if (root.focused-slot == index) {
+                                root.focused-slot = -1;
+                            }
+                        }
+                        activated => {
+                            if (root.enabled-at(index)) {
+                                root.picked(index);
+                            }
+                        }
                     }
-                }
-                clicked => {
-                    TooltipState.unhover();
-                    if (root.enabled-at(index)) {
-                        root.picked(index);
+                    // A click picks without taking focus: the timers form's
+                    // click-a-rung-then-Return-to-submit flow keeps Return in
+                    // the field (the TextField "click never moves focus"
+                    // precedent).
+                    seg-touch := TouchArea {
+                        // The blanket-rule tooltip arm (#1474): armed only by a
+                        // non-empty `description` — defaulting call sites stay
+                        // tip-less. The group description anchors to the
+                        // hovered segment's rect (the CheckBox grammar's
+                        // derived-property wrap).
+                        property <bool> hover-guard: self.has-hover;
+                        changed hover-guard => {
+                            if (self.hover-guard && root.description != "") {
+                                TooltipState.hover(
+                                    root.group-label,
+                                    root.description,
+                                    [],
+                                    self.absolute-position.x,
+                                    self.absolute-position.y,
+                                    self.width,
+                                    self.height,
+                                );
+                            } else {
+                                TooltipState.unhover();
+                            }
+                        }
+                        // The hover mirror (D-3): feeds the fill wash and the
+                        // label lift through `hovered-slot`.
+                        property <bool> slot-hovered: self.has-hover;
+                        changed slot-hovered => {
+                            if (self.slot-hovered) {
+                                root.hovered-slot = index;
+                            } else if (root.hovered-slot == index) {
+                                root.hovered-slot = -1;
+                            }
+                        }
+                        clicked => {
+                            TooltipState.unhover();
+                            if (root.enabled-at(index)) {
+                                root.picked(index);
+                            }
+                        }
                     }
                 }
             }

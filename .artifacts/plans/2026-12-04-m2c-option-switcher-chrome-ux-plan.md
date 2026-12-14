@@ -451,15 +451,27 @@ kind for list rows (the UI is id-less; callbacks + action ids + command
 variants are the contract, not element ids). A row with — in Commands
 must say why in Journey steps (pure navigation/display). Test column:
 file::name embedding the step-ID token.
-Header row is a parser contract — do not rename or reorder columns. -->
+Header row is a parser contract — do not rename or reorder columns.
+
+<!-- ERRATUM (2026-12-14, stage-2 landing): the segmented probe rows'
+(W-1/W-2/W-5) Test-column file side is re-pointed
+`small_widget_probe_tests.rs` -> `crates/taskboard-ui-slint/tests/
+probes/widget_framework_probe_tests.rs` — the SegmentedControl proof
+mount lives in the widget-framework probe (the implementation plan
+§2.1's spelling: the mount at `widget_framework_probe.slint`, tests in
+`tests/probes/widget_framework_probe_tests.rs`); the small-widget
+probe mounts no `SegmentedControl`. Cell grammar, fn names, and
+§4/§2/§7 untouched. The stage-3 rows (W-11..W-16) keep their
+`small_widget_probe_tests.rs` spellings until their own stages land.
+-->
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (inset row, inner-radius corners, `selection-fill`/`surface-sunken` paints) | — | — | — | — | — | US-90/S1 (pure display re-chrome: the `picked(int)` grammar and every consumer command are untouched) | `small_widget_probe_tests.rs::us90_s1_segmented_rest_rings_track_and_selection_fills` |
-| W-2 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (unselected hover: hover fill + label lift, palette-robust over the sunken track) | — | — | — | — | — | US-90/S3 (pure display hover cue; no dispatch change) | `small_widget_probe_tests.rs::us90_s3_unselected_hover_washes_and_lifts_label` |
+| W-1 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (inset row, inner-radius corners, `selection-fill`/`surface-sunken` paints) | — | — | — | — | — | US-90/S1 (pure display re-chrome: the `picked(int)` grammar and every consumer command are untouched) | `crates/taskboard-ui-slint/tests/probes/widget_framework_probe_tests.rs::us90_s1_segmented_rest_rings_track_and_selection_fills` |
+| W-2 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (unselected hover: hover fill + label lift, palette-robust over the sunken track) | — | — | — | — | — | US-90/S3 (pure display hover cue; no dispatch change) | `crates/taskboard-ui-slint/tests/probes/widget_framework_probe_tests.rs::us90_s3_unselected_hover_washes_and_lifts_label` |
 | W-3 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (disabled segment: dimmed label, swallowed pick — the r2 D32 gate re-verified through the chrome change) | — | — | — | — | — | US-90/S4 (zero dispatches by design; the swallow is the escape) | `m2c_option_switcher_chrome_journeys.rs::us90_s4_disabled_segment_renders_dimmed_and_swallows_pick` |
 | W-4 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (pointer pick routing — unchanged grammar, re-verified through the chrome change; the widget-level `picked` callback is wired consumer-side, no new adapter seam) | — | — | — | — | — | US-90/S2 (the exact pre-round dispatch asserted) | `m2c_option_switcher_chrome_journeys.rs::us90_s2_pointer_pick_still_dispatches_existing_command` |
-| W-5 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (focused segment's blue ring just inside, grey ring kept) | — | — | — | — | — | US-91/S1 (pure display focus geometry; the RadioStop grammar is untouched) | `small_widget_probe_tests.rs::us91_s1_focus_ring_sits_inside_with_grey_ring_visible` |
+| W-5 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (focused segment's blue ring just inside, grey ring kept) | — | — | — | — | — | US-91/S1 (pure display focus geometry; the RadioStop grammar is untouched) | `crates/taskboard-ui-slint/tests/probes/widget_framework_probe_tests.rs::us91_s1_focus_ring_sits_inside_with_grey_ring_visible` |
 | W-6 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (Return/Space pick on the focused segment — unchanged RadioStop raw-key half, re-verified) | — | — | — | — | — | US-91/S2 (the exact pre-round dispatch asserted) | `m2c_option_switcher_chrome_journeys.rs::us91_s2_return_space_picks_focused_segment` |
 | W-7 | `crates/taskboard-ui-slint/ui/widgets/segmented-control.slint` | `SegmentedControl` (focused disabled segment: ring renders, activation swallowed — r2 D32 re-verified) | — | — | — | — | — | US-91/S3 (zero dispatches by design) | `m2c_option_switcher_chrome_journeys.rs::us91_s3_disabled_focused_segment_swallows_activation` |
 | W-8 | `crates/taskboard-ui-slint/ui/theme.slint` + `crates/taskboard-ui-slint/src/palette.rs` | token layer (`surface-sunken`, `selection-fill`, `radius-inner`; palette fields + push; token-test pair table) | — | — | — | — | — | US-92/S1 (data + derived recipe; the 0.5 fold asserts through the journey probe and goldens) | `m2c_option_switcher_chrome_journeys.rs::us92_s1_half_scale_geometry_folds_and_golden_holds` |
