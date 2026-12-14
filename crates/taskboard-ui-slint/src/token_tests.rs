@@ -817,27 +817,27 @@ fn strip_line_comments(source: &str) -> String {
 
 /// Extracts the `{ ... }` block immediately following `anchor`.
 fn brace_block_after<'a>(source: &'a str, anchor: &str) -> &'a str {
-    let start = source
-        .find(anchor)
-        .unwrap_or_else(|| panic!("anchor `{anchor}` not found"));
-    let rest = &source[start + anchor.len()..];
-    let open = rest
+    let tail = source
+        .split_once(anchor)
+        .unwrap_or_else(|| panic!("anchor `{anchor}` not found"))
+        .1;
+    let open = tail
         .find('{')
         .unwrap_or_else(|| panic!("opening brace after `{anchor}`"));
-    let mut depth = 0_usize;
-    for (i, ch) in rest[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return &rest[open..=open + i];
-                }
-            }
-            _ => {}
-        }
-    }
-    panic!("unclosed brace block after `{anchor}`");
+    let body = &tail[open..];
+    let end = body
+        .char_indices()
+        .try_fold(0_usize, |depth, (idx, ch)| {
+            let next = match ch {
+                '{' => depth + 1,
+                '}' => depth - 1,
+                _ => depth,
+            };
+            if next == 0 { Err(idx) } else { Ok(next) }
+        })
+        .err()
+        .unwrap_or_else(|| panic!("unclosed brace block after `{anchor}`"));
+    &body[..=end]
 }
 
 /// #1674 Step 2b (2026-12-13 Option 1 ruling): disabled `SegmentedControl`

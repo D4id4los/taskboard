@@ -232,15 +232,18 @@ Q1_LOCAL_NOISE_FLOOR = 2
 # (crates/taskboard-ui-slint/src/palette.rs).
 #
 # Dark-scrim recovery fires ONLY when the canvas itself is dark-scrimmed
-# (global_bg max channel ≤ DARK_SCRIM_GLOBAL_BG_MAX = 30; unscrimmed
-# dark app goldens sit at Theme.surface (29,32,40) with max = 40), the
-# local background lies inside the scrimmed dark surface range
+# (global_bg max channel ≤ DARK_SCRIM_GLOBAL_BG_MAX = 30 AND global_bg
+# != DARK_BACKGROUND_RGB = (20,22,28) — unscrimmed dark app goldens sit
+# at Theme.surface (29,32,40) with max = 40, while unscrimmed probe/alarm
+# goldens sit at Theme.background #14161c = (20,22,28) with max = 28;
+# real dark-scrimmed canvases sit at (19,21,28) / (20,22,29) / (14,16,22)),
+# the local background lies inside the scrimmed dark surface range
 # (max(bg) ≤ DARK_SCRIM_SURFACE_MAX = 44, covering up to 50%-scrimmed
 # surface-hover (30,33,44) while excluding unscrimmed surface-raised
 # (38,42,53) and surface-hover (48,53,69)), and ink sits in the scrim
 # band (max(ink) ≤ SCRIM_INK_MAX_CHANNEL = 140). Gating on the canvas
 # closes a silent false-negative bug where dim unscrimmed dark grey ink
-# (max ≤ 140) on (29,32,40) was previously doubled past 4.5:1.
+# (max ≤ 140) on (29,32,40) or (20,22,28) was previously doubled past 4.5:1.
 #
 # Light-scrim recovery fires ONLY when global_bg and the local backdrop
 # sit in the mid-grey light-scrim band [LIGHT_SCRIM_BG_MIN,
@@ -250,6 +253,7 @@ Q1_LOCAL_NOISE_FLOOR = 2
 # elements on the unscrimmed white/light modal panel (bg ≥ 223) stay
 # verbatim.
 SCRIM_INK_MAX_CHANNEL = 140
+DARK_BACKGROUND_RGB = (20, 22, 28)
 DARK_SCRIM_GLOBAL_BG_MAX = 30
 DARK_SCRIM_SURFACE_MAX = 44
 LIGHT_SCRIM_BG_MIN = 115
@@ -972,6 +976,111 @@ def detect_t1(
     return findings, None, lines
 
 
+def _peel_container_fill(
+    content: np.ndarray,
+    bg: tuple[int, int, int],
+    dev: np.ndarray,
+) -> tuple[np.ndarray, tuple[int, int, int], np.ndarray]:
+    """Container-fill peel (#1674): when >50% of content is one flat fill
+    colour AND inner pixels deviate strictly farther from `bg` than
+    `fill + CONTENT_FLOOR`, peel the container fill into `bg` so inner
+    glyph strokes (e.g. inside surface-raised icon tiles) are judged
+    against their true container surface."""
+    c_vals, c_cnts = np.unique(content, axis=0, return_counts=True)
+    top_idx = int(np.argmax(c_cnts))
+    if c_cnts[top_idx] <= 0.5 * len(content):
+        return content, bg, dev
+    fill = c_vals[top_idx]
+    fill_dev = int(np.abs(fill.astype(np.int64) - np.array(bg)).max())
+    inner = content[dev > fill_dev + CONTENT_FLOOR]
+    if inner.size == 0:
+        return content, bg, dev
+    peeled_bg = tuple(int(v) for v in fill)
+    peeled_dev = np.abs(inner.astype(np.int64) - np.array(peeled_bg)).max(axis=1)
+    return inner, peeled_bg, peeled_dev
+
+
+def _resolve_q1_scrim_rgb(
+    ink: tuple[int, int, int],
+    bg: tuple[int, int, int],
+    dark_scrim_canvas: bool,
+    light_scrim_canvas: bool,
+) -> tuple[int, int, int] | None:
+    """Palette-aware scrim recovery predicate (#1492 dark, #1674 light +
+    canvas guard): returns the scrim RGB to un-blend only when the canvas
+    corners carry that scrim AND the local pair sits inside its band."""
+    if (
+        dark_scrim_canvas
+        and max(ink) <= SCRIM_INK_MAX_CHANNEL
+        and max(bg) <= DARK_SCRIM_SURFACE_MAX
+    ):
+        return SCRIM_RGB
+    if (
+        light_scrim_canvas
+        and LIGHT_SCRIM_BG_MIN <= min(bg)
+        and max(bg) <= LIGHT_SCRIM_BG_MAX
+        and max(ink) <= LIGHT_SCRIM_BG_MAX
+    ):
+        return LIGHT_SCRIM_RGB
+    return None
+
+
+def _eval_q1_line(
+    mask: np.ndarray,
+    rgb: np.ndarray,
+    gbg_t: tuple[int, int, int],
+    dark_scrim_canvas: bool,
+    light_scrim_canvas: bool,
+    line: tuple[int, int, int, int, int],
+    scale: float,
+) -> dict | None:
+    """Evaluates one grouped T1 text line for INV-Q1 contrast floor."""
+    x0, y0, x1, y1, ncomp = line
+    if ncomp < Q1_MIN_LINE_COMPONENTS:
+        return None  # single component: icon/dot/pill/stem, not a grouped text line
+    if y1 - y0 + 1 < Q1_MIN_LINE_HEIGHT_PX or x1 - x0 + 1 < Q1_MIN_LINE_WIDTH_PX:
+        return None  # no core ink pixels at this raster size (calibrated skip)
+    h, w = mask.shape
+    px0, py0 = max(0, x0 - Q1_BOX_PAD_PX), max(0, y0 - Q1_BOX_PAD_PX)
+    px1, py1 = min(w - 1, x1 + Q1_BOX_PAD_PX), min(h - 1, y1 + Q1_BOX_PAD_PX)
+    box = rgb[py0 : py1 + 1, px0 : px1 + 1].reshape(-1, 3)
+    boxmask = mask[py0 : py1 + 1, px0 : px1 + 1].reshape(-1)
+    content = box[boxmask]
+    if content.size == 0:
+        return None
+    noncontent = box[~boxmask]
+    bg = _modal_colour(noncontent) if noncontent.size else gbg_t
+    dev = np.abs(content.astype(np.int64) - np.array(bg)).max(axis=1)
+    if int(dev.max()) <= Q1_LOCAL_NOISE_FLOOR:
+        return None  # sub-noise rounding fringe against local bg (U-2, #1674)
+    content, bg, dev = _peel_container_fill(content, bg, dev)
+    extreme = content[dev >= np.percentile(dev, Q1_INK_EXTREME_PERCENTILE)]
+    ink = _modal_colour(extreme)
+    scrim_rgb = _resolve_q1_scrim_rgb(ink, bg, dark_scrim_canvas, light_scrim_canvas)
+    scrim = scrim_rgb is not None
+    ink_reported = unblend_scrim(ink, scrim_rgb) if scrim_rgb is not None else ink
+    bg_reported = unblend_scrim(bg, scrim_rgb) if scrim_rgb is not None else bg
+    ratio = contrast_ratio(ink_reported, bg_reported)
+    em = (y1 - y0 + 1) / EM_FRACTION / scale
+    large = em >= LARGE_TEXT_EM_LOGICAL
+    floor = LARGE_MIN_RATIO if large else BODY_MIN_RATIO
+    if ratio >= floor:
+        return None
+    role_label = "Large" if large else "Body"
+    scrim_suffix = "; scrim-recovered pair" if scrim else ""
+    return {
+        "invariant": "Q1",
+        "region": (px0, py0, px1 - px0 + 1, py1 - py0 + 1),
+        "metric": f"ink RGB {ink_reported} on background RGB "
+        f"{bg_reported} → contrast {ratio:.1f}:1; role class "
+        f"{role_label}{scrim_suffix}",
+        "threshold": f"WCAG 2.x: Body ≥ {BODY_MIN_RATIO}:1 (em < "
+        f"{LARGE_TEXT_EM_LOGICAL}), Large ≥ {LARGE_MIN_RATIO}:1 (em ≥ "
+        f"{LARGE_TEXT_EM_LOGICAL}); method per token_tests.rs",
+        "scrim": scrim,
+    }
+
+
 def detect_q1(
     mask: np.ndarray,
     lines: list,
@@ -990,93 +1099,20 @@ def detect_q1(
     container tile carrying inner foreground strokes (e.g. a surface-raised
     button tile), the dominant container fill peels into `bg` so the inner
     ink is judged against its true container surface."""
-    h, w = mask.shape
     gbg_t = tuple(int(v) for v in global_bg)
-    dark_scrim_canvas = max(gbg_t) <= DARK_SCRIM_GLOBAL_BG_MAX
+    dark_scrim_canvas = (
+        max(gbg_t) <= DARK_SCRIM_GLOBAL_BG_MAX and gbg_t != DARK_BACKGROUND_RGB
+    )
     light_scrim_canvas = (
         LIGHT_SCRIM_BG_MIN <= min(gbg_t) and max(gbg_t) <= LIGHT_SCRIM_BG_MAX
     )
     findings = []
-    for x0, y0, x1, y1, ncomp in lines:
-        if ncomp < Q1_MIN_LINE_COMPONENTS:
-            continue  # single component: icon/dot/pill/stem, not a grouped text line
-        if y1 - y0 + 1 < Q1_MIN_LINE_HEIGHT_PX or x1 - x0 + 1 < Q1_MIN_LINE_WIDTH_PX:
-            continue  # no core ink pixels at this raster size (calibrated skip)
-        px0, py0 = max(0, x0 - Q1_BOX_PAD_PX), max(0, y0 - Q1_BOX_PAD_PX)
-        px1, py1 = min(w - 1, x1 + Q1_BOX_PAD_PX), min(h - 1, y1 + Q1_BOX_PAD_PX)
-        box = rgb[py0 : py1 + 1, px0 : px1 + 1].reshape(-1, 3)
-        boxmask = mask[py0 : py1 + 1, px0 : px1 + 1].reshape(-1)
-        content = box[boxmask]
-        if content.size == 0:
-            continue
-        noncontent = box[~boxmask]
-        bg = (
-            _modal_colour(noncontent)
-            if noncontent.size
-            else gbg_t
+    for line in lines:
+        finding = _eval_q1_line(
+            mask, rgb, gbg_t, dark_scrim_canvas, light_scrim_canvas, line, scale
         )
-        dev = np.abs(content.astype(np.int64) - np.array(bg)).max(axis=1)
-        if int(dev.max()) <= Q1_LOCAL_NOISE_FLOOR:
-            continue  # sub-noise rounding fringe against local bg (U-2, #1674)
-        # Container-fill peel (#1674): when >50% of content is one flat fill
-        # colour AND inner pixels deviate strictly farther from `bg` than
-        # `fill + CONTENT_FLOOR`, the flat fill is the container tile (e.g.
-        # surface-raised icon buttons on dark background), not glyph ink.
-        c_vals, c_cnts = np.unique(content, axis=0, return_counts=True)
-        top_idx = int(np.argmax(c_cnts))
-        if c_cnts[top_idx] > 0.5 * len(content):
-            fill = c_vals[top_idx]
-            fill_dev = int(np.abs(fill.astype(np.int64) - np.array(bg)).max())
-            inner = content[dev > fill_dev + CONTENT_FLOOR]
-            if inner.size > 0:
-                bg = tuple(int(v) for v in fill)
-                content = inner
-                dev = np.abs(content.astype(np.int64) - np.array(bg)).max(axis=1)
-        extreme = content[dev >= np.percentile(dev, Q1_INK_EXTREME_PERCENTILE)]
-        ink = _modal_colour(extreme)
-        ratio = contrast_ratio(ink, bg)
-        # Palette-aware scrim recovery (#1492 dark, #1674 light + canvas guard):
-        # only un-blend when the golden's canvas corners actually carry the
-        # dark or light modal scrim AND the local pair lies inside that scrim's
-        # surface/ink band.
-        scrim_rgb: tuple[int, int, int] | None = None
-        if (
-            dark_scrim_canvas
-            and max(ink) <= SCRIM_INK_MAX_CHANNEL
-            and max(bg) <= DARK_SCRIM_SURFACE_MAX
-        ):
-            scrim_rgb = SCRIM_RGB
-        elif (
-            light_scrim_canvas
-            and LIGHT_SCRIM_BG_MIN <= min(bg)
-            and max(bg) <= LIGHT_SCRIM_BG_MAX
-            and max(ink) <= LIGHT_SCRIM_BG_MAX
-        ):
-            scrim_rgb = LIGHT_SCRIM_RGB
-        scrim = scrim_rgb is not None
-        ink_reported, bg_reported = ink, bg
-        if scrim_rgb is not None:
-            ink_reported = unblend_scrim(ink, scrim_rgb)
-            bg_reported = unblend_scrim(bg, scrim_rgb)
-            ratio = contrast_ratio(ink_reported, bg_reported)
-        em = (y1 - y0 + 1) / EM_FRACTION / scale
-        large = em >= LARGE_TEXT_EM_LOGICAL
-        floor = LARGE_MIN_RATIO if large else BODY_MIN_RATIO
-        if ratio < floor:
-            findings.append(
-                {
-                    "invariant": "Q1",
-                    "region": (px0, py0, px1 - px0 + 1, py1 - py0 + 1),
-                    "metric": f"ink RGB {ink_reported} on background RGB "
-                    f"{bg_reported} → contrast {ratio:.1f}:1; role class "
-                    f"{'Large' if large else 'Body'}"
-                    + ("; scrim-recovered pair" if scrim else ""),
-                    "threshold": f"WCAG 2.x: Body ≥ {BODY_MIN_RATIO}:1 (em < "
-                    f"{LARGE_TEXT_EM_LOGICAL}), Large ≥ {LARGE_MIN_RATIO}:1 (em ≥ "
-                    f"{LARGE_TEXT_EM_LOGICAL}); method per token_tests.rs",
-                    "scrim": scrim,
-                }
-            )
+        if finding is not None:
+            findings.append(finding)
     return findings
 
 
@@ -2124,6 +2160,22 @@ def self_test() -> bool:
         len(fs) == 2
         and all(f["grade"] == "fix-now" and not f.get("scrim") for f in fs)
         and r_grey < 4.5,
+    )
+    # unscrimmed Theme.background (20,22,28) dark-grey sub-floor (#1674 review):
+    # alarm-window, icon-probe, and widget-catalogue goldens sit on unscrimmed
+    # Theme.background #14161c = (20,22,28) (max = 28 <= DARK_SCRIM_GLOBAL_BG_MAX);
+    # sub-floor dark-grey ink there must fire verbatim, never be unblended as scrimmed.
+    r_bg_grey = contrast_ratio((95, 100, 115), (20, 22, 28))
+    fs = [
+        f
+        for f in findings_of(q1_fixture((95, 100, 115), 14, bg=(20, 22, 28)))
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 unscrimmed Theme.background (20,22,28) dark-grey sub-floor → fix-now, not falsely unblended",
+        len(fs) == 2
+        and all(f["grade"] == "fix-now" and not f.get("scrim") for f in fs)
+        and r_bg_grey < 4.5,
     )
     # real Theme.border-on-Theme.surface debt preservation pin (#1674):
     # dark Theme.border #7b8297 (123,130,151) on Theme.surface #1d2028
