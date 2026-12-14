@@ -12450,6 +12450,22 @@ mod chip_ink_tests {
         assert_eq!(weekday_of_slot(6), Weekday::Sun);
     }
 
+    /// The chips' short visible labels ride the same canonical slot
+    /// order the strip's slot index speaks (the M2c stage-3
+    /// amendment): slot `i`'s pushed label names exactly the weekday
+    /// `weekday_of_slot(i)` toggles — a Sunday-first encoding or any
+    /// off-by-one would mislabel every chip against its own mask bit.
+    #[test]
+    fn weekday_short_names_follow_the_canonical_slot_order() {
+        for slot in 0..7 {
+            assert_eq!(
+                weekday_short_names()[slot],
+                weekday_of_slot(slot).to_string(),
+                "slot {slot}'s short label names its own weekday"
+            );
+        }
+    }
+
     /// A fully-valid recur draft whose active arm is `(pattern,
     /// monthly_mode, bound)` (the flavours tests' shared buffer).
     fn recur_draft(
