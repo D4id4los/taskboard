@@ -1343,9 +1343,13 @@ pub fn plan_undo(
     // verb exists (restore is not a user intent; the #900 rule-resurrect
     // precedent), and the applied batch must never observably hold live
     // children of a tombstoned board. The payload is the entry's own
-    // `PreImage::Board` row VERBATIM (pre-delete values, pre clocks —
-    // the D-3 no-re-stamp law; an un-tombstone, never a re-creation, so
-    // there is nothing to occupy). The binding posture is OD-1: a
+    // `PreImage::Board` row with its VALUES verbatim and FRESH liveness
+    // stamps (the D-3 no-re-stamp law, narrowed for the board row by
+    // C1, 2026-12-14: an un-tombstone, never a re-creation, so there is
+    // nothing to occupy — but a verbatim clock is a live row dressed in
+    // a dead clock, and every LWW layer reads the clock, so the
+    // tombstone-clearing slots re-mint below). The binding posture is
+    // OD-1: a
     // pre-push undo keeps the pre-image binding verbatim (the remote
     // never heard the delete; R9c kept the binding), while a pushed
     // undo restores the board UNBOUND (`remote: None` — the remote
@@ -1370,6 +1374,11 @@ pub fn plan_undo(
         if entry.pushed {
             restored.remote = None;
         }
+        // C1 (2026-12-14): the tombstone-clearing slots re-mint fresh —
+        // values verbatim, fresh liveness; the same re-stamp the child
+        // restore verbs have run since the wave-1 chunk 2.
+        restored.clocks.deleted = now;
+        restored.authors.deleted = author;
         actions.push(PersistenceAction::UpsertBoard(restored));
     }
     // The habit-event inverses' forward planning view: each inverse in
