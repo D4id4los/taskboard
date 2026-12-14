@@ -1241,15 +1241,6 @@ fn the_menu_host_carries_the_c4_deadspace_knob_gated_off_in_compact_mode() {
         .find(';')
         .expect("child-open binding terminates with `;`");
     let child_open_expr = &menu_body[child_open_at..child_open_at + child_open_end];
-    for term in [
-        "KeyboardState.menu-active-group >= 0",
-        "Responsive.current-breakpoint != Breakpoint.compact",
-    ] {
-        assert!(
-            child_open_expr.contains(term),
-            "menu-host's child-open expression carries `{term}`"
-        );
-    }
     assert!(
         menu_body.contains("child-dismissed => root.menu-level-back();"),
         "menu-host routes child-dismissed to root.menu-level-back()"
@@ -1260,20 +1251,23 @@ fn the_menu_host_carries_the_c4_deadspace_knob_gated_off_in_compact_mode() {
     );
 
     // The fly-out sibling directly after menu-host shares the identical
-    // non-compact submenu gate so the knob and mount cannot drift.
+    // non-compact submenu conjunction so the knob and mount cannot drift.
     let after_menu = &src.text[menu_block.1..span.1];
     let flyout_at = after_menu
         .find(": ActionMenu {")
         .expect("the fly-out ActionMenu declares after menu-host");
     let flyout_gate = &after_menu[..flyout_at];
-    for term in [
-        "KeyboardState.menu-active-group >= 0",
-        "Responsive.current-breakpoint != Breakpoint.compact",
+    for (site, expr) in [
+        ("menu-host child-open", child_open_expr),
+        ("fly-out mount gate", flyout_gate),
     ] {
-        assert!(
-            flyout_gate.contains(term),
-            "the fly-out mount gate carries `{term}` matching menu-host's child-open"
-        );
+        for term in [
+            "KeyboardState.menu-active-group >= 0",
+            "&&",
+            "Responsive.current-breakpoint != Breakpoint.compact",
+        ] {
+            assert!(expr.contains(term), "{site} carries `{term}`");
+        }
     }
 
     // Dual-group Rust fold: both active_group (hamburger) and task_group

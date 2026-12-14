@@ -1885,14 +1885,24 @@ fn assert_disjoint_flyout(harness: &Harness) {
     );
 }
 
-/// Seed the enriched golden state with `task0.duedate = Some(Utc::now())`
-/// so the same card appears on both Board (segment 1) and Today view.
-fn us5_enriched_state() -> taskboard_domain::AppState {
+/// Runs a US-5 journey on the enriched golden fixture with `task0` due
+/// at `fixture::PINNED_NOW` and the UI render clock frozen to the same
+/// instant (zero wall-clock reads; the same card appears on both Board
+/// segment 1 and Today view deterministically).
+fn run_us5_journey(job: impl FnOnce(&mut Harness) + Send + 'static) {
     let (fixture, mut state) = fixture::golden_state_enriched_at(fixture::PINNED_NOW);
     if let Some(task) = state.tasks.get_mut(&fixture.task0) {
-        task.duedate = Some(chrono::Utc::now());
+        task.duedate = Some(fixture::PINNED_NOW);
     }
-    state
+    let settings = taskboard_ui_slint::UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        ..taskboard_ui_slint::UiSettings::default()
+    };
+    support::harness::run_journey_with_settings(state, settings, |harness| {
+        harness.driver.set_window_size(1000, 900);
+        harness.driver.advance_time(0);
+        job(harness);
+    });
 }
 
 fn open_board_card_context_menu(harness: &mut Harness, x: f32, y: f32) {
@@ -1912,35 +1922,76 @@ fn open_board_card_context_menu(harness: &mut Harness, x: f32, y: f32) {
     assert_eq!(menu_active_group(harness), -1, "opens at root level");
 }
 
-fn click_root_deadspace_expect_level_back(harness: &mut Harness, context: &str) {
+fn click_root_deadspace_and_expect(
+    harness: &mut Harness,
+    expected_group: i32,
+    expected_selected: Option<i32>,
+    context: &str,
+) {
     let (dx, dy) = root_deadspace_point(harness);
     harness.driver.click_at(dx, dy);
     harness.driver.advance_time(0);
-    assert_eq!(
-        menu_active_group(harness),
-        -1,
-        "{context}: root dead-space click closes only the fly-out (level-back)"
-    );
     assert!(
         menu_open(harness),
-        "{context}: root menu stays open after fly-out level-back"
+        "{context}: root menu stays open after root dead-space click"
+    );
+    assert_eq!(
+        menu_active_group(harness),
+        expected_group,
+        "{context}: menu-active-group matches expected C-4(a) state"
+    );
+    if let Some(row) = expected_selected {
+        assert_eq!(
+            crate::journeys_support::keyboard(harness).get_menu_selected_index(),
+            row,
+            "{context}: root cursor restores on the parent row after level-back"
+        );
+    }
+    harness.assert_commands(&[]);
+}
+
+fn dismiss_menu_outside(harness: &mut Harness, context: &str) {
+    harness.driver.click_at(10.0, 450.0);
+    harness.driver.advance_time(0);
+    assert!(
+        !menu_open(harness),
+        "{context}: outside click off both panels dismisses the whole menu"
+    );
+}
+
+fn verify_us5_hamburger_coexistence(harness: &mut Harness) {
+    harness.handle.dispatch_action(ActionId::AppMenu);
+    harness.driver.advance_time(0);
+    assert!(menu_open(harness), "hamburger menu opens");
+    harness.driver.click_by_label("View & navigation");
+    harness.driver.advance_time(0);
+    let view_group = menu_active_group(harness);
+    assert!(
+        view_group >= 0,
+        "hamburger MenuGroup projects into menu-active-group"
     );
     assert!(
-        harness.engine.drain().is_empty(),
-        "{context}: level-back dispatches no state command"
+        crate::journeys_support::facts(harness).get_flyout_width() > 0.0,
+        "hamburger fly-out mounts"
     );
+    harness.driver.click_by_label("Help");
+    harness.driver.advance_time(0);
+    assert!(
+        menu_active_group(harness) >= 0 && menu_active_group(harness) != view_group,
+        "barless full-bleed root rows hit above deadspace and switch submenu"
+    );
+    dismiss_menu_outside(harness, "hamburger two-tier menu");
 }
 
 /// `us5_s1` (US-5/S1, M3b B2e, C-4(a) law): while a non-compact submenu
 /// fly-out is open, clicking root-panel dead space closes ONLY the
-/// fly-out (level-back), keeping the root menu open with zero commands;
-/// root rows and fly-out leaves still hit-test above `deadspace`, and
-/// outside clicks still dismiss the whole menu.
+/// fly-out (level-back), keeping the root menu open with the cursor
+/// restored on the parent row and zero commands; root rows and fly-out
+/// leaves still hit-test above `deadspace`, and outside clicks still
+/// dismiss the whole menu.
 #[test]
 fn us5_s1_menu_root_deadspace_level_back() {
-    support::harness::run_journey(us5_enriched_state(), |harness| {
-        harness.driver.set_window_size(1000, 900);
-        harness.driver.advance_time(0);
+    run_us5_journey(|harness| {
         // 1. Board card context menu + Labels fly-out.
         open_board_card_context_menu(harness, 650.0, 200.0);
         harness.driver.click_by_label("Labels");
@@ -1948,7 +1999,7 @@ fn us5_s1_menu_root_deadspace_level_back() {
         let labels_group = menu_active_group(harness);
         assert!(labels_group >= 0, "Labels fly-out opens");
         assert_disjoint_flyout(harness);
-        click_root_deadspace_expect_level_back(harness, "Board Labels");
+        click_root_deadspace_and_expect(harness, -1, Some(labels_group), "Board Labels");
 
         // 2. Root-row hit-test order + fly-out leaf + second submenu.
         harness.driver.click_by_label("Reminders");
@@ -1984,13 +2035,13 @@ fn us5_s1_menu_root_deadspace_level_back() {
             menu_open(harness) && menu_active_group(harness) == labels_group,
             "Labels toggle keeps menu and fly-out open"
         );
-        click_root_deadspace_expect_level_back(harness, "Board Labels after toggle");
-        harness.driver.click_at(10.0, 450.0);
-        harness.driver.advance_time(0);
-        assert!(
-            !menu_open(harness),
-            "outside click off both panels still dismisses the whole menu"
+        click_root_deadspace_and_expect(
+            harness,
+            -1,
+            Some(labels_group),
+            "Board Labels after toggle",
         );
+        dismiss_menu_outside(harness, "Board context menu");
 
         // 3. Today view card context menu leg (UX plan §2 Today cell).
         harness.handle.dispatch_action(ActionId::NavPrevView);
@@ -2003,43 +2054,21 @@ fn us5_s1_menu_root_deadspace_level_back() {
         assert!(menu_open(harness), "Today card context menu opens");
         harness.driver.click_by_label("Reminders");
         harness.driver.advance_time(0);
-        assert!(
-            menu_active_group(harness) >= 0,
-            "Today Reminders fly-out opens"
-        );
+        let today_reminders_group = menu_active_group(harness);
+        assert!(today_reminders_group >= 0, "Today Reminders fly-out opens");
         assert_disjoint_flyout(harness);
-        click_root_deadspace_expect_level_back(harness, "Today Reminders");
+        click_root_deadspace_and_expect(
+            harness,
+            -1,
+            Some(today_reminders_group),
+            "Today Reminders",
+        );
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
         harness.driver.advance_time(0);
         assert!(!menu_open(harness), "Escape closes Today root menu");
 
         // 4. Hamburger menu (`MenuGroup`) coexistence leg.
-        harness.handle.dispatch_action(ActionId::AppMenu);
-        harness.driver.advance_time(0);
-        assert!(menu_open(harness), "hamburger menu opens");
-        harness.driver.click_by_label("View & navigation");
-        harness.driver.advance_time(0);
-        let view_group = menu_active_group(harness);
-        assert!(
-            view_group >= 0,
-            "hamburger MenuGroup projects into menu-active-group"
-        );
-        assert!(
-            crate::journeys_support::facts(harness).get_flyout_width() > 0.0,
-            "hamburger fly-out mounts"
-        );
-        harness.driver.click_by_label("Help");
-        harness.driver.advance_time(0);
-        assert!(
-            menu_active_group(harness) >= 0 && menu_active_group(harness) != view_group,
-            "barless full-bleed root rows hit above deadspace and switch submenu"
-        );
-        harness.driver.click_at(10.0, 450.0);
-        harness.driver.advance_time(0);
-        assert!(
-            !menu_open(harness),
-            "outside click closes hamburger two-tier menu"
-        );
+        verify_us5_hamburger_coexistence(harness);
     });
 }
 
@@ -2051,22 +2080,9 @@ fn us5_s1_menu_root_deadspace_level_back() {
 #[test]
 fn us5_s2_menu_root_deadspace_absorbs_at_root_level() {
     // 1. Non-compact root level (`menu-active-group == -1`).
-    support::harness::run_journey(us5_enriched_state(), |harness| {
-        harness.driver.set_window_size(1000, 900);
-        harness.driver.advance_time(0);
+    run_us5_journey(|harness| {
         open_board_card_context_menu(harness, 650.0, 200.0);
-        let (dx, dy) = root_deadspace_point(harness);
-        harness.driver.click_at(dx, dy);
-        harness.driver.advance_time(0);
-        assert!(
-            menu_open(harness),
-            "root-level dead-space click absorbs silently and never closes the menu"
-        );
-        assert_eq!(menu_active_group(harness), -1);
-        assert!(
-            harness.engine.drain().is_empty(),
-            "root-level dead-space click dispatches no state command"
-        );
+        click_root_deadspace_and_expect(harness, -1, None, "non-compact root level");
 
         // 2. Compact replace mode (`600x800` -> `Breakpoint::Compact`).
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
@@ -2090,23 +2106,18 @@ fn us5_s2_menu_root_deadspace_absorbs_at_root_level() {
         let group = menu_active_group(harness);
         assert!(group >= 0, "compact replaced Labels submenu opens");
 
-        let (dx, dy) = root_deadspace_point(harness);
-        harness.driver.click_at(dx, dy);
-        harness.driver.advance_time(0);
-        assert!(
-            menu_open(harness) && menu_active_group(harness) == group,
-            "compact mode gates child-open off so dead-space click absorbs silently"
-        );
-        assert!(
-            harness.engine.drain().is_empty(),
-            "compact-mode dead-space click dispatches no state command"
-        );
+        click_root_deadspace_and_expect(harness, group, None, "compact replace mode");
 
         harness.driver.click_by_label("Back");
         harness.driver.advance_time(0);
         assert!(
             menu_open(harness) && menu_active_group(harness) == -1,
             "explicit Back row still steps back in compact mode"
+        );
+        assert_eq!(
+            crate::journeys_support::keyboard(harness).get_menu_selected_index(),
+            group,
+            "explicit Back row restores root cursor on parent row"
         );
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
         harness.driver.advance_time(0);
