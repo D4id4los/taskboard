@@ -15,7 +15,8 @@ use support::driver::JourneyDriver;
 use support::fixture;
 use support::harness::Harness;
 use taskboard_domain::{
-    AppState, Board, BoardClocks, BoardId, Color, Stack, StackClocks, StackId, Task, TaskId,
+    AppState, Board, BoardClocks, BoardId, Color, HabitId, Stack, StackClocks, StackId, Task,
+    TaskId,
 };
 use taskboard_ui_slint::UiSettings;
 use taskboard_ui_slint::View;
@@ -794,4 +795,36 @@ pub(crate) fn two_board_state_pinned() -> (AppState, BoardId, BoardId, i32) {
         .expect("board_b is live");
     let board_b_capture_idx = i32::try_from(board_b_pos + 1).expect("fits i32");
     (state, board_a, board_b, board_b_capture_idx)
+}
+
+/// The habit journeys' weekly-habit fixture mint (the
+/// `habits_journey.rs::weekly_habit` shape, hoisted with the board-move
+/// journeys' adoption — one builder, the Sonar new-code dedupe): a
+/// `PerWeek`-2 "long run" habit on the named board, clock-pinned
+/// stamps, a random id (no assertion reads it — the journeys address
+/// the subject through the Today row and the editor).
+pub(crate) fn weekly_habit_on(state: &mut AppState, board: BoardId) -> HabitId {
+    let habit = taskboard_domain::habit::Habit {
+        id: HabitId::from_uuid(uuid::Uuid::now_v7()),
+        board,
+        title: "long run".into(),
+        description: String::new(),
+        target: taskboard_domain::HabitTarget::PerWeek(
+            taskboard_domain::NonZeroCount::new(2).unwrap(),
+        ),
+        order: 0,
+        anchor_time: None,
+        anchor_day: None,
+        scheduled_days: None,
+        reminder: None,
+        clocks: taskboard_domain::habit::HabitClocks::all(fixture::PINNED_NOW),
+        continued_from: None,
+        deleted: false,
+        by: None,
+        paused_until: None,
+        pause_span: None,
+    };
+    let id = habit.id;
+    state.habits.habits.insert(habit.id, habit);
+    id
 }

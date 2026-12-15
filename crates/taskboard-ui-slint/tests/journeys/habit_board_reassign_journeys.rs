@@ -16,8 +16,8 @@ use slint::{ComponentHandle as _, Model as _};
 use support::driver::JourneyDriver as _;
 use support::fixture;
 
-use taskboard_domain::habit::Habit;
-use taskboard_domain::{AppState, BoardId, HabitId, HabitTarget, NonZeroCount, StateCommand};
+use crate::journeys_support::weekly_habit_on;
+use taskboard_domain::{AppState, BoardId, StateCommand};
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::{DropdownConsumer, DropdownFacts, UiSettings, View};
 
@@ -26,33 +26,6 @@ fn pinned_settings() -> UiSettings {
         clock: Some(fixture::PINNED_NOW),
         ..UiSettings::default()
     }
-}
-
-/// The edit-row fixture's habit ("long run", `PerWeek` 2) on the named
-/// board — the `habits_journey.rs::weekly_habit` shape with a pinned
-/// id so the journeys address it structurally.
-fn weekly_habit_on(state: &mut AppState, board: BoardId) -> HabitId {
-    let habit = Habit {
-        id: HabitId::from_uuid(uuid::Uuid::from_u128(0x60_66_0E_01)),
-        board,
-        title: "long run".into(),
-        description: String::new(),
-        target: HabitTarget::PerWeek(NonZeroCount::new(2).unwrap()),
-        order: 0,
-        anchor_time: None,
-        anchor_day: None,
-        scheduled_days: None,
-        reminder: None,
-        clocks: taskboard_domain::habit::HabitClocks::all(fixture::PINNED_NOW),
-        continued_from: None,
-        deleted: false,
-        by: None,
-        paused_until: None,
-        pause_span: None,
-    };
-    let id = habit.id;
-    state.habits.habits.insert(habit.id, habit);
-    id
 }
 
 /// The multi-board seed: the shared `two_board_state_pinned()` fixture

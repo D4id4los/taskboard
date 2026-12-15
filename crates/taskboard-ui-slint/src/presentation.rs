@@ -13297,7 +13297,11 @@ mod target_board_options_tests {
     use super::*;
     use taskboard_domain::Board;
 
-    fn board(raw: u128, title: &str, archived: bool, deleted: bool) -> Board {
+    /// The picker tests' board shape: raw uuid ints order canonically,
+    /// so `live_boards` order is the raw order. Shared with the habit
+    /// edit projection's tests (the sibling mod imports it — one
+    /// fixture mint, the Sonar new-code dedupe).
+    pub(super) fn board(raw: u128, title: &str, archived: bool, deleted: bool) -> Board {
         let epoch = chrono::DateTime::UNIX_EPOCH;
         Board {
             id: BoardId::from_uuid(uuid::Uuid::from_u128(raw)),
@@ -13379,31 +13383,9 @@ mod target_board_options_tests {
 
 #[cfg(test)]
 mod habit_edit_board_projection_tests {
+    use super::target_board_options_tests::board;
     use super::*;
     use taskboard_domain::Board;
-
-    /// The picker tests' board shape (the `target_board_options_tests`
-    /// fixture's own, copied verbatim — the mods are sealed): raw uuid
-    /// ints order canonically, so `live_boards` order is the raw order.
-    fn board(raw: u128, title: &str, archived: bool, deleted: bool) -> Board {
-        let epoch = chrono::DateTime::UNIX_EPOCH;
-        Board {
-            id: BoardId::from_uuid(uuid::Uuid::from_u128(raw)),
-            remote: None,
-            title: title.to_owned(),
-            color: taskboard_domain::Color::new(""),
-            archived,
-            deleted,
-            clocks: taskboard_domain::BoardClocks {
-                title: epoch,
-                color: epoch,
-                archived: epoch,
-                deleted: epoch,
-            },
-            authors: taskboard_domain::entities::BoardAuthors::default(),
-            remote_seen: None,
-        }
-    }
 
     fn seeded(boards: &[Board]) -> AppState {
         let mut state = AppState::default();
