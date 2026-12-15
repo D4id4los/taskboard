@@ -618,6 +618,26 @@ header.
   feature. No code change proposed; the operator may want a backlog
   row for a dead-board-habits surface audit after chunks 4–5 land.
 
+## 9. Stage-2 ruling note (2026-12-15, dispatcher)
+
+**Q-1 is ruled on this plan's RECOMMENDATION** (the §0b discrepancy,
+recorded §3/§8 Q-1): the delivered law is **board-leg-only** — only
+`clocks.board` duels for the board (W-2/W-3); `board` never joins
+`competition_clock`/`effective_clock_of`; content legs keep the
+existing whole-row LWW; §0b's title/order end-state lines stand as the
+per-leg aspiration (ADR 0004's documented field-level-merge-refinement
+family), and this chunk's proptest invariant stays "converged equal"
+state across devices. A per-leg habit-fold redesign is NOT ridden into
+this chunk. The UX-coverage pairing is unchanged: `reemission_section_follows_post_fold_board`
+remains the test-stage self-check anchor for the sync fold leg
+(US-1/S5), and stage 3 re-runs `scripts/ux-coverage.sh
+.artifacts/plans/2026-12-14-habit-target-board-reassign-ux-plan.md
+--gate` per the dispatch discipline. Additionally, a proptest/convergence
+design consequence is recorded for stage 2: the pre-exchange habit
+fixtures carry a **shared author** (`by`, the synced pre-partition
+row's author) — the precondition that makes the `by` leg of the
+converged state well-defined under the delivered duel law.
+
 ## Stage-2 prompt (implementation — paste-ready)
 
 ```text
