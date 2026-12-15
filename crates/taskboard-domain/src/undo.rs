@@ -2101,6 +2101,129 @@ impl JournalEntry {
     }
 }
 
+/// The pause triple's undo resolve + guard (chunk 2, D-e10), shared by
+/// the `PauseHabit` class and its `RestoreHabitPause` totality mirror:
+/// the `PreImage::Habit` before-row resolves, the row's liveness and
+/// its ONE pause clock leg (`UndoField::PausedUntil` — the span, the
+/// legacy through-date and the clock move together, D20) are guarded
+/// against the watermark, and the inverse plans the field-scoped
+/// [`StateCommand::RestoreHabitPause`] — byte-exact including the
+/// pre's clock (a fresh stamp or a re-derived through-date would forge
+/// a different stored fact, the #900 law; the pinned postures
+/// none/scheduled/active restore exactly). A later pause write between
+/// the entry and its undo advanced the clock leg and the restore
+/// refuses; other fields' concurrent edits are untouched (never a
+/// whole-row verbatim upsert).
+fn plan_habit_pause_triple_restore(
+    app: &AppState,
+    images: &[PreImage],
+    habit: crate::ids::HabitId,
+    watermark: &UndoWatermark,
+) -> Result<Vec<StateCommand>, CommandError> {
+    let Some(pre) = images.iter().find_map(|image| match image {
+        PreImage::Habit {
+            id: pre_id,
+            before: Some(row),
+        } if *pre_id == habit => Some(row.as_ref()),
+        _ => None,
+    }) else {
+        return Err(CommandError::NothingToUndo);
+    };
+    let entity = JournalEntity::Habit(habit);
+    let Some(EntityStamps::Habit(clocks)) = watermark.0.get(&entity) else {
+        return Err(CommandError::TargetNoLongerInvertible {
+            entity,
+            field: UndoField::PausedUntil,
+        });
+    };
+    let Some(current) = app.habits.habits.get(&habit) else {
+        return Err(CommandError::TargetNoLongerInvertible {
+            entity,
+            field: UndoField::PausedUntil,
+        });
+    };
+    if current.deleted {
+        return Err(CommandError::TargetNoLongerInvertible {
+            entity,
+            field: UndoField::Deleted,
+        });
+    }
+    if current.clocks.paused_until != clocks.paused_until {
+        return Err(CommandError::TargetNoLongerInvertible {
+            entity,
+            field: UndoField::PausedUntil,
+        });
+    }
+    Ok(vec![StateCommand::RestoreHabitPause {
+        habit,
+        pause: pre.pause_span.clone(),
+        paused_until: pre.paused_until,
+        clock: pre.clocks.paused_until,
+    }])
+}
+
+/// The row-grain stamp guard shared by the time-entry inverses (chunk
+/// 2, D-e9's checked scope): the recorded post-write `updated_at` must
+/// still be the row's — a later write moved a fact and the undo
+/// refuses typed, never clobbers. A missing row refuses the same
+/// field: the guard reads one fact, the row.
+fn guard_row_stamp(
+    current_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    recorded: &chrono::DateTime<chrono::Utc>,
+    entity: JournalEntity,
+) -> Result<(), CommandError> {
+    let Some(current) = current_updated_at else {
+        return Err(CommandError::TargetNoLongerInvertible {
+            entity,
+            field: UndoField::UpdatedAt,
+        });
+    };
+    if current != *recorded {
+        return Err(CommandError::TargetNoLongerInvertible {
+            entity,
+            field: UndoField::UpdatedAt,
+        });
+    }
+    Ok(())
+}
+
+/// The task-entry inverse's checked-scope resolution (chunk 2, D-e9):
+/// the watermark names the addressed row's post-write `updated_at`,
+/// and the current row must still carry it — the
+/// [`guard_row_stamp`] law at the `JournalEntity::TimeEntry` family.
+fn time_entry_stamp_guard(
+    watermark: &UndoWatermark,
+    id: crate::ids::TimeEntryId,
+    current_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<(), CommandError> {
+    let entity = JournalEntity::TimeEntry(id);
+    let Some(EntityStamps::TimeEntry(recorded)) = watermark.0.get(&entity) else {
+        return Err(CommandError::TargetNoLongerInvertible {
+            entity,
+            field: UndoField::UpdatedAt,
+        });
+    };
+    guard_row_stamp(current_updated_at, recorded, entity)
+}
+
+/// The habit-log twin of [`time_entry_stamp_guard`] (the
+/// `JournalEntity::HabitTimeEntry` family's one law over
+/// `app.habits.time_log`).
+fn habit_time_entry_stamp_guard(
+    watermark: &UndoWatermark,
+    id: crate::ids::HabitTimeEntryId,
+    current_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<(), CommandError> {
+    let entity = JournalEntity::HabitTimeEntry(id);
+    let Some(EntityStamps::HabitTimeEntry(recorded)) = watermark.0.get(&entity) else {
+        return Err(CommandError::TargetNoLongerInvertible {
+            entity,
+            field: UndoField::UpdatedAt,
+        });
+    };
+    guard_row_stamp(current_updated_at, recorded, entity)
+}
+
 /// The synthesis catalogue: builds the inverse `StateCommand` for the
 /// head's class, running the watermark check over exactly the class's
 /// write set (D7) on the way. Most classes synthesize one inverse;
@@ -3144,82 +3267,23 @@ fn synthesize_undo(
         }
         InverseClass::PauseHabit => {
             // The pause-undo reclassification (chunk 2, D-e10): the
-            // triple restores field-scoped through
-            // [`StateCommand::RestoreHabitPause`] — byte-exact
-            // including the pre's clock (a fresh stamp or a re-derived
-            // through-date would forge a different stored fact, the
-            // #900 law; the pinned postures none/scheduled/active
-            // restore exactly). The checked scope: the row's liveness
-            // and its pause clock — the triple's ONE leg (D20): a
-            // later pause write between the entry and its undo
-            // advanced it and the restore refuses. Other fields'
-            // concurrent edits are untouched (never a whole-row
-            // verbatim upsert).
+            // triple restores field-scoped — the resolve, the guards,
+            // and the byte-exact emission are
+            // [`plan_habit_pause_triple_restore`]'s one law.
             let StateCommand::PauseHabit { habit, .. } = entry.command else {
                 return Err(CommandError::NothingToUndo);
             };
-            let Some(pre) = images.iter().find_map(|image| match image {
-                PreImage::Habit {
-                    id: pre_id,
-                    before: Some(row),
-                } if *pre_id == habit => Some(row.as_ref()),
-                _ => None,
-            }) else {
-                return Err(CommandError::NothingToUndo);
-            };
-            let entity = JournalEntity::Habit(habit);
-            let Some(EntityStamps::Habit(clocks)) = watermark.0.get(&entity) else {
-                return Err(refuse(entity, UndoField::PausedUntil));
-            };
-            let Some(current) = app.habits.habits.get(&habit) else {
-                return Err(refuse(entity, UndoField::PausedUntil));
-            };
-            if current.deleted {
-                return Err(refuse(entity, UndoField::Deleted));
-            }
-            if current.clocks.paused_until != clocks.paused_until {
-                return Err(refuse(entity, UndoField::PausedUntil));
-            }
-            Ok(vec![StateCommand::RestoreHabitPause {
-                habit,
-                pause: pre.pause_span.clone(),
-                paused_until: pre.paused_until,
-                clock: pre.clocks.paused_until,
-            }])
+            plan_habit_pause_triple_restore(app, images, habit, watermark)
         }
         InverseClass::RestoredHabitPause => {
             // Totality row (chunk 2, D-e10): the verb never journals;
             // the mirror of the PauseHabit class keeps the catalogue
             // honest if a line ever carried one — the captured pre
-            // triple re-applies (field-scoped, same guards).
+            // triple re-applies through the same shared law.
             let StateCommand::RestoreHabitPause { habit, .. } = entry.command else {
                 return Err(CommandError::NothingToUndo);
             };
-            let Some(pre) = images.iter().find_map(|image| match image {
-                PreImage::Habit {
-                    id: pre_id,
-                    before: Some(row),
-                } if *pre_id == habit => Some(row.as_ref()),
-                _ => None,
-            }) else {
-                return Err(CommandError::NothingToUndo);
-            };
-            let entity = JournalEntity::Habit(habit);
-            let Some(EntityStamps::Habit(clocks)) = watermark.0.get(&entity) else {
-                return Err(refuse(entity, UndoField::PausedUntil));
-            };
-            let Some(current) = app.habits.habits.get(&habit) else {
-                return Err(refuse(entity, UndoField::PausedUntil));
-            };
-            if current.clocks.paused_until != clocks.paused_until {
-                return Err(refuse(entity, UndoField::PausedUntil));
-            }
-            Ok(vec![StateCommand::RestoreHabitPause {
-                habit,
-                pause: pre.pause_span.clone(),
-                paused_until: pre.paused_until,
-                clock: pre.clocks.paused_until,
-            }])
+            plan_habit_pause_triple_restore(app, images, habit, watermark)
         }
         InverseClass::ReopenTimeEntry => {
             // The reopen's inverse (chunk 2, D-e9): the closed row
@@ -3243,16 +3307,11 @@ fn synthesize_undo(
             }) else {
                 return Err(CommandError::NothingToUndo);
             };
-            let entity = JournalEntity::TimeEntry(id);
-            let Some(EntityStamps::TimeEntry(recorded)) = watermark.0.get(&entity) else {
-                return Err(refuse(entity, UndoField::UpdatedAt));
-            };
-            let Some(current) = app.tracking.entries.get(&id) else {
-                return Err(refuse(entity, UndoField::UpdatedAt));
-            };
-            if current.updated_at != *recorded {
-                return Err(refuse(entity, UndoField::UpdatedAt));
-            }
+            time_entry_stamp_guard(
+                watermark,
+                id,
+                app.tracking.entries.get(&id).map(|row| row.updated_at),
+            )?;
             Ok(vec![StateCommand::RestoreTimeEntryVerbatim {
                 entry: Box::new(pre.clone()),
             }])
@@ -3273,16 +3332,11 @@ fn synthesize_undo(
             }) else {
                 return Err(CommandError::NothingToUndo);
             };
-            let entity = JournalEntity::HabitTimeEntry(id);
-            let Some(EntityStamps::HabitTimeEntry(recorded)) = watermark.0.get(&entity) else {
-                return Err(refuse(entity, UndoField::UpdatedAt));
-            };
-            let Some(current) = app.habits.time_log.get(&id) else {
-                return Err(refuse(entity, UndoField::UpdatedAt));
-            };
-            if current.updated_at != *recorded {
-                return Err(refuse(entity, UndoField::UpdatedAt));
-            }
+            habit_time_entry_stamp_guard(
+                watermark,
+                id,
+                app.habits.time_log.get(&id).map(|row| row.updated_at),
+            )?;
             Ok(vec![StateCommand::RestoreHabitTimeEntryVerbatim {
                 entry: Box::new(pre.clone()),
             }])
@@ -3300,16 +3354,11 @@ fn synthesize_undo(
             }) else {
                 return Err(CommandError::NothingToUndo);
             };
-            let entity = JournalEntity::TimeEntry(id);
-            let Some(EntityStamps::TimeEntry(recorded)) = watermark.0.get(&entity) else {
-                return Err(refuse(entity, UndoField::UpdatedAt));
-            };
-            let Some(current) = app.tracking.entries.get(&id) else {
-                return Err(refuse(entity, UndoField::UpdatedAt));
-            };
-            if current.updated_at != *recorded {
-                return Err(refuse(entity, UndoField::UpdatedAt));
-            }
+            time_entry_stamp_guard(
+                watermark,
+                id,
+                app.tracking.entries.get(&id).map(|row| row.updated_at),
+            )?;
             Ok(vec![StateCommand::DeleteTimeEntry { id }])
         }
         InverseClass::RestoredHabitTimeEntryVerbatim => {

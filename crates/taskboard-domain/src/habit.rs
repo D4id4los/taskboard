@@ -5109,24 +5109,7 @@ mod containment_tests {
             let base = chrono::Utc.timestamp_opt(1_800_000_000, 0).unwrap();
             let from = base + chrono::TimeDelta::try_seconds(from_off).expect("in range");
             let until = from + chrono::TimeDelta::try_seconds(width).expect("in range");
-            let mut habit = Habit {
-                id: HabitId::from(uuid::Uuid::from_u128(1)),
-                board: BoardId::from(uuid::Uuid::from_u128(2)),
-                title: "p".into(),
-                description: String::new(),
-                target: HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
-                order: 0,
-                anchor_time: None,
-                anchor_day: None,
-                paused_until: None,
-                pause_span: Some(PauseSpan { from, until }),
-                scheduled_days: None,
-                reminder: None,
-                clocks: HabitClocks::all(from),
-                continued_from: None,
-                deleted: false,
-                by: None,
-            };
+            let mut habit = probe_habit(Some(PauseSpan { from, until }), from);
             let probe = until - chrono::TimeDelta::try_seconds(1).expect("1 s") ;
             let probe = probe + chrono::TimeDelta::try_seconds(probe_off.saturating_sub(200_001)).expect("in range");
             let expected = from <= probe && probe < until;
@@ -5209,6 +5192,32 @@ mod containment_tests {
         }
     }
 
+    /// The containment tests' probe habit — ONE builder, three
+    /// fixtures: the minimal `PerDay` row whose span is the property
+    /// under test (no assertion reads any other field, so the builder
+    /// owns them all; the per-test struct literals this replaces were
+    /// the Sonar new-code duplication gate's largest cluster).
+    fn probe_habit(pause_span: Option<PauseSpan>, clock: chrono::DateTime<Utc>) -> Habit {
+        Habit {
+            id: HabitId::from(uuid::Uuid::from_u128(1)),
+            board: BoardId::from(uuid::Uuid::from_u128(2)),
+            title: "probe".into(),
+            description: String::new(),
+            target: HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            paused_until: None,
+            pause_span,
+            scheduled_days: None,
+            reminder: None,
+            clocks: HabitClocks::all(clock),
+            continued_from: None,
+            deleted: false,
+            by: None,
+        }
+    }
+
     /// The half-open boundary kills (the mutation shard's survivor):
     /// the predicate is paused on `from` and unpaused on `until` —
     /// exactly one instant of difference at each end.
@@ -5217,24 +5226,7 @@ mod containment_tests {
         let base = chrono::Utc.timestamp_opt(1_800_000_000, 0).unwrap();
         let from = base;
         let until = base + chrono::TimeDelta::try_seconds(100).expect("100 s is representable");
-        let habit = Habit {
-            id: HabitId::from(uuid::Uuid::from_u128(1)),
-            board: BoardId::from(uuid::Uuid::from_u128(2)),
-            title: "b".into(),
-            description: String::new(),
-            target: HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
-            order: 0,
-            anchor_time: None,
-            anchor_day: None,
-            paused_until: None,
-            pause_span: Some(PauseSpan { from, until }),
-            scheduled_days: None,
-            reminder: None,
-            clocks: HabitClocks::all(base),
-            continued_from: None,
-            deleted: false,
-            by: None,
-        };
+        let habit = probe_habit(Some(PauseSpan { from, until }), base);
         assert!(habit_is_paused_at(&habit, from), "paused ON the start");
         assert!(
             !habit_is_paused_at(&habit, until),
@@ -5271,24 +5263,7 @@ mod containment_tests {
                 .and_then(|d| d.succ_opt())
                 .expect("in range"),
         );
-        let mut habit = Habit {
-            id: HabitId::from(uuid::Uuid::from_u128(1)),
-            board: BoardId::from(uuid::Uuid::from_u128(2)),
-            title: "s".into(),
-            description: String::new(),
-            target: HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
-            order: 0,
-            anchor_time: None,
-            anchor_day: None,
-            paused_until: None,
-            pause_span: Some(PauseSpan { from, until }),
-            scheduled_days: None,
-            reminder: None,
-            clocks: HabitClocks::all(base),
-            continued_from: None,
-            deleted: false,
-            by: None,
-        };
+        let mut habit = probe_habit(Some(PauseSpan { from, until }), base);
         let mut unpaused = habit.clone();
         unpaused.pause_span = None;
         // An empty log: both walks answer 0 (today pending) — the
