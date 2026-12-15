@@ -16,6 +16,20 @@ fn ts(secs: i64) -> chrono::DateTime<chrono::Utc> {
     chrono::Utc.timestamp_opt(secs, 0).unwrap()
 }
 
+/// The pause commands' adapter-law span for the harness's calendar
+/// (UTC midnight): `from` = the harness clock's today-window open (the
+/// ruled default start — a fresh pause is never backdated), `until` =
+/// `through + 1`'s window open (the D4 morning-instant law).
+fn planned_pause(through: chrono::NaiveDate) -> crate::habit::PlannedPause {
+    let day = Harness::day();
+    let now = ts(1_000_060);
+    let today = day.today(now);
+    crate::habit::PlannedPause {
+        from: day.day_first_instant(today),
+        until: day.day_first_instant(through.succ_opt().expect("through + 1 is representable")),
+    }
+}
+
 /// The chunk-5 C6 oracle: the derived count of one habit's window
 /// (the mirror rows are gone — the events are the truth).
 fn derived_count(
@@ -2471,7 +2485,9 @@ fn not_undoable_heads_refuse_and_name_the_reason() {
     let habit = *h.disk.habits.habits.keys().next().expect("habit row");
     h.exec(&StateCommand::PauseHabit {
         habit,
-        until: Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 31).expect("valid date")),
+        pause: Some(planned_pause(
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 31).expect("valid date"),
+        )),
     })
     .expect("the pause applies");
     assert!(matches!(
@@ -3484,13 +3500,81 @@ fn recur_task(h: &mut Harness, title: &str) -> (crate::ids::TaskId, crate::recur
 }
 
 #[test]
+fn an_old_shaped_pause_payload_decodes_pause_less() {
+    // The D19 serde pin: the `until: Option<NaiveDate>` leg is
+    // REPLACED by `pause` (`#[serde(default)]`) — an old payload
+    // decodes on new builds with `pause = None` (the resume posture);
+    // new payloads on old builds do not decode (the standing
+    // no-downgrade posture).
+    let old_json =
+        r#"{"PauseHabit":{"habit":"00000000-0000-0000-0000-000000000001","until":"2026-07-10"}}"#;
+    let command: StateCommand = serde_json::from_str(old_json).expect("the old shape decodes");
+    assert!(matches!(
+        command,
+        StateCommand::PauseHabit { pause: None, .. }
+    ));
+    // The same for the series twin.
+    let old_json =
+        r#"{"PauseSeries":{"head":"00000000-0000-0000-0000-000000000002","until":"2026-07-10"}}"#;
+    let command: StateCommand = serde_json::from_str(old_json).expect("the old shape decodes");
+    assert!(matches!(
+        command,
+        StateCommand::PauseSeries { pause: None, .. }
+    ));
+    // The new shape round-trips losslessly.
+    let fresh = StateCommand::PauseHabit {
+        habit: crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(1)),
+        pause: Some(planned_pause(
+            chrono::NaiveDate::from_ymd_opt(2026, 7, 10).unwrap(),
+        )),
+    };
+    let json = serde_json::to_string(&fresh).unwrap();
+    let back: StateCommand = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, fresh);
+}
+
+#[test]
+fn redo_of_an_aged_pause_refuses_typed() {
+    // D-e11's recorded consequence, pinned as a contract: redo
+    // re-plans the journaled forward command through `plan_command`,
+    // so the D-e5 floor applies at redo time — a pause minted days ago
+    // (its `from` now before today, no stored span after the undo)
+    // refuses typed, nothing applied, the redo head stays.
+    let mut h = Harness::new();
+    let board = h.board();
+    let _stack = h.stack(board);
+    let (task, _) = recur_task(&mut h, "chore");
+    let head_before = h.journal.head;
+    h.exec(&StateCommand::PauseSeries {
+        head: task,
+        pause: Some(planned_pause(
+            chrono::NaiveDate::from_ymd_opt(2999, 1, 10).unwrap(),
+        )),
+    })
+    .expect("paused");
+    h.exec(&StateCommand::Undo).expect("undone");
+    // Age the clock past the minted from (the pause minted at T0+120s
+    // is days old at the redo).
+    h.now += 60 * 60 * 24 * 400;
+    let err = h.exec(&StateCommand::Redo {
+        consent: RedoConsent::None,
+    });
+    assert!(
+        matches!(err, Err(CommandError::PauseStartInThePast { .. })),
+        "the aged redo refuses typed"
+    );
+    // The redo head never moved (nothing applied).
+    assert_eq!(h.journal.head, head_before);
+}
+
+#[test]
 fn a_pause_journals_pre_images_and_undoes_to_the_pre_pause_rule() {
     let mut h = Harness::new();
     let (task, rule) = recur_task(&mut h, "chore");
     let until = chrono::NaiveDate::from_ymd_opt(2026, 7, 10).unwrap();
     h.exec(&StateCommand::PauseSeries {
         head: task,
-        until: Some(until),
+        pause: Some(planned_pause(until)),
     })
     .expect("paused");
     // The journaled facts are PreImages with the pre-pause rule.
@@ -3529,7 +3613,7 @@ fn a_pause_with_a_later_rule_edit_refuses_typed() {
     let until = chrono::NaiveDate::from_ymd_opt(2026, 7, 10).unwrap();
     h.exec(&StateCommand::PauseSeries {
         head: task,
-        until: Some(until),
+        pause: Some(planned_pause(until)),
     })
     .expect("paused");
     h.exec(&StateCommand::UpdateTask {

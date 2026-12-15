@@ -192,15 +192,25 @@ pub enum CommandError {
         /// The offending window.
         window: WindowStart,
     },
-    /// `PauseHabit` with a through-date before today (the planner's
-    /// local today) — the pause would cover nothing and read as a
-    /// stale badge.
-    #[error("habit pause through-date is in the past")]
-    InvalidHabitPause {
-        /// The named habit.
-        habit: HabitId,
-        /// The offending through-date.
-        until: chrono::NaiveDate,
+    /// A pause command with `until <= from` (the [`ClosedSpan`]
+    /// posture: the span would cover nothing — a stale badge, refused
+    /// typed at the boundary, never minted inert).
+    #[error("pause span must be positive")]
+    InvalidPauseSpan,
+    /// A pause command whose start's first covered local date lies
+    /// before today on the engine's calendar, without the D-e5
+    /// unchanged-start exception (a fresh backdated start, or an
+    /// active pause's start moved to an earlier past date). The
+    /// subject is the habit's or recurring head's raw UUID — the
+    /// variant is receipt-only (never journaled), so the raw payload
+    /// stays honest about the two subject kinds.
+    #[error("pause start is before today")]
+    PauseStartInThePast {
+        /// The named subject's raw UUID (the habit or the head).
+        subject: uuid::Uuid,
+        /// The offending from-date (the start's first covered local
+        /// date on the engine's calendar).
+        from: chrono::NaiveDate,
     },
 
     /// `UpdateHabit` names `scheduled_days` on a `PerDay` habit (HF4,
@@ -836,6 +846,39 @@ fn close_all_open_habits(
             stamped
         })
         .collect()
+}
+
+/// The pause commands' validation law (parent D19 + the D-e5
+/// unchanged-start exception), ordered BEFORE the no-op check (the P-7
+/// law). Two typed refusals: `until <= from` (the `ClosedSpan`
+/// posture), and a start whose first covered local date lies before
+/// today **without** the exception — the exception holds exactly when
+/// the commanded from-date equals the STORED span's from-date (the
+/// edit laws: an active pause extends with its aged start; a start
+/// moved to an earlier past date backdates and refuses; no stored
+/// span refuses any past from). `pause: None` asserts nothing and
+/// skips validation.
+fn validate_pause(
+    pause: &crate::habit::PlannedPause,
+    stored_span: Option<&crate::habit::PauseSpan>,
+    subject: uuid::Uuid,
+    day: DayCalendar,
+    now: DateTime<Utc>,
+) -> Result<(), CommandError> {
+    if pause.until <= pause.from {
+        return Err(CommandError::InvalidPauseSpan);
+    }
+    let from_date = day.calendar_date(pause.from);
+    let today = day.today(now);
+    let stored_from_matches =
+        stored_span.is_some_and(|span| day.calendar_date(span.from) == from_date);
+    if from_date < today && !stored_from_matches {
+        return Err(CommandError::PauseStartInThePast {
+            subject,
+            from: from_date,
+        });
+    }
+    Ok(())
 }
 
 /// `close_all_open` narrowed to one task's entries (the
@@ -4044,26 +4087,28 @@ pub fn plan_command(
                 outcome: CommandOutcome::Applied,
             })
         }
-        StateCommand::PauseHabit { habit: id, until } => {
+        StateCommand::PauseHabit { habit: id, pause } => {
             let habit = live_habit(app, *id)?;
-            // The PauseSeries posture verbatim: read-modify-write on the
-            // field only; an unchanged value is the accepted no-op; a
-            // past-date `until` is the typed rejection (a pause that
-            // covers nothing reads as a stale badge).
-            if let Some(date) = until {
-                let today = day.today(now);
-                if *date < today {
-                    return Err(CommandError::InvalidHabitPause {
-                        habit: *id,
-                        until: *date,
-                    });
-                }
+            // Validate → no-op → mint (the P-7 order): the refused span
+            // is typed even when a same-value span is stored.
+            if let Some(pause) = pause {
+                validate_pause(pause, habit.pause_span.as_ref(), id.as_uuid(), day, now)?;
             }
-            if habit.paused_until == *until {
+            let commanded_span: Option<crate::habit::PauseSpan> =
+                pause.as_ref().map(crate::habit::PauseSpan::from);
+            if habit.pause_span == commanded_span {
                 return Ok(no_op());
             }
+            // The D20 triple under ONE clock leg, atomically: the span,
+            // the engine-derived legacy through-date (never the
+            // adapter's), and `clocks.paused_until` — `pause: None`
+            // clears span and date together and still bumps the clock
+            // leg (badge hygiene).
             let mut updated = habit.clone();
-            updated.paused_until = *until;
+            updated.pause_span = commanded_span;
+            updated.paused_until = pause
+                .as_ref()
+                .map(|p| crate::habit::pause_through_date(&p.into(), day));
             updated.clocks.paused_until = now;
             Ok(CommandPlan {
                 actions: vec![
@@ -4244,26 +4289,38 @@ pub fn plan_command(
                 outcome: CommandOutcome::ReflectionDeleted { id: *id },
             })
         }
-        StateCommand::PauseSeries { head, until } => {
+        StateCommand::PauseSeries { head, pause } => {
             // Existence → liveness → rule: edit-style intent posture.
             let task = live_task(app, *head)?;
             let Some(rule) = task.recur.as_ref() else {
                 return Err(CommandError::NotRecurring(*head));
             };
-            if rule.paused_until == *until {
+            // Validate → no-op → mint (the P-7 order; the habit arm's
+            // law verbatim).
+            if let Some(pause) = pause {
+                validate_pause(pause, rule.pause_span.as_deref(), head.as_uuid(), day, now)?;
+            }
+            let commanded_span: Option<crate::habit::PauseSpan> =
+                pause.as_ref().map(crate::habit::PauseSpan::from);
+            if rule.pause_span.as_deref() == commanded_span.as_ref() {
                 // The MoveTask posture: an identical pause/resume is the
                 // accepted no-op — no clock churn onto the sync wire.
                 return Ok(no_op());
             }
-            // Read-modify-write under the state lock: one field moves on
-            // the current rule; pattern/anchor/bound/seam are untouched
-            // (a whole-rule replace from a client would clobber a
-            // concurrent pattern edit under one `ck_recur` clock). The
-            // `if let` restates the checked invariant without widening
-            // the catalogue's panic surface.
+            // Read-modify-write under the state lock: the pause triple
+            // moves on the current rule (the span, the engine-derived
+            // legacy through-date, and — outside the rule — the ONE
+            // `clocks.recur` leg, D20); pattern/anchor/bound/seam are
+            // untouched (a whole-rule replace from a client would
+            // clobber a concurrent pattern edit under one `ck_recur`
+            // clock). The `if let` restates the checked invariant
+            // without widening the catalogue's panic surface.
             let mut updated = task.clone();
             if let Some(rule) = updated.recur.as_mut() {
-                rule.paused_until = *until;
+                rule.pause_span = commanded_span.map(Box::new);
+                rule.paused_until = pause
+                    .as_ref()
+                    .map(|p| crate::habit::pause_through_date(&p.into(), day));
                 updated.clocks.recur = now;
                 updated.authors.recur = author;
             }
@@ -11693,6 +11750,446 @@ mod tests {
         assert_eq!(flush_targets(&plan), vec![task_id()]);
     }
 
+    // ---- The pause command reshape (the time-storage round, D-e4..e6) --
+
+    /// The tests' pause-span builder over the injected calendar: the
+    /// adapter law verbatim — `from` = `start_day`'s window-open
+    /// instant, `until` = `through + 1`'s window-open instant.
+    fn planned_pause(
+        day: DayCalendar,
+        start_day: NaiveDate,
+        through: NaiveDate,
+    ) -> crate::habit::PlannedPause {
+        crate::habit::PlannedPause {
+            from: day.day_first_instant(start_day),
+            until: day.day_first_instant(through.succ_opt().expect("through + 1 is representable")),
+        }
+    }
+
+    fn today_of(day: DayCalendar) -> NaiveDate {
+        day.today(now())
+    }
+
+    #[test]
+    fn pause_habit_mints_span_and_derived_through_date() {
+        let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let through = today
+            .checked_add_days(chrono::Days::new(2))
+            .expect("in range");
+        let pause = planned_pause(day, today, through);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(pause.clone()),
+            },
+        )
+        .unwrap();
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("action 1 is the habit upsert");
+        };
+        // The span stores verbatim; the through-date derives by the
+        // ENGINE's calendar to exactly the picked day; ONE clock leg
+        // stamps the triple (the D20 law).
+        assert_eq!(
+            updated.pause_span,
+            Some(crate::habit::PauseSpan {
+                from: pause.from,
+                until: pause.until
+            })
+        );
+        assert_eq!(updated.paused_until, Some(through));
+        assert_eq!(updated.clocks.paused_until, now());
+        let pre = app.habits.habits.get(&habit_id()).unwrap();
+        assert_eq!(updated.clocks.title, pre.clocks.title, "no other leg moves");
+        assert_eq!(updated.clocks.target, pre.clocks.target);
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+    }
+
+    #[test]
+    fn pause_habit_night_owl_calendar_derives_the_picked_day() {
+        // A constructed night-owl calendar (05:00 start, +02:00): the
+        // engine derives the through-date on ITS calendar and it still
+        // matches the picked day (the minted shape's boundary law).
+        let day = DayCalendar {
+            day_start_time: chrono::NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
+            offset: chrono::FixedOffset::east_opt(2 * 3_600).unwrap(),
+        };
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let today = today_of(day);
+        let through = today
+            .checked_add_days(chrono::Days::new(6))
+            .expect("in range");
+        let pause = planned_pause(day, today, through);
+        let plan = plan_command(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(pause.clone()),
+            },
+            &CountingIds::new(),
+            &ReminderDefaults::default(),
+            day,
+            now(),
+            None,
+        )
+        .unwrap();
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("action 1 is the habit upsert");
+        };
+        assert_eq!(updated.paused_until, Some(through));
+        assert_eq!(
+            updated.pause_span,
+            Some(crate::habit::PauseSpan {
+                from: pause.from,
+                until: pause.until
+            })
+        );
+        let _ = &mut app;
+    }
+
+    #[test]
+    fn pause_series_boxes_span_into_the_rule_and_rides_the_recur_clock() {
+        let (app, outbox) = base();
+        let mut head = task(1, stack_id(), true);
+        head.recur = Some(crate::recur::RecurRule {
+            series: crate::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(500)),
+            anchor: ymd(2026, 6, 1),
+            pattern: crate::recur::RecurPattern::Daily {
+                every: crate::recur::EveryDays::new(2).unwrap(),
+            },
+            bound: crate::recur::RecurBound::None,
+            continued_from: None,
+            paused_until: None,
+            pause_span: None,
+        });
+        let head_id = head.id;
+        let mut app = app;
+        app.tasks.insert(head_id, head);
+        let day = test_day();
+        let today = today_of(day);
+        let through = today
+            .checked_add_days(chrono::Days::new(4))
+            .expect("in range");
+        let pause = planned_pause(day, today, through);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseSeries {
+                head: head_id,
+                pause: Some(pause.clone()),
+            },
+        )
+        .unwrap();
+        let PersistenceAction::UpsertTask(updated) = &plan.actions[0] else {
+            panic!("action 1 is the head upsert");
+        };
+        let rule = updated.recur.as_ref().unwrap();
+        assert_eq!(
+            rule.pause_span,
+            Some(Box::new(crate::habit::PauseSpan {
+                from: pause.from,
+                until: pause.until
+            }))
+        );
+        assert_eq!(rule.paused_until, Some(through));
+        assert_eq!(updated.clocks.recur, now());
+        assert_eq!(updated.authors.recur, None, "the tests run authorless");
+        let pre = app.tasks.get(&head_id).unwrap();
+        assert_eq!(updated.clocks.title, pre.clocks.title, "no other leg moves");
+    }
+
+    #[test]
+    fn pause_start_before_today_refused_typed() {
+        let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let yesterday = today.pred_opt().expect("in range");
+        let pause = planned_pause(day, yesterday, today);
+        let err = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(pause),
+            },
+        )
+        .expect_err("a fresh backdated start refuses");
+        assert!(matches!(
+            err,
+            CommandError::PauseStartInThePast { from, .. } if from == yesterday
+        ));
+    }
+
+    #[test]
+    fn pause_end_before_start_refused_typed() {
+        let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let next = today.succ_opt().expect("in range");
+        // until <= from: a zero-width span.
+        let pause = crate::habit::PlannedPause {
+            from: day.day_first_instant(next),
+            until: day.day_first_instant(today),
+        };
+        let err = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(pause),
+            },
+        )
+        .expect_err("an empty span refuses");
+        assert!(matches!(err, CommandError::InvalidPauseSpan));
+    }
+
+    #[test]
+    fn pause_unchanged_span_is_the_noop() {
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let through = today
+            .checked_add_days(chrono::Days::new(2))
+            .expect("in range");
+        let pause = planned_pause(day, today, through);
+        {
+            let row = app.habits.habits.get_mut(&habit_id()).unwrap();
+            row.pause_span = Some(crate::habit::PauseSpan {
+                from: pause.from,
+                until: pause.until,
+            });
+            row.paused_until = Some(through);
+        }
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(pause),
+            },
+        )
+        .unwrap();
+        assert_eq!(plan.outcome, CommandOutcome::NoOp);
+        assert_eq!(plan.actions, Vec::new());
+    }
+
+    #[test]
+    fn pause_none_clears_the_triple() {
+        // Cancel/resume: the span and the legacy date clear together and
+        // the clock leg still bumps (badge hygiene).
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let through = today
+            .checked_add_days(chrono::Days::new(2))
+            .expect("in range");
+        {
+            let row = app.habits.habits.get_mut(&habit_id()).unwrap();
+            row.pause_span = Some(crate::habit::PauseSpan {
+                from: day.day_first_instant(today),
+                until: day.day_first_instant(through.succ_opt().expect("in range")),
+            });
+            row.paused_until = Some(through);
+        }
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: None,
+            },
+        )
+        .unwrap();
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("action 1 is the habit upsert");
+        };
+        assert_eq!(updated.pause_span, None);
+        assert_eq!(updated.paused_until, None);
+        assert_eq!(updated.clocks.paused_until, now(), "the clock leg bumps");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+    }
+
+    #[test]
+    fn pause_extend_with_unchanged_aged_start_passes() {
+        // D-e5's exception: an active pause minted yesterday extends
+        // (its stored from-date is before today) — the commanded span
+        // carries the SAME from, so the floor does not fire.
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let mint_day = today
+            .checked_sub_days(chrono::Days::new(1))
+            .expect("in range");
+        let aged_from = day.day_first_instant(mint_day);
+        let new_through = today
+            .checked_add_days(chrono::Days::new(5))
+            .expect("in range");
+        {
+            let row = app.habits.habits.get_mut(&habit_id()).unwrap();
+            row.pause_span = Some(crate::habit::PauseSpan {
+                from: aged_from,
+                until: day.day_first_instant(today),
+            });
+            row.paused_until = Some(mint_day);
+        }
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(crate::habit::PlannedPause {
+                    from: aged_from,
+                    until: day.day_first_instant(new_through.succ_opt().expect("in range")),
+                }),
+            },
+        )
+        .expect("the aged-start extension passes");
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("action 1 is the habit upsert");
+        };
+        assert_eq!(updated.paused_until, Some(new_through));
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+    }
+
+    #[test]
+    fn pause_active_start_moved_to_earlier_past_date_refused() {
+        // D-e5's boundary: an active pause's start moved to an EARLIER
+        // but still past date is the backdating refusal.
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let mint_day = today
+            .checked_sub_days(chrono::Days::new(1))
+            .expect("in range");
+        let earlier = mint_day
+            .checked_sub_days(chrono::Days::new(3))
+            .expect("in range");
+        {
+            let row = app.habits.habits.get_mut(&habit_id()).unwrap();
+            row.pause_span = Some(crate::habit::PauseSpan {
+                from: day.day_first_instant(mint_day),
+                until: day.day_first_instant(today),
+            });
+            row.paused_until = Some(mint_day);
+        }
+        let pause = planned_pause(day, earlier, today);
+        let err = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(pause),
+            },
+        )
+        .expect_err("moving an active start back refuses");
+        assert!(matches!(
+            err,
+            CommandError::PauseStartInThePast { from, .. } if from == earlier
+        ));
+    }
+
+    #[test]
+    fn pause_active_start_to_future_converts_to_scheduled() {
+        // D19's convert-to-scheduled: moving an active pause's start to
+        // tomorrow is legal and instantly un-covers today (stats
+        // derive at read; the walk sees a scheduled span).
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let tomorrow = today.succ_opt().expect("in range");
+        let through = today
+            .checked_add_days(chrono::Days::new(6))
+            .expect("in range");
+        {
+            let row = app.habits.habits.get_mut(&habit_id()).unwrap();
+            row.pause_span = Some(crate::habit::PauseSpan {
+                from: day.day_first_instant(today),
+                until: day.day_first_instant(tomorrow),
+            });
+            row.paused_until = Some(today);
+        }
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(planned_pause(day, tomorrow, through)),
+            },
+        )
+        .expect("the scheduled conversion passes");
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("action 1 is the habit upsert");
+        };
+        assert_eq!(
+            updated.pause_span,
+            Some(crate::habit::PauseSpan {
+                from: day.day_first_instant(tomorrow),
+                until: day.day_first_instant(through.succ_opt().expect("in range"),)
+            })
+        );
+    }
+
+    #[test]
+    fn pause_scheduled_start_moved_freely() {
+        // A scheduled pause's start moves freely among >= today dates.
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let later = today
+            .checked_add_days(chrono::Days::new(3))
+            .expect("in range");
+        let through = today
+            .checked_add_days(chrono::Days::new(9))
+            .expect("in range");
+        {
+            let row = app.habits.habits.get_mut(&habit_id()).unwrap();
+            row.pause_span = Some(crate::habit::PauseSpan {
+                from: day.day_first_instant(tomorrow_of(today)),
+                until: day.day_first_instant(today.succ_opt().expect("in range")),
+            });
+            row.paused_until = Some(today);
+        }
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(planned_pause(day, later, through)),
+            },
+        )
+        .expect("the scheduled move passes");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+    }
+
+    fn tomorrow_of(day_date: NaiveDate) -> NaiveDate {
+        day_date.succ_opt().expect("in range")
+    }
+
     #[test]
     fn reopen_habit_entry_twins_the_noop_laws() {
         let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
@@ -16885,20 +17382,25 @@ mod tests {
         );
     }
 
-    /// #1601 line 3598 (both mutants): a pause covering today is
-    /// accepted; a pause entirely in the past is the typed rejection.
+    /// #1601 line 3598 (both mutants), re-pinned on the span payload
+    /// (the time-storage reshape): a pause starting today is accepted;
+    /// a fresh past-day start is the typed rejection.
     #[test]
     fn survivor_a_pause_starting_today_is_accepted_and_a_past_one_refused() {
         let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
             crate::habit::NonZeroCount::new(1).unwrap(),
         ));
-        let today = test_day().today(now());
+        let day = test_day();
+        let today = day.today(now());
         let ok = run(
             &app,
             &outbox,
             &StateCommand::PauseHabit {
                 habit: habit_id(),
-                until: Some(today),
+                pause: Some(crate::habit::PlannedPause {
+                    from: day.day_first_instant(today),
+                    until: day.day_first_instant(today.succ_opt().expect("in range")),
+                }),
             },
         )
         .expect("today's pause covers something");
@@ -16910,11 +17412,14 @@ mod tests {
             &outbox,
             &StateCommand::PauseHabit {
                 habit: habit_id(),
-                until: Some(past),
+                pause: Some(crate::habit::PlannedPause {
+                    from: day.day_first_instant(past),
+                    until: day.day_first_instant(today),
+                }),
             },
         )
         .expect_err("a past pause covers nothing");
-        assert!(matches!(err, CommandError::InvalidHabitPause { .. }));
+        assert!(matches!(err, CommandError::PauseStartInThePast { .. }));
     }
 
     /// #1601 line 3849 (both mutants): the minted habit's append order
@@ -18455,16 +18960,42 @@ mod series_tests {
         )
     }
 
-    fn pause(app: &AppState, outbox: &[PendingOp], until: Option<NaiveDate>) -> CommandPlan {
+    /// The verb tests' adapter-law span builder: `until` dates map to
+    /// the commanded span (`from` = today's window open, `until` =
+    /// through + 1's window open) exactly like the CLI/UI resolve.
+    fn pause(app: &AppState, outbox: &[PendingOp], through: Option<NaiveDate>) -> CommandPlan {
+        let day = utc_midnight();
+        let today = day.today(now());
+        let pause = through.map(|through| crate::habit::PlannedPause {
+            from: day.day_first_instant(today),
+            until: day.day_first_instant(through.succ_opt().expect("through + 1 is representable")),
+        });
         run(
             app,
             outbox,
             &StateCommand::PauseSeries {
                 head: head_id(),
-                until,
+                pause,
             },
         )
         .expect("pause planned")
+    }
+
+    /// Seeds the pause triple as a real mint would have stored it
+    /// (span + derived through-date) — the no-op law compares spans.
+    fn seed_pause(through: NaiveDate) -> impl Fn(&mut AppState) + use<> {
+        let day = utc_midnight();
+        let today = day.today(now());
+        move |app: &mut AppState| {
+            let head = app.tasks.get_mut(&head_id()).unwrap();
+            let rule = head.recur.as_mut().unwrap();
+            rule.pause_span = Some(Box::new(crate::habit::PauseSpan {
+                from: day.day_first_instant(today),
+                until: day
+                    .day_first_instant(through.succ_opt().expect("through + 1 is representable")),
+            }));
+            rule.paused_until = Some(through);
+        }
     }
 
     #[test]
@@ -18476,11 +19007,25 @@ mod series_tests {
         let PersistenceAction::UpsertTask(updated) = &plan.actions[0] else {
             panic!("action 1 is the head upsert, got {:?}", plan.actions[0]);
         };
-        // Read-modify-write: the rule moves only in `paused_until`, and
-        // only the recur clock stamps (the pattern byte-identical).
+        // Read-modify-write: the rule moves only in the pause triple,
+        // and only the recur clock stamps (the pattern byte-identical).
         let pre = app.tasks.get(&head_id()).unwrap();
         let mut expected = pre.clone();
-        expected.recur.as_mut().unwrap().paused_until = until;
+        if let Some(through) = until {
+            let day = utc_midnight();
+            let today = day.today(now());
+            let rule = expected.recur.as_mut().unwrap();
+            rule.pause_span = Some(Box::new(crate::habit::PauseSpan {
+                from: day.day_first_instant(today),
+                until: day
+                    .day_first_instant(through.succ_opt().expect("through + 1 is representable")),
+            }));
+            rule.paused_until = Some(through);
+        } else {
+            let rule = expected.recur.as_mut().unwrap();
+            rule.pause_span = None;
+            rule.paused_until = None;
+        }
         expected.clocks.recur = updated.clocks.recur;
         assert_eq!(*updated, expected);
         assert!(matches!(
@@ -18494,13 +19039,7 @@ mod series_tests {
     #[test]
     fn an_identical_pause_or_resume_is_the_accepted_no_op() {
         let (mut app, outbox) = base_with(recur_head(RecurBound::None));
-        app.tasks
-            .get_mut(&head_id())
-            .unwrap()
-            .recur
-            .as_mut()
-            .unwrap()
-            .paused_until = Some(date(2026, 6, 20));
+        seed_pause(date(2026, 6, 20))(&mut app);
         let plan = pause(&app, &outbox, Some(date(2026, 6, 20)));
         assert_eq!(plan.actions, Vec::new());
         assert_eq!(plan.outcome, CommandOutcome::NoOp);
@@ -18513,18 +19052,14 @@ mod series_tests {
     #[test]
     fn resume_clears_the_field_for_badge_hygiene() {
         let (mut app, outbox) = base_with(recur_head(RecurBound::None));
-        app.tasks
-            .get_mut(&head_id())
-            .unwrap()
-            .recur
-            .as_mut()
-            .unwrap()
-            .paused_until = Some(date(2026, 6, 20));
+        seed_pause(date(2026, 6, 20))(&mut app);
         let plan = pause(&app, &outbox, None);
         let PersistenceAction::UpsertTask(updated) = &plan.actions[0] else {
             panic!("action 1 is the head upsert");
         };
+        // The span and the legacy date clear together (D-e4.4).
         assert_eq!(updated.recur.as_ref().unwrap().paused_until, None);
+        assert_eq!(updated.recur.as_ref().unwrap().pause_span, None);
     }
 
     #[test]
@@ -18542,7 +19077,7 @@ mod series_tests {
                 &plain_outbox,
                 &StateCommand::PauseSeries {
                     head: plain_id,
-                    until: None
+                    pause: None
                 }
             ),
             Err(CommandError::NotRecurring(_))
@@ -18556,7 +19091,7 @@ mod series_tests {
                 &dead_outbox,
                 &StateCommand::PauseSeries {
                     head: head_id(),
-                    until: None
+                    pause: None
                 }
             ),
             Err(CommandError::TaskDeleted(_))
@@ -18569,7 +19104,7 @@ mod series_tests {
                 &outbox,
                 &StateCommand::PauseSeries {
                     head: stranger,
-                    until: None
+                    pause: None
                 }
             ),
             Err(CommandError::UnknownTask(_))

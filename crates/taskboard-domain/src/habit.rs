@@ -536,6 +536,102 @@ pub struct PauseSpan {
     pub until: DateTime<Utc>,
 }
 
+/// The pause as COMMANDED (parent D19): the adapter resolved both
+/// instants through its own calendar (`from` = the picked start day's
+/// window-open instant — default today; `until` = the morning instant
+/// after the picked through-day, the D4 resolution) and the engine
+/// stores them verbatim. Plain data beside [`PauseSpan`] — the A1
+/// posture: no invariant beyond the instants themselves (the
+/// `until > from` check is the planner's validation law, not the
+/// type's).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannedPause {
+    /// The span's start instant (inclusive). The ruled default is the
+    /// writing device's today-window open; a future value schedules
+    /// the pause (the Q3 amendment — never a backdated start: the
+    /// planner refuses one typed, the D-e5 exception aside).
+    pub from: DateTime<Utc>,
+    /// The span's end instant (exclusive): the day-start after the
+    /// picked through-day.
+    pub until: DateTime<Utc>,
+}
+
+impl From<&PlannedPause> for PauseSpan {
+    fn from(pause: &PlannedPause) -> Self {
+        Self {
+            from: pause.from,
+            until: pause.until,
+        }
+    }
+}
+
+/// The pause's last covered local date (D-e6.1, the write-side
+/// derivation): the last local date whose day-interval intersects
+/// `[from, until)`. Start at the calendar date of `until`; a day whose
+/// window opens at or after `until` does not intersect, so step back
+/// one day (`pred_opt`, floor [`chrono::NaiveDate::MIN`]). For every
+/// commanded shape (`until` = the window-start after the picked
+/// through-day) this is exactly the picked through-day; a foreign
+/// mid-day `until` degrades gracefully — the date leg is display and
+/// legacy-wire only, never authoritative (parent D4's leniency). The
+/// ONE derivation (D15): the engine runs it at every pause write; the
+/// adapter never derives a date leg.
+#[must_use]
+pub fn pause_through_date(span: &PauseSpan, day: crate::days::DayCalendar) -> NaiveDate {
+    let mut d = day.calendar_date(span.until);
+    if crate::days::window_start(d, day.day_start_time, day.offset) >= span.until {
+        d = d.pred_opt().unwrap_or(NaiveDate::MIN);
+    }
+    d
+}
+
+/// Whether the window starting at `start` (of `kind`) lies WHOLLY
+/// inside a pause (D-e6.2, the read-side projection; the D-H5
+/// whole-window grain). Span `Some` -> containment: the window's
+/// `[first, last]` lies inside `[from_date, through_date]` (the
+/// through-date via [`pause_through_date`]). Span `None` + date
+/// `Some` -> **the legacy date law** (the [`pause_covers_window`]
+/// semantics verbatim) — the D6-compat fallback for un-backfilled
+/// rows: every rule paused before the span readers landed stores a
+/// through-date with no span, and date-only rows stay fully paused
+/// (the parent D6 promise; unreachable for house-written habit rows —
+/// the migration backfilled them). Both `None` -> uncovered. Pure and
+/// total.
+#[must_use]
+pub fn pause_span_covers_window(
+    kind: PeriodKind,
+    start: NaiveDate,
+    paused_until: Option<NaiveDate>,
+    pause_span: Option<&PauseSpan>,
+    day: crate::days::DayCalendar,
+) -> bool {
+    match pause_span {
+        Some(span) => {
+            let from_date = day.calendar_date(span.from);
+            let through_date = pause_through_date(span, day);
+            let last_day = period_after(kind, start)
+                .pred_opt()
+                .unwrap_or(NaiveDate::MIN);
+            start >= from_date && last_day <= through_date
+        }
+        None => paused_until.is_some_and(|until| pause_covers_window(kind, start, until)),
+    }
+}
+
+/// Whether the habit is paused AT the instant `t` (D-e6.3, the
+/// D18 one-question predicate): the stored span contains `t`
+/// half-open. Deliberately span-only — a date-only legacy row answers
+/// `false` here; the nudge gate composes its own legacy fallback (the
+/// gate's law keeps date-only rows disarmed), and chunk 4's badge
+/// gates ride this same predicate for span-bearing rows.
+#[must_use]
+pub fn habit_is_paused_at(habit: &Habit, t: DateTime<Utc>) -> bool {
+    habit
+        .pause_span
+        .as_ref()
+        .is_some_and(|span| span.from <= t && t < span.until)
+}
+
 /// A habit tracker: a quota per period, manual list order, and an
 /// optional display anchor time. Lives on a board; tombstones like
 /// every entity (the log outlives the tracker — history is never

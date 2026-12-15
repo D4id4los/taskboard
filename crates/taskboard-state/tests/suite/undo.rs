@@ -1556,9 +1556,22 @@ async fn pause_habit_keeps_the_policy_fence() {
     // undoes exactly. The engine-layer fence representative is now the
     // `PauseHabit` policy fence (`HabitPolicy`; the change mask has no
     // `paused_until` leg).
+    // The commanded span resolves on the rig's UTC-midnight calendar
+    // (the adapter law; the rig clock sits at T0, so `from` = today's
+    // window open is never backdated).
+    let day = taskboard_domain::DayCalendar {
+        day_start_time: chrono::NaiveTime::MIN,
+        offset: chrono::FixedOffset::east_opt(0).unwrap(),
+    };
+    let now = crate::common::ts(crate::common::T0);
+    let today = day.today(now);
+    let through = chrono::NaiveDate::from_ymd_opt(2026, 12, 31).expect("valid date");
     rig.run(StateCommand::PauseHabit {
         habit,
-        until: Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 31).expect("valid date")),
+        pause: Some(taskboard_domain::habit::PlannedPause {
+            from: day.day_first_instant(today),
+            until: day.day_first_instant(through.succ_opt().expect("through + 1 is representable")),
+        }),
     })
     .await
     .expect("the pause applies");

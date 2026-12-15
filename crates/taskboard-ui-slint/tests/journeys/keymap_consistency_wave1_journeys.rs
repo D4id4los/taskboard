@@ -124,7 +124,7 @@ fn us35_s1_series_pause_resume_new_spellings() {
             "the resume chord emits one command, got {commands:?}"
         );
         assert!(
-            matches!(commands[0], StateCommand::PauseSeries { until: None, .. }),
+            matches!(commands[0], StateCommand::PauseSeries { pause: None, .. }),
             "expected PauseSeries {{ until: None }}, got {:?}",
             commands[0]
         );

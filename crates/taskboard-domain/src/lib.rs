@@ -120,9 +120,10 @@ pub use entities::{
 pub use find::{MatchQuality, SearchHit, SearchTarget, find};
 pub use habit::{
     AdherenceRatio, AnchorDay, Habit, HabitClocks, HabitLogEntry, HabitLogKey, HabitState,
-    HabitTarget, InvalidHabitTarget, MonthDay, NonZeroCount, PeriodKind, WindowStart, adherence,
-    best_streak, habit_streak_unioned, log_window, per_period_totals, period_after, period_before,
-    period_end, period_start, statistics_horizon, streak,
+    HabitTarget, InvalidHabitTarget, MonthDay, NonZeroCount, PauseSpan, PeriodKind, PlannedPause,
+    WindowStart, adherence, best_streak, habit_is_paused_at, habit_streak_unioned, log_window,
+    pause_covers_window, pause_span_covers_window, pause_through_date, per_period_totals,
+    period_after, period_before, period_end, period_start, statistics_horizon, streak,
 };
 pub use habit_time::{HabitTimeEntry, HabitTimeLog};
 pub use idgen::{IdGenerator, UuidV7Generator};

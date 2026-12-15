@@ -1486,6 +1486,9 @@ impl Adapter {
         }
         if wants.wants(crate::router::OneShotSet::PAUSE_DRAFT) {
             ctx.pause_draft = self.pause_draft.take();
+            // The span's `until` instant resolves through the adapter's
+            // calendar (D-e15.1); `from` rides the ctx's day_window.
+            ctx.pause_calendar = Some(self.calendar());
         }
         if wants.wants(crate::router::OneShotSet::CONVERT_TARGET) {
             ctx.convert_target = self.convert_target.take();

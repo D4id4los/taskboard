@@ -253,12 +253,18 @@ pub async fn repeat_on(
         .filter(|t| t.is_live())
         .ok_or_else(|| CommandError::UnknownTask(selector.clone()))?;
     if let RepeatInvocation::Pause { until, .. } = &invocation {
-        // The pause verb rides the domain command; the engine's typed
-        // rejections (rule-less head) surface as CommandError verbatim.
+        // The pause verb rides the domain command; the commanded span
+        // resolves on the CLI's calendar (`resolve_planned_pause`, the
+        // ruled adapter-side instants) and the engine's typed
+        // rejections (rule-less head, backdated span) surface as
+        // CommandError verbatim.
+        let pause = until.map(|through| {
+            crate::commands::resolve_planned_pause(app.config.resolved_day_calendar(), through, now)
+        });
         app.engine
             .execute(StateCommand::PauseSeries {
                 head: task_id,
-                until: *until,
+                pause,
             })
             .await?;
         let state = app.engine.shared_state().load_full();

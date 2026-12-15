@@ -230,7 +230,7 @@ fn us2_s2_pause_commit_routes_the_exact_command() {
         match harness.engine.drain().as_slice() {
             [
                 StateCommand::PauseHabit {
-                    until: Some(_until),
+                    pause: Some(_pause),
                     ..
                 },
             ] => {}
@@ -282,7 +282,7 @@ fn us2_s3_resume_routes_the_none_clear_leg() {
         window.invoke_habits_resume_asked(0);
         harness.driver.advance_time(0);
         match harness.engine.drain().as_slice() {
-            [StateCommand::PauseHabit { until: None, .. }] => {}
+            [StateCommand::PauseHabit { pause: None, .. }] => {}
             other => panic!("the resume routes the clear leg, got {other:?}"),
         }
     });

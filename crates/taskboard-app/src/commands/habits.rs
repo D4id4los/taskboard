@@ -340,9 +340,11 @@ pub async fn skip_on(app: &crate::App, selector: &str) -> Result<HabitSkipReceip
     }
 }
 
-/// The `habits pause` steps: resolve, execute the pause (a past-date
-/// through-date is the planner's typed `invalid-habit-pause` refusal
-/// passed through structurally), read the field back.
+/// The `habits pause` steps: resolve, resolve the commanded span on the
+/// CLI's calendar (`resolve_planned_pause` — the ruled adapter-side
+/// instants), execute the pause (a backdated through-day is the
+/// planner's typed refusal passed through structurally), read the
+/// derived through-date back.
 ///
 /// # Errors
 ///
@@ -353,9 +355,12 @@ pub async fn pause_on(
     until: Option<NaiveDate>,
 ) -> Result<HabitPauseReceipt, CommandError> {
     let id = resolve_habit(&app.engine.shared_state().load_full(), selector)?;
+    let day = app.config.resolved_day_calendar();
+    let pause =
+        until.map(|through| crate::commands::resolve_planned_pause(day, through, Utc::now()));
     match app
         .engine
-        .execute(StateCommand::PauseHabit { habit: id, until })
+        .execute(StateCommand::PauseHabit { habit: id, pause })
         .await?
     {
         CommandOutcome::Applied | CommandOutcome::NoOp => {

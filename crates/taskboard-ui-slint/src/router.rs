@@ -1330,6 +1330,13 @@ pub struct DispatchCtx {
     /// The pause editor's parsed inclusive date: `series.pause-commit`
     /// routes `PauseSeries` from it (`NoTarget` without one).
     pub pause_draft: Option<chrono::NaiveDate>,
+    /// The adapter's resolved day calendar (the time-storage reshape,
+    /// D-e15.1): the pause commits resolve the commanded span's
+    /// `until` instant through it (`through + 1`'s window-open; the
+    /// `from` instant rides `day_window.0`, the adapter-resolved
+    /// today-open). The picker's start FIELD is chunk 4's W-7 — the
+    /// ruled default start is today.
+    pub pause_calendar: Option<taskboard_domain::DayCalendar>,
     /// The conversion's quota draft (issue #506, D-2): the pattern's
     /// default mapping the adapter computed from the rule; consumed by
     /// the confirm dispatch.
@@ -1596,6 +1603,27 @@ pub(crate) fn route_consumes(id: ActionId) -> OneShotSet {
         A::BoardSelect => OneShotSet::default().board_target(),
         _ => OneShotSet::default(),
     }
+}
+
+/// The pause commits' adapter-side span resolution (D-e15.1): `from`
+/// = the adapter-resolved today-window open (`day_window.0` — the
+/// ruled default start; the picker's start FIELD is chunk 4's W-7),
+/// `until` = `through + 1`'s window-open instant through the adapter's
+/// calendar (the D4 morning-instant law). `None` = the calendar or the
+/// today-window has not been published (a pre-boot dispatch) — the
+/// commit reads as `NoTarget`, the same stale-arm law the one-shot
+/// drafts carry.
+#[must_use]
+fn resolve_planned_pause(
+    ctx: &DispatchCtx,
+    through: chrono::NaiveDate,
+) -> Option<taskboard_domain::PlannedPause> {
+    let calendar = ctx.pause_calendar?;
+    let from = ctx.day_window.map(|(start, _)| start)?;
+    Some(taskboard_domain::PlannedPause {
+        from,
+        until: calendar.day_first_instant(through.succ_opt()?),
+    })
 }
 
 /// The pure dispatch table. Every [`ActionId`] variant is matched —
@@ -1946,16 +1974,23 @@ impl ActionRouter {
                 None => DispatchOutcome::NoTarget,
             },
             ActionId::HabitPause => DispatchOutcome::UiEffect(UiEffect::HabitPauseOpen),
-            ActionId::HabitPauseCommit => match (ctx.habit_pause_target, ctx.pause_draft) {
-                (Some(habit), Some(until)) => DispatchOutcome::Command(StateCommand::PauseHabit {
-                    habit,
-                    until: Some(until),
-                }),
-                _ => DispatchOutcome::NoTarget,
-            },
+            ActionId::HabitPauseCommit => {
+                match ctx
+                    .habit_pause_target
+                    .zip(ctx.pause_draft)
+                    .and_then(|(habit, through)| {
+                        resolve_planned_pause(ctx, through).map(|pause| (habit, pause))
+                    }) {
+                    Some((habit, pause)) => DispatchOutcome::Command(StateCommand::PauseHabit {
+                        habit,
+                        pause: Some(pause),
+                    }),
+                    None => DispatchOutcome::NoTarget,
+                }
+            }
             ActionId::HabitResume => match ctx.habit_pause_target {
                 Some(habit) => {
-                    DispatchOutcome::Command(StateCommand::PauseHabit { habit, until: None })
+                    DispatchOutcome::Command(StateCommand::PauseHabit { habit, pause: None })
                 }
                 None => DispatchOutcome::NoTarget,
             },
@@ -2002,16 +2037,23 @@ impl ActionRouter {
             // toggle over the roster cursor is the adapter arm's (the
             // staged remove never dispatches engine-side here).
             ActionId::BreakRuleRemove => DispatchOutcome::UiEffect(UiEffect::BreakRuleRemoveArm),
-            ActionId::SeriesPauseCommit => match (ctx.series_target, ctx.pause_draft) {
-                (Some(head), Some(until)) => DispatchOutcome::Command(StateCommand::PauseSeries {
-                    head,
-                    until: Some(until),
-                }),
-                _ => DispatchOutcome::NoTarget,
-            },
+            ActionId::SeriesPauseCommit => {
+                match ctx
+                    .series_target
+                    .zip(ctx.pause_draft)
+                    .and_then(|(head, through)| {
+                        resolve_planned_pause(ctx, through).map(|pause| (head, pause))
+                    }) {
+                    Some((head, pause)) => DispatchOutcome::Command(StateCommand::PauseSeries {
+                        head,
+                        pause: Some(pause),
+                    }),
+                    None => DispatchOutcome::NoTarget,
+                }
+            }
             ActionId::SeriesResume => match ctx.series_target {
                 Some(head) => {
-                    DispatchOutcome::Command(StateCommand::PauseSeries { head, until: None })
+                    DispatchOutcome::Command(StateCommand::PauseSeries { head, pause: None })
                 }
                 None => DispatchOutcome::NoTarget,
             },
@@ -2574,6 +2616,7 @@ mod tests {
     }
 
     use super::*;
+    use chrono::{TimeZone as _, Utc};
     use taskboard_domain::{HabitId, TaskId};
     use uuid::Uuid;
 
@@ -2695,6 +2738,7 @@ mod tests {
             plan_target: None,
             series_target: None,
             pause_draft: None,
+            pause_calendar: None,
             convert_target: None,
             recur_edit_target: None,
             recur_draft_rule: None,
@@ -3690,21 +3734,34 @@ mod tests {
                 count,
             })
         );
-        // The confirm dispatches carry the drafts verbatim.
+        // The confirm dispatches carry the resolved span (the adapter
+        // law: `from` = the today-window open on the ctx's calendar,
+        // `until` = through + 1's window open).
         let head = TaskId::from_uuid(Uuid::now_v7());
         let pause = chrono::NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+        let calendar = taskboard_domain::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).unwrap(),
+        };
+        let today_open = Utc.with_ymd_and_hms(2026, 12, 15, 0, 0, 0).unwrap();
+        ctx.pause_calendar = Some(calendar);
+        ctx.day_window = Some((today_open, today_open));
         ctx.series_target = Some(head);
         ctx.pause_draft = Some(pause);
+        let through_open = Utc.with_ymd_and_hms(2026, 12, 25, 0, 0, 0).unwrap();
         assert_eq!(
             ActionRouter::dispatch(ActionId::SeriesPauseCommit, &ctx),
             DispatchOutcome::Command(StateCommand::PauseSeries {
                 head,
-                until: Some(pause),
+                pause: Some(taskboard_domain::PlannedPause {
+                    from: today_open,
+                    until: through_open,
+                }),
             })
         );
         assert_eq!(
             ActionRouter::dispatch(ActionId::SeriesResume, &ctx),
-            DispatchOutcome::Command(StateCommand::PauseSeries { head, until: None })
+            DispatchOutcome::Command(StateCommand::PauseSeries { head, pause: None })
         );
         ctx.convert_target = Some(taskboard_domain::habit::HabitTarget::PerWeek(
             taskboard_domain::NonZeroCount::new(3).unwrap(),

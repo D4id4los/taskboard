@@ -1420,7 +1420,7 @@ async fn paused_habit_arms_no_nudge_and_resume_re_arms() {
     // next tick (no stored arm state).
     let _ = h
         .handle
-        .execute(taskboard_domain::StateCommand::PauseHabit { habit, until: None })
+        .execute(taskboard_domain::StateCommand::PauseHabit { habit, pause: None })
         .await
         .expect("accepted");
     advance_both(&h.clock, 5).await;

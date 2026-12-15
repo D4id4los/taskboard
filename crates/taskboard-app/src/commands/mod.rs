@@ -950,7 +950,8 @@ fn domain_error_kind(err: &taskboard_domain::CommandError) -> &'static str {
         // only).
         D::UnknownHabitEvent(_) => "unknown-habit-event",
         D::InvalidHabitWindow { .. } => "invalid-habit-window",
-        D::InvalidHabitPause { .. } => "invalid-habit-pause",
+        D::InvalidPauseSpan => "invalid-pause-span",
+        D::PauseStartInThePast { .. } => "pause-start-in-the-past",
 
         // HF4 R-6: the daily habit's typed refusal (the field is a
         // weekly/monthly extension by construction).
@@ -3220,6 +3221,37 @@ pub(crate) fn resolve_live_board(
         _ => Err(CommandError::AmbiguousBoard {
             candidates: live.iter().map(|b| b.id.as_uuid().to_string()).collect(),
         }),
+    }
+}
+
+/// The pause verbs' adapter-side span resolution (the time-storage
+/// reshape, parent D19; the CLI's D-e15.3 patch): both instants resolve
+/// ONCE on the CLI's resolved calendar — `from` = today's window-open
+/// instant (the ruled default start; the whole-window grain makes it
+/// identical to "now"), `until` = the window-open instant after the
+/// picked through-day (the D4 morning-instant law). The engine derives
+/// the legacy through-date leg; a through-day before today refuses
+/// typed at the planner (`InvalidPauseSpan`).
+///
+/// # Panics
+///
+/// Only via `expect`: `through + 1` is unrepresentable at
+/// `chrono::NaiveDate::MAX` — a CLI-arg boundary that never occurs for
+/// a real through-date (the engine's own floor refuses years earlier).
+#[must_use]
+pub fn resolve_planned_pause(
+    day: taskboard_domain::days::DayCalendar,
+    through: chrono::NaiveDate,
+    now: chrono::DateTime<chrono::Utc>,
+) -> taskboard_domain::habit::PlannedPause {
+    let today = day.today(now);
+    taskboard_domain::habit::PlannedPause {
+        from: day.day_first_instant(today),
+        until: day.day_first_instant(
+            through
+                .succ_opt()
+                .expect("through + 1 day is representable"),
+        ),
     }
 }
 
