@@ -737,6 +737,28 @@ pub enum StateCommand {
         /// The verbatim row to restore (stamps included).
         entry: Box<crate::habit_time::HabitTimeEntry>,
     },
+    /// Restore one habit's pause triple — the span, the legacy
+    /// through-date, and the pause clock — exactly as captured
+    /// (field-scoped, never the whole row: a whole-row verbatim upsert
+    /// would revert concurrent non-pause field edits the per-field
+    /// clock guards protect). Synthesis-only (the
+    /// [`StateCommand::RestoreHabitEvent`] catalogue posture — planned
+    /// by the undo machinery, never a UI/CLI surface); **no
+    /// validation** — the restore posture: an undo is not a forward
+    /// intent, and the no-backdating floor is a forward law that would
+    /// otherwise refuse restoring every aged active posture.
+    RestoreHabitPause {
+        /// The habit whose pause triple restores.
+        habit: HabitId,
+        /// The restored span (`None` = the pre-pause resume posture).
+        pause: Option<crate::habit::PauseSpan>,
+        /// The restored legacy through-date.
+        paused_until: Option<chrono::NaiveDate>,
+        /// The restored pause clock (byte-exact, including the pre's
+        /// clock — a fresh stamp would forge a different stored fact,
+        /// the #900 law).
+        clock: chrono::DateTime<chrono::Utc>,
+    },
     /// Pause a habit over a commanded span (the `PauseSeries` twin,
     /// issue #958; the time-storage reshape, parent D19): covered
     /// windows are transparent in the streak walk (no miss, no

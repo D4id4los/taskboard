@@ -2472,10 +2472,11 @@ fn not_undoable_heads_refuse_and_name_the_reason() {
             NotUndoableReason::TrackingSurface
         ))
     ));
-    // Habit policy (DELIBERATE DELTA, 2026-11-27 #1519: the D24/D25
-    // HabitSurface fences are DELETED — the absent-window adjust now
-    // journals and undoes exactly; the policy fence survives on
-    // `PauseHabit`, whose change mask has no `paused_until` leg).
+    // Habit policy (DELIBERATE DELTA, 2026-11-27 #1519, amended
+    // 2026-12-15 chunk 2 D-e10: the pause arm LEFT the fence — the
+    // triple restores through RestoreHabitPause; the fence keeps
+    // EXACTLY the convert composites, the seam verbs whose inverse is
+    // unexpressible in the one-inverse-command synthesis).
     h.exec(&StateCommand::CreateHabit {
         board,
         title: "habit".into(),
@@ -2490,23 +2491,25 @@ fn not_undoable_heads_refuse_and_name_the_reason() {
         )),
     })
     .expect("the pause applies");
-    assert!(matches!(
-        h.exec(&StateCommand::Undo),
-        Err(CommandError::TargetNotUndoable(
-            NotUndoableReason::HabitPolicy
-        ))
-    ));
+    // The pause undoes to the pre-pause posture (the reclassification
+    // is pinned in full by undo_of_a_pause_restores_the_previous_posture).
+    h.exec(&StateCommand::Undo).expect("the pause undoes");
+    assert_eq!(h.disk.habits.habits[&habit].paused_until, None);
+    assert_eq!(h.disk.habits.habits[&habit].pause_span, None);
     // (`DeleteStack` left the restore-class family in #356's D-1
     // reclassification; #901 moved `DeleteLabel`/`DeleteTimeEntry`/
     // `DeleteHabit` to `PreImages` too — their heads now undo through
     // the restore machinery, pinned by the restore-family tests. The
     // retired `RestoreClass` reason's decode path is pinned by
     // `a_retired_restore_class_reason_still_refuses_with_its_recorded_reason`.)
-    // The head never moved through all the refusals.
+    // The habit create (the roster's last seed) is the line's head:
+    // the pause's own undo moved the head back onto its parent — the
+    // refusal walk leaves the line on the last undoable seed, one
+    // entry behind the line's tip.
     assert_eq!(
         h.journal.head,
-        Some(h.journal.entries.last().unwrap().id),
-        "a refusal does not advance the line"
+        h.journal.entries.last().unwrap().parent,
+        "the walk lands on the pause's parent (the last seed)"
     );
 }
 
@@ -3497,6 +3500,128 @@ fn recur_task(h: &mut Harness, title: &str) -> (crate::ids::TaskId, crate::recur
     })
     .expect("rule set");
     (task, rule)
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // the three postures are one contract
+fn undo_of_a_pause_restores_the_previous_posture() {
+    // Chunk 2, D-e10 (parent D11.vi/D20/R-7): the pause journals its
+    // pre-images and the inverse restores the pre-pause TRIPLE
+    // field-scoped — none/scheduled/active alike, byte-exact including
+    // the pre's clock (a fresh stamp or a re-derived through-date
+    // would forge a different stored fact, the #900 law).
+    let mut h = Harness::new();
+    let board = h.board();
+    let CommandOutcome::HabitCreated(habit) = h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "Stretch".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("habit created")
+    else {
+        panic!("expected HabitCreated");
+    };
+    let day = Harness::day();
+    let ws = |d: chrono::NaiveDate| crate::days::window_start(d, day.day_start_time, day.offset);
+    let minted_today = |from: chrono::NaiveDate, through: chrono::NaiveDate| {
+        Some(crate::habit::PlannedPause {
+            from: ws(from),
+            until: ws(through.succ_opt().expect("in range")),
+        })
+    };
+    let clock_today = chrono::Utc.timestamp_opt(h.now, 0).unwrap().date_naive();
+    let triple_of = |disk: &crate::persistence::PersistedState| {
+        let row = &disk.habits.habits[&habit];
+        (
+            row.pause_span.clone(),
+            row.paused_until,
+            row.clocks.paused_until,
+        )
+    };
+
+    // NONE -> SCHEDULED: undo restores the unpaused posture byte-exact.
+    let pre_none = triple_of(&h.disk);
+    h.exec(&StateCommand::PauseHabit {
+        habit,
+        pause: minted_today(clock_today, clock_today + chrono::Duration::days(7)),
+    })
+    .expect("the scheduled pause applies");
+    let scheduled_facts = h.journal.entries.last().unwrap().facts.clone();
+    assert!(
+        matches!(scheduled_facts, crate::journal::UndoFacts::PreImages { .. }),
+        "the pause journals PreImages (the HabitPolicy fence keeps only the convert composites)"
+    );
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert_eq!(
+        triple_of(&h.disk),
+        pre_none,
+        "the none posture restores exact"
+    );
+
+    // SCHEDULED -> ACTIVE-ish (a different span): undo restores the
+    // scheduled posture byte-exact — span, through-date AND clock.
+    h.exec(&StateCommand::PauseHabit {
+        habit,
+        pause: minted_today(clock_today, clock_today + chrono::Duration::days(3)),
+    })
+    .expect("the first pause applies");
+    let pre_scheduled = triple_of(&h.disk);
+    h.exec(&StateCommand::PauseHabit {
+        habit,
+        pause: minted_today(clock_today, clock_today + chrono::Duration::days(30)),
+    })
+    .expect("the edit applies");
+    assert_ne!(
+        triple_of(&h.disk),
+        pre_scheduled,
+        "the edit moved the triple"
+    );
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert_eq!(
+        triple_of(&h.disk),
+        pre_scheduled,
+        "the scheduled posture restores byte-exact (clock included)"
+    );
+
+    // ACTIVE -> the aged-from extension: age the clock one day, then
+    // extend with the stored (now aged) from UNCHANGED — the D-e5
+    // exception passes the command and the undo restores the active
+    // posture byte-exact.
+    h.exec(&StateCommand::PauseHabit {
+        habit,
+        pause: minted_today(clock_today, clock_today + chrono::Duration::days(4)),
+    })
+    .expect("the active pause applies");
+    let pre_active = triple_of(&h.disk);
+    let aged_from = pre_active
+        .0
+        .as_ref()
+        .map(|span| span.from)
+        .expect("active span");
+    // Age one day: the stored from's date is now before today.
+    h.now += 60 * 60 * 24;
+    let aged_today = chrono::Utc.timestamp_opt(h.now, 0).unwrap().date_naive();
+    assert!(
+        day.calendar_date(aged_from) < aged_today,
+        "the fixture actually aged (the exception's precondition)"
+    );
+    h.exec(&StateCommand::PauseHabit {
+        habit,
+        pause: Some(crate::habit::PlannedPause {
+            from: aged_from,
+            until: ws(aged_today + chrono::Duration::days(40)),
+        }),
+    })
+    .expect("the aged-start extension applies (the D-e5 exception)");
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert_eq!(
+        triple_of(&h.disk),
+        pre_active,
+        "the active posture restores byte-exact (aged from included)"
+    );
 }
 
 #[test]
