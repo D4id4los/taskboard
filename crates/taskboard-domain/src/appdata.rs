@@ -967,12 +967,15 @@ impl Serialize for TimeEntryRecord {
     }
 }
 
-/// One board's habit tracker definition, or its deletion tombstone, or a
-/// shape this version does not model (preserved verbatim, never folded —
-/// D-S2's materialization rule). Board-level section keyed by the habit
-/// UUID (DR-6 §4.5); the document belongs to one remote board, so no
-/// `board` rides the wire (D-H11 — the fold stamps the locally-bound
-/// board).
+/// One board's habit tracker definition, its deletion tombstone, its
+/// target-board move fact, or a shape this version does not model
+/// (preserved verbatim, never folded — D-S2's materialization rule).
+/// Board-level section keyed by the habit UUID (DR-6 §4.5); the
+/// document belongs to one remote board, so no `board` rides a `Live`
+/// row (D-H11 — the fold stamps the locally-bound board). #1766 D4
+/// supersedes that law for the move fact alone: a `Moved` record
+/// carries the target board deliberately; `Live` rows still carry
+/// none.
 // clippy::large_enum_variant: HF4's field family pushes the `Live`
 // definition row past the lint's ratio against `Verbatim(Value)`.
 // Boxing `Verbatim` alone would diverge this record enum from its
@@ -984,8 +987,10 @@ pub enum HabitRecord {
     /// `{ "title": str, "description": str, "target": HabitTarget,
     /// "order": i64, "anchor_time": "HH:MM:SS"|null,
     /// "anchor_day": AnchorDay|null, "clocks": HabitClocks,
-    /// "continued_from": uuid|null }` — the whole row, all seven
-    /// embedded clocks riding it (they are the row's competition data).
+    /// "continued_from": uuid|null }` — the whole row, all eleven
+    /// embedded clock slots riding it (ten of them — all but the
+    /// board slot — are the row's competition data; the board stamp
+    /// duels per-leg, never in the row competition).
     /// `description`/`anchor_day` serialize always (the `title`/`order`
     /// shape) but decode with defaults — an older device's row decodes
     /// to `""`/`None` (additive default-absent law, D3).
@@ -1022,15 +1027,29 @@ pub enum HabitRecord {
         /// The tombstone's author (F1's `by` leg).
         by: Option<crate::ids::AuthorId>,
     },
+    /// `{ "moved_to": <board uuid>, "clock": rfc3339, "by": uuid|null }`
+    /// — the source board's section says this habit left for `to` at
+    /// `clock` (the `clocks.board` stamp that won, #1766 D4). All
+    /// payload legs are required on the wire except the optional
+    /// author; a row missing or failing to decode any required leg
+    /// demotes to `Verbatim` (the record has no partial-shape
+    /// history). Derived at flush time, never stored (D6).
+    Moved {
+        to: crate::ids::BoardId,
+        clock: DateTime<Utc>,
+        by: Option<crate::ids::AuthorId>,
+    },
     /// A shape this version does not model: preserved verbatim.
     Verbatim(Value),
 }
 
 impl HabitRecord {
     /// The row's competition clock: the **effective clock** — `max` of
-    /// the seven embedded clocks for a `Live` row, the tombstone's clock
-    /// otherwise; `None` for verbatim content (which the union never
-    /// orders against).
+    /// the ten contested-content clocks for a `Live` row (deliberately
+    /// **without** the `board` slot: the board stamp duels per-leg,
+    /// never in the row competition, #1766 W-2), a `Moved` row's
+    /// placement clock, the tombstone's clock otherwise; `None` for
+    /// verbatim content (which the union never orders against).
     #[must_use]
     pub fn competition_clock(&self) -> Option<DateTime<Utc>> {
         match self {
@@ -1047,7 +1066,7 @@ impl HabitRecord {
                     .max(clocks.reminder)
                     .max(clocks.deleted),
             ),
-            Self::Tombstone { clock, .. } => Some(*clock),
+            Self::Moved { clock, .. } | Self::Tombstone { clock, .. } => Some(*clock),
             Self::Verbatim(_) => None,
         }
     }
@@ -1056,7 +1075,7 @@ impl HabitRecord {
     #[must_use]
     pub const fn by(&self) -> Option<crate::ids::AuthorId> {
         match self {
-            Self::Live { by, .. } | Self::Tombstone { by, .. } => *by,
+            Self::Live { by, .. } | Self::Tombstone { by, .. } | Self::Moved { by, .. } => *by,
             Self::Verbatim(_) => None,
         }
     }
@@ -1073,6 +1092,23 @@ impl HabitRecord {
                 (serde_json::from_value(map["clock"].clone()), decode_by(map))
             {
                 return Self::Tombstone { clock, by };
+            }
+            return Self::Verbatim(raw);
+        }
+        // The `Moved` discriminator (#1766 W-1): `moved_to` present
+        // routes here — both required legs must decode, and an
+        // unparseable `by` demotes through `decode_by`'s Err leg. Any
+        // failure keeps the row `Verbatim` with the original value
+        // preserved (the tolerant boundary: never a document failure,
+        // never a silent rewrite — an old reader lands on this same
+        // `Verbatim` by construction, carrying neither key).
+        if map.contains_key("moved_to") {
+            if let (Ok(to), Ok(clock), Ok(by)) = (
+                serde_json::from_value(map["moved_to"].clone()),
+                serde_json::from_value(map.get("clock").cloned().unwrap_or(Value::Null)),
+                decode_by(map),
+            ) {
+                return Self::Moved { to, clock, by };
             }
             return Self::Verbatim(raw);
         }
@@ -1214,6 +1250,19 @@ impl Serialize for HabitRecord {
             }
             Self::Tombstone { clock, by } => {
                 let mut object = serde_json::json!({ "deleted": true, "clock": clock });
+                if let Some(map) = object.as_object_mut()
+                    && let Some(by) = by
+                {
+                    map.insert("by".into(), serde_json::to_value(by).unwrap_or(Value::Null));
+                }
+                object.serialize(serializer)
+            }
+            // The move fact's wire shape (W-1): `{moved_to, clock}` plus
+            // the conditional `by` (the Tombstone arm's shared author
+            // convention). No old-reader discriminator key — an old
+            // build demotes the row to a preserved `Verbatim`.
+            Self::Moved { to, clock, by } => {
+                let mut object = serde_json::json!({ "moved_to": to, "clock": clock });
                 if let Some(map) = object.as_object_mut()
                     && let Some(by) = by
                 {
@@ -1956,12 +2005,15 @@ fn union_time_entries(
 }
 
 /// Per-row effective-clock LWW over the `habits` section (DR-6 §4.5):
-/// a `Live` row competes on the `max` of its seven embedded clocks, a
-/// tombstone on its own clock — a delete after any edit wins, a newer
-/// edit resurrects. Deliberately the [`union_time_entries`] flavor
-/// (D-T11): **equal clocks resolve to the overlay** — the flush's
-/// just-stamped local writes must win the pull-side tie. Verbatim shapes
-/// are never ordered against and never displaced.
+/// a `Live` row competes on the `max` of its ten contested-content
+/// clocks (the board slot excluded — it duels per-leg, #1766 W-2), a
+/// `Moved` row on its placement clock, a tombstone on its own clock —
+/// a delete after any edit wins, a newer edit resurrects, a newer move
+/// fact displaces a stale source row. Deliberately the
+/// [`union_time_entries`] flavor (D-T11): **equal clocks resolve to
+/// the overlay** — the flush's just-stamped local writes must win the
+/// pull-side tie. Verbatim shapes are never ordered against and never
+/// displaced.
 fn union_habits(base: &mut BTreeMap<String, HabitRecord>, overlay: &BTreeMap<String, HabitRecord>) {
     for (key, overlay_row) in overlay {
         let winner = match base.get(key) {
@@ -2903,7 +2955,9 @@ fn habit_event_cutoff(today: chrono::NaiveDate) -> chrono::NaiveDate {
 /// [`HabitRecord::Live`] and tombstoned rows as
 /// [`HabitRecord::Tombstone { clock: clocks.deleted }`] — definitions
 /// carry no retention, because deletions must roam forever so
-/// late-adopting devices learn them. Foreign-board habits never emit.
+/// late-adopting devices learn them. Foreign-board habits never emit
+/// here — a re-homed habit's source-board move fact is derived (see
+/// [`moved_habit_records_for`]), never stored on the row.
 #[must_use]
 pub fn habits_for(
     habits: &BTreeMap<crate::ids::HabitId, crate::habit::Habit>,
@@ -2937,6 +2991,50 @@ pub fn habits_for(
                 }
             };
             (habit.id.as_uuid().to_string(), row)
+        })
+        .collect()
+}
+
+/// Derives the source board's `Moved` fact rows for the flush overlay
+/// (#1766 D6/W-7): a **live** habit re-homed off `board` (a real
+/// `clocks.board` stamp — the epoch default never derives) whose key
+/// the fetched base document still carries derives a
+/// `HabitRecord::Moved` row (`to` = `habit.board`, `clock` =
+/// `habit.clocks.board`) under its key, so peers — old readers
+/// included — learn the habit left. The base-membership gate
+/// (`base_resident` — the keys of the base document's `habits`
+/// section) is the section-growth bound: the derived set is
+/// `O(habits ever on the board)`, not `O(habits × boards)`, and a
+/// base that never carried the habit emits nothing (a device that
+/// never saw the habit on this board learns the move from the target
+/// board's `Live` row instead). The author leg is `habit.by.or(author)`,
+/// `habits_for`'s identity posture. Pure; both sync actors call this
+/// and insert into their overlay/section maps — neither re-implements
+/// the predicate.
+#[must_use]
+pub fn moved_habit_records_for(
+    habits: &BTreeMap<crate::ids::HabitId, crate::habit::Habit>,
+    board: crate::ids::BoardId,
+    base_resident: &std::collections::BTreeSet<String>,
+    author: Option<crate::ids::AuthorId>,
+) -> BTreeMap<String, HabitRecord> {
+    habits
+        .values()
+        .filter(|habit| {
+            habit.is_live()
+                && habit.board != board
+                && habit.clocks.board > DateTime::<Utc>::UNIX_EPOCH
+                && base_resident.contains(&habit.id.as_uuid().to_string())
+        })
+        .map(|habit| {
+            (
+                habit.id.as_uuid().to_string(),
+                HabitRecord::Moved {
+                    to: habit.board,
+                    clock: habit.clocks.board,
+                    by: habit.by.or(author),
+                },
+            )
         })
         .collect()
 }
@@ -6564,6 +6662,234 @@ mod habit_section_tests {
             matches!(&merged[&k], HabitLogRecord::Entry { count: 7, .. }),
             "the newer overlay row wins"
         );
+    }
+
+    // ---- chunk 3 (#1766): the `Moved` wire record ---------------------------
+
+    /// A target-board move fact row for habit uuid `1` (the source
+    /// section's derived shape, D4/W-1).
+    fn moved_row(to: u128, stamp: i64, by: Option<crate::ids::AuthorId>) -> HabitRecord {
+        HabitRecord::Moved {
+            to: BoardId::from(uuid::Uuid::from_u128(to)),
+            clock: ts(stamp),
+            by,
+        }
+    }
+
+    #[test]
+    fn moved_record_round_trips() {
+        let row = moved_row(
+            0xB2,
+            300,
+            Some(crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0xA))),
+        );
+        let json = serde_json::to_value(&row).unwrap();
+        let map = json.as_object().unwrap();
+        assert_eq!(map.len(), 3, "exactly the moved_to/clock/by payload");
+        assert_eq!(
+            map["moved_to"],
+            serde_json::json!(uuid::Uuid::from_u128(0xB2).to_string())
+        );
+        assert_eq!(map["clock"], serde_json::json!("1970-01-01T00:05:00Z"));
+        assert_eq!(
+            map["by"],
+            serde_json::json!(uuid::Uuid::from_u128(0xA).to_string())
+        );
+        let decoded: HabitRecord = serde_json::from_value(json).unwrap();
+        assert_eq!(decoded, row);
+        assert_eq!(decoded.by(), row.by(), "the by accessor arms the variant");
+    }
+
+    #[test]
+    fn moved_record_round_trips_without_author() {
+        let row = moved_row(0xB2, 300, None);
+        let json = serde_json::to_value(&row).unwrap();
+        let map = json.as_object().unwrap();
+        assert_eq!(map.len(), 2, "the authorless shape omits the by key");
+        assert!(!map.contains_key("by"));
+        let decoded: HabitRecord = serde_json::from_value(json).unwrap();
+        assert!(matches!(&decoded, HabitRecord::Moved { by: None, .. }));
+        assert_eq!(decoded, row);
+    }
+
+    #[test]
+    fn moved_row_carries_no_old_reader_discriminator_keys() {
+        // The two structural facts that route a pre-chunk-3 reader's
+        // tolerant decode (deserialize_verbatim) to a preserved
+        // `Verbatim`: the row is neither a Tombstone (`deleted`) nor a
+        // `Live` row (whose `title` is the tuple's first required leg).
+        // The demote itself lives in the old binary; this pins its
+        // preconditions on this build's emission.
+        let json = serde_json::to_value(moved_row(0xB2, 300, None)).unwrap();
+        let map = json.as_object().unwrap();
+        assert!(!map.contains_key("deleted"), "not a Tombstone");
+        assert!(!map.contains_key("title"), "not a Live row");
+    }
+
+    #[test]
+    fn malformed_moved_row_demotes_verbatim_preserving_bytes() {
+        // A present-but-undecodable `moved_to`, a missing `clock`, and
+        // decode_by's unparseable-`by` Err leg each demote the row to a
+        // byte-preserving `Verbatim` — the tolerant boundary, never a
+        // document failure, never a silent rewrite.
+        let bad_to = serde_json::json!({
+            "moved_to": "not-a-uuid",
+            "clock": "1970-01-01T00:05:00Z",
+        });
+        let decoded: HabitRecord = serde_json::from_value(bad_to.clone()).unwrap();
+        assert_eq!(decoded, HabitRecord::Verbatim(bad_to));
+
+        let missing_clock = serde_json::json!({
+            "moved_to": uuid::Uuid::from_u128(0xB2).to_string(),
+        });
+        let decoded: HabitRecord = serde_json::from_value(missing_clock.clone()).unwrap();
+        assert_eq!(decoded, HabitRecord::Verbatim(missing_clock));
+
+        let bad_by = serde_json::json!({
+            "moved_to": uuid::Uuid::from_u128(0xB2).to_string(),
+            "clock": "1970-01-01T00:05:00Z",
+            "by": "junk",
+        });
+        let decoded: HabitRecord = serde_json::from_value(bad_by.clone()).unwrap();
+        assert_eq!(decoded, HabitRecord::Verbatim(bad_by));
+    }
+
+    #[test]
+    fn moved_row_union_lww_displaces_stale_source_row() {
+        // The placement clock makes `Moved` a competing row (the
+        // competition_clock arm's lowest-layer owner): a newer `Moved`
+        // displaces an older stale `Live` row for the same key, an
+        // older `Moved` loses to a newer `Live` row, and a `Verbatim`
+        // row is never displaced (the old-build relay-preservation
+        // guard — the moved fact survives an old build's re-flush).
+        let uuid = uuid::Uuid::from_u128(1).to_string();
+        let base = [(uuid.clone(), live_row(100))].into_iter().collect();
+        let overlay = [(uuid.clone(), moved_row(0xB2, 200, None))]
+            .into_iter()
+            .collect();
+        let mut merged = base;
+        union_habits(&mut merged, &overlay);
+        assert!(matches!(&merged[&uuid], HabitRecord::Moved { .. }));
+
+        let base = [(uuid.clone(), moved_row(0xB2, 100, None))]
+            .into_iter()
+            .collect();
+        let overlay = [(uuid.clone(), live_row(200))].into_iter().collect();
+        let mut merged = base;
+        union_habits(&mut merged, &overlay);
+        assert!(matches!(&merged[&uuid], HabitRecord::Live { .. }));
+
+        let verbatim = serde_json::json!({ "future_shape": true });
+        let base = [(uuid.clone(), HabitRecord::Verbatim(verbatim.clone()))]
+            .into_iter()
+            .collect();
+        let overlay = [(uuid.clone(), moved_row(0xB2, 300, None))]
+            .into_iter()
+            .collect();
+        let mut merged = base;
+        union_habits(&mut merged, &overlay);
+        assert_eq!(&merged[&uuid], &HabitRecord::Verbatim(verbatim));
+    }
+
+    #[test]
+    fn moved_habit_records_for_derives_the_off_board_fact_row() {
+        // W-7's predicate, positive leg: a live habit re-homed OFF the
+        // emitting board (a real `clocks.board` stamp) whose key the
+        // base carries derives `Moved { to, clock, by }`; the row's
+        // author leg is `habit.by.or(author)`.
+        let habit = habit(1, 0xB2, false, 100);
+        let habits = [(habit.id, habit.clone())].into_iter().collect();
+        let resident = [habit.id.as_uuid().to_string()].into_iter().collect();
+        // The stored author wins over the context author.
+        let mut authored = habit.clone();
+        authored.by = Some(crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0xA)));
+        let authored: BTreeMap<_, _> = [(authored.id, authored)].into_iter().collect();
+        let derived = moved_habit_records_for(
+            &authored,
+            BoardId::from(uuid::Uuid::from_u128(0xB1)),
+            &resident,
+            Some(crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0xF))),
+        );
+        let Some(HabitRecord::Moved { to, clock, by }) =
+            derived.get(&habit.id.as_uuid().to_string())
+        else {
+            panic!("the re-homed resident row derives its move fact");
+        };
+        assert_eq!(to.as_uuid(), uuid::Uuid::from_u128(0xB2));
+        assert_eq!(*clock, ts(100));
+        assert_eq!(
+            *by,
+            Some(crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0xA)))
+        );
+        // The identity-less row falls back to the context author.
+        let derived = moved_habit_records_for(
+            &habits,
+            BoardId::from(uuid::Uuid::from_u128(0xB1)),
+            &resident,
+            Some(crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0xF))),
+        );
+        assert!(matches!(
+            derived.get(&habit.id.as_uuid().to_string()),
+            Some(HabitRecord::Moved { by: Some(_), .. })
+        ));
+    }
+
+    #[test]
+    fn moved_habit_records_for_gates_on_liveness_stamp_and_residency() {
+        // W-7's predicate, negative legs: an on-board habit, an epoch
+        // stamp, a tombstoned row, and a base-absent key each derive
+        // nothing (the D6 bound — section growth stays O(habits ever
+        // on the board)).
+        let moved = habit(1, 0xB2, false, 100);
+        let mut epoch_stamp = habit(2, 0xB2, false, 100);
+        epoch_stamp.clocks.board = DateTime::<Utc>::UNIX_EPOCH;
+        let deleted = habit(3, 0xB2, true, 100);
+        let habits: BTreeMap<_, _> = [
+            (moved.id, moved.clone()),
+            (epoch_stamp.id, epoch_stamp.clone()),
+            (deleted.id, deleted.clone()),
+        ]
+        .into_iter()
+        .collect();
+        let resident: BTreeSet<String> = [
+            moved.id.as_uuid().to_string(),
+            epoch_stamp.id.as_uuid().to_string(),
+            deleted.id.as_uuid().to_string(),
+        ]
+        .into_iter()
+        .collect();
+        let derived = moved_habit_records_for(
+            &habits,
+            BoardId::from(uuid::Uuid::from_u128(0xB1)),
+            &resident,
+            None,
+        );
+        assert!(matches!(
+            derived.get(&moved.id.as_uuid().to_string()),
+            Some(HabitRecord::Moved { .. })
+        ));
+        assert!(!derived.contains_key(&epoch_stamp.id.as_uuid().to_string()));
+        assert!(!derived.contains_key(&deleted.id.as_uuid().to_string()));
+
+        // The residency gate: the same habit on a base that never
+        // carried it derives nothing.
+        let empty: BTreeSet<String> = BTreeSet::new();
+        let derived = moved_habit_records_for(
+            &habits,
+            BoardId::from(uuid::Uuid::from_u128(0xB1)),
+            &empty,
+            None,
+        );
+        assert!(derived.is_empty());
+
+        // An on-board habit never derives its own move fact.
+        let derived = moved_habit_records_for(
+            &habits,
+            BoardId::from(uuid::Uuid::from_u128(0xB2)),
+            &resident,
+            None,
+        );
+        assert!(derived.is_empty());
     }
 
     // ---- T-3: tombstone races (P-2) ------------------------------------------

@@ -1360,28 +1360,43 @@ pub fn fold_habit_time_entries(
 /// [`TrackingFoldChanges`] pattern).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HabitFoldChanges {
-    /// Habits adopted wholesale, or tombstoned locally.
+    /// Habits adopted wholesale, tombstoned locally, or re-homed by a
+    /// board-leg win (#1766 W-3/W-4 — a re-home persists and re-emits
+    /// even when no content leg adopted).
     pub upserts: Vec<crate::habit::Habit>,
 }
 
 /// The sidecar document fold for the board-level `habits` section
 /// (DR-6 §4.5, recipe step 8 — the [`fold_time_entries`] shape). Keyed
 /// by the habit UUID; per-row LWW on the **effective clock** (the
-/// `max` of the seven embedded clocks, the union's competition clock):
+/// `max` of the ten contested-content clocks — the board slot excluded,
+/// #1766 W-2 — the union's competition clock):
 ///
-/// - A live `Live` row adopts **wholesale** (all fields, all seven
-///   clocks) iff its effective clock is strictly newer than local's;
-///   equal/older leaves local standing. Adoption **resurrects** a
-///   locally-deleted habit — the wire emits `Live` only for a live
-///   habit, so the row is the sender's liveness claim (the union's
-///   newer-live-beats-older-tombstone property, fold side). A
-///   locally-unknown habit adopts
+/// - A live `Live` row adopts **wholesale** (all fields, all clock
+///   slots) iff its effective clock is strictly newer than local's;
+///   equal/older leaves local standing — but the row's **board leg**
+///   duels independently in both arms (#1766 D5.1/W-3: the strictly
+///   newer `(clocks.board, by)` tuple re-homes the habit to the
+///   section's board, whether the row's content won or lost). An epoch
+///   row stamp never beats a real local one, and the wholesale clone
+///   never clobbers a real local stamp with the row's epoch default.
+///   Adoption **resurrects** a locally-deleted habit — the wire emits
+///   `Live` only for a live habit, so the row is the sender's liveness
+///   claim (the union's newer-live-beats-older-tombstone property,
+///   fold side). A locally-unknown habit adopts
 ///   the row verbatim with `board` = the document's locally-bound board
-///   (the fold stamps it — no `board` rides the wire, D-H11).
+///   (the fold stamps it — no `board` rides a `Live` row, D-H11).
 /// - A `Tombstone` tombstones a **live** local habit iff strictly newer
 ///   than its `clocks.deleted`; an already-deleted local never
 ///   re-stamps; an unknown habit ignores it entirely — no shell
 ///   materialization (D-H6: a bare tombstone carries nothing to adopt).
+/// - A `Moved` row re-homes a **live** local habit iff the placement
+///   stamp `(clock, by)` strictly wins the board-leg duel (#1766
+///   D5.2/W-4); unknown habits import nothing (no orphan — D-H6's
+///   symmetry) and a tombstoned local ignores it (delete dominates a
+///   concurrent move). No target-liveness validation: the sender's
+///   planner validated at command time, and refusing an adoption whose
+///   target row is locally stale would strand the habit (W-4).
 /// - [`crate::appdata::HabitRecord::Verbatim`] rows never fold.
 pub fn fold_habits(
     habits: &mut crate::habit::HabitState,
@@ -1410,18 +1425,22 @@ pub fn fold_habits(
                 continued_from,
                 by,
             } => {
-                let crate::appdata::HabitRecord::Live {
-                    clocks: row_clocks, ..
-                } = row
-                else {
-                    unreachable!("the outer match arm is Live");
-                };
-                let row_clock = effective_clock_of(row_clocks);
+                let row_clock = effective_clock_of(clocks);
                 match habits.habits.get_mut(&id) {
                     // Tuple duel on the effective clock (D-BF2); the
                     // local leg is the stored slot, and the strict
                     // direction keeps local at a full-tuple tie.
                     Some(local) if (row_clock, *by) > (effective_clock(local), local.by) => {
+                        // The board leg duels against the PRE-clone
+                        // stamp pair (W-3's capture): the wholesale
+                        // clone below replaces `clocks.board`/`by` with
+                        // the row's. A win keeps the clone's row stamp
+                        // and claims the section's board; a loss
+                        // restores the local stamp — the row's epoch
+                        // board stamp must never clobber a real one
+                        // (§0b property (a)).
+                        let pre_clone = (local.clocks.board, local.by);
+                        let board_leg_won = board_leg_wins(clocks.board, *by, pre_clone);
                         local.title.clone_from(title);
                         local.description.clone_from(description);
                         local.target = *target;
@@ -1437,9 +1456,23 @@ pub fn fold_habits(
                         // newer-live-beats-older-tombstone property, fold
                         // side).
                         local.deleted = false;
+                        if board_leg_won {
+                            local.board = board;
+                        } else {
+                            local.clocks.board = pre_clone.0;
+                        }
                         changes.upserts.push(local.clone());
                     }
-                    Some(_) => {} // local stands (equal/older)
+                    // Local stands on content (equal/older) — the board
+                    // leg still duels (W-3's lost arm, the convergence
+                    // load-bearer): a strictly newer placement claim
+                    // re-homes and re-emits even when no content leg
+                    // adopted.
+                    Some(local) => {
+                        if adopt_board_leg(local, board, clocks.board, *by) {
+                            changes.upserts.push(local.clone());
+                        }
+                    }
                     None => {
                         let adopted = crate::habit::Habit {
                             id,
@@ -1476,19 +1509,77 @@ pub fn fold_habits(
                     changes.upserts.push(local.clone());
                 }
             }
+            // The move fact's application (W-4): a strictly newer
+            // placement claim re-homes a live local habit; unknown
+            // habits import nothing (no orphan materialization) and a
+            // tombstoned local ignores the row (delete dominates a
+            // concurrent move — a strictly newer `Live` row still
+            // resurrects through the wholesale arm). No
+            // target-liveness validation: refusing would strand the
+            // habit on the devices whose target row is stale (W-4).
+            crate::appdata::HabitRecord::Moved { to, clock, by } => {
+                if let Some(local) = habits.habits.get_mut(&id)
+                    && local.is_live()
+                    && adopt_board_leg(local, *to, *clock, *by)
+                {
+                    changes.upserts.push(local.clone());
+                }
+            }
             crate::appdata::HabitRecord::Verbatim(_) => {}
         }
     }
     changes
 }
 
+/// The board-leg duel predicate (#1766 W-3b — ADR 0004's clocked-duel
+/// law applied to the placement leg): the remote claim wins iff its
+/// `(stamp, author)` tuple is strictly newer; a full tie keeps local.
+/// `local` names the standing stamp pair to duel against, captured
+/// explicitly so the wholesale-adoption arm can duel against its
+/// PRE-clone pair (the clone replaces both legs).
+fn board_leg_wins(
+    stamp: chrono::DateTime<chrono::Utc>,
+    by: Option<crate::ids::AuthorId>,
+    local: (chrono::DateTime<chrono::Utc>, Option<crate::ids::AuthorId>),
+) -> bool {
+    (stamp, by) > local
+}
+
+/// The unified board-leg adoption triple (#1766 W-3a): claim, stamp,
+/// and author write together — the stamp's author and the moved row's
+/// author are the same fact (F1's `by` leg), so the duel's tiebreak
+/// state must not depend on which arm adopted. The `by` write follows
+/// the Tombstone arm's precedent. Returns whether the duel was won;
+/// the caller pushes the upsert.
+fn adopt_board_leg(
+    local: &mut crate::habit::Habit,
+    claim: crate::ids::BoardId,
+    stamp: chrono::DateTime<chrono::Utc>,
+    by: Option<crate::ids::AuthorId>,
+) -> bool {
+    if board_leg_wins(stamp, by, (local.clocks.board, local.by)) {
+        local.board = claim;
+        local.clocks.board = stamp;
+        local.by = by;
+        true
+    } else {
+        false
+    }
+}
+
 /// A habit's competition clock — the same effective clock the union
-/// competes rows on (`max` of the seven embedded clocks; the tombstone
-/// slot is one of them, so a tombstoned local's delete time defends).
+/// competes rows on (`max` of the ten contested-content clock slots;
+/// the tombstone slot is one of them, so a tombstoned local's delete
+/// time defends; the board slot is deliberately not — the board stamp
+/// duels per-leg, never in the row competition, #1766 W-2).
 fn effective_clock(habit: &crate::habit::Habit) -> chrono::DateTime<chrono::Utc> {
     effective_clock_of(&habit.clocks)
 }
 
+/// The row's competition clock (the union's law, mirrored): the `max`
+/// of the ten contested-content slots — deliberately **without**
+/// `clocks.board`; the board stamp duels per-leg, never in the row
+/// competition (#1766 W-2).
 fn effective_clock_of(clocks: &crate::habit::HabitClocks) -> chrono::DateTime<chrono::Utc> {
     clocks
         .title
@@ -7612,6 +7703,7 @@ mod habit_fold_tests {
     use crate::ids::{BoardId, HabitId};
     use crate::merge_testutil::BASE;
     use chrono::TimeZone;
+    use proptest::prelude::*;
 
     fn ts(secs: i64) -> chrono::DateTime<chrono::Utc> {
         chrono::Utc.timestamp_opt(secs, 0).unwrap()
@@ -7668,6 +7760,709 @@ mod habit_fold_tests {
         chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap()
     }
 
+    // ---- chunk 3 (#1766): the board-leg duel + the Moved application ----
+
+    fn board(raw: u128) -> BoardId {
+        BoardId::from(uuid::Uuid::from_u128(raw))
+    }
+
+    /// Content clocks all at `content`, the placement slot at
+    /// `board_stamp` — the two legs a fold duel reads independently.
+    fn clocks_with_board(content: i64, board_stamp: i64) -> HabitClocks {
+        let mut clocks = HabitClocks::all(ts(content));
+        clocks.board = ts(board_stamp);
+        clocks
+    }
+
+    fn live_row_with(
+        content: i64,
+        board_stamp: i64,
+        title: &str,
+        by: Option<crate::ids::AuthorId>,
+    ) -> HabitRecord {
+        HabitRecord::Live {
+            title: title.to_owned(),
+            description: String::new(),
+            target: HabitTarget::PerDay(NonZeroCount::new(3).unwrap()),
+            order: 1,
+            anchor_time: None,
+            anchor_day: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: clocks_with_board(content, board_stamp),
+            continued_from: None,
+            by,
+            paused_until: None,
+        }
+    }
+
+    fn moved_row(to: u128, stamp: i64, by: Option<crate::ids::AuthorId>) -> HabitRecord {
+        HabitRecord::Moved {
+            to: board(to),
+            clock: ts(stamp),
+            by,
+        }
+    }
+
+    fn state_with(local: &Habit) -> HabitState {
+        HabitState {
+            habits: [(local.id, local.clone())].into_iter().collect(),
+            time_log: std::collections::BTreeMap::default(),
+            events: std::collections::BTreeMap::default(),
+        }
+    }
+
+    /// D5.1's won arm: the whole row won AND the board leg won — board,
+    /// stamp, and author adopt together.
+    #[test]
+    fn fold_adopts_board_when_row_board_clock_wins() {
+        let local = habit(1, 800, 100, false);
+        let mut state = state_with(&local);
+        let rows = [(
+            local.id.as_uuid().to_string(),
+            live_row_with(300, 300, "moved content", Some(author(0xA))),
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &rows, board(900));
+        let adopted = &state.habits[&local.id];
+        assert_eq!(
+            adopted.board,
+            board(900),
+            "the section's board claim adopts"
+        );
+        assert_eq!(
+            adopted.clocks.board,
+            ts(300),
+            "the row's placement stamp rides"
+        );
+        assert_eq!(adopted.by, Some(author(0xA)), "the placement author adopts");
+        assert_eq!(adopted.title, "moved content", "the content leg adopts");
+        assert_eq!(changes.upserts.len(), 1);
+    }
+
+    /// §0b property (a): the row wins the whole-row duel with an epoch
+    /// board stamp — the pre-clone stamp survives the wholesale clone's
+    /// restore, and the section's board is never claimed.
+    #[test]
+    fn fold_epoch_board_stamp_never_adopted_over_real_stamp() {
+        let mut local = habit(1, 800, 100, false);
+        local.clocks.board = ts(300); // a real stamp newer than the content
+        let mut state = state_with(&local);
+        let rows = [(
+            local.id.as_uuid().to_string(),
+            live_row_with(200, 0, "newer content", None), // epoch board stamp
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &rows, board(900));
+        let adopted = &state.habits[&local.id];
+        assert_eq!(adopted.title, "newer content", "the content duel is won");
+        assert_eq!(
+            adopted.board, local.board,
+            "an epoch stamp never claims the section's board"
+        );
+        assert_eq!(
+            adopted.clocks.board,
+            ts(300),
+            "the clone's epoch stamp never clobbers the real one"
+        );
+        assert_eq!(changes.upserts.len(), 1);
+    }
+
+    /// The lost-arm duel (W-3, the convergence load-bearer): newer
+    /// local content wins the whole-row duel, an epoch local stamp
+    /// loses to the row's real placement stamp — the habit re-homes
+    /// with the unified triple and re-emits WITHOUT adopting the row's
+    /// content. Removing the lost-arm duel fails this test.
+    #[test]
+    fn fold_board_leg_adopts_when_whole_row_loses() {
+        let mut local = habit(1, 800, 500, false);
+        local.clocks.board = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
+        let title = local.title.clone();
+        let mut state = state_with(&local);
+        let rows = [(
+            local.id.as_uuid().to_string(),
+            live_row_with(200, 300, "older content", Some(author(0xA))),
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &rows, board(900));
+        let adopted = &state.habits[&local.id];
+        assert_eq!(adopted.title, title, "the older content never adopts");
+        assert_eq!(adopted.clocks.title, ts(500), "content clocks stand");
+        assert_eq!(
+            adopted.board,
+            board(900),
+            "the strictly newer placement re-homes through the lost arm"
+        );
+        assert_eq!(adopted.clocks.board, ts(300), "the placement stamp adopts");
+        assert_eq!(adopted.by, Some(author(0xA)), "the placement author adopts");
+        assert_eq!(changes.upserts.len(), 1, "a re-home must re-emit");
+    }
+
+    /// The strict duel: an equal `(clock, by)` tuple never adopts — in
+    /// BOTH arms (a tie-flip would silently resurrect old boards).
+    #[test]
+    fn fold_equal_board_stamp_is_noop() {
+        // Won arm: the content leg adopted, the tied board leg kept
+        // local's board claim.
+        let mut local = habit(1, 800, 100, false);
+        local.clocks.board = ts(300);
+        local.by = Some(author(0xA));
+        let mut state = state_with(&local);
+        let rows = [(
+            local.id.as_uuid().to_string(),
+            live_row_with(200, 300, "newer content", Some(author(0xA))),
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &rows, board(900));
+        assert_eq!(
+            state.habits[&local.id].board,
+            board(800),
+            "a tied stamp keeps local's board"
+        );
+        assert_eq!(state.habits[&local.id].clocks.board, ts(300));
+        assert_eq!(changes.upserts.len(), 1, "the content leg adopted");
+
+        // Lost arm: equal tuple on both legs — nothing changes.
+        let mut other = habit(2, 800, 500, false);
+        other.clocks.board = ts(300);
+        other.by = Some(author(0xA));
+        let mut state2 = state_with(&other);
+        let rows2 = [(
+            other.id.as_uuid().to_string(),
+            live_row_with(200, 300, "older content", Some(author(0xA))),
+        )]
+        .into_iter()
+        .collect();
+        let changes2 = fold_habits(&mut state2, &rows2, board(900));
+        assert_is_empty(changes2.upserts);
+        assert_eq!(state2.habits[&other.id].board, board(800));
+    }
+
+    /// D5.1's pinned migration-safety property: all-epoch fixtures
+    /// fold to exactly the pre-chunk-3 outcomes — the epoch stamp is
+    /// inert in both duels (an epoch tie never claims a board, never
+    /// re-homes).
+    #[test]
+    fn fold_epoch_board_stamps_are_inert() {
+        // Won arm with both stamps at the epoch: content adopts, the
+        // board tie keeps local — byte-identical to the pre-chunk-3
+        // fold for every observable field but the untouched board.
+        let mut local = habit(1, 800, 100, false);
+        local.clocks.board = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
+        let mut state = state_with(&local);
+        let rows = [(
+            local.id.as_uuid().to_string(),
+            live_row_with(200, 0, "newer content", None),
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &rows, board(900));
+        let adopted = &state.habits[&local.id];
+        assert_eq!(adopted.board, board(800));
+        assert_eq!(
+            adopted.clocks.board,
+            chrono::DateTime::<chrono::Utc>::UNIX_EPOCH
+        );
+        assert_eq!(adopted.title, "newer content");
+        assert_eq!(changes.upserts.len(), 1);
+
+        // Lost arm with both stamps at the epoch: a full no-op.
+        let mut other = habit(2, 800, 500, false);
+        other.clocks.board = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
+        let mut state2 = state_with(&other);
+        let rows2 = [(
+            other.id.as_uuid().to_string(),
+            live_row_with(200, 0, "older content", None),
+        )]
+        .into_iter()
+        .collect();
+        let changes2 = fold_habits(&mut state2, &rows2, board(900));
+        assert_is_empty(changes2.upserts);
+        assert_eq!(state2.habits[&other.id].board, board(800));
+    }
+
+    /// D5.2: a `Moved` row strictly newer than the local placement
+    /// stamp re-homes a live habit — board, stamp, author — and pushes
+    /// the upsert (the re-emission that re-homes the row into the
+    /// target board's section on this device).
+    #[test]
+    fn fold_moved_row_rehomes_live_habit_and_reemits() {
+        let local = habit(1, 800, 100, false);
+        let mut state = state_with(&local);
+        let rows = [(
+            local.id.as_uuid().to_string(),
+            moved_row(900, 300, Some(author(0xA))),
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &rows, board(800));
+        let adopted = &state.habits[&local.id];
+        assert_eq!(adopted.board, board(900));
+        assert_eq!(adopted.clocks.board, ts(300));
+        assert_eq!(adopted.by, Some(author(0xA)));
+        assert!(adopted.is_live());
+        assert_eq!(changes.upserts.len(), 1);
+    }
+
+    /// D-H6's symmetry: a `Moved` row for a habit the device does not
+    /// hold imports nothing (no orphan materialization).
+    #[test]
+    fn fold_moved_row_for_unknown_habit_imports_nothing() {
+        let mut state = HabitState::default();
+        let rows = [(
+            uuid::Uuid::from_u128(0xF1).to_string(),
+            moved_row(900, 300, Some(author(0xA))),
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &rows, board(800));
+        assert_is_empty(changes.upserts);
+        assert!(state.habits.is_empty(), "no orphan materialization");
+    }
+
+    /// The liveness gate: delete dominates a concurrent move — a
+    /// tombstoned local ignores the row entirely.
+    #[test]
+    fn fold_moved_row_for_tombstoned_habit_imports_nothing() {
+        let local = habit(1, 800, 100, true);
+        let mut state = state_with(&local);
+        let rows = [(
+            local.id.as_uuid().to_string(),
+            moved_row(900, 300, Some(author(0xA))),
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &rows, board(800));
+        assert_is_empty(changes.upserts);
+        assert!(state.habits[&local.id].deleted);
+        assert_eq!(state.habits[&local.id].board, board(800));
+    }
+
+    /// A peer's re-derived `Moved` arriving after local adoption —
+    /// equal or older stamp — is a no-op; the tied leg is also the
+    /// mover's own `Moved` self-fold.
+    #[test]
+    fn fold_moved_row_older_than_local_board_stamp_is_noop() {
+        let mut local = habit(1, 900, 100, false);
+        local.clocks.board = ts(300);
+        local.by = Some(author(0xA));
+        let mut state = state_with(&local);
+        let older = [(
+            local.id.as_uuid().to_string(),
+            moved_row(900, 200, Some(author(0xA))),
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &older, board(900));
+        assert!(changes.upserts.is_empty(), "an older stamp is a no-op");
+        let tied = [(
+            local.id.as_uuid().to_string(),
+            moved_row(900, 300, Some(author(0xA))),
+        )]
+        .into_iter()
+        .collect();
+        let changes = fold_habits(&mut state, &tied, board(900));
+        assert!(
+            changes.upserts.is_empty(),
+            "a tie keeps local (the self-fold)"
+        );
+        assert_eq!(state.habits[&local.id].board, board(900));
+        assert_eq!(state.habits[&local.id].clocks.board, ts(300));
+    }
+
+    /// W-4's no-validation law: the fold has no boards table in reach,
+    /// and a locally absent/unknown target board adopts anyway — the
+    /// sender's planner validated at command time; refusing would
+    /// strand the habit on exactly the devices whose target row is
+    /// stale.
+    #[test]
+    fn fold_moved_to_locally_dead_board_adopts_unconditionally() {
+        let local = habit(1, 800, 100, false);
+        let mut state = state_with(&local);
+        let rows = [(local.id.as_uuid().to_string(), moved_row(0xDEAD, 300, None))]
+            .into_iter()
+            .collect();
+        let changes = fold_habits(&mut state, &rows, board(800));
+        assert_eq!(
+            state.habits[&local.id].board,
+            board(0xDEAD),
+            "the adoption never validates the target"
+        );
+        assert_eq!(changes.upserts.len(), 1);
+    }
+
+    /// §0b property (b): the re-emission section choice follows
+    /// `local.board` AFTER the fold pass — the flush's `habits_for`
+    /// reads the post-fold board, so the moved habit re-emits under the
+    /// target board, never the source.
+    #[test]
+    fn reemission_section_follows_post_fold_board() {
+        let local = habit(1, 800, 100, false);
+        let mut state = state_with(&local);
+        let rows = [(local.id.as_uuid().to_string(), moved_row(900, 300, None))]
+            .into_iter()
+            .collect();
+        fold_habits(&mut state, &rows, board(800));
+        let key = local.id.as_uuid().to_string();
+        let source = crate::appdata::habits_for(&state.habits, board(800), None);
+        let target = crate::appdata::habits_for(&state.habits, board(900), None);
+        assert!(!source.contains_key(&key), "the source section excludes it");
+        assert!(
+            matches!(target.get(&key), Some(HabitRecord::Live { .. })),
+            "the target section re-emits it as a live row"
+        );
+    }
+
+    // ---- chunk 3 convergence walks (§0b orderings) ----------------------
+
+    /// The shared pre-partition author: the habit synced before the
+    /// devices split, so both hold the same `by` — the precondition
+    /// that makes the converged author leg well-defined under the
+    /// duel law (the walk's wire facts all carry it).
+    const SHARED_AUTHOR: u128 = 0xA;
+    const B1: u128 = 0xB1;
+    const B2: u128 = 0xB2;
+
+    /// The pre-partition habit, identical on both devices.
+    fn seeded(raw: u128, title: &str) -> Habit {
+        let mut seeded = habit(raw, B1, 100, false);
+        seeded.title = title.to_owned();
+        seeded.by = Some(author(SHARED_AUTHOR));
+        seeded
+    }
+
+    /// The planner's move leg (D2.2): board flips, board + order
+    /// stamps, appended order.
+    fn apply_move(habit: &mut Habit, to: BoardId, stamp: i64, order: i64) {
+        habit.board = to;
+        habit.clocks.board = ts(stamp);
+        habit.order = order;
+        habit.clocks.order = ts(stamp);
+    }
+
+    fn apply_title_edit(habit: &mut Habit, title: &str, stamp: i64) {
+        habit.title = title.to_owned();
+        habit.clocks.title = ts(stamp);
+    }
+
+    /// The emitter facts for one device: for each board, the section
+    /// rows its state emits — `habits_for` plus the derived `Moved`
+    /// rows (the base gate is not under test here; every key counts as
+    /// resident, the at-least-once re-emission posture).
+    fn sections_of(
+        state: &HabitState,
+    ) -> std::collections::BTreeMap<u128, std::collections::BTreeMap<String, HabitRecord>> {
+        let resident: std::collections::BTreeSet<String> = state
+            .habits
+            .keys()
+            .map(|id| id.as_uuid().to_string())
+            .collect();
+        [B1, B2]
+            .into_iter()
+            .map(|raw| {
+                let board = board(raw);
+                let mut rows = crate::appdata::habits_for(&state.habits, board, None);
+                rows.extend(crate::appdata::moved_habit_records_for(
+                    &state.habits,
+                    board,
+                    &resident,
+                    None,
+                ));
+                (raw, rows)
+            })
+            .collect()
+    }
+
+    /// One device folds the other's two sections in `first`-first order.
+    fn fold_other(state: &mut HabitState, other: &HabitState, first: u128) {
+        let sections = sections_of(other);
+        for raw in [first, if first == B1 { B2 } else { B1 }] {
+            fold_habits(state, &sections[&raw], board(raw));
+        }
+    }
+
+    fn assert_converged(a: &Habit, b: &Habit) {
+        assert_eq!(a.board, b.board, "board converges");
+        assert_eq!(a.title, b.title, "title converges");
+        assert_eq!(a.order, b.order, "order converges (the whole-row winner's)");
+        assert_eq!(
+            a.clocks.board, b.clocks.board,
+            "the placement stamp converges"
+        );
+        assert_eq!(a.deleted, b.deleted, "liveness converges");
+        assert_eq!(a.by, b.by, "the author leg converges");
+    }
+
+    /// §0b ordering 1, the walk's step-1-consistent relation (`mB >
+    /// mA`): A moves H to B2 at mA; B edits the title at mB; each
+    /// folds the other's B1 section first. Both devices end on B2 with
+    /// the placement stamp mA, B's title, order equality across
+    /// devices (the delivered whole-row outcome — NOT the walk's "A's
+    /// appended order" line, the §3/Q-1 deviation), and the re-emission
+    /// section choice follows the post-fold board.
+    #[test]
+    fn convergence_a_moves_b_edits_title_b1_first() {
+        let move_stamp = 1_000;
+        let edit_stamp = 2_000;
+        let mut a = seeded(1, "h");
+        apply_move(&mut a, board(B2), move_stamp, 77);
+        let mut b = seeded(1, "h");
+        apply_title_edit(&mut b, "renamed by b", edit_stamp);
+        b.clocks.board = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
+
+        let mut a_state = state_with(&a);
+        let mut b_state = state_with(&b);
+        // Ordering 1: the other's B1 section first.
+        fold_other(&mut a_state, &b_state, B1);
+        fold_other(&mut b_state, &a_state, B1);
+
+        let id = a.id;
+        assert_converged(&a_state.habits[&id], &b_state.habits[&id]);
+        assert_eq!(a_state.habits[&id].board, board(B2));
+        assert_eq!(a_state.habits[&id].clocks.board, ts(move_stamp));
+        assert_eq!(
+            a_state.habits[&id].title, "renamed by b",
+            "B's title propagates"
+        );
+
+        // The re-emission section choice follows the post-fold board:
+        // the source section carries only the derived move fact (W-5's
+        // derivation), no content re-emit; the live row emits under the
+        // target board.
+        let key = id.as_uuid().to_string();
+        let a_sections = sections_of(&a_state);
+        assert!(
+            !a_sections[&B1]
+                .values()
+                .any(|row| matches!(row, HabitRecord::Live { .. })),
+            "the source section never re-emits content"
+        );
+        let Some(HabitRecord::Moved { to, .. }) = a_sections[&B1].get(&key) else {
+            panic!("the source section carries the derived move fact");
+        };
+        assert_eq!(*to, board(B2), "the fact names the target board");
+        assert!(
+            matches!(a_sections[&B2].get(&key), Some(HabitRecord::Live { .. })),
+            "the target section re-emits the live row"
+        );
+    }
+
+    /// §0b ordering 2: B folds the target section first and re-homes
+    /// through the **lost-arm** leg duel (its newer content wins the
+    /// whole-row duel); the later `Moved` is a no-op. The intermediate
+    /// assertion is the specified behaviour of that fold pass —
+    /// without the lost-arm duel B would still sit on B1 there.
+    #[test]
+    fn convergence_b2_section_first() {
+        let move_stamp = 1_000;
+        let edit_stamp = 2_000;
+        let mut a = seeded(1, "h");
+        apply_move(&mut a, board(B2), move_stamp, 77);
+        let mut b = seeded(1, "h");
+        apply_title_edit(&mut b, "renamed by b", edit_stamp);
+        b.clocks.board = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
+
+        let mut a_state = state_with(&a);
+        let mut b_state = state_with(&b);
+        let id = a.id;
+
+        // B folds A's B2 (target) section first: the whole-row duel is
+        // lost (mA < mB) but the placement leg wins.
+        let a_sections = sections_of(&a_state);
+        fold_habits(&mut b_state, &a_sections[&B2], board(B2));
+        assert_eq!(
+            b_state.habits[&id].board,
+            board(B2),
+            "the lost-arm leg duel re-homes"
+        );
+        assert_eq!(b_state.habits[&id].clocks.board, ts(move_stamp));
+        assert_eq!(
+            b_state.habits[&id].title, "renamed by b",
+            "the content leg stays local's newer edit"
+        );
+
+        // The `Moved` arrives later: already adopted — a no-op.
+        let before = b_state.habits[&id].clone();
+        fold_habits(&mut b_state, &a_sections[&B1], board(B1));
+        assert_eq!(b_state.habits[&id], before);
+
+        // A's exchange completes the walk; the end state converges.
+        fold_other(&mut a_state, &b_state, B1);
+        assert_converged(&a_state.habits[&id], &b_state.habits[&id]);
+    }
+
+    /// §0b ordering 3: a fresh device folds B1 fully, then B2 — the
+    /// transient wrong-board adoption (B1's stale row) resolves within
+    /// one pass of the two folds.
+    #[test]
+    fn convergence_fresh_device_b1_then_b2() {
+        let move_stamp = 1_000;
+        let edit_stamp = 2_000;
+        let mut a = seeded(1, "h");
+        apply_move(&mut a, board(B2), move_stamp, 77);
+        let mut b = seeded(1, "h");
+        apply_title_edit(&mut b, "renamed by b", edit_stamp);
+        b.clocks.board = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
+
+        let mut fresh = HabitState::default();
+        let a_sections = sections_of(&state_with(&a));
+        let b_sections = sections_of(&state_with(&b));
+        // B1 fully (both peers' B1 facts — the stale row wins B1's
+        // union: mB > mA; the Moved rides the same pass), then B2.
+        fold_habits(&mut fresh, &b_sections[&B1], board(B1));
+        assert_eq!(
+            fresh.habits[&a.id].board,
+            board(B1),
+            "the transient adoption"
+        );
+        fold_habits(&mut fresh, &a_sections[&B1], board(B1));
+        fold_habits(&mut fresh, &a_sections[&B2], board(B2));
+        let adopted = &fresh.habits[&a.id];
+        assert_eq!(adopted.board, board(B2), "the transient resolves in-pass");
+        assert_eq!(adopted.clocks.board, ts(move_stamp));
+        assert_eq!(adopted.title, "renamed by b", "B's title survives the pass");
+        assert_eq!(adopted.by, Some(author(SHARED_AUTHOR)));
+
+        // The reference devices still converge to the same end state.
+        let mut a_state = state_with(&a);
+        let mut b_state = state_with(&b);
+        fold_other(&mut a_state, &b_state, B1);
+        fold_other(&mut b_state, &a_state, B1);
+        assert_converged(&fresh.habits[&a.id], &a_state.habits[&a.id]);
+        assert_converged(&fresh.habits[&a.id], &b_state.habits[&a.id]);
+    }
+
+    /// The `mB < mA` relation pins the documented whole-row
+    /// granularity family explicitly: B's older title edit is clobbered
+    /// by A's wholesale row while A's appended order survives — the
+    /// same loss class a newer reorder inflicts on a concurrent title
+    /// edit today (the §3/Q-1 delivered law, not a new class).
+    #[test]
+    fn convergence_title_edit_older_than_move_loses_content_leg() {
+        let edit_stamp = 1_000;
+        let move_stamp = 2_000;
+        let mut a = seeded(1, "h");
+        apply_move(&mut a, board(B2), move_stamp, 77);
+        let mut b = seeded(1, "h");
+        apply_title_edit(&mut b, "older rename", edit_stamp);
+        b.clocks.board = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
+
+        let mut a_state = state_with(&a);
+        let mut b_state = state_with(&b);
+        fold_other(&mut a_state, &b_state, B1);
+        fold_other(&mut b_state, &a_state, B1);
+
+        let id = a.id;
+        assert_converged(&a_state.habits[&id], &b_state.habits[&id]);
+        assert_eq!(a_state.habits[&id].board, board(B2));
+        assert_eq!(a_state.habits[&id].clocks.board, ts(move_stamp));
+        assert_eq!(
+            a_state.habits[&id].title, "h",
+            "the older rename is clobbered by the wholesale row (the family)"
+        );
+        assert_eq!(a_state.habits[&id].order, 77, "the appended order survives");
+    }
+
+    /// One device's op sequence: 1–3 ops with strictly increasing
+    /// per-device stamps on the given parity (cross-device clock ties
+    /// excluded by construction — see the property's doc), each op a
+    /// move or a title edit applied to every habit the device holds.
+    fn op_seq(parity: i64) -> impl Strategy<Value = Vec<(bool, i64)>> {
+        proptest::collection::vec((proptest::bool::ANY, 60i64..=900), 1..=3).prop_map(move |ops| {
+            let mut last = -2i64;
+            ops.into_iter()
+                .map(|(is_move, raw)| {
+                    let slot = raw.max(last + 2);
+                    last = slot;
+                    (is_move, slot * 2 + parity)
+                })
+                .collect()
+        })
+    }
+
+    fn apply_ops(state: &mut HabitState, ops: &[(bool, i64)]) {
+        for (is_move, stamp) in ops {
+            for habit in state.habits.values_mut() {
+                if *is_move {
+                    let to = if habit.board == board(B1) {
+                        board(B2)
+                    } else {
+                        board(B1)
+                    };
+                    apply_move(habit, to, *stamp, habit.order + 7);
+                } else {
+                    apply_title_edit(habit, &format!("{}@{}", habit.title, stamp), *stamp);
+                }
+            }
+        }
+    }
+
+    proptest! {
+        #![proptest_config(crate::test_support::proptest_config(256))]
+
+        /// The chunk-3 convergence property: arbitrary per-device
+        /// monotone Move/TitleEdit sequences over 1–2 habits, shuffled
+        /// section fold orders, two exchange rounds so post-fold
+        /// re-emissions fold — both devices end with equal `board`, `title`,
+        /// `order`, `clocks.board`, `deleted`, and `by` for every habit;
+        /// `clocks.board` equals the max minted move stamp; no habit known
+        /// pre-exchange is lost. Per-device stamps are parity-disjoint, so
+        /// no cross-device clock tie arises: cross-device ties are the
+        /// documented ties-keep-local family (pinned by the unit tests)
+        /// whose placement leg has no author tiebreak under the
+        /// shared-author fixture — excluded by construction here, exactly
+        /// like the §0b walk's distinct-stamp orderings.
+        #[test]
+        fn proptest_fold_habits_board_adoption_converges(
+            (habit_count, a_ops, b_ops, a_r1, b_r1, a_r2, b_r2) in (
+                1u32..=2,
+                op_seq(1),
+                op_seq(0),
+                proptest::bool::ANY,
+                proptest::bool::ANY,
+                proptest::bool::ANY,
+                proptest::bool::ANY,
+            ),
+        ) {
+        let mut devices = [HabitState::default(), HabitState::default()];
+        for raw in 1..=u128::from(habit_count) {
+            let seeded = seeded(raw, &format!("h{raw}"));
+            for device in &mut devices {
+                device.habits.insert(seeded.id, seeded.clone());
+            }
+        }
+        let mut max_move_stamp = 100; // the seed's placement stamp
+        for (device, ops) in [(0usize, &a_ops), (1usize, &b_ops)] {
+            for (is_move, stamp) in ops {
+                if *is_move {
+                    max_move_stamp = max_move_stamp.max(*stamp);
+                }
+                apply_ops(&mut devices[device], &[(*is_move, *stamp)]);
+            }
+        }
+        // Two exchange rounds; each device folds the other's sections.
+        for (a_first, b_first) in [(a_r1, b_r1), (a_r2, b_r2)] {
+            let b_snapshot = devices[1].clone();
+            fold_other(&mut devices[0], &b_snapshot, if a_first { B1 } else { B2 });
+            let a_snapshot = devices[0].clone();
+            fold_other(&mut devices[1], &a_snapshot, if b_first { B1 } else { B2 });
+        }
+        for raw in 1..=u128::from(habit_count) {
+            let id = crate::ids::HabitId::from(uuid::Uuid::from_u128(raw));
+            let (a, b) = (&devices[0].habits[&id], &devices[1].habits[&id]);
+            assert_converged(a, b);
+            prop_assert_eq!(
+                a.clocks.board,
+                ts(max_move_stamp),
+                "the placement stamp is the max minted move stamp"
+            );
+        }
+        }
+    }
     #[test]
     fn fold_habits_adopts_wholesale_only_when_strictly_newer() {
         let local = habit(1, 800, 100, false);
