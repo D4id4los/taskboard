@@ -43,7 +43,7 @@
 //! subtree stays because another client may still be connected) is the
 //! delete verb's only other caller.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Instant;
 
 use taskboard_domain::OpId;
@@ -1067,7 +1067,13 @@ async fn drain_board<T: FilesTransport>(
         taskboard_domain::OutboxWatchThresholds::DEFAULT,
     );
     // The no-sidecar shape: no Document group exists for this board
-    // (the planner pin); the dirty set is the group targets.
+    // (the planner pin); the dirty set is the group targets. The group
+    // loop resolves a group's op ids through this map — the flush
+    // detection keys on the OPS, never on the target alone: an
+    // `UpdateBoard` group hits the same `PushTarget::Board` arm and
+    // must stay board-row-only.
+    let ops_by_id: HashMap<OpId, &taskboard_domain::PendingOp> =
+        owned_ops.iter().map(|entry| (entry.op_id, entry)).collect();
     let mut dirty_tasks = BTreeSet::new();
     let mut dirty_stacks = BTreeSet::new();
     let mut dirty_labels = BTreeSet::new();
@@ -1086,7 +1092,65 @@ async fn drain_board<T: FilesTransport>(
             PushTarget::Label(label) => {
                 dirty_labels.insert(label);
             }
-            PushTarget::Board(_) => dirty_board = true,
+            PushTarget::Board(_) => {
+                dirty_board = true;
+                // The undo flush's subtree law (C3, design §2): a group
+                // whose ops carry `FlushBoardAppData` is the
+                // board-delete undo's wire trigger — its chunk carries
+                // the board AND every live child, so a resurrecting
+                // peer folds the whole subtree in the same cycle the
+                // board row returns (OD-D). Any other Board group (an
+                // ordinary rename) stays board-row-only. The walk rides
+                // the dirty sets: kind-rank order, wiped-row lookups,
+                // and dedup against concurrently-dirtied ids stay the
+                // materialization stage's.
+                let group_ops =
+                    std::iter::once(group.primary).chain(group.subsumed.iter().copied());
+                let flush = group_ops
+                    .filter_map(|op_id| ops_by_id.get(&op_id))
+                    .any(|entry| {
+                        matches!(
+                            entry.op,
+                            taskboard_domain::LocalOp::FlushBoardAppData(op_board)
+                                if op_board == board
+                        )
+                    });
+                if flush {
+                    // The chain resolves over ALL of the board's stacks
+                    // — a tombstone keeps its board ref (the domain
+                    // derivation's shape, undo.rs); the liveness filter
+                    // is per materialized row: a child tombstoned
+                    // before the episode must not ride the flush as a
+                    // live record.
+                    let board_stacks: BTreeSet<StackId> = persisted
+                        .stacks
+                        .values()
+                        .filter(|stack| stack.board == board)
+                        .map(|stack| stack.id)
+                        .collect();
+                    for stack in persisted
+                        .stacks
+                        .values()
+                        .filter(|stack| stack.board == board && !stack.deleted)
+                    {
+                        dirty_stacks.insert(stack.id);
+                    }
+                    for task in persisted
+                        .tasks
+                        .values()
+                        .filter(|task| board_stacks.contains(&task.stack) && !task.deleted)
+                    {
+                        dirty_tasks.insert(task.id);
+                    }
+                    for label in persisted
+                        .labels
+                        .values()
+                        .filter(|label| label.board == board && !label.deleted)
+                    {
+                        dirty_labels.insert(label.id);
+                    }
+                }
+            }
             PushTarget::RemoteCard(card_ref) => {
                 // The ref-delete family drains here too (the N-19
                 // repair): no Deck actor ever serves a files-bound
@@ -3980,5 +4044,552 @@ mod tests {
             Some(chrono::DateTime::from_timestamp(900_600, 0).unwrap())
         );
         assert_eq!(by, Some(author_a));
+    }
+
+    // ==== C3 — the undo flush's subtree publish (chunk 3's contract) ====
+    //
+    // The restore's wire trigger is exactly one `FlushBoardAppData` op
+    // (the `DeletedBoard` OD-2 re-queue, undo.rs). Its chunk must carry
+    // the board AND every live child of the board, so a resurrecting
+    // peer folds the whole subtree in the same cycle the board row
+    // returns — never a live empty board waiting for the next snapshot.
+
+    const LABEL2_UUID: uuid::Uuid = uuid::Uuid::from_u128(0x1A81F);
+    const LABEL3_UUID: uuid::Uuid = uuid::Uuid::from_u128(0x1A820);
+    const TASK2_UUID: uuid::Uuid = uuid::Uuid::from_u128(0xCA2E);
+    const TASK3_UUID: uuid::Uuid = uuid::Uuid::from_u128(0xCA2F);
+    const STACK3_UUID: uuid::Uuid = uuid::Uuid::from_u128(0x57AE);
+    // A foreign, unbound board sharing the tables: the flush for
+    // `board()` must never sweep its rows (the chain resolves only
+    // through THIS board's stacks).
+    const FOREIGN_BOARD_UUID: uuid::Uuid = uuid::Uuid::from_u128(0xB0B2D);
+    const FOREIGN_STACK_UUID: uuid::Uuid = uuid::Uuid::from_u128(0x57BF);
+    const FOREIGN_LABEL_UUID: uuid::Uuid = uuid::Uuid::from_u128(0x1A82F);
+    const FOREIGN_TASK_UUID: uuid::Uuid = uuid::Uuid::from_u128(0xCA3F);
+
+    /// The restore's fresh tombstone-clearing stamp (the C1 re-stamp
+    /// shape). Distinct from the harness clock's instant (`1_000_000`),
+    /// so a stamp CARRIED from the engine's re-stamp is distinguishable
+    /// from one the emitter would MINT itself.
+    fn restore_stamp() -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp(999_000, 0).unwrap()
+    }
+
+    /// A child delete older than the board episode (the pre-image row
+    /// still in the tables): its tombstone must not ride the flush.
+    fn pre_episode_stamp() -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp(500_000, 0).unwrap()
+    }
+
+    fn task_with_id(id: uuid::Uuid, stack: StackId, title: &str) -> Task {
+        let mut row = task();
+        row.id = TaskId::from_uuid(id);
+        row.stack = stack;
+        row.title = title.to_owned();
+        row
+    }
+
+    /// The post-restore world: the board and every child live again,
+    /// each row's `deleted` slot freshly stamped by the undo; a foreign,
+    /// unbound board shares the tables untouched (its rows must stay out
+    /// of the flush chunk). Outbox empty — each test enqueues the op it
+    /// studies.
+    fn undo_world() -> PersistedState {
+        let mut state = state_with(vec![]);
+        let mut board_row = files_bound_board();
+        board_row.clocks.deleted = restore_stamp();
+        let mut stack_a = stack();
+        stack_a.clocks.deleted = restore_stamp();
+        let mut stack_b = stack2();
+        stack_b.clocks.deleted = restore_stamp();
+        let mut label_a = label_row();
+        label_a.clocks.deleted = restore_stamp();
+        let mut label_b = label_row();
+        label_b.id = taskboard_domain::ids::LabelId::from_uuid(LABEL2_UUID);
+        label_b.title = "later".into();
+        label_b.clocks.deleted = restore_stamp();
+        let mut task_a = task();
+        task_a.clocks.deleted = restore_stamp();
+        let mut task_b = task_with_id(TASK2_UUID, StackId::from_uuid(STACK_UUID), "second card");
+        task_b.clocks.deleted = restore_stamp();
+        let mut task_c = task_with_id(TASK3_UUID, StackId::from_uuid(STACK2_UUID), "third card");
+        task_c.clocks.deleted = restore_stamp();
+        state.boards.insert(board(), board_row);
+        state.stacks.insert(StackId::from_uuid(STACK_UUID), stack_a);
+        state
+            .stacks
+            .insert(StackId::from_uuid(STACK2_UUID), stack_b);
+        state.labels.insert(
+            taskboard_domain::ids::LabelId::from_uuid(LABEL_UUID),
+            label_a,
+        );
+        state.labels.insert(
+            taskboard_domain::ids::LabelId::from_uuid(LABEL2_UUID),
+            label_b,
+        );
+        state.tasks.insert(TaskId::from_uuid(TASK_UUID), task_a);
+        state.tasks.insert(TaskId::from_uuid(TASK2_UUID), task_b);
+        state.tasks.insert(TaskId::from_uuid(TASK3_UUID), task_c);
+        let mut foreign_board = files_bound_board();
+        foreign_board.id = BoardId::from_uuid(FOREIGN_BOARD_UUID);
+        foreign_board.remote = None;
+        let mut foreign_stack = stack();
+        foreign_stack.id = StackId::from_uuid(FOREIGN_STACK_UUID);
+        foreign_stack.board = BoardId::from_uuid(FOREIGN_BOARD_UUID);
+        let mut foreign_label = label_row();
+        foreign_label.id = taskboard_domain::ids::LabelId::from_uuid(FOREIGN_LABEL_UUID);
+        foreign_label.board = BoardId::from_uuid(FOREIGN_BOARD_UUID);
+        let foreign_task = task_with_id(
+            FOREIGN_TASK_UUID,
+            StackId::from_uuid(FOREIGN_STACK_UUID),
+            "foreign card",
+        );
+        state
+            .boards
+            .insert(BoardId::from_uuid(FOREIGN_BOARD_UUID), foreign_board);
+        state
+            .stacks
+            .insert(StackId::from_uuid(FOREIGN_STACK_UUID), foreign_stack);
+        state.labels.insert(
+            taskboard_domain::ids::LabelId::from_uuid(FOREIGN_LABEL_UUID),
+            foreign_label,
+        );
+        state
+            .tasks
+            .insert(TaskId::from_uuid(FOREIGN_TASK_UUID), foreign_task);
+        state
+    }
+
+    fn queued_flush(op_uuid: u128) -> PendingOp {
+        PendingOp {
+            op_id: taskboard_domain::OpId(uuid::Uuid::from_u128(op_uuid)),
+            op: LocalOp::FlushBoardAppData(board()),
+            queued_at: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+        }
+    }
+
+    fn queued_board_rename(op_uuid: u128) -> PendingOp {
+        PendingOp {
+            op_id: taskboard_domain::OpId(uuid::Uuid::from_u128(op_uuid)),
+            op: LocalOp::UpdateBoard(board()),
+            queued_at: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+        }
+    }
+
+    fn modeled_entities(
+        chunk: &BoardChunk,
+    ) -> Vec<&taskboard_sync_files::board_payload::MaterializedEntity> {
+        chunk
+            .entities
+            .iter()
+            .filter_map(|entry| match entry {
+                EntityEntry::Modeled(entity) => Some(entity),
+                EntityEntry::Verbatim(_) => None,
+            })
+            .collect()
+    }
+
+    /// The `deleted` slot's carried write: `(value, clock)` — the pair
+    /// the fold duels on. A missing or unknown slot fails the test.
+    fn deleted_write(
+        entity: &taskboard_sync_files::board_payload::MaterializedEntity,
+    ) -> (bool, chrono::DateTime<chrono::Utc>) {
+        match entity.fields.get("deleted") {
+            Some(taskboard_sync_files::board_payload::Field::Value(write)) => (
+                write
+                    .value
+                    .as_bool()
+                    .unwrap_or_else(|| panic!("the deleted slot carries a bool")),
+                write.clock,
+            ),
+            _ => panic!("the deleted slot is a modeled write"),
+        }
+    }
+
+    fn own_ops_prefix() -> String {
+        crate::cycle::rooted(&format!(
+            "boards/{BOARD_UUID}/devices/{}/ops/",
+            device_dir_name(device())
+        ))
+    }
+
+    /// The one chunk PUT under this device's ops/ dir. The chunk's file
+    /// name is its own gap-free seq span (`next_chunk_range` consumes
+    /// one seq per materialized row), so the locator is the prefix —
+    /// the drain publishes exactly one create-once chunk per cycle.
+    fn last_ops_put(fake: &FakeFilesTransport) -> Vec<u8> {
+        let prefix = own_ops_prefix();
+        fake.requests()
+            .iter()
+            .rev()
+            .find(|req| req.method == "PUT" && req.path.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("no chunk PUT recorded under the ops dir"))
+            .body
+            .clone()
+    }
+
+    fn scale_stack_uuid(i: usize) -> uuid::Uuid {
+        uuid::Uuid::from_u128(0x5A00 + i as u128)
+    }
+
+    fn scale_label_uuid(i: usize) -> uuid::Uuid {
+        uuid::Uuid::from_u128(0x2A00 + i as u128)
+    }
+
+    fn scale_task_uuid(i: usize) -> uuid::Uuid {
+        uuid::Uuid::from_u128(0xDA00 + i as u128)
+    }
+
+    /// C3 (the contract): the undo's flush group materializes the board
+    /// AND every live child into the same create-once chunk — board
+    /// entry first (the kind-rank order), each row's `deleted` slot the
+    /// restore's fresh stamp carried through verbatim (the emitter
+    /// relays the engine's re-stamp; it mints nothing).
+    #[tokio::test]
+    async fn an_undo_flush_chunk_carries_the_board_and_every_live_child() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let mut state = undo_world();
+        state.outbox = vec![queued_flush(0xF11)];
+        let state = Arc::new(FixedState(state));
+        let context = ctx(Arc::clone(&state), mpsc::channel(8).0);
+        let mut lanes = Lanes::default();
+        let ran = run_board_lanes(&fake, &context, &mut lanes).await;
+        assert_eq!(ran, 1, "the owned board's lane ran");
+        assert_eq!(
+            fake.count("PUT", Some(&own_ops_prefix())),
+            1,
+            "the flush cycle published exactly one create-once chunk"
+        );
+
+        let chunk_bytes = last_ops_put(&fake);
+        let chunk: BoardChunk = serde_json::from_slice(&chunk_bytes).expect("a valid chunk");
+        let entities = modeled_entities(&chunk);
+        assert_eq!(
+            entities.len(),
+            8,
+            "board + 2 stacks + 2 labels + 3 tasks, in one chunk"
+        );
+        assert_eq!(
+            (entities[0].kind, entities[0].id),
+            (EntityKind::Board, BOARD_UUID),
+            "the board entry rides first"
+        );
+        let ids: BTreeSet<uuid::Uuid> = entities.iter().map(|entity| entity.id).collect();
+        let expected: BTreeSet<uuid::Uuid> = [
+            BOARD_UUID,
+            STACK_UUID,
+            STACK2_UUID,
+            LABEL_UUID,
+            LABEL2_UUID,
+            TASK_UUID,
+            TASK2_UUID,
+            TASK3_UUID,
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(ids, expected, "every live subtree row materialized");
+        for entity in &entities {
+            let (deleted, clock) = deleted_write(entity);
+            assert!(!deleted, "the restored row is live on the wire");
+            assert_eq!(
+                clock,
+                restore_stamp(),
+                "the restore's fresh stamp rode the wire, not a minted one"
+            );
+        }
+    }
+
+    /// C3's liveness filter: a child tombstoned BEFORE the board
+    /// episode (a pre-image row still in the tables) does not ride the
+    /// flush — the flush publishes the live subtree, never dresses an
+    /// older delete up as a live record.
+    #[tokio::test]
+    async fn tombstoned_children_of_the_flush_are_not_materialized() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let mut state = undo_world();
+        let mut pre_deleted =
+            task_with_id(TASK3_UUID, StackId::from_uuid(STACK2_UUID), "third card");
+        pre_deleted.deleted = true;
+        pre_deleted.clocks.deleted = pre_episode_stamp();
+        state
+            .tasks
+            .insert(TaskId::from_uuid(TASK3_UUID), pre_deleted);
+        // A pre-episode delete of every child kind: stack and label
+        // tombstones stay home exactly like the task's.
+        let mut pre_deleted_stack = stack2();
+        pre_deleted_stack.id = StackId::from_uuid(STACK3_UUID);
+        pre_deleted_stack.deleted = true;
+        pre_deleted_stack.clocks.deleted = pre_episode_stamp();
+        state
+            .stacks
+            .insert(StackId::from_uuid(STACK3_UUID), pre_deleted_stack);
+        let mut pre_deleted_label = label_row();
+        pre_deleted_label.id = taskboard_domain::ids::LabelId::from_uuid(LABEL3_UUID);
+        pre_deleted_label.deleted = true;
+        pre_deleted_label.clocks.deleted = pre_episode_stamp();
+        state.labels.insert(
+            taskboard_domain::ids::LabelId::from_uuid(LABEL3_UUID),
+            pre_deleted_label,
+        );
+        state.outbox = vec![queued_flush(0xF12)];
+        let state = Arc::new(FixedState(state));
+        let context = ctx(Arc::clone(&state), mpsc::channel(8).0);
+        let mut lanes = Lanes::default();
+        let ran = run_board_lanes(&fake, &context, &mut lanes).await;
+        assert_eq!(ran, 1, "the owned board's lane ran");
+        assert_eq!(
+            fake.count("PUT", Some(&own_ops_prefix())),
+            1,
+            "the flush cycle published exactly one create-once chunk"
+        );
+
+        let chunk_bytes = last_ops_put(&fake);
+        let chunk: BoardChunk = serde_json::from_slice(&chunk_bytes).expect("a valid chunk");
+        let entities = modeled_entities(&chunk);
+        let ids: BTreeSet<uuid::Uuid> = entities.iter().map(|entity| entity.id).collect();
+        let expected: BTreeSet<uuid::Uuid> = [
+            BOARD_UUID,
+            STACK_UUID,
+            STACK2_UUID,
+            LABEL_UUID,
+            LABEL2_UUID,
+            TASK_UUID,
+            TASK2_UUID,
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(ids, expected, "the pre-episode tombstone stayed home");
+        for entity in &entities {
+            let (deleted, clock) = deleted_write(entity);
+            assert!(!deleted, "every published row is live");
+            assert_ne!(
+                clock,
+                pre_episode_stamp(),
+                "the old tombstone's stamp appears nowhere"
+            );
+        }
+    }
+
+    /// The subtree walk keys on the group's OPS, not the board target:
+    /// an ordinary board-field edit (an `UpdateBoard` rename, not an
+    /// undo) materializes the board row alone — the dirty-set walk is
+    /// flush-triggered, never board-triggered.
+    #[tokio::test]
+    async fn a_board_op_group_that_is_not_a_flush_materializes_the_board_row_only() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let mut state = undo_world();
+        state.outbox = vec![queued_board_rename(0xF13)];
+        let state = Arc::new(FixedState(state));
+        let context = ctx(Arc::clone(&state), mpsc::channel(8).0);
+        let mut lanes = Lanes::default();
+        let ran = run_board_lanes(&fake, &context, &mut lanes).await;
+        assert_eq!(ran, 1, "the owned board's lane ran");
+
+        let chunk_bytes = last_put_body(&fake, &own_ops_path(1));
+        let chunk: BoardChunk = serde_json::from_slice(&chunk_bytes).expect("a valid chunk");
+        let entities = modeled_entities(&chunk);
+        assert_eq!(entities.len(), 1, "the rename's chunk carries one entry");
+        assert_eq!(
+            (entities[0].kind, entities[0].id),
+            (EntityKind::Board, BOARD_UUID),
+        );
+    }
+
+    /// The Deck lane's flush stays the sidecar flush: a Deck-bound
+    /// board's `FlushBoardAppData` op never reaches the files emitter —
+    /// the files tier runs no lane for that board and publishes nothing
+    /// (the domain routing pins in push.rs are the primary pin; this is
+    /// the emitter end of the same law).
+    #[tokio::test]
+    async fn the_deck_flush_document_target_stays_out_of_the_files_chunk() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let mut state = undo_world();
+        let mut deck_board = files_bound_board();
+        deck_board.remote = Some(taskboard_domain::ids::RemoteBoardBinding {
+            connector: taskboard_domain::ids::ConnectorId::from("nextcloud"),
+            board: taskboard_domain::ids::RemoteBoardId::deck(42),
+        });
+        state.boards.insert(board(), deck_board);
+        state.outbox = vec![queued_flush(0xF14)];
+        let state = Arc::new(FixedState(state));
+        let (board_tx, mut board_rx) = mpsc::channel(8);
+        let context = ctx(Arc::clone(&state), board_tx);
+        let mut lanes = Lanes::default();
+        let ran = run_board_lanes(&fake, &context, &mut lanes).await;
+        assert_eq!(ran, 0, "a deck-bound board runs no files lane");
+        assert_eq!(
+            fake.count("PUT", None),
+            0,
+            "the files tier published nothing, flush op or not"
+        );
+        assert!(
+            board_rx.try_recv().is_err(),
+            "no report flies for a lane that never ran"
+        );
+    }
+
+    /// The idempotency pin: the drain reports the flush op `Applied`
+    /// — and the SECOND cycle over the consumed outbox (the op the
+    /// engine settled from the report) publishes nothing and reports
+    /// nothing. The subtree materialization re-publishes no board,
+    /// however many children it carried: the O(subtree) cost is paid
+    /// once per undo (OD-D), not once per cycle.
+    #[tokio::test]
+    async fn a_second_drain_after_the_flush_publishes_nothing() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let mut state = undo_world();
+        state.outbox = vec![queued_flush(0xF15)];
+        let (board_tx, mut board_rx) = mpsc::channel(8);
+        let context = ctx(Arc::new(FixedState(state)), board_tx);
+        let mut lanes = Lanes::default();
+        let _ = run_board_lanes(&fake, &context, &mut lanes).await;
+
+        let ops_prefix = own_ops_prefix();
+        assert_eq!(
+            fake.count("PUT", Some(&ops_prefix)),
+            1,
+            "the flush cycle published one chunk"
+        );
+        let reports = drain_reports(&mut board_rx);
+        let drained: Vec<&SyncReport> = reports
+            .iter()
+            .filter(|report| {
+                matches!(report, SyncReport::Completed { pushes, .. } if !pushes.is_empty())
+            })
+            .collect();
+        assert_eq!(drained.len(), 1, "exactly one drain report flew");
+        let applied = applied_ids(drained[0]);
+        assert_eq!(applied.len(), 1, "the drain settled exactly the flush op");
+        assert!(
+            applied.contains(&taskboard_domain::OpId(uuid::Uuid::from_u128(0xF15))),
+            "the flush op settled Applied"
+        );
+
+        // The engine consumes the Applied op; the second cycle's state
+        // carries the same tables and an empty outbox.
+        let mut consumed = undo_world();
+        consumed.outbox = Vec::new();
+        let (consumed_tx, mut consumed_rx) = mpsc::channel(8);
+        let context2 = ctx(Arc::new(FixedState(consumed)), consumed_tx);
+        let _ = run_board_lanes(&fake, &context2, &mut lanes).await;
+        assert_eq!(
+            fake.count("PUT", Some(&ops_prefix)),
+            1,
+            "the second cycle published nothing"
+        );
+        let reports2 = drain_reports(&mut consumed_rx);
+        assert!(
+            reports2.iter().all(
+                |report| matches!(report, SyncReport::Completed { pushes, .. } if pushes.is_empty())
+            ),
+            "only the pull report flew; no drain report fired"
+        );
+    }
+
+    /// The at-scale shape (a floor, not a ceiling — the transport has
+    /// no size cap, §0): a kiosk-scale subtree (2+20 stacks, 2+10
+    /// labels, 3+500 tasks) drains as ONE representable chunk —
+    /// exactly one create-once PUT, the gap-free seq law holds at
+    /// O(subtree) size, and every materialized row round-trips with
+    /// its restore stamp.
+    #[tokio::test]
+    async fn a_full_subtree_flush_chunk_stays_one_representable_chunk_at_scale() {
+        const SCALE_STACKS: usize = 20;
+        const SCALE_LABELS: usize = 10;
+        const SCALE_TASKS: usize = 500;
+
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let mut state = undo_world();
+        for i in 0..SCALE_STACKS {
+            let mut row = stack2();
+            row.id = StackId::from_uuid(scale_stack_uuid(i));
+            row.title = format!("stack {i}");
+            row.clocks.deleted = restore_stamp();
+            state.stacks.insert(row.id, row);
+        }
+        for i in 0..SCALE_LABELS {
+            let mut row = label_row();
+            row.id = taskboard_domain::ids::LabelId::from_uuid(scale_label_uuid(i));
+            row.title = format!("label {i}");
+            row.clocks.deleted = restore_stamp();
+            state.labels.insert(row.id, row);
+        }
+        for i in 0..SCALE_TASKS {
+            let mut row = task();
+            row.id = TaskId::from_uuid(scale_task_uuid(i));
+            row.stack = StackId::from_uuid(scale_stack_uuid(i % SCALE_STACKS));
+            row.title = format!("card {i} — a kiosk-scale row's own title text");
+            row.description = "the undo flush publishes this row's whole slot set".into();
+            row.clocks.deleted = restore_stamp();
+            state.tasks.insert(row.id, row);
+        }
+        state.outbox = vec![queued_flush(0xF16)];
+        let state = Arc::new(FixedState(state));
+        let context = ctx(Arc::clone(&state), mpsc::channel(8).0);
+        let mut lanes = Lanes::default();
+        let ran = run_board_lanes(&fake, &context, &mut lanes).await;
+        assert_eq!(ran, 1, "the owned board's lane ran");
+
+        assert_eq!(
+            fake.count("PUT", Some(&own_ops_prefix())),
+            1,
+            "exactly one create-once PUT carried the whole subtree"
+        );
+        let chunk_bytes = last_ops_put(&fake);
+        let chunk: BoardChunk = serde_json::from_slice(&chunk_bytes).expect("a valid chunk");
+        assert_eq!(
+            chunk.last_seq - chunk.first_seq + 1,
+            chunk.entities.len() as u64,
+            "the gap-free seq law holds at O(subtree) size"
+        );
+        let entities = modeled_entities(&chunk);
+        let expected_rows = 1 + 2 + SCALE_STACKS + 2 + SCALE_LABELS + 3 + SCALE_TASKS;
+        assert_eq!(entities.len(), expected_rows, "every row materialized once");
+        assert_eq!(
+            (entities[0].kind, entities[0].id),
+            (EntityKind::Board, BOARD_UUID),
+            "the board entry rides first"
+        );
+        for entity in &entities {
+            let (deleted, clock) = deleted_write(entity);
+            assert!(!deleted, "every published row is live");
+            assert_eq!(clock, restore_stamp(), "the restore stamp rode the wire");
+            let round_trips = match entity.kind {
+                EntityKind::Board => entity.to_board().is_some(),
+                EntityKind::Stack => entity.to_stack(board()).is_some(),
+                EntityKind::Label => entity.to_label(board()).is_some(),
+                EntityKind::Task => entity.to_task().is_some(),
+            };
+            assert!(round_trips, "the row decodes back to its domain type");
+        }
+        let ids: BTreeSet<uuid::Uuid> = entities.iter().map(|entity| entity.id).collect();
+        let mut expected: BTreeSet<uuid::Uuid> = [
+            BOARD_UUID,
+            STACK_UUID,
+            STACK2_UUID,
+            LABEL_UUID,
+            LABEL2_UUID,
+            TASK_UUID,
+            TASK2_UUID,
+            TASK3_UUID,
+        ]
+        .into_iter()
+        .collect();
+        for i in 0..SCALE_STACKS {
+            expected.insert(scale_stack_uuid(i));
+        }
+        for i in 0..SCALE_LABELS {
+            expected.insert(scale_label_uuid(i));
+        }
+        for i in 0..SCALE_TASKS {
+            expected.insert(scale_task_uuid(i));
+        }
+        assert_eq!(ids, expected, "the chunk's id set is exactly the fixture's");
     }
 }
