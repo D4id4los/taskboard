@@ -14,7 +14,7 @@ use taskboard_domain::journal::{JournalEntry, NotUndoableReason, UndoFacts};
 use taskboard_domain::messages::StateCommand;
 use taskboard_domain::persistence::{
     CorruptionDetail, DecodeReason, DecodeStage, PersistedTable, PersistenceAction,
-    RepositoryError, TaskRepository,
+    RepositoryError, StateRepository,
 };
 use taskboard_domain::test_support::CountingIds;
 

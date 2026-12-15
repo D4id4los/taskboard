@@ -428,7 +428,7 @@ fn every_taskchanges_slot_is_manifest_covered() {
 #[tokio::test]
 async fn the_engine_execute_path_routes_like_the_planner() {
     use std::sync::Arc;
-    use taskboard_domain::persistence::TaskRepository;
+    use taskboard_domain::persistence::StateRepository;
     use taskboard_domain::test_support::InMemoryRepository;
     use taskboard_state::spawn_state_engine;
 

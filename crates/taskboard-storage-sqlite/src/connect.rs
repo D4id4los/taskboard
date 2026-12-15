@@ -8,7 +8,7 @@ use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
 use crate::error::OpenError;
-use crate::repo::SqliteTaskRepository;
+use crate::repo::SqliteStateRepository;
 
 /// Embedded migrations; [`open`]/[`open_memory`] apply them before the
 /// repository is usable, so production boots need neither `sqlx-cli` nor
@@ -48,7 +48,7 @@ async fn open_with(
     options: SqliteConnectOptions,
     memory: bool,
     default_connector: taskboard_domain::ConnectorId,
-) -> Result<SqliteTaskRepository, OpenError> {
+) -> Result<SqliteStateRepository, OpenError> {
     let pool: SqlitePool = pool_options(memory)
         .connect_with(options)
         .await
@@ -59,7 +59,7 @@ async fn open_with(
         "sqlite database opened; schema ensured"
     );
     let (diagnostics_tx, diagnostics_rx) = tokio::sync::watch::channel(None);
-    Ok(SqliteTaskRepository {
+    Ok(SqliteStateRepository {
         pool,
         default_connector,
         diagnostics: std::sync::Arc::new(diagnostics_tx),
@@ -131,7 +131,7 @@ fn harden_sibling_modes(db: &Path) {
 pub async fn open(
     path: impl AsRef<Path>,
     default_connector: taskboard_domain::ConnectorId,
-) -> Result<SqliteTaskRepository, OpenError> {
+) -> Result<SqliteStateRepository, OpenError> {
     let path = path.as_ref();
     tracing::debug!(path = %path.display(), "opening sqlite database");
     let repo = open_with(
@@ -153,7 +153,7 @@ pub async fn open(
 /// [`OpenError::Migrate`] if the embedded migrations fail.
 pub async fn open_memory(
     default_connector: taskboard_domain::ConnectorId,
-) -> Result<SqliteTaskRepository, OpenError> {
+) -> Result<SqliteStateRepository, OpenError> {
     let parsed: SqliteConnectOptions = "sqlite::memory:".parse().map_err(OpenError::Connect)?;
     open_with(apply_pragmas(parsed), true, default_connector).await
 }
@@ -171,7 +171,7 @@ mod tests {
 
     use taskboard_domain::ids::BoardId;
     use taskboard_domain::outbox::LocalOp;
-    use taskboard_domain::persistence::{PersistedState, TaskRepository};
+    use taskboard_domain::persistence::{PersistedState, StateRepository};
 
     use crate::rewind::{LEGACY_SYNC_STATUS_SINGLETON, rewind_to};
 

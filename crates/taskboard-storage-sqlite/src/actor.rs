@@ -13,10 +13,10 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use taskboard_domain::persistence::{
-    PersistedState, PersistenceAction, RepositoryError, TaskRepository,
+    PersistedState, PersistenceAction, RepositoryError, StateRepository,
 };
 
-use crate::repo::SqliteTaskRepository;
+use crate::repo::SqliteStateRepository;
 
 /// Storage actor inbox: the channel-bearing envelope this crate owns, with
 /// the domain payloads inside (payload/envelope split).
@@ -81,7 +81,7 @@ impl StorageHandle {
 /// the task's `JoinHandle` (the bootstrap drops the last handle and awaits
 /// it for a clean shutdown — `taskboard-app`'s bootstrap, `bootstrap.rs`).
 #[must_use]
-pub fn spawn_storage_actor(repo: Arc<SqliteTaskRepository>) -> (StorageHandle, JoinHandle<()>) {
+pub fn spawn_storage_actor(repo: Arc<SqliteStateRepository>) -> (StorageHandle, JoinHandle<()>) {
     let (tx, mut rx) = mpsc::channel::<StorageCommand>(64);
     let join = tokio::spawn(async move {
         tracing::info!("storage actor started");

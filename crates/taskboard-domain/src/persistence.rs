@@ -26,7 +26,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Local disk-cache port (implemented by `taskboard-storage-sqlite` in
 /// Phase 2; faked by `taskboard_domain::test_support::InMemoryRepository`).
-pub trait TaskRepository: Send + Sync + std::fmt::Debug {
+pub trait StateRepository: Send + Sync + std::fmt::Debug {
     /// Full hydration for boot. Returns an empty/default state for a fresh
     /// database.
     ///

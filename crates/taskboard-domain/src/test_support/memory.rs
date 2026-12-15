@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! In-memory [`TaskRepository`] fake: a `std::sync::Mutex` over
+//! In-memory [`StateRepository`] fake: a `std::sync::Mutex` over
 //! [`PersistedState`] whose futures are immediately ready — no tokio, no
 //! sleeps, Miri-clean. Phase 2's sqlite implementation must satisfy the
 //! same contract harness.
@@ -7,8 +7,8 @@
 use std::sync::Mutex;
 
 use crate::persistence::{
-    BoxFuture, PersistedState, PersistenceAction, RepositoryError, SyncStateReader, TaskRepository,
-    apply_actions,
+    BoxFuture, PersistedState, PersistenceAction, RepositoryError, StateRepository,
+    SyncStateReader, apply_actions,
 };
 
 /// Shared in-memory fake. Apply is "atomic" trivially: the whole batch is
@@ -81,7 +81,7 @@ impl InMemoryRepository {
     }
 }
 
-impl TaskRepository for InMemoryRepository {
+impl StateRepository for InMemoryRepository {
     fn load(&self) -> BoxFuture<'_, Result<PersistedState, RepositoryError>> {
         Box::pin(async {
             let mut state = self.read()?;

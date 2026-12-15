@@ -17,7 +17,7 @@ use taskboard_domain::ids::{
 };
 use taskboard_domain::outbox::{LocalOp, OpId, PendingOp};
 use taskboard_domain::persistence::{
-    PersistedState, PersistenceAction, RepositoryError, SyncValidators, TaskRepository,
+    PersistedState, PersistenceAction, RepositoryError, StateRepository, SyncValidators,
     ValidatorKey,
 };
 use taskboard_domain::state::{SyncErrorKind, SyncPhase, SyncStates};

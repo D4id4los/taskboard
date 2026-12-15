@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Repository contract harness.
 //!
-//! Any [`TaskRepository`] implementation must satisfy these behavioral
+//! Any [`StateRepository`] implementation must satisfy these behavioral
 //! facts. `InMemoryRepository` runs them in-repo (proven at build time);
 //! Phase 2 re-runs the identical harness against the sqlite adapter by
-//! calling [`assert_task_repository_contract_async`] from its own async
+//! calling [`assert_state_repository_contract_async`] from its own async
 //! tests.
 
 use std::task::{Context, Poll, Waker};
@@ -15,7 +15,7 @@ use crate::entities::{Task, TaskClocks};
 use crate::ids::{StackId, TaskId};
 use crate::outbox::{LocalOp, OpId, PendingOp};
 use crate::persistence::{
-    PersistedState, PersistenceAction, SyncValidators, TaskRepository, ValidatorKey,
+    PersistedState, PersistenceAction, StateRepository, SyncValidators, ValidatorKey,
 };
 use crate::reminders::Insistence;
 use crate::state::SyncStatus;
@@ -28,7 +28,7 @@ use crate::state::SyncStatus;
 ///
 /// Panics on the first violated contract clause (with the clause name).
 #[allow(clippy::too_many_lines)] // one sequential contract; splitting hides the flow
-pub async fn assert_task_repository_contract_async<R: TaskRepository>(repo: &R) {
+pub async fn assert_state_repository_contract_async<R: StateRepository>(repo: &R) {
     // A repo starts loadable, even if empty.
     let initial: PersistedState = repo.load().await.expect("load");
 
@@ -504,15 +504,15 @@ pub async fn assert_task_repository_contract_async<R: TaskRepository>(repo: &R) 
 ///
 /// Only for implementations whose futures are immediately ready (the
 /// in-memory fake); real IO backends need
-/// [`assert_task_repository_contract_async`] under an async runtime.
+/// [`assert_state_repository_contract_async`] under an async runtime.
 ///
 /// # Panics
 ///
 /// Panics on the first violated contract clause (with the clause name), or
 /// if an implementation's future stays `Pending` under the harness' no-op
 /// waker (contract implementations must make progress without a reactor).
-pub fn assert_task_repository_contract<R: TaskRepository>(repo: &R) {
-    block_on(assert_task_repository_contract_async(repo));
+pub fn assert_state_repository_contract<R: StateRepository>(repo: &R) {
+    block_on(assert_state_repository_contract_async(repo));
 }
 
 fn stack_clocks_at(secs: i64) -> crate::entities::StackClocks {
@@ -573,15 +573,15 @@ pub(crate) fn block_on<T>(fut: impl std::future::Future<Output = T>) -> T {
 
 #[cfg(test)]
 mod tests {
-    use super::assert_task_repository_contract;
+    use super::assert_state_repository_contract;
     use crate::persistence::PersistedState;
-    use crate::persistence::TaskRepository;
+    use crate::persistence::StateRepository;
     use crate::state::SyncPhase;
     use crate::test_support::memory::InMemoryRepository;
 
     #[test]
     fn in_memory_repository_satisfies_contract() {
-        assert_task_repository_contract(&InMemoryRepository::new());
+        assert_state_repository_contract(&InMemoryRepository::new());
     }
 
     #[test]

@@ -69,7 +69,7 @@ pub struct SyncActorConfig {
 /// Spawns the sync actor onto the current runtime.
 ///
 /// All channel halves are injected (the bootstrap owns the graph, mirroring
-/// [`taskboard_domain::TaskRepository`]-style seams): `commands` is the
+/// [`taskboard_domain::StateRepository`]-style seams): `commands` is the
 /// engine's nudge inbox (`SyncNow`/`Detach`), `reports` carries cycle
 /// reports to the engine, `system` is the broadcast this actor publishes
 /// network events on (and subscribes to for `Shutdown`). `id` is the

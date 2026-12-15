@@ -2013,7 +2013,7 @@ mod seam_tests {
         use taskboard_domain::{AppState, Clock};
 
         let clock = Arc::new(taskboard_domain::test_support::ManualClock::default());
-        let repo: Arc<dyn taskboard_domain::persistence::TaskRepository> =
+        let repo: Arc<dyn taskboard_domain::persistence::StateRepository> =
             Arc::new(InMemoryRepository::default());
         let (sync_out, _sync_in) = tokio::sync::mpsc::channel(8);
         let (report_tx, report_rx) = tokio::sync::mpsc::channel(8);

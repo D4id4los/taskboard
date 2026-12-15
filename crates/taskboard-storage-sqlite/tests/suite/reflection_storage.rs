@@ -4,7 +4,7 @@
 //! sets, parked unknown names), the strict decode rejections (typed
 //! `Corrupted`, never a panic or a clamp), and the fake-repo parity —
 //! `actions_from_state`'s reflection arm applies and loads identically
-//! through `open_memory`. `TaskRepository::load` is the single read
+//! through `open_memory`. `StateRepository::load` is the single read
 //! path; corruption is planted via a hand-written raw INSERT on a raw
 //! pool.
 
@@ -13,12 +13,12 @@ use std::collections::BTreeSet;
 use chrono::TimeZone;
 
 use taskboard_domain::idgen::IdGenerator as _;
-use taskboard_domain::persistence::{PersistedState, TaskRepository};
+use taskboard_domain::persistence::{PersistedState, StateRepository};
 use taskboard_domain::reflection::{
     HealthFlag, Rating, ReflectionAttributes, ReflectionEntry, ReviewCadence,
 };
 use taskboard_domain::test_support::CountingIds;
-use taskboard_storage_sqlite::{SqliteTaskRepository, open, open_memory};
+use taskboard_storage_sqlite::{SqliteStateRepository, open, open_memory};
 
 use crate::common;
 
@@ -260,7 +260,7 @@ async fn corrupt_cells_decode_to_corrupted() {
         raw.close().await;
     }
 
-    let repo: SqliteTaskRepository = open(
+    let repo: SqliteStateRepository = open(
         file.path(),
         taskboard_domain::ConnectorId::from("nextcloud"),
     )

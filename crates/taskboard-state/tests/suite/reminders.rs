@@ -19,7 +19,7 @@ use std::time::Duration;
 use taskboard_domain::NotifierMessage;
 use taskboard_domain::ReminderKind;
 use taskboard_domain::idgen::IdGenerator as _;
-use taskboard_domain::persistence::{PersistedState, TaskRepository};
+use taskboard_domain::persistence::{PersistedState, StateRepository};
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
 use taskboard_domain::{
     AdhocWhen, AppState, CommandOutcome, EngineSignal, Insistence, Notification, ReminderAnchor,
@@ -60,7 +60,7 @@ fn seeded_task_state(duedate_secs: i64) -> (PersistedState, taskboard_domain::Ta
 }
 
 struct Spawner {
-    repo: Arc<dyn TaskRepository>,
+    repo: Arc<dyn StateRepository>,
     clock: Arc<FixedClock>,
     reminders: SettingsSnapshot,
 }
@@ -792,7 +792,7 @@ async fn r6_storage_failure_fires_nothing_and_recovers() {
     let (state, _) = seeded_task_state(T0 - 3_600);
     let repo = Arc::new(FlakyRepository::new(1, state));
     let mut h = spawn(Spawner {
-        repo: repo.clone() as Arc<dyn TaskRepository>,
+        repo: repo.clone() as Arc<dyn StateRepository>,
         ..Spawner::default()
     })
     .await;

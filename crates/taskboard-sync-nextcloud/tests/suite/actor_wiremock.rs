@@ -21,7 +21,7 @@ use std::time::Duration;
 use taskboard_domain::test_support::InMemoryRepository;
 use taskboard_domain::{
     Board, ConnectorId, LocalOp, OpId, PendingOp, PersistedState, PushResult, RemoteBoardId,
-    RemoteEcho, SyncCommand, SyncErrorKind, SyncReport, SystemEvent, Task, TaskRepository as _,
+    RemoteEcho, StateRepository as _, SyncCommand, SyncErrorKind, SyncReport, SystemEvent, Task,
 };
 use taskboard_sync_nextcloud::SyncActorConfig;
 

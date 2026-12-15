@@ -2,7 +2,7 @@
 //! The command journal's storage contract (ADR 0019 §10, plan §14.6):
 //! migration shape, codec round-trip, the D11 eviction mirror,
 //! `MarkJournalPushed` idempotence, and the R-U10 head-survives-restart
-//! pin. `TaskRepository::load` is the single read path (upgrade pins use
+//! pin. `StateRepository::load` is the single read path (upgrade pins use
 //! `connect.rs`'s raw-pool harness).
 
 use chrono::{TimeZone, Utc};
@@ -13,9 +13,9 @@ use taskboard_domain::journal::{
     UndoFacts, UndoWatermark,
 };
 use taskboard_domain::messages::StateCommand;
-use taskboard_domain::persistence::{PersistenceAction, TaskRepository};
+use taskboard_domain::persistence::{PersistenceAction, StateRepository};
 use taskboard_domain::test_support::CountingIds;
-use taskboard_storage_sqlite::{SqliteTaskRepository, open_memory};
+use taskboard_storage_sqlite::{SqliteStateRepository, open_memory};
 
 fn ts(secs: i64) -> chrono::DateTime<Utc> {
     Utc.timestamp_opt(secs, 0).unwrap()
@@ -78,7 +78,7 @@ fn undoable_entry(ids: &CountingIds, task_id: taskboard_domain::TaskId) -> Journ
     }
 }
 
-async fn repo() -> SqliteTaskRepository {
+async fn repo() -> SqliteStateRepository {
     open_memory(taskboard_domain::ids::ConnectorId::from("test"))
         .await
         .expect("open in-memory repo")

@@ -10,7 +10,7 @@ use proptest::prelude::*;
 use sqlx::{Connection as _, Row as _};
 use taskboard_domain::board_move::BoardRekey;
 use taskboard_domain::persistence::{
-    PersistedState, PersistenceAction, TaskRepository, apply_actions,
+    PersistedState, PersistenceAction, StateRepository, apply_actions,
 };
 use taskboard_domain::test_support::proptest_config;
 use taskboard_domain::test_support::state::persisted_state_strategy;
