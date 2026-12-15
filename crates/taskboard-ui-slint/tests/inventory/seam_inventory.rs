@@ -388,6 +388,10 @@ const SEAM_INVENTORY: &[&str] = &[
     "habit_reminder_time_edited",
     "habit_reminder_snooze_edited",
     "habit_reminder_clear_clicked",
+    // The board row's pick (#1766, W-1): stages into the edit draft —
+    // the create twin's law (a pick dispatches nothing; the commit is
+    // the save gate's). Callback "habit-edit-board-picked".
+    "habit_edit_board_picked",
     "habit_save_clicked",
     // The J1 W-4 cross-check's anchor: the slint-side spelling of the
     // save seam is the kebab "habit-save-clicked" (the #760 grammar —

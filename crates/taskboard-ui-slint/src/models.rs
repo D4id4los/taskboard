@@ -151,6 +151,11 @@ pub struct IdTables {
     /// Today habit-create target-board picker rows (#1314): live boards
     /// in canonical order (index 0 = D-4 default).
     pub habit_create_boards: Vec<BoardId>,
+    /// The habit edit form's Board-row picker rows (#1766): the
+    /// projection's live options in `live_boards` order — the pick
+    /// seam's resolution base; empty whenever the row renders its
+    /// read-only posture (a disabled field resolves no pick).
+    pub habit_edit_boards: Vec<BoardId>,
 }
 
 impl IdTables {

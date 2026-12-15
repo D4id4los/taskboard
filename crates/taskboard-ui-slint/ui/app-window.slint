@@ -450,6 +450,14 @@ export component AppWindow inherits Window {
     in-out property <[DropdownRow]> habits-create-board-rows: [];
     in-out property <int> habits-create-board-index: 0;
     in-out property <string> habits-create-board-label: "";
+    // The habit editor's Board row (#1766, W-3b): the projected
+    // options, the selected index, the field label (the read-only
+    // postures name the current board), and the ONE mount bit (the
+    // kiosk AND rides the adapter's push).
+    in-out property <bool> habit-board-picker-mounted: false;
+    in-out property <[DropdownRow]> habit-board-rows: [];
+    in-out property <int> habit-board-index: 0;
+    in-out property <string> habit-board-label: "";
     // The pause editor's mount flag (HF1, W-3): adapter-owned, pushed
     // per pass (the create-open twin).
     in-out property <bool> habits-pause-open: false;
@@ -1036,6 +1044,11 @@ export component AppWindow inherits Window {
             if (root.current-view == View.task-detail): TaskView {
                 task: root.task-model;
                 habit: root.habit-model;
+                habit-board-picker-mounted: root.habit-board-picker-mounted;
+                habit-board-rows: root.habit-board-rows;
+                habit-board-index: root.habit-board-index;
+                habit-board-label: root.habit-board-label;
+                habit-edit-board-picked(i) => root.habit-edit-board-picked(i);
                 nav-back-hint: root.nav-back-hint;
                 task-done-hint: root.task-done-hint;
                 task-title-edit-hint: root.task-title-edit-hint;
@@ -2738,6 +2751,8 @@ export component AppWindow inherits Window {
                         root.board-bar-archived-activated(index);
                     } else if (DropdownFacts.consumer == DropdownConsumer.habit-create-board) {
                         root.habits-create-board-picked(index);
+                    } else if (DropdownFacts.consumer == DropdownConsumer.habit-edit-board) {
+                        root.habit-edit-board-picked(index);
                     } else {
                         root.priority-slot-clicked(index);
                     }
@@ -3318,6 +3333,9 @@ export component AppWindow inherits Window {
     pure callback habits-create-cancelled();
     pure callback habits-create-quota-edited(string);
     pure callback habits-create-board-picked(int);
+    // The habit editor's Board row's pick (#1766, W-1): stages in the
+    // draft, commits on save.
+    pure callback habit-edit-board-picked(int);
     // The deleted-habits restore section's seams (#1290/#1245): the
     // index resolves against the published roster's row order (the
     // labels-overlay restore seam's exact grammar).
