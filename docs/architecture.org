@@ -809,7 +809,11 @@ dependency hierarchies.
    (stop-write, keep-read, loud); readers never delete — the
    =FilesTransport= verb set is closed (no DELETE/MOVE) and the
    trashbin is the user's recovery path (see
-   =docs/files-sync-runbook.org=).
+   =docs/files-sync-runbook.org=). The board-delete undo rides the
+   same lane: its flush group publishes the whole restored subtree in
+   one create-once chunk, and the files-lane ingest resolves each
+   entity's =deleted= flag by the =(clock, author)= duel rather than
+   an OR (ADR 0004, amendments 2026-12-14).
 
    *Mixed fleets are the normal posture* (D-BF5): each board has
    exactly one owner — its =Board.remote= row, read through the
