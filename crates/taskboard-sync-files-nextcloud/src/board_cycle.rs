@@ -4592,4 +4592,880 @@ mod tests {
         }
         assert_eq!(ids, expected, "the chunk's id set is exactly the fixture's");
     }
+
+    // ==== C1–C3 — the cross-lane interleaving table (chunk 4's rows) ====
+    //
+    // Design §3's behaviour table proved row by row at engine grain.
+    // The chain is real at every stage: the command grain
+    // (`plan_journaled_command` + `apply_actions` — the domain undo
+    // suite's harness shape, re-derived here on pub items) mints the
+    // episode's tombstone chunk and the undo's fresh-stamped flush
+    // chunk through the real drain (`run_board_lanes`), the real fold
+    // (`fold_board`) merges every device's recorded chunks, and the
+    // real files-lane ingest (`apply_files_board_snapshot` — the entry
+    // the state engine calls) resolves each device's terminal rows.
+    // The duel predicates, the guard boundary, the chunk content, and
+    // the routing facts are pinned at their own layers by chunks 1–3
+    // and are NOT re-asserted here; what is new at this layer is the
+    // ordering and composition fact: which entry wins when the
+    // episode's tombstone chunk and the undo chunk coexist in one
+    // fold, and which ingest direction each device takes on it.
+
+    use taskboard_domain::command::{CommandError, CommandOutcome};
+    use taskboard_domain::messages::{RedoConsent, StateCommand};
+    use taskboard_domain::state::AppState;
+    use taskboard_domain::test_support::CountingIds;
+    use taskboard_domain::undo::plan_journaled_command;
+
+    /// M's freshly created task id (S2: a fresh id nobody ever
+    /// tombstoned). The peer device M itself is the landed unbind-
+    /// retirement fixture's `PEER_DEVICE`/`peer_id()`.
+    const PEER_TASK_UUID: uuid::Uuid = uuid::Uuid::from_u128(0xCA50);
+
+    fn peer_author() -> AuthorId {
+        AuthorId::from_uuid(peer_id().as_uuid())
+    }
+
+    /// The pre-episode seed stamp: a real journal line before the
+    /// episode (the realistic line shape — the delete entry is
+    /// parented, so the undo's head move leaves the redo target
+    /// reachable).
+    fn seed_stamp() -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp(997_000, 0).unwrap()
+    }
+
+    /// t1: the forward delete's cascade stamp (the episode's
+    /// tombstone).
+    fn episode_stamp() -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp(998_000, 0).unwrap()
+    }
+
+    /// t1.5: a peer write inside the delete window.
+    fn peer_edit_stamp() -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp(998_500, 0).unwrap()
+    }
+
+    /// t3: a strictly post-undo write (a peer re-delete, the redo).
+    fn peer_delete_stamp() -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp(999_500, 0).unwrap()
+    }
+
+    /// The ingest instant: the frozen harness clock's — every stamp in
+    /// the table precedes it, the way a real pull follows the
+    /// publishes it folds.
+    fn sync_instant() -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp(1_000_000, 0).unwrap()
+    }
+
+    /// The command grain (§0 chain step 1): disk + journal + outbox
+    /// over the engine's one planner entry, the domain undo suite's
+    /// `Harness::exec_with_author` re-derived on pub items — with the
+    /// stamps explicit (no stepping clock: every stamp in the table is
+    /// a named law, not an artifact of execution order).
+    struct CommandHarness {
+        disk: PersistedState,
+        journal: taskboard_domain::JournalState,
+        outbox: Vec<PendingOp>,
+        ids: CountingIds,
+    }
+
+    impl CommandHarness {
+        fn over(disk: PersistedState) -> Self {
+            Self {
+                outbox: disk.outbox.clone(),
+                journal: disk.journal.clone(),
+                disk,
+                ids: CountingIds::new(),
+            }
+        }
+
+        fn app(&self) -> AppState {
+            app_of(&self.disk)
+        }
+
+        fn exec_at(
+            &mut self,
+            author: Option<AuthorId>,
+            now: chrono::DateTime<chrono::Utc>,
+            command: &StateCommand,
+        ) -> Result<CommandOutcome, CommandError> {
+            let plan = plan_journaled_command(
+                &self.app(),
+                &self.outbox,
+                &self.journal,
+                command,
+                &self.ids,
+                &taskboard_domain::reminders::ReminderDefaults::default(),
+                CommandHarness::day(),
+                now,
+                author,
+            )?;
+            taskboard_domain::apply_actions(&mut self.disk, &plan.actions);
+            self.outbox = self.disk.outbox.clone();
+            self.journal = self.disk.journal.clone();
+            Ok(plan.outcome)
+        }
+
+        /// The UTC-midnight calendar (the domain suites' injected day).
+        fn day() -> taskboard_domain::DayCalendar {
+            taskboard_domain::DayCalendar {
+                day_start_time: chrono::NaiveTime::MIN,
+                offset: chrono::FixedOffset::east_opt(0).expect("zero offset"),
+            }
+        }
+    }
+
+    /// The engine's view over a persisted world (the derived sync rows
+    /// filled exactly the way the undo suite's `Harness::app` fills
+    /// them).
+    fn app_of(state: &PersistedState) -> AppState {
+        let mut persisted = state.clone();
+        taskboard_domain::state::derive_sync_states(
+            &persisted.boards,
+            &persisted.stacks,
+            &persisted.tasks,
+            &persisted.labels,
+            &persisted.outbox,
+            &mut persisted.sync,
+        );
+        AppState::from(persisted)
+    }
+
+    /// The live pre-episode world: `undo_world()`'s subtree (bound
+    /// board + 2 stacks + 2 labels + 3 tasks) before the episode —
+    /// every row live with pre-episode stamps. The episode's commands
+    /// run over THIS world; the forward delete's cascade produces the
+    /// tombstoned world, the undo's fresh stamps the restored one.
+    fn live_episode_world() -> PersistedState {
+        let mut state = state_with(vec![]);
+        state
+            .stacks
+            .insert(StackId::from_uuid(STACK2_UUID), stack2());
+        state.labels.insert(
+            taskboard_domain::ids::LabelId::from_uuid(LABEL_UUID),
+            label_row(),
+        );
+        let mut label_b = label_row();
+        label_b.id = taskboard_domain::ids::LabelId::from_uuid(LABEL2_UUID);
+        label_b.title = "later".into();
+        state.labels.insert(label_b.id, label_b);
+        state.tasks.insert(
+            TaskId::from_uuid(TASK2_UUID),
+            task_with_id(TASK2_UUID, StackId::from_uuid(STACK_UUID), "second card"),
+        );
+        state.tasks.insert(
+            TaskId::from_uuid(TASK3_UUID),
+            task_with_id(TASK3_UUID, StackId::from_uuid(STACK2_UUID), "third card"),
+        );
+        state
+    }
+
+    fn stamped_task_clocks(at: chrono::DateTime<chrono::Utc>) -> taskboard_domain::TaskClocks {
+        taskboard_domain::TaskClocks {
+            title: at,
+            description: at,
+            duedate: at,
+            scheduled: at,
+            done: at,
+            position: at,
+            effort: at,
+            importance: at,
+            urgency: at,
+            recur: at,
+            kind: at,
+            archived: at,
+            deleted: at,
+        }
+    }
+
+    fn queued_peer_op(op_uuid: u128, op: LocalOp) -> PendingOp {
+        PendingOp {
+            op_id: taskboard_domain::OpId(uuid::Uuid::from_u128(op_uuid)),
+            op,
+            queued_at: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+        }
+    }
+
+    /// Drives `who`'s drain over `world`. The caller owns the device's
+    /// `Lanes` across drains: the chunk seqs are per-device and
+    /// gap-free, so a fresh lane per drain would re-put seq 1
+    /// create-once.
+    async fn drain_world(
+        fake: &FakeFilesTransport,
+        who: DeviceId,
+        world: PersistedState,
+        lanes: &mut Lanes,
+    ) {
+        let context = ctx_for(Arc::new(FixedState(world)), mpsc::channel(8).0, who);
+        let ran = run_board_lanes(fake, &context, lanes).await;
+        assert_eq!(ran, 1, "the bound board's lane ran");
+    }
+
+    /// One device's chunk PUTs decoded back to entries — the requests
+    /// under `boards/<B>/devices/<who>/ops/`. The request log is the
+    /// durable observable; the owner's GC cadence is not modeled, so a
+    /// "fold" over these entries is the pre-GC union of what the
+    /// device published.
+    fn recorded_entries(fake: &FakeFilesTransport, who: DeviceId) -> Vec<EntityEntry> {
+        let prefix = crate::cycle::rooted(&format!(
+            "boards/{BOARD_UUID}/devices/{}/ops/",
+            device_dir_name(who)
+        ));
+        let mut entries = Vec::new();
+        for request in fake.requests() {
+            if request.method != "PUT" || !request.path.starts_with(&prefix) {
+                continue;
+            }
+            let chunk: BoardChunk =
+                serde_json::from_slice(&request.body).expect("a recorded chunk decodes");
+            entries.extend(chunk.entities);
+        }
+        assert!(
+            !entries.is_empty(),
+            "the device published at least one chunk"
+        );
+        entries
+    }
+
+    /// The fold a pulling peer assembles: every chunk PUT recorded
+    /// under this board's per-device ops/ dirs, all devices that
+    /// published.
+    fn recorded_fold(fake: &FakeFilesTransport) -> taskboard_sync_files::board_fold::BoardState {
+        let devices_prefix = crate::cycle::rooted(&format!("boards/{BOARD_UUID}/devices/"));
+        let ops_part = format!("/{OPS_DIR_NAME}/");
+        let mut entries = Vec::new();
+        for request in fake.requests() {
+            if request.method != "PUT"
+                || !request.path.starts_with(&devices_prefix)
+                || !request.path.contains(&ops_part)
+            {
+                continue;
+            }
+            let chunk: BoardChunk =
+                serde_json::from_slice(&request.body).expect("a recorded chunk decodes");
+            entries.extend(chunk.entities);
+        }
+        assert!(!entries.is_empty(), "the fold assembles at least one chunk");
+        fold_board(&entries)
+    }
+
+    /// The pull path's snapshot shape from a folded board (the exact
+    /// construction the domain pipeline's `run_files` fixture uses):
+    /// the fold's winners decoded to domain rows, no sections.
+    fn snapshot_of_fold(
+        folded: &taskboard_sync_files::board_fold::BoardState,
+    ) -> FilesBoardSnapshot {
+        let mut board_row = None;
+        let mut stacks = Vec::new();
+        let mut labels = Vec::new();
+        let mut tasks = Vec::new();
+        for entity in folded.entities.values() {
+            match entity.kind {
+                EntityKind::Board => board_row = entity.to_board(),
+                EntityKind::Stack => stacks.extend(entity.to_stack(board())),
+                EntityKind::Label => labels.extend(entity.to_label(board())),
+                EntityKind::Task => tasks.extend(entity.to_task()),
+            }
+        }
+        FilesBoardSnapshot {
+            board: taskboard_domain::ids::RemoteBoardId::files(BOARD_UUID),
+            up_to_seq: 0,
+            board_row,
+            stacks,
+            tasks,
+            labels,
+            sections: None,
+        }
+    }
+
+    /// The snapshot cadence's wire shape, built from a device's rows —
+    /// the full-board snapshot a device publishes between chunk
+    /// cycles (exactly the shape the undo chunk's entries decode
+    /// into).
+    fn snapshot_of_world(world: &PersistedState) -> FilesBoardSnapshot {
+        let board_stacks: BTreeSet<StackId> = world
+            .stacks
+            .values()
+            .filter(|row| row.board == board())
+            .map(|row| row.id)
+            .collect();
+        FilesBoardSnapshot {
+            board: taskboard_domain::ids::RemoteBoardId::files(BOARD_UUID),
+            up_to_seq: 0,
+            board_row: world.boards.get(&board()).cloned(),
+            stacks: world
+                .stacks
+                .values()
+                .filter(|row| row.board == board())
+                .cloned()
+                .collect(),
+            labels: world
+                .labels
+                .values()
+                .filter(|row| row.board == board())
+                .cloned()
+                .collect(),
+            tasks: world
+                .tasks
+                .values()
+                .filter(|row| board_stacks.contains(&row.stack))
+                .cloned()
+                .collect(),
+            sections: None,
+        }
+    }
+
+    fn files_connector() -> taskboard_domain::ids::ConnectorId {
+        taskboard_domain::ids::ConnectorId::from("files-sync")
+    }
+
+    /// The state engine's files-lane ingest (the historical spelling:
+    /// the index built from `current`) applied to a device's view.
+    fn ingest_snapshot(
+        current: &AppState,
+        outbox: &[PendingOp],
+        snapshot: &FilesBoardSnapshot,
+    ) -> AppState {
+        let (next, _) = taskboard_domain::apply_files_board_snapshot(
+            current,
+            outbox,
+            snapshot,
+            &[],
+            sync_instant(),
+            &CountingIds::default(),
+            sync_instant(),
+            &files_connector(),
+        );
+        next
+    }
+
+    /// The pull→ingest half of the chain over all recorded chunks.
+    fn ingest_recorded_fold(
+        current: &AppState,
+        outbox: &[PendingOp],
+        fake: &FakeFilesTransport,
+    ) -> AppState {
+        ingest_snapshot(current, outbox, &snapshot_of_fold(&recorded_fold(fake)))
+    }
+
+    /// The S6 witness: a peer whose disk carries the episode's
+    /// tombstones — the world the delete produced — with no delete
+    /// intent of its own (it folded A's op; it never ran the verb).
+    fn witness_after_delete(author: AuthorId) -> AppState {
+        let mut episode = CommandHarness::over(live_episode_world());
+        episode
+            .exec_at(
+                Some(author),
+                episode_stamp(),
+                &StateCommand::DeleteBoard { board: board() },
+            )
+            .expect("the episode delete");
+        episode.disk.outbox.clear();
+        episode.app()
+    }
+
+    /// A's publish posture at the undo: the restored subtree whose
+    /// outbox carries exactly one flush op (the op shape `plan_undo`
+    /// enqueues; E8 pins the real mint end to end).
+    fn restored_flush_world(op_uuid: u128) -> PersistedState {
+        let mut restored = undo_world();
+        restored.outbox = vec![queued_flush(op_uuid)];
+        restored
+    }
+
+    /// A's settled view after the flush drained: the restored world
+    /// with the op gone, ready for its own ingest of the fold.
+    fn settled_undo_world() -> AppState {
+        let mut world = undo_world();
+        world.outbox.clear();
+        app_of(&world)
+    }
+
+    /// The witness after it pulls exactly `who`'s recorded chunks —
+    /// the single-chunk pre-stage the ordering tests seed from.
+    fn witness_pulling(fake: &FakeFilesTransport, author: AuthorId, who: DeviceId) -> AppState {
+        let witness = witness_after_delete(author);
+        let only = snapshot_of_fold(&fold_board(&recorded_entries(fake, who)));
+        ingest_snapshot(&witness, &[], &only)
+    }
+
+    /// The subtree children's terminal posture on `app`: every child
+    /// live, its `deleted` slot carrying `stamp`.
+    #[track_caller]
+    fn assert_children_live(app: &AppState, stamp: chrono::DateTime<chrono::Utc>) {
+        for uuid in [STACK_UUID, STACK2_UUID] {
+            let row = &app.stacks[&StackId::from_uuid(uuid)];
+            assert!(!row.deleted, "stack {uuid} is live");
+            assert_eq!(row.clocks.deleted, stamp, "stack {uuid}'s stamp");
+        }
+        for uuid in [LABEL_UUID, LABEL2_UUID] {
+            let row = &app.labels[&taskboard_domain::ids::LabelId::from_uuid(uuid)];
+            assert!(!row.deleted, "label {uuid} is live");
+            assert_eq!(row.clocks.deleted, stamp, "label {uuid}'s stamp");
+        }
+        for uuid in [TASK_UUID, TASK2_UUID, TASK3_UUID] {
+            let row = &app.tasks[&TaskId::from_uuid(uuid)];
+            assert!(!row.deleted, "task {uuid} is live");
+            assert_eq!(row.clocks.deleted, stamp, "task {uuid}'s stamp");
+        }
+    }
+
+    /// The whole subtree's terminal posture on `app`: board and every
+    /// child live, each `deleted` slot carrying `stamp`.
+    #[track_caller]
+    fn assert_episode_live(app: &AppState, stamp: chrono::DateTime<chrono::Utc>) {
+        let board_row = &app.boards[&board()];
+        assert!(!board_row.deleted, "the board row is live");
+        assert_eq!(board_row.clocks.deleted, stamp, "the board row's stamp");
+        assert_children_live(app, stamp);
+    }
+
+    /// The whole subtree's terminal posture on `app`: board and every
+    /// child tombstoned, each `deleted` slot carrying `stamp`.
+    #[track_caller]
+    fn assert_episode_tombstoned(app: &AppState, stamp: chrono::DateTime<chrono::Utc>) {
+        let board_row = &app.boards[&board()];
+        assert!(board_row.deleted, "the board row is tombstoned");
+        assert_eq!(board_row.clocks.deleted, stamp, "the board row's stamp");
+        for uuid in [STACK_UUID, STACK2_UUID] {
+            let row = &app.stacks[&StackId::from_uuid(uuid)];
+            assert!(row.deleted, "stack {uuid} is tombstoned");
+            assert_eq!(row.clocks.deleted, stamp, "stack {uuid}'s stamp");
+        }
+        for uuid in [LABEL_UUID, LABEL2_UUID] {
+            let row = &app.labels[&taskboard_domain::ids::LabelId::from_uuid(uuid)];
+            assert!(row.deleted, "label {uuid} is tombstoned");
+            assert_eq!(row.clocks.deleted, stamp, "label {uuid}'s stamp");
+        }
+        for uuid in [TASK_UUID, TASK2_UUID, TASK3_UUID] {
+            let row = &app.tasks[&TaskId::from_uuid(uuid)];
+            assert!(row.deleted, "task {uuid} is tombstoned");
+            assert_eq!(row.clocks.deleted, stamp, "task {uuid}'s stamp");
+        }
+    }
+
+    /// S1 (worst case, R2's ordering): the episode's tombstone chunk
+    /// is ALREADY in the fold when the undo chunk and M's edit arrive.
+    /// B — the witness that already pulled M's edit under the
+    /// tombstoned board — converges to the live board carrying M's
+    /// title; A's own ingest of the same fold adopts M's title too
+    /// (S3's engine twin at task grain). The fold's per-field duels
+    /// decide both: the undo's fresh board stamp beats the episode
+    /// tombstone, M's title stamp beats the restored pre-image.
+    #[tokio::test]
+    async fn a_peer_task_edit_survives_the_undo_across_every_fold_ordering() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let author = AuthorId::from_uuid(uuid::Uuid::from_u128(0xA11CE));
+        let mut a_lanes = Lanes::default();
+        let task_id = TaskId::from_uuid(TASK_UUID);
+
+        // The episode: A deletes at t1; M edits the task at t1.5
+        // inside the window; A undoes at t2.
+        let mut episode = CommandHarness::over(live_episode_world());
+        episode
+            .exec_at(
+                Some(author),
+                episode_stamp(),
+                &StateCommand::DeleteBoard { board: board() },
+            )
+            .expect("the forward delete");
+        drain_world(&fake, device(), episode.disk.clone(), &mut a_lanes).await;
+
+        let mut peer = live_episode_world();
+        let mut edited = peer.tasks[&task_id].clone();
+        edited.title = "m's window edit".into();
+        edited.clocks.title = peer_edit_stamp();
+        edited.authors.title = Some(peer_author());
+        peer.tasks.insert(task_id, edited);
+        peer.outbox = vec![queued_update(0xE10, task_id)];
+        drain_world(&fake, peer_id(), peer, &mut Lanes::default()).await;
+
+        drain_world(&fake, device(), restored_flush_world(0xE11), &mut a_lanes).await;
+
+        // B: the witness, pre-seeded with M's edit under the
+        // tombstoned board (M's chunk pulled before the undo chunk).
+        let b = witness_pulling(&fake, author, peer_id());
+        assert!(
+            b.boards[&board()].deleted,
+            "the witness still holds the episode tombstone before the undo chunk arrives"
+        );
+        let seeded = &b.tasks[&task_id];
+        assert_eq!(
+            seeded.title, "m's window edit",
+            "M's edit rode the seed pull"
+        );
+        assert!(seeded.deleted, "the seed's task is still tombstoned");
+
+        // The combined fold lands (pre-GC: tombstone + undo + edit).
+        let b = ingest_recorded_fold(&b, &[], &fake);
+        assert!(!b.boards[&board()].deleted, "the board is live again on B");
+        assert_eq!(
+            b.boards[&board()].clocks.deleted,
+            restore_stamp(),
+            "the board carries the undo's fresh stamp"
+        );
+        let task = &b.tasks[&task_id];
+        assert!(!task.deleted, "the fold duel's winner is a live row");
+        assert_eq!(
+            task.title, "m's window edit",
+            "M's title beat the pre-image"
+        );
+        assert_eq!(task.clocks.deleted, restore_stamp());
+        assert_children_live(&b, restore_stamp());
+
+        // A ingests the same fold: its restored pre-image title loses
+        // the field duel to M's edit — the edit is visible everywhere.
+        let a = ingest_recorded_fold(&settled_undo_world(), &[], &fake);
+        assert_eq!(a.tasks[&task_id].title, "m's window edit");
+        assert_episode_live(&a, restore_stamp());
+    }
+
+    /// S2: M creates a task with a fresh id inside the window. A fresh
+    /// id faces no tombstone anywhere: the row folds live under the
+    /// restored board, a fresh device adopts it with the fold, and A
+    /// adopts it on its own ingest.
+    #[tokio::test]
+    async fn a_peer_created_row_folds_live_under_the_restored_board() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let mut a_lanes = Lanes::default();
+
+        drain_world(&fake, device(), restored_flush_world(0xE20), &mut a_lanes).await;
+
+        let fresh_id = TaskId::from_uuid(PEER_TASK_UUID);
+        let mut peer = live_episode_world();
+        let mut fresh = task_with_id(
+            PEER_TASK_UUID,
+            StackId::from_uuid(STACK_UUID),
+            "m's fresh card",
+        );
+        fresh.clocks = stamped_task_clocks(peer_edit_stamp());
+        peer.tasks.insert(fresh_id, fresh);
+        peer.outbox = vec![queued_peer_op(0xE21, LocalOp::CreateTask(fresh_id))];
+        drain_world(&fake, peer_id(), peer, &mut Lanes::default()).await;
+
+        // B: a fresh device adopts the whole fold as it finds it.
+        let b = ingest_recorded_fold(&AppState::default(), &[], &fake);
+        assert_episode_live(&b, restore_stamp());
+        let adopted = &b.tasks[&fresh_id];
+        assert!(!adopted.deleted, "the fresh row folds live");
+        assert_eq!(adopted.title, "m's fresh card");
+        assert_eq!(
+            adopted.clocks.deleted,
+            peer_edit_stamp(),
+            "the fresh row is adopted as published"
+        );
+
+        // A adopts the fresh row on its own ingest of the same fold.
+        let a = ingest_recorded_fold(&settled_undo_world(), &[], &fake);
+        let adopted = &a.tasks[&fresh_id];
+        assert!(!adopted.deleted);
+        assert_eq!(adopted.title, "m's fresh card");
+        assert_episode_live(&a, restore_stamp());
+    }
+
+    /// S3: M renames the board inside the window. The restored
+    /// pre-image title loses the fold's field duel, so after A's next
+    /// ingest the board title is M's — terminal state. (The blink: the
+    /// undo rewrites A's already-folded rename with the pre-image
+    /// until the next fold; that window is local and pre-terminal, so
+    /// it is never asserted.)
+    #[tokio::test]
+    async fn a_peer_board_rename_beats_the_restored_pre_image_at_the_next_ingest() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let mut a_lanes = Lanes::default();
+
+        let mut peer = live_episode_world();
+        let mut renamed = peer.boards[&board()].clone();
+        renamed.title = "m's rename".into();
+        renamed.clocks.title = peer_edit_stamp();
+        renamed.authors.title = Some(peer_author());
+        peer.boards.insert(board(), renamed);
+        peer.outbox = vec![queued_board_rename(0xE30)];
+        drain_world(&fake, peer_id(), peer, &mut Lanes::default()).await;
+
+        drain_world(&fake, device(), restored_flush_world(0xE31), &mut a_lanes).await;
+
+        let a = ingest_recorded_fold(&settled_undo_world(), &[], &fake);
+        let board_row = &a.boards[&board()];
+        assert_eq!(
+            board_row.title, "m's rename",
+            "the rename won the fold's per-field duel"
+        );
+        assert!(!board_row.deleted, "the rename rides the live board");
+        assert_eq!(board_row.clocks.deleted, restore_stamp());
+        assert_episode_live(&a, restore_stamp());
+    }
+
+    /// S4a+S4b — one law observed in two orders: the strictly later
+    /// intent wins. Before the undo (t1.5 < t2) the undo's fresh stamp
+    /// reverses M's task delete at the peer that already folded it;
+    /// after the undo (t3 > t2) M's later delete wins over the folded
+    /// restore — the disagreement law at task grain.
+    #[tokio::test]
+    async fn an_in_window_peer_task_delete_is_reversed_by_the_undo_at_the_fold_and_ingest() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let author = AuthorId::from_uuid(uuid::Uuid::from_u128(0xA11CE));
+        let mut a_lanes = Lanes::default();
+        let task_id = TaskId::from_uuid(TASK_UUID);
+
+        // M deletes the task at t1.5, inside the window.
+        let mut peer = live_episode_world();
+        let mut deleted_row =
+            taskboard_domain::tombstone_task(&peer.tasks[&task_id], peer_edit_stamp());
+        deleted_row.authors.deleted = Some(peer_author());
+        peer.tasks.insert(task_id, deleted_row);
+        peer.outbox = vec![queued_peer_op(0xE40, LocalOp::DeleteTask(task_id))];
+        drain_world(&fake, peer_id(), peer, &mut Lanes::default()).await;
+
+        // A undoes at t2; the flush chunk carries the task live@t2.
+        drain_world(&fake, device(), restored_flush_world(0xE41), &mut a_lanes).await;
+
+        // S4a: the peer that already folded M's delete takes the undo
+        // chunk and the task comes back.
+        let b = witness_pulling(&fake, author, peer_id());
+        assert!(
+            b.tasks[&task_id].deleted,
+            "M's in-window delete folded on the witness first"
+        );
+        let b = ingest_recorded_fold(&b, &[], &fake);
+        let task = &b.tasks[&task_id];
+        assert!(
+            !task.deleted,
+            "the later undo reverses the earlier peer delete"
+        );
+        assert_eq!(task.clocks.deleted, restore_stamp());
+        assert!(!b.boards[&board()].deleted);
+
+        // S4b: reversed order — the undo lands first, then M deletes
+        // AGAIN, strictly later (t3 > t2). The later delete wins.
+        let mut peer_late = live_episode_world();
+        let mut late_row =
+            taskboard_domain::tombstone_task(&peer_late.tasks[&task_id], peer_delete_stamp());
+        late_row.authors.deleted = Some(peer_author());
+        peer_late.tasks.insert(task_id, late_row);
+        peer_late.outbox = vec![queued_peer_op(0xE42, LocalOp::DeleteTask(task_id))];
+        drain_world(&fake, peer_id(), peer_late, &mut Lanes::default()).await;
+
+        let b2 = witness_pulling(&fake, author, device());
+        assert!(
+            !b2.tasks[&task_id].deleted,
+            "the undo's live task folded before the later delete arrives"
+        );
+        let b2 = ingest_recorded_fold(&b2, &[], &fake);
+        let task = &b2.tasks[&task_id];
+        assert!(
+            task.deleted,
+            "the strictly later delete wins the reversal order too"
+        );
+        assert_eq!(task.clocks.deleted, peer_delete_stamp());
+        assert!(
+            !b2.boards[&board()].deleted,
+            "a task-level disagreement leaves the board live"
+        );
+    }
+
+    /// S5: a fresh device adopts the post-undo fold alone, fully live
+    /// in one cycle — C3's same-cycle subtree is what makes the
+    /// adoption complete (no live-empty-board window).
+    #[tokio::test]
+    async fn a_fresh_device_adopts_the_restored_board_fully_live_from_the_post_undo_fold() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let mut a_lanes = Lanes::default();
+
+        drain_world(&fake, device(), restored_flush_world(0xE50), &mut a_lanes).await;
+
+        let b = ingest_recorded_fold(&AppState::default(), &[], &fake);
+        assert_eq!(b.boards.len(), 1, "the fold's board is the adopted one");
+        assert!(!b.boards[&board()].deleted);
+        assert_eq!(b.boards[&board()].clocks.deleted, restore_stamp());
+        assert_episode_live(&b, restore_stamp());
+    }
+
+    /// S6, pre-GC ordering: the witness ingests the fold while BOTH
+    /// the episode's tombstone chunk and the undo chunk are in it.
+    /// The fold's total order puts the undo's fresh stamps above every
+    /// episode tombstone regardless of chunk arrival order, so the
+    /// witness converges live in one cycle — the board through the
+    /// board-row duel, the children through the ingest duel. A's own
+    /// ingest of the same fold stays live: no self-revert.
+    #[tokio::test]
+    async fn a_witness_converges_live_in_one_cycle_with_the_tombstone_still_in_the_fold() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let author = AuthorId::from_uuid(uuid::Uuid::from_u128(0xA11CE));
+        let mut a_lanes = Lanes::default();
+
+        let mut episode = CommandHarness::over(live_episode_world());
+        episode
+            .exec_at(
+                Some(author),
+                episode_stamp(),
+                &StateCommand::DeleteBoard { board: board() },
+            )
+            .expect("the forward delete");
+        drain_world(&fake, device(), episode.disk.clone(), &mut a_lanes).await;
+        drain_world(&fake, device(), restored_flush_world(0xE60), &mut a_lanes).await;
+
+        let b = witness_after_delete(author);
+        let b = ingest_recorded_fold(&b, &[], &fake);
+        assert_episode_live(&b, restore_stamp());
+
+        // A ingests the same fold: the fresh stamps tie its own rows'
+        // stamps and nothing reverts.
+        let a = ingest_recorded_fold(&settled_undo_world(), &[], &fake);
+        assert_episode_live(&a, restore_stamp());
+    }
+
+    /// S6, post-GC ordering: the fold carries the undo chunk alone
+    /// (the episode's tombstone chunk is gone from the fold). Same
+    /// convergence from one entry set — the composition fact differs
+    /// from E6a, so the ordering gets its own test.
+    #[tokio::test]
+    async fn a_witness_converges_live_from_the_post_undo_fold_alone() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let author = AuthorId::from_uuid(uuid::Uuid::from_u128(0xA11CE));
+        let mut a_lanes = Lanes::default();
+
+        drain_world(&fake, device(), restored_flush_world(0xE62), &mut a_lanes).await;
+
+        let b = witness_after_delete(author);
+        let b = ingest_recorded_fold(&b, &[], &fake);
+        assert_episode_live(&b, restore_stamp());
+    }
+
+    /// The disagreement row (design §3's last row): A undoes; M, who
+    /// wants the board gone, re-deletes at t3 > t2. The strictly later
+    /// intent wins everywhere by the ordinary laws — silent LWW, no
+    /// receipt: the board re-tombstones on both devices at the fold
+    /// ingest; the peer's children stand live under the tombstoned
+    /// board (an ingest carries no cascade) until the snapshot-shaped
+    /// cycle converges them too — on both devices.
+    #[tokio::test]
+    async fn a_later_peer_re_delete_beats_the_undo_everywhere() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let author = AuthorId::from_uuid(uuid::Uuid::from_u128(0xA11CE));
+        let mut a_lanes = Lanes::default();
+
+        // M re-deletes at t3 over its own live copy; the cascade
+        // produces the re-deleted world the snapshot cadence would
+        // publish.
+        let mut m = CommandHarness::over(live_episode_world());
+        m.exec_at(
+            Some(peer_author()),
+            peer_delete_stamp(),
+            &StateCommand::DeleteBoard { board: board() },
+        )
+        .expect("M's re-delete");
+        drain_world(&fake, peer_id(), m.disk.clone(), &mut Lanes::default()).await;
+
+        // A's undo chunk is already in the fold (t2 < t3).
+        drain_world(&fake, device(), restored_flush_world(0xE70), &mut a_lanes).await;
+
+        // First cycle: the fold ingest re-tombstones the board on both
+        // devices; the children stand live on the peer, and on A its
+        // own restored rows tie the wire and stay live.
+        let b = witness_after_delete(author);
+        let b = ingest_recorded_fold(&b, &[], &fake);
+        assert!(
+            b.boards[&board()].deleted,
+            "M's later tombstone beats the restore on the peer"
+        );
+        assert_eq!(b.boards[&board()].clocks.deleted, peer_delete_stamp());
+        assert_children_live(&b, restore_stamp());
+
+        let a = ingest_recorded_fold(&settled_undo_world(), &[], &fake);
+        assert!(
+            a.boards[&board()].deleted,
+            "the board re-deletes on the restoring device too"
+        );
+        assert_eq!(a.boards[&board()].clocks.deleted, peer_delete_stamp());
+        assert_children_live(&a, restore_stamp());
+
+        // The snapshot-shaped cycle: M's re-deleted world rides the
+        // cadence and converges the children too — on both devices.
+        let snapshot = snapshot_of_world(&m.disk);
+        let b = ingest_snapshot(&b, &[], &snapshot);
+        assert_episode_tombstoned(&b, peer_delete_stamp());
+        let a = ingest_snapshot(&a, &[], &snapshot);
+        assert_episode_tombstoned(&a, peer_delete_stamp());
+    }
+
+    /// Design §5 risk 5: the undo→redo→sync→peer round trip. The
+    /// confirmed redo re-runs the delete cascade with fresh t3 stamps,
+    /// so its board-row chunk (the forward verb's wire is board-row-
+    /// only on its own cycle — the chunk-3 dirty-set walk; the plan's
+    /// recorded observation) beats the undo's subtree stamps at the
+    /// fold. The peer converges tombstoned at t3, with the children
+    /// following at the snapshot-shaped cycle — the same posture any
+    /// forward delete already has. The pair of laws (the restore
+    /// fresh-stamps AND the delete fresh-stamps) is thereby anchored
+    /// end to end.
+    #[tokio::test]
+    async fn the_undo_redo_round_trip_converges_the_peer_through_the_ordinary_laws() {
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&["taskboard"]);
+        let author = AuthorId::from_uuid(uuid::Uuid::from_u128(0xA11CE));
+        let mut a_lanes = Lanes::default();
+
+        let mut a = CommandHarness::over(live_episode_world());
+        // The realistic journal line shape: one real command ahead of
+        // the episode, so the delete entry is parented and the undo's
+        // head move leaves the redo target reachable. Its label rides
+        // the episode like any other child (the flush materializes it,
+        // the redo's cascade re-tombstones it).
+        a.exec_at(
+            Some(author),
+            seed_stamp(),
+            &StateCommand::CreateLabel {
+                board: board(),
+                title: "seeded".into(),
+                color: taskboard_domain::Color::new("00ff00"),
+            },
+        )
+        .expect("the seeded label");
+        a.exec_at(
+            Some(author),
+            episode_stamp(),
+            &StateCommand::DeleteBoard { board: board() },
+        )
+        .expect("the forward delete");
+        drain_world(&fake, device(), a.disk.clone(), &mut a_lanes).await;
+        a.disk.outbox.clear(); // the drain settled the delete op
+
+        a.exec_at(Some(author), restore_stamp(), &StateCommand::Undo)
+            .expect("the undo restores");
+        drain_world(&fake, device(), a.disk.clone(), &mut a_lanes).await;
+        a.disk.outbox.clear(); // the drain settled the flush op
+
+        a.exec_at(
+            Some(author),
+            peer_delete_stamp(),
+            &StateCommand::Redo {
+                consent: RedoConsent::Confirmed,
+            },
+        )
+        .expect("the confirmed redo re-deletes");
+        drain_world(&fake, device(), a.disk.clone(), &mut a_lanes).await;
+
+        // A's terminal state: the forward-deleted world, re-stamped.
+        assert_episode_tombstoned(&a.app(), peer_delete_stamp());
+
+        // The peer: the fold's board duel lands on the redo's t3
+        // tombstone; the children ride the undo chunk live until the
+        // snapshot-shaped cycle.
+        let b = ingest_recorded_fold(&AppState::default(), &[], &fake);
+        assert!(b.boards[&board()].deleted);
+        assert_eq!(b.boards[&board()].clocks.deleted, peer_delete_stamp());
+        assert_children_live(&b, restore_stamp());
+
+        let b = ingest_snapshot(&b, &[], &snapshot_of_world(&a.disk));
+        assert_episode_tombstoned(&b, peer_delete_stamp());
+    }
 }
