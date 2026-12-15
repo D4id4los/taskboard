@@ -1035,6 +1035,7 @@ fn undo_field_kind(field: taskboard_domain::UndoField) -> &'static str {
         F::HabitEvents => "habit-events",
         // #1766 D8: the board-placement watermark's field.
         F::Board => "board",
+        F::PausedUntil => "paused-until",
     }
 }
 

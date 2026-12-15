@@ -849,13 +849,15 @@ fn record_entry(
             journaled_habit_event_images(app, command, actions, day)
         }
         StateCommand::PauseHabit { .. } => {
-            // The pause lives on the habit row, but `HabitChanges` has
-            // no `paused_until` leg (the sparse-edit change mask never
-            // grew one), so the standard UpdateHabit inverse cannot
-            // express the restore — refuse-and-name. The D25 fence this
-            // arm used to share is gone (#1519); what remains is the
-            // policy fence, honestly named (`HabitPolicy`).
-            UndoFacts::NotUndoable(NotUndoableReason::HabitPolicy)
+            // The pause-undo reclassification (chunk 2, D-e10; parent
+            // D11.vi/D20/R-7): the pause triple mints atomically under
+            // ONE clock leg, and the habit pre-image carries the whole
+            // pre-pause row — the inverse restores the triple
+            // field-scoped through [`StateCommand::RestoreHabitPause`]
+            // (the mask verbs structurally cannot express it; the
+            // mask-restore path would re-stamp). The HabitPolicy fence
+            // keeps exactly the convert composites.
+            journaled_pre_images(app, actions)
         }
         StateCommand::RecordReflection { .. }
         | StateCommand::UpdateReflection { .. }
@@ -877,7 +879,9 @@ fn record_entry(
             // one-inverse-command synthesis. The chain stays readable
             // from state; the undo line refuses-and-names (the policy
             // fence, honestly named — the D25 exactness fences died
-            // with the event grammar, #1519).
+            // with the event grammar, #1519, and the pause arm left
+            // for the triple restore in chunk 2, D-e10: the fence
+            // keeps EXACTLY these composites).
             UndoFacts::NotUndoable(NotUndoableReason::HabitPolicy)
         }
         StateCommand::TombstoneHabitEvent { .. } | StateCommand::RestoreHabitEvent { .. } => {
@@ -892,13 +896,14 @@ fn record_entry(
             journaled_pre_images(app, actions)
         }
         StateCommand::RestoreTimeEntryVerbatim { .. }
-        | StateCommand::RestoreHabitTimeEntryVerbatim { .. } => {
+        | StateCommand::RestoreHabitTimeEntryVerbatim { .. }
+        | StateCommand::RestoreHabitPause { .. } => {
             // The verbatim-restore synthesis verbs (chunk 2, D-e9 —
             // the [`StateCommand::RestoreHabitEvent`] catalogue
-            // posture at row grain): journaled passthrough for match
-            // totality; the synthesis plans them *outside* the
-            // journal line (the inverse batch is one undo, never
-            // journaled).
+            // posture at row grain; the pause triple's D-e10 twin):
+            // journaled passthrough for match totality; the synthesis
+            // plans them *outside* the journal line (the inverse
+            // batch is one undo, never journaled).
             journaled_pre_images(app, actions)
         }
         // Never journaled (the wrapper routes the undo/redo arms;
@@ -1066,7 +1071,8 @@ fn touched_board(
         // outside the line like their event-grain siblings — the tag
         // stays `None`.
         StateCommand::RestoreTimeEntryVerbatim { .. }
-        | StateCommand::RestoreHabitTimeEntryVerbatim { .. } => None,
+        | StateCommand::RestoreHabitTimeEntryVerbatim { .. }
+        | StateCommand::RestoreHabitPause { .. } => None,
         StateCommand::RestoreTask { id, .. } => task_board(*id),
         StateCommand::Undo
         | StateCommand::Redo { .. }
@@ -1849,6 +1855,19 @@ enum InverseClass {
     /// closed an open entry, the inverse is the verbatim restore
     /// (a re-stamp would forge a different stored fact, #900).
     AdjustTimeEntry,
+    /// `PauseHabit` (chunk 2, D-e10): the inverse resolves the
+    /// `PreImage::Habit` before-row, guards the row's liveness and its
+    /// pause clock (`UndoField::PausedUntil` — the triple's ONE leg,
+    /// D20) against the watermark, and emits
+    /// [`StateCommand::RestoreHabitPause`] — the triple field-scoped,
+    /// byte-exact including the pre's clock.
+    PauseHabit,
+    /// `RestoreHabitPause` (chunk 2, D-e10): totality row — the verb
+    /// is planned *outside* the journal line (the inverse batch is one
+    /// undo, never journaled); if one were ever a head, the inverse
+    /// re-applies the captured pre triple (a field-scoped verbatim
+    /// restore, the same guards).
+    RestoredHabitPause,
     /// `ReopenTimeEntry` (chunk 2, D-e9): the inverse restores the
     /// closed row VERBATIM — values AND field stamps — through
     /// [`StateCommand::RestoreTimeEntryVerbatim`]. The close-all rows
@@ -1983,6 +2002,8 @@ impl JournalEntry {
             // The reopen rows (chunk 2, D-e9) and their verbatim
             // synthesis verbs' totality rows.
             StateCommand::ReopenTimeEntry { .. } => Ok(InverseClass::ReopenTimeEntry),
+            StateCommand::PauseHabit { .. } => Ok(InverseClass::PauseHabit),
+            StateCommand::RestoreHabitPause { .. } => Ok(InverseClass::RestoredHabitPause),
             StateCommand::ReopenHabitTimeEntry { .. } => Ok(InverseClass::ReopenHabitTimeEntry),
             StateCommand::RestoreTimeEntryVerbatim { .. } => {
                 Ok(InverseClass::RestoredTimeEntryVerbatim)
@@ -2061,7 +2082,6 @@ impl JournalEntry {
             | StateCommand::StopTracking
             | StateCommand::StartHabitTracking { .. }
             | StateCommand::StopHabitTracking { .. }
-            | StateCommand::PauseHabit { .. }
             | StateCommand::RecordReflection { .. }
             | StateCommand::UpdateReflection { .. }
             | StateCommand::DeleteReflection { .. }
@@ -3120,6 +3140,85 @@ fn synthesize_undo(
                     pre.end
                 },
                 kind: None,
+            }])
+        }
+        InverseClass::PauseHabit => {
+            // The pause-undo reclassification (chunk 2, D-e10): the
+            // triple restores field-scoped through
+            // [`StateCommand::RestoreHabitPause`] — byte-exact
+            // including the pre's clock (a fresh stamp or a re-derived
+            // through-date would forge a different stored fact, the
+            // #900 law; the pinned postures none/scheduled/active
+            // restore exactly). The checked scope: the row's liveness
+            // and its pause clock — the triple's ONE leg (D20): a
+            // later pause write between the entry and its undo
+            // advanced it and the restore refuses. Other fields'
+            // concurrent edits are untouched (never a whole-row
+            // verbatim upsert).
+            let StateCommand::PauseHabit { habit, .. } = entry.command else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let Some(pre) = images.iter().find_map(|image| match image {
+                PreImage::Habit {
+                    id: pre_id,
+                    before: Some(row),
+                } if *pre_id == habit => Some(row.as_ref()),
+                _ => None,
+            }) else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let entity = JournalEntity::Habit(habit);
+            let Some(EntityStamps::Habit(clocks)) = watermark.0.get(&entity) else {
+                return Err(refuse(entity, UndoField::PausedUntil));
+            };
+            let Some(current) = app.habits.habits.get(&habit) else {
+                return Err(refuse(entity, UndoField::PausedUntil));
+            };
+            if current.deleted {
+                return Err(refuse(entity, UndoField::Deleted));
+            }
+            if current.clocks.paused_until != clocks.paused_until {
+                return Err(refuse(entity, UndoField::PausedUntil));
+            }
+            Ok(vec![StateCommand::RestoreHabitPause {
+                habit,
+                pause: pre.pause_span.clone(),
+                paused_until: pre.paused_until,
+                clock: pre.clocks.paused_until,
+            }])
+        }
+        InverseClass::RestoredHabitPause => {
+            // Totality row (chunk 2, D-e10): the verb never journals;
+            // the mirror of the PauseHabit class keeps the catalogue
+            // honest if a line ever carried one — the captured pre
+            // triple re-applies (field-scoped, same guards).
+            let StateCommand::RestoreHabitPause { habit, .. } = entry.command else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let Some(pre) = images.iter().find_map(|image| match image {
+                PreImage::Habit {
+                    id: pre_id,
+                    before: Some(row),
+                } if *pre_id == habit => Some(row.as_ref()),
+                _ => None,
+            }) else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let entity = JournalEntity::Habit(habit);
+            let Some(EntityStamps::Habit(clocks)) = watermark.0.get(&entity) else {
+                return Err(refuse(entity, UndoField::PausedUntil));
+            };
+            let Some(current) = app.habits.habits.get(&habit) else {
+                return Err(refuse(entity, UndoField::PausedUntil));
+            };
+            if current.clocks.paused_until != clocks.paused_until {
+                return Err(refuse(entity, UndoField::PausedUntil));
+            }
+            Ok(vec![StateCommand::RestoreHabitPause {
+                habit,
+                pause: pre.pause_span.clone(),
+                paused_until: pre.paused_until,
+                clock: pre.clocks.paused_until,
             }])
         }
         InverseClass::ReopenTimeEntry => {

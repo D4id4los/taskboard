@@ -393,6 +393,12 @@ pub enum UndoField {
     /// #1766 D8): a board move between the entry and its undo advanced
     /// it and the restore refuses.
     Board,
+    /// The habit pause triple's ONE clock leg (`HabitClocks.
+    /// paused_until`, the D20 law — the span, the legacy through-date
+    /// and the clock move together, so one field names the refused
+    /// scope): a later pause write between the entry and its undo
+    /// advanced it and the restore refuses.
+    PausedUntil,
 }
 
 /// The persisted undo line (R-U10): the entries in append order
@@ -762,6 +768,9 @@ pub fn command_label(command: &StateCommand) -> String {
         StateCommand::TombstoneHabitEvent { .. } => "Remove habit entry".into(),
         StateCommand::RestoreHabitEvent { .. }
         | StateCommand::RestoreHabitTimeEntryVerbatim { .. } => "Restore habit entry".into(),
+        // The pause-restore synthesis verb: catalogue label only
+        // (planned outside the line).
+        StateCommand::RestoreHabitPause { .. } => "Restore habit pause".into(),
         StateCommand::PauseHabit { .. } => "Pause habit".into(),
         StateCommand::AdjustHabitLog { .. } => "Adjust habit log".into(),
         StateCommand::DeleteHabit { .. } => "Delete habit".into(),

@@ -4494,6 +4494,42 @@ pub fn plan_command(
         StateCommand::RestoreHabitTimeEntryVerbatim { entry } => {
             plan_habit_entry_restore_verbatim(app, entry.as_ref(), ids, now)
         }
+        StateCommand::RestoreHabitPause {
+            habit,
+            pause,
+            paused_until,
+            clock,
+        } => {
+            // The pause undo's inverse instrument (chunk 2, D-e10): set
+            // EXACTLY the triple — span, legacy through-date, clock —
+            // never the whole row (a whole-row verbatim upsert would
+            // revert concurrent non-pause field edits the per-field
+            // clock guards protect), and NO validation (the restore
+            // posture: an undo is not a forward intent; the D-e5 floor
+            // is a forward law). The row must exist (a restore, not a
+            // resurrection — the habit row tombstones in place, so a
+            // live id always resolves; the row-present guard mirrors
+            // the verbatim verbs' posture).
+            let stored = app
+                .habits
+                .habits
+                .get(habit)
+                .ok_or(CommandError::UnknownHabit(*habit))?;
+            if stored.deleted {
+                return Err(CommandError::HabitDeleted(*habit));
+            }
+            let mut updated = stored.clone();
+            updated.pause_span.clone_from(pause);
+            updated.paused_until = *paused_until;
+            updated.clocks.paused_until = *clock;
+            Ok(CommandPlan {
+                actions: vec![
+                    PersistenceAction::UpsertHabit(updated),
+                    board_flush(stored.board, ids, now),
+                ],
+                outcome: CommandOutcome::Applied,
+            })
+        }
         StateCommand::RestoreHabit { id } => plan_habit_restore(app, *id, ids, now),
         StateCommand::RestoreHabitsBulk { ids: roster } => plan_restore_bulk(
             app,

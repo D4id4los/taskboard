@@ -1543,19 +1543,18 @@ async fn undo_after_burst_pops_one_increment() {
     );
 }
 
-/// US-3/AC-3 (R-7's fence boundary): an `AdjustHabitLog` onto an
-/// absent window as the newest entry keeps the typed
-/// `NotUndoable(HabitSurface)` posture — the audited correction valve
-/// keeps its fence.
+/// US-3/AC-3 (R-7, chunk 2 D-e10): a pause's undo restores the
+/// pre-pause posture exactly — the `HabitPolicy` fence keeps ONLY the
+/// convert composites; the pause triple rides
+/// `RestoreHabitPause` (field-scoped, byte-exact including the clock).
 #[tokio::test]
-async fn pause_habit_keeps_the_policy_fence() {
+async fn pause_habit_undoes_to_the_pre_pause_posture() {
     let mut rig = Rig::start().await;
     let habit = habit_fixture(&mut rig).await;
-    // DELIBERATE DELTA (2026-11-27, #1519): the D24 absent-window fence
-    // is DELETED — the backfill journals the empty event snapshot and
-    // undoes exactly. The engine-layer fence representative is now the
-    // `PauseHabit` policy fence (`HabitPolicy`; the change mask has no
-    // `paused_until` leg).
+    // DELIBERATE DELTA (2026-11-27, #1519; amended 2026-12-15 chunk 2
+    // D-e10): the absent-window fence died with the event grammar and
+    // the pause arm left the policy fence — the triple restores
+    // through the synthesis verb.
     // The commanded span resolves on the rig's UTC-midnight calendar
     // (the adapter law; the rig clock sits at T0, so `from` = today's
     // window open is never backdated).
@@ -1566,6 +1565,10 @@ async fn pause_habit_keeps_the_policy_fence() {
     let now = crate::common::ts(crate::common::T0);
     let today = day.today(now);
     let through = chrono::NaiveDate::from_ymd_opt(2026, 12, 31).expect("valid date");
+    // The byte-exact oracle is the PRE-PAUSE row (captured before the
+    // pause): the triple restores what the pause found, not what it
+    // stamped.
+    let pre_pause = rig.state().habits.habits[&habit].clone();
     rig.run(StateCommand::PauseHabit {
         habit,
         pause: Some(taskboard_domain::habit::PlannedPause {
@@ -1575,18 +1578,13 @@ async fn pause_habit_keeps_the_policy_fence() {
     })
     .await
     .expect("the pause applies");
-    let err = rig
-        .run(StateCommand::Undo)
-        .await
-        .expect_err("the pause stays fenced");
-    assert!(
-        matches!(
-            err,
-            ExecuteError::Rejected(taskboard_domain::CommandError::TargetNotUndoable(
-                taskboard_domain::NotUndoableReason::HabitPolicy
-            ))
-        ),
-        "typed refusal: {err:?}"
+    rig.run(StateCommand::Undo).await.expect("the pause undoes");
+    let after = rig.state().habits.habits[&habit].clone();
+    assert_eq!(after.paused_until, None, "the through-date clears");
+    assert_eq!(after.pause_span, None, "the span clears");
+    assert_eq!(
+        after.clocks.paused_until, pre_pause.clocks.paused_until,
+        "the pause clock restores byte-exact (the pre's clock)"
     );
 }
 
