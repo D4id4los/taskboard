@@ -811,6 +811,15 @@ pub struct HabitEditDraft {
     pub reminder_offset: String,
     pub reminder_time: String,
     pub reminder_snooze: String,
+    /// The staged target-board pick (#1766, W-4/D9): `None` =
+    /// untouched (the current board is display data the projection
+    /// reads fresh from state, never cached in the draft); `Some(to)`
+    /// = move, committed sparse in `changes` as `HabitChanges.board`
+    /// (the plain single option — a board is reassigned, never
+    /// cleared). A pick whose board dies before the save is dropped
+    /// by the save gate's reconciliation (the #1314 law), never
+    /// dispatched dead.
+    pub board: Option<taskboard_domain::BoardId>,
 }
 
 impl HabitEditDraft {
@@ -860,6 +869,7 @@ impl HabitEditDraft {
                     taskboard_domain::habit::HabitSnooze::Hours(h) => format!("{h}h"),
                     taskboard_domain::habit::HabitSnooze::Days(d) => format!("{d}d"),
                 }),
+            board: None,
         }
     }
 
@@ -1102,6 +1112,13 @@ impl HabitEditDraft {
                 self.minted_reminder_override()
             });
         }
+        // The board pick (#1766, W-4): the plain single option — a
+        // pick commits as a move, `None` stays untouched. The engine
+        // treats `Some(stored.board)` as the unchanged mask's no-op
+        // (a re-pick of the current board never churns clocks).
+        if let Some(board) = self.board {
+            changes.board = Some(board);
+        }
         changes
     }
 
@@ -1128,6 +1145,7 @@ impl HabitEditDraft {
             && changes.anchor_day.is_none()
             && changes.scheduled_days.is_none()
             && changes.reminder.is_none()
+            && changes.board.is_none()
     }
 }
 
@@ -2700,6 +2718,69 @@ mod tests {
             "clearing = the full seven-day set"
         );
         assert!(draft.can_save(&stored));
+    }
+
+    // ---- the board pick's draft legs (#1766, W-4; D9) --------------
+
+    /// D9's sparse law over the board leg: a staged pick rides the
+    /// changeset's `board` leg (the plain single option) and every
+    /// other leg stays `None`.
+    #[test]
+    fn habit_board_pick_lands_in_the_sparse_changeset() {
+        let draft = draft_for(taskboard_domain::HabitTarget::PerDay(
+            taskboard_domain::NonZeroCount::new(1).expect("1"),
+        ));
+        let stored = draft.clone().stored_twin();
+        let picked = taskboard_domain::BoardId::from_uuid(Uuid::now_v7());
+        let mut draft = draft;
+        draft.board = Some(picked);
+
+        let changes = draft.changes(&stored);
+        assert_eq!(changes.board, Some(picked));
+        assert_eq!(changes.title, None);
+        assert_eq!(changes.description, None);
+        assert_eq!(changes.target, None);
+        assert_eq!(changes.anchor_time, None);
+        assert_eq!(changes.anchor_day, None);
+        assert_eq!(changes.scheduled_days, None);
+        assert_eq!(changes.reminder, None);
+        assert_eq!(changes.continued_from, None);
+    }
+
+    /// D9's save-arm law: the board pick alone is a valid changeset —
+    /// `can_save` arms with no other leg moved (the
+    /// `changes_is_empty` enumeration's board clause).
+    #[test]
+    fn habit_board_pick_alone_arms_save() {
+        let draft = draft_for(taskboard_domain::HabitTarget::PerDay(
+            taskboard_domain::NonZeroCount::new(1).expect("1"),
+        ));
+        let stored = draft.clone().stored_twin();
+        let mut draft = draft;
+        draft.board = Some(taskboard_domain::BoardId::from_uuid(Uuid::now_v7()));
+
+        assert!(
+            draft.can_save(&stored),
+            "the board pick alone arms the save"
+        );
+    }
+
+    /// The untouched leg stays out (US-2/W-2's sparse guarantee): a
+    /// draft that never staged a board names no board leg even though
+    /// the stored row carries one — a field-only save never churns
+    /// the habit's board.
+    #[test]
+    fn untouched_board_stays_out_of_the_changeset() {
+        let draft = draft_for(taskboard_domain::HabitTarget::PerDay(
+            taskboard_domain::NonZeroCount::new(1).expect("1"),
+        ));
+        let stored = draft.clone().stored_twin();
+
+        assert_eq!(draft.changes(&stored).board, None);
+        assert!(
+            !draft.can_save(&stored),
+            "the empty changeset keeps the save gated"
+        );
     }
 
     fn ctx(task: bool) -> DispatchCtx {
