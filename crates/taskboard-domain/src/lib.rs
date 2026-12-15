@@ -98,7 +98,8 @@ pub use appdata::{
     derive_break_rule_tombstones, derive_rule_tombstones, derive_time_entry_tombstones,
     dismissal_wire_key, dismissals_entry_for, habit_events_for, habits_for,
     lane_gc_old_habit_events, lane_gc_old_habit_log, lane_gc_old_time_entries, lane_gc_scheduled,
-    modeled_key, prune_absent_cards, rules_entry_for, task_entry_for, time_entries_for, union,
+    modeled_key, moved_habit_records_for, prune_absent_cards, rules_entry_for, task_entry_for,
+    time_entries_for, union,
 };
 pub use appdata::{HabitTimeRecord, habit_time_entries_for, lane_gc_old_habit_time_entries};
 pub use calibration::{CalibrationAggregate, CalibrationReport, CalibrationRow, calibrate};
