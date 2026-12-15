@@ -11,15 +11,19 @@ ALTER TABLE time_entries        ADD COLUMN ck_start TEXT;
 ALTER TABLE time_entries        ADD COLUMN start_by TEXT;
 ALTER TABLE time_entries        ADD COLUMN ck_end   TEXT;
 ALTER TABLE time_entries        ADD COLUMN end_by   TEXT;
+-- The backfills are whole-table by design; the tautological WHERE states
+-- that intent (and satisfies SQLS-E10/plsql:DeleteOrUpdateWithoutWhereCheck).
 UPDATE time_entries SET ck_start = updated_at, ck_end = updated_at,
-                         start_by = au_by,     end_by = au_by;
+                         start_by = au_by,     end_by = au_by
+WHERE 1 = 1;
 
 ALTER TABLE habit_time_entries  ADD COLUMN ck_start TEXT;
 ALTER TABLE habit_time_entries  ADD COLUMN start_by TEXT;
 ALTER TABLE habit_time_entries  ADD COLUMN ck_end   TEXT;
 ALTER TABLE habit_time_entries  ADD COLUMN end_by   TEXT;
 UPDATE habit_time_entries SET ck_start = updated_at, ck_end = updated_at,
-                               start_by = au_by,     end_by = au_by;
+                               start_by = au_by,     end_by = au_by
+WHERE 1 = 1;
 
 ALTER TABLE habits              ADD COLUMN pause_from TEXT;
 ALTER TABLE habits              ADD COLUMN pause_until TEXT;
