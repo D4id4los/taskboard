@@ -450,8 +450,6 @@ fn reflection_surface_serde_name_pins_and_labels_carry_the_arms() {
         (
             crate::messages::StateCommand::RecordReflection {
                 cadence: crate::reflection::ReviewCadence::Day,
-                day: chrono::NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
-                window: (ts(100), ts(100 + 86_400)),
                 text: String::new(),
                 mood: None,
                 energy: None,

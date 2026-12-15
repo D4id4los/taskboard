@@ -20,7 +20,6 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeZone, Utc};
 use taskboard_domain::idgen::IdGenerator as _;
 use taskboard_domain::reflection::{ReflectionState, ReviewCadence};
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
@@ -59,13 +58,6 @@ fn cadence_snapshot() -> taskboard_domain::SettingsSnapshot {
 
 /// The shared logical instant of the concurrent-edit step.
 const T5: i64 = 5_000;
-
-/// The reviewed window every fixture entry carries (the mint checks
-/// only the 24h span; the calendar is data).
-fn day_window() -> (DateTime<Utc>, DateTime<Utc>) {
-    let start = Utc.timestamp_opt(1_793_836_800, 0).unwrap();
-    (start, start + chrono::TimeDelta::try_hours(24).unwrap())
-}
 
 /// A frozen logical clock, advanced explicitly per journey step — the
 /// shared domain double (#1264), kept under the suite's spelling.
@@ -191,8 +183,7 @@ impl Side {
             .engine
             .execute(StateCommand::RecordReflection {
                 cadence: ReviewCadence::Day,
-                day: chrono::NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
-                window: day_window(),
+
                 text: text.to_owned(),
                 mood: None,
                 energy: None,

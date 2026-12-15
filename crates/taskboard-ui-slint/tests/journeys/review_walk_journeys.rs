@@ -571,17 +571,16 @@ fn recording_routes_one_entry_and_clears_the_card() {
             [
                 StateCommand::RecordReflection {
                     cadence,
-                    day,
-                    window,
                     text,
                     mood,
                     energy,
                     flags,
                 },
             ] => {
+                // The payload's day/window legs are gone (chunk 2,
+                // D-e3): the mint stores the journaling instant; the
+                // walk's window computation stays for its gating.
                 assert_eq!(*cadence, ReviewCadence::Day);
-                assert_eq!(*day, yesterday);
-                assert_eq!(*window, expected_window.bounds());
                 assert!(text.contains("shipped the walk"));
                 assert!(text.contains("the planner leg"));
                 // The drafted rating persists into the payload (#1431);

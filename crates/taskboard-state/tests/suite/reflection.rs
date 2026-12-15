@@ -86,23 +86,11 @@ impl Harness {
     }
 }
 
-fn day_window() -> (
-    chrono::NaiveDate,
-    (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>),
-) {
-    use chrono::TimeZone as _;
-    let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 5).unwrap();
-    let start = chrono::Utc.with_ymd_and_hms(2026, 11, 5, 0, 0, 0).unwrap();
-    let end = chrono::Utc.with_ymd_and_hms(2026, 11, 6, 0, 0, 0).unwrap();
-    (day, (start, end))
-}
-
 fn record_command(text: &str) -> StateCommand {
-    let (day, window) = day_window();
+    // The payload legs are gone (chunk 2, D-e3): the mint stamps
+    // `at = now`; the window derives at read.
     StateCommand::RecordReflection {
         cadence: taskboard_domain::ReviewCadence::Day,
-        day,
-        window,
         text: text.to_owned(),
         mood: Some(4),
         energy: None,

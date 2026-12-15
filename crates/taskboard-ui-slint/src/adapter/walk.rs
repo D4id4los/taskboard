@@ -153,7 +153,7 @@ impl Adapter {
         intent: WalkIntent,
         state: &taskboard_domain::AppState,
     ) -> Vec<FlowOutcome> {
-        let (rows, window_bounds) = self.walk_rows(state, cadence, reference);
+        let rows = self.walk_rows(state, cadence, reference).0;
         let calendar = self.calendar();
         match intent {
             WalkIntent::CursorUp => self.view_state.review_walk_cursor(-1, rows),
@@ -441,11 +441,12 @@ impl Adapter {
                     window.set_walk_energy_validity(flavour(energy, &walk_drafts.1));
                     return Vec::new();
                 };
+                // The payload's day/window legs are gone (chunk 2,
+                // D-e3): the mint stores the journaling instant; the
+                // walk's own window computation stays for its gating.
                 let mut outcomes = vec![FlowOutcome::Command(
                     taskboard_domain::StateCommand::RecordReflection {
                         cadence,
-                        day: window_bounds.day(),
-                        window: window_bounds.bounds(),
                         text,
                         mood,
                         energy,

@@ -239,13 +239,6 @@ pub fn state_command_strategy() -> impl Strategy<Value = crate::messages::StateC
             .prop_map(
                 |(mood, energy, flag_names, text)| StateCommand::RecordReflection {
                     cadence: crate::reflection::ReviewCadence::Day,
-                    day: chrono::NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
-                    window: (
-                        chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 11, 5, 0, 0, 0)
-                            .unwrap(),
-                        chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 11, 6, 0, 0, 0)
-                            .unwrap(),
-                    ),
                     text,
                     mood,
                     energy,

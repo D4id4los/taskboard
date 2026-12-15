@@ -983,7 +983,6 @@ fn domain_error_kind(err: &taskboard_domain::CommandError) -> &'static str {
         // its own rejections — until then these kinds surface the typed
         // facts in the JSON error shape.
         D::UnknownReflection(_) => "unknown-reflection",
-        D::InvalidReviewWindow => "invalid-review-window",
         D::InvalidRating => "invalid-rating",
         // The Today compact-move boundary (US-14, #1031): the pair
         // refuses typed at the stack edge — its own JSON kind (the

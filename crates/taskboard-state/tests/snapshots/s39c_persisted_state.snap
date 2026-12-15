@@ -1,5 +1,6 @@
 ---
 source: crates/taskboard-state/tests/snapshots.rs
+assertion_line: 182
 expression: "&persisted"
 ---
 boards:
@@ -80,10 +81,6 @@ journal:
       command:
         RecordReflection:
           cadence: day
-          day: 2026-11-05
-          window:
-            - "2026-11-05T00:00:00Z"
-            - "2026-11-06T00:00:00Z"
           text: shipped the reflection family
           mood: 4
           energy: 2
