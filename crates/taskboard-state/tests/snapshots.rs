@@ -3245,3 +3245,124 @@ fn golden_card(card: u64, title: &str, at: i64) -> taskboard_domain::RemoteTask 
         created_at: ts(at),
     }
 }
+
+// ---------------------------------------------------------------------
+// S42 — the reopen journey (the time-storage round, parent D9/UX
+// US-1/US-4): a tracked entry closes, reopens (close-all across
+// families, the fresh end stamp), and its undo restores the closed row
+// byte-exact through the verbatim synthesis verb. The journal dumps
+// the commands verbatim — the scenario pins the new variants' disk
+// shape and the PreImage::TimeEntry pre-images.
+// ---------------------------------------------------------------------
+
+#[cfg_attr(miri, ignore)]
+#[tokio::test]
+async fn s42_reopen_and_undo_enter_the_disk_contract() {
+    let mut s = Scenario::start_with({
+        let mut state = seed_board_state("kiosk");
+        let board = *state.boards.keys().next().expect("one board");
+        let stack = taskboard_domain::StackId::from_uuid(uuid::Uuid::from_u128(201));
+        state
+            .stacks
+            .insert(stack, common::backlog_stack(stack, board));
+        let task = common::due_task(
+            taskboard_domain::TaskId::from_uuid(uuid::Uuid::from_u128(202)),
+            stack,
+            None,
+        );
+        state.tasks.insert(task.id, task);
+        state
+    })
+    .await;
+    let task = s
+        .handle
+        .shared_state()
+        .load()
+        .tasks
+        .keys()
+        .next()
+        .copied()
+        .expect("seed task");
+    let CommandOutcome::TrackingStarted { entry, .. } = s
+        .run(StateCommand::StartTracking {
+            task,
+            kind: taskboard_domain::tracking::TimeEntryKind::Work,
+        })
+        .await
+    else {
+        panic!("wrong receipt");
+    };
+    s.run(StateCommand::StopTracking).await;
+    s.snap("s42a");
+
+    // The reopen: the entry becomes the running timer again.
+    s.run(StateCommand::ReopenTimeEntry { id: entry.id }).await;
+    s.snap("s42b");
+
+    // The undo restores the closed row exactly (the close-all closure
+    // is a separate fact — nothing else ran here).
+    s.run(StateCommand::Undo).await;
+    s.snap("s42c");
+}
+
+// ---------------------------------------------------------------------
+// S43 — the pause-span journey (the time-storage round, parent
+// D19/D20/UX US-5/US-6): the commanded span mints the D20 triple under
+// one clock leg (the engine derives the legacy through-date), an edit
+// extends, and the undo restores the pre-edit triple field-scoped
+// through RestoreHabitPause. The journal dumps the reshaped
+// `pause: Option<PlannedPause>` payloads verbatim.
+// ---------------------------------------------------------------------
+
+#[cfg_attr(miri, ignore)]
+#[tokio::test]
+async fn s43_pause_span_sequences_enter_the_disk_contract() {
+    let mut s = Scenario::start().await;
+    let board = s.board_id();
+    let CommandOutcome::HabitCreated(habit) = s
+        .run(StateCommand::CreateHabit {
+            board,
+            title: "stretch".into(),
+            target: taskboard_domain::HabitTarget::PerDay(
+                taskboard_domain::NonZeroCount::new(1).unwrap(),
+            ),
+        })
+        .await
+    else {
+        panic!("wrong receipt");
+    };
+    // The adapter-law span on the engine's UTC-midnight calendar: from
+    // = today's window open (T0 = 1970-01-01T10:00Z), until = the
+    // morning after the picked through-day (today + 2).
+    let day = taskboard_domain::days::DayCalendar {
+        day_start_time: chrono::NaiveTime::MIN,
+        offset: chrono::FixedOffset::east_opt(0).unwrap(),
+    };
+    let today = day.today(common::ts(T0));
+    let span = |through: chrono::NaiveDate| {
+        Some(taskboard_domain::habit::PlannedPause {
+            from: day.day_first_instant(today),
+            until: day.day_first_instant(through.succ_opt().expect("through + 1 is representable")),
+        })
+    };
+    let through_a = today.checked_add_days(chrono::Days::new(2)).unwrap();
+    s.run(StateCommand::PauseHabit {
+        habit,
+        pause: span(through_a),
+    })
+    .await;
+    s.snap("s43a");
+
+    // The edit-extend (the vacation runs long).
+    let through_b = today.checked_add_days(chrono::Days::new(9)).unwrap();
+    s.run(StateCommand::PauseHabit {
+        habit,
+        pause: span(through_b),
+    })
+    .await;
+    s.snap("s43b");
+
+    // The undo restores the pre-edit triple field-scoped.
+    s.run(StateCommand::Undo).await;
+    s.snap("s43c");
+}
