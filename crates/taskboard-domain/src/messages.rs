@@ -553,21 +553,29 @@ pub enum StateCommand {
         /// The closed habit time entry to reopen.
         id: crate::ids::HabitTimeEntryId,
     },
-    /// Pause (until = `Some`) or resume (`until = None`) a recurring
-    /// series (issue #506, D-C10): the covered members — on or before
-    /// the inclusive `until` date — do not exist (no miss, no credit).
-    /// Read-modify-write inside the planner: only `paused_until` moves
-    /// on the current rule, never a whole-rule replace from the client
-    /// (a concurrent pattern edit cannot be clobbered). The engine
-    /// never writes the field itself — resume is date-derived; the
-    /// explicit resume (`None`) clears the field for badge hygiene. An
-    /// unchanged `until` is the accepted no-op. A rule-less or
-    /// tombstoned head is a typed rejection.
+    /// Pause (`pause = Some`) or resume (`pause = None`) a recurring
+    /// series (issue #506, D-C10; the time-storage reshape, parent
+    /// D19): the covered members — those whose whole member window
+    /// lies inside the span (D18) — do not exist (no miss, no credit).
+    /// The adapter resolves both span instants through its calendar
+    /// ([`crate::habit::PlannedPause`]); the engine derives the legacy
+    /// through-date leg at every write and stamps the triple under the
+    /// ONE `clocks.recur` leg (D20). Read-modify-write inside the
+    /// planner: only the pause triple moves on the current rule, never
+    /// a whole-rule replace from the client (a concurrent pattern edit
+    /// cannot be clobbered). An unchanged span (value-equal, both
+    /// `None` included) is the accepted no-op. A rule-less or
+    /// tombstoned head is a typed rejection. Serde: `#[serde(default)]`
+    /// — an old `until`-shaped payload decodes pause-less (the leg is
+    /// replaced, not added); new payloads on old builds do not decode
+    /// (the standing no-downgrade posture).
     PauseSeries {
         /// The recurring head whose series pauses.
         head: TaskId,
-        /// The inclusive pause-through local date; `None` resumes.
-        until: Option<chrono::NaiveDate>,
+        /// The commanded span; `None` resumes (the cancel-vs-resume
+        /// single leg).
+        #[serde(default)]
+        pause: Option<crate::habit::PlannedPause>,
     },
     /// One-click series → habit conversion (issue #506, D-C12's verb):
     /// mints a habit on the head's board linked to the series
@@ -729,18 +737,31 @@ pub enum StateCommand {
         /// The verbatim row to restore (stamps included).
         entry: Box<crate::habit_time::HabitTimeEntry>,
     },
-    /// Pause a habit through an inclusive local date (the
-    /// `PauseSeries` twin, issue #958): covered windows are transparent
-    /// in the streak walk (no miss, no credit) and the tracker nudge
-    /// disarms. Read-modify-write on the field only (the
-    /// `PauseSeries` posture); `None` resumes (badge hygiene); an
-    /// unchanged value is the accepted no-op; a past-date `until` is
-    /// the typed [`crate::command::CommandError::InvalidHabitPause`].
+    /// Pause a habit over a commanded span (the `PauseSeries` twin,
+    /// issue #958; the time-storage reshape, parent D19): covered
+    /// windows are transparent in the streak walk (no miss, no
+    /// credit) and the tracker nudge disarms while the span contains
+    /// now (a scheduled pause keeps nudges armed until its start
+    /// instant). The adapter resolves both span instants through its
+    /// calendar ([`crate::habit::PlannedPause`]); the engine derives
+    /// the legacy through-date leg at every write and stamps the
+    /// triple under the ONE `clocks.paused_until` leg (D20).
+    /// Read-modify-write on the field only (the `PauseSeries`
+    /// posture); `None` resumes (badge hygiene); an unchanged span
+    /// (value-equal, both `None` included) is the accepted no-op. A
+    /// `until > from` span or a backdated start is the typed
+    /// [`crate::command::CommandError::InvalidPauseSpan`] /
+    /// [`crate::command::CommandError::PauseStartInThePast`]. Serde:
+    /// `#[serde(default)]` — an old `until`-shaped payload decodes
+    /// pause-less; new payloads on old builds do not decode (the
+    /// standing posture).
     PauseHabit {
         /// The habit to pause.
         habit: HabitId,
-        /// The inclusive pause-through local date; `None` resumes.
-        until: Option<chrono::NaiveDate>,
+        /// The commanded span; `None` resumes (the cancel-vs-resume
+        /// single leg).
+        #[serde(default)]
+        pause: Option<crate::habit::PlannedPause>,
     },
     /// Delete (tombstone) a habit. The log is never touched — history
     /// outlives the tracker. A repeat is the accepted no-op.

@@ -793,7 +793,7 @@ fn us11_s2_series_resume_chord_resolves() {
         assert!(
             matches!(
                 drained.as_slice(),
-                [StateCommand::PauseSeries { until: None, .. }]
+                [StateCommand::PauseSeries { pause: None, .. }]
             ),
             "the resume chord clears the pause at the boundary, got {drained:?}"
         );

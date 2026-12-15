@@ -552,7 +552,7 @@ fn us4_s3_commit_path_unregressed() {
         window.invoke_habits_pause_until_picked("2999-12-31".into());
         harness.driver.advance_time(0);
         match harness.engine.drain().as_slice() {
-            [StateCommand::PauseHabit { until: Some(_), .. }] => {}
+            [StateCommand::PauseHabit { pause: Some(_), .. }] => {}
             other => panic!("the commit path routes the pause, got {other:?}"),
         }
     });

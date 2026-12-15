@@ -1057,12 +1057,17 @@ async fn p8_pause_and_resume_ride_the_domain_verb() {
         task: "Water plants".into(),
         until,
     };
+    // The through-dates anchor to the captured now (the §6.1
+    // relative-oracle rule): a future through-day validates.
+    let p8_today = chrono::Utc::now().date_naive();
+    let p8_through = p8_today + chrono::Duration::days(30);
 
-    // Pausing a rule-less head: the domain's NotRecurring, surfaced.
+    // Pausing a rule-less head: the domain's NotRecurring, surfaced
+    // (subject resolution precedes span validation).
     let err = repeat::repeat(
         config.clone(),
         forbidden_store(),
-        pause_invocation(Some(noon_date(2026, 12, 31))),
+        pause_invocation(Some(p8_through)),
     )
     .await
     .expect_err("rule-less head refuses");
@@ -1083,12 +1088,12 @@ async fn p8_pause_and_resume_ride_the_domain_verb() {
     let paused = repeat::repeat(
         config.clone(),
         forbidden_store(),
-        pause_invocation(Some(noon_date(2026, 12, 31))),
+        pause_invocation(Some(p8_through)),
     )
     .await
     .expect("paused");
     let rule = paused.rule.expect("the pause kept the rule");
-    assert_eq!(rule.paused_until, Some(noon_date(2026, 12, 31)));
+    assert_eq!(rule.paused_until, Some(p8_through));
     // Structural pause pin: a pause covering today and tomorrow moves
     // the advertised next member past it — the covered members do not
     // exist, so the badge cannot land inside the pause.
@@ -1143,10 +1148,15 @@ async fn us4_s1_cli_rule_replace_preserves_paused_until() {
     )
     .await
     .expect("set");
+    // The pause anchors to the captured wall-clock now (the §6.1
+    // relative-oracle rule): a future through-day, so the commanded
+    // span validates.
+    let pause_now = chrono::Utc::now();
+    let pause_through = pause_now.date_naive() + chrono::Duration::days(20);
     repeat::repeat(
         config.clone(),
         forbidden_store(),
-        pause_invocation(Some(noon_date(2026, 12, 1))),
+        pause_invocation(Some(pause_through)),
     )
     .await
     .expect("paused");
@@ -1168,7 +1178,7 @@ async fn us4_s1_cli_rule_replace_preserves_paused_until() {
     let rule = replaced.rule.expect("the replacement kept the rule");
     assert_eq!(
         rule.paused_until,
-        Some(noon_date(2026, 12, 1)),
+        Some(pause_through),
         "the re-set mint preserves the series pause"
     );
 }

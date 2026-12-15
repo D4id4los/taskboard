@@ -732,10 +732,12 @@ async fn skip_habit_routes_the_exact_command_and_the_repeat_no_ops() {
 }
 
 /// US-2/AC-4 + AC-5 (engine leg): a past through-date is the typed
-/// `InvalidHabitPause`; a valid pause lands on the row (badge + through
-/// date); the unchanged value no-ops; the explicit `None` resume clears
-/// for badge hygiene (the `PauseSeries` posture verbatim).
+/// `PauseStartInThePast`; a valid pause lands on the row (span + badge
+/// + derived through date); the unchanged span no-ops; the explicit
+/// `None` resume clears the triple for badge hygiene (the
+/// `PauseSeries` posture verbatim).
 #[tokio::test(start_paused = true)]
+#[allow(clippy::too_many_lines)] // the pause triple's lifecycle is one contract
 async fn pause_round_trips_resume_clears_and_past_date_is_typed_invalid() {
     let repo = Arc::new(InMemoryRepository::with_state(seed_board_state("kiosk")));
     let clock = Arc::new(FixedClock::from_secs(T0));
@@ -755,36 +757,58 @@ async fn pause_round_trips_resume_clears_and_past_date_is_typed_invalid() {
     else {
         panic!("wrong receipt");
     };
-    // AC-5: a past-date through-date is the typed rejection.
-    let past = chrono::NaiveDate::from_ymd_opt(1969, 12, 31).expect("valid");
+    // AC-5: a fresh past-day START is the typed rejection (the
+    // no-backdating floor; the harness clock sits at T0 = 1970-01-01
+    // 10:00Z, so today = 1970-01-01 on the UTC-midnight calendar).
+    let day = taskboard_domain::days::DayCalendar {
+        day_start_time: chrono::NaiveTime::MIN,
+        offset: chrono::FixedOffset::east_opt(0).expect("zero offset"),
+    };
+    let now = common::ts(T0);
+    let today = day.today(now);
+    let past = today.pred_opt().expect("valid");
+    let span_pause = |start: chrono::NaiveDate, through: chrono::NaiveDate| {
+        Some(taskboard_domain::habit::PlannedPause {
+            from: day.day_first_instant(start),
+            until: day.day_first_instant(through.succ_opt().expect("through + 1 is representable")),
+        })
+    };
     let err = h
         .handle
         .execute(StateCommand::PauseHabit {
             habit,
-            until: Some(past),
+            pause: span_pause(past, today),
         })
         .await
-        .expect_err("a past pause is rejected");
+        .expect_err("a backdated pause is rejected");
     assert!(
         matches!(
             err,
-            ExecuteError::Rejected(taskboard_domain::CommandError::InvalidHabitPause { .. })
+            ExecuteError::Rejected(taskboard_domain::CommandError::PauseStartInThePast { .. })
         ),
-        "typed invalid-pause: {err:?}"
+        "typed pause-start-in-the-past: {err:?}"
     );
-    // AC-1: a valid pause lands.
-    let today = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).expect("valid");
+    // AC-1: a valid pause lands (through = today + 2).
+    let through = today.succ_opt().and_then(|d| d.succ_opt()).expect("valid");
     let outcome = h
         .handle
         .execute(StateCommand::PauseHabit {
             habit,
-            until: Some(today),
+            pause: span_pause(today, through),
         })
         .await
         .expect("accepted");
     assert_eq!(outcome, CommandOutcome::Applied);
     let published = h.published();
-    assert_eq!(published.habits[&habit].paused_until, Some(today));
+    assert_eq!(published.habits[&habit].paused_until, Some(through));
+    assert_eq!(
+        published.habits[&habit].pause_span,
+        Some(taskboard_domain::habit::PauseSpan {
+            from: day.day_first_instant(today),
+            until: day.day_first_instant(through.succ_opt().expect("through + 1 is representable")),
+        }),
+        "the span stores verbatim"
+    );
     assert_eq!(
         published.habits[&habit].clocks.paused_until,
         common::ts(T0),
@@ -798,7 +822,7 @@ async fn pause_round_trips_resume_clears_and_past_date_is_typed_invalid() {
         .handle
         .execute(StateCommand::PauseHabit {
             habit,
-            until: Some(today),
+            pause: span_pause(today, through),
         })
         .await;
     match repeat {
@@ -810,18 +834,19 @@ async fn pause_round_trips_resume_clears_and_past_date_is_typed_invalid() {
     clock.advance_secs(60);
     let _ = h
         .handle
-        .execute(StateCommand::PauseHabit { habit, until: None })
+        .execute(StateCommand::PauseHabit { habit, pause: None })
         .await
         .expect("accepted");
     let published = h.published();
     assert_eq!(published.habits[&habit].paused_until, None);
+    assert_eq!(published.habits[&habit].pause_span, None);
     assert_eq!(h.repo.snapshot().habits, published);
     // Resuming an unpaused habit is the accepted no-op.
     clock.advance_secs(60);
     let before = h.repo.snapshot();
     let repeat = h
         .handle
-        .execute(StateCommand::PauseHabit { habit, until: None })
+        .execute(StateCommand::PauseHabit { habit, pause: None })
         .await;
     match repeat {
         Ok(CommandOutcome::NoOp) => {}

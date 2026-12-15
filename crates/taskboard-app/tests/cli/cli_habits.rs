@@ -561,7 +561,10 @@ async fn h07_pause_covers_and_resume_clears_the_pause() {
         "the resumed window is pending again"
     );
 
-    // A past through-date is the planner's typed refusal.
+    // A past through-date is the planner's typed refusal: under the
+    // span payload its derived `until` instant (the morning after the
+    // through-day) does not lie after the default `from` (today's
+    // window open), so the zero-width span refuses.
     let past = today(now) - chrono::Duration::days(1);
     let past_text = past.format("%Y-%m-%d").to_string();
     let err = run_one(
@@ -570,7 +573,7 @@ async fn h07_pause_covers_and_resume_clears_the_pause() {
     )
     .await
     .expect_err("the past-date pause refuses");
-    assert_eq!(err.error_kind(), "invalid-habit-pause");
+    assert_eq!(err.error_kind(), "invalid-pause-span");
 }
 
 /// Kills: the History routing closure and each `window_state_view`
