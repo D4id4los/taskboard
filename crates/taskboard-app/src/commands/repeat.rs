@@ -460,7 +460,7 @@ fn preview_occurrences(
         if members.len() >= PREVIEW_OCCURRENCES {
             break;
         }
-        let next = next_live_after(rule, member);
+        let next = next_live_after(rule, member, day);
         cursor = match rule.bound {
             // The Until stop (the `schedule` fold's bound law): the
             // list ends honestly before the series does.
