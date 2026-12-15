@@ -106,7 +106,9 @@ pub(crate) async fn reload_once(
         return ConfigReloadOutcome::Unchanged;
     }
     match engine
-        .execute(StateCommand::UpdateSettings { settings })
+        .execute(StateCommand::UpdateSettings {
+            settings: Box::new(settings),
+        })
         .await
     {
         Ok(_) => ConfigReloadOutcome::Applied,

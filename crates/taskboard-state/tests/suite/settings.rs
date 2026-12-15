@@ -98,7 +98,9 @@ async fn settle() {
 
 async fn apply(handle: &EngineHandle, settings: SettingsSnapshot) {
     let outcome = handle
-        .execute(StateCommand::UpdateSettings { settings })
+        .execute(StateCommand::UpdateSettings {
+            settings: Box::new(settings),
+        })
         .await
         .expect("applied");
     assert_eq!(outcome, CommandOutcome::SettingsApplied);

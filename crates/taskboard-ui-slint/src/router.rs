@@ -690,18 +690,12 @@ impl UiEffect {
     }
 }
 
-/// What dispatching an action produced (D16).
-///
-/// `#[allow]` is a measured, named exception (the migration-B chunk's
-/// `RecurRule` span field pushed `size_of::<StateCommand>()` from 216 to
-/// 224 — the 200-byte variant-difference threshold crossed by 8
-/// bytes): the durable fix is chunk 2's pause-payload reshape, which
-/// grows the enum further by ruling and owns the boxing/payload
-/// decision (#1944 tracks the handoff); boxing this enum's 98
-/// `Command` construction sites here was rejected as production churn
-/// outside this chunk's boundary.
+/// What dispatching an action produced (D16). #1944's boxing of
+/// `UpdateSettings.settings` (chunk 2, D-e1) keeps
+/// `size_of::<StateCommand>()` clear of the 200-byte variant-difference
+/// threshold; the exact layout is pinned by the domain's
+/// `state_command_stays_boxed_small` tripwire.
 #[derive(Debug, Clone, PartialEq)]
-#[allow(clippy::large_enum_variant)]
 pub enum DispatchOutcome {
     /// A domain intent for the engine (via the command mpsc).
     Command(StateCommand),

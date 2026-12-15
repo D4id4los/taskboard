@@ -931,12 +931,12 @@ mod tests {
     async fn apply_focus(engine: &EngineHandle, timing: FocusTiming, chain: bool) {
         engine
             .execute(StateCommand::UpdateSettings {
-                settings: taskboard_domain::SettingsSnapshot {
+                settings: Box::new(taskboard_domain::SettingsSnapshot {
                     focus_enabled: true,
                     focus: Some(timing),
                     focus_chain: chain,
                     ..taskboard_domain::SettingsSnapshot::default()
-                },
+                }),
             })
             .await
             .expect("settings apply");
@@ -1009,11 +1009,11 @@ mod tests {
         // Disabled live, mid-block.
         engine
             .execute(StateCommand::UpdateSettings {
-                settings: taskboard_domain::SettingsSnapshot {
+                settings: Box::new(taskboard_domain::SettingsSnapshot {
                     focus_enabled: false,
                     focus: Some(timing),
                     ..taskboard_domain::SettingsSnapshot::default()
-                },
+                }),
             })
             .await
             .expect("settings apply");

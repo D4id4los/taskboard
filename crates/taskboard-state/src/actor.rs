@@ -980,7 +980,7 @@ async fn execute_command(
         // every ArcSwap reader woken by `StateUpdated` sees the new
         // values; the system doorbell then wakes the actors that do
         // not read the engine-signal bus.
-        core.set_settings(settings);
+        core.set_settings(*settings);
         publish(core, shared, signals, metrics);
         if let Some(system_out) = system_out.upgrade() {
             let _ = system_out.send(SystemEvent::SettingsChanged);
