@@ -4100,7 +4100,16 @@ pub fn plan_command(
             }
             let commanded_span: Option<crate::habit::PauseSpan> =
                 pause.as_ref().map(crate::habit::PauseSpan::from);
-            if habit.pause_span == commanded_span {
+            // The no-op compares spans value-equal (D-e4.3) — but a
+            // commanded `None` against a DATE-ONLY legacy row (span
+            // `None`, through-date `Some`) is a real clear, never a
+            // no-op: the stale date leg is load-bearing for the
+            // fallback readers (D-e6.4), and swallowing it would wedge
+            // the row paused forever (the migration backfilled habit
+            // rows, not rules — the un-backfilled series resume rides
+            // this leg).
+            let legacy_clear = pause.is_none() && habit.paused_until.is_some();
+            if habit.pause_span == commanded_span && !legacy_clear {
                 return Ok(no_op());
             }
             // The D20 triple under ONE clock leg, atomically: the span,
@@ -4306,7 +4315,12 @@ pub fn plan_command(
             }
             let commanded_span: Option<crate::habit::PauseSpan> =
                 pause.as_ref().map(crate::habit::PauseSpan::from);
-            if rule.pause_span.as_deref() == commanded_span.as_ref() {
+            // The no-op law (D-e4.3) with the legacy-clear carve-out the
+            // habit arm carries: a commanded `None` against a date-only
+            // rule (span `None`, through-date `Some` — EVERY rule
+            // paused before chunk 2) is the resume, never a no-op.
+            let legacy_clear = pause.is_none() && rule.paused_until.is_some();
+            if rule.pause_span.as_deref() == commanded_span.as_ref() && !legacy_clear {
                 // The MoveTask posture: an identical pause/resume is the
                 // accepted no-op — no clock churn onto the sync wire.
                 return Ok(no_op());
@@ -12190,6 +12204,39 @@ mod tests {
                 until: day.day_first_instant(through.succ_opt().expect("in range"),)
             })
         );
+    }
+
+    #[test]
+    fn resume_clears_a_date_only_legacy_row() {
+        // The D-e6.4 interaction the no-op law must respect: a row
+        // carrying a through-date with NO span (a pre-chunk-2 series
+        // or a foreign writer — the migration backfilled habit rows,
+        // NOT rules) still resumes through `pause: None`: the stale
+        // date leg is load-bearing for the fallback readers, so the
+        // span-equality no-op must not swallow the clear.
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        {
+            let row = app.habits.habits.get_mut(&habit_id()).unwrap();
+            row.paused_until = Some(today_of(test_day()));
+            row.pause_span = None;
+        }
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: None,
+            },
+        )
+        .unwrap();
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("action 1 is the habit upsert");
+        };
+        assert_eq!(updated.paused_until, None, "the stale date leg clears");
+        assert_eq!(updated.clocks.paused_until, now(), "the clock bumps");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
     }
 
     #[test]
