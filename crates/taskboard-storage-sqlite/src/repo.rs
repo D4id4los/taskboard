@@ -1433,8 +1433,7 @@ async fn fallback_pause_clock(
         ck_reminder.clone(),
     ]
     .iter()
-    .filter_map(|raw| raw.as_deref())
-    .filter_map(|raw| decode::clock(raw).ok())
+    .filter_map(|raw| decode::clock(raw.as_deref()?).ok())
     .filter(|clock| clock.to_rfc3339() != EPOCH_CLOCK_TEXT)
     .max()
     .ok_or(corrupt(DecodeStage::RowBuild, DecodeReason::MissingColumn))
