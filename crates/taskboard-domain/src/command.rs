@@ -805,9 +805,15 @@ fn task_rule_deletes(app: &AppState, task: TaskId) -> impl Iterator<Item = Persi
 /// Closes every open entry at `now` (close stamps are exempt from the
 /// span predicate — R-5 of the tracking plan: a skewed close must not
 /// reject the whole command; projections clamp degenerate spans to
-/// zero). Returns the stamped rows entry-id ascending and the distinct
-/// touched task ids ascending.
-fn close_all_open(app: &AppState, now: DateTime<Utc>) -> (Vec<TimeEntry>, Vec<TaskId>) {
+/// zero). The close is a real write of the end leg, so it stamps
+/// `end_stamp = (now, author)` (the time-storage unification's C3-7:
+/// the row's last write ranks the field it moved). Returns the stamped
+/// rows entry-id ascending and the distinct touched task ids ascending.
+fn close_all_open(
+    app: &AppState,
+    now: DateTime<Utc>,
+    author: Option<crate::ids::AuthorId>,
+) -> (Vec<TimeEntry>, Vec<TaskId>) {
     let mut rows = Vec::new();
     let mut touched = std::collections::BTreeSet::new();
     for entry in app
@@ -819,6 +825,10 @@ fn close_all_open(app: &AppState, now: DateTime<Utc>) -> (Vec<TimeEntry>, Vec<Ta
         let mut stamped = entry.clone();
         stamped.end = Some(now);
         stamped.updated_at = now;
+        stamped.end_stamp = Some(crate::tracking::FieldStamp {
+            clock: now,
+            by: author,
+        });
         touched.insert(stamped.task);
         rows.push(stamped);
     }
@@ -829,11 +839,13 @@ fn close_all_open(app: &AppState, now: DateTime<Utc>) -> (Vec<TimeEntry>, Vec<Ta
 /// The habit-side twin of [`close_all_open`]: closes every open habit
 /// time entry at `now` (D-3's single-global close composes both maps
 /// deterministically; close stamps are exempt from the span predicate —
-/// the task-side skew ruling verbatim). Returns the stamped rows
-/// entry-id ascending.
+/// the task-side skew ruling verbatim) and stamps the end leg
+/// `(now, author)` (the C3-7 law, the task-side twin). Returns the
+/// stamped rows entry-id ascending.
 fn close_all_open_habits(
     app: &AppState,
     now: DateTime<Utc>,
+    author: Option<crate::ids::AuthorId>,
 ) -> Vec<crate::habit_time::HabitTimeEntry> {
     app.habits
         .time_log
@@ -843,6 +855,10 @@ fn close_all_open_habits(
             let mut stamped = entry.clone();
             stamped.end = Some(now);
             stamped.updated_at = now;
+            stamped.end_stamp = Some(crate::tracking::FieldStamp {
+                clock: now,
+                by: author,
+            });
             stamped
         })
         .collect()
@@ -902,11 +918,13 @@ fn reopen_closed_upserts(
 }
 
 /// `close_all_open` narrowed to one task's entries (the
-/// done/deleted-close shape), entry-id ascending.
+/// done/deleted-close shape), entry-id ascending; the end leg stamps
+/// `(now, author)` (the C3-7 law).
 fn task_tracking_closes(
     app: &AppState,
     task: TaskId,
     now: DateTime<Utc>,
+    author: Option<crate::ids::AuthorId>,
 ) -> Vec<PersistenceAction> {
     app.tracking
         .entries
@@ -916,6 +934,10 @@ fn task_tracking_closes(
             let mut stamped = entry.clone();
             stamped.end = Some(now);
             stamped.updated_at = now;
+            stamped.end_stamp = Some(crate::tracking::FieldStamp {
+                clock: now,
+                by: author,
+            });
             PersistenceAction::UpsertTimeEntry(stamped)
         })
         .collect()
@@ -1778,7 +1800,7 @@ pub fn plan_command(
                 // both fire is correct under the catalogue rule
                 // (coalescing is push-side). Reopening closes nothing:
                 // a stamped end is as permanent as a dismissal.
-                let closes = task_tracking_closes(app, *id, now);
+                let closes = task_tracking_closes(app, *id, now, author);
                 if !closes.is_empty() {
                     plan.actions.extend(closes);
                     plan.actions
@@ -1933,7 +1955,7 @@ pub fn plan_command(
             // The op enqueues regardless of the binding — a soft-deleted
             // task keeps its local row, so the flush trigger stays
             // resolvable.
-            let closes = task_tracking_closes(app, *id, now);
+            let closes = task_tracking_closes(app, *id, now, author);
             if !closes.is_empty() {
                 actions.extend(closes);
                 actions.push(enqueue(LocalOp::UpdateAppData(*id), ids, now));
@@ -3111,8 +3133,8 @@ pub fn plan_command(
             // order the stage gate enforces).
             // D-3 (#1305): the single-global close composes both maps —
             // task entries AND habit entries close at the same `now`.
-            let (closed_rows, touched_tasks) = close_all_open(app, now);
-            let closed_habit_rows = close_all_open_habits(app, now);
+            let (closed_rows, touched_tasks) = close_all_open(app, now, author);
+            let closed_habit_rows = close_all_open_habits(app, now, author);
             let closed_ids: Vec<crate::ids::TimeEntryId> =
                 closed_rows.iter().map(|row| row.id).collect();
             let entry = TimeEntry {
@@ -3125,8 +3147,18 @@ pub fn plan_command(
                 updated_at: now,
                 kind: *kind,
                 by: author,
-                start_stamp: None,
-                end_stamp: None,
+                // The mint stamps BOTH legs (C3-7): the end leg's stamp
+                // ranks the mint — a later reopen duel needs an
+                // inherited end rank older than the reopen's, which is
+                // exactly this value.
+                start_stamp: Some(crate::tracking::FieldStamp {
+                    clock: now,
+                    by: author,
+                }),
+                end_stamp: Some(crate::tracking::FieldStamp {
+                    clock: now,
+                    by: author,
+                }),
             };
             let mut actions: Vec<PersistenceAction> = closed_rows
                 .iter()
@@ -3192,8 +3224,8 @@ pub fn plan_command(
             if !any_task_open && !any_habit_open {
                 return Ok(no_op());
             }
-            let (closed_rows, touched_tasks) = close_all_open(app, now);
-            let closed_habit_rows = close_all_open_habits(app, now);
+            let (closed_rows, touched_tasks) = close_all_open(app, now, author);
+            let closed_habit_rows = close_all_open_habits(app, now, author);
             let mut actions: Vec<PersistenceAction> = closed_rows
                 .iter()
                 .map(|row| PersistenceAction::UpsertTimeEntry(row.clone()))
@@ -3246,8 +3278,8 @@ pub fn plan_command(
             // D-3's single-global close: both maps close at the same
             // engine-stamped `now`, deterministically (entry-id
             // ascending per family).
-            let (closed_task_rows, _) = close_all_open(app, now);
-            let closed_habit_rows = close_all_open_habits(app, now);
+            let (closed_task_rows, _) = close_all_open(app, now, author);
+            let closed_habit_rows = close_all_open_habits(app, now, author);
             let closed_task_ids: Vec<crate::ids::TimeEntryId> =
                 closed_task_rows.iter().map(|row| row.id).collect();
             let closed_habit_ids: Vec<crate::ids::HabitTimeEntryId> =
@@ -3261,8 +3293,15 @@ pub fn plan_command(
                 created_at: now,
                 updated_at: now,
                 by: author,
-                start_stamp: None,
-                end_stamp: None,
+                // The mint stamps BOTH legs (the StartTracking law).
+                start_stamp: Some(crate::tracking::FieldStamp {
+                    clock: now,
+                    by: author,
+                }),
+                end_stamp: Some(crate::tracking::FieldStamp {
+                    clock: now,
+                    by: author,
+                }),
             };
             let mut actions: Vec<PersistenceAction> = closed_task_rows
                 .iter()
@@ -3312,6 +3351,11 @@ pub fn plan_command(
                     // spans to zero, so a skewed close must not reject.
                     stamped.end = Some(now);
                     stamped.updated_at = now;
+                    // The close is a real write of the end leg (C3-7).
+                    stamped.end_stamp = Some(crate::tracking::FieldStamp {
+                        clock: now,
+                        by: author,
+                    });
                     stamped
                 })
                 .collect();
@@ -3356,8 +3400,17 @@ pub fn plan_command(
                 updated_at: now,
                 kind: *kind,
                 by: author,
-                start_stamp: None,
-                end_stamp: None,
+                // Both legs minted by the one command, stamped at the
+                // PLANNER's now — never the historical span (the R-14
+                // law's stamp twin).
+                start_stamp: Some(crate::tracking::FieldStamp {
+                    clock: now,
+                    by: author,
+                }),
+                end_stamp: Some(crate::tracking::FieldStamp {
+                    clock: now,
+                    by: author,
+                }),
             };
             Ok(CommandPlan {
                 actions: vec![
@@ -3407,6 +3460,21 @@ pub fn plan_command(
             adjusted.end = new_end;
             adjusted.kind = new_kind;
             adjusted.updated_at = now;
+            // The moved legs stamp `(now, author)`; the untouched legs
+            // keep their stored stamps (a kind-only adjustment moves
+            // neither span leg).
+            if new_start != stored.start {
+                adjusted.start_stamp = Some(crate::tracking::FieldStamp {
+                    clock: now,
+                    by: author,
+                });
+            }
+            if new_end != stored.end {
+                adjusted.end_stamp = Some(crate::tracking::FieldStamp {
+                    clock: now,
+                    by: author,
+                });
+            }
             Ok(CommandPlan {
                 actions: vec![
                     PersistenceAction::UpsertTimeEntry(adjusted.clone()),
@@ -3448,8 +3516,8 @@ pub fn plan_command(
             // families closes at the same `now` (the `StartTracking`
             // posture); the target is not among them (guarded above)
             // and keeps its closed identity.
-            let (closed_rows, touched_tasks) = close_all_open(app, now);
-            let closed_habit_rows = close_all_open_habits(app, now);
+            let (closed_rows, touched_tasks) = close_all_open(app, now, author);
+            let closed_habit_rows = close_all_open_habits(app, now, author);
             let mut reopened = target.clone();
             reopened.end = None;
             // A FRESH end stamp — never the old one (the
@@ -3499,8 +3567,8 @@ pub fn plan_command(
             }
             // Close-all across families (R-5), then the fresh end
             // stamp — the task twin's law verbatim.
-            let (closed_rows, touched_tasks) = close_all_open(app, now);
-            let closed_habit_rows = close_all_open_habits(app, now);
+            let (closed_rows, touched_tasks) = close_all_open(app, now, author);
+            let closed_habit_rows = close_all_open_habits(app, now, author);
             let mut reopened = target.clone();
             reopened.end = None;
             reopened.end_stamp = Some(crate::tracking::FieldStamp {
@@ -12375,6 +12443,354 @@ mod tests {
                 Err(CommandError::InvalidSpan)
             ));
         }
+    }
+
+    // ---- The planner stamp law (the time-storage unification's C3-7,
+    // D8's chunk-3 half): every mutating tracking plan stamps the legs
+    // it touched with `(now, author)`; the untouched legs keep theirs;
+    // the close-all helpers thread the author. ----------------------
+
+    fn stamp_author() -> crate::ids::AuthorId {
+        crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0xC1))
+    }
+
+    fn stamped_now() -> crate::tracking::FieldStamp {
+        crate::tracking::FieldStamp {
+            clock: now(),
+            by: Some(stamp_author()),
+        }
+    }
+
+    fn run_as(
+        app: &AppState,
+        outbox: &[PendingOp],
+        command: &StateCommand,
+        author: Option<crate::ids::AuthorId>,
+    ) -> Result<CommandPlan, CommandError> {
+        plan_command(
+            app,
+            outbox,
+            command,
+            &CountingIds::default(),
+            &crate::reminders::ReminderDefaults::default(),
+            test_day(),
+            now(),
+            author,
+        )
+    }
+
+    /// A stored closed row already carrying both stamps (the chunk-3
+    /// mint's output) — the base for the adjust-leg law.
+    fn stamped_closed_entry(raw: u64, task: TaskId, start: i64, end: i64) -> TimeEntry {
+        TimeEntry {
+            start_stamp: Some(crate::tracking::FieldStamp {
+                clock: ts(T0 - 120),
+                by: Some(stamp_author()),
+            }),
+            end_stamp: Some(crate::tracking::FieldStamp {
+                clock: ts(T0 - 120),
+                by: Some(stamp_author()),
+            }),
+            ..tracked_entry(raw, task, start, Some(end))
+        }
+    }
+
+    #[test]
+    fn log_time_mints_both_stamps() {
+        let (app, outbox) = base_with_task_b();
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::LogTime {
+                task: task_id(),
+                start: ts(T0 - 600),
+                end: ts(T0 - 300),
+                kind: crate::tracking::TimeEntryKind::Work,
+            },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let CommandOutcome::TimeLogged { entry } = &plan.outcome else {
+            panic!("wrong receipt");
+        };
+        // Both legs minted by the one command, stamped at the PLANNER's
+        // now — never the historical span (the R-14 law's stamp twin).
+        assert_eq!(entry.start_stamp, Some(stamped_now()));
+        assert_eq!(entry.end_stamp, Some(stamped_now()));
+        assert_eq!(entry.updated_at, now());
+    }
+
+    #[test]
+    fn adjust_time_entry_stamps_only_the_moved_leg() {
+        let (base_app, outbox) = base_with_task_b();
+        let stored = stamped_closed_entry(1, task_id(), T0 - 600, T0 - 300);
+        let app = with_entry(base_app, stored.clone());
+        // Start-only: the start leg stamps; the end leg keeps its rank.
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::AdjustTimeEntry {
+                id: stored.id,
+                start: Some(ts(T0 - 500)),
+                end: None,
+                kind: None,
+            },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let CommandOutcome::EntryAdjusted { entry } = &plan.outcome else {
+            panic!("wrong receipt");
+        };
+        assert_eq!(
+            entry.start_stamp,
+            Some(stamped_now()),
+            "the moved start leg stamps (now, author)"
+        );
+        assert_eq!(
+            entry.end_stamp, stored.end_stamp,
+            "the untouched end leg keeps its stored stamp"
+        );
+        // End-only: the mirror image.
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::AdjustTimeEntry {
+                id: stored.id,
+                start: None,
+                end: Some(ts(T0 - 100)),
+                kind: None,
+            },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let CommandOutcome::EntryAdjusted { entry } = &plan.outcome else {
+            panic!("wrong receipt");
+        };
+        assert_eq!(
+            entry.end_stamp,
+            Some(stamped_now()),
+            "the moved end leg stamps (now, author)"
+        );
+        assert_eq!(
+            entry.start_stamp, stored.start_stamp,
+            "the untouched start leg keeps its stored stamp"
+        );
+        // Kind-only: neither span leg moves (the mask law already
+        // excludes no-op churn; a real kind change moves neither leg).
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::AdjustTimeEntry {
+                id: stored.id,
+                start: None,
+                end: None,
+                kind: Some(crate::tracking::TimeEntryKind::Respite),
+            },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let CommandOutcome::EntryAdjusted { entry } = &plan.outcome else {
+            panic!("wrong receipt");
+        };
+        assert_eq!(entry.start_stamp, stored.start_stamp);
+        assert_eq!(entry.end_stamp, stored.end_stamp);
+        assert_eq!(entry.kind, crate::tracking::TimeEntryKind::Respite);
+    }
+
+    #[test]
+    fn start_tracking_mints_both_stamps_and_the_close_all_stamps_ends() {
+        let (app, outbox) = base_with_task_b();
+        let foreign = tracked_entry(1, task_b(), T0 - 600, None);
+        let app = with_entry(app, foreign.clone());
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::StartTracking {
+                task: task_id(),
+                kind: crate::tracking::TimeEntryKind::Work,
+            },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let CommandOutcome::TrackingStarted { entry, closed: _ } = &plan.outcome else {
+            panic!("wrong receipt");
+        };
+        // The mint stamps BOTH legs: the end leg's stamp ranks the
+        // mint — a later reopen duel needs an inherited end rank older
+        // than the reopen's, which is exactly this value.
+        assert_eq!(entry.start_stamp, Some(stamped_now()));
+        assert_eq!(entry.end_stamp, Some(stamped_now()));
+        // The close-all's stamped rows carry the end stamp too.
+        let rows = entry_upserts(&plan);
+        assert_eq!(rows[0].id, foreign.id, "the closed foreign row first");
+        assert_eq!(rows[0].end, Some(now()));
+        assert_eq!(
+            rows[0].end_stamp,
+            Some(stamped_now()),
+            "the close-all stamps the closed row's end leg"
+        );
+    }
+
+    #[test]
+    fn stop_tracking_stamps_the_closed_rows_ends() {
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let task_open = tracked_entry(1, task_id(), T0 - 600, None);
+        let habit_open = habit_time_entry(1, habit_id(), T0 - 600, None);
+        app.tracking.entries.insert(task_open.id, task_open);
+        app.habits.time_log.insert(habit_open.id, habit_open);
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::StopTracking,
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let CommandOutcome::TrackingStopped {
+            entries,
+            habit_entries,
+        } = &plan.outcome
+        else {
+            panic!("wrong receipt");
+        };
+        for row in entries {
+            assert_eq!(row.end, Some(now()), "the close-all closes at now");
+            assert_eq!(
+                row.end_stamp,
+                Some(stamped_now()),
+                "the task family's closed rows carry the end stamp"
+            );
+        }
+        for row in habit_entries {
+            assert_eq!(row.end, Some(now()));
+            assert_eq!(
+                row.end_stamp,
+                Some(stamped_now()),
+                "the habit family's closed rows carry the end stamp"
+            );
+        }
+        assert!(!entries.is_empty() && !habit_entries.is_empty());
+    }
+
+    #[test]
+    fn start_habit_tracking_mints_both_stamps_and_the_close_all_stamps_ends() {
+        let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let foreign = tracked_entry(1, task_id(), T0 - 600, None);
+        let app = with_entry(app, foreign.clone());
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::StartHabitTracking { habit: habit_id() },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let CommandOutcome::HabitTrackingStarted { entry, .. } = &plan.outcome else {
+            panic!("wrong receipt");
+        };
+        assert_eq!(entry.start_stamp, Some(stamped_now()));
+        assert_eq!(
+            entry.end_stamp,
+            Some(stamped_now()),
+            "the mint's end rank (the reopen-duel inheritance)"
+        );
+        let closed: Vec<TimeEntry> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertTimeEntry(entry) => Some(entry.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(closed[0].id, foreign.id, "the closed task row first");
+        assert_eq!(
+            closed[0].end_stamp,
+            Some(stamped_now()),
+            "the close-all stamps the task family's end too"
+        );
+    }
+
+    #[test]
+    fn stop_habit_tracking_stamps_the_end_leg() {
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let open = habit_time_entry(1, habit_id(), T0 - 600, None);
+        app.habits.time_log.insert(open.id, open.clone());
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::StopHabitTracking { habit: habit_id() },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let CommandOutcome::HabitTrackingStopped { entries } = &plan.outcome else {
+            panic!("wrong receipt");
+        };
+        assert_eq!(entries[0].id, open.id);
+        assert_eq!(entries[0].end, Some(now()));
+        assert_eq!(entries[0].end_stamp, Some(stamped_now()));
+    }
+
+    #[test]
+    fn done_and_delete_close_paths_stamp_the_ends() {
+        let (app, outbox) = base_with_task_b();
+        let open = tracked_entry(1, task_id(), T0 - 600, None);
+        let app = with_entry(app, open.clone());
+        // The done path's close (task_tracking_closes at the SetTaskDone
+        // arm): the closed row carries the end stamp.
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::SetTaskDone {
+                id: task_id(),
+                done: true,
+            },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let closed: Vec<TimeEntry> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertTimeEntry(entry) => Some(entry.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0].id, open.id);
+        assert_eq!(
+            closed[0].end_stamp,
+            Some(stamped_now()),
+            "the done close stamps the end leg"
+        );
+        // The delete path's close.
+        let (app, outbox) = base_with_task_b();
+        let app = with_entry(app, open.clone());
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::DeleteTask { id: task_id() },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let closed: Vec<TimeEntry> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertTimeEntry(entry) => Some(entry.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0].id, open.id);
+        assert_eq!(
+            closed[0].end_stamp,
+            Some(stamped_now()),
+            "the delete close stamps the end leg"
+        );
     }
 
     #[test]
