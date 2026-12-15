@@ -595,6 +595,15 @@ Report: verdict, findings, fixes, PR URL (merge-hold wording confirmed), worktre
     unregressed (`us1_s1`-style kiosk editor refusal test if one
     exists — extend, never weaken).
 - **Estimated diff**: ~200 slint/adapter + ~300 tests.
+- **LANDED (2026-12-15)**: chunk 4 implemented on
+  `feat/ui-habit-board-edit-row` — zero goldens re-baselined (the
+  "expected set" above is RETIRED by the stage-1 plan §4 verification:
+  no golden fixture mounts the habit editor, so every `task-view-*`
+  PNG must stay byte-identical, and does); the MERGE HOLD rides the
+  operator's review of the scratch before/after renders at
+  `/var/tmp/habit-board-ui-review/compare/` (never committed; #1961
+  tracks pinning goldens later if the operator wants corpus
+  coverage).
 
 **Prompt 4.1 (planning):**
 

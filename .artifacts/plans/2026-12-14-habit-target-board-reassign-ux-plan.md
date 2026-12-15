@@ -234,6 +234,12 @@ No new `UiRequest`, no new `ActionId`, no new seam callback beyond
 
 ## 8. Verification plan
 
+- **LANDED (2026-12-15, chunk 4)**: the eleven GUI journey tests of
+  this section exist and pass on `feat/ui-habit-board-edit-row`
+  (`habit_board_reassign_journeys.rs`, `us1_s1`…`us4_s2`); `US-3/S3`
+  (W-6, the CLI test) remains chunk 5's. Zero committed goldens moved
+  (no capture in the corpus mounts the habit editor — stage-1 plan §4
+  verification).
 - **Journey tests** (step-ID-named,
   `crates/taskboard-ui-slint/tests/journeys/habit_board_reassign_journeys.rs`):
   `us1_s1_editor_opens_with_current_board_selected`,
