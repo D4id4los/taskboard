@@ -111,12 +111,16 @@ pub enum NotUndoableReason {
     /// Reminder-surface ephemera are cheap to redo by hand (#354):
     /// snoozes, mutes, dismissals, rule edits, adhoc alarms.
     ReminderSurface,
-    /// Tracking verbs whose inverse is structurally inexpressible:
-    /// `StartTracking`/`StopTracking` (no command re-opens a closed
-    /// entry — ADR 0017), and an `AdjustTimeEntry` that closes an entry
-    /// (the change mask cannot clear a stamped end; D23).
-    /// (`DeleteTimeEntry` journaled `PreImages` since #901 — restore
-    /// machinery.)
+    /// The tracking composites whose inverse no single command
+    /// expresses (chunk 2 re-word — the structural law died with the
+    /// reopen verbs; ADR 0017 amended): `StartTracking`/`StopTracking`
+    /// /`StartHabitTracking`/`StopHabitTracking` close N rows across
+    /// two families plus side effects (dismissals; the #506
+    /// one-inverse-command precedent), so the per-row recovery surface
+    /// is the reopen verbs, never a composite inverse. No command
+    /// classifies here anymore for a *closing* `AdjustTimeEntry` — the
+    /// close-end fence retired (D-e9/D-e12): it journals `PreImages`
+    /// and its inverse restores the open row verbatim.
     TrackingSurface,
     /// **Retired, kept for serde stability** (the `RestoreClass` C8
     /// precedent): a pre-#1520 persisted journal that recorded this
@@ -182,6 +186,14 @@ pub enum PreImage {
     TimeEntry {
         id: TimeEntryId,
         before: Option<Box<TimeEntry>>,
+    },
+    /// One habit time entry row's pre-image (the
+    /// [`PreImage::TimeEntry`] habit-log twin; the reopen verb's
+    /// capture — parent D11.iii). Appended: the additive serde law,
+    /// old journals decode unchanged.
+    HabitTimeEntry {
+        id: crate::ids::HabitTimeEntryId,
+        before: Option<Box<crate::habit_time::HabitTimeEntry>>,
     },
     /// One habit-log window row's pre-image. **Retired writer** (the
     /// #1519 event-log grammar): no production classifier captures
@@ -295,6 +307,10 @@ pub enum JournalEntity {
     /// `EntityStamps` variant exists: rule deletes carry no clock
     /// stamps, D19).
     ReminderRule(ReminderRuleId),
+    /// One habit time entry row (appended last — the reopen verb's
+    /// capture key; `Ord` is declaration order, a new kind never
+    /// reshuffles existing keys).
+    HabitTimeEntry(crate::ids::HabitTimeEntryId),
 }
 
 /// The post-write clock set of one touched entity (full structs, D8;
@@ -332,6 +348,9 @@ pub enum EntityStamps {
     /// the synthesis commands — the guard compares the current row as
     /// a whole; any later write to the id moved a fact and refuses).
     HabitEvent(crate::habit_event::HabitEvent),
+    /// The habit time entry row's post-write `updated_at` (the
+    /// `TimeEntry` stamp's habit-log twin; the reopen's watermark).
+    HabitTimeEntry(DateTime<Utc>),
 }
 
 /// One divergent clocked field, named by a refusal (the toast payload;
@@ -729,6 +748,8 @@ pub fn command_label(command: &StateCommand) -> String {
         StateCommand::LogTime { .. } => "Log time".into(),
         StateCommand::AdjustTimeEntry { .. } => "Adjust time entry".into(),
         StateCommand::DeleteTimeEntry { .. } => "Delete time entry".into(),
+        StateCommand::ReopenTimeEntry { .. } => "Reopen time entry".into(),
+        StateCommand::ReopenHabitTimeEntry { .. } => "Reopen habit entry".into(),
         StateCommand::CreateHabit { .. } => "Create habit".into(),
         StateCommand::UpdateHabit { .. } => "Edit habit".into(),
         StateCommand::MoveHabit { .. } => "Move habit".into(),
@@ -739,7 +760,8 @@ pub fn command_label(command: &StateCommand) -> String {
         // The undo-facing synthesis verbs (the `RestoreTask` label
         // precedent): catalogue labels only, never a user surface.
         StateCommand::TombstoneHabitEvent { .. } => "Remove habit entry".into(),
-        StateCommand::RestoreHabitEvent { .. } => "Restore habit entry".into(),
+        StateCommand::RestoreHabitEvent { .. }
+        | StateCommand::RestoreHabitTimeEntryVerbatim { .. } => "Restore habit entry".into(),
         StateCommand::PauseHabit { .. } => "Pause habit".into(),
         StateCommand::AdjustHabitLog { .. } => "Adjust habit log".into(),
         StateCommand::DeleteHabit { .. } => "Delete habit".into(),
@@ -749,8 +771,12 @@ pub fn command_label(command: &StateCommand) -> String {
         StateCommand::RestoreTask { .. } => "Restore task".into(),
         StateCommand::RestoreStack { .. } => "Restore stack".into(),
         StateCommand::RestoreLabel { .. } => "Restore label".into(),
+        // The verbatim-restore synthesis verbs share their shape's
+        // catalogue label (planned outside the line, the
+        // `RestoreHabitEvent` posture).
         StateCommand::RestoreTimeEntry { .. }
-        | StateCommand::RestoreTimeEntryFromJournal { .. } => "Restore time entry".into(),
+        | StateCommand::RestoreTimeEntryFromJournal { .. }
+        | StateCommand::RestoreTimeEntryVerbatim { .. } => "Restore time entry".into(),
         StateCommand::RestoreHabit { .. } => "Restore habit".into(),
         StateCommand::RestoreHabitsBulk { .. } => "Restore habits (bulk)".into(),
         StateCommand::RestoreLabelsBulk { .. } => "Restore labels (bulk)".into(),

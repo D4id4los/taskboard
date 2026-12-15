@@ -307,6 +307,25 @@ fn journal_entry_round_trips_through_serde_all_facts_variants() {
                 },
                 before: None,
             },
+            // The habit-log row pre-image (the time-storage round, chunk
+            // 2 D-e8): the reopen-habit verb's capture shape, appended
+            // after the pre-existing variants (the additive serde law —
+            // this round-trip is its pin).
+            PreImage::HabitTimeEntry {
+                id: crate::ids::HabitTimeEntryId::from_uuid(uuid::Uuid::from_u128(7_001)),
+                before: Some(Box::new(crate::habit_time::HabitTimeEntry {
+                    id: crate::ids::HabitTimeEntryId::from_uuid(uuid::Uuid::from_u128(7_001)),
+                    habit: crate::ids::HabitId::from_uuid(ids.new_habit_id().as_uuid()),
+                    habit_title: "stretch".into(),
+                    start: ts(100),
+                    end: Some(ts(200)),
+                    created_at: ts(100),
+                    updated_at: ts(200),
+                    by: None,
+                    start_stamp: None,
+                    end_stamp: None,
+                })),
+            },
         ],
         watermark: UndoWatermark(
             [
@@ -331,6 +350,14 @@ fn journal_entry_round_trips_through_serde_all_facts_variants() {
 
                         skip: false,
                     }),
+                ),
+                // The habit-log row's stamp (chunk 2 D-e8, appended):
+                // the reopen-habit verb's watermark shape.
+                (
+                    JournalEntity::HabitTimeEntry(crate::ids::HabitTimeEntryId::from_uuid(
+                        uuid::Uuid::from_u128(7_001),
+                    )),
+                    EntityStamps::HabitTimeEntry(ts(250)),
                 ),
             ]
             .into_iter()
@@ -361,6 +388,8 @@ fn journal_entry_round_trips_through_serde_all_facts_variants() {
         UndoField::HabitTarget,
         UndoField::HabitAnchorTime,
         UndoField::HabitLogCount,
+        // The pause triple's ONE clock leg (chunk 2 D-e8, appended).
+        UndoField::PausedUntil,
     ] {
         let json = serde_json::to_string(&field).unwrap();
         let back: UndoField = serde_json::from_str(&json).unwrap();

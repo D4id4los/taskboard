@@ -697,7 +697,14 @@ fn record_entry(
         // The pause is a one-field task edit under the recur clock
         // (issue #506): the recur pre-image inverts it exactly (the
         // UpdateTask class restores the whole rule verbatim).
-        | StateCommand::PauseSeries { .. } => journaled_pre_images(app, actions),
+        | StateCommand::PauseSeries { .. }
+        // The reopen verbs (parent D9/D11.iii) journal their pre-images
+        // (the target's closed row AND the close-all rows — the
+        // arm-agnostic capture walks every upsert): the inverse
+        // restores the target row verbatim (D-e9); the close-all rows'
+        // closures are separate facts it never resurrects.
+        | StateCommand::ReopenTimeEntry { .. }
+        | StateCommand::ReopenHabitTimeEntry { .. } => journaled_pre_images(app, actions),
         // The wave-1 board-edit reclassification (#357, design §2.1):
         // the three mechanical single-field board stamps journal the
         // arm-agnostic `PreImage::Board` capture, and the inverse is
@@ -765,27 +772,17 @@ fn record_entry(
         | StateCommand::HabitReorder { .. }
         | StateCommand::TaskReorder { .. }
         | StateCommand::MoveTasksToGap { .. } => journaled_pre_images(app, actions),
-        StateCommand::AdjustTimeEntry { id, .. } => {
-            // D23/§7.1: an adjust that stamps an end onto an open entry
-            // is inexpressible to invert — the change mask structurally
-            // cannot clear an end (ADR 0017 §4), so refuse-and-name at
-            // record time instead of journaling facts the verb cannot
-            // deliver on.
-            let closes_open_entry = matches!(
-                actions
-                    .iter()
-                    .find(|action| matches!(action, PersistenceAction::UpsertTimeEntry(entry) if entry.id == *id)),
-                Some(PersistenceAction::UpsertTimeEntry(entry)) if entry.end.is_some()
-            ) && app
-                .tracking
-                .entries
-                .get(id)
-                .is_some_and(|entry| entry.end.is_none());
-            if closes_open_entry {
-                UndoFacts::NotUndoable(NotUndoableReason::TrackingSurface)
-            } else {
-                journaled_pre_images(app, actions)
-            }
+        StateCommand::AdjustTimeEntry { .. } => {
+            // The D23/§7.1 close-end fence is retired (chunk 2, D-e9/
+            // D-e12; ADR 0017 amended): the reopen verbs are the
+            // sanctioned resurrection, and the closing adjust's
+            // inverse restores the open row verbatim through
+            // [`StateCommand::RestoreTimeEntryVerbatim`] — a re-stamp
+            // would forge a different stored fact (#900), so the mask
+            // verbs never carry it. Every adjust journals its
+            // pre-images; the inverse picks mask-vs-verbatim at undo
+            // time (`InverseClass::AdjustTimeEntry`).
+            journaled_pre_images(app, actions)
         }
         StateCommand::UpdateHabit { .. } => {
             // The D25/§7.3 conversion-seam fence is deleted (#1519):
@@ -806,15 +803,22 @@ fn record_entry(
         }
         // ---- the exclusions stay, reasons restated (§4) ----------------
         StateCommand::StartHabitTracking { .. } | StateCommand::StopHabitTracking { .. } => {
-            // Structurally non-invertible (the tracking-surface law):
-            // the inverse would have to re-open closed entries — no
-            // command expresses that (ADR 0017's ruling, habit-side).
+            // The multi-row composite fence (chunk 2, D-e12 — the
+            // structural law is dead since the reopen verbs): a stop
+            // closes N rows across two families, and the inverse would
+            // have to restore every one of them plus the start's
+            // dismissal side effects in one command — no single
+            // inverse expresses the composite (the #506
+            // one-inverse-command precedent). The per-row recovery
+            // surface is the reopen verbs.
             UndoFacts::NotUndoable(NotUndoableReason::TrackingSurface)
         }
         StateCommand::StartTracking { .. } | StateCommand::StopTracking => {
-            // Structurally non-invertible (ADR 0017): the inverse would
-            // have to re-open closed entries — no command expresses
-            // that. Also dismissal side effects (D-T5).
+            // The multi-row composite fence (chunk 2, D-e12): the
+            // close-all across both families plus the start's
+            // dismissal side effects (D-T5) — one composite no
+            // single-inverse-command synthesis expresses (#506). The
+            // reopen verbs own the per-row recovery.
             UndoFacts::NotUndoable(NotUndoableReason::TrackingSurface)
         }
         StateCommand::LogHabit { .. } => {
@@ -887,6 +891,16 @@ fn record_entry(
             // classification arms exist for match totality.
             journaled_pre_images(app, actions)
         }
+        StateCommand::RestoreTimeEntryVerbatim { .. }
+        | StateCommand::RestoreHabitTimeEntryVerbatim { .. } => {
+            // The verbatim-restore synthesis verbs (chunk 2, D-e9 —
+            // the [`StateCommand::RestoreHabitEvent`] catalogue
+            // posture at row grain): journaled passthrough for match
+            // totality; the synthesis plans them *outside* the
+            // journal line (the inverse batch is one undo, never
+            // journaled).
+            journaled_pre_images(app, actions)
+        }
         // Never journaled (the wrapper routes the undo/redo arms;
         // RequestSync plans an empty batch and never reaches this point
         // — all arms stay for totality).
@@ -925,6 +939,7 @@ fn record_entry(
 /// v2): task → stack → board; stack/label → their board; `None` when
 /// not board-scoped or the lookup chain is gone (ambiguity is honest).
 #[allow(clippy::match_same_arms)] // the tag table reads per §3 row; merging hides it
+#[allow(clippy::too_many_lines)] // one tag map; the arms ARE the map
 fn touched_board(
     app: &AppState,
     journal: &JournalState,
@@ -979,11 +994,22 @@ fn touched_board(
         StateCommand::UpdateLabel { id, .. }
         | StateCommand::DeleteLabel { id }
         | StateCommand::RestoreLabel { id } => app.labels.get(id).map(|l| l.board),
-        StateCommand::AdjustTimeEntry { id, .. } | StateCommand::DeleteTimeEntry { id } => app
+        StateCommand::AdjustTimeEntry { id, .. }
+        | StateCommand::DeleteTimeEntry { id }
+        | StateCommand::ReopenTimeEntry { id } => app
             .tracking
             .entries
             .get(id)
             .and_then(|entry| task_board(entry.task)),
+        // The habit-log reopen: entry → habit → board (the habit arm
+        // group's chain; best-effort `None` when the row is gone — the
+        // absent law makes that a no-op anyway).
+        StateCommand::ReopenHabitTimeEntry { id } => app
+            .habits
+            .time_log
+            .get(id)
+            .and_then(|entry| app.habits.habits.get(&entry.habit))
+            .map(|h| h.board),
         // The restore rides the payload (the row is absent — that is
         // the point); entry → task → stack → board, best-effort `None`
         // when the chain is gone (the C9 D-3 honesty).
@@ -1036,6 +1062,11 @@ fn touched_board(
         // they are never journaled as a head — the synthesis plans
         // them outside the line — so the tag stays `None`.
         StateCommand::TombstoneHabitEvent { .. } | StateCommand::RestoreHabitEvent { .. } => None,
+        // The verbatim-restore synthesis verbs: row-addressed, planned
+        // outside the line like their event-grain siblings — the tag
+        // stays `None`.
+        StateCommand::RestoreTimeEntryVerbatim { .. }
+        | StateCommand::RestoreHabitTimeEntryVerbatim { .. } => None,
         StateCommand::RestoreTask { id, .. } => task_board(*id),
         StateCommand::Undo
         | StateCommand::Redo { .. }
@@ -1137,6 +1168,15 @@ pub fn pre_images(app: &AppState, actions: &[PersistenceAction]) -> Vec<PreImage
                     before: app.tracking.entries.get(&entity.id).cloned().map(Box::new),
                 },
             ),
+            // The habit-log twin (the reopen verb's capture, parent
+            // D11.iii): the row before the batch, verbatim.
+            PersistenceAction::UpsertHabitTimeEntry(entity) => (
+                JournalEntity::HabitTimeEntry(entity.id),
+                PreImage::HabitTimeEntry {
+                    id: entity.id,
+                    before: app.habits.time_log.get(&entity.id).cloned().map(Box::new),
+                },
+            ),
             // The event-grammar capture (#1519): the synthesis verbs'
             // entity pre-image — the row before the batch, verbatim.
             PersistenceAction::UpsertHabitEvent(event) => (
@@ -1189,6 +1229,12 @@ fn watermark_of(actions: &[PersistenceAction]) -> UndoWatermark {
             PersistenceAction::UpsertTimeEntry(entry) => (
                 JournalEntity::TimeEntry(entry.id),
                 EntityStamps::TimeEntry(entry.updated_at),
+            ),
+            // The habit-log twin (the `TimeEntry` stamp's shape): the
+            // post-write `updated_at` is the row's one clock.
+            PersistenceAction::UpsertHabitTimeEntry(entry) => (
+                JournalEntity::HabitTimeEntry(entry.id),
+                EntityStamps::HabitTimeEntry(entry.updated_at),
             ),
             // The event-grammar stamp (#1519): the post-write row,
             // verbatim — the guard compares the current row as a whole.
@@ -1798,8 +1844,31 @@ enum InverseClass {
     /// and the title snapshot — D27).
     CreatedTimeEntry,
     /// `AdjustTimeEntry`: inverse mask diffed pre vs current; the
-    /// entry's `updated_at` covers both mask fields.
+    /// entry's `updated_at` covers both mask fields. The closing
+    /// branch (chunk 2, D-e9 — the D23 fence retired): when the adjust
+    /// closed an open entry, the inverse is the verbatim restore
+    /// (a re-stamp would forge a different stored fact, #900).
     AdjustTimeEntry,
+    /// `ReopenTimeEntry` (chunk 2, D-e9): the inverse restores the
+    /// closed row VERBATIM — values AND field stamps — through
+    /// [`StateCommand::RestoreTimeEntryVerbatim`]. The close-all rows
+    /// the reopen closed are separate facts the undo never resurrects
+    /// (the `LogHabit` close-all-omission precedent). The checked
+    /// scope: the row's `updated_at` (a later write moved a fact).
+    ReopenTimeEntry,
+    /// `ReopenHabitTimeEntry` (chunk 2, D-e9): the
+    /// [`InverseClass::ReopenTimeEntry`] law over the habit log.
+    ReopenHabitTimeEntry,
+    /// `RestoreTimeEntryVerbatim` (chunk 2, D-e9): totality row — the
+    /// verb is planned *outside* the journal line (the inverse batch
+    /// is one undo, never journaled); if one were ever a head, the
+    /// inverse re-deletes the restored row.
+    RestoredTimeEntryVerbatim,
+    /// `RestoreHabitTimeEntryVerbatim` (chunk 2, D-e9): the totality
+    /// twin; the habit log has no delete verb (the fold GC owns row
+    /// deletion), so the arm refuses `NothingToUndo` — unreachable for
+    /// a real line.
+    RestoredHabitTimeEntryVerbatim,
     /// `CreateHabit`: undo tombstones the created habit; the checked
     /// scope is the four content clocks (`deleted` excluded, matching
     /// the `CreatedTask` scope — D27).
@@ -1911,6 +1980,16 @@ impl JournalEntry {
             }
             StateCommand::LogTime { .. } => Ok(InverseClass::CreatedTimeEntry),
             StateCommand::AdjustTimeEntry { .. } => Ok(InverseClass::AdjustTimeEntry),
+            // The reopen rows (chunk 2, D-e9) and their verbatim
+            // synthesis verbs' totality rows.
+            StateCommand::ReopenTimeEntry { .. } => Ok(InverseClass::ReopenTimeEntry),
+            StateCommand::ReopenHabitTimeEntry { .. } => Ok(InverseClass::ReopenHabitTimeEntry),
+            StateCommand::RestoreTimeEntryVerbatim { .. } => {
+                Ok(InverseClass::RestoredTimeEntryVerbatim)
+            }
+            StateCommand::RestoreHabitTimeEntryVerbatim { .. } => {
+                Ok(InverseClass::RestoredHabitTimeEntryVerbatim)
+            }
             StateCommand::CreateHabit { .. } => Ok(InverseClass::CreatedHabit),
             StateCommand::UpdateHabit { .. } => Ok(InverseClass::UpdateHabit),
             StateCommand::MoveHabit { .. } => Ok(InverseClass::MoveHabit),
@@ -3017,11 +3096,20 @@ fn synthesize_undo(
                 return Err(refuse(entity, UndoField::UpdatedAt));
             };
             // One stamp covers both mask fields (the entry's single
-            // clock). A `pre.end: None` divergence is unreachable here:
-            // an adjust that closed an open entry never journals
-            // PreImages (D23 refuses at record time).
+            // clock). The closing branch (chunk 2, D-e9): `pre.end`
+            // `None` with a stamped current end means the adjust CLOSED
+            // an open entry — the D23 fence is retired (D-e12) so the
+            // facts are journaled, and the inverse is the verbatim
+            // restore: the mask structurally cannot express "clear an
+            // end", and a re-stamp would forge a different stored fact
+            // (the #900 law).
             if current.updated_at != *recorded {
                 return Err(refuse(entity, UndoField::UpdatedAt));
+            }
+            if pre.end.is_none() && current.end.is_some() {
+                return Ok(vec![StateCommand::RestoreTimeEntryVerbatim {
+                    entry: Box::new(pre.clone()),
+                }]);
             }
             Ok(vec![StateCommand::AdjustTimeEntry {
                 id: pre.id,
@@ -3033,6 +3121,104 @@ fn synthesize_undo(
                 },
                 kind: None,
             }])
+        }
+        InverseClass::ReopenTimeEntry => {
+            // The reopen's inverse (chunk 2, D-e9): the closed row
+            // restores VERBATIM — values AND stamps (the #900 law: a
+            // re-stamp would forge a different stored fact; a
+            // re-planned reopen would mint a fresh stamp). The close-all
+            // rows the reopen closed are separate facts the undo never
+            // resurrects (the `LogHabit` close-all-omission precedent,
+            // undo.rs's D-e9 note; UX US-4/S2's escape). The checked
+            // scope: the row's `updated_at` — a later write moved a
+            // fact and refuses.
+            let StateCommand::ReopenTimeEntry { id } = entry.command else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let Some(pre) = images.iter().find_map(|image| match image {
+                PreImage::TimeEntry {
+                    id: pre_id,
+                    before: Some(row),
+                } if *pre_id == id => Some(row.as_ref()),
+                _ => None,
+            }) else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let entity = JournalEntity::TimeEntry(id);
+            let Some(EntityStamps::TimeEntry(recorded)) = watermark.0.get(&entity) else {
+                return Err(refuse(entity, UndoField::UpdatedAt));
+            };
+            let Some(current) = app.tracking.entries.get(&id) else {
+                return Err(refuse(entity, UndoField::UpdatedAt));
+            };
+            if current.updated_at != *recorded {
+                return Err(refuse(entity, UndoField::UpdatedAt));
+            }
+            Ok(vec![StateCommand::RestoreTimeEntryVerbatim {
+                entry: Box::new(pre.clone()),
+            }])
+        }
+        InverseClass::ReopenHabitTimeEntry => {
+            // The habit-log twin (chunk 2, D-e9): the
+            // [`InverseClass::ReopenTimeEntry`] law over
+            // `app.habits.time_log`.
+            let StateCommand::ReopenHabitTimeEntry { id } = entry.command else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let Some(pre) = images.iter().find_map(|image| match image {
+                PreImage::HabitTimeEntry {
+                    id: pre_id,
+                    before: Some(row),
+                } if *pre_id == id => Some(row.as_ref()),
+                _ => None,
+            }) else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let entity = JournalEntity::HabitTimeEntry(id);
+            let Some(EntityStamps::HabitTimeEntry(recorded)) = watermark.0.get(&entity) else {
+                return Err(refuse(entity, UndoField::UpdatedAt));
+            };
+            let Some(current) = app.habits.time_log.get(&id) else {
+                return Err(refuse(entity, UndoField::UpdatedAt));
+            };
+            if current.updated_at != *recorded {
+                return Err(refuse(entity, UndoField::UpdatedAt));
+            }
+            Ok(vec![StateCommand::RestoreHabitTimeEntryVerbatim {
+                entry: Box::new(pre.clone()),
+            }])
+        }
+        InverseClass::RestoredTimeEntryVerbatim => {
+            // Totality row (chunk 2, D-e9): the verb is planned outside
+            // the journal line and never journaled; the mirror of the
+            // `RestoredTimeEntry` inverse keeps the class honest if a
+            // line ever carried one — undoing a verbatim restore
+            // re-deletes the restored row, guarded by the row's
+            // `updated_at`.
+            let Some(id) = images.iter().find_map(|image| match image {
+                PreImage::TimeEntry { id, .. } => Some(*id),
+                _ => None,
+            }) else {
+                return Err(CommandError::NothingToUndo);
+            };
+            let entity = JournalEntity::TimeEntry(id);
+            let Some(EntityStamps::TimeEntry(recorded)) = watermark.0.get(&entity) else {
+                return Err(refuse(entity, UndoField::UpdatedAt));
+            };
+            let Some(current) = app.tracking.entries.get(&id) else {
+                return Err(refuse(entity, UndoField::UpdatedAt));
+            };
+            if current.updated_at != *recorded {
+                return Err(refuse(entity, UndoField::UpdatedAt));
+            }
+            Ok(vec![StateCommand::DeleteTimeEntry { id }])
+        }
+        InverseClass::RestoredHabitTimeEntryVerbatim => {
+            // Totality row (chunk 2, D-e9): the verb never journals; no
+            // delete verb exists for habit-log rows (the fold GC owns
+            // row deletion — `pipeline.rs`), so the arm refuses rather
+            // than synthesize a forgery. Unreachable for a real line.
+            Err(CommandError::NothingToUndo)
         }
         InverseClass::CreatedHabit => {
             // Undo tombstones the created habit. No occupancy guard

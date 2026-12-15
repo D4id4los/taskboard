@@ -148,6 +148,11 @@ pub enum CommandError {
     /// No time entry with this id exists.
     #[error("unknown time entry")]
     UnknownTimeEntry(crate::ids::TimeEntryId),
+    /// No habit time entry with this id exists (the
+    /// `UnknownTimeEntry` habit-log twin; the verbatim-restore's
+    /// row-present guard refuses on it).
+    #[error("unknown habit time entry")]
+    UnknownHabitTimeEntry(crate::ids::HabitTimeEntryId),
     /// A user-authored span must satisfy `end > start`.
     #[error("time span must be positive")]
     InvalidSpan,
@@ -456,6 +461,19 @@ pub enum CommandOutcome {
     EntryDeleted {
         /// The deleted entry.
         id: crate::ids::TimeEntryId,
+    },
+    /// The command reopened the named entry (the resurrection verb,
+    /// parent D9): the post-reopen row — `end = None`, the fresh
+    /// `end_stamp` in place. The close-all rows the reopen closed ride
+    /// the actions, not the receipt.
+    EntryReopened {
+        /// The reopened entry (the running timer).
+        entry: crate::tracking::TimeEntry,
+    },
+    /// The habit-side twin of [`CommandOutcome::EntryReopened`].
+    HabitTimeEntryReopened {
+        /// The reopened habit time entry (the running timer).
+        entry: crate::habit_time::HabitTimeEntry,
     },
     /// The command created a habit with this id.
     HabitCreated(HabitId),
@@ -3312,8 +3330,11 @@ pub fn plan_command(
             // span; an open entry adjusted start-only has no end to
             // validate and stays open. `new_end` is `None` only when
             // the entry itself is open and the mask left it open —
-            // a history edit can structurally never reopen (ADR 0017):
-            // there is no payload that clears a stamped end.
+            // a *history edit* never clears an end (ADR 0017, the
+            // surviving law; the structural asymmetry is dead since
+            // the reopen verbs): there is no payload that clears a
+            // stamped end, and the undo machinery restores the open
+            // row verbatim instead (the closing-adjust inverse).
             if let Some(new_end) = new_end {
                 ClosedSpan::try_new(new_start, new_end).map_err(|_| CommandError::InvalidSpan)?;
             }
@@ -3344,6 +3365,122 @@ pub fn plan_command(
                     enqueue(LocalOp::UpdateAppData(task), ids, now),
                 ],
                 outcome: CommandOutcome::EntryDeleted { id: *id },
+            })
+        }
+        StateCommand::ReopenTimeEntry { id } => {
+            // Unknown id is the accepted no-op (the `DeleteTimeEntry`
+            // absent law): a synced fold may have removed the row
+            // underneath the selector, making the local repeat
+            // redundant rather than wrong.
+            let Some(target) = app.tracking.entries.get(id) else {
+                return Ok(no_op());
+            };
+            // Already-open: the typed no-op (the idempotent-repeat law
+            // — the entry IS the running timer already).
+            if target.end.is_none() {
+                return Ok(no_op());
+            }
+            // Close-all first (R-5/Q4-A): every open entry of BOTH
+            // families closes at the same `now` (the `StartTracking`
+            // posture); the target is not among them (guarded above)
+            // and keeps its closed identity.
+            let (closed_rows, touched_tasks) = close_all_open(app, now);
+            let closed_habit_rows = close_all_open_habits(app, now);
+            let mut reopened = target.clone();
+            reopened.end = None;
+            // A FRESH end stamp — never the old one (the
+            // tombstone-per-field law, D8's reopen clause): the clear
+            // is a new fact about the end field. `start`/`start_stamp`
+            // are untouched.
+            reopened.end_stamp = Some(crate::tracking::FieldStamp {
+                clock: now,
+                by: author,
+            });
+            reopened.updated_at = now;
+            let mut actions: Vec<PersistenceAction> = closed_rows
+                .iter()
+                .map(|row| PersistenceAction::UpsertTimeEntry(row.clone()))
+                .collect();
+            actions.extend(
+                closed_habit_rows
+                    .iter()
+                    .map(|row| PersistenceAction::UpsertHabitTimeEntry(row.clone())),
+            );
+            actions.push(PersistenceAction::UpsertTimeEntry(reopened.clone()));
+            // The `StartTracking` flush shape: one op per touched task,
+            // the target's op last and always (its row changed — the
+            // sidecar must flush even when the close-all closed
+            // nothing).
+            let mut ops_tasks = touched_tasks;
+            ops_tasks.retain(|task| *task != reopened.task);
+            ops_tasks.push(reopened.task);
+            actions.extend(flush_ops(&ops_tasks, ids, now));
+            // The `StopTracking` board shape: the touched habit boards'
+            // document flushes.
+            let touched_boards: std::collections::BTreeSet<BoardId> = closed_habit_rows
+                .iter()
+                .filter_map(|row| app.habits.habits.get(&row.habit).map(|h| h.board))
+                .collect();
+            actions.extend(
+                touched_boards
+                    .into_iter()
+                    .map(|board| board_flush(board, ids, now)),
+            );
+            Ok(CommandPlan {
+                actions,
+                outcome: CommandOutcome::EntryReopened { entry: reopened },
+            })
+        }
+        StateCommand::ReopenHabitTimeEntry { id } => {
+            // The habit-log twin: the same absent law (the no GUI list
+            // surface makes the CLI the only path, UX US-2) and the
+            // same typed no-op.
+            let Some(target) = app.habits.time_log.get(id) else {
+                return Ok(no_op());
+            };
+            if target.end.is_none() {
+                return Ok(no_op());
+            }
+            // Close-all across families (R-5), then the fresh end
+            // stamp — the task twin's law verbatim.
+            let (closed_rows, touched_tasks) = close_all_open(app, now);
+            let closed_habit_rows = close_all_open_habits(app, now);
+            let mut reopened = target.clone();
+            reopened.end = None;
+            reopened.end_stamp = Some(crate::tracking::FieldStamp {
+                clock: now,
+                by: author,
+            });
+            reopened.updated_at = now;
+            let mut actions: Vec<PersistenceAction> = closed_rows
+                .iter()
+                .map(|row| PersistenceAction::UpsertTimeEntry(row.clone()))
+                .collect();
+            actions.extend(
+                closed_habit_rows
+                    .iter()
+                    .map(|row| PersistenceAction::UpsertHabitTimeEntry(row.clone())),
+            );
+            actions.push(PersistenceAction::UpsertHabitTimeEntry(reopened.clone()));
+            // The task rows' flush ops (the `StopTracking` shape); the
+            // reopened row roams its board's document, so the target
+            // habit's board flushes too.
+            actions.extend(flush_ops(&touched_tasks, ids, now));
+            let mut touched_boards: std::collections::BTreeSet<BoardId> = closed_habit_rows
+                .iter()
+                .filter_map(|row| app.habits.habits.get(&row.habit).map(|h| h.board))
+                .collect();
+            if let Some(habit) = app.habits.habits.get(&reopened.habit) {
+                touched_boards.insert(habit.board);
+            }
+            actions.extend(
+                touched_boards
+                    .into_iter()
+                    .map(|board| board_flush(board, ids, now)),
+            );
+            Ok(CommandPlan {
+                actions,
+                outcome: CommandOutcome::HabitTimeEntryReopened { entry: reopened },
             })
         }
         StateCommand::CreateHabit {
@@ -4299,6 +4436,12 @@ pub fn plan_command(
         StateCommand::RestoreTimeEntry { entry } => {
             plan_entry_restore(app, entry.as_ref(), ids, now)
         }
+        StateCommand::RestoreTimeEntryVerbatim { entry } => {
+            plan_entry_restore_verbatim(app, entry.as_ref(), ids, now)
+        }
+        StateCommand::RestoreHabitTimeEntryVerbatim { entry } => {
+            plan_habit_entry_restore_verbatim(app, entry.as_ref(), ids, now)
+        }
         StateCommand::RestoreHabit { id } => plan_habit_restore(app, *id, ids, now),
         StateCommand::RestoreHabitsBulk { ids: roster } => plan_restore_bulk(
             app,
@@ -4538,6 +4681,53 @@ fn plan_label_restore(
 /// delete enqueued only an `UpdateAppData` flush — the restore
 /// enqueues the same trigger (document-lane id preservation means no
 /// identity churn).
+/// The verbatim-restore planner body (chunk 2, D-e9): the reopen's
+/// undo inverse writes the captured row back — values AND stamps,
+/// nothing re-derived (the #900 law: a re-stamp would forge a
+/// different stored fact). The row-present guard is an update-restore
+/// posture: the payload rewrites a row that exists (the reopen
+/// created its open row from a row the engine holds — absence is
+/// divergence, refused typed).
+fn plan_entry_restore_verbatim(
+    app: &AppState,
+    entry: &crate::tracking::TimeEntry,
+    ids: &dyn IdGenerator,
+    now: DateTime<Utc>,
+) -> Result<CommandPlan, CommandError> {
+    if !app.tracking.entries.contains_key(&entry.id) {
+        return Err(CommandError::UnknownTimeEntry(entry.id));
+    }
+    Ok(CommandPlan {
+        actions: vec![
+            PersistenceAction::UpsertTimeEntry(entry.clone()),
+            enqueue(crate::outbox::LocalOp::UpdateAppData(entry.task), ids, now),
+        ],
+        outcome: CommandOutcome::Applied,
+    })
+}
+
+/// The habit-log twin of [`plan_entry_restore_verbatim`] (the reopen's
+/// undo inverse over `app.habits.time_log`); the row roams its habit
+/// board's document, so the board flush rides the batch.
+fn plan_habit_entry_restore_verbatim(
+    app: &AppState,
+    entry: &crate::habit_time::HabitTimeEntry,
+    ids: &dyn IdGenerator,
+    now: DateTime<Utc>,
+) -> Result<CommandPlan, CommandError> {
+    if !app.habits.time_log.contains_key(&entry.id) {
+        return Err(CommandError::UnknownHabitTimeEntry(entry.id));
+    }
+    let mut actions = vec![PersistenceAction::UpsertHabitTimeEntry(entry.clone())];
+    if let Some(board) = app.habits.habits.get(&entry.habit).map(|h| h.board) {
+        actions.push(board_flush(board, ids, now));
+    }
+    Ok(CommandPlan {
+        actions,
+        outcome: CommandOutcome::Applied,
+    })
+}
+
 fn plan_entry_restore(
     app: &AppState,
     entry: &crate::tracking::TimeEntry,
@@ -11386,6 +11576,161 @@ mod tests {
         assert_eq!(plan.actions, Vec::new());
     }
 
+    // ---- Reopen verbs (the time-storage round, parent D9) --------------
+
+    #[test]
+    fn reopen_time_entry_stamps_end_none_and_closes_the_runner() {
+        // US-1/S3-S4: the closed target reopens (`end = None`, a FRESH
+        // `end_stamp`, `updated_at = now`); a running habit entry (the
+        // other family) closes at the same `now` FIRST (R-5).
+        let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let target = tracked_entry(1, task_id(), T0 - 3_600, Some(T0 - 600));
+        let runner = habit_time_entry(1, habit_id(), T0 - 300, None);
+        let app = with_entry(with_habit_entry(app, runner.clone()), target.clone());
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::ReopenTimeEntry { id: target.id },
+        )
+        .unwrap();
+        let CommandOutcome::EntryReopened { entry } = &plan.outcome else {
+            panic!("typed reopen outcome");
+        };
+        assert_eq!(entry.id, target.id);
+        assert_eq!(entry.end, None, "the stamped end clears");
+        assert_eq!(entry.start, target.start, "the start is untouched");
+        assert_eq!(entry.updated_at, now());
+        let stamp = entry.end_stamp.clone().expect("the fresh end stamp");
+        assert_eq!(
+            stamp.clock,
+            now(),
+            "the stamp is fresh, never the old write"
+        );
+        assert_eq!(
+            entry.start_stamp, target.start_stamp,
+            "start_stamp untouched"
+        );
+        // The close-all rode first: the habit runner's post-stamp row is
+        // in the batch, closed at the same `now`.
+        let habit_upserts: Vec<_> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertHabitTimeEntry(row) => Some(row.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(habit_upserts.len(), 1);
+        assert_eq!(habit_upserts[0].id, runner.id);
+        assert_eq!(habit_upserts[0].end, Some(now()));
+        // The reopened row is the batch's last task-entry upsert (the
+        // close-all rows ride before it).
+        let task_upserts: Vec<_> = entry_upserts(&plan);
+        assert_eq!(task_upserts.last().map(|row| row.id), Some(target.id));
+        // The flush: the target's task, and the closed habit board's
+        // document flush.
+        assert_eq!(flush_targets(&plan), vec![task_id()]);
+        assert!(plan.actions.iter().any(|action| matches!(
+            action,
+            PersistenceAction::EnqueueOp(op)
+                if matches!(op.op, crate::outbox::LocalOp::FlushBoardAppData(_))
+        )));
+    }
+
+    #[test]
+    fn reopen_time_entry_already_open_is_the_typed_noop() {
+        let (app, outbox) = base();
+        let open = tracked_entry(1, task_id(), T0 - 60, None);
+        let app = with_entry(app, open.clone());
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::ReopenTimeEntry { id: open.id },
+        )
+        .unwrap();
+        assert_eq!(plan.outcome, CommandOutcome::NoOp);
+        assert_eq!(plan.actions, Vec::new());
+    }
+
+    #[test]
+    fn reopen_time_entry_unknown_id_is_the_accepted_noop() {
+        // The `DeleteTimeEntry` absent law: a synced fold may have
+        // removed the row underneath the selector.
+        let (app, outbox) = base();
+        let stranger = entry_id(9_999);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::ReopenTimeEntry { id: stranger },
+        )
+        .unwrap();
+        assert_eq!(plan.outcome, CommandOutcome::NoOp);
+        assert_eq!(plan.actions, Vec::new());
+    }
+
+    #[test]
+    fn reopen_habit_entry_stamps_end_none_and_closes_the_task_runner() {
+        // US-2: the habit-log twin; a running TASK entry (the other
+        // family) closes at the same `now` first.
+        let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let target = habit_time_entry(1, habit_id(), T0 - 3_600, Some(T0 - 600));
+        let runner = tracked_entry(1, task_id(), T0 - 300, None);
+        let app = with_habit_entry(with_entry(app, runner.clone()), target.clone());
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::ReopenHabitTimeEntry { id: target.id },
+        )
+        .unwrap();
+        let CommandOutcome::HabitTimeEntryReopened { entry } = &plan.outcome else {
+            panic!("typed reopen outcome");
+        };
+        assert_eq!(entry.id, target.id);
+        assert_eq!(entry.end, None);
+        assert_eq!(entry.updated_at, now());
+        let stamp = entry.end_stamp.clone().expect("the fresh end stamp");
+        assert_eq!(stamp.clock, now());
+        // The task runner closed at the same `now`.
+        let task_upserts = entry_upserts(&plan);
+        assert_eq!(task_upserts.len(), 1);
+        assert_eq!(task_upserts[0].id, runner.id);
+        assert_eq!(task_upserts[0].end, Some(now()));
+        assert_eq!(flush_targets(&plan), vec![task_id()]);
+    }
+
+    #[test]
+    fn reopen_habit_entry_twins_the_noop_laws() {
+        let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        // Unknown id: the accepted no-op.
+        let stranger = crate::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(9_999));
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::ReopenHabitTimeEntry { id: stranger },
+        )
+        .unwrap();
+        assert_eq!(plan.outcome, CommandOutcome::NoOp);
+        assert_eq!(plan.actions, Vec::new());
+        // Already-open: the typed no-op.
+        let open = habit_time_entry(1, habit_id(), T0 - 60, None);
+        let open_id = open.id;
+        let app = with_habit_entry(app, open);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::ReopenHabitTimeEntry { id: open_id },
+        )
+        .unwrap();
+        assert_eq!(plan.outcome, CommandOutcome::NoOp);
+        assert_eq!(plan.actions, Vec::new());
+    }
+
     #[test]
     fn log_time_mints_closed_entry_without_touching_the_open_set() {
         let (app, outbox) = base();
@@ -11744,6 +12089,8 @@ mod tests {
             | CommandOutcome::TimeLogged { .. }
             | CommandOutcome::EntryAdjusted { .. }
             | CommandOutcome::EntryDeleted { .. }
+            | CommandOutcome::EntryReopened { .. }
+            | CommandOutcome::HabitTimeEntryReopened { .. }
             | CommandOutcome::HabitCreated(_)
             | CommandOutcome::HabitLogged { .. }
             | CommandOutcome::HabitSkipped { .. }
@@ -11852,6 +12199,12 @@ mod tests {
                 entry: entry.clone(),
             },
             CommandOutcome::EntryDeleted { id: raw_id(7_012) },
+            CommandOutcome::EntryReopened {
+                entry: entry.clone(),
+            },
+            CommandOutcome::HabitTimeEntryReopened {
+                entry: habit_time_entry(raw_id(7_013)),
+            },
             CommandOutcome::HabitCreated(habit_id()),
             CommandOutcome::HabitLogged {
                 habit: habit_id(),
@@ -11938,8 +12291,10 @@ mod tests {
         // tag-uniqueness check below only catches duplicates) fails here.
         // 41: HabitUnskipped joined (2026-11-27, the #1519 event-grammar
         // receipt family). 42: `UndoneBoardRestored` joined (2026-11-29,
-        // the OD-1 typed receipt of the #357/#980 delete recovery).
-        assert_eq!(samples.len(), 42);
+        // the OD-1 typed receipt of the #357/#980 delete recovery). 44:
+        // `EntryReopened`/`HabitTimeEntryReopened` joined (2026-12-15,
+        // the time-storage round's reopen verbs).
+        assert_eq!(samples.len(), 44);
         for outcome in &samples {
             assert_every_variant_is_round_tripped(outcome);
             let json = serde_json::to_string(outcome).expect("serializes");

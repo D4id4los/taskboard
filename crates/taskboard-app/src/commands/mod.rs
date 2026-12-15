@@ -937,6 +937,7 @@ fn domain_error_kind(err: &taskboard_domain::CommandError) -> &'static str {
         D::InvalidReminderRuleAt => "invalid-reminder-rule-at",
         D::InvalidSnoozePostpone => "invalid-snooze-postpone",
         D::UnknownTimeEntry(_) => "unknown-time-entry",
+        D::UnknownHabitTimeEntry(_) => "unknown-habit-time-entry",
         D::UnknownJournalEntry(_) => "unknown-journal-entry",
         D::JournalEntryNotTimeEntryDelete(_) => "journal-entry-not-a-delete",
         D::JournalEntryPreImageMissing(_) => "journal-entry-pre-image-missing",
@@ -1056,6 +1057,7 @@ fn journal_entity_id(entity: taskboard_domain::JournalEntity) -> String {
         }
         E::HabitEvent(id) => id.as_uuid().to_string(),
         E::ReminderRule(id) => id.as_uuid().to_string(),
+        E::HabitTimeEntry(id) => id.as_uuid().to_string(),
     }
 }
 
