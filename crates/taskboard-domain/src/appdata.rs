@@ -911,14 +911,8 @@ impl TimeEntryRecord {
             None | Some(Value::Null) => Some(None),
             Some(value) => serde_json::from_value(value.clone()).ok().map(Some),
         };
-        let start_stamp = match map.get("start_stamp") {
-            None | Some(Value::Null) => Some(None),
-            Some(value) => decode_stamp_record(value).ok().map(Some),
-        };
-        let end_stamp = match map.get("end_stamp") {
-            None | Some(Value::Null) => Some(None),
-            Some(value) => decode_stamp_record(value).ok().map(Some),
-        };
+        let start_stamp = decode_stamp_leg(map, "start_stamp").ok();
+        let end_stamp = decode_stamp_leg(map, "end_stamp").ok();
         if let (
             Some(task),
             Some(end),
@@ -979,6 +973,38 @@ fn decode_stamp_record(raw: &Value) -> Result<StampRecord, ()> {
     Ok(StampRecord { clock, by })
 }
 
+/// One stamp leg's named-key read (the `scheduled_days` posture):
+/// absent or `null` → `Ok(None)` (the leg is absent); present and
+/// decodable → `Ok(Some(stamp))`; present but undecodable → `Err` —
+/// the tuple leg fails and the caller demotes the row to `Verbatim`
+/// with the bytes preserved.
+fn decode_stamp_leg(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<StampRecord>, ()> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => decode_stamp_record(value).map(Some),
+    }
+}
+
+/// The conditional wire-insert law stated once (the row `by`
+/// convention): a `None` leg inserts nothing, so a relayed pre-leg row
+/// re-serializes byte-identically — no silent rewrite of keys it never
+/// had. Serialization errors propagate (the caller maps them into its
+/// serializer's error type); a `StampRecord`'s payload cannot fail, so
+/// the posture is unreachable in practice but never swallowed.
+fn insert_wire_leg<T: Serialize>(
+    map: &mut serde_json::Map<String, Value>,
+    key: &str,
+    leg: Option<&T>,
+) -> serde_json::Result<()> {
+    if let Some(leg) = leg {
+        map.insert(key.to_owned(), serde_json::to_value(leg)?);
+    }
+    Ok(())
+}
+
 /// Decodes the time-entry row's kind: absent →
 /// [`crate::tracking::TimeEntryKind::Work`] (default-off, the D-2
 /// fold); present and a valid serde unit → the kind; present and
@@ -1031,18 +1057,10 @@ impl Serialize for TimeEntryRecord {
                     // The stamp legs skip `None` (the `by` convention): a
                     // relayed pre-stamp row re-serializes byte-identically
                     // — no silent rewrite of keys it never had.
-                    if let Some(stamp) = start_stamp {
-                        map.insert(
-                            "start_stamp".into(),
-                            serde_json::to_value(stamp).unwrap_or(Value::Null),
-                        );
-                    }
-                    if let Some(stamp) = end_stamp {
-                        map.insert(
-                            "end_stamp".into(),
-                            serde_json::to_value(stamp).unwrap_or(Value::Null),
-                        );
-                    }
+                    insert_wire_leg(map, "start_stamp", start_stamp.as_ref())
+                        .map_err(serde::ser::Error::custom)?;
+                    insert_wire_leg(map, "end_stamp", end_stamp.as_ref())
+                        .map_err(serde::ser::Error::custom)?;
                     if let Some(by) = by {
                         map.insert("by".into(), serde_json::to_value(by).unwrap_or(Value::Null));
                     }
@@ -1363,12 +1381,8 @@ impl Serialize for HabitRecord {
                     // conditional `by` convention): an unpaused habit's
                     // wire form stays byte-identical to the pre-span
                     // rows (the chunk-1 field doc's promise).
-                    if let Some(span) = pause_span {
-                        map.insert(
-                            "pause_span".into(),
-                            serde_json::to_value(span).unwrap_or(Value::Null),
-                        );
-                    }
+                    insert_wire_leg(map, "pause_span", pause_span.as_ref())
+                        .map_err(serde::ser::Error::custom)?;
                     if let Some(by) = by {
                         map.insert("by".into(), serde_json::to_value(by).unwrap_or(Value::Null));
                     }
@@ -2849,14 +2863,8 @@ impl HabitTimeRecord {
             None | Some(Value::Null) => Some(None),
             Some(value) => serde_json::from_value(value.clone()).ok().map(Some),
         };
-        let start_stamp = match map.get("start_stamp") {
-            None | Some(Value::Null) => Some(None),
-            Some(value) => decode_stamp_record(value).ok().map(Some),
-        };
-        let end_stamp = match map.get("end_stamp") {
-            None | Some(Value::Null) => Some(None),
-            Some(value) => decode_stamp_record(value).ok().map(Some),
-        };
+        let start_stamp = decode_stamp_leg(map, "start_stamp").ok();
+        let end_stamp = decode_stamp_leg(map, "end_stamp").ok();
         if let (
             Some(habit),
             Some(end),
@@ -2939,18 +2947,10 @@ impl Serialize for HabitTimeRecord {
                 );
                 // The stamp legs skip `None` (the `by` convention): a
                 // relayed pre-stamp row re-serializes byte-identically.
-                if let Some(stamp) = start_stamp {
-                    map.insert(
-                        "start_stamp".to_owned(),
-                        serde_json::to_value(stamp).map_err(serde::ser::Error::custom)?,
-                    );
-                }
-                if let Some(stamp) = end_stamp {
-                    map.insert(
-                        "end_stamp".to_owned(),
-                        serde_json::to_value(stamp).map_err(serde::ser::Error::custom)?,
-                    );
-                }
+                insert_wire_leg(&mut map, "start_stamp", start_stamp.as_ref())
+                    .map_err(serde::ser::Error::custom)?;
+                insert_wire_leg(&mut map, "end_stamp", end_stamp.as_ref())
+                    .map_err(serde::ser::Error::custom)?;
                 if let Some(by) = by {
                     map.insert(
                         "by".to_owned(),
@@ -9713,17 +9713,19 @@ mod wire_carriage_tests {
         );
     }
 
-    #[test]
-    fn encode_always_emits_both_stamp_legs_synthesized_from_the_row_write() {
-        use crate::ids::{RemoteBoardId, TimeEntryId};
-        let task = super::tests::bound_task(false);
-        let tasks = std::collections::BTreeMap::from([(task.id, task.clone())]);
-        let author = stamp_author();
-        // A pre-unification row (no stored stamps): both legs emit the
-        // row's true last write — the synthesized `(updated_at, by)` rank.
-        let entry = crate::tracking::TimeEntry {
-            id: TimeEntryId::from(uuid::Uuid::from_u128(9)),
-            task: task.id,
+    /// The shared entry body of the encode law's two halves (one
+    /// builder, not twin struct literals — the Sonar-CPD law the
+    /// chunk-2 refactor set).
+    fn logged_entry(
+        raw: u128,
+        task: crate::ids::TaskId,
+        author: crate::ids::AuthorId,
+        start_stamp: Option<crate::tracking::FieldStamp>,
+        end_stamp: Option<crate::tracking::FieldStamp>,
+    ) -> crate::tracking::TimeEntry {
+        crate::tracking::TimeEntry {
+            id: crate::ids::TimeEntryId::from(uuid::Uuid::from_u128(raw)),
+            task,
             task_title: "task".to_owned(),
             start: ts(100),
             end: Some(ts(200)),
@@ -9731,9 +9733,20 @@ mod wire_carriage_tests {
             updated_at: ts(310),
             kind: crate::tracking::TimeEntryKind::Work,
             by: Some(author),
-            start_stamp: None,
-            end_stamp: None,
-        };
+            start_stamp,
+            end_stamp,
+        }
+    }
+
+    #[test]
+    fn encode_always_emits_both_stamp_legs_synthesized_from_the_row_write() {
+        use crate::ids::RemoteBoardId;
+        let task = super::tests::bound_task(false);
+        let tasks = std::collections::BTreeMap::from([(task.id, task.clone())]);
+        let author = stamp_author();
+        // A pre-unification row (no stored stamps): both legs emit the
+        // row's true last write — the synthesized `(updated_at, by)` rank.
+        let entry = logged_entry(9, task.id, author, None, None);
         let entries = std::collections::BTreeMap::from([(entry.id, entry)]);
         let emitted = time_entries_for(
             &entries,
@@ -9759,25 +9772,19 @@ mod wire_carriage_tests {
             "a None-stamp row emits its synthesized (updated_at, by) rank on both legs"
         );
         // A stamped row emits its stored legs verbatim (never re-stamped).
-        let stored = crate::tracking::TimeEntry {
-            id: TimeEntryId::from(uuid::Uuid::from_u128(10)),
-            task: task.id,
-            task_title: "task".to_owned(),
-            start: ts(100),
-            end: Some(ts(200)),
-            created_at: ts(90),
-            updated_at: ts(310),
-            kind: crate::tracking::TimeEntryKind::Work,
-            by: Some(author),
-            start_stamp: Some(crate::tracking::FieldStamp {
+        let stored = logged_entry(
+            10,
+            task.id,
+            author,
+            Some(crate::tracking::FieldStamp {
                 clock: ts(150),
                 by: Some(author),
             }),
-            end_stamp: Some(crate::tracking::FieldStamp {
+            Some(crate::tracking::FieldStamp {
                 clock: ts(250),
                 by: None,
             }),
-        };
+        );
         let entries = std::collections::BTreeMap::from([(stored.id, stored)]);
         let emitted = time_entries_for(
             &entries,
