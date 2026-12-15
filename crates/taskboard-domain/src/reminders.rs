@@ -1440,12 +1440,18 @@ fn tracker_eligible(
         return false;
     }
     let today = day.today(now);
-    // The pause disarms the nudge while it stands (HF1, 2026-11-21):
-    // a habit paused through an inclusive local date arms no tracker
-    // nudge for any day inside the pause; a lapsed pause re-arms
-    // honestly (no stored arm/disarm state, the `paused_until` twin's
-    // posture).
-    if habit.paused_until.is_some_and(|until| until >= today) {
+    // The pause disarms the nudge while it stands (HF1, 2026-11-21;
+    // the containment rewrite, D-e7): a pause whose span contains the
+    // reading instant arms no tracker nudge (`habit_is_paused_at`,
+    // the one-question predicate). A *scheduled* pause keeps nudges
+    // armed until its start instant — containment at `now` is a pure
+    // read, no sweep. Date-only legacy rows (span `None`) keep the
+    // old date law verbatim (`until >= today`) — the D6-compat
+    // fallback (D-e6.4). A lapsed pause re-arms honestly either way
+    // (no stored arm/disarm state).
+    let paused_now = crate::habit::habit_is_paused_at(habit, now)
+        || (habit.pause_span.is_none() && habit.paused_until.is_some_and(|until| until >= today));
+    if paused_now {
         return false;
     }
     let window = WindowStart::of_period(habit.target.kind(), today);
@@ -6710,6 +6716,72 @@ mod tests {
         lapsed.paused_until = Some(ymd(2026, 11, 4));
         let lapsed_habits = habits_of(std::slice::from_ref(&lapsed));
         assert!(tracker_eligible(&lapsed, &lapsed_habits, day, now));
+    }
+
+    /// The containment rewrite's nudge law (catalogue 21, D-e7): the
+    /// gate reads the SPAN's containment at the reading instant — an
+    /// active span disarms; a scheduled span keeps nudges FIRING until
+    /// the start instant (they disarm the moment the span begins, no
+    /// sweep); a date-only legacy row keeps today's date law verbatim
+    /// (the D-e6.4 fallback); a lapsed span re-arms.
+    #[test]
+    fn the_nudge_gate_reads_span_containment_not_the_date_leg() {
+        let day = day5();
+        let now = stamp(2026, 11, 5, 10, 0);
+        let anchored = tracker_habit(
+            1,
+            HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
+            Some(at(9, 0)),
+        );
+        let ws =
+            |d: chrono::NaiveDate| crate::days::window_start(d, day.day_start_time, day.offset);
+        // Active: disarmed.
+        let mut active = anchored.clone();
+        active.pause_span = Some(crate::habit::PauseSpan {
+            from: ws(ymd(2026, 11, 4)),
+            until: ws(ymd(2026, 11, 6)),
+        });
+        let habits = habits_of(std::slice::from_ref(&active));
+        assert!(
+            !tracker_eligible(&active, &habits, day, now),
+            "the active span disarms the nudge"
+        );
+        // Scheduled: the nudge FIRING until the start instant (the
+        // stale legacy date leg alone would have disarmed it).
+        let mut scheduled = anchored.clone();
+        scheduled.pause_span = Some(crate::habit::PauseSpan {
+            from: ws(ymd(2026, 11, 7)),
+            until: ws(ymd(2026, 11, 14)),
+        });
+        let habits = habits_of(std::slice::from_ref(&scheduled));
+        assert!(
+            tracker_eligible(&scheduled, &habits, day, now),
+            "a scheduled pause keeps nudges armed until its start"
+        );
+        // Date-only legacy row (span None): today's date law verbatim —
+        // through-today disarms, lapsed re-arms.
+        let mut legacy = anchored.clone();
+        legacy.paused_until = Some(ymd(2026, 11, 5));
+        let habits = habits_of(std::slice::from_ref(&legacy));
+        assert!(
+            !tracker_eligible(&legacy, &habits, day, now),
+            "the span-None fallback keeps the date law"
+        );
+        let mut legacy_lapsed = anchored.clone();
+        legacy_lapsed.paused_until = Some(ymd(2026, 11, 4));
+        let habits = habits_of(std::slice::from_ref(&legacy_lapsed));
+        assert!(tracker_eligible(&legacy_lapsed, &habits, day, now));
+        // A lapsed SPAN (ended before now): re-armed.
+        let mut lapsed_span = anchored.clone();
+        lapsed_span.pause_span = Some(crate::habit::PauseSpan {
+            from: ws(ymd(2026, 11, 3)),
+            until: ws(ymd(2026, 11, 4)),
+        });
+        let habits = habits_of(std::slice::from_ref(&lapsed_span));
+        assert!(
+            tracker_eligible(&lapsed_span, &habits, day, now),
+            "the lapsed span re-arms honestly"
+        );
     }
 
     #[test]

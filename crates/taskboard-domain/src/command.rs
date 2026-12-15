@@ -1340,10 +1340,12 @@ pub fn plan_day_rolls(
         // The live-member lift composes above the roll law (#506):
         // mid-pause there is no "latest member ≤ today" to catch up to,
         // so the head rolls to the first post-pause member and sits
-        // fresh — on resume day it is already due.
+        // fresh — on resume day it is already due. The lift reads the
+        // span on the boot-injected calendar (D-e7).
         let target = lift_to_live(
             rule,
             roll_target(&rule.pattern, rule.anchor, reference, today),
+            calendar,
         );
         match rule.bound {
             RecurBound::Until(until) if target > until => continue,
@@ -1719,8 +1721,10 @@ pub fn plan_command(
             let spawn_actions = match (*done, task.recur.clone()) {
                 (true, Some(rule)) => {
                     // The live-member law (#506): the successor's member
-                    // is the first not covered by `paused_until`.
-                    let next_date = next_live_after(&rule, series_reference_date(task, day, now));
+                    // is the first whose whole member-day the pause does
+                    // not cover (the containment projection, D-e7).
+                    let next_date =
+                        next_live_after(&rule, series_reference_date(task, day, now), day);
                     if bound_admits(app, &rule, next_date) {
                         Some(completion_spawn(
                             app, task, next_date, day, ids, now, author,

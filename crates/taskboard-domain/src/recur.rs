@@ -786,11 +786,13 @@ pub enum DraftBound {
 /// mints a fresh `SeriesId` (v7). The anchor is
 /// [`series_reference_date`] — never a raw-UTC date treated as local.
 /// The bare-flag defaults derive from the anchor (weekly: its
-/// weekday; monthly: its day-of-month). `paused_until` is preserved
+/// weekday; monthly: its day-of-month). The pause triple is preserved
 /// from the head's existing rule (US-4, task-detail-editor UX plan
-/// D-9 — the accepted resolution of backlog issue #759): a re-set
-/// rule never silently resumes the series; `PauseSeries` remains the
-/// only pause clearer.
+/// D-9 — the accepted resolution of backlog issue #759; the span leg
+/// rides with the date since the time-storage chunk 2): a re-set
+/// rule never silently resumes the series, and never silently degrades
+/// a span row to date-only; `PauseSeries` remains the only pause
+/// clearer.
 ///
 /// Every fallible mint sits at the *callers*' trust boundaries (the
 /// CLI flag collapse; the GUI field parsers); the two in-body
@@ -856,9 +858,14 @@ pub fn assemble_rule(
         // US-4 (task-detail-editor UX plan D-9, #759): a re-set rule
         // PRESERVES the series' existing pause — fixing a pattern never
         // silently resumes the series. `PauseSeries` stays the only
-        // pause *clearer*; this mint only stops the silent lift.
+        // pause *clearer*; this mint only stops the silent lift. The
+        // SPAN rides with the date (chunk 2, D-e6.4): zeroing it would
+        // degrade a span row to date-only on a pattern edit — the
+        // scheduled posture would silently collapse onto the legacy
+        // date law (the nudge gate disarming from today; pre-start
+        // members skipped).
         paused_until: head.recur.as_ref().and_then(|r| r.paused_until),
-        pause_span: None,
+        pause_span: head.recur.as_ref().and_then(|r| r.pause_span.clone()),
     }
 }
 
@@ -1038,31 +1045,64 @@ pub fn next_after(pattern: &RecurPattern, anchor: NaiveDate, from: NaiveDate) ->
     }
 }
 
-/// The pause's live-member lift (issue #506): the least *live* member
-/// strictly after `from` — a member on or before `paused_until` does
-/// not exist, so the answer walks past the pause in one bound step
-/// (`next_after` from `paused_until`; terminates — the pause is a
-/// finite date). With `paused_until: None` this is exactly
-/// [`next_after`] (the equivalence is pinned by property).
+/// The pause's live-member lift (issue #506; the containment rewrite,
+/// D-e7): the least *live* member strictly after `from` — a member
+/// whose whole member-day lies inside the pause span does not exist,
+/// so the answer walks past the pause in one bound step
+/// (`next_after` from the projected through-date; terminates — the
+/// pause is a finite date). With no pause at all this is exactly
+/// [`next_after`] (the equivalence is pinned by property). Members
+/// before a *scheduled* pause's start mint normally (the span's
+/// `from_date` bounds coverage; D18).
 #[must_use]
-pub fn next_live_after(rule: &RecurRule, from: NaiveDate) -> NaiveDate {
-    lift_to_live(rule, next_after(&rule.pattern, rule.anchor, from))
+pub fn next_live_after(
+    rule: &RecurRule,
+    from: NaiveDate,
+    day: crate::days::DayCalendar,
+) -> NaiveDate {
+    lift_to_live(rule, next_after(&rule.pattern, rule.anchor, from), day)
 }
 
 /// Lifts an already-computed member `target` of `rule` to the first
-/// *live* member at or after it: when the pause covers the target, the
-/// answer is the least member strictly after `paused_until`. The
-/// composition seam for callers that derive a member through the
-/// pattern-level laws ([`roll_target`], [`next_occurrence`]'s arms) —
-/// a rule-level live-member law composes above them without editing
-/// them. Identity when the pause is absent or already behind the
-/// target.
+/// *live* member at or after it: when the pause covers the target's
+/// whole member-day ([`crate::habit::pause_span_covers_window`] at
+/// day grain — the projected through-date with the legacy fallback,
+/// D-e6.4), the answer is the least member strictly after the
+/// projected through-date. The composition seam for callers that
+/// derive a member through the pattern-level laws ([`roll_target`],
+/// [`next_occurrence`]'s arms) — a rule-level live-member law
+/// composes above them without editing them. Identity when the pause
+/// is absent, already behind the target, or only scheduled.
+///
+/// # Panics
+///
+/// Only via `expect` in the resume jump: the coverage answer `true`
+/// implies a pause leg exists (`paused_until` on a span-less rule) —
+/// the projection helper's own checked invariant, restated.
 #[must_use]
-pub fn lift_to_live(rule: &RecurRule, target: NaiveDate) -> NaiveDate {
-    match rule.paused_until {
-        Some(pause) if target <= pause => next_after(&rule.pattern, rule.anchor, pause),
-        _ => target,
+pub fn lift_to_live(
+    rule: &RecurRule,
+    target: NaiveDate,
+    day: crate::days::DayCalendar,
+) -> NaiveDate {
+    if !crate::habit::pause_span_covers_window(
+        crate::habit::PeriodKind::Day,
+        target,
+        rule.paused_until,
+        rule.pause_span.as_deref(),
+        day,
+    ) {
+        return target;
     }
+    // The resume jump: through-date first (the span projection, the
+    // legacy date verbatim), then the existing one-bound `next_after`
+    // step. `expect` restates the helper's checked invariant: the
+    // coverage answer `true` implies a pause leg exists.
+    let through = match rule.pause_span.as_deref() {
+        Some(span) => crate::habit::pause_through_date(span, day),
+        None => rule.paused_until.expect("covered implies a pause leg"),
+    };
+    next_after(&rule.pattern, rule.anchor, through)
 }
 
 /// The latest member on or before `today` (and ≥ `anchor`); `None` when
@@ -1206,14 +1246,19 @@ pub fn roll_target(
 /// terminal — the cursor walks past them ([`next_live_after`]), so a
 /// paused range removes exactly its members.
 #[must_use]
-pub fn schedule(rule: &RecurRule, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
+pub fn schedule(
+    rule: &RecurRule,
+    from: NaiveDate,
+    to: NaiveDate,
+    day: crate::days::DayCalendar,
+) -> Vec<NaiveDate> {
     let mut members = Vec::new();
     if from > to {
         return members;
     }
     let mut cursor = from.pred_opt();
     while let Some(prev) = cursor {
-        let member = next_live_after(rule, prev);
+        let member = next_live_after(rule, prev, day);
         if member > to {
             break;
         }
@@ -1277,8 +1322,14 @@ pub fn occurrence_outcome(
     // (#506): completions made during a pause attribute to the last
     // live member before it, and the paused member's own non-existence
     // means it can neither be `Done` nor derive `Missed` — a paused
-    // day's window runs until the first post-pause member.
-    let next = next_live_after(rule, day);
+    // day's window runs until the first post-pause member. The lift
+    // reads the pause span on the caller's calendar (the
+    // `day_start_time`/`offset` pair IS the calendar, D-e7).
+    let calendar = crate::days::DayCalendar {
+        day_start_time,
+        offset,
+    };
+    let next = next_live_after(rule, day, calendar);
     let window_end = match rule.bound {
         RecurBound::Until(until) if next > until => None,
         _ => Some(crate::days::window_start(next, day_start_time, offset)),
@@ -1351,11 +1402,11 @@ pub fn next_occurrence(
         // The live-member lift composes above the roll law (#506):
         // mid-pause the first live member > the stale reference is the
         // first post-pause member, and the head sits fresh on it.
-        let target = lift_to_live(rule, roll_target(&rule.pattern, rule.anchor, r, today));
+        let target = lift_to_live(rule, roll_target(&rule.pattern, rule.anchor, r, today), day);
         until_admits(target).then_some(target)
     } else {
         let from = reference.unwrap_or(today);
-        let next = lift_to_live(rule, next_after(&rule.pattern, rule.anchor, from));
+        let next = lift_to_live(rule, next_after(&rule.pattern, rule.anchor, from), day);
         until_admits(next).then_some(next)
     };
     NextOccurrence { date, stale }
@@ -1523,6 +1574,13 @@ mod tests {
 
 #[cfg(test)]
 mod arithmetic_tests {
+
+    fn utc_day() -> crate::days::DayCalendar {
+        crate::days::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).expect("zero offset"),
+        }
+    }
     use super::*;
     use crate::test_support::{
         naive_date_strategy, proptest_config, recur_pattern_strategy, recur_rule_strategy,
@@ -1728,16 +1786,16 @@ mod arithmetic_tests {
         };
         // from == to: the single day.
         assert_eq!(
-            schedule(&r, date(2026, 1, 2), date(2026, 1, 2)),
+            schedule(&r, date(2026, 1, 2), date(2026, 1, 2), utc_day()),
             vec![date(2026, 1, 2)]
         );
         // from > to: empty, never a stray member.
         assert_eq!(
-            schedule(&r, date(2026, 1, 3), date(2026, 1, 2)),
+            schedule(&r, date(2026, 1, 3), date(2026, 1, 2), utc_day()),
             Vec::<NaiveDate>::new()
         );
         assert_eq!(
-            schedule(&r, date(2026, 1, 2), date(2026, 1, 4)),
+            schedule(&r, date(2026, 1, 2), date(2026, 1, 4), utc_day()),
             vec![date(2026, 1, 2), date(2026, 1, 3), date(2026, 1, 4)]
         );
     }
@@ -1786,7 +1844,7 @@ mod arithmetic_tests {
             paused_until: None,
             pause_span: None,
         };
-        let got = schedule(&rule, date(2026, 10, 1), date(2026, 10, 31));
+        let got = schedule(&rule, date(2026, 10, 1), date(2026, 10, 31), utc_day());
         assert_eq!(
             got,
             vec![
@@ -1801,7 +1859,7 @@ mod arithmetic_tests {
         // is unchanged (D6).
         rule.bound = RecurBound::Count(OccurrenceCount::new(1).unwrap());
         assert_eq!(
-            schedule(&rule, date(2026, 10, 1), date(2026, 10, 31)),
+            schedule(&rule, date(2026, 10, 1), date(2026, 10, 31), utc_day()),
             vec![
                 date(2026, 10, 1),
                 date(2026, 10, 3),
@@ -1823,7 +1881,7 @@ mod arithmetic_tests {
         );
         // An empty range is empty.
         assert_eq!(
-            schedule(&rule, date(2026, 11, 1), date(2026, 10, 1)),
+            schedule(&rule, date(2026, 11, 1), date(2026, 10, 1), utc_day()),
             [] as [NaiveDate; 0]
         );
     }
@@ -1860,7 +1918,7 @@ mod arithmetic_tests {
             pause_span: None,
         };
         assert_eq!(
-            schedule(&rule, date(2026, 10, 2), date(2026, 10, 10)),
+            schedule(&rule, date(2026, 10, 2), date(2026, 10, 10), utc_day()),
             vec![date(2026, 10, 4), date(2026, 10, 7), date(2026, 10, 10),]
         );
     }
@@ -2023,7 +2081,7 @@ mod arithmetic_tests {
             .checked_add_signed(chrono::TimeDelta::try_days(400).unwrap())
             .unwrap();
         // The bounded member list ends at the anchor itself.
-        assert_eq!(schedule(&rule, anchor, horizon), vec![anchor]);
+        assert_eq!(schedule(&rule, anchor, horizon, utc_day()), vec![anchor]);
         let ws = window_start(anchor, start, offset);
         let stamp = ws + chrono::TimeDelta::try_hours(24).unwrap();
         let late = utc(2_800_000_000);
@@ -2050,7 +2108,7 @@ mod arithmetic_tests {
         let horizon = anchor
             .checked_add_signed(chrono::TimeDelta::try_days(400).unwrap())
             .unwrap();
-        assert_eq!(schedule(&rule, anchor, horizon), vec![anchor]);
+        assert_eq!(schedule(&rule, anchor, horizon, utc_day()), vec![anchor]);
         let ws = window_start(anchor, start, offset);
         let stamp = ws + chrono::TimeDelta::try_hours(24).unwrap();
         let late = utc(2_800_000_000);
@@ -2078,7 +2136,10 @@ mod arithmetic_tests {
         let horizon = anchor
             .checked_add_signed(chrono::TimeDelta::try_days(400).unwrap())
             .unwrap();
-        assert_eq!(schedule(&rule, anchor, horizon), vec![first_monday]);
+        assert_eq!(
+            schedule(&rule, anchor, horizon, utc_day()),
+            vec![first_monday]
+        );
         let ws_anchor = window_start(anchor, start, offset);
         let ws_monday = window_start(first_monday, start, offset);
         let pre_series = ws_anchor + chrono::TimeDelta::try_hours(12).unwrap();
@@ -2118,7 +2179,7 @@ mod arithmetic_tests {
         let anchor_thu = date(2053, 10, 16);
         assert_eq!(anchor_thu.weekday(), Weekday::Thu);
         assert_eq!(
-            schedule(&rule, anchor_wed, horizon),
+            schedule(&rule, anchor_wed, horizon, utc_day()),
             vec![anchor_wed, anchor_thu, next_wed]
         );
         let ws_thu = window_start(anchor_thu, start, offset);
@@ -2277,12 +2338,12 @@ mod arithmetic_tests {
             // Pass A — the rule as generated: partition over the rule's
             // own live members (Until-filtered), attributed by the same
             // rule. Attribution domain and partition domain coincide.
-            let bounded_members = schedule(&rule, rule.anchor, horizon);
+            let bounded_members = schedule(&rule, rule.anchor, horizon, utc_day());
             check_partition(&rule, &bounded_members)?;
             // Pass B — the boundless projection, attributed by the
             // boundless rule (domain-matched; the pre-#713 enumeration,
             // kept whole).
-            let boundless_members = schedule(&boundless, rule.anchor, horizon);
+            let boundless_members = schedule(&boundless, rule.anchor, horizon, utc_day());
             check_partition(&boundless, &boundless_members)?;
         }
     }
@@ -2376,7 +2437,7 @@ mod arithmetic_tests {
             let to = from
                 .checked_add_signed(chrono::TimeDelta::try_days(span).expect("day delta"))
                 .expect("in range");
-            let expected = schedule(&rule, from, to);
+            let expected = schedule(&rule, from, to, utc_day());
             // The membership predicate is pattern-level; the `Until`
             // bound is the schedule's filter, so the chain enumerates
             // against the effective horizon.
@@ -2406,7 +2467,7 @@ mod arithmetic_tests {
             }
             let mut chained = vec![cursor];
             loop {
-                let next = next_live_after(&rule, *chained.last().expect("seeded"));
+                let next = next_live_after(&rule, *chained.last().expect("seeded"), utc_day());
                 if next > horizon {
                     break;
                 }
@@ -2446,6 +2507,7 @@ mod arithmetic_tests {
                     },
                     date(y, m, 1),
                     date(y, m, last_day_of(y, m)),
+                    utc_day(),
                 );
                 let expected = vec![date(y, m, expected_day)];
                 prop_assert_eq!(got, expected);
@@ -2795,6 +2857,13 @@ mod text_form_tests {
 
 #[cfg(test)]
 mod next_occurrence_tests {
+
+    fn utc_day() -> crate::days::DayCalendar {
+        crate::days::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).expect("zero offset"),
+        }
+    }
     use super::*;
     use crate::entities::TaskClocks;
     use crate::test_support::{proptest_config, recur_rule_strategy};
@@ -3042,6 +3111,7 @@ mod next_occurrence_tests {
                     admits(lift_to_live(
                         &rule,
                         roll_target(&rule.pattern, rule.anchor, reference, today),
+                        utc_day(),
                     ))
                 );
                 if let Some(d) = next.date {
@@ -3054,6 +3124,7 @@ mod next_occurrence_tests {
                     admits(lift_to_live(
                         &rule,
                         next_after(&rule.pattern, rule.anchor, reference),
+                        utc_day(),
                     ))
                 );
             }
@@ -3067,6 +3138,13 @@ mod next_occurrence_tests {
 
 #[cfg(test)]
 mod pause_tests {
+
+    fn utc_day() -> crate::days::DayCalendar {
+        crate::days::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).expect("zero offset"),
+        }
+    }
     use super::*;
     use crate::test_support::{naive_date_strategy, proptest_config, recur_rule_strategy};
     use chrono::TimeZone as _;
@@ -3237,11 +3315,104 @@ mod pause_tests {
     #[test]
     fn schedule_skips_exactly_the_inclusive_paused_range() {
         let rule = daily_rule(date(2026, 3, 1), Some(date(2026, 3, 10)));
-        let members = schedule(&rule, date(2026, 3, 1), date(2026, 3, 20));
+        let members = schedule(&rule, date(2026, 3, 1), date(2026, 3, 20), utc_day());
         // The pause is inclusive through paused_until: every member on
         // or before March 10 does not exist.
         let expected: Vec<NaiveDate> = (11..=20).map(|d| date(2026, 3, d)).collect();
         assert_eq!(members, expected);
+    }
+
+    // The containment rewrite's walk law (catalogue 22, D-e7): a
+    // scheduled span (from in the future) mints members NORMALLY — the
+    // schedule equals the unpaused schedule until the start instant;
+    // an active span (from at/before the anchor) removes exactly the
+    // members inside the projected [from_date, through_date]. The
+    // strictly-after property re-pins on the new signature.
+    fn spanned_rule(
+        base: &RecurRule,
+        from_date: NaiveDate,
+        through_date: NaiveDate,
+        day: crate::days::DayCalendar,
+    ) -> RecurRule {
+        let mut rule = base.clone();
+        rule.paused_until = Some(through_date);
+        rule.pause_span = Some(Box::new(crate::habit::PauseSpan {
+            from: crate::days::window_start(from_date, day.day_start_time, day.offset),
+            until: crate::days::window_start(
+                through_date.succ_opt().expect("in range"),
+                day.day_start_time,
+                day.offset,
+            ),
+        }));
+        rule
+    }
+
+    proptest! {
+        #![proptest_config(proptest_config(64))]
+
+        #[test]
+        fn a_scheduled_span_mints_members_until_its_start(
+            rule in recur_rule_strategy(),
+            ahead in 1_u64..=60,
+        ) {
+            let day = utc_day();
+            let today = date(2026, 10, 21);
+            let from_date = today
+                .checked_add_days(chrono::Days::new(ahead))
+                .expect("in range");
+            let through_date = from_date
+                .checked_add_days(chrono::Days::new(30))
+                .expect("in range");
+            let scheduled = spanned_rule(&rule, from_date, through_date, day);
+            let unpaused = RecurRule {
+                paused_until: None,
+                pause_span: None,
+                ..rule.clone()
+            };
+            // The horizon ends BEFORE the start: the schedules are
+            // byte-identical — nothing is paused yet.
+            let horizon_end = from_date.pred_opt().expect("in range");
+            if horizon_end >= rule.anchor {
+                prop_assert_eq!(
+                    schedule(&scheduled, rule.anchor, horizon_end, day),
+                    schedule(&unpaused, rule.anchor, horizon_end, day),
+                    "members before a scheduled start mint normally"
+                );
+            }
+            // And the strictly-after law holds past the start too: the
+            // first live member after the through-date exists.
+            let first_after = next_live_after(&scheduled, from_date, day);
+            prop_assert!(
+                first_after > through_date,
+                "the resume jump lands strictly after the pause"
+            );
+        }
+
+        #[test]
+        fn next_live_after_is_strictly_after_the_projected_pause(
+            rule in recur_rule_strategy(),
+            from in naive_date_strategy(),
+            ahead in 1_u64..=400,
+        ) {
+            let day = utc_day();
+            let through_date = from
+                .checked_add_days(chrono::Days::new(ahead))
+                .expect("in range");
+            let spanned = spanned_rule(&rule, from, through_date, day);
+            let probe = from.pred_opt().expect("in range");
+            let next = next_live_after(&spanned, probe, day);
+            prop_assert!(next > through_date, "the pause jump lands past it");
+            prop_assert!(
+                !crate::habit::pause_span_covers_window(
+                    crate::habit::PeriodKind::Day,
+                    next,
+                    spanned.paused_until,
+                    spanned.pause_span.as_deref(),
+                    day,
+                ),
+                "the answer is live"
+            );
+        }
     }
 
     proptest! {
@@ -3258,17 +3429,17 @@ mod pause_tests {
             let Some(pause) = rule.paused_until else {
                 // The no-pause equivalence is the baseline arm.
                 let unpaused = RecurRule { paused_until: None, ..rule.clone() };
-                prop_assert_eq!(schedule(&rule, rule.anchor, rule.anchor + days(span)),
-                    schedule(&unpaused, rule.anchor, rule.anchor + days(span)));
+                prop_assert_eq!(schedule(&rule, rule.anchor, rule.anchor + days(span), utc_day()),
+                    schedule(&unpaused, rule.anchor, rule.anchor + days(span), utc_day()));
                 return Ok(());
             };
             let unpaused = RecurRule { paused_until: None, ..rule.clone() };
             let expected: Vec<NaiveDate> =
-                schedule(&unpaused, rule.anchor, unpaused.anchor + days(span))
+                schedule(&unpaused, rule.anchor, unpaused.anchor + days(span), utc_day())
                     .into_iter()
                     .filter(|d| *d > pause)
                     .collect();
-            prop_assert_eq!(schedule(&rule, rule.anchor, rule.anchor + days(span)), expected);
+            prop_assert_eq!(schedule(&rule, rule.anchor, rule.anchor + days(span), utc_day()), expected);
         }
 
         // next_live_after answers a live member strictly after `from`
@@ -3282,7 +3453,7 @@ mod pause_tests {
                 .anchor
                 .checked_add_signed(days(from_offset))
                 .expect("in range");
-            let next = next_live_after(&rule, from);
+            let next = next_live_after(&rule, from, utc_day());
             prop_assert!(next > from);
             prop_assert!(occurs_on(&rule.pattern, rule.anchor, next));
             if let Some(pause) = rule.paused_until {
@@ -3304,7 +3475,7 @@ mod pause_tests {
                 .checked_add_signed(days(from_offset))
                 .expect("in range");
             prop_assert_eq!(
-                next_live_after(&unpaused, from),
+                next_live_after(&unpaused, from, utc_day()),
                 next_after(&unpaused.pattern, unpaused.anchor, from)
             );
         }
@@ -3328,9 +3499,9 @@ mod pause_tests {
             let base = daily_rule(anchor, None);
             let mut expired = base.clone();
             expired.paused_until = Some(anchor);
-            prop_assert_eq!(schedule(&expired, from, to), schedule(&base, from, to));
-            prop_assert_eq!(next_live_after(&expired, from), next_live_after(&base, from));
-            prop_assert_eq!(lift_to_live(&expired, from), lift_to_live(&base, from));
+            prop_assert_eq!(schedule(&expired, from, to, utc_day()), schedule(&base, from, to, utc_day()));
+            prop_assert_eq!(next_live_after(&expired, from, utc_day()), next_live_after(&base, from, utc_day()));
+            prop_assert_eq!(lift_to_live(&expired, from, utc_day()), lift_to_live(&base, from, utc_day()));
         }
 
         // lift_to_live composes: lifting an arbitrary pattern member
@@ -3345,7 +3516,7 @@ mod pause_tests {
                 .anchor
                 .checked_add_signed(days(target_offset))
                 .expect("in range");
-            let lifted = lift_to_live(&rule, target);
+            let lifted = lift_to_live(&rule, target, utc_day());
             prop_assert!(lifted >= target);
             match rule.paused_until {
                 // Covered: the lift moved to the first post-pause
@@ -3357,7 +3528,7 @@ mod pause_tests {
                 // Already live: identity.
                 _ => prop_assert_eq!(lifted, target),
             }
-            prop_assert_eq!(lift_to_live(&rule, lifted), lifted);
+            prop_assert_eq!(lift_to_live(&rule, lifted, utc_day()), lifted);
         }
     }
 }
@@ -3599,7 +3770,11 @@ mod assemble_rule_tests {
     /// preserves the series' existing pause — fixing a pattern never
     /// silently resumes the series. Written FIRST (the reproduction:
     /// the mint stamped `paused_until: None`); the fix is the
-    /// preservation in the mint body.
+    /// preservation in the mint body. Chunk 2 (the time-storage round,
+    /// D-e6.4) widens the pin to the TRIPLE: the span rides with the
+    /// date — zeroing it on a pattern edit would degrade a span row to
+    /// date-only and silently collapse the scheduled posture onto the
+    /// legacy date law.
     #[test]
     fn a_rule_replacement_preserves_the_series_pause() {
         let existing = RecurRule {
@@ -3611,7 +3786,10 @@ mod assemble_rule_tests {
             bound: RecurBound::None,
             continued_from: None,
             paused_until: Some(date(2026, 12, 1)),
-            pause_span: None,
+            pause_span: Some(Box::new(crate::habit::PauseSpan {
+                from: midnight_utc(date(2026, 10, 21)),
+                until: midnight_utc(date(2026, 12, 2)),
+            })),
         };
         let now = midnight_utc(date(2026, 10, 21));
         let rule = assemble_rule(
@@ -3622,6 +3800,14 @@ mod assemble_rule_tests {
             now,
         );
         assert_eq!(rule.paused_until, Some(date(2026, 12, 1)));
+        assert_eq!(
+            rule.pause_span,
+            Some(Box::new(crate::habit::PauseSpan {
+                from: midnight_utc(date(2026, 10, 21)),
+                until: midnight_utc(date(2026, 12, 2)),
+            })),
+            "the span survives the re-set (the scheduled posture is engine state)"
+        );
     }
 
     #[test]

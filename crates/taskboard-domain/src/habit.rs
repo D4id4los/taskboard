@@ -1112,19 +1112,24 @@ fn streak_with_break(
     let today = day.today(now);
     let mut cursor = WindowStart::of_period(kind, today).as_date();
     loop {
-        if habit
-            .paused_until
-            .is_some_and(|until| pause_covers_window(kind, cursor, until))
-        {
+        if pause_span_covers_window(
+            kind,
+            cursor,
+            habit.paused_until,
+            habit.pause_span.as_ref(),
+            day,
+        ) {
             // Pause-covered: transparent — no miss, no credit (D-C10
-            // semantics verbatim); composes with skip (Σ property (d)).
-            // Termination law: coverage is monotone downward (a lower
-            // cursor's last day is also ≤ `until`), so everything below
-            // this window is covered too — no further window can count
-            // or break. The walk stops here; it never descends into
-            // the covered suffix (an unbounded descent would make
-            // `streak` O(the chrono date range) under any standing
-            // pause).
+            // semantics verbatim; the containment projection with the
+            // legacy fallback, D-e6.2/D-e6.4); composes with skip
+            // (Σ property (d)). Termination: the covered date set is
+            // a contiguous range (one half-open span projects to one
+            // date interval), so coverage stays monotone downward —
+            // a lower cursor's last day is also covered or the walk
+            // already stopped. The walk stops here; it never descends
+            // into the covered suffix.
+            // (an unbounded descent would make `streak` O(the chrono
+            // date range) under any standing pause).
             return (streak, None);
         } else if count(WindowStart(cursor)) >= quota {
             streak += 1;
@@ -1385,7 +1390,7 @@ pub fn habit_streak_unioned(
         .checked_sub_days(chrono::Days::new(366))
         .unwrap_or(NaiveDate::MIN);
     let mut extra = 0_u32;
-    for member in crate::recur::schedule(rule, window_lo, break_date)
+    for member in crate::recur::schedule(rule, window_lo, break_date, day)
         .into_iter()
         .rev()
     {
@@ -1556,10 +1561,13 @@ pub fn adherence(
     let mut scheduled = 0_u32;
     for window in horizon {
         let count = counts.get(&WindowStart(window)).copied().unwrap_or(0);
-        if habit
-            .paused_until
-            .is_some_and(|until| pause_covers_window(kind, window, until))
-        {
+        if pause_span_covers_window(
+            kind,
+            window,
+            habit.paused_until,
+            habit.pause_span.as_ref(),
+            day,
+        ) {
             // Pause-covered: transparent — leaves both (the walk's
             // first arm: coverage composes over any row, met included).
         } else if count >= quota {
@@ -1610,10 +1618,13 @@ pub fn best_streak(
     let mut run = 0_u32;
     for window in statistics_horizon(habit, counts, now, day) {
         let count = counts.get(&WindowStart(window)).copied().unwrap_or(0);
-        if habit
-            .paused_until
-            .is_some_and(|until| pause_covers_window(kind, window, until))
-        {
+        if pause_span_covers_window(
+            kind,
+            window,
+            habit.paused_until,
+            habit.pause_span.as_ref(),
+            day,
+        ) {
             // Pause-covered: transparent (the walk's first arm —
             // coverage composes over any row, met included).
         } else if count >= quota {
@@ -2417,10 +2428,16 @@ mod tests {
         loop {
             let count = counts.get(&WindowStart(cursor)).copied().unwrap_or(0);
             let skipped = posture.get(&WindowStart(cursor)).is_some_and(|skip| *skip);
-            let covered = fixture
-                .habit
-                .paused_until
-                .is_some_and(|until| pause_covers_window(kind, cursor, until));
+            // The reference walk mirrors the production law through the
+            // SAME helper (never re-implements, D-e7): the containment
+            // projection with the legacy fallback.
+            let covered = pause_span_covers_window(
+                kind,
+                cursor,
+                fixture.habit.paused_until,
+                fixture.habit.pause_span.as_ref(),
+                fixture.day,
+            );
             if covered {
                 // transparent — and monotone downward: the walk stops
                 // here (the termination law mirrors `streak_with_break`)
@@ -4959,5 +4976,303 @@ mod pause_span_serde_tests {
         let decoded: Habit = serde_json::from_str(&json).expect("decodes");
         assert_eq!(decoded, row);
         assert!(json.contains("pause_span"));
+    }
+}
+
+// ---- The containment projection properties (the time-storage round,
+// D-e6/D-e7; the D18 readers' property net) ------------------------------
+
+#[cfg(test)]
+mod containment_tests {
+    use super::*;
+    use crate::test_support::{naive_date_strategy, proptest_config};
+    use chrono::{FixedOffset, NaiveTime, TimeZone};
+    use proptest::prelude::*;
+
+    fn window_open(day: DayCalendar, d: NaiveDate) -> DateTime<Utc> {
+        crate::days::window_start(d, day.day_start_time, day.offset)
+    }
+
+    /// A calendar strategy: any day-start time-of-day and any bounded
+    /// fixed offset (the crate's clock rule — the offset is data).
+    fn calendar_strategy() -> impl Strategy<Value = DayCalendar> {
+        (0_u32..=86_399, -13_i32..=13).prop_map(|(secs, hours)| DayCalendar {
+            day_start_time: NaiveTime::from_num_seconds_from_midnight_opt(secs, 0)
+                .expect("in-range seconds-of-day"),
+            offset: FixedOffset::east_opt(hours * 3_600).expect("bounded offset"),
+        })
+    }
+
+    proptest! {
+        #![proptest_config(proptest_config(64))]
+
+        /// The D-H5 whole-window grain in span form (catalogue 18): a
+        /// window partially inside the span counts normally; the
+        /// wholly-inside window is covered; the wholly-outside window
+        /// is not. Both period kinds ride the same projection.
+        #[test]
+        fn the_whole_window_grain_survives_the_span(
+            start in naive_date_strategy(),
+            kind_scale in 1_u32..=2,
+            day in calendar_strategy(),
+        ) {
+            let kind = if kind_scale == 1 { PeriodKind::Week } else { PeriodKind::Month };
+            let last_day = period_after(kind, start).pred_opt().expect("in range");
+            // A cut day strictly inside the window (the window spans at
+            // least 7 days, so `start + 1..last_day` is non-empty).
+            let cut = start.succ_opt().expect("in range");
+            // Partial: the span ends mid-window — the window is NOT paused.
+            let partial = PauseSpan {
+                from: window_open(day, start),
+                until: window_open(day, cut),
+            };
+            prop_assert!(
+                !pause_span_covers_window(kind, start, None, Some(&partial), day),
+                "a partially covered window counts normally"
+            );
+            // Whole: the commanded shape (until = the morning after the
+            // through-day) — covered.
+            let whole = PauseSpan {
+                from: window_open(day, start),
+                until: window_open(day, last_day.succ_opt().expect("in range")),
+            };
+            prop_assert!(
+                pause_span_covers_window(kind, start, None, Some(&whole), day),
+                "the wholly-inside window is covered"
+            );
+            // Outside: the span ends the morning after the day BEFORE
+            // the window opens — not covered.
+            let before = start.pred_opt().expect("in range");
+            let outside = PauseSpan {
+                from: window_open(day, before.pred_opt().expect("in range")),
+                until: window_open(day, start),
+            };
+            prop_assert!(
+                !pause_span_covers_window(kind, start, None, Some(&outside), day),
+                "the wholly-outside window is not covered"
+            );
+        }
+
+        /// The through-date boundary (catalogue 19): `until` at a
+        /// day-start projects `through` to the PREVIOUS day; one second
+        /// later projects to that day — across constructed offsets and
+        /// day-start times (the `window_start` arithmetic is
+        /// transition-aware; a fixed offset has no gaps, so the
+        /// boundary holds for every constructed calendar).
+        #[test]
+        fn the_through_date_boundary_is_the_day_start(
+            day_date in naive_date_strategy(),
+            day in calendar_strategy(),
+        ) {
+            let next = day_date.succ_opt().expect("in range");
+            let at_boundary = PauseSpan {
+                from: window_open(day, day_date),
+                until: window_open(day, next),
+            };
+            prop_assert_eq!(
+                pause_through_date(&at_boundary, day),
+                day_date,
+                "the commanded shape projects exactly the picked day"
+            );
+            let one_second_past = PauseSpan {
+                from: window_open(day, day_date),
+                until: window_open(day, next)
+                    + chrono::TimeDelta::try_seconds(1).expect("1 s is representable"),
+            };
+            prop_assert_eq!(
+                pause_through_date(&one_second_past, day),
+                next,
+                "one second into the next window extends the through-date"
+            );
+            let one_second_before = PauseSpan {
+                from: window_open(day, day_date),
+                until: window_open(day, next)
+                    - chrono::TimeDelta::try_seconds(1).expect("1 s is representable"),
+            };
+            prop_assert_eq!(
+                pause_through_date(&one_second_before, day),
+                day_date,
+                "a mid-day until degrades to the same day"
+            );
+        }
+
+        /// `habit_is_paused_at` over a probe grid (catalogue 20): the
+        /// half-open containment law exactly — paused iff
+        /// `from <= t < until`; a scheduled span (from in the future)
+        /// pauses NOTHING before its start.
+        #[test]
+        fn the_instant_predicate_is_half_open_containment(
+            from_off in 0_i64..=400_000,
+            width in 1_i64..=400_000,
+            probe_off in -1_i64..=400_002,
+        ) {
+            let base = chrono::Utc.timestamp_opt(1_800_000_000, 0).unwrap();
+            let from = base + chrono::TimeDelta::try_seconds(from_off).expect("in range");
+            let until = from + chrono::TimeDelta::try_seconds(width).expect("in range");
+            let mut habit = Habit {
+                id: HabitId::from(uuid::Uuid::from_u128(1)),
+                board: BoardId::from(uuid::Uuid::from_u128(2)),
+                title: "p".into(),
+                description: String::new(),
+                target: HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
+                order: 0,
+                anchor_time: None,
+                anchor_day: None,
+                paused_until: None,
+                pause_span: Some(PauseSpan { from, until }),
+                scheduled_days: None,
+                reminder: None,
+                clocks: HabitClocks::all(from),
+                continued_from: None,
+                deleted: false,
+                by: None,
+            };
+            let probe = until - chrono::TimeDelta::try_seconds(1).expect("1 s") ;
+            let probe = probe + chrono::TimeDelta::try_seconds(probe_off.saturating_sub(200_001)).expect("in range");
+            let expected = from <= probe && probe < until;
+            prop_assert_eq!(habit_is_paused_at(&habit, probe), expected);
+            // The scheduled posture: shifting BOTH instants into the
+            // future pauses nothing before `from`.
+            let future_probe = base - chrono::TimeDelta::try_seconds(1).expect("1 s");
+            habit.pause_span = Some(PauseSpan {
+                from: base,
+                until,
+            });
+            prop_assert!(
+                !habit_is_paused_at(&habit, future_probe),
+                "a scheduled span pauses nothing before its start"
+            );
+            // Span None: never paused (the predicate is span-only).
+            habit.pause_span = None;
+            prop_assert!(!habit_is_paused_at(&habit, probe));
+        }
+
+        /// The legacy fallback characterization (catalogue 24): a
+        /// date-only paused row (span `None`) answers EXACTLY today's
+        /// date law for every input — the D6-compat guarantee for
+        /// un-backfilled series, proptest-wide.
+        #[test]
+        fn date_only_rows_walk_the_legacy_date_law(
+            start in naive_date_strategy(),
+            through in naive_date_strategy(),
+            kind_scale in 1_u32..=3,
+            day in calendar_strategy(),
+        ) {
+            let kind = match kind_scale {
+                1 => PeriodKind::Day,
+                2 => PeriodKind::Week,
+                _ => PeriodKind::Month,
+            };
+            prop_assert_eq!(
+                pause_span_covers_window(kind, start, Some(through), None, day),
+                pause_covers_window(kind, start, through),
+                "the fallback IS the old law, not an approximation"
+            );
+            // And a row carrying BOTH legs answers by the span alone:
+            // a scheduled span (its from in the future) uncovers a
+            // window the stale date leg alone would cover — the span
+            // wins on span rows (parent D4's leniency governs
+            // disagreement, never the date leg).
+            let span = PauseSpan {
+                from: window_open(day, start.succ_opt().expect("in range")),
+                until: window_open(day, start.succ_opt().and_then(|d| d.succ_opt()).expect("in range")),
+            };
+            if pause_covers_window(kind, start, through) {
+                prop_assert!(
+                    !pause_span_covers_window(kind, start, Some(through), Some(&span), day),
+                    "the span answers, the stale date leg does not"
+                );
+            }
+        }
+
+        /// The zero-drift companion (catalogue 25): the minted shape
+        /// (`until` = the morning after the picked through-day)
+        /// projects the picked through-day for every calendar in the
+        /// strategy — the write-side derivation reproduces the picker
+        /// exactly.
+        #[test]
+        fn minted_spans_project_the_picked_day(
+            picked in naive_date_strategy(),
+            day in calendar_strategy(),
+        ) {
+            let start = picked;
+            let until = window_open(day, picked.succ_opt().expect("in range"));
+            let span = PauseSpan {
+                from: window_open(day, start),
+                until,
+            };
+            prop_assert_eq!(
+                pause_through_date(&span, day),
+                picked,
+                "the derivation is the identity on minted shapes"
+            );
+        }
+    }
+
+    /// The streak walk's termination across a scheduled pause
+    /// (catalogue 23): with the span's start in the future, today is
+    /// simply live — the walk runs today's rules exactly like the
+    /// unpaused habit and stops at its first covered window or first
+    /// miss (never descends unbounded).
+    #[test]
+    fn a_scheduled_pause_runs_todays_rules() {
+        let day = DayCalendar {
+            day_start_time: NaiveTime::MIN,
+            offset: FixedOffset::east_opt(0).expect("zero offset"),
+        };
+        let base = chrono::Utc.timestamp_opt(1_800_000_000, 0).unwrap();
+        let today = day.today(base);
+        let from = window_open(day, today.succ_opt().expect("in range"));
+        let until = window_open(
+            day,
+            today
+                .succ_opt()
+                .and_then(|d| d.succ_opt())
+                .expect("in range"),
+        );
+        let mut habit = Habit {
+            id: HabitId::from(uuid::Uuid::from_u128(1)),
+            board: BoardId::from(uuid::Uuid::from_u128(2)),
+            title: "s".into(),
+            description: String::new(),
+            target: HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            paused_until: None,
+            pause_span: Some(PauseSpan { from, until }),
+            scheduled_days: None,
+            reminder: None,
+            clocks: HabitClocks::all(base),
+            continued_from: None,
+            deleted: false,
+            by: None,
+        };
+        let mut unpaused = habit.clone();
+        unpaused.pause_span = None;
+        // An empty log: both walks answer 0 (today pending) — the
+        // scheduled span changed nothing.
+        assert_eq!(
+            streak(&habit, &BTreeMap::new(), &BTreeMap::new(), base, day),
+            0
+        );
+        assert_eq!(
+            streak(&unpaused, &BTreeMap::new(), &BTreeMap::new(), base, day),
+            0
+        );
+        // A met yesterday: both walks answer 1 (the walk descends past
+        // the pending today onto the met window and stops).
+        let yesterday =
+            WindowStart::of_period(PeriodKind::Day, today.pred_opt().expect("in range"));
+        let counts = BTreeMap::from([(yesterday, 1_u32)]);
+        assert_eq!(streak(&habit, &counts, &BTreeMap::new(), base, day), 1);
+        assert_eq!(streak(&unpaused, &counts, &BTreeMap::new(), base, day), 1);
+        // The active span (started at today's window open): today is
+        // covered — the walk stops immediately at 0.
+        habit.pause_span = Some(PauseSpan {
+            from: window_open(day, today),
+            until,
+        });
+        assert_eq!(streak(&habit, &counts, &BTreeMap::new(), base, day), 0);
     }
 }
