@@ -740,6 +740,19 @@ fn open_due_editor(harness: &mut Harness) {
 /// are the MenuShell/MenuRow absorption's pixels: the probe tier's
 /// seams (`menu_shell_probe_tests.rs::us94_s4`/`us94_s5`) and the
 /// quick-list goldens' re-baseline own them.
+///
+/// CLOCK CONSTRAINT (the §6.1 law): the quick list's open-time
+/// highlight anchors on the nearest quarter-hour slot to the editor's
+/// captured seed — the device now's local time-of-day unless a
+/// picker-held time exists (r4 D26/N-6's scroll-to-nearest;
+/// `src/adapter/refresh.rs`'s `time_open_seed`). Without the frozen
+/// clock a run whose wall clock falls in 23:45–24:00 anchors on the
+/// LAST slot (95 of 96) and the Down clamp keeps it there — the
+/// CI-only `left: 95 / right: 96` failure of 2026-12-15. The frozen
+/// clock seam (`fixture::PINNED_NOW`, 12:00 UTC) pins the seed to a
+/// mid-list quarter on every machine and zone, so the asserted
+/// `anchor + 1` (the ladder's routing, the anchor read is the driven
+/// state) always has room to move.
 #[test]
 fn us95_s1_quick_list_flyout_grey_ring_blue_cursor() {
     let (_fixture, mut state) = fixture::journey_state();
@@ -749,7 +762,11 @@ fn us95_s1_quick_list_flyout_grey_ring_blue_cursor() {
         .get_mut(&task0_id)
         .expect("fixture task")
         .duedate = Some(local_midnight(2030, 1, 30));
-    run_journey(state, move |harness| {
+    let settings = UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        ..UiSettings::default()
+    };
+    run_journey_with_settings(state, settings, move |harness| {
         open_due_editor(&mut *harness);
         assert!(
             harness.handle.window().get_task_model().date_picker_open,
