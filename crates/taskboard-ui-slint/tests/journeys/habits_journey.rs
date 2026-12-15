@@ -883,35 +883,14 @@ fn us6_s2_snooze_offers_hours_and_days() {
     );
 }
 
-/// A weekly habit (the US-5 editor round-trip's subject).
+/// A weekly habit (the US-5 editor round-trip's subject) — the shared
+/// `journeys_support` mint (the board-move journeys' hoist, the Sonar
+/// new-code dedupe).
 fn weekly_habit(
     state: &mut AppState,
     board: taskboard_domain::BoardId,
 ) -> taskboard_domain::HabitId {
-    let habit = taskboard_domain::habit::Habit {
-        id: taskboard_domain::HabitId::from_uuid(uuid::Uuid::now_v7()),
-        board,
-        title: "long run".into(),
-        description: String::new(),
-        target: taskboard_domain::HabitTarget::PerWeek(
-            taskboard_domain::NonZeroCount::new(2).unwrap(),
-        ),
-        order: 0,
-        anchor_time: None,
-        anchor_day: None,
-        scheduled_days: None,
-        reminder: None,
-        clocks: taskboard_domain::habit::HabitClocks::all(fixture::PINNED_NOW),
-        continued_from: None,
-        deleted: false,
-        by: None,
-
-        paused_until: None,
-        pause_span: None,
-    };
-    let id = habit.id;
-    state.habits.habits.insert(habit.id, habit);
-    id
+    crate::journeys_support::weekly_habit_on(state, board)
 }
 
 /// `us5_s1` (J1, H4 D1): the editor opens ON the shared detail surface —
