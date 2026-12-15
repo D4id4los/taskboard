@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use std::collections::BTreeMap;
 use taskboard_domain::persistence::{
-    BoxFuture, PersistedState, PersistenceAction, RepositoryError, TaskRepository,
+    BoxFuture, PersistedState, PersistenceAction, RepositoryError, StateRepository,
 };
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
 use taskboard_domain::{
@@ -70,7 +70,7 @@ impl RecordingRepository {
     }
 }
 
-impl TaskRepository for RecordingRepository {
+impl StateRepository for RecordingRepository {
     fn load(&self) -> BoxFuture<'_, Result<PersistedState, RepositoryError>> {
         self.inner.load()
     }
@@ -87,7 +87,7 @@ impl TaskRepository for RecordingRepository {
 #[derive(Debug)]
 struct DeadRepository;
 
-impl TaskRepository for DeadRepository {
+impl StateRepository for DeadRepository {
     fn load(&self) -> BoxFuture<'_, Result<PersistedState, RepositoryError>> {
         Box::pin(async { Err(RepositoryError::Unavailable) })
     }
@@ -104,7 +104,7 @@ impl TaskRepository for DeadRepository {
 /// disabled by default (the auto-advance policy); reminder tests opt in
 /// via the `reminders` field.
 struct Spawner {
-    repo: Arc<dyn TaskRepository>,
+    repo: Arc<dyn StateRepository>,
     ids: Arc<dyn IdGenerator>,
     clock: Arc<dyn Clock>,
     reminders: SettingsSnapshot,
@@ -896,7 +896,7 @@ async fn a9_storage_failure_reverts_nothing_and_recovers() {
 async fn a17_storage_failed_is_edge_triggered_per_epoch() {
     let repo = Arc::new(FlakyRepository::new(1, seed_board_state("board")));
     let h = spawn(Spawner {
-        repo: repo.clone() as Arc<dyn TaskRepository>,
+        repo: repo.clone() as Arc<dyn StateRepository>,
         ..Spawner::default()
     })
     .await;
@@ -1963,7 +1963,7 @@ async fn engine_exits_when_all_sources_close() {
 async fn storage_failed_is_silent_after_the_last_external_producer_dies() {
     let repo = Arc::new(FlakyRepository::new(1, seed_board_state("board")));
     let h = spawn(Spawner {
-        repo: repo.clone() as Arc<dyn TaskRepository>,
+        repo: repo.clone() as Arc<dyn StateRepository>,
         ..Spawner::default()
     })
     .await;
@@ -2119,7 +2119,7 @@ fn two_bound_boards() -> (PersistedState, taskboard_domain::BoardId) {
 async fn identical_completed_report_appends_nothing() {
     let repo = Arc::new(RecordingRepository::seeded());
     let h = spawn(Spawner {
-        repo: repo.clone() as Arc<dyn TaskRepository>,
+        repo: repo.clone() as Arc<dyn StateRepository>,
         ..Spawner::default()
     })
     .await;
@@ -2689,7 +2689,7 @@ async fn k5_network_lost_counts_one_episode_per_board_until_restored() {
 /// the persisted shape).
 #[tokio::test(start_paused = true)]
 async fn k6_counters_restart_from_zero_on_a_fresh_engine_over_the_same_repo() {
-    let repo: Arc<dyn TaskRepository> = Arc::new(InMemoryRepository::with_state(
+    let repo: Arc<dyn StateRepository> = Arc::new(InMemoryRepository::with_state(
         common::seed_bound_board_state("board"),
     ));
     let first = spawn(Spawner {

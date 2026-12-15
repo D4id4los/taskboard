@@ -16,7 +16,7 @@ use base64::Engine as _;
 use taskboard_app::bootstrap::{App, BootstrapError, bootstrap_in};
 use taskboard_app::config::AppConfig;
 use taskboard_app::secrets::{CredentialError, CredentialStore};
-use taskboard_domain::persistence::TaskRepository as _;
+use taskboard_domain::persistence::StateRepository as _;
 use taskboard_domain::{
     Board, BoardId, Color, PersistedState, RemoteBoardId, Stack, StackClocks, StackId,
     StateCommand, SyncPhase,

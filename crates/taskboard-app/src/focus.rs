@@ -866,7 +866,7 @@ mod tests {
     ) {
         let clock = Arc::new(taskboard_domain::test_support::ManualClock::default());
         clock.set(T0);
-        let repo: Arc<dyn taskboard_domain::persistence::TaskRepository> =
+        let repo: Arc<dyn taskboard_domain::persistence::StateRepository> =
             Arc::new(InMemoryRepository::default());
         let (sync_out, _sync_in) = tokio::sync::mpsc::channel(8);
         let (report_tx, report_rx) = tokio::sync::mpsc::channel(8);
@@ -1434,7 +1434,7 @@ mod tests {
             },
             ..taskboard_domain::PersistedState::default()
         };
-        let repo: Arc<dyn taskboard_domain::persistence::TaskRepository> =
+        let repo: Arc<dyn taskboard_domain::persistence::StateRepository> =
             Arc::new(InMemoryRepository::with_state(state_seed));
         let (sync_out, _sync_in) = tokio::sync::mpsc::channel(8);
         let (report_tx, report_rx) = tokio::sync::mpsc::channel(8);
@@ -1864,7 +1864,7 @@ mod tests {
             },
             ..taskboard_domain::PersistedState::default()
         };
-        let repo: Arc<dyn taskboard_domain::persistence::TaskRepository> =
+        let repo: Arc<dyn taskboard_domain::persistence::StateRepository> =
             Arc::new(InMemoryRepository::with_state(state_seed));
         let (sync_out, _sync_in) = tokio::sync::mpsc::channel(8);
         let (report_tx, report_rx) = tokio::sync::mpsc::channel(8);
@@ -2081,7 +2081,7 @@ mod tests {
             },
             ..taskboard_domain::PersistedState::default()
         };
-        let repo: Arc<dyn taskboard_domain::persistence::TaskRepository> =
+        let repo: Arc<dyn taskboard_domain::persistence::StateRepository> =
             Arc::new(InMemoryRepository::with_state(state_seed));
         let (sync_out, _sync_in) = tokio::sync::mpsc::channel(8);
         let (report_tx, report_rx) = tokio::sync::mpsc::channel(8);
@@ -2215,7 +2215,7 @@ mod tests {
             // spawning nothing — instead reuse the minimal channel set.
             // The EngineHandle's fields are private, so the journey
             // harness builds one real engine.
-            let repo: Arc<dyn taskboard_domain::persistence::TaskRepository> =
+            let repo: Arc<dyn taskboard_domain::persistence::StateRepository> =
                 Arc::new(InMemoryRepository::default());
             let (sync_out, _sync_in) = tokio::sync::mpsc::channel(8);
             let (report_tx, report_rx) = tokio::sync::mpsc::channel(8);

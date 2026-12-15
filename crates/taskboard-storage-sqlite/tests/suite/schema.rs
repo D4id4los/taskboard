@@ -9,7 +9,7 @@ use sqlx::{Row, SqlitePool};
 use taskboard_domain::entities::{BoardClocks, Effort, TASK_FIELDS, Task, TaskClocks};
 use taskboard_domain::ids::{StackId, TaskId};
 use taskboard_domain::persistence::{
-    DecodeReason, DecodeStage, PersistenceAction, RepositoryError, TaskRepository,
+    DecodeReason, DecodeStage, PersistenceAction, RepositoryError, StateRepository,
 };
 
 use crate::common::FileDb;

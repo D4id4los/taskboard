@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The `TaskRepository` port adapter for [`StorageHandle`].
+//! The `StateRepository` port adapter for [`StorageHandle`].
 //!
 //! With this impl the state engine consumes the storage actor through the
-//! domain's port (`Arc<dyn TaskRepository>`): the actor's oneshot
+//! domain's port (`Arc<dyn StateRepository>`): the actor's oneshot
 //! round-trips become the port's `BoxFuture`s. The engine crate never
 //! depends on this one (ADR 0006).
 
 use taskboard_domain::persistence::{
-    BoxFuture, PersistedState, PersistenceAction, RepositoryError, TaskRepository,
+    BoxFuture, PersistedState, PersistenceAction, RepositoryError, StateRepository,
 };
 
 use crate::actor::StorageHandle;
 
-impl TaskRepository for StorageHandle {
+impl StateRepository for StorageHandle {
     fn load(&self) -> BoxFuture<'_, Result<PersistedState, RepositoryError>> {
         Box::pin(self.load())
     }
@@ -38,7 +38,7 @@ mod tests {
     #[tokio::test]
     async fn ok_results_delegate_through_the_actor() {
         let (handle, join) = handle_over_memory().await;
-        let repo: Arc<dyn TaskRepository> = Arc::new(handle);
+        let repo: Arc<dyn StateRepository> = Arc::new(handle);
 
         let state = repo.load().await.expect("fresh db loads");
         assert_eq!(state, PersistedState::default());
@@ -94,7 +94,7 @@ mod tests {
         drop(handle);
         join.abort(); // the actor is gone; the inbox is closed
 
-        let repo: Arc<dyn TaskRepository> = Arc::new(probe);
+        let repo: Arc<dyn StateRepository> = Arc::new(probe);
         assert!(matches!(
             repo.load().await,
             Err(RepositoryError::Unavailable)

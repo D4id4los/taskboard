@@ -19,7 +19,7 @@ use std::sync::Arc;
 use proptest::prelude::*;
 use taskboard_domain::NotifierMessage;
 use taskboard_domain::idgen::IdGenerator as _;
-use taskboard_domain::persistence::TaskRepository;
+use taskboard_domain::persistence::StateRepository;
 use taskboard_domain::test_support::{
     CountingIds, InMemoryRepository, persisted_state_strategy, proptest_config, snapshot_strategy,
 };

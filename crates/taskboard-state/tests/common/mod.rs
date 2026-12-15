@@ -215,7 +215,7 @@ impl FlakyRepository {
     }
 }
 
-impl taskboard_domain::persistence::TaskRepository for FlakyRepository {
+impl taskboard_domain::persistence::StateRepository for FlakyRepository {
     fn load(
         &self,
     ) -> taskboard_domain::persistence::BoxFuture<
@@ -270,7 +270,7 @@ impl CountingRepository {
     }
 }
 
-impl taskboard_domain::persistence::TaskRepository for CountingRepository {
+impl taskboard_domain::persistence::StateRepository for CountingRepository {
     fn load(
         &self,
     ) -> taskboard_domain::persistence::BoxFuture<
@@ -300,7 +300,7 @@ use std::sync::Arc;
 
 use taskboard_domain::{
     AppState, Clock, ConnectorId, DeckFeatures, NotifierMessage, PushOutcome, RemoteBoard,
-    RemoteBoardSnapshot, SettingsSnapshot, SyncCommand, SyncReport, SystemEvent, TaskRepository,
+    RemoteBoardSnapshot, SettingsSnapshot, StateRepository, SyncCommand, SyncReport, SystemEvent,
     UserDataReport,
 };
 use taskboard_state::{DayRollConfig, EngineHandle};
@@ -316,7 +316,7 @@ use taskboard_state::{DayRollConfig, EngineHandle};
 /// condition.
 #[allow(clippy::too_many_arguments)] // the injected seams ARE the constructor
 pub async fn spawn_engine_with_user_data(
-    repo: Arc<dyn TaskRepository>,
+    repo: Arc<dyn StateRepository>,
     ids: Arc<dyn IdGenerator>,
     clock: Arc<dyn Clock>,
     settings: SettingsSnapshot,

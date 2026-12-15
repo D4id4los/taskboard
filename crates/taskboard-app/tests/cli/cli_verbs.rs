@@ -523,7 +523,7 @@ async fn v10_ambiguous_and_missing_stacks_are_typed() {
 /// (what earlier invocations leave behind — the sync status is
 /// durable, unlike the binding).
 async fn seed_sync_status(db: &std::path::Path, status: taskboard_domain::SyncStatus) {
-    use taskboard_domain::persistence::TaskRepository as _;
+    use taskboard_domain::persistence::StateRepository as _;
 
     // A status row references its board (the per-board FK): the batch
     // seeds the unbound local board the row rides, board first. The

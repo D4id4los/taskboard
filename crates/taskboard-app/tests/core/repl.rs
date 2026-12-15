@@ -1715,7 +1715,7 @@ async fn a_dead_watcher_never_cancels_or_terminates() {
 /// Seeds one live, bound board so a session's sync cycle has a target
 /// row for its verdict (the per-board status semantics, wave chunk 1).
 async fn seed_bound_board(db: &std::path::Path) {
-    use taskboard_domain::persistence::TaskRepository as _;
+    use taskboard_domain::persistence::StateRepository as _;
     let repo = Arc::new(
         taskboard_storage_sqlite::open(db, taskboard_domain::ConnectorId::from("nextcloud"))
             .await

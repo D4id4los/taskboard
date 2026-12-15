@@ -11,7 +11,7 @@
 //! - Domain logic is expressed as pure functions: inputs in, outputs out,
 //!   no hidden mutable state. Merge functions never read the clock or
 //!   generate ids — time and identity are always data passed in.
-//! - IO interfaces (ports, e.g. [`TaskRepository`]) are defined here as
+//! - IO interfaces (ports, e.g. [`StateRepository`]) are defined here as
 //!   traits returning [`BoxFuture`] (no `async-trait`/`tokio`) and
 //!   implemented by adapter crates (`taskboard-storage-sqlite`).
 //! - The sync conflict policy ([`apply_sync_report`] and the per-entity
@@ -150,8 +150,8 @@ pub use messages::{
 pub use outbox::{LocalOp, OpId, PendingOp};
 pub use ownership::BoardOwnershipMap;
 pub use persistence::{
-    BoxFuture, PersistedState, PersistenceAction, RepositoryError, SyncStateReader, SyncValidators,
-    TaskRepository, ValidatorKey, apply_actions,
+    BoxFuture, PersistedState, PersistenceAction, RepositoryError, StateRepository,
+    SyncStateReader, SyncValidators, ValidatorKey, apply_actions,
 };
 pub use pipeline::{
     apply_files_board_snapshot, apply_files_board_snapshot_with_index, apply_push_report,

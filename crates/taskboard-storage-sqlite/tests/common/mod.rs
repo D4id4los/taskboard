@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use taskboard_domain::persistence::{PersistedState, PersistenceAction};
 use taskboard_domain::reminders::ReminderSnooze;
-use taskboard_storage_sqlite::{SqliteTaskRepository, open};
+use taskboard_storage_sqlite::{SqliteStateRepository, open};
 
 /// The one `apply` batch that persists a whole state (the batching
 /// discipline Phase 3's engine will use): entity upserts, outbox appends,
@@ -90,7 +90,7 @@ fn sibling(db: &Path, suffix: &str) -> PathBuf {
 /// survive `NamedTempFile`'s single-file cleanup (issue #313), so
 /// disposal must be awaited, never dropped.
 pub struct FileDb {
-    repo: Option<SqliteTaskRepository>,
+    repo: Option<SqliteStateRepository>,
     // In a struct: fields drop repo-first, so the pool is gone before the
     // file handle — plus the `Drop` backstop unlinks any sidecars a
     // forgetful path left behind.
@@ -123,7 +123,7 @@ impl FileDb {
 
     /// The repository; panics after [`close`](Self::close).
     #[must_use]
-    pub fn repo(&self) -> &SqliteTaskRepository {
+    pub fn repo(&self) -> &SqliteStateRepository {
         self.repo.as_ref().expect("database still open")
     }
 

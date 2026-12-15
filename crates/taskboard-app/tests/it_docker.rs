@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use taskboard_app::bootstrap::bootstrap_in;
-use taskboard_domain::persistence::TaskRepository as _;
+use taskboard_domain::persistence::StateRepository as _;
 use taskboard_sync_nextcloud::{DeckClient, NewCard, StackFilter, Validators};
 
 mod common;

@@ -6,7 +6,7 @@
 //! file — never a `/tmp` scan.
 
 use crate::common::{FileDb, sidecar_paths};
-use taskboard_domain::persistence::{PersistenceAction, TaskRepository};
+use taskboard_domain::persistence::{PersistenceAction, StateRepository};
 
 /// One write so sqlite actually materializes the WAL sidecars.
 async fn write_one(db: &FileDb) {

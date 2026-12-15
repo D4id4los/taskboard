@@ -15,7 +15,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use taskboard_domain::persistence::{PersistedState, TaskRepository};
+use taskboard_domain::persistence::{PersistedState, StateRepository};
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
 use taskboard_domain::{
     AdhocWhen, CommandOutcome, DeckFeatures, Habit, HabitClocks, HabitState, HabitTarget,
@@ -117,7 +117,7 @@ struct Harness {
 }
 
 async fn spawn(
-    repo: Arc<dyn TaskRepository>,
+    repo: Arc<dyn StateRepository>,
     settings: SettingsSnapshot,
     day_roll: DayRollConfig,
 ) -> Harness {

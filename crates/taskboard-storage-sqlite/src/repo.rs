@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The sqlite [`TaskRepository`] adapter: full hydration at boot, one
+//! The sqlite [`StateRepository`] adapter: full hydration at boot, one
 //! transaction per apply batch.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,8 +21,8 @@ use taskboard_domain::ids::{
 use taskboard_domain::outbox::{OpId, PendingOp};
 use taskboard_domain::persistence::{
     BoxFuture, CorruptionDetail, DecodeReason, DecodeStage, LoadDiagnostics, LoadDiagnosticsSource,
-    PersistedState, PersistedTable, PersistenceAction, RepositoryError, SyncValidators,
-    TaskRepository,
+    PersistedState, PersistedTable, PersistenceAction, RepositoryError, StateRepository,
+    SyncValidators,
 };
 use taskboard_domain::reflection::Rating;
 use taskboard_domain::reminders::{
@@ -38,7 +38,7 @@ use crate::codec;
 /// The local disk-cache repository. Cheap to clone via `Arc`; see
 /// [`connect`](crate::connect) for construction.
 #[derive(Debug, Clone)]
-pub struct SqliteTaskRepository {
+pub struct SqliteStateRepository {
     pub(crate) pool: SqlitePool,
     /// The connector every board upsert tags its binding with (the
     /// config-derived default; see `connect::open`). Legacy NULL tags
@@ -1568,7 +1568,7 @@ mod pause_remap_tests {
 
     use super::*;
     use crate::test_support::FixtureDb;
-    use taskboard_domain::persistence::TaskRepository;
+    use taskboard_domain::persistence::StateRepository;
 
     fn habit_uuid(raw: u128) -> uuid::Uuid {
         uuid::Uuid::from_u128(raw)
@@ -1927,7 +1927,7 @@ fn decode_reminder_snooze(
     Ok((key, row.rescheduled_to))
 }
 
-impl TaskRepository for SqliteTaskRepository {
+impl StateRepository for SqliteStateRepository {
     fn load(&self) -> BoxFuture<'_, Result<PersistedState, RepositoryError>> {
         Box::pin(self.load_inner())
     }
@@ -1941,7 +1941,7 @@ impl TaskRepository for SqliteTaskRepository {
     }
 }
 
-impl LoadDiagnosticsSource for SqliteTaskRepository {
+impl LoadDiagnosticsSource for SqliteStateRepository {
     fn take_load_diagnostics(&self) -> Option<LoadDiagnostics> {
         // (#1137) the domain trait's take-once contract (persistence.rs:
         // "one consumption per load, never a replayed signal") maps onto
@@ -1962,7 +1962,7 @@ impl LoadDiagnosticsSource for SqliteTaskRepository {
     }
 }
 
-impl SqliteTaskRepository {
+impl SqliteStateRepository {
     /// Disposes the pool deterministically: awaits the closure of every
     /// connection, letting sqlite checkpoint and remove the `-wal`/`-shm`
     /// siblings. `Drop` alone only marks the pool closed (sqlx 0.9), so a
@@ -4527,7 +4527,7 @@ mod habit_event_migration_tests {
     use taskboard_domain::habit::{HabitTarget, NonZeroCount, PeriodKind, WindowStart};
     use taskboard_domain::habit_event::{HabitEventKind, legacy_habit_event_id};
     use taskboard_domain::ids::AuthorId;
-    use taskboard_domain::persistence::TaskRepository;
+    use taskboard_domain::persistence::StateRepository;
 
     /// The fixture habit uuid every legacy row names.
     fn habit_uuid() -> uuid::Uuid {

@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use taskboard_domain::persistence::{
     BoxFuture, CorruptionDetail, DecodeReason, DecodeStage, LoadDiagnostics, LoadDiagnosticsSource,
-    PersistedState, PersistenceAction, RepositoryError, TaskRepository,
+    PersistedState, PersistenceAction, RepositoryError, StateRepository,
 };
 use taskboard_domain::test_support::InMemoryRepository;
 use taskboard_domain::{
@@ -50,7 +50,7 @@ impl DegradedRepository {
     }
 }
 
-impl TaskRepository for DegradedRepository {
+impl StateRepository for DegradedRepository {
     fn load(&self) -> BoxFuture<'_, Result<PersistedState, RepositoryError>> {
         self.inner.load()
     }
@@ -71,7 +71,7 @@ impl LoadDiagnosticsSource for DegradedRepository {
 }
 
 async fn spawn_with(
-    repo: Arc<dyn TaskRepository>,
+    repo: Arc<dyn StateRepository>,
 ) -> (
     taskboard_state::EngineHandle,
     tokio::sync::broadcast::Receiver<SystemEvent>,
@@ -172,7 +172,7 @@ async fn a_healthy_boot_emits_no_journal_degraded_event() {
     }
 }
 
-/// The faked repository stays `TaskRepository`-shaped for the whole
+/// The faked repository stays `StateRepository`-shaped for the whole
 /// suite: a `StateCommand` round trip through the booted engine still
 /// works on a degraded boot (the line is degraded, never the engine).
 #[tokio::test]

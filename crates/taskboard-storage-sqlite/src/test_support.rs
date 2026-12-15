@@ -12,7 +12,7 @@
 use sqlx::SqlitePool;
 use taskboard_domain::ConnectorId;
 
-use crate::SqliteTaskRepository;
+use crate::SqliteStateRepository;
 
 /// A file-backed database fixture for in-crate unit tests: owns the
 /// temp file and the repository, and closes the pool before the temp
@@ -20,7 +20,7 @@ use crate::SqliteTaskRepository;
 /// `pub(crate)` use — the integration helper is not visible inside
 /// the crate).
 pub(crate) struct FixtureDb {
-    repo: Option<SqliteTaskRepository>,
+    repo: Option<SqliteStateRepository>,
     file: tempfile::NamedTempFile,
 }
 
@@ -45,7 +45,7 @@ impl FixtureDb {
     }
 
     /// The repository (load/apply through the port).
-    pub(crate) fn repo(&self) -> &SqliteTaskRepository {
+    pub(crate) fn repo(&self) -> &SqliteStateRepository {
         self.repo.as_ref().expect("database still open")
     }
 

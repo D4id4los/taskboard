@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use taskboard_domain::NotifierMessage;
-use taskboard_domain::persistence::TaskRepository;
+use taskboard_domain::persistence::StateRepository;
 use taskboard_domain::test_support::CountingIds;
 use taskboard_domain::{CommandOutcome, StateCommand, SyncCommand, SyncReport, SystemEvent};
 use taskboard_state::spawn_state_engine;
@@ -36,7 +36,7 @@ async fn i1_engine_roundtrips_durably_through_the_sqlite_actor() {
         .await
         .expect("db opens");
         let (storage, storage_join) = taskboard_storage_sqlite::spawn_storage_actor(Arc::new(repo));
-        let repo_port: Arc<dyn TaskRepository> = Arc::new(storage);
+        let repo_port: Arc<dyn StateRepository> = Arc::new(storage);
         let board = seeded_board();
         repo_port
             .apply(vec![taskboard_domain::PersistenceAction::UpsertBoard(
@@ -107,7 +107,7 @@ async fn i1_engine_roundtrips_durably_through_the_sqlite_actor() {
         .expect("db reopens");
         let (storage, _storage_join) =
             taskboard_storage_sqlite::spawn_storage_actor(Arc::new(repo));
-        let repo_port: Arc<dyn TaskRepository> = Arc::new(storage);
+        let repo_port: Arc<dyn StateRepository> = Arc::new(storage);
         let hydrated = repo_port.load().await.expect("load");
         assert_eq!(hydrated.stacks.len(), 1);
         assert_eq!(hydrated.tasks.len(), 1);
@@ -242,7 +242,7 @@ async fn reloaded_rule_never_refires_a_delivered_occurrence() {
         .await
         .expect("db opens");
         let (storage, storage_join) = taskboard_storage_sqlite::spawn_storage_actor(Arc::new(repo));
-        let repo_port: Arc<dyn TaskRepository> = Arc::new(storage);
+        let repo_port: Arc<dyn StateRepository> = Arc::new(storage);
 
         repo_port.apply(due_rule_seed()).await.expect("seeded");
 
@@ -350,7 +350,7 @@ async fn i2_undo_line_survives_a_restart_over_sqlite() {
         .await
         .expect("db opens");
         let (storage, storage_join) = taskboard_storage_sqlite::spawn_storage_actor(Arc::new(repo));
-        let repo_port: Arc<dyn TaskRepository> = Arc::new(storage);
+        let repo_port: Arc<dyn StateRepository> = Arc::new(storage);
         repo_port
             .apply(vec![taskboard_domain::PersistenceAction::UpsertBoard(
                 seeded_board(),

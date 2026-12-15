@@ -16,7 +16,7 @@ mod support;
 use std::time::Duration;
 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
-use taskboard_domain::persistence::TaskRepository;
+use taskboard_domain::persistence::StateRepository;
 use taskboard_storage_sqlite::open;
 
 use support::{N_SIZES, build_fixture};
@@ -42,7 +42,7 @@ fn element_throughput(n: usize) -> Throughput {
 /// Populate one fresh file-backed database with the fixture's batch and
 /// verify it loads back exactly the fixture's N tasks — a loud panic if
 /// the bench would silently measure an empty database.
-fn populate(dir: &tempfile::TempDir, n: usize) -> (tokio::runtime::Runtime, impl TaskRepository) {
+fn populate(dir: &tempfile::TempDir, n: usize) -> (tokio::runtime::Runtime, impl StateRepository) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

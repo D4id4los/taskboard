@@ -77,8 +77,8 @@ pub(crate) struct StandaloneFixture {
 // new code (the #981 dedup law: no per-test-module local doubles).
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
 use taskboard_domain::{
-    Clock, IdGenerator, NotifierMessage, SettingsSnapshot, SyncCommand, SyncReport, SystemEvent,
-    TaskRepository,
+    Clock, IdGenerator, NotifierMessage, SettingsSnapshot, StateRepository, SyncCommand,
+    SyncReport, SystemEvent,
 };
 use taskboard_state::{DayRollConfig, spawn_state_engine};
 
@@ -121,7 +121,7 @@ pub(crate) struct PredicateEngineFixture {
 pub(crate) async fn predicate_engine(
     state: taskboard_domain::PersistedState,
 ) -> PredicateEngineFixture {
-    let repo: Arc<dyn TaskRepository> = Arc::new(InMemoryRepository::with_state(state));
+    let repo: Arc<dyn StateRepository> = Arc::new(InMemoryRepository::with_state(state));
     let ids: Arc<dyn IdGenerator> = Arc::new(CountingIds::new());
     let clock: Arc<dyn Clock> = Arc::new(taskboard_domain::test_support::FrozenClock::new(
         frozen_now(),

@@ -11,8 +11,8 @@
 //!
 //! Boundary rules (see `AGENTS.md`):
 //! - Owns the *write* side of `ArcSwap<AppState>`; readers never mutate.
-//! - Consumes the domain's [`TaskRepository`] port (`Arc<dyn
-//!   TaskRepository>`) — this crate never depends on a storage
+//! - Consumes the domain's [`StateRepository`] port (`Arc<dyn
+//!   StateRepository>`) — this crate never depends on a storage
 //!   implementation.
 //! - Command semantics live in the domain (`taskboard_domain::
 //!   plan_command`, `apply_sync_report`); this crate is the thin

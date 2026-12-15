@@ -29,9 +29,9 @@ use tokio::task::JoinHandle;
 use taskboard_domain::{
     AppState, Clock, CommandOutcome, DeckFeatures, EngineSignal, IdGenerator, Notification,
     NotifierMessage, PersistedState, PersistenceAction, ReminderFiring, RepositoryError,
-    SettingsSnapshot, SidecarHealth, StateCommand, SyncCommand, SyncCounters, SyncPhase,
-    SyncStateReader, SyncStates, SyncStatus, SystemEvent, TaskRepository, UserDataReport,
-    ValidatorKey, apply_push_report_with_index, apply_sync_report_with_index, import_reflections,
+    SettingsSnapshot, SidecarHealth, StateCommand, StateRepository, SyncCommand, SyncCounters,
+    SyncPhase, SyncStateReader, SyncStates, SyncStatus, SystemEvent, UserDataReport, ValidatorKey,
+    apply_push_report_with_index, apply_sync_report_with_index, import_reflections,
     journal_push_marks, notifications_for, plan_day_rolls, plan_journaled_command,
 };
 
@@ -278,7 +278,7 @@ impl SyncStateReader for EngineHandle {
 /// engine is not started in that case.
 #[allow(clippy::too_many_arguments)] // the injected seams ARE the constructor
 pub async fn spawn_state_engine(
-    repo: Arc<dyn TaskRepository>,
+    repo: Arc<dyn StateRepository>,
     ids: Arc<dyn IdGenerator>,
     clock: Arc<dyn Clock>,
     sync_out: mpsc::Sender<SyncCommand>,
@@ -325,7 +325,7 @@ pub const USER_DATA_REPORT_CAPACITY: usize = 4;
 /// engine is not started in that case.
 #[allow(clippy::too_many_arguments)] // the injected seams ARE the constructor
 pub async fn spawn_state_engine_with_user_data(
-    repo: Arc<dyn TaskRepository>,
+    repo: Arc<dyn StateRepository>,
     ids: Arc<dyn IdGenerator>,
     clock: Arc<dyn Clock>,
     sync_out: mpsc::Sender<SyncCommand>,
@@ -428,7 +428,7 @@ pub async fn spawn_state_engine_with_user_data(
 /// The loop's injected seams, grouped so no helper takes more than a
 /// couple of arguments.
 struct EngineParts {
-    repo: Arc<dyn TaskRepository>,
+    repo: Arc<dyn StateRepository>,
     ids: Arc<dyn IdGenerator>,
     clock: Arc<dyn Clock>,
     sync_out: mpsc::Sender<SyncCommand>,
@@ -904,7 +904,7 @@ fn arm_next_wake(
 
 /// The command path's injected seams.
 struct Seams<'a> {
-    repo: &'a Arc<dyn TaskRepository>,
+    repo: &'a Arc<dyn StateRepository>,
     ids: &'a dyn IdGenerator,
     clock: &'a dyn Clock,
     sync_outs: &'a mut Vec<mpsc::Sender<SyncCommand>>,
@@ -918,7 +918,7 @@ struct Seams<'a> {
 /// batch's `actions` count) and the caller's `duration_ms` events make
 /// the persist-before-interpret leg readable from traces (#1533).
 async fn persist_batch(
-    repo: &dyn TaskRepository,
+    repo: &dyn StateRepository,
     actions: &[PersistenceAction],
 ) -> Result<(), RepositoryError> {
     repo.apply(actions.to_vec())
@@ -1476,7 +1476,7 @@ async fn ingest_sync_report(
 async fn ingest_user_data_report(
     core: &mut EngineCore,
     shared: &Arc<ArcSwap<AppState>>,
-    repo: &Arc<dyn TaskRepository>,
+    repo: &Arc<dyn StateRepository>,
     clock: &dyn Clock,
     signals: &broadcast::Sender<EngineSignal>,
     metrics: &EngineMetrics,
@@ -1626,7 +1626,7 @@ async fn go_offline(
     core: &mut EngineCore,
     shared: &Arc<ArcSwap<AppState>>,
     signals: &broadcast::Sender<EngineSignal>,
-    repo: &Arc<dyn TaskRepository>,
+    repo: &Arc<dyn StateRepository>,
     clock: &dyn Clock,
     metrics: &EngineMetrics,
     scope: Option<&taskboard_domain::ConnectorId>,
@@ -1719,7 +1719,7 @@ fn note_storage_failure(
 
 /// The report-ingest path's seams.
 struct IngestSeams<'a> {
-    repo: &'a Arc<dyn TaskRepository>,
+    repo: &'a Arc<dyn StateRepository>,
     ids: &'a dyn IdGenerator,
     clock: &'a dyn Clock,
     notifier: &'a mpsc::Sender<NotifierMessage>,
@@ -1727,7 +1727,7 @@ struct IngestSeams<'a> {
 
 /// The day roll's seams.
 struct DaySeams<'a> {
-    repo: &'a Arc<dyn TaskRepository>,
+    repo: &'a Arc<dyn StateRepository>,
     ids: &'a dyn IdGenerator,
     clock: &'a dyn Clock,
     system_out: &'a broadcast::WeakSender<SystemEvent>,
@@ -1736,7 +1736,7 @@ struct DaySeams<'a> {
 
 /// The reminder tick's seams.
 struct TickSeams<'a> {
-    repo: &'a Arc<dyn TaskRepository>,
+    repo: &'a Arc<dyn StateRepository>,
     clock: &'a dyn Clock,
     system_out: &'a broadcast::WeakSender<SystemEvent>,
     notifier: &'a mpsc::Sender<NotifierMessage>,
@@ -2051,7 +2051,7 @@ mod tests {
         let mut core = EngineCore::from_persisted(persisted.clone());
         let shared = Arc::new(ArcSwap::from_pointee(core.app()));
         let (signals, _rx) = broadcast::channel::<EngineSignal>(4);
-        let repo: Arc<dyn TaskRepository> = Arc::new(InMemoryRepository::with_state(persisted));
+        let repo: Arc<dyn StateRepository> = Arc::new(InMemoryRepository::with_state(persisted));
         let ids = CountingIds::new();
         let clock = ManualClock::from_secs(36_000);
         let (notifier, _notifier_rx) = mpsc::channel::<NotifierMessage>(4);

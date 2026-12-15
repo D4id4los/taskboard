@@ -8,7 +8,7 @@
 //! ([`StorageCommand`], [`StorageHandle`], [`spawn_storage_actor`]).
 //!
 //! The repository implements the domain's
-//! [`TaskRepository`](taskboard_domain::persistence::TaskRepository) port:
+//! [`StateRepository`](taskboard_domain::persistence::StateRepository) port:
 //! `load` hydrates the full
 //! [`PersistedState`](taskboard_domain::persistence::PersistedState),
 //! `apply` lands a whole batch in one transaction. `pending_ops` is never
@@ -40,7 +40,7 @@
 //!
 //! ```
 //! use std::sync::Arc;
-//! use taskboard_domain::persistence::TaskRepository;
+//! use taskboard_domain::persistence::StateRepository;
 //!
 //! # #[tokio::main]
 //! # async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -59,7 +59,7 @@
 //! # Layout
 //!
 //! - `connect`: `open`/`open_memory` with pragmas and boot migrations
-//! - `repo`: the [`SqliteTaskRepository`] port adapter
+//! - `repo`: the [`SqliteStateRepository`] port adapter
 //! - `codec`: pure TEXT codecs for ids, op tags, phases, validator keys
 //! - `error`: [`OpenError`] and the `sqlx::Error` → `RepositoryError` map
 //! - `actor`: the storage actor and its handle
@@ -87,4 +87,4 @@ pub mod rewind;
 pub use actor::{StorageCommand, StorageHandle, spawn_storage_actor};
 pub use connect::{open, open_memory};
 pub use error::OpenError;
-pub use repo::SqliteTaskRepository;
+pub use repo::SqliteStateRepository;

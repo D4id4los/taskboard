@@ -21,8 +21,8 @@ use std::time::Duration;
 
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
 use taskboard_domain::{
-    AppState, Clock, CommandOutcome, SyncCommand, SyncPhase, SyncReport, SystemEvent,
-    TaskRepository,
+    AppState, Clock, CommandOutcome, StateRepository, SyncCommand, SyncPhase, SyncReport,
+    SystemEvent,
 };
 use taskboard_state::spawn_state_engine;
 use taskboard_sync_nextcloud::{DeckClient, SyncActorConfig, spawn_sync_actor};

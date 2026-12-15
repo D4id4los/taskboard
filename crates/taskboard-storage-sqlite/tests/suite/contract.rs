@@ -4,7 +4,7 @@
 //! criterion).
 
 use crate::common::FileDb;
-use taskboard_domain::test_support::contract::assert_task_repository_contract_async;
+use taskboard_domain::test_support::contract::assert_state_repository_contract_async;
 use taskboard_storage_sqlite::open_memory;
 
 #[tokio::test]
@@ -12,13 +12,13 @@ async fn sqlite_memory_repository_satisfies_contract() {
     let repo = open_memory(taskboard_domain::ConnectorId::from("nextcloud"))
         .await
         .expect("open memory db");
-    assert_task_repository_contract_async(&repo).await;
+    assert_state_repository_contract_async(&repo).await;
 }
 
 #[tokio::test]
 async fn sqlite_file_repository_satisfies_contract() {
     let mut db = FileDb::new().await;
-    assert_task_repository_contract_async(db.repo()).await;
+    assert_state_repository_contract_async(db.repo()).await;
     db.close().await;
 }
 
@@ -32,7 +32,7 @@ async fn per_board_status_roundtrip_and_fake_parity() {
     use taskboard_domain::state::{SyncErrorKind, SyncPhase, SyncStatus};
     use taskboard_domain::{entities, ids};
 
-    use taskboard_domain::persistence::TaskRepository as _;
+    use taskboard_domain::persistence::StateRepository as _;
 
     let clock = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00+00:00")
         .ok()

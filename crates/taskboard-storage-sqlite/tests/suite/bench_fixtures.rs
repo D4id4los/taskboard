@@ -10,7 +10,7 @@ mod support;
 use std::collections::BTreeSet;
 
 use support::{LABEL_COUNT, N_SIZES, STACK_COUNT, build_fixture, outbox_count, rule_count};
-use taskboard_domain::persistence::TaskRepository;
+use taskboard_domain::persistence::StateRepository;
 use taskboard_storage_sqlite::open_memory;
 
 /// Two runs at each N must produce the identical state — the dispatch

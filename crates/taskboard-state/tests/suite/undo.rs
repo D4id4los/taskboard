@@ -10,7 +10,7 @@ use std::sync::Arc;
 use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
 use taskboard_domain::{
     AppState, CommandOutcome, LocalOp, NotifierMessage, PersistedState, PushOutcome, PushResult,
-    RedoConsent, RemoteBoard, StateCommand, SyncCommand, SyncReport, SystemEvent, TaskRepository,
+    RedoConsent, RemoteBoard, StateCommand, StateRepository, SyncCommand, SyncReport, SystemEvent,
     persistence::RepositoryError,
 };
 use taskboard_state::{DayRollConfig, ExecuteError, spawn_state_engine};
@@ -34,7 +34,7 @@ impl FailingRepository {
     }
 }
 
-impl TaskRepository for FailingRepository {
+impl StateRepository for FailingRepository {
     fn load(&self) -> taskboard_domain::BoxFuture<'_, Result<PersistedState, RepositoryError>> {
         self.inner.load()
     }
@@ -48,7 +48,7 @@ impl TaskRepository for FailingRepository {
             if failing {
                 return Err(RepositoryError::Unavailable);
             }
-            TaskRepository::apply(&self.inner, actions).await
+            StateRepository::apply(&self.inner, actions).await
         })
     }
 }

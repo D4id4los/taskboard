@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Reusable test support: property strategies, an in-memory
-//! [`TaskRepository`](crate::persistence::TaskRepository) fake, and the
+//! [`StateRepository`](crate::persistence::StateRepository) fake, and the
 //! repository contract harness.
 //!
 //! Ships behind the non-default `test-support` feature so later-phase

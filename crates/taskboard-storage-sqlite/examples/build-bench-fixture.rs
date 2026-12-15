@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use taskboard_domain::ConnectorId;
-use taskboard_domain::persistence::TaskRepository;
+use taskboard_domain::persistence::StateRepository;
 use taskboard_storage_sqlite::open;
 
 struct Args {

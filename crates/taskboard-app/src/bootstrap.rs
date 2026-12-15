@@ -66,7 +66,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use taskboard_domain::{
-    SyncCommand, SyncPhase, SyncReport, SyncStateReader, SystemEvent, TaskRepository,
+    StateRepository, SyncCommand, SyncPhase, SyncReport, SyncStateReader, SystemEvent,
 };
 use taskboard_state::{AttachReceipt, EngineHandle, spawn_state_engine_with_user_data};
 use taskboard_storage_sqlite::{StorageHandle, spawn_storage_actor};
@@ -1511,7 +1511,7 @@ async fn bootstrap_with_modules(
 
     // The engine reaches the database only through the storage actor
     // (single-writer discipline): the handle *is* the port adapter.
-    let repo_port: Arc<dyn TaskRepository> = Arc::new(storage.clone());
+    let repo_port: Arc<dyn StateRepository> = Arc::new(storage.clone());
     let spawned = spawn_state_engine_with_user_data(
         repo_port,
         Arc::new(taskboard_domain::idgen::UuidV7Generator),
@@ -3238,7 +3238,7 @@ mod flush_budget_tests {
     use super::*;
     use std::sync::Mutex as StdMutex;
     use taskboard_domain::idgen::IdGenerator as _;
-    use taskboard_domain::persistence::{BoxFuture, RepositoryError, TaskRepository};
+    use taskboard_domain::persistence::{BoxFuture, RepositoryError, StateRepository};
     use taskboard_domain::test_support::{CountingIds, InMemoryRepository};
     use taskboard_state::DayRollConfig;
     use tokio::sync::oneshot;
@@ -3280,7 +3280,7 @@ mod flush_budget_tests {
         fence: StdMutex<Option<oneshot::Receiver<()>>>,
     }
 
-    impl TaskRepository for FencedRepository {
+    impl StateRepository for FencedRepository {
         fn load(&self) -> BoxFuture<'_, Result<taskboard_domain::PersistedState, RepositoryError>> {
             self.inner.load()
         }
@@ -3314,7 +3314,7 @@ mod flush_budget_tests {
             let state = seed_board_state("board");
             let (entered_tx, mut entered_rx) = mpsc::channel(1);
             let (fence_tx, fence_rx) = oneshot::channel();
-            let repo: Arc<dyn TaskRepository> = Arc::new(FencedRepository {
+            let repo: Arc<dyn StateRepository> = Arc::new(FencedRepository {
                 inner: InMemoryRepository::with_state(state),
                 entered_tx,
                 fence: StdMutex::new(Some(fence_rx)),
