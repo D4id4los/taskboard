@@ -881,6 +881,26 @@ fn validate_pause(
     Ok(())
 }
 
+/// The reopen batch's shared material (chunk 2, D-e2): the close-all
+/// rows' upserts — task-family rows first, then habit-family rows
+/// (entry-id ascending within each family, the close-all order); the
+/// caller appends the reopened row's own upsert and the flush pair.
+fn reopen_closed_upserts(
+    closed_rows: &[crate::tracking::TimeEntry],
+    closed_habit_rows: &[crate::habit_time::HabitTimeEntry],
+) -> Vec<PersistenceAction> {
+    let mut actions: Vec<PersistenceAction> = closed_rows
+        .iter()
+        .map(|row| PersistenceAction::UpsertTimeEntry(row.clone()))
+        .collect();
+    actions.extend(
+        closed_habit_rows
+            .iter()
+            .map(|row| PersistenceAction::UpsertHabitTimeEntry(row.clone())),
+    );
+    actions
+}
+
 /// `close_all_open` narrowed to one task's entries (the
 /// done/deleted-close shape), entry-id ascending.
 fn task_tracking_closes(
@@ -3441,15 +3461,7 @@ pub fn plan_command(
                 by: author,
             });
             reopened.updated_at = now;
-            let mut actions: Vec<PersistenceAction> = closed_rows
-                .iter()
-                .map(|row| PersistenceAction::UpsertTimeEntry(row.clone()))
-                .collect();
-            actions.extend(
-                closed_habit_rows
-                    .iter()
-                    .map(|row| PersistenceAction::UpsertHabitTimeEntry(row.clone())),
-            );
+            let mut actions = reopen_closed_upserts(&closed_rows, &closed_habit_rows);
             actions.push(PersistenceAction::UpsertTimeEntry(reopened.clone()));
             // The `StartTracking` flush shape: one op per touched task,
             // the target's op last and always (its row changed — the
@@ -3496,15 +3508,7 @@ pub fn plan_command(
                 by: author,
             });
             reopened.updated_at = now;
-            let mut actions: Vec<PersistenceAction> = closed_rows
-                .iter()
-                .map(|row| PersistenceAction::UpsertTimeEntry(row.clone()))
-                .collect();
-            actions.extend(
-                closed_habit_rows
-                    .iter()
-                    .map(|row| PersistenceAction::UpsertHabitTimeEntry(row.clone())),
-            );
+            let mut actions = reopen_closed_upserts(&closed_rows, &closed_habit_rows);
             actions.push(PersistenceAction::UpsertHabitTimeEntry(reopened.clone()));
             // The task rows' flush ops (the `StopTracking` shape); the
             // reopened row roams its board's document, so the target
