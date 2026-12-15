@@ -642,13 +642,47 @@ pub(in crate::adapter) fn install_habit_editor_seams(
             draft.reminder_edited = true;
         }
     });
+    // The board row's pick (#1766, W-1): stages into the edit draft —
+    // draft write only, zero engine contact (the commit is the save
+    // gate's). Stale/out-of-range index absorbed (the create twin's
+    // law); a pick without a live editor draft no-ops.
+    install_seam!(window: window.on_habit_edit_board_picked, adapter: adapter; // slint callback: habit-edit-board-picked (#1766, US-1/S3)
+    bind mut (a, window), args (index), {
+        if let Ok(idx) = usize::try_from(index)
+            && let Some(&board) = a.tables.habit_edit_boards.get(idx)
+            && let Some(draft) = a.habit_edit_draft.as_mut()
+        {
+            draft.board = Some(board);
+            a.refresh_forced(&window);
+        }
+    });
     // The save: ONE sparse `UpdateHabit` computed against the stored
     // row, then the editor closes (the back grammar — the subject
     // dies with the root swap). An empty changeset is unreachable
     // (the gate greys); a stale draft's dead subject reads no row.
     install_seam!(window: window.on_habit_save_clicked, adapter: adapter; // slint callback: habit-save-clicked (H4 W-4)
     bind mut (a, window), args (), {
-        let draft = a.habit_edit_draft.clone();
+        let mut draft = a.habit_edit_draft.clone();
+        // The stale-pick reconciliation (#1766, W-2; the #1314 law):
+        // a staged pick whose board is no longer live when save fires
+        // silently withdraws — the board leg drops (the LOCAL clone's,
+        // never the dispatch), the remaining staged edits save, and
+        // the forced refresh re-derives the row to the current board
+        // (the create twin's reset-and-refresh shape). The engine's
+        // typed `HabitBoardNotLive` refusal is the backstop for the
+        // race between this read and the engine's plan — never the UX.
+        if let Some(picked) = draft.as_ref().and_then(|d| d.board) {
+            let state = a.state.load();
+            let picked_live =
+                taskboard_domain::order::live_boards(&state).iter().any(|b| b.id == picked);
+            drop(state);
+            if !picked_live {
+                if let Some(d) = draft.as_mut() {
+                    d.board = None;
+                }
+                a.refresh_forced(&window);
+            }
+        }
         if let Some(draft) = draft
             && let Some(stored) =
                 a.state.load().habits.habits.get(&draft.habit).cloned()

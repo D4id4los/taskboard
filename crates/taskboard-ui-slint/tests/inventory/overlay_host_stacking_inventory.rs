@@ -1593,7 +1593,10 @@ fn the_capture_target_dropdown_nests_as_child_and_leaves_dropdown_host_for_views
         ("compositions/capture-overlay.slint", 1),
         ("compositions/habits.slint", 1),
         ("views/settings-view.slint", 1),
-        ("views/task-view.slint", 2),
+        // 3 since #1766 (2026-12-15): the habit edit form's Board row
+        // joins the task variant's two — window-level (the shared
+        // detail surface is not a ModalDialogHost body).
+        ("views/task-view.slint", 3),
     ];
     let mut seen_dd_files = 0usize;
     for path in &slint_files {

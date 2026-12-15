@@ -1200,6 +1200,7 @@ impl Adapter {
         window.set_habits_quota_error_hint(SharedString::from(quota_hint));
         self.push_capture_target(window, &state);
         self.push_habit_create_board(window, &state);
+        self.push_habit_edit_board(window, &state);
         // The pass materialized: close the cache only now — a
         // re-entrant pass before this line would see the stale cache
         // and derive again, never skip a needed pass.
@@ -1290,6 +1291,95 @@ impl Adapter {
         window.set_habits_create_board_rows(ModelRc::new(slint::VecModel::from(rows)));
         window.set_habits_create_board_index(i32::try_from(selected_index).unwrap_or(0));
         window.set_habits_create_board_label(SharedString::from(active_label));
+    }
+
+    /// The read-only row's reset half (#1766, W-3b): no draft (or a
+    /// dead subject's — the buffer-never-outlives rule already
+    /// cleared it earlier in the pass) renders the ONE anatomy's
+    /// empty shape and closes the flyout if it was open for this
+    /// consumer (the create twin's guard).
+    fn reset_habit_edit_board(&mut self, window: &AppWindow) {
+        let facts = window.global::<crate::DropdownFacts>();
+        if facts.get_open() && facts.get_consumer() == crate::DropdownConsumer::HabitEditBoard {
+            facts.set_open(false);
+        }
+        self.tables.habit_edit_boards.clear();
+        window.set_habit_board_picker_mounted(false);
+        window.set_habit_board_rows(ModelRc::new(slint::VecModel::from(Vec::new())));
+        window.set_habit_board_index(0);
+        window.set_habit_board_label(SharedString::from(""));
+    }
+
+    /// Projects and pushes the habit edit form's Board row (#1766,
+    /// W-3b; the `push_habit_create_board` twin). The row mounts the
+    /// ONE anatomy: the shared `Dropdown` on desktop multi-board
+    /// (`!kiosk && picker_offered` — the ONLY platform branch, R-2),
+    /// the read-only label otherwise (`field-enabled` false + zero
+    /// rows). The staged pick revalidates against fresh live boards
+    /// (the #1314 law): a pick whose board died since staging resets
+    /// the draft leg and re-runs the projection, so a stale pick can
+    /// never render as selected.
+    fn push_habit_edit_board(&mut self, window: &AppWindow, state: &taskboard_domain::AppState) {
+        let Some(draft) = self.habit_edit_draft.as_ref() else {
+            self.reset_habit_edit_board(window);
+            return;
+        };
+        let Some(stored) = state.habits.habits.get(&draft.habit) else {
+            self.reset_habit_edit_board(window);
+            return;
+        };
+        let current = stored.board;
+        let staged = draft.board;
+        let mut projection =
+            crate::presentation::habit_edit_board_projection(state, Some(current), staged);
+        if let Some(picked) = staged
+            && !projection
+                .options
+                .iter()
+                .any(|opt| opt.board == Some(picked))
+        {
+            // The display-side self-heal (the create twin's
+            // revalidation law): the dead pick resets on the draft and
+            // the projection re-runs, so it can never render as
+            // selected.
+            if let Some(draft) = self.habit_edit_draft.as_mut() {
+                draft.board = None;
+            }
+            projection =
+                crate::presentation::habit_edit_board_projection(state, Some(current), None);
+        }
+        let picker_mounted = !self.kiosk && projection.picker_offered;
+        if !picker_mounted {
+            // The read-only posture: the disabled field carries the
+            // label and NO rows (the F14 empty-rows shape; a disabled
+            // field resolves no pick, so the table stays empty too).
+            self.tables.habit_edit_boards.clear();
+            window.set_habit_board_picker_mounted(false);
+            window.set_habit_board_rows(ModelRc::new(slint::VecModel::from(Vec::new())));
+            window.set_habit_board_index(0);
+            window.set_habit_board_label(SharedString::from(projection.label));
+            return;
+        }
+        let rows: Vec<crate::DropdownRow> = projection
+            .options
+            .iter()
+            .map(|opt| crate::DropdownRow {
+                label: SharedString::from(opt.label.clone()),
+                indicator: crate::DropdownIndicator::None,
+                tone: crate::DropdownTone::Neutral,
+                selected: opt.selected,
+                busy: false,
+            })
+            .collect();
+        self.tables.habit_edit_boards = projection
+            .options
+            .iter()
+            .filter_map(|opt| opt.board)
+            .collect();
+        window.set_habit_board_picker_mounted(true);
+        window.set_habit_board_rows(ModelRc::new(slint::VecModel::from(rows)));
+        window.set_habit_board_index(i32::try_from(projection.selected.unwrap_or(0)).unwrap_or(0));
+        window.set_habit_board_label(SharedString::from(projection.label));
     }
 
     /// Commits the capture overlay's buffer to the active target board (#813),

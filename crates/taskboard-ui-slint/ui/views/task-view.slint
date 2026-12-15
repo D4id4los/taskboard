@@ -290,6 +290,16 @@ export component TaskView inherits FocusScope {
     // The habit editor's pushed half (H4 D5) — reads only while the
     // mount discriminator names the variant.
     in property <HabitDetailModel> habit;
+    // The Board row's pushed half (#1766, W-1): the projected live
+    // options, the selected index, the field label (the read-only
+    // postures name the current board), and the ONE mount bit — false
+    // renders the same Dropdown a disabled field with zero rows (the
+    // read-only anatomy, R-2; no platform branch beyond this bit).
+    in property <[DropdownRow]> habit-board-rows;
+    in property <int> habit-board-index;
+    in property <string> habit-board-label;
+    in property <bool> habit-board-picker-mounted;
+    callback habit-edit-board-picked(int);
     // The nav.focus-board binding as display strings (round-1 D12; a
     // keymap projection pushed per refresh — never hand-written).
     in property <[string]> nav-back-hint;
@@ -976,6 +986,36 @@ export component TaskView inherits FocusScope {
                     text: "Nudges " + root.habit.nudge-preview.day + " "
                           + root.habit.nudge-preview.time + " · snooze "
                           + root.habit.nudge-preview.snooze;
+                }
+                // The Board row (#1766, W-1): the create form's board
+                // picker tail anatomy verbatim (`habits.slint` —
+                // caption + shared Dropdown), mounted as habit-body's
+                // last form row before the save/cancel pair. ONE
+                // anatomy for every posture: `field-enabled` false +
+                // zero rows is the read-only label (single-board, R-2;
+                // kiosk inherits it should the editor ever mount — the
+                // a11y label holds constant across postures). A pick
+                // stages in the draft (`habit-edit-board-picked`); the
+                // commit is the save gate's.
+                habit-board-row := HorizontalLayout {
+                    spacing: Theme.space-2;
+                    RoleText {
+                        role: Typography.caption;
+                        text-color: Theme.text-secondary;
+                        text: "Board";
+                        vertical-alignment: center;
+                    }
+                    Dropdown {
+                        horizontal-stretch: 1;
+                        rows: root.habit-board-rows;
+                        selected-index: root.habit-board-index;
+                        field-text: root.habit-board-label;
+                        field-label: "Habit board";
+                        field-description: "Board that owns the habit.";
+                        field-enabled: root.habit-board-picker-mounted;
+                        consumer: DropdownConsumer.habit-edit-board;
+                        row-activated(index) => { root.habit-edit-board-picked(index); }
+                    }
                 }
                 HorizontalLayout {
                     spacing: Theme.space-2;

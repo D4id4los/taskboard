@@ -61,6 +61,8 @@ mod focus_law_journeys;
 mod focus_restore_and_board_interaction_journeys;
 #[path = "journeys/golden_visuals.rs"]
 mod golden_visuals;
+#[path = "journeys/habit_board_reassign_journeys.rs"]
+mod habit_board_reassign_journeys;
 #[path = "journeys/habit_family_journeys.rs"]
 mod habit_family_journeys;
 #[path = "journeys/habit_surface_journeys.rs"]
