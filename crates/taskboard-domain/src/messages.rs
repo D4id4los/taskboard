@@ -870,9 +870,16 @@ pub enum StateCommand {
     /// engine applies, publishes, and announces
     /// [`SystemEvent::SettingsChanged`]. A value, not a patch — no
     /// partial-update variant exists by design.
+    ///
+    /// The snapshot rides a `Box` (#1944, the time-storage chunk-2
+    /// D-e1): `SettingsSnapshot` was the enum's largest unboxed payload
+    /// and kept every `StateCommand`-shaped value at its size on the
+    /// UI's dispatch path. Serde-transparent (`Box<T>` serializes as
+    /// `T`); the variant is never journaled and never persisted, so
+    /// the boxing has zero persisted-format impact.
     UpdateSettings {
         /// The already-minted snapshot (no raw strings cross here).
-        settings: crate::settings::SettingsSnapshot,
+        settings: Box<crate::settings::SettingsSnapshot>,
     },
     /// Restore a tombstoned stack (the #356 recovery surface,
     /// `RestoreTask`'s stack-shaped sibling). Forward verb: the **stack
@@ -1684,5 +1691,52 @@ mod tests {
                 crate::state::SidecarHealth::Unreadable(variant)
             );
         }
+    }
+
+    /// The #1944 layout tripwire (chunk 2, D-e1): `UpdateSettings`
+    /// carries its snapshot in a `Box`, so `SettingsSnapshot` no longer
+    /// sets the enum's size — the next-largest unboxed variant does
+    /// (`UpdateTask`: `TaskId` 16 B + `TaskChanges` 200 B = 216 B), and
+    /// the enum's discriminant rides a niche, so the enum measures
+    /// exactly its largest payload. Measured 224 pre-boxing
+    /// (`UpdateSettings` 216 and `UpdateTask` 216 tied), 216
+    /// post-boxing. The UI's `DispatchOutcome::Command` variant clears
+    /// clippy's `large_enum_variant` by ONE byte (216 − 17 `UiEffect` =
+    /// 199, against the lint's 200-B between-variant difference
+    /// threshold) — a legitimate variant growth re-fires it. A
+    /// tripwire, not a ceiling: a legitimate variant growth must
+    /// re-run the measure (`std::mem::size_of` in a scratch probe) and
+    /// re-pin here with the variant named — never silently (#1944).
+    #[test]
+    fn state_command_stays_boxed_small() {
+        assert_eq!(
+            std::mem::size_of::<StateCommand>(),
+            216,
+            "the enum grew — re-measure and re-pin with the variant named (#1944)"
+        );
+    }
+
+    /// The boxed payload is serde-transparent: the wire form of
+    /// `UpdateSettings` is exactly `{"settings": <snapshot>}` — no
+    /// boxing artifact on either direction (the #993 posture over
+    /// `UpdateSettings`; the variant is never journaled, so this is
+    /// the same-build receipt/decode surface only).
+    #[test]
+    fn update_settings_receipt_round_trip() {
+        let snapshot = crate::settings::SettingsSnapshot::default();
+        let command = StateCommand::UpdateSettings {
+            settings: Box::new(snapshot.clone()),
+        };
+        let json = serde_json::to_string(&command).expect("serialize");
+        assert_eq!(
+            json,
+            format!(
+                r#"{{"UpdateSettings":{{"settings":{}}}}}"#,
+                serde_json::to_string(&snapshot).expect("serialize")
+            ),
+            "the Box must not change the wire shape"
+        );
+        let back: StateCommand = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, command);
     }
 }

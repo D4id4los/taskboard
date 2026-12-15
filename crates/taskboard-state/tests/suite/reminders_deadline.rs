@@ -457,13 +457,13 @@ async fn a_settings_change_moves_the_deadline() {
     let outcome = h
         .handle
         .execute(StateCommand::UpdateSettings {
-            settings: SettingsSnapshot {
+            settings: Box::new(SettingsSnapshot {
                 reminder_before: ReminderOffset::before(
                     chrono::TimeDelta::try_seconds(-30).expect("in range"),
                 )
                 .expect("nonpositive"),
                 ..enabled(10)
-            },
+            }),
         })
         .await
         .expect("applied");

@@ -776,7 +776,7 @@ mod wait_tests {
             loop {
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 let command = taskboard_domain::StateCommand::UpdateSettings {
-                    settings: taskboard_domain::SettingsSnapshot::default(),
+                    settings: Box::new(taskboard_domain::SettingsSnapshot::default()),
                 };
                 if spam_engine.execute(command).await.is_err() {
                     break;

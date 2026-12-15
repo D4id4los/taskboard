@@ -1050,7 +1050,9 @@ pub async fn run_settings_write(
     let settings = effective.settings_snapshot();
     if let Some(engine) = engine {
         match engine
-            .execute(StateCommand::UpdateSettings { settings })
+            .execute(StateCommand::UpdateSettings {
+                settings: Box::new(settings),
+            })
             .await
         {
             Ok(_) => {
