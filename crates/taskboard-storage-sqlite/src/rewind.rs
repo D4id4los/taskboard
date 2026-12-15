@@ -13,9 +13,10 @@
 //! [`rewind_to`] derives the mechanical strips **from the migration
 //! ledger itself** (`MIGRATOR.iter()`): every `CREATE TABLE` becomes a
 //! `DROP TABLE IF EXISTS`, every `ALTER TABLE … ADD COLUMN` becomes an
-//! `ALTER TABLE … DROP COLUMN`, applied newest-first. Effects the
-//! grammar cannot invert (data backfills, the 0006 rename rebuild) are
-//! the caller's [`ExtraStrip`]s. Adding a migration therefore needs
+//! `ALTER TABLE … DROP COLUMN`, every plain `ALTER TABLE … RENAME TO`
+//! becomes the name-swap inverse, applied newest-first. Effects the
+//! grammar cannot invert (data backfills, column renames) are the
+//! caller's [`ExtraStrip`]s. Adding a migration therefore needs
 //! **zero fixture edits**: its objects land in the derived strips
 //! automatically, and the `rewind_table_covers_the_ledger` canary
 //! fails loudly if a statement shape falls outside the grammar.
@@ -45,15 +46,19 @@ pub struct ExtraStrip {
 }
 
 /// The 0006 rename rebuild (`CREATE TABLE sync_status_new … RENAME TO
-/// sync_status`) leaves a per-board-shaped table under the 0001
-/// singleton's name; no derived strip can see the rename. Any rewind to
-/// a target below 0006 appends these steps to restore the legacy
-/// singleton so the replayed 0006 backfill (`… JOIN sync_status ON
-/// s.id = 1`) finds the shape it was written against.
+/// sync_status`) puts a per-board-shaped table under the 0001
+/// singleton's name. The rename itself inverts mechanically (the
+/// derived strip renames the rebuilt table BACK to `sync_status_new`),
+/// but a rewind to a target below 0006 still needs the 0001 singleton
+/// itself so the replayed 0006 backfill (`… JOIN sync_status ON
+/// s.id = 1`) finds the shape it was written against: these steps drop
+/// the rename inverse's residual and restore the legacy singleton.
 pub const LEGACY_SYNC_STATUS_SINGLETON: &[ExtraStrip] = &[
     ExtraStrip {
-        sql: "DROP TABLE IF EXISTS sync_status",
-        why: "0006 renamed the rebuilt per-board table over the singleton's name",
+        sql: "DROP TABLE IF EXISTS sync_status_new",
+        why: "the rename inverse's residual — the derived strips renamed \
+              0006's rebuilt table back to `sync_status_new` (IF EXISTS \
+              keeps this a no-op for a ledger where the inverse did not run)",
     },
     ExtraStrip {
         sql: "CREATE TABLE sync_status (\
@@ -138,9 +143,16 @@ enum Parsed {
     /// ADD inverses, and the canary counts it unstrippable (the
     /// rewinding fixture restores the column via an [`ExtraStrip`]).
     DropColumn { table: String, column: String },
+    /// `ALTER TABLE <from> RENAME TO <to>` — inverted by the plain
+    /// name-swap (`ALTER TABLE <to> RENAME TO <from>`): sqlite
+    /// rewrites no rows and follower objects follow automatically, so
+    /// the pure name change is the one ALTER the derivation undoes
+    /// losslessly (0034's carrier; 0006's rename inverts the same
+    /// way).
+    RenameTable { from: String, to: String },
     /// A statement the grammar recognizes but cannot invert (data
-    /// backfills, renames): skipped by the derivation, reported by the
-    /// ledger canary so rewinding fixtures know to supply an
+    /// backfills, column renames): skipped by the derivation, reported
+    /// by the ledger canary so rewinding fixtures know to supply an
     /// [`ExtraStrip`].
     Unstrippable,
 }
@@ -208,7 +220,20 @@ fn parse_statement(statement: &str) -> Option<Parsed> {
             column: unquote(tokens[column_index]),
         });
     }
+    if head(&["ALTER", "TABLE"])
+        && upper.get(3).map(String::as_str) == Some("RENAME")
+        && upper.get(4).map(String::as_str) == Some("TO")
+        && upper.len() >= 6
+    {
+        return Some(Parsed::RenameTable {
+            from: unquote(tokens[2]),
+            to: unquote(tokens[5]),
+        });
+    }
     if head(&["ALTER", "TABLE"]) && upper.iter().any(|t| t == "RENAME") {
+        // Every other RENAME shape — `RENAME COLUMN c TO n`, a bare
+        // target-less RENAME — stays unstrippable (recognized-benign,
+        // never a guess).
         return Some(Parsed::Unstrippable);
     }
     if head(&["CREATE", "INDEX"])
@@ -262,6 +287,9 @@ fn mechanical_strips(target: i64) -> Vec<String> {
                     }
                     strips.push(format!("ALTER TABLE {table} DROP COLUMN {column}"));
                 }
+                Some(Parsed::RenameTable { from, to }) => {
+                    strips.push(format!("ALTER TABLE {to} RENAME TO {from}"));
+                }
                 Some(Parsed::DropColumn { .. } | Parsed::Unstrippable) | None => {}
             }
         }
@@ -307,7 +335,8 @@ mod tests {
     use super::*;
 
     /// The grammar classifies the invertible shapes (both spellings of
-    /// `ADD COLUMN`, the `IF NOT EXISTS` table form, comment clutter).
+    /// `ADD COLUMN`, the `IF NOT EXISTS` table form, the plain
+    /// `RENAME TO` — 0006's rename and 0034's —, comment clutter).
     #[test]
     fn parses_the_invertible_shapes() {
         assert_eq!(
@@ -336,18 +365,42 @@ mod tests {
                 column: "ck_membership".to_owned()
             })
         );
+        // The plain table rename is invertible from/to (relocated from
+        // `classifies_unstrippable_shapes` when 0034 taught the
+        // grammar the name-swap inverse; AGENTS §5's never-weaken law
+        // — relocation plus a stricter pin).
+        assert_eq!(
+            parse_statement("ALTER TABLE sync_status_new RENAME TO sync_status"),
+            Some(Parsed::RenameTable {
+                from: "sync_status_new".to_owned(),
+                to: "sync_status".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse_statement("ALTER TABLE sync_metadata RENAME TO validators"),
+            Some(Parsed::RenameTable {
+                from: "sync_metadata".to_owned(),
+                to: "validators".to_owned(),
+            })
+        );
     }
 
     /// The known benign shapes classify unstrippable, never
-    /// unrecognized: renames, data backfills, plain drops — including
-    /// the `ALTER TABLE … DROP [COLUMN]` shape 0033 introduced (the
-    /// grammar recognizes it so rewinding fixtures know to supply the
-    /// column-restoring [`ExtraStrip`]s; a derived strip cannot restore
-    /// dropped data).
+    /// unrecognized: data backfills, plain drops, and every RENAME
+    /// shape that is not the invertible plain `RENAME TO` (the column
+    /// rename and the bare target-less form — recognized-benign, never
+    /// a guess) — including the `ALTER TABLE … DROP [COLUMN]` shape
+    /// 0033 introduced (the grammar recognizes it so rewinding fixtures
+    /// know to supply the column-restoring [`ExtraStrip`]s; a derived
+    /// strip cannot restore dropped data).
     #[test]
     fn classifies_unstrippable_shapes() {
         assert_eq!(
-            parse_statement("ALTER TABLE sync_status_new RENAME TO sync_status"),
+            parse_statement("ALTER TABLE tasks RENAME COLUMN title TO heading"),
+            Some(Parsed::Unstrippable)
+        );
+        assert_eq!(
+            parse_statement("ALTER TABLE tasks RENAME"),
             Some(Parsed::Unstrippable)
         );
         assert_eq!(
@@ -453,24 +506,28 @@ mod tests {
         // The known unstrippable carriers, pinned so a grammar widening
         // that silently stops flagging them is visible: 0001's seed
         // row, 0003/0005/0009/0021's data backfills, 0016's head row,
-        // 0006's rename dance, 0032's habit-event index (the stage-1
-        // plan's D-RW — a planned, cited edit; the CREATE INDEX
-        // classifies Unstrippable and rewinding fixtures need no
-        // ExtraStrip for it, the derived DROP TABLEs take the index
-        // with its table), 0033's eight (four UPDATE backfills + the
-        // four forced DROP COLUMNs of the time-storage unification's
-        // D-c3 — a planned, cited edit; the stage-1 plan's `(33, 4)`
-        // named the drops only, the canary's ledger-wide count includes
-        // the backfills; a fixture rewinding past 33 restores the
-        // dropped columns schema-only via [`TIME_STORAGE_DROPPED_COLUMNS`],
-        // the stage-1 plan D-c3.3).
+        // 0032's habit-event index (the stage-1 plan's D-RW — a
+        // planned, cited edit; the CREATE INDEX classifies Unstrippable
+        // and rewinding fixtures need no ExtraStrip for it, the derived
+        // DROP TABLEs take the index with its table), 0033's eight
+        // (four UPDATE backfills + the four forced DROP COLUMNs of the
+        // time-storage unification's D-c3 — a planned, cited edit; the
+        // stage-1 plan's `(33, 4)` named the drops only, the canary's
+        // ledger-wide count includes the backfills; a fixture rewinding
+        // past 33 restores the dropped columns schema-only via
+        // [`TIME_STORAGE_DROPPED_COLUMNS`], the stage-1 plan D-c3.3).
+        // 0006's count dropped `(6, 3)` → `(6, 2)` when 0034 taught the
+        // grammar the plain-rename inverse (its RENAME stopped being
+        // unstrippable; the CREATE + INSERT..SELECT pair stays) — a
+        // planned, cited edit; 0034 itself adds NO carrier (ADD COLUMN
+        // and RENAME TO are both invertible now).
         assert_eq!(
             unstrippable,
             vec![
                 (1, 2),
                 (3, 1),
                 (5, 1),
-                (6, 3),
+                (6, 2),
                 (9, 1),
                 (16, 1),
                 (21, 1),
@@ -480,6 +537,23 @@ mod tests {
             "the ledger's unstrippable-statement carriers changed; every \
              fixture rewinding past these versions needs its ExtraStrip \
              list re-checked"
+        );
+    }
+
+    /// The derived strips invert a table rename (0034's pair — the
+    /// module's "adding a migration needs zero fixture edits" law):
+    /// the list for a target just below 0034 is exactly the ADD
+    /// inverse and the name-swap, newest-first. The name-swap text is
+    /// pinned verbatim — a from/to swap would silently rewind wrong
+    /// (the rebuilt names would collide with the replayed CREATE).
+    #[test]
+    fn derivation_inverts_a_table_rename() {
+        assert_eq!(
+            mechanical_strips(33),
+            vec![
+                "ALTER TABLE habits DROP COLUMN ck_board".to_owned(),
+                "ALTER TABLE validators RENAME TO sync_metadata".to_owned(),
+            ],
         );
     }
 

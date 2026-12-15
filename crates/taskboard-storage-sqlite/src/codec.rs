@@ -367,14 +367,14 @@ pub fn sync_phase_from_columns(
     SyncPhase::parse_text_form(phase, last_error).ok_or(CodecError)
 }
 
-/// The stored `sync_metadata.key` form (identical to the serde wire
+/// The stored `validators.key` form (identical to the serde wire
 /// form, [`ValidatorKey::text_form`]).
 #[must_use]
 pub fn validator_key_to_text(key: &ValidatorKey) -> String {
     key.text_form()
 }
 
-/// Parses a `sync_metadata.key`.
+/// Parses a `validators.key`.
 ///
 /// # Errors
 ///

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT key, etag, last_modified FROM sync_metadata ORDER BY key",
+  "query": "SELECT key, etag, last_modified FROM validators ORDER BY key",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "sync_metadata",
+            "table": "validators",
             "name": "key"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "sync_metadata",
+            "table": "validators",
             "name": "etag"
           }
         }
@@ -31,7 +31,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "sync_metadata",
+            "table": "validators",
             "name": "last_modified"
           }
         }
@@ -46,5 +46,5 @@
       true
     ]
   },
-  "hash": "bd175e9bb6ddf2b87936e5190d4ad1d1a3d056901e0f0026d9821c0e6a3fdef9"
+  "hash": "1337ab1c5c8117a62586711cb7d94503729ab0c2c8047d6f718342afaf8b1845"
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM validators\n               WHERE key = 'boards'\n                  OR key IN (SELECT 'stacks:' || remote_board_id FROM boards WHERE id = ?1)\n                  OR key IN (SELECT 'archived_stacks:' || remote_board_id FROM boards WHERE id = ?1)\n                  OR key IN (\n                      SELECT 'stacks:files:' || remote_files_id FROM boards\n                      WHERE id = ?1 AND remote_files_id IS NOT NULL\n                  )\n                  OR key IN (\n                      SELECT 'archived_stacks:files:' || remote_files_id FROM boards\n                      WHERE id = ?1 AND remote_files_id IS NOT NULL\n                  )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "86be1f66d83a5cbbc27821ac6ddccc99d148cd6f7e8f0631f624ef81aaf7386e"
+}

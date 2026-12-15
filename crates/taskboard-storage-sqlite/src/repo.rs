@@ -202,10 +202,9 @@ struct OutboxRow {
     queued_at: DateTime<Utc>,
 }
 
-/// Raw `sync_metadata` row. The table stores the validator bundles; the
-/// `sync_metadata` name predates the domain's `ValidatorKey` naming and
-/// stays for migration immutability (ADR 0005: shipped migrations are
-/// immutable).
+/// Raw `validators` row (0034 renamed the table away from
+/// `sync_metadata`, retiring the #140 name mismatch — the struct's
+/// already-correct name now matches its table verbatim).
 struct ValidatorRow {
     key: String,
     etag: Option<String>,
@@ -863,6 +862,7 @@ struct HabitRow {
 
     ck_scheduled_days: Option<String>,
     ck_reminder: Option<String>,
+    ck_board: Option<String>,
     ck_deleted: String,
     deleted: bool,
     continued_from: Option<String>,
@@ -1001,11 +1001,14 @@ fn decode_habit(
                 .as_deref()
                 .unwrap_or("1970-01-01T00:00:00+00:00"),
         )?,
-        // Chunk-1 compile carrier only (#1766 CC-1): the real wiring is
-        // chunk 2's `ck_board` column (migration 0033, the same
-        // COALESCE shape); until it lands the stamp decodes to the
-        // epoch placeholder (never-written), losing every board duel.
-        board: decode::clock("1970-01-01T00:00:00+00:00")?,
+        // The COALESCE'd column: absent = the epoch (never written) —
+        // a pre-0034 row loses every board duel alike (parent D7's
+        // leniency: the epoch stamp never wins a rank).
+        board: decode::clock(
+            row.ck_board
+                .as_deref()
+                .unwrap_or("1970-01-01T00:00:00+00:00"),
+        )?,
         deleted: decode::clock(&row.ck_deleted)?,
     };
     let continued_from = row
@@ -2074,7 +2077,7 @@ impl SqliteTaskRepository {
 
         let validator_rows = sqlx::query_as!(
             ValidatorRow,
-            r#"SELECT key, etag, last_modified FROM sync_metadata ORDER BY key"#
+            r#"SELECT key, etag, last_modified FROM validators ORDER BY key"#
         )
         .fetch_all(&mut *tx)
         .await
@@ -2226,6 +2229,7 @@ impl SqliteTaskRepository {
 
                       COALESCE(ck_scheduled_days, '1970-01-01T00:00:00+00:00') AS ck_scheduled_days,
                       COALESCE(ck_reminder, '1970-01-01T00:00:00+00:00') AS ck_reminder,
+                      COALESCE(ck_board, '1970-01-01T00:00:00+00:00') AS ck_board,
                       ck_deleted,
                       deleted as "deleted: bool", continued_from, au_by,
                       pause_from, pause_until
@@ -3594,9 +3598,9 @@ async fn execute_batch(
                          anchor_time, anchor_day, paused_until, scheduled_days, reminder,
                          ck_title, ck_target, ck_order, ck_anchor_time, ck_description,
                          ck_anchor_day, ck_paused_until, ck_scheduled_days, ck_reminder,
-                         ck_deleted, deleted, continued_from, au_by,
+                         ck_board, ck_deleted, deleted, continued_from, au_by,
                          pause_from, pause_until)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(habit_id) DO UPDATE SET
                        board_id = excluded.board_id,
                        title = excluded.title,
@@ -3617,6 +3621,7 @@ async fn execute_batch(
                        ck_paused_until = excluded.ck_paused_until,
                        ck_scheduled_days = excluded.ck_scheduled_days,
                        ck_reminder = excluded.ck_reminder,
+                       ck_board = excluded.ck_board,
                        ck_deleted = excluded.ck_deleted,
                        deleted = excluded.deleted,
                        continued_from = excluded.continued_from,
@@ -3649,6 +3654,7 @@ async fn execute_batch(
             habit.clocks.paused_until.to_rfc3339(),
             habit.clocks.scheduled_days.to_rfc3339(),
             habit.clocks.reminder.to_rfc3339(),
+            habit.clocks.board.to_rfc3339(),
             habit.clocks.deleted.to_rfc3339(),
             habit.deleted,
             habit
@@ -3838,7 +3844,7 @@ async fn execute_batch(
 
     for (key, validators) in validator_upserts {
         sqlx::query!(
-            r#"INSERT INTO sync_metadata (key, etag, last_modified) VALUES (?, ?, ?)
+            r#"INSERT INTO validators (key, etag, last_modified) VALUES (?, ?, ?)
                    ON CONFLICT(key) DO UPDATE SET
                        etag = excluded.etag,
                        last_modified = excluded.last_modified"#,
@@ -4214,7 +4220,7 @@ async fn execute_batch(
         // 4. The sync validators (mandatory: warm validators would let the
         // next conditional pull 304 and never re-materialize the board).
         sqlx::query!(
-            r#"DELETE FROM sync_metadata
+            r#"DELETE FROM validators
                WHERE key = 'boards'
                   OR key IN (SELECT 'stacks:' || remote_board_id FROM boards WHERE id = ?1)
                   OR key IN (SELECT 'archived_stacks:' || remote_board_id FROM boards WHERE id = ?1)

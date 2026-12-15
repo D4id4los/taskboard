@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO validators (key, etag, last_modified) VALUES (?, ?, ?)\n                   ON CONFLICT(key) DO UPDATE SET\n                       etag = excluded.etag,\n                       last_modified = excluded.last_modified",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "4061edd18635624609faff29d4e4240795074fcbbcea8c01f0b76de89e8d3465"
+}

@@ -112,15 +112,17 @@ async fn tasks_schema_matches_the_task_fields_manifest() {
     db.close().await;
 }
 
-/// The 0033 column sets are pinned exactly (the stage-1 plan's
+/// The 0034 column sets are pinned exactly (the stage-1 plan's
 /// catalogue #3): the stamp pairs on the entry tables, the pause legs
-/// on habits, the journaling instant replacing the stored-window
-/// triple, and the text at-instant replacing the epoch column — no
-/// extras, no leftovers (the `paused_until`/`pause_until` near-name
-/// collision is deliberate and ruled; this pin is the typo net).
+/// on habits, the board stamp, the journaling instant replacing the
+/// stored-window triple, the text at-instant replacing the epoch
+/// column, and the renamed `validators` set — no extras, no leftovers
+/// (the `paused_until`/`pause_until` near-name collision is deliberate
+/// and ruled; this pin is the typo net). The name tracks the newest
+/// migration exactly like `connect.rs`'s applied-count literal.
 #[tokio::test]
-#[allow(clippy::too_many_lines)] // five pinned column sets are the pin's substance
-async fn migration_0033_column_sets_are_pinned() {
+#[allow(clippy::too_many_lines)] // six pinned column sets are the pin's substance
+async fn migration_0034_column_sets_are_pinned() {
     // The table-name probe (the PRAGMA argument cannot bind; the
     // allowlist guard is the audit).
     async fn columns(pool: &SqlitePool, table: &str) -> BTreeSet<String> {
@@ -200,6 +202,7 @@ async fn migration_0033_column_sets_are_pinned() {
             "ck_paused_until".into(),
             "ck_scheduled_days".into(),
             "ck_reminder".into(),
+            "ck_board".into(),
             "ck_deleted".into(),
             "deleted".into(),
             "continued_from".into(),
@@ -238,6 +241,20 @@ async fn migration_0033_column_sets_are_pinned() {
             "au_by".into(),
         ]),
     );
+    // The 0034 rename retires the `sync_metadata` mismatch (#140): the
+    // validator set is exact, and the legacy name is gone from the
+    // schema entirely.
+    assert_eq!(
+        columns(&pool, "validators").await,
+        BTreeSet::from(["key".into(), "etag".into(), "last_modified".into()]),
+    );
+    let legacy_tables: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sync_metadata'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("sqlite_master probe");
+    assert_eq!(legacy_tables.0, 0, "sync_metadata is renamed away");
     pool.close().await;
     db.close().await;
 }

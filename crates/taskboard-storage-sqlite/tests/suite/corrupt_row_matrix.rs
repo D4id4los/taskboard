@@ -504,7 +504,7 @@ async fn entity_abort_validator_row_names_the_table_without_a_row_key() {
         .expect("seed validator");
     corrupt(
         &mut db,
-        "UPDATE sync_metadata SET key = 'garbage' WHERE key = 'boards'",
+        "UPDATE validators SET key = 'garbage' WHERE key = 'boards'",
         "boards".to_owned(),
     )
     .await;
