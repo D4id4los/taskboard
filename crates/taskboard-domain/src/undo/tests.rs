@@ -1232,7 +1232,11 @@ fn create_habit_undo_after_log_keeps_the_log() {
 // ---- the record-time dynamic refusals (§7) ------------------------------
 
 #[test]
-fn an_adjust_that_closes_an_open_entry_journals_not_undoable() {
+fn a_closing_adjust_journals_pre_images_for_the_verbatim_inverse() {
+    // The D23 close-end fence is RETIRED (chunk 2, D-e9/D-e12; ADR 0017
+    // amended): a closing adjust journals its PreImages like any other
+    // adjust, and the undo restores the open row verbatim (the
+    // end-to-end pin is `us4_s3_undo_of_a_closing_adjust_restores_the_open_row`).
     let mut h = Harness::new();
     let board = h.board();
     let stack = h.stack(board);
@@ -1250,7 +1254,6 @@ fn an_adjust_that_closes_an_open_entry_journals_not_undoable() {
         .find(|entry| entry.end.is_none())
         .expect("open entry")
         .id;
-    let before = h.journal.entries.len();
     let closing_end = ts(h.now + 60);
     h.exec(&StateCommand::AdjustTimeEntry {
         id: entry_id,
@@ -1260,20 +1263,10 @@ fn an_adjust_that_closes_an_open_entry_journals_not_undoable() {
     })
     .expect("accepted (the adjust itself is legal)");
     let entry = h.journal.entries.last().unwrap();
-    assert_eq!(
-        entry.facts,
-        UndoFacts::NotUndoable(NotUndoableReason::TrackingSurface),
-        "the close is refused at record time (D23)"
+    assert!(
+        matches!(entry.facts, UndoFacts::PreImages { .. }),
+        "the closing adjust journals its pre-images (the fence is gone)"
     );
-    let head = h.journal.head;
-    assert!(matches!(
-        h.exec(&StateCommand::Undo),
-        Err(CommandError::TargetNotUndoable(
-            NotUndoableReason::TrackingSurface
-        ))
-    ));
-    assert_eq!(h.journal.head, head, "the refusal never moved the head");
-    assert_eq!(h.journal.entries.len(), before + 1);
     assert!(
         h.disk.tracking.entries[&entry_id].end.is_some(),
         "the closed end stands"
@@ -6315,6 +6308,236 @@ fn restore_time_entry_undo_re_deletes_the_restored_row() {
         h.disk.tracking.entries.contains_key(&entry_id),
         "the redo re-materialized the row"
     );
+}
+
+#[test]
+fn undo_of_a_reopen_restores_the_closed_row_exactly() {
+    // US-4/AC-1: the reopen's undo restores the target row byte-exact —
+    // values AND stamps; the close-all row's closure is a separate fact
+    // the undo never resurrects (US-4/S2).
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    let CommandOutcome::HabitCreated(habit) = h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "Stretch".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("habit created")
+    else {
+        panic!("expected HabitCreated");
+    };
+    let CommandOutcome::TrackingStarted { entry: opened, .. } = h
+        .exec(&StateCommand::StartTracking {
+            task,
+            kind: crate::tracking::TimeEntryKind::Work,
+        })
+        .expect("tracking started")
+    else {
+        panic!("expected TrackingStarted");
+    };
+    // The habit start closes the task runner (a close-all row the
+    // reopen below will also not resurrect).
+    let CommandOutcome::HabitTrackingStarted {
+        entry: habit_open, ..
+    } = h
+        .exec(&StateCommand::StartHabitTracking { habit })
+        .expect("habit tracking started")
+    else {
+        panic!("expected HabitTrackingStarted");
+    };
+    let closed_before_reopen = h.disk.tracking.entries[&opened.id].clone();
+    // Reopen: the habit runner closes, the task row reopens. The
+    // habit runner's CLOSURE is the separate fact the undo must leave
+    // standing (captured post-reopen).
+    h.exec(&StateCommand::ReopenTimeEntry { id: opened.id })
+        .expect("reopened");
+    assert!(h.disk.tracking.entries[&opened.id].end.is_none());
+    assert!(h.disk.habits.time_log[&habit_open.id].end.is_some());
+    let habit_closed_by_reopen = h.disk.habits.time_log[&habit_open.id].clone();
+    h.exec(&StateCommand::Undo).expect("undone");
+    // Byte-exact: the target row is the pre-reopen closed fact —
+    // values, `updated_at`, and stamps alike.
+    assert_eq!(
+        h.disk.tracking.entries.get(&opened.id),
+        Some(&closed_before_reopen),
+        "the undo restores the closed row exactly (stamps included)"
+    );
+    // The close-all row's closure stands: undoing the reopen never
+    // resurrects the habit runner (US-4/S2) — the closure is a
+    // separate fact.
+    assert_eq!(
+        h.disk.habits.time_log.get(&habit_open.id),
+        Some(&habit_closed_by_reopen),
+        "the close-all closure is a separate fact the undo leaves standing"
+    );
+    // Redo re-plans the journaled intent (the reopen again).
+    h.exec(&StateCommand::Redo {
+        consent: RedoConsent::None,
+    })
+    .expect("the reopen redoes");
+    assert!(h.disk.tracking.entries[&opened.id].end.is_none());
+    assert!(h.disk.habits.time_log[&habit_open.id].end.is_some());
+}
+
+#[test]
+fn undo_of_a_reopen_habit_entry_restores_exactly() {
+    // The habit-log twin of the reopen undo: byte-exact restore through
+    // the verbatim verb.
+    let mut h = Harness::new();
+    let board = h.board();
+    let CommandOutcome::HabitCreated(habit) = h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "Stretch".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("habit created")
+    else {
+        panic!("expected HabitCreated");
+    };
+    let CommandOutcome::HabitTrackingStarted { entry: opened, .. } = h
+        .exec(&StateCommand::StartHabitTracking { habit })
+        .expect("habit tracking started")
+    else {
+        panic!("expected HabitTrackingStarted");
+    };
+    h.exec(&StateCommand::StopHabitTracking { habit })
+        .expect("stopped");
+    let closed_before_reopen = h.disk.habits.time_log[&opened.id].clone();
+    h.exec(&StateCommand::ReopenHabitTimeEntry { id: opened.id })
+        .expect("reopened");
+    assert!(h.disk.habits.time_log[&opened.id].end.is_none());
+    h.exec(&StateCommand::Undo).expect("undone");
+    assert_eq!(
+        h.disk.habits.time_log.get(&opened.id),
+        Some(&closed_before_reopen),
+        "the undo restores the closed habit row exactly (stamps included)"
+    );
+}
+
+#[test]
+fn a_reopened_entry_edited_since_refuses_the_reopen_undo() {
+    // The reopen inverse's checked scope is the row's `updated_at`
+    // (chunk 2, D-e9): a value edit between the reopen and its undo
+    // moved a fact, and the edit's own mask undo re-stamps — the
+    // reopen's restore would clobber that fact, so it refuses typed
+    // (the `a_logged_entry_adjusted_since_refuses_the_log_time_undo`
+    // twin; never a silent clobber).
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    let CommandOutcome::TrackingStarted { entry: opened, .. } = h
+        .exec(&StateCommand::StartTracking {
+            task,
+            kind: crate::tracking::TimeEntryKind::Work,
+        })
+        .expect("tracking started")
+    else {
+        panic!("expected TrackingStarted");
+    };
+    h.exec(&StateCommand::StopTracking).expect("stopped");
+    h.exec(&StateCommand::ReopenTimeEntry { id: opened.id })
+        .expect("reopened");
+    h.exec(&StateCommand::AdjustTimeEntry {
+        id: opened.id,
+        start: Some(ts(400)),
+        end: None,
+        kind: None,
+    })
+    .expect("edited after the reopen");
+    // The later edit undoes first (its mask inverse re-stamps the row
+    // — that fresh stamp is exactly what the reopen's guard reads).
+    h.exec(&StateCommand::Undo).expect("the edit undoes");
+    let err = h.exec(&StateCommand::Undo);
+    assert!(matches!(
+        err,
+        Err(CommandError::TargetNoLongerInvertible {
+            field: UndoField::UpdatedAt,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn us4_s3_undo_of_a_closing_adjust_restores_the_open_row() {
+    // The D23 close-end fence is retired (chunk 2, D-e9/D-e12): the
+    // closing adjust journals PreImages and its inverse restores the
+    // open row verbatim — the pre-adjust stamps, never a re-stamp.
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    let CommandOutcome::TrackingStarted { entry: opened, .. } = h
+        .exec(&StateCommand::StartTracking {
+            task,
+            kind: crate::tracking::TimeEntryKind::Work,
+        })
+        .expect("tracking started")
+    else {
+        panic!("expected TrackingStarted");
+    };
+    let open_before_adjust = h.disk.tracking.entries[&opened.id].clone();
+    let started_at = h.disk.tracking.entries[&opened.id].start;
+    h.exec(&StateCommand::AdjustTimeEntry {
+        id: opened.id,
+        start: None,
+        end: Some(started_at + chrono::TimeDelta::try_hours(1).expect("1 h is representable")),
+        kind: None,
+    })
+    .expect("the adjust closed the open entry");
+    assert!(h.disk.tracking.entries[&opened.id].end.is_some());
+    h.exec(&StateCommand::Undo).expect("undone");
+    // The open row restored exact: `end = None`, the pre-adjust row
+    // byte-identical (a re-stamp would forge a different fact, #900).
+    assert_eq!(
+        h.disk.tracking.entries.get(&opened.id),
+        Some(&open_before_adjust),
+        "the closing adjust's undo restores the open row verbatim"
+    );
+}
+
+#[test]
+fn start_stop_tracking_stay_refused_with_the_reworded_reason() {
+    // The composite fence keeps its serde-stable variant (chunk 2,
+    // D-e12): the refusal is typed on the stored journal fact.
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    for command in [
+        StateCommand::StartTracking {
+            task,
+            kind: crate::tracking::TimeEntryKind::Work,
+        },
+        StateCommand::StopTracking,
+    ] {
+        let start_len = h.journal.entries.len();
+        h.exec(&command).expect("the composite plans");
+        let entry = h
+            .journal
+            .entries
+            .get(start_len)
+            .expect("the composite journaled");
+        assert!(matches!(
+            entry.facts,
+            crate::journal::UndoFacts::NotUndoable(
+                crate::journal::NotUndoableReason::TrackingSurface
+            )
+        ));
+        let err = h.exec(&StateCommand::Undo).expect_err("the head refuses");
+        assert!(matches!(
+            err,
+            CommandError::TargetNotUndoable(crate::journal::NotUndoableReason::TrackingSurface)
+        ));
+    }
 }
 
 #[test]

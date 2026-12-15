@@ -495,18 +495,22 @@ pub enum StateCommand {
         kind: crate::tracking::TimeEntryKind,
     },
     /// Adjust an entry's span. Each field is a *change mask*: `None` =
-    /// unchanged; there is deliberately no way to clear an `end` (a
-    /// history edit can never resurrect a running timer — ADR 0017).
-    /// Setting an end on an open entry closes it. The resulting span
-    /// must validate; a mask naming only unchanged values is the
-    /// accepted no-op. Entries of soft-deleted tasks stay adjustable
-    /// (history outlives the task).
+    /// unchanged; there is deliberately no way to clear an `end` — a
+    /// *history edit* never resurrects a running timer (ADR 0017, the
+    /// surviving law; the structural asymmetry is dead since the
+    /// reopen verbs, the 2026-12-15 amendment note). Setting an end on
+    /// an open entry closes it. The resulting span must validate; a
+    /// mask naming only unchanged values is the accepted no-op.
+    /// Entries of soft-deleted tasks stay adjustable (history outlives
+    /// the task).
     AdjustTimeEntry {
         /// The entry to adjust.
         id: crate::ids::TimeEntryId,
         /// New start, or unchanged.
         start: Option<chrono::DateTime<chrono::Utc>>,
-        /// New end, or unchanged. `None` never *clears* an end.
+        /// New end, or unchanged. `None` never *clears* an end — only
+        /// the reopen verbs do (the sanctioned resurrection, ADR 0017
+        /// amended).
         end: Option<chrono::DateTime<chrono::Utc>>,
         /// New kind, or unchanged — the same change-mask semantics: the
         /// retroactive marking/remarking of history (`None` = unchanged;
@@ -520,6 +524,34 @@ pub enum StateCommand {
     DeleteTimeEntry {
         /// The entry to delete.
         id: crate::ids::TimeEntryId,
+    },
+    /// Reopen one closed task time entry (the time-storage round's
+    /// resurrection verb, parent D9; UX US-1): its stamped end clears
+    /// (`end = None` with a **fresh** `end_stamp` — the
+    /// tombstone-per-field law, D8's reopen clause) and the entry
+    /// becomes the running timer. Every open entry of BOTH families
+    /// (task **and** habit) closes at the same engine `now` first —
+    /// the [`StateCommand::StartTracking`] close-all law, R-5; the
+    /// target cannot be among them (an already-open target is the
+    /// typed no-op, the idempotent-repeat law). An id naming no entry
+    /// is the accepted no-op (the [`StateCommand::DeleteTimeEntry`]
+    /// absent law: a synced fold may have removed the row underneath
+    /// the selector). The undo inverse restores the closed row exactly
+    /// — values AND stamps — through the synthesis-only
+    /// [`StateCommand::RestoreTimeEntryVerbatim`]; the close-all rows'
+    /// closures are separate facts the undo never resurrects.
+    ReopenTimeEntry {
+        /// The closed entry to reopen.
+        id: crate::ids::TimeEntryId,
+    },
+    /// The habit-side twin of [`StateCommand::ReopenTimeEntry`] (UX
+    /// US-2; there is no GUI list surface for habit time entries — the
+    /// CLI is the path): the same close-all across families, the same
+    /// fresh `end_stamp`, the same undo posture through
+    /// [`StateCommand::RestoreHabitTimeEntryVerbatim`].
+    ReopenHabitTimeEntry {
+        /// The closed habit time entry to reopen.
+        id: crate::ids::HabitTimeEntryId,
     },
     /// Pause (until = `Some`) or resume (`until = None`) a recurring
     /// series (issue #506, D-C10): the covered members — on or before
@@ -672,6 +704,30 @@ pub enum StateCommand {
     RestoreHabitEvent {
         /// The verbatim row to restore.
         event: crate::habit_event::HabitEvent,
+    },
+    /// Restore one task time entry row **verbatim** — values AND
+    /// field stamps, nothing re-derived (the #900 verbatim law at row
+    /// grain: a re-stamp would forge a different stored fact).
+    /// Synthesis-only (the [`StateCommand::RestoreHabitEvent`]
+    /// catalogue posture — planned by the undo machinery, never a
+    /// UI/CLI surface): the reopen's undo inverse and the
+    /// close-by-adjust inverse ride it, because neither the
+    /// [`StateCommand::AdjustTimeEntry`] mask (structurally cannot
+    /// express "clear an end") nor a re-planned
+    /// [`StateCommand::ReopenTimeEntry`] (would mint a fresh stamp)
+    /// can restore the pre-row byte-exactly. The row-present guard is
+    /// an update-restore posture: the payload rewrites a row that
+    /// exists.
+    RestoreTimeEntryVerbatim {
+        /// The verbatim row to restore (stamps included).
+        entry: Box<crate::tracking::TimeEntry>,
+    },
+    /// The habit-side twin of [`StateCommand::RestoreTimeEntryVerbatim`]
+    /// (the reopen's undo inverse over `app.habits.time_log`; the same
+    /// verbatim law, the same synthesis-only catalogue posture).
+    RestoreHabitTimeEntryVerbatim {
+        /// The verbatim row to restore (stamps included).
+        entry: Box<crate::habit_time::HabitTimeEntry>,
     },
     /// Pause a habit through an inclusive local date (the
     /// `PauseSeries` twin, issue #958): covered windows are transparent

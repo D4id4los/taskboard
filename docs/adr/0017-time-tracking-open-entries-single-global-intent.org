@@ -69,3 +69,17 @@ end field is unterminated.
 - Fences (backlog, vocabulary reserved): tracker task type, respite
   marking, per-user attribution (Wave 4), break reminders, pomodoro,
   today-view totals section, task-detail history list.
+
+* Amendment (2026-12-15, the time-storage unification chunk 2)
+
+Decision 4's asymmetry ("a history edit cannot resurrect a running
+timer") is dead: =ReopenTimeEntry= / =ReopenHabitTimeEntry= are the
+sanctioned resurrection verbs, and undoing a *closing adjust* is
+undoable via verbatim pre-image restore — the close-end undo fence
+retired with it. The law that survives is narrower and stands: an
+=AdjustTimeEntry= payload still offers no way to *clear* an end (the
+change mask has no clear leg) — a /history edit/ never clears an end;
+only the reopen verbs do. The single-global close-all intent (decision
+2) now also fronts the reopen verbs: reopening while another entry
+runs closes the runner at the same =now= (the =StartTracking=
+posture).
