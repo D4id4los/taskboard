@@ -105,6 +105,15 @@ pub struct Lane {
     /// Per-peer device-dir etag (the F6 filter one level up: the
     /// per-device subtree is re-listed only when its dir changed).
     device_dir_etags: BTreeMap<DeviceId, Etag>,
+    /// The moved-row derivation gate (#1766 W-6): the union of habit
+    /// keys ever seen in a pulled `habits` section for this board,
+    /// accumulated at pull (never shrunk — a pull folds only
+    /// etag-changed peers, so one whose fetched payloads carry no
+    /// habits section must not erase the gate). This is the publish
+    /// side's base-membership bound: the section document derives a
+    /// `Moved` row only for keys the gate holds, keeping the derived
+    /// set `O(habits ever on the board)`.
+    moved_base_keys: BTreeSet<String>,
     /// The board's files identity last seen while bound. Unbind is
     /// instantaneous at the state level and erases the binding, but
     /// the retirement duty still needs the remote uuid to address
@@ -124,6 +133,7 @@ impl Default for Lane {
             member_etags: BTreeMap::new(),
             snapshot_etag: None,
             device_dir_etags: BTreeMap::new(),
+            moved_base_keys: BTreeSet::new(),
             remote_uuid: None,
         }
     }
@@ -797,6 +807,15 @@ async fn pull_board<T: FilesTransport>(
         tracing::debug!(?board, rejected_rows, "board pull relayed with findings");
     }
     pulled.sections = fold_sections(&section_docs).merged;
+    // The moved-row gate's monotone accumulation (#1766 W-6b): the
+    // union of habit keys ever seen in a pulled `habits` section. A
+    // pull whose fetched payloads carry no habits section adds nothing
+    // and erases nothing.
+    if let Some(merged) = &pulled.sections
+        && let Some(rows) = &merged.sections.habits
+    {
+        lane.moved_base_keys.extend(rows.keys().cloned());
+    }
     lane.folded_once = true;
     report_pull(ctx, board, remote, &pulled, started).await;
     Ok(pulled)
@@ -1279,8 +1298,13 @@ async fn drain_board<T: FilesTransport>(
         written_at: ctx.clock.now(),
         entities: entries,
         sections: Some(
-            serde_json::to_value(sections_document(ctx, persisted, board))
-                .expect("sections serialize"),
+            serde_json::to_value(sections_document(
+                ctx,
+                persisted,
+                board,
+                &lane.moved_base_keys,
+            ))
+            .expect("sections serialize"),
         ),
         unknown: BTreeMap::new(),
     };
@@ -1501,8 +1525,13 @@ async fn snapshot_duty<T: FilesTransport>(
             unknown: folded.verbatim,
         },
         sections: Some(
-            serde_json::to_value(sections_document(ctx, persisted, board))
-                .expect("sections serialize"),
+            serde_json::to_value(sections_document(
+                ctx,
+                persisted,
+                board,
+                &lane.moved_base_keys,
+            ))
+            .expect("sections serialize"),
         ),
         unknown: BTreeMap::new(),
     };
@@ -1738,11 +1767,16 @@ fn reminder_sections(
 /// retention windows verbatim, keyed by domain UUIDs (D-BF9's sections
 /// leg; the fold unions across publishers by row clock). The per-card
 /// `tasks` section has no files home — app-only fields are entity
-/// slots there (the one lane).
+/// slots there (the one lane). `moved_base_keys` is the moved-row
+/// derivation gate (#1766 W-6): the lane's accumulated habit keys ever
+/// seen in a pulled `habits` section for this board — the publish
+/// side's stand-in for the merged document, which exists only at pull
+/// time.
 fn sections_document(
     ctx: &SyncContext,
     persisted: &PersistedState,
     board: BoardId,
+    moved_base_keys: &BTreeSet<String>,
 ) -> taskboard_domain::appdata::AppDataDocument {
     let author = AuthorId::from_uuid(ctx.identity.device_id.as_uuid());
     let now = ctx.clock.now();
@@ -1766,8 +1800,20 @@ fn sections_document(
         now,
         Some(author),
     );
-    let habits =
+    let mut habits =
         taskboard_domain::appdata::habits_for(&persisted.habits.habits, board, Some(author));
+    // The derived `Moved` rows (#1766 D6/W-6): a habit re-homed OFF
+    // this board whose key the gate holds leaves a `Moved` fact row in
+    // the source section — the files lane's bound stands in for the
+    // merged document (publish never sees peers' documents; the gate
+    // is fed by the pulls and bounds the derived set to O(habits ever
+    // on the board)).
+    habits.extend(taskboard_domain::appdata::moved_habit_records_for(
+        &persisted.habits.habits,
+        board,
+        moved_base_keys,
+        Some(author),
+    ));
     // The events cut-over (D-7 / Ruling D1's writer half): this build
     // emits the `habit-events` section and never the legacy
     // `habit-log` one (the slot stays `None`; the field survives
@@ -2062,7 +2108,12 @@ mod tests {
         state.habits.events.insert(event.id, event);
         let persisted = state.clone();
         let ctx = ctx(Arc::new(FixedState(state)), tx);
-        let document = sections_document(&ctx, &persisted, board());
+        let document = sections_document(
+            &ctx,
+            &persisted,
+            board(),
+            &std::collections::BTreeSet::new(),
+        );
         let sections = document.sections;
         assert_eq!(sections.habit_log, None, "the legacy lane never emits");
         let events = sections.habit_events.expect("the events lane emits");
@@ -2088,6 +2139,191 @@ mod tests {
             op: LocalOp::UpdateTask(task),
             queued_at: chrono::DateTime::<chrono::Utc>::MIN_UTC,
         }
+    }
+
+    // ---- chunk 3 (#1766): the moved-row derivation gate (W-6) --------------
+
+    /// A habit re-homed off the files board (the move leg's stored
+    /// shape): board elsewhere, a real placement stamp.
+    fn moved_habit() -> taskboard_domain::Habit {
+        taskboard_domain::Habit {
+            id: taskboard_domain::ids::HabitId::from_uuid(uuid::Uuid::from_u128(0x42)),
+            board: taskboard_domain::BoardId::from_uuid(uuid::Uuid::from_u128(0xB2)),
+            title: "water".into(),
+            description: String::new(),
+            target: taskboard_domain::HabitTarget::PerDay(
+                taskboard_domain::NonZeroCount::new(3).unwrap(),
+            ),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: taskboard_domain::HabitClocks::all(
+                chrono::DateTime::from_timestamp(1_000_000, 0).unwrap(),
+            ),
+            continued_from: None,
+            deleted: false,
+            by: None,
+
+            paused_until: None,
+            pause_span: None,
+        }
+    }
+
+    #[test]
+    fn files_lane_publishes_moved_row_from_retained_gate() {
+        let (tx, _rx) = mpsc::channel(1);
+        let mut state = PersistedState::default();
+        state.boards.insert(board(), files_bound_board());
+        let habit = moved_habit();
+        state.habits.habits.insert(habit.id, habit.clone());
+        let persisted = state.clone();
+        let ctx = ctx(Arc::new(FixedState(state)), tx);
+        // The gate holds the habit key: a pull once saw the habit's row
+        // in this board's habits section.
+        let gate: std::collections::BTreeSet<String> =
+            [habit.id.as_uuid().to_string()].into_iter().collect();
+        let document = sections_document(&ctx, &persisted, board(), &gate);
+        let rows = document.sections.habits.expect("the section emits");
+        let taskboard_domain::appdata::HabitRecord::Moved { to, clock, .. } =
+            &rows[&habit.id.as_uuid().to_string()]
+        else {
+            panic!("the source section derives the move fact");
+        };
+        assert_eq!(to.as_uuid(), uuid::Uuid::from_u128(0xB2));
+        assert_eq!(
+            *clock,
+            chrono::DateTime::from_timestamp(1_000_000, 0).unwrap()
+        );
+    }
+
+    #[test]
+    fn no_moved_emitted_without_base_row() {
+        let (tx, _rx) = mpsc::channel(1);
+        let mut state = PersistedState::default();
+        state.boards.insert(board(), files_bound_board());
+        let habit = moved_habit();
+        state.habits.habits.insert(habit.id, habit.clone());
+        let persisted = state.clone();
+        let ctx = ctx(Arc::new(FixedState(state)), tx);
+        // The gate lacking the key: a device that never saw the habit
+        // on this board derives nothing — the move fact reaches it via
+        // the target board's live row instead.
+        let document = sections_document(
+            &ctx,
+            &persisted,
+            board(),
+            &std::collections::BTreeSet::new(),
+        );
+        assert!(
+            document.sections.habits.is_none(),
+            "an ungated move fact never derives"
+        );
+    }
+
+    /// The W-6(b) monotone law at the accumulation site: a pull whose
+    /// fetched payloads carry no habits section never shrinks the gate
+    /// (peers fold only when etag-changed, so the gate is the durable
+    /// record of every habit key this board's section ever carried).
+    #[tokio::test]
+    async fn files_lane_gate_accumulates_across_pulls() {
+        let peer = DeviceId::parse("0193a1b2-c3d4-7cc9-8a2e-5f1e2d3c4b6b").expect("parses");
+        let fake = FakeFilesTransport::new();
+        fake.seed_dirs(&[
+            "taskboard",
+            "taskboard/boards",
+            &format!("taskboard/boards/{BOARD_UUID}"),
+            &format!("taskboard/boards/{BOARD_UUID}/devices"),
+            &format!("taskboard/boards/{BOARD_UUID}/devices/{peer}"),
+        ]);
+        let habit_key = uuid::Uuid::from_u128(0x42).to_string();
+        let snap_path = crate::cycle::rooted(&taskboard_sync_files::layout::board_snapshot_path(
+            BoardId::from_uuid(BOARD_UUID),
+            peer,
+            1,
+        ));
+        // Pull 1: the peer's snapshot carries a habits section with the
+        // habit's row (a tombstone — the gate reads keys, not shapes).
+        let with_habits = peer_snapshot(&peer, Some(&habit_key));
+        fake.seed_file(&snap_path, with_habits);
+        let (tx, _rx) = mpsc::channel(8);
+        let context = ctx(Arc::new(FixedState(PersistedState::default())), tx);
+        let mut lane = Lane::default();
+        pull_board(
+            &fake,
+            &context,
+            &mut lane,
+            board(),
+            BOARD_UUID,
+            std::time::Instant::now(),
+        )
+        .await
+        .expect("the pull runs");
+        assert!(
+            lane.moved_base_keys.contains(&habit_key),
+            "the gate gains the pulled key"
+        );
+        // Pull 2: the peer publishes a fresh snapshot whose sections
+        // carry no habits; the gate must hold (accumulate, never
+        // shrink). The fresh file's etag drives the re-fetch; the
+        // untouched snapshot-1 is etag-skipped.
+        let snap_path_2 = crate::cycle::rooted(&taskboard_sync_files::layout::board_snapshot_path(
+            BoardId::from_uuid(BOARD_UUID),
+            peer,
+            2,
+        ));
+        fake.seed_file(&snap_path_2, peer_snapshot(&peer, None));
+        pull_board(
+            &fake,
+            &context,
+            &mut lane,
+            board(),
+            BOARD_UUID,
+            std::time::Instant::now(),
+        )
+        .await
+        .expect("the second pull runs");
+        assert!(
+            lane.moved_base_keys.contains(&habit_key),
+            "a pull without a habits section never shrinks the gate"
+        );
+    }
+
+    /// One peer's board snapshot with an optional `habits` section row.
+    fn peer_snapshot(peer: &DeviceId, habit_key: Option<&str>) -> Vec<u8> {
+        let sections = taskboard_domain::appdata::AppDataDocument {
+            format: taskboard_domain::appdata::APPDATA_FORMAT,
+            board: taskboard_domain::ids::RemoteBoardId::files(BOARD_UUID),
+            sections: taskboard_domain::appdata::AppDataSections {
+                habits: habit_key.map(|key| {
+                    [(
+                        key.to_owned(),
+                        taskboard_domain::appdata::HabitRecord::Tombstone {
+                            clock: chrono::DateTime::from_timestamp(1_000_000, 0).unwrap(),
+                            by: None,
+                        },
+                    )]
+                    .into_iter()
+                    .collect()
+                }),
+                ..taskboard_domain::appdata::AppDataSections::default()
+            },
+            unknown: BTreeMap::new(),
+        };
+        let snapshot = BoardSnapshot {
+            format_version: TREE_FORMAT_VERSION,
+            device_id: *peer,
+            seq: 1,
+            written_at: chrono::DateTime::from_timestamp(1_000_000, 0).unwrap(),
+            state: SnapshotState {
+                entities: Vec::new(),
+                unknown: BTreeMap::new(),
+            },
+            sections: Some(serde_json::to_value(&sections).expect("sections serialize")),
+            unknown: BTreeMap::new(),
+        };
+        serde_json::to_vec(&snapshot).expect("snapshot serializes")
     }
 
     /// The last PUT's body recorded for `path`. After the owner's

@@ -28,7 +28,8 @@ use taskboard_domain::{
     derive_rule_tombstones, derive_time_entry_tombstones, dismissals_entry_for, habit_events_for,
     habit_time_entries_for, habits_for, lane_gc_old_habit_events, lane_gc_old_habit_log,
     lane_gc_old_habit_time_entries, lane_gc_old_time_entries, lane_gc_scheduled,
-    prune_absent_cards, rules_entry_for, task_entry_for, time_entries_for, union,
+    moved_habit_records_for, prune_absent_cards, rules_entry_for, task_entry_for, time_entries_for,
+    union,
 };
 
 use crate::anchor::{self, ANCHOR_ATTACHMENT_FILENAME, ANCHOR_ATTACHMENT_MIME, AnchorAction};
@@ -249,6 +250,27 @@ pub(crate) fn has_flush_work(
     verdict
 }
 
+/// The flush overlay's derived `Moved` rows (#1766 W-5): the pure
+/// projection of [`moved_habit_records_for`] onto the fetched base —
+/// the base document's `habits` keys are the residency gate, so a
+/// board whose document never carried the habit derives nothing (an
+/// `Absent`/rebuild base gates nothing). Pure; `run_flush` inserts the
+/// rows into its `habits_for` overlay.
+fn moved_rows_for_flush(
+    base: &AppDataDocument,
+    habits: &HabitState,
+    board: BoardId,
+    author: Option<taskboard_domain::ids::AuthorId>,
+) -> BTreeMap<String, taskboard_domain::appdata::HabitRecord> {
+    let base_resident: BTreeSet<String> = base
+        .sections
+        .habits
+        .as_ref()
+        .map(|rows| rows.keys().cloned().collect())
+        .unwrap_or_default();
+    moved_habit_records_for(&habits.habits, board, &base_resident, author)
+}
+
 /// Runs the flush (D11). Call sites: the sync actor's cycle, after
 /// `sidecar_evidence`, before the report — the only position satisfying
 /// D-S4's three clauses (after the cycle's card pushes, after the pull,
@@ -435,7 +457,18 @@ pub(crate) async fn run_flush(ctx: FlushCtx<'_>) -> FlushVerdict {
         ctx.read_at,
         ctx.author,
     );
-    let overlay_habits = habits_for(&ctx.habits.habits, ctx.board, ctx.author);
+    let mut overlay_habits = habits_for(&ctx.habits.habits, ctx.board, ctx.author);
+    // The derived `Moved` rows (#1766 D6/W-5): a habit re-homed OFF
+    // this board whose row the fetched base document still carries
+    // leaves a `Moved` fact row in the source section, so peers — old
+    // readers included — learn the move. The base gate is the fetched
+    // evidence (`base`; an `Absent`/rebuild base carries nothing and
+    // derives nothing), and it bounds the derived set to O(habits ever
+    // on this board). Union law gives each row LWW against any older
+    // row for the key.
+    overlay_habits.extend(moved_rows_for_flush(
+        &base, ctx.habits, ctx.board, ctx.author,
+    ));
     // The events cut-over (D-7 / Ruling D1's writer half): this build
     // never emits the legacy `habit-log` section — the overlay's
     // `habit_log` slot stays `None` (the legacy write builder is
@@ -1026,6 +1059,121 @@ mod tests {
                 end_stamp: None,
             },
         )
+    }
+
+    // ---- chunk 3 (#1766): the derived Moved rows (W-5) ---------------------
+
+    /// A habit re-homed OFF board 1 onto board 2 with a real placement
+    /// stamp (the move leg's stored shape).
+    fn moved_habit(raw: u128, to: u128, stamp: i64) -> taskboard_domain::Habit {
+        taskboard_domain::Habit {
+            id: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(raw)),
+            board: BoardId::from(uuid::Uuid::from_u128(to)),
+            title: "water".to_owned(),
+            description: String::new(),
+            target: taskboard_domain::HabitTarget::PerDay(
+                taskboard_domain::NonZeroCount::new(3).unwrap(),
+            ),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: taskboard_domain::HabitClocks::all(ts(stamp)),
+            continued_from: None,
+            deleted: false,
+            by: None,
+
+            paused_until: None,
+            pause_span: None,
+        }
+    }
+
+    fn empty_base() -> AppDataDocument {
+        AppDataDocument {
+            format: taskboard_domain::APPDATA_FORMAT,
+            board: RemoteBoardId::deck(77),
+            sections: AppDataSections::default(),
+            unknown: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn source_section_emits_moved_for_base_resident_moved_habit() {
+        let habit = moved_habit(0x42, 2, 10_000_000);
+        let habits = taskboard_domain::HabitState {
+            habits: [(habit.id, habit.clone())].into_iter().collect(),
+            ..taskboard_domain::HabitState::default()
+        };
+        let key = habit.id.as_uuid().to_string();
+        // The fetched base still carries an older row for the habit in
+        // the source section (the previous flush's derivation): the
+        // gate passes and the newer fact derives.
+        let base = AppDataDocument {
+            sections: AppDataSections {
+                habits: Some(
+                    [(
+                        key.clone(),
+                        taskboard_domain::appdata::HabitRecord::Moved {
+                            to: BoardId::from(uuid::Uuid::from_u128(2)),
+                            clock: ts(9_999_999),
+                            by: None,
+                        },
+                    )]
+                    .into_iter()
+                    .collect(),
+                ),
+                ..AppDataSections::default()
+            },
+            ..empty_base()
+        };
+        let rows = moved_rows_for_flush(
+            &base,
+            &habits,
+            BoardId::from(uuid::Uuid::from_u128(1)),
+            None,
+        );
+        let taskboard_domain::appdata::HabitRecord::Moved { to, clock, by } = &rows[&key] else {
+            panic!("the source section derives the move fact");
+        };
+        assert_eq!(to.as_uuid(), uuid::Uuid::from_u128(2));
+        assert_eq!(*clock, ts(10_000_000));
+        assert_eq!(*by, None);
+    }
+
+    #[test]
+    fn no_moved_emitted_without_base_row() {
+        let habit = moved_habit(0x42, 2, 10_000_000);
+        let habits = taskboard_domain::HabitState {
+            habits: [(habit.id, habit.clone())].into_iter().collect(),
+            ..taskboard_domain::HabitState::default()
+        };
+        let board = BoardId::from(uuid::Uuid::from_u128(1));
+        // The D6 bound, absent-base leg: a rebuild base carries no
+        // habits section, so nothing derives.
+        let absent = empty_base();
+        assert!(moved_rows_for_flush(&absent, &habits, board, None).is_empty());
+        // The residency leg: a base whose source section never carried
+        // this habit derives nothing (a device that never saw the
+        // habit here learns the move from the target board's row).
+        let stranger = AppDataDocument {
+            sections: AppDataSections {
+                habits: Some(
+                    [(
+                        "stranger".to_owned(),
+                        taskboard_domain::appdata::HabitRecord::Tombstone {
+                            clock: ts(1),
+                            by: None,
+                        },
+                    )]
+                    .into_iter()
+                    .collect(),
+                ),
+                ..AppDataSections::default()
+            },
+            ..empty_base()
+        };
+        assert!(moved_rows_for_flush(&stranger, &habits, board, None).is_empty());
     }
 
     #[test]
