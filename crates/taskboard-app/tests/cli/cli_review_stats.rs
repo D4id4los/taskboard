@@ -206,11 +206,13 @@ async fn us7_s1_currently_pins_the_interim_legless_mint_labeling() {
         .expect("a predecessor day exists");
     let yesterday_iso = yesterday.to_string();
 
-    // The recorded leg. DEBT PIN (the stage-1 plan D-c7 interim): the
-    // mint stamps `at = now` and ignores the `--day` leg (chunk 2
-    // removes the payload legs; chunk 4 owns the verb's window-caller
-    // contract), so a recorded entry labels TODAY on the reading
-    // calendar while `review status` asks about the latest CLOSED day
+    // The recorded leg. DEBT PIN (the stage-1 plan D-c7 interim):
+    // still pending chunk 4 — the mint stamps `at = now` and ignores
+    // the `--day` leg (chunk 2 removed the payload legs and kept the
+    // flag parsed but receipt-neutral; chunk 4 owns the verb's
+    // window-caller contract), so a recorded entry labels TODAY on
+    // the reading calendar while `review status` asks about the latest
+    // CLOSED day
     // — the recorded entry does not satisfy yesterday's window, and
     // the card renders due honestly. The assertion pins the interim
     // truth; chunk 2/4 reshape it back to a satisfied card.

@@ -748,20 +748,19 @@ pub enum StateCommand {
         /// Habit to delete.
         habit: HabitId,
     },
-    /// Record one reflection entry for the caller-derived window
-    /// (DR-7 D-J6). The planner is calendar-blind: it validates the
-    /// window structurally ([`crate::reflection::ReviewWindow::try_new`])
-    /// and stores the caller's window verbatim. An empty record (no
-    /// text ∧ no attributes) is the accepted no-op. Device-local: never
-    /// enqueues an outbox op of any kind.
+    /// Record one reflection entry (DR-7 D-J6). The row stores the
+    /// journaling instant (`at = now`); the reviewed window derives at
+    /// read on the reading device's calendar (`entry_window`) — the
+    /// caller-supplied `day`/`window` legs are GONE (chunk 2, D-e3:
+    /// they were walk-supplied caller data the mint ignored). An empty
+    /// record (no text ∧ no attributes) is the accepted no-op.
+    /// Device-local: never enqueues an outbox op of any kind. Old
+    /// payloads carrying the removed legs decode (serde ignores
+    /// unknown fields; new payloads on old builds do not — the
+    /// standing no-downgrade posture).
     RecordReflection {
         /// The reviewed window's cadence.
         cadence: crate::reflection::ReviewCadence,
-        /// The window-date label.
-        day: chrono::NaiveDate,
-        /// The reviewed window, caller-derived (open instant, exclusive
-        /// close instant).
-        window: (chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>),
         /// The free-text body (may be empty).
         text: String,
         /// The mood mint input (`Some(1..=5)`); the planner mints — bad

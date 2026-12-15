@@ -45,7 +45,7 @@ use crate::recur::{
     RecurBound, RecurRule, lift_to_live, next_live_after, roll_reference_date, roll_target,
     series_reference_date,
 };
-use crate::reflection::{Rating, ReflectionAttributes, ReflectionEntry, ReviewWindow};
+use crate::reflection::{Rating, ReflectionAttributes, ReflectionEntry};
 use crate::reminders::{
     Insistence, ReminderDefaults, ReminderDismissal, ReminderRef, ReminderRule, ReminderSnooze,
     active_notifications,
@@ -227,10 +227,7 @@ pub enum CommandError {
     /// No reflection entry with this id exists.
     #[error("unknown reflection entry")]
     UnknownReflection(crate::ids::ReflectionId),
-    /// A reflection payload's window failed the structural mint (the
-    /// calendar-blind validation: duration vs. cadence, or non-monotone).
-    #[error("review window does not match its cadence")]
-    InvalidReviewWindow,
+
     /// A reflection rating input sits outside `1..=5` — the planner
     /// minted it, never clamped.
     #[error("rating must be between 1 and 5")]
@@ -4101,22 +4098,16 @@ pub fn plan_command(
         }
         StateCommand::RecordReflection {
             cadence,
-            day,
-            window,
             text,
             mood,
             energy,
             flags,
         } => {
-            // Validation precedes no-op detection (the `LogTime` order,
-            // P-7): a malformed payload is a typed rejection even when
-            // the record would have been empty. The planner is
-            // calendar-blind (D-J6): the window is caller data,
-            // validated structurally through the mint. The validation
-            // stays live one more chunk (chunk 2 removes the payload
-            // legs + this rejection together, the stage-1 plan D-c7).
-            ReviewWindow::try_new(*cadence, *day, window.0, window.1)
-                .map_err(|_| CommandError::InvalidReviewWindow)?;
+            // The planner is calendar-blind (D-J6): the row stores the
+            // journaling instant; the window derives at read
+            // (`entry_window`). The payload's day/window legs are gone
+            // (chunk 2, D-e3) and with them the structural validation —
+            // `InvalidReviewWindow`'s only producer died with the legs.
             let mood_rating = mood
                 .map(Rating::try_new)
                 .transpose()
@@ -14532,11 +14523,10 @@ mod tests {
     }
 
     fn record_command(text: &str) -> StateCommand {
-        let (day, window) = reflection_window();
+        // The payload legs are gone (chunk 2, D-e3): the mint stamps
+        // `at = now`; the window derives at read.
         StateCommand::RecordReflection {
             cadence: crate::reflection::ReviewCadence::Day,
-            day,
-            window,
             text: text.to_owned(),
             mood: None,
             energy: None,
@@ -14666,6 +14656,41 @@ mod tests {
         assert_eq!(back, command);
     }
 
+    /// The chunk-2 reshape (D-e3): an OLD-shaped payload — the
+    /// `day`/`window` legs still present, the window structurally
+    /// malformed — decodes (unknown fields are never denied) and the
+    /// mint IGNORES the legs: no validation refusal, the entry mints
+    /// `at = now`. Against the pre-reshape planner the malformed
+    /// window refused `InvalidReviewWindow` at the mint (the legs were
+    /// validated caller data).
+    #[test]
+    fn an_old_shaped_reflection_payload_with_a_malformed_window_still_mints() {
+        let (app, outbox) = base();
+        let ids = CountingIds::new();
+        // Old wire shape: cadence/day/window/text/... with a window
+        // that fails the structural mint (end == start).
+        let json = format!(
+            r#"{{"RecordReflection":{{"cadence":"day","day":"2026-11-05","window":["{t}","{t}"],"text":"shipped","mood":null,"energy":null,"flags":[]}}}}"#,
+            t = now().to_rfc3339()
+        );
+        let command: StateCommand = serde_json::from_str(&json).expect("the old shape decodes");
+        let plan = plan_command(
+            &app,
+            &outbox,
+            &command,
+            &ids,
+            &ReminderDefaults::default(),
+            test_day(),
+            now(),
+            None,
+        )
+        .expect("the malformed window no longer refuses — the legs are gone");
+        let CommandOutcome::ReflectionRecorded { entry } = plan.outcome else {
+            panic!("wrong receipt");
+        };
+        assert_eq!(entry.at, now());
+    }
+
     /// The §3-A contract pin: reflection plans enqueue no outbox op of
     /// any kind — the device-local ruling, enforced here.
     #[test]
@@ -14769,59 +14794,13 @@ mod tests {
     }
 
     #[test]
-    fn invalid_windows_and_ratings_are_typed_rejections() {
+    fn ratings_are_typed_rejections() {
+        // The window-leg validations are gone with the legs (chunk 2,
+        // D-e3): the mint stores the journaling instant and the window
+        // derives at read, so there is no caller window left to
+        // validate. The rating mint keeps its boundary law.
         let (app, outbox) = base();
         let ids = CountingIds::new();
-        let (day, (start, end)) = reflection_window();
-        let hour = chrono::TimeDelta::try_hours(1).unwrap();
-        let cases = vec![
-            // Day ≠ 24h.
-            StateCommand::RecordReflection {
-                cadence: crate::reflection::ReviewCadence::Day,
-                day,
-                window: (start, end + hour),
-                text: "x".into(),
-                mood: None,
-                energy: None,
-                flags: std::collections::BTreeSet::new(),
-            },
-            // Inverted.
-            StateCommand::RecordReflection {
-                cadence: crate::reflection::ReviewCadence::Day,
-                day,
-                window: (end, start),
-                text: "x".into(),
-                mood: None,
-                energy: None,
-                flags: std::collections::BTreeSet::new(),
-            },
-            // Week ≠ 168h.
-            StateCommand::RecordReflection {
-                cadence: crate::reflection::ReviewCadence::Week,
-                day,
-                window: (start, end),
-                text: "x".into(),
-                mood: None,
-                energy: None,
-                flags: std::collections::BTreeSet::new(),
-            },
-        ];
-        for command in cases {
-            assert_eq!(
-                plan_command(
-                    &app,
-                    &outbox,
-                    &command,
-                    &ids,
-                    &ReminderDefaults::default(),
-                    test_day(),
-                    now(),
-                    None
-                ),
-                Err(CommandError::InvalidReviewWindow),
-                "typed window rejection"
-            );
-        }
         for bad in [0_u8, 6] {
             let mut command = record_command("rated");
             let StateCommand::RecordReflection { mood, energy, .. } = &mut command else {

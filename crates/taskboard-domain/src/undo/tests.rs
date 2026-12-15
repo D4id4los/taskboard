@@ -3643,12 +3643,9 @@ fn both_convert_directions_journal_not_undoable_and_refuse_typed() {
 #[test]
 fn reflection_heads_are_typed_not_undoable() {
     let mut h = Harness::new();
-    let (day, (start, end)) = reflection_day_window();
     let recorded = h
         .exec(&StateCommand::RecordReflection {
             cadence: crate::reflection::ReviewCadence::Day,
-            day,
-            window: (start, end),
             text: "the day's close".into(),
             mood: Some(4),
             energy: None,
@@ -6992,8 +6989,6 @@ fn ceremony_and_surface_fences_hold() {
     ];
     let reflection_surface = [StateCommand::RecordReflection {
         cadence: crate::reflection::ReviewCadence::Day,
-        day: chrono::NaiveDate::from_ymd_opt(2026, 11, 18).unwrap(),
-        window: (ts(100), ts(200)),
         text: "review".into(),
         mood: None,
         energy: None,

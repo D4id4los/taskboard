@@ -13,9 +13,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 
-use taskboard_domain::reflection::{HealthFlag, ReviewCadence, review_window};
+use taskboard_domain::reflection::{HealthFlag, ReviewCadence};
 use taskboard_domain::{AppState, CommandOutcome, DayCalendar, ReflectionId, StateCommand};
 
 use crate::commands::CommandError;
@@ -126,22 +126,21 @@ pub async fn add_on(
     app: &crate::App,
     calendar: DayCalendar,
     cadence: ReviewCadence,
-    day: Option<NaiveDate>,
+    _day: Option<NaiveDate>,
     mood: Option<u8>,
     energy: Option<u8>,
     flags: BTreeSet<HealthFlag>,
     text: String,
 ) -> Result<ReflectionAddReceipt, CommandError> {
-    // `--day` defaults to the calendar's today at the seam (Q-3: the
-    // wall clock stays out of `collapse`).
-    let reference = day.unwrap_or_else(|| calendar.today(Utc::now()));
-    let window = review_window(cadence, reference, calendar);
+    // The payload's day/window legs are gone (chunk 2, D-e3): the row
+    // stores the journaling instant and the window derives at read.
+    // The `--day` flag stays parsed for grammar stability (removing it
+    // is a CLI surface change, not a compile-forced patch) but is now
+    // receipt-neutral: nothing reads it.
     let outcome = app
         .engine
         .execute(StateCommand::RecordReflection {
             cadence,
-            day: window.day(),
-            window: window.bounds(),
             text,
             mood,
             energy,

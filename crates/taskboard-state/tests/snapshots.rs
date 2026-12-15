@@ -1388,18 +1388,11 @@ async fn s36_tracking_rows_enter_the_disk_contract() {
 #[tokio::test]
 async fn s39_reflection_rows_enter_the_disk_contract() {
     let mut s = Scenario::start().await;
-    let (day, window) = (
-        chrono::NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
-        (
-            common::ts(1_793_836_800),
-            common::ts(1_793_836_800 + 86_400),
-        ),
-    );
+    // The payload legs are gone (chunk 2, D-e3): the journal dumps the
+    // command verbatim, so the s39 snapshots lose the day/window legs.
     let CommandOutcome::ReflectionRecorded { entry } = s
         .run(StateCommand::RecordReflection {
             cadence: taskboard_domain::ReviewCadence::Day,
-            day,
-            window,
             text: "shipped the reflection family".into(),
             mood: Some(4),
             energy: Some(2),
@@ -2826,18 +2819,9 @@ async fn u3_import_tombstone_in_place() {
 #[tokio::test]
 async fn u4_stale_row_skipped_after_local_edit() {
     let mut s = Scenario::start().await;
-    let (day, window) = (
-        chrono::NaiveDate::from_ymd_opt(2026, 11, 5).unwrap(),
-        (
-            common::ts(1_793_836_800),
-            common::ts(1_793_836_800 + 86_400),
-        ),
-    );
     let CommandOutcome::ReflectionRecorded { entry } = s
         .run(StateCommand::RecordReflection {
             cadence: taskboard_domain::ReviewCadence::Day,
-            day,
-            window,
             text: "the local truth".into(),
             mood: None,
             energy: None,
