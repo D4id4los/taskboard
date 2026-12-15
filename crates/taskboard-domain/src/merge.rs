@@ -1155,17 +1155,40 @@ pub struct TrackingFoldChanges {
     pub deletes: Vec<crate::ids::TimeEntryId>,
 }
 
+/// The per-field stamp duel (the time-storage unification's D13): the
+/// remote leg's effective stamp wins iff its `(clock, author)` tuple
+/// strictly outranks the local leg's — [`authored_doc_wins`]'s tuple
+/// law applied to the stamp pair. The ONE duel helper for both
+/// entry-family folds (the D15 shared-helper law; a second copy is a
+/// stage-3 finding).
+fn field_stamp_wins(
+    remote: &crate::tracking::FieldStamp,
+    local: &crate::tracking::FieldStamp,
+) -> bool {
+    (remote.clock, remote.by) > (local.clock, local.by)
+}
+
 /// The sidecar document fold for the board-level `time-entries` section
 /// (design D-T12, recipe step 8 — the §5b position right after
 /// [`fold_reminder_dismissals`]). Keyed by the entry UUID; per-key LWW
 /// against the local `updated_at`:
 ///
-/// - A live `Entry` row whose `(clock, by)` tuple strictly outranks the
-///   local `(updated_at, by)` overwrites `task`/`task_title`/`start`/
-///   `end` with `updated_at = max(local, clock)` (a full-tuple tie
-///   keeps local — D-3's unified direction, the [`fold_reminder_rules`]
-///   comparison); an unknown UUID adopts the row verbatim with
-///   `updated_at = clock`; an older row leaves local standing.
+/// - A live `Entry` row duels per field (the time-storage
+///   unification's D13): the row-level fields (`task`, `task_title`,
+///   `kind`, the `by` slot) keep the whole-row granularity — they adopt
+///   exactly when the row's `(clock, by)` tuple strictly outranks the
+///   local `(updated_at, by)` (a full-tuple tie keeps local — D-3's
+///   unified direction); the `start`/`end` legs duel their EFFECTIVE
+///   stamps (the wire leg, or synthesized `(clock, by)` for a leg-less
+///   old-format row) under [`field_stamp_wins`], in both row arms, and
+///   the winner's value AND stamp adopt together — the adopted rank
+///   materializing even when synthesized. An unknown UUID adopts the
+///   row verbatim (wire legs included); a lost row leaves local
+///   standing except for a leg its stamps win.
+/// - `updated_at` takes `max(local, clock)` whenever the fold changed
+///   anything — the legacy clock keeps ranking for old readers, and
+///   the pinned invariant holds (`updated_at == max(effective stamp
+///   clocks)`, D13/p3).
 /// - A tombstone removes the local row iff strictly newer (a delete
 ///   after an adjust wins; a re-created row carries a newer clock and
 ///   stands). Tombstones for locally-unknown ids leave no trace.
@@ -1196,8 +1219,8 @@ pub fn fold_time_entries(
                 clock,
                 kind,
                 by,
-                start_stamp: _,
-                end_stamp: _,
+                start_stamp,
+                end_stamp,
             } => {
                 let Ok(uuid) = uuid::Uuid::parse_str(key) else {
                     continue; // an unparseable key is not an entry identity
@@ -1205,39 +1228,82 @@ pub fn fold_time_entries(
                 let Some(&task_id) = cards.get(task_card) else {
                     continue; // unresolvable: neither imported nor deleted
                 };
-                match tracking
+                if let Some(local) = tracking
                     .entries
                     .get_mut(&crate::ids::TimeEntryId::from(uuid))
                 {
                     // Tuple duel (D-BF2), same shape as the rules fold.
-                    Some(local) if authored_doc_wins(*clock, *by, local.updated_at, local.by) => {
+                    // The row-level fields keep the whole-row granularity
+                    // (D13): they adopt exactly when the `(clock, by)` tuple
+                    // wins. The per-field legs duel their EFFECTIVE stamps
+                    // in BOTH arms — walk 1 needs a leg win from a row the
+                    // row duel lost — and the winner's value AND stamp
+                    // adopt together, the adopted rank MATERIALIZING even
+                    // when it was synthesized from the row write (a `None`
+                    // left behind would re-rank the leg at the next
+                    // unrelated `updated_at` bump).
+                    let mut touched = false;
+                    if authored_doc_wins(*clock, *by, local.updated_at, local.by) {
                         local.task = task_id;
                         local.task_title.clone_from(title);
-                        local.start = *start;
-                        local.end = *end;
                         local.kind = *kind;
                         local.by = *by;
+                        touched = true;
+                    }
+                    // The wire row's effective stamps: the stored
+                    // leg passes through, a `None` leg synthesizes
+                    // its rank from the row write (`(clock, by)`) —
+                    // the D8 single-source helpers' wire twin.
+                    let remote_start = start_stamp
+                        .clone()
+                        .map(crate::tracking::FieldStamp::from)
+                        .unwrap_or(crate::tracking::FieldStamp {
+                            clock: *clock,
+                            by: *by,
+                        });
+                    if field_stamp_wins(&remote_start, &local.effective_start_stamp()) {
+                        local.start = *start;
+                        local.start_stamp = Some(remote_start);
+                        touched = true;
+                    }
+                    let remote_end = end_stamp
+                        .clone()
+                        .map(crate::tracking::FieldStamp::from)
+                        .unwrap_or(crate::tracking::FieldStamp {
+                            clock: *clock,
+                            by: *by,
+                        });
+                    if field_stamp_wins(&remote_end, &local.effective_end_stamp()) {
+                        local.end = *end;
+                        local.end_stamp = Some(remote_end);
+                        touched = true;
+                    }
+                    // The legacy row clock keeps ranking for old
+                    // readers: every arm that changed anything takes
+                    // the max, so `updated_at` never drops below the
+                    // row clock or any stamp it stamped (p3).
+                    if touched {
                         local.updated_at = std::cmp::max(local.updated_at, *clock);
                         changes.upserts.push(local.clone());
                     }
-                    Some(_) => {} // local stands
-                    None => {
-                        let adopted = crate::tracking::TimeEntry {
-                            id: crate::ids::TimeEntryId::from(uuid),
-                            task: task_id,
-                            task_title: title.clone(),
-                            start: *start,
-                            end: *end,
-                            created_at: *created,
-                            updated_at: *clock,
-                            kind: *kind,
-                            by: *by,
-                            start_stamp: None,
-                            end_stamp: None,
-                        };
-                        tracking.entries.insert(adopted.id, adopted.clone());
-                        changes.upserts.push(adopted);
-                    }
+                } else {
+                    let adopted = crate::tracking::TimeEntry {
+                        id: crate::ids::TimeEntryId::from(uuid),
+                        task: task_id,
+                        task_title: title.clone(),
+                        start: *start,
+                        end: *end,
+                        created_at: *created,
+                        updated_at: *clock,
+                        kind: *kind,
+                        by: *by,
+                        // The orphan import adopts the wire legs as
+                        // they are (None for an old-format row).
+                        start_stamp: start_stamp.clone().map(crate::tracking::FieldStamp::from),
+                        end_stamp: end_stamp.clone().map(crate::tracking::FieldStamp::from),
+                    };
+                    tracking.entries.insert(adopted.id, adopted.clone());
+                    changes.upserts.push(adopted);
                 }
             }
             crate::appdata::TimeEntryRecord::Tombstone { clock, by } => {
@@ -1274,12 +1340,16 @@ pub struct HabitTimeFoldChanges {
 /// per-key LWW against the local `updated_at` (`authored_doc_wins` —
 /// the `(clock, by)` tuple duel):
 ///
-/// - A live `Entry` row whose tuple strictly outranks the local
-///   `(updated_at, by)` overwrites `habit`/`habit_title`/`start`/`end`
-///   with `updated_at = max(local, clock)`; an unknown UUID adopts the
-///   row verbatim with `updated_at = clock` (orphan import — the
-///   `habit_log` law: the row's habit may arrive in a later cycle); an
-///   older row leaves local standing.
+/// - A live `Entry` row duels per field (the [`fold_time_entries`]
+///   law, the family twin — the ONE [`field_stamp_wins`] helper): the
+///   row-level fields (`habit`, `habit_title`, the `by` slot) adopt
+///   exactly when the row's `(clock, by)` tuple strictly outranks the
+///   local `(updated_at, by)`; the `start`/`end` legs duel their
+///   effective stamps in both row arms, the winner's value AND stamp
+///   adopting together; an unknown UUID adopts the row verbatim with
+///   `updated_at = clock` (orphan import — the `habit_log` law: the
+///   row's habit may arrive in a later cycle); a lost row leaves local
+///   standing except for a leg its stamps win.
 /// - A tombstone removes the local row iff strictly newer.
 ///   Tombstones for locally-unknown ids leave no trace.
 /// - [`crate::appdata::HabitTimeRecord::Verbatim`] rows never fold.
@@ -1300,8 +1370,8 @@ pub fn fold_habit_time_entries(
                 created,
                 clock,
                 by,
-                start_stamp: _,
-                end_stamp: _,
+                start_stamp,
+                end_stamp,
             } => {
                 let Ok(uuid) = uuid::Uuid::parse_str(key) else {
                     continue; // an unparseable key is not an entry identity
@@ -1310,36 +1380,64 @@ pub fn fold_habit_time_entries(
                     continue; // an unparseable habit ref is not a habit identity
                 };
                 let habit_id = crate::ids::HabitId::from(habit_id);
-                match habits
+                if let Some(local) = habits
                     .time_log
                     .get_mut(&crate::ids::HabitTimeEntryId::from(uuid))
                 {
-                    Some(local) if authored_doc_wins(*clock, *by, local.updated_at, local.by) => {
+                    // The per-field law of [`fold_time_entries`], the
+                    // family twin (the ONE duel helper, D15).
+                    let mut touched = false;
+                    if authored_doc_wins(*clock, *by, local.updated_at, local.by) {
                         local.habit = habit_id;
                         local.habit_title.clone_from(title);
-                        local.start = *start;
-                        local.end = *end;
                         local.by = *by;
+                        touched = true;
+                    }
+                    let remote_start = start_stamp
+                        .clone()
+                        .map(crate::tracking::FieldStamp::from)
+                        .unwrap_or(crate::tracking::FieldStamp {
+                            clock: *clock,
+                            by: *by,
+                        });
+                    if field_stamp_wins(&remote_start, &local.effective_start_stamp()) {
+                        local.start = *start;
+                        local.start_stamp = Some(remote_start);
+                        touched = true;
+                    }
+                    let remote_end = end_stamp
+                        .clone()
+                        .map(crate::tracking::FieldStamp::from)
+                        .unwrap_or(crate::tracking::FieldStamp {
+                            clock: *clock,
+                            by: *by,
+                        });
+                    if field_stamp_wins(&remote_end, &local.effective_end_stamp()) {
+                        local.end = *end;
+                        local.end_stamp = Some(remote_end);
+                        touched = true;
+                    }
+                    if touched {
                         local.updated_at = std::cmp::max(local.updated_at, *clock);
                         changes.upserts.push(local.clone());
                     }
-                    Some(_) => {} // local stands
-                    None => {
-                        let adopted = crate::habit_time::HabitTimeEntry {
-                            id: crate::ids::HabitTimeEntryId::from(uuid),
-                            habit: habit_id,
-                            habit_title: title.clone(),
-                            start: *start,
-                            end: *end,
-                            created_at: *created,
-                            updated_at: *clock,
-                            by: *by,
-                            start_stamp: None,
-                            end_stamp: None,
-                        };
-                        habits.time_log.insert(adopted.id, adopted.clone());
-                        changes.upserts.push(adopted);
-                    }
+                } else {
+                    let adopted = crate::habit_time::HabitTimeEntry {
+                        id: crate::ids::HabitTimeEntryId::from(uuid),
+                        habit: habit_id,
+                        habit_title: title.clone(),
+                        start: *start,
+                        end: *end,
+                        created_at: *created,
+                        updated_at: *clock,
+                        by: *by,
+                        // The orphan import adopts the wire legs as
+                        // they are (None for an old-format row).
+                        start_stamp: start_stamp.clone().map(crate::tracking::FieldStamp::from),
+                        end_stamp: end_stamp.clone().map(crate::tracking::FieldStamp::from),
+                    };
+                    habits.time_log.insert(adopted.id, adopted.clone());
+                    changes.upserts.push(adopted);
                 }
             }
             crate::appdata::HabitTimeRecord::Tombstone { clock, by } => {
@@ -1377,7 +1475,10 @@ pub struct HabitFoldChanges {
 /// #1766 W-2 — the union's competition clock):
 ///
 /// - A live `Live` row adopts **wholesale** (all fields, all clock
-///   slots) iff its effective clock is strictly newer than local's;
+///   slots — the pause triple `pause_span` + `paused_until` + the ONE
+///   `clocks.paused_until` leg rides it together, D20; the fold never
+///   normalizes span-vs-date, the D-e6.4 fallback agreement) iff its
+///   effective clock is strictly newer than local's;
 ///   equal/older leaves local standing — but the row's **board leg**
 ///   duels independently in both arms (#1766 D5.1/W-3: the strictly
 ///   newer `(clocks.board, by)` tuple re-homes the habit to the
@@ -1427,7 +1528,7 @@ pub fn fold_habits(
                 reminder,
                 clocks,
                 continued_from,
-                pause_span: _,
+                pause_span,
                 by,
             } => {
                 let row_clock = effective_clock_of(clocks);
@@ -1453,6 +1554,15 @@ pub fn fold_habits(
                         local.anchor_time = *anchor_time;
                         local.anchor_day = *anchor_day;
                         local.paused_until = *paused_until;
+                        // The pause triple rides the row wholesale
+                        // (D20): span + through-date adopt together
+                        // under the ONE `clocks.paused_until` leg
+                        // already in the effective-clock chain — never
+                        // normalized, never split (the D-e6.4 fallback
+                        // agreement: a span-less row's date pause lands
+                        // as-is and stays paused through the engine's
+                        // date fallback).
+                        local.pause_span.clone_from(pause_span);
                         local.clocks = *clocks;
                         local.by = *by;
                         // Wholesale adoption resurrects: the wire emits a
@@ -1496,7 +1606,7 @@ pub fn fold_habits(
                             continued_from: *continued_from,
                             deleted: false,
                             by: *by,
-                            pause_span: None,
+                            pause_span: pause_span.clone(),
                         };
                         habits.habits.insert(id, adopted.clone());
                         changes.upserts.push(adopted);
@@ -6363,11 +6473,18 @@ mod stamp_survival_tests {
         AuthorId::from_uuid(uuid::Uuid::from_u128(0x7))
     }
 
-    /// A newer wire record folds over a local row that carries both
-    /// stamps: the local stamps survive (the wire has no such legs to
-    /// overwrite them with).
+    /// The graduated chunk-1 pin, amended in place per plan C3-4 (the
+    /// "wire has no legs" fact retired by the D12 carriage; renamed from
+    /// `a_wire_record_without_stamp_legs_never_wipes_local_stamps`): a
+    /// stamp leg the remote LOSES never wipes the local stamp, while a
+    /// leg the remote WINS adopts the winner's stamp — an old-format
+    /// winner's row write genuinely is the field's last write, so
+    /// materializing its rank is honest, not a wipe (the won-leg-less
+    /// materialization is pinned by `per_field_fold_tests::
+    /// fold_a_won_leg_from_a_leg_less_record_materializes_the_row_
+    /// write_rank`).
     #[test]
-    fn a_wire_record_without_stamp_legs_never_wipes_local_stamps() {
+    fn a_stamp_leg_the_remote_loses_never_wipes_the_local_stamp() {
         let task = TaskId::from(uuid::Uuid::from_u128(0x1281));
         let entry_id = crate::ids::TimeEntryId::from(uuid::Uuid::from_u128(0xE07));
         let stamp = crate::tracking::FieldStamp {
@@ -6394,21 +6511,28 @@ mod stamp_survival_tests {
             .into_iter()
             .collect(),
         };
-        // The newer wire record (a plain chunk-1 record: no stamp legs
-        // exist on the wire yet).
+        // A newer wire row whose start leg's stamp LOSES to the local
+        // one (the remote adopted an older start write) while the row
+        // clock wins — the D13 walk-1 shape.
         let rows = [(
             entry_id.as_uuid().to_string(),
             crate::appdata::TimeEntryRecord::Entry {
                 task: Some("1281".to_owned()),
                 title: "remote title".to_owned(),
-                start: ts(6_000),
+                start: ts(500),
                 end: Some(ts(7_000)),
                 created: ts(6_000),
                 clock: ts(8_000),
                 kind: crate::tracking::TimeEntryKind::Work,
                 by: Some(author()),
-                start_stamp: None,
-                end_stamp: None,
+                start_stamp: Some(crate::appdata::StampRecord {
+                    clock: ts(500),
+                    by: Some(author()),
+                }),
+                end_stamp: Some(crate::appdata::StampRecord {
+                    clock: ts(8_000),
+                    by: Some(author()),
+                }),
             },
         )]
         .into_iter()
@@ -6417,23 +6541,30 @@ mod stamp_survival_tests {
         fold_time_entries(&mut tracking, &rows, &cards);
 
         let local = &tracking.entries[&entry_id];
-        assert_eq!(local.task_title, "remote title", "the fold happened");
+        assert_eq!(local.task_title, "remote title", "the row duel won");
         assert_eq!(local.updated_at, ts(8_000), "the newer clock won");
+        assert_eq!(local.start, ts(1_000), "the lost leg keeps the local value");
         assert_eq!(
             local.start_stamp,
-            Some(stamp.clone()),
-            "the local start stamp survives the leg-less record"
+            Some(stamp),
+            "the lost leg keeps the local stamp"
         );
+        assert_eq!(local.end, Some(ts(7_000)), "the won leg adopts the value");
         assert_eq!(
             local.end_stamp,
-            Some(stamp),
-            "the local end stamp survives the leg-less record"
+            Some(crate::tracking::FieldStamp {
+                clock: ts(8_000),
+                by: Some(author()),
+            }),
+            "the won leg adopts the winner's stamp"
         );
     }
 
-    /// The habit twin: a newer wire `Live` record folds wholesale over
-    /// a local row carrying a pause span — the span survives (the wire
-    /// carries no span legs in chunk 1; chunk 3 owns the carriage).
+    /// The habit twin, extended per plan C3-4/f15 (the chunk-1 fixture
+    /// flipped to a LOST row: the span adopts only with the won row
+    /// duel, so a lost row — span leg absent (`None`) or present —
+    /// never wipes or replaces the local span; a won row adopts the
+    /// triple wholesale, pinned by the two wire-leg variants below).
     #[test]
     fn a_wire_record_without_span_legs_never_wipes_the_local_pause_span() {
         let habit_id = crate::ids::HabitId::from(uuid::Uuid::from_u128(0x606));
@@ -6465,6 +6596,8 @@ mod stamp_survival_tests {
                 pause_span: Some(span.clone()),
             },
         );
+        // An OLDER wire row (the effective clock loses the duel), and a
+        // span-less one: nothing adopts, the local pause stays intact.
         let rows = [(
             habit_id.as_uuid().to_string(),
             crate::appdata::HabitRecord::Live {
@@ -6477,7 +6610,7 @@ mod stamp_survival_tests {
                 paused_until: None,
                 scheduled_days: None,
                 reminder: None,
-                clocks: crate::habit::HabitClocks::all(ts(9_000)),
+                clocks: crate::habit::HabitClocks::all(ts(2_000)),
                 continued_from: None,
                 by: Some(author()),
                 pause_span: None,
@@ -6488,13 +6621,1886 @@ mod stamp_survival_tests {
         fold_habits(&mut habits, &rows, board);
 
         let local = &habits.habits[&habit_id];
-        assert_eq!(local.title, "remote title", "the fold happened");
-        assert_eq!(local.clocks.title, ts(9_000), "the newer clock won");
+        assert_eq!(local.title, "local", "the lost row is inert");
         assert_eq!(
             local.pause_span,
             Some(span),
-            "the local pause span survives the leg-less record"
+            "the lost span-less row never wipes the local pause span"
         );
+        assert_eq!(
+            local.paused_until,
+            Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 20).expect("date")),
+            "the lost row never touches the through-date"
+        );
+        assert_eq!(
+            local.clocks.title,
+            ts(3_000),
+            "the lost row never bumps the clocks"
+        );
+    }
+
+    /// f15's wire-leg variant: a LOST row that CARRIES a span leg also
+    /// never wipes or replaces the local span (the span is row-level
+    /// carriage — it moves only with a won row duel).
+    #[test]
+    fn a_lost_row_with_a_pause_span_leg_never_wipes_the_local_span() {
+        let habit_id = crate::ids::HabitId::from(uuid::Uuid::from_u128(0x607));
+        let board = crate::ids::BoardId::from(uuid::Uuid::from_u128(0x603));
+        let target = crate::habit::HabitTarget::PerDay(crate::habit::NonZeroCount::new(3).unwrap());
+        let local_span = crate::habit::PauseSpan {
+            from: ts(1_700_000_000),
+            until: ts(1_700_086_400),
+        };
+        let remote_span = crate::habit::PauseSpan {
+            from: ts(1_600_000_000),
+            until: ts(1_600_086_400),
+        };
+        let mut habits = crate::habit::HabitState::default();
+        habits.habits.insert(
+            habit_id,
+            crate::habit::Habit {
+                id: habit_id,
+                board,
+                title: "local".into(),
+                description: String::new(),
+                target,
+                order: 0,
+                anchor_time: None,
+                anchor_day: None,
+                scheduled_days: None,
+                reminder: None,
+                clocks: crate::habit::HabitClocks::all(ts(3_000)),
+                continued_from: None,
+                deleted: false,
+                by: Some(author()),
+                paused_until: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 20).expect("date")),
+                pause_span: Some(local_span.clone()),
+            },
+        );
+        let rows = [(
+            habit_id.as_uuid().to_string(),
+            crate::appdata::HabitRecord::Live {
+                title: "remote title".to_owned(),
+                description: String::new(),
+                target,
+                order: 1,
+                anchor_time: None,
+                anchor_day: None,
+                paused_until: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 1).expect("date")),
+                scheduled_days: None,
+                reminder: None,
+                clocks: crate::habit::HabitClocks::all(ts(2_000)),
+                continued_from: None,
+                by: Some(author()),
+                pause_span: Some(remote_span),
+            },
+        )]
+        .into_iter()
+        .collect();
+        fold_habits(&mut habits, &rows, board);
+
+        let local = &habits.habits[&habit_id];
+        assert_eq!(local.title, "local", "the lost row is inert");
+        assert_eq!(
+            local.pause_span,
+            Some(local_span),
+            "the lost row's own span leg never replaces the local span"
+        );
+    }
+
+    /// f15's wire-leg variant: a WON row adopts the pause triple
+    /// wholesale — span, through-date, and the pause clock leg land
+    /// together from the row (all-or-none by construction).
+    #[test]
+    fn a_won_row_adopts_the_pause_triple_wholesale() {
+        let habit_id = crate::ids::HabitId::from(uuid::Uuid::from_u128(0x608));
+        let board = crate::ids::BoardId::from(uuid::Uuid::from_u128(0x603));
+        let target = crate::habit::HabitTarget::PerDay(crate::habit::NonZeroCount::new(3).unwrap());
+        let mut habits = crate::habit::HabitState::default();
+        habits.habits.insert(
+            habit_id,
+            crate::habit::Habit {
+                id: habit_id,
+                board,
+                title: "local".into(),
+                description: String::new(),
+                target,
+                order: 0,
+                anchor_time: None,
+                anchor_day: None,
+                scheduled_days: None,
+                reminder: None,
+                clocks: crate::habit::HabitClocks::all(ts(1_000)),
+                continued_from: None,
+                deleted: false,
+                by: Some(author()),
+                paused_until: Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 20).expect("date")),
+                pause_span: Some(crate::habit::PauseSpan {
+                    from: ts(1_700_000_000),
+                    until: ts(1_700_086_400),
+                }),
+            },
+        );
+        let remote_span = crate::habit::PauseSpan {
+            from: ts(1_800_000_000),
+            until: ts(1_800_172_800),
+        };
+        let rows = [(
+            habit_id.as_uuid().to_string(),
+            crate::appdata::HabitRecord::Live {
+                title: "remote title".to_owned(),
+                description: String::new(),
+                target,
+                order: 1,
+                anchor_time: None,
+                anchor_day: None,
+                paused_until: Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 24).expect("date")),
+                scheduled_days: None,
+                reminder: None,
+                clocks: crate::habit::HabitClocks::all(ts(3_000)),
+                continued_from: None,
+                by: Some(author()),
+                pause_span: Some(remote_span),
+            },
+        )]
+        .into_iter()
+        .collect();
+        fold_habits(&mut habits, &rows, board);
+
+        let local = &habits.habits[&habit_id];
+        assert_eq!(local.title, "remote title", "the won row adopts");
+        assert_eq!(
+            local.pause_span,
+            Some(crate::habit::PauseSpan {
+                from: ts(1_800_000_000),
+                until: ts(1_800_172_800),
+            }),
+            "the row's own span rides the won duel"
+        );
+        assert_eq!(
+            local.paused_until,
+            Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 24).expect("date")),
+            "the row's own through-date rides with it"
+        );
+        assert_eq!(
+            local.clocks.paused_until,
+            ts(3_000),
+            "the ONE pause clock leg lands with the triple"
+        );
+    }
+}
+
+#[cfg(test)]
+mod per_field_fold_tests {
+    //! The per-field fold law (the time-storage unification's D13,
+    //! plan C3-3) and the pause-triple carriage (D20, plan C3-5):
+    //! value AND stamp adopt together on a won leg, a lost leg keeps
+    //! the local value and stamp, the adopted rank materializes even
+    //! when it was synthesized from the row write, and `updated_at`
+    //! stays the max (the legacy clock keeps ranking for old readers).
+    //! The proptests pin two-device convergence, the old-format
+    //! equivalence to the whole-row law, and the `updated_at` max law.
+
+    use super::*;
+    use crate::appdata::{HabitRecord, StampRecord, TimeEntryRecord};
+    use crate::habit::{Habit, HabitClocks, HabitState, HabitTarget, NonZeroCount, PauseSpan};
+    use crate::ids::{AuthorId, BoardId, HabitId, TimeEntryId};
+    use crate::merge_testutil::bound_task;
+    use crate::tracking::{FieldStamp, TimeEntry, TimeEntryKind};
+    use chrono::TimeZone;
+    use proptest::prelude::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    fn ts(secs: i64) -> chrono::DateTime<chrono::Utc> {
+        chrono::Utc.timestamp_opt(secs, 0).unwrap()
+    }
+
+    fn author_a() -> AuthorId {
+        AuthorId::from_uuid(uuid::Uuid::from_u128(0xAA))
+    }
+
+    fn author_b() -> AuthorId {
+        AuthorId::from_uuid(uuid::Uuid::from_u128(0xBB))
+    }
+
+    // The Option mirrors the row fields' own type exactly (every call
+    // site is a `Some` today, but the helper is the field's shape).
+    #[allow(clippy::unnecessary_wraps)]
+    fn stamp(clock: i64, by: AuthorId) -> Option<FieldStamp> {
+        Some(FieldStamp {
+            clock: ts(clock),
+            by: Some(by),
+        })
+    }
+
+    #[allow(clippy::unnecessary_wraps)]
+    fn wire_stamp(clock: i64, by: Option<AuthorId>) -> Option<StampRecord> {
+        Some(StampRecord {
+            clock: ts(clock),
+            by,
+        })
+    }
+
+    fn cards_map() -> BTreeMap<String, crate::ids::TaskId> {
+        BTreeMap::from([("412".to_owned(), bound_task(412).id)])
+    }
+
+    fn entry_id(raw: u128) -> TimeEntryId {
+        TimeEntryId::from(uuid::Uuid::from_u128(raw))
+    }
+
+    fn habit_time_id(raw: u128) -> crate::ids::HabitTimeEntryId {
+        crate::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(raw))
+    }
+
+    /// A wire row bound to card 412. `None` stamps = the leg-less old
+    /// format.
+    #[allow(clippy::too_many_arguments)]
+    fn wire_row(
+        title: &str,
+        start: i64,
+        end: Option<i64>,
+        created: i64,
+        clock: i64,
+        by: Option<AuthorId>,
+        start_stamp: Option<StampRecord>,
+        end_stamp: Option<StampRecord>,
+    ) -> TimeEntryRecord {
+        TimeEntryRecord::Entry {
+            task: Some("412".to_owned()),
+            title: title.to_owned(),
+            start: ts(start),
+            end: end.map(ts),
+            created: ts(created),
+            clock: ts(clock),
+            kind: TimeEntryKind::Work,
+            by,
+            start_stamp,
+            end_stamp,
+        }
+    }
+
+    /// A local entry with explicit stored stamps.
+    #[allow(clippy::too_many_arguments)]
+    fn local_entry(
+        raw: u128,
+        title: &str,
+        start: i64,
+        end: Option<i64>,
+        created: i64,
+        updated: i64,
+        by: Option<AuthorId>,
+        start_stamp: Option<FieldStamp>,
+        end_stamp: Option<FieldStamp>,
+    ) -> TimeEntry {
+        TimeEntry {
+            id: entry_id(raw),
+            task: bound_task(412).id,
+            task_title: title.to_owned(),
+            start: ts(start),
+            end: end.map(ts),
+            created_at: ts(created),
+            updated_at: ts(updated),
+            kind: TimeEntryKind::Work,
+            by,
+            start_stamp,
+            end_stamp,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn habit_time_entry(
+        raw: u128,
+        habit: HabitId,
+        start: i64,
+        end: Option<i64>,
+        created: i64,
+        updated: i64,
+        by: Option<AuthorId>,
+        start_stamp: Option<FieldStamp>,
+        end_stamp: Option<FieldStamp>,
+    ) -> crate::habit_time::HabitTimeEntry {
+        crate::habit_time::HabitTimeEntry {
+            id: habit_time_id(raw),
+            habit,
+            habit_title: "shared".to_owned(),
+            start: ts(start),
+            end: end.map(ts),
+            created_at: ts(created),
+            updated_at: ts(updated),
+            by,
+            start_stamp,
+            end_stamp,
+        }
+    }
+
+    fn tracking_of(entries: impl IntoIterator<Item = TimeEntry>) -> crate::tracking::TrackingState {
+        crate::tracking::TrackingState {
+            entries: entries
+                .into_iter()
+                .map(|e| (e.id, e))
+                .collect::<BTreeMap<_, _>>(),
+        }
+    }
+
+    #[test]
+    fn fold_adopts_value_and_stamp_together_on_a_won_leg() {
+        let cards = cards_map();
+        let mut tracking = tracking_of([local_entry(
+            0xE1,
+            "local",
+            1_000,
+            Some(2_000),
+            1_000,
+            1_000,
+            Some(author_a()),
+            stamp(1_000, author_a()),
+            stamp(1_000, author_a()),
+        )]);
+        // The remote row wins the row duel AND both legs' stamp duels.
+        let rows = BTreeMap::from([(
+            entry_id(0xE1).as_uuid().to_string(),
+            wire_row(
+                "remote",
+                5_000,
+                Some(6_000),
+                1_000,
+                3_000,
+                Some(author_b()),
+                wire_stamp(3_000, Some(author_b())),
+                wire_stamp(3_000, Some(author_b())),
+            ),
+        )]);
+        fold_time_entries(&mut tracking, &rows, &cards);
+
+        let local = &tracking.entries[&entry_id(0xE1)];
+        assert_eq!(local.start, ts(5_000), "the won leg's value lands");
+        assert_eq!(
+            local.start_stamp,
+            stamp(3_000, author_b()),
+            "the won leg's stamp lands with the value"
+        );
+        assert_eq!(local.end, Some(ts(6_000)));
+        assert_eq!(local.end_stamp, stamp(3_000, author_b()));
+        assert_eq!(
+            local.updated_at,
+            ts(3_000),
+            "the legacy clock takes the max"
+        );
+    }
+
+    #[test]
+    fn fold_a_lost_leg_keeps_the_local_value_and_stamp() {
+        let cards = cards_map();
+        let mut tracking = tracking_of([local_entry(
+            0xE1,
+            "local",
+            1_000,
+            Some(2_000),
+            1_000,
+            1_000,
+            Some(author_a()),
+            stamp(1_000, author_a()),
+            stamp(1_000, author_a()),
+        )]);
+        // The row duel is won by the newer clock, but the start leg's
+        // stored stamp is older than the local one: only the end leg
+        // adopts; the start leg keeps the local value AND stamp.
+        let rows = BTreeMap::from([(
+            entry_id(0xE1).as_uuid().to_string(),
+            wire_row(
+                "remote",
+                500,
+                Some(6_000),
+                1_000,
+                3_000,
+                Some(author_b()),
+                wire_stamp(500, Some(author_b())),
+                wire_stamp(3_000, Some(author_b())),
+            ),
+        )]);
+        fold_time_entries(&mut tracking, &rows, &cards);
+
+        let local = &tracking.entries[&entry_id(0xE1)];
+        assert_eq!(local.task_title, "remote", "the row-level fields adopt");
+        assert_eq!(local.start, ts(1_000), "the lost leg keeps the local value");
+        assert_eq!(
+            local.start_stamp,
+            stamp(1_000, author_a()),
+            "the lost leg keeps the local stamp"
+        );
+        assert_eq!(local.end, Some(ts(6_000)), "the won leg adopts");
+        assert_eq!(local.end_stamp, stamp(3_000, author_b()));
+        assert_eq!(local.updated_at, ts(3_000));
+    }
+
+    /// D13 walk 1, new-vs-new with stored stamps: A adjusts the start
+    /// (stamp `(2000, A)`), B stops (stamp `(3000, B)`), and both
+    /// mutations survive.
+    #[test]
+    fn fold_start_adjust_vs_stop_both_mutations_survive() {
+        let cards = cards_map();
+        let mut tracking = tracking_of([local_entry(
+            0xE1,
+            "shared",
+            1_500,
+            None,
+            1_000,
+            2_000,
+            Some(author_a()),
+            stamp(2_000, author_a()),
+            stamp(1_000, author_a()),
+        )]);
+        // B's row (the emitter law, hand-built): B still holds the
+        // pre-adjust start with its mint stamp; B stopped at 3000.
+        let rows = BTreeMap::from([(
+            entry_id(0xE1).as_uuid().to_string(),
+            wire_row(
+                "shared",
+                1_000,
+                Some(3_000),
+                1_000,
+                3_000,
+                Some(author_a()),
+                wire_stamp(1_000, Some(author_a())),
+                wire_stamp(3_000, Some(author_b())),
+            ),
+        )]);
+        fold_time_entries(&mut tracking, &rows, &cards);
+
+        let local = &tracking.entries[&entry_id(0xE1)];
+        assert_eq!(
+            local.start,
+            ts(1_500),
+            "A's start adjust survives (B's start stamp is older)"
+        );
+        assert_eq!(
+            local.start_stamp,
+            stamp(2_000, author_a()),
+            "A's adjust rank survives"
+        );
+        assert_eq!(
+            local.end,
+            Some(ts(3_000)),
+            "B's stop lands (its end stamp is newer)"
+        );
+        assert_eq!(local.end_stamp, stamp(3_000, author_b()));
+        assert_eq!(local.updated_at, ts(3_000));
+    }
+
+    /// D13 walk 1's convergence: folding in either order lands both
+    /// devices on the same values, stamps, and clocks.
+    #[test]
+    fn fold_start_adjust_vs_stop_converges_from_both_fold_orders() {
+        let cards = cards_map();
+        // Device A: start adjusted at 2000 (as the walk above).
+        let a_row = local_entry(
+            0xE1,
+            "shared",
+            1_500,
+            None,
+            1_000,
+            2_000,
+            Some(author_a()),
+            stamp(2_000, author_a()),
+            stamp(1_000, author_a()),
+        );
+        // Device B: pre-adjust start, stopped at 3000.
+        let b_row = local_entry(
+            0xE1,
+            "shared",
+            1_000,
+            Some(3_000),
+            1_000,
+            3_000,
+            Some(author_a()),
+            stamp(1_000, author_a()),
+            stamp(3_000, author_b()),
+        );
+        let mut on_a = tracking_of([a_row.clone()]);
+        let mut on_b = tracking_of([b_row.clone()]);
+        fold_time_entries(
+            &mut on_a,
+            &BTreeMap::from([(entry_id(0xE1).as_uuid().to_string(), wire_row_of(&b_row))]),
+            &cards,
+        );
+        fold_time_entries(
+            &mut on_b,
+            &BTreeMap::from([(entry_id(0xE1).as_uuid().to_string(), wire_row_of(&a_row))]),
+            &cards,
+        );
+
+        let (x, y) = (
+            &on_a.entries[&entry_id(0xE1)],
+            &on_b.entries[&entry_id(0xE1)],
+        );
+        assert_eq!(x.start, y.start);
+        assert_eq!(x.start_stamp, y.start_stamp);
+        assert_eq!(x.end, y.end);
+        assert_eq!(x.end_stamp, y.end_stamp);
+        assert_eq!(x.updated_at, y.updated_at);
+        assert_eq!(x.start, ts(1_500), "A's adjust survived on both devices");
+        assert_eq!(x.end, Some(ts(3_000)), "B's stop landed on both devices");
+    }
+
+    /// D13 walk 2, hand-built wire rows (`end: null` + a fresh end
+    /// stamp — expressible on today's wire without chunk 2's verbs):
+    /// a stop newer than the reopen closes the entry.
+    #[test]
+    fn fold_stop_newer_than_reopen_leaves_closed() {
+        let cards = cards_map();
+        let mut tracking = tracking_of([local_entry(
+            0xE1,
+            "shared",
+            1_000,
+            None,
+            1_000,
+            2_000,
+            Some(author_a()),
+            stamp(1_000, author_a()),
+            stamp(2_000, author_a()),
+        )]);
+        // B stopped at 3000 — newer than A's reopen stamp (2000).
+        let rows = BTreeMap::from([(
+            entry_id(0xE1).as_uuid().to_string(),
+            wire_row(
+                "shared",
+                1_000,
+                Some(3_000),
+                1_000,
+                3_000,
+                Some(author_a()),
+                wire_stamp(1_000, Some(author_a())),
+                wire_stamp(3_000, Some(author_b())),
+            ),
+        )]);
+        fold_time_entries(&mut tracking, &rows, &cards);
+        let local = &tracking.entries[&entry_id(0xE1)];
+        assert_eq!(local.end, Some(ts(3_000)), "the newer stop closes");
+        assert_eq!(local.end_stamp, stamp(3_000, author_b()));
+    }
+
+    /// D13 walk 2's other clock order: a reopen newer than the stop
+    /// leaves the entry running (the tombstone-per-field shape).
+    #[test]
+    fn fold_reopen_newer_than_stop_leaves_running() {
+        let cards = cards_map();
+        let mut tracking = tracking_of([local_entry(
+            0xE1,
+            "shared",
+            1_000,
+            Some(3_000),
+            1_000,
+            3_000,
+            Some(author_a()),
+            stamp(1_000, author_a()),
+            stamp(3_000, author_b()),
+        )]);
+        // A's reopen row: end = null with a FRESH end stamp (4000, A).
+        let rows = BTreeMap::from([(
+            entry_id(0xE1).as_uuid().to_string(),
+            wire_row(
+                "shared",
+                1_000,
+                None,
+                1_000,
+                4_000,
+                Some(author_a()),
+                wire_stamp(1_000, Some(author_a())),
+                wire_stamp(4_000, Some(author_a())),
+            ),
+        )]);
+        fold_time_entries(&mut tracking, &rows, &cards);
+        let local = &tracking.entries[&entry_id(0xE1)];
+        assert_eq!(local.end, None, "the newer reopen leaves it running");
+        assert_eq!(local.end_stamp, stamp(4_000, author_a()));
+        assert_eq!(local.updated_at, ts(4_000));
+    }
+
+    /// D13 walk 2's convergence from both fold orders.
+    #[test]
+    fn fold_reopen_duel_converges_from_both_fold_orders() {
+        let cards = cards_map();
+        // A reopens at 4000; B stops at 3000.
+        let a_row = local_entry(
+            0xE1,
+            "shared",
+            1_000,
+            None,
+            1_000,
+            4_000,
+            Some(author_a()),
+            stamp(1_000, author_a()),
+            stamp(4_000, author_a()),
+        );
+        let b_row = local_entry(
+            0xE1,
+            "shared",
+            1_000,
+            Some(3_000),
+            1_000,
+            3_000,
+            Some(author_a()),
+            stamp(1_000, author_a()),
+            stamp(3_000, author_b()),
+        );
+        let mut on_a = tracking_of([a_row.clone()]);
+        let mut on_b = tracking_of([b_row.clone()]);
+        fold_time_entries(
+            &mut on_a,
+            &BTreeMap::from([(entry_id(0xE1).as_uuid().to_string(), wire_row_of(&b_row))]),
+            &cards,
+        );
+        fold_time_entries(
+            &mut on_b,
+            &BTreeMap::from([(entry_id(0xE1).as_uuid().to_string(), wire_row_of(&a_row))]),
+            &cards,
+        );
+        let (x, y) = (
+            &on_a.entries[&entry_id(0xE1)],
+            &on_b.entries[&entry_id(0xE1)],
+        );
+        assert_eq!(x.end, y.end);
+        assert_eq!(x.end_stamp, y.end_stamp);
+        assert_eq!(x.updated_at, y.updated_at);
+        assert_eq!(x.end, None, "the newer reopen stands on both devices");
+    }
+
+    /// The materialization law: a leg adopted from a LEG-LESS record
+    /// (an old-format winner) materializes the row write's rank — a
+    /// `None` left behind would re-rank the leg at the next unrelated
+    /// `updated_at` bump.
+    #[test]
+    fn fold_a_won_leg_from_a_leg_less_record_materializes_the_row_write_rank() {
+        let cards = cards_map();
+        let mut tracking = tracking_of([local_entry(
+            0xE1,
+            "local",
+            1_000,
+            Some(2_000),
+            1_000,
+            1_000,
+            Some(author_a()),
+            stamp(1_000, author_a()),
+            stamp(1_000, author_a()),
+        )]);
+        // A newer old-format row (no stamp legs): the synthesized rank
+        // (clock, by) wins both legs and MATERIALIZES.
+        let rows = BTreeMap::from([(
+            entry_id(0xE1).as_uuid().to_string(),
+            wire_row(
+                "remote",
+                5_000,
+                Some(6_000),
+                1_000,
+                3_000,
+                Some(author_b()),
+                None,
+                None,
+            ),
+        )]);
+        fold_time_entries(&mut tracking, &rows, &cards);
+
+        let local = &tracking.entries[&entry_id(0xE1)];
+        assert_eq!(local.start, ts(5_000));
+        assert_eq!(
+            local.start_stamp,
+            Some(FieldStamp {
+                clock: ts(3_000),
+                by: Some(author_b()),
+            }),
+            "the synthesized rank materializes as Some(FieldStamp)"
+        );
+        assert_eq!(
+            local.end_stamp,
+            Some(FieldStamp {
+                clock: ts(3_000),
+                by: Some(author_b()),
+            }),
+            "the end leg materializes too"
+        );
+    }
+
+    /// The legacy-clock law: after any fold, `updated_at` is the max of
+    /// the row clock and every (kept or adopted) effective stamp clock,
+    /// so old readers keep ranking.
+    #[test]
+    fn fold_updated_at_is_the_max_of_the_row_clock_and_local_stamps() {
+        let cards = cards_map();
+        // Local: start stamped at 1000, end stamped at 5000 (the row's
+        // last write), updated_at 5000.
+        let mut tracking = tracking_of([local_entry(
+            0xE1,
+            "local",
+            1_000,
+            Some(2_000),
+            1_000,
+            5_000,
+            Some(author_a()),
+            stamp(1_000, author_a()),
+            stamp(5_000, author_a()),
+        )]);
+        // An older row (the row duel is lost) whose start leg still
+        // wins its stamp duel: adopted stamp (3000, B).
+        let rows = BTreeMap::from([(
+            entry_id(0xE1).as_uuid().to_string(),
+            wire_row(
+                "remote",
+                500,
+                Some(2_000),
+                1_000,
+                4_000,
+                Some(author_b()),
+                wire_stamp(3_000, Some(author_b())),
+                wire_stamp(1_000, Some(author_b())),
+            ),
+        )]);
+        fold_time_entries(&mut tracking, &rows, &cards);
+
+        let local = &tracking.entries[&entry_id(0xE1)];
+        assert_eq!(
+            local.start_stamp,
+            stamp(3_000, author_b()),
+            "the won start leg adopted in the lost-row arm"
+        );
+        let max_leg = local
+            .effective_start_stamp()
+            .clock
+            .max(local.effective_end_stamp().clock)
+            .max(ts(4_000));
+        assert_eq!(
+            local.updated_at, max_leg,
+            "updated_at is the max of the row clock and the stamps"
+        );
+        assert_eq!(local.updated_at, ts(5_000));
+    }
+
+    // ---- The pause-triple carriage (D20, plan C3-5) -------------------
+
+    #[allow(clippy::too_many_arguments)]
+    fn habit_fixture(
+        id: HabitId,
+        board: BoardId,
+        clock: i64,
+        paused_until: Option<chrono::NaiveDate>,
+        span: Option<PauseSpan>,
+        by: Option<AuthorId>,
+    ) -> Habit {
+        Habit {
+            id,
+            board,
+            title: "shared".to_owned(),
+            description: String::new(),
+            target: HabitTarget::PerDay(NonZeroCount::new(3).unwrap()),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: HabitClocks::all(ts(clock)),
+            continued_from: None,
+            deleted: false,
+            by,
+            paused_until,
+            pause_span: span,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn habit_row(
+        title: &str,
+        clock: i64,
+        paused_until: Option<chrono::NaiveDate>,
+        span: Option<PauseSpan>,
+        by: Option<AuthorId>,
+    ) -> HabitRecord {
+        HabitRecord::Live {
+            title: title.to_owned(),
+            description: String::new(),
+            target: HabitTarget::PerDay(NonZeroCount::new(3).unwrap()),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            paused_until,
+            scheduled_days: None,
+            reminder: None,
+            clocks: HabitClocks::all(ts(clock)),
+            continued_from: None,
+            pause_span: span,
+            by,
+        }
+    }
+
+    // The Options mirror the row fields' own types (the `None` case is
+    // expressed by omitting the leg, not by a variant here).
+    #[allow(clippy::unnecessary_wraps)]
+    fn span(from: i64, until: i64) -> Option<PauseSpan> {
+        Some(PauseSpan {
+            from: ts(from),
+            until: ts(until),
+        })
+    }
+
+    #[allow(clippy::unnecessary_wraps)]
+    fn date(y: i32, m: u32, d: u32) -> Option<chrono::NaiveDate> {
+        Some(chrono::NaiveDate::from_ymd_opt(y, m, d).expect("date"))
+    }
+
+    /// The triple adopts all-or-none: a won row carrying a span but NO
+    /// through-date (a foreign-writer partial pair) lands the row's own
+    /// legs verbatim — the fold never mixes the row's span with the
+    /// local date (or vice versa).
+    #[test]
+    fn fold_habits_pause_triple_adopts_together_or_not_at_all() {
+        let board = BoardId::from(uuid::Uuid::from_u128(0xB0));
+        let habit_id = HabitId::from(uuid::Uuid::from_u128(0x42));
+        let mut habits = HabitState::default();
+        habits.habits.insert(
+            habit_id,
+            habit_fixture(
+                habit_id,
+                board,
+                1_000,
+                date(2026, 11, 20),
+                None,
+                Some(author_a()),
+            ),
+        );
+        let rows = BTreeMap::from([(
+            habit_id.as_uuid().to_string(),
+            habit_row("remote", 3_000, None, span(2_500, 2_900), Some(author_b())),
+        )]);
+        fold_habits(&mut habits, &rows, board);
+
+        let local = &habits.habits[&habit_id];
+        assert_eq!(
+            local.pause_span,
+            span(2_500, 2_900),
+            "the row's span landed"
+        );
+        assert_eq!(
+            local.paused_until, None,
+            "the row's missing date landed with it — no mixing with the local date"
+        );
+        assert_eq!(
+            local.clocks.paused_until,
+            ts(3_000),
+            "the ONE clock leg rode the row"
+        );
+    }
+
+    /// The D-e6.4 fallback agreement: a span-less wire row that WINS
+    /// the row duel keeps a date-paused local paused — through the
+    /// ROW's own date (the span adopts `None` only with the won duel,
+    /// and the row's date rides it). The fold never normalizes.
+    #[test]
+    fn fold_habits_span_less_wire_row_keeps_a_date_paused_local_paused() {
+        let board = BoardId::from(uuid::Uuid::from_u128(0xB0));
+        let habit_id = HabitId::from(uuid::Uuid::from_u128(0x42));
+        let mut habits = HabitState::default();
+        habits.habits.insert(
+            habit_id,
+            habit_fixture(
+                habit_id,
+                board,
+                1_000,
+                date(2026, 11, 20),
+                None,
+                Some(author_a()),
+            ),
+        );
+        // A newer span-less row whose own through-date is later.
+        let rows = BTreeMap::from([(
+            habit_id.as_uuid().to_string(),
+            habit_row("remote", 3_000, date(2026, 12, 24), None, Some(author_b())),
+        )]);
+        fold_habits(&mut habits, &rows, board);
+
+        let local = &habits.habits[&habit_id];
+        assert_eq!(
+            local.paused_until,
+            date(2026, 12, 24),
+            "the row's own date rides the won duel"
+        );
+        assert_eq!(
+            local.pause_span, None,
+            "the span adopts None with the won row duel only"
+        );
+        assert_eq!(
+            local.clocks.paused_until,
+            ts(3_000),
+            "still paused through the row's date — never un-paused to nothing"
+        );
+    }
+
+    /// The documented F-7 loss pinned as today's deterministic winner:
+    /// a newer whole-row edit (pause-less) wipes the pause; an older
+    /// edit leaves it standing. Whole-row law unchanged.
+    #[test]
+    fn fold_habits_pause_vs_edit_whole_row_law_unchanged() {
+        let board = BoardId::from(uuid::Uuid::from_u128(0xB0));
+        let habit_id = HabitId::from(uuid::Uuid::from_u128(0x42));
+        // Newer pause-less edit wins wholesale: the pause is wiped.
+        let mut habits = HabitState::default();
+        habits.habits.insert(
+            habit_id,
+            habit_fixture(
+                habit_id,
+                board,
+                1_000,
+                date(2026, 11, 20),
+                span(1_100, 1_200),
+                Some(author_a()),
+            ),
+        );
+        let rows = BTreeMap::from([(
+            habit_id.as_uuid().to_string(),
+            habit_row("edited remotely", 3_000, None, None, Some(author_b())),
+        )]);
+        fold_habits(&mut habits, &rows, board);
+        let local = &habits.habits[&habit_id];
+        assert_eq!(local.title, "edited remotely");
+        assert_eq!(local.pause_span, None, "the newer write wins wholesale");
+        assert_eq!(local.paused_until, None);
+
+        // The older edit loses: the pause stands untouched.
+        let mut habits = HabitState::default();
+        habits.habits.insert(
+            habit_id,
+            habit_fixture(
+                habit_id,
+                board,
+                3_000,
+                date(2026, 11, 20),
+                span(1_100, 1_200),
+                Some(author_a()),
+            ),
+        );
+        let rows = BTreeMap::from([(
+            habit_id.as_uuid().to_string(),
+            habit_row("edited remotely", 1_000, None, None, Some(author_b())),
+        )]);
+        fold_habits(&mut habits, &rows, board);
+        let local = &habits.habits[&habit_id];
+        assert_eq!(local.title, "shared", "the older row never adopts");
+        assert_eq!(local.pause_span, span(1_100, 1_200));
+        assert_eq!(local.paused_until, date(2026, 11, 20));
+    }
+
+    /// The D20 extend-vs-cancel walk: the newer write wins wholesale
+    /// (cancel newer means the pause ends), convergent from both fold
+    /// orders.
+    #[test]
+    fn fold_habits_extend_vs_cancel_newer_write_wins_wholesale() {
+        let board = BoardId::from(uuid::Uuid::from_u128(0xB0));
+        let habit_id = HabitId::from(uuid::Uuid::from_u128(0x42));
+        // A extends at 2000 (span 2000..2900, through-day Dec 10);
+        // B cancels at 3000 (the triple clears).
+        let extend_row = habit_fixture(
+            habit_id,
+            board,
+            2_000,
+            date(2026, 12, 10),
+            span(2_000, 2_900),
+            Some(author_a()),
+        );
+        let cancel_row = habit_fixture(habit_id, board, 3_000, None, None, Some(author_b()));
+        let mut on_a = HabitState::default();
+        on_a.habits.insert(habit_id, extend_row.clone());
+        let mut on_b = HabitState::default();
+        on_b.habits.insert(habit_id, cancel_row.clone());
+        fold_habits(
+            &mut on_a,
+            &BTreeMap::from([(habit_id.as_uuid().to_string(), habit_row_of(&cancel_row))]),
+            board,
+        );
+        fold_habits(
+            &mut on_b,
+            &BTreeMap::from([(habit_id.as_uuid().to_string(), habit_row_of(&extend_row))]),
+            board,
+        );
+        let (x, y) = (&on_a.habits[&habit_id], &on_b.habits[&habit_id]);
+        assert_eq!(x.pause_span, y.pause_span);
+        assert_eq!(x.paused_until, y.paused_until);
+        assert_eq!(x.clocks.paused_until, y.clocks.paused_until);
+        assert_eq!(
+            (x.pause_span.clone(), x.paused_until, x.clocks.paused_until),
+            (None, None, ts(3_000)),
+            "B's newer cancel stands on both devices"
+        );
+    }
+
+    /// The reverse-clock twin: the extension's write is newer, so it
+    /// stands; still convergent both ways.
+    #[test]
+    fn fold_habits_cancel_vs_extend_reverse_clock_extension_stands() {
+        let board = BoardId::from(uuid::Uuid::from_u128(0xB0));
+        let habit_id = HabitId::from(uuid::Uuid::from_u128(0x42));
+        // A extends at 4000; B cancels at 3000.
+        let extend_row = habit_fixture(
+            habit_id,
+            board,
+            4_000,
+            date(2026, 12, 10),
+            span(4_000, 4_900),
+            Some(author_a()),
+        );
+        let cancel_row = habit_fixture(habit_id, board, 3_000, None, None, Some(author_b()));
+        let mut on_a = HabitState::default();
+        on_a.habits.insert(habit_id, extend_row.clone());
+        let mut on_b = HabitState::default();
+        on_b.habits.insert(habit_id, cancel_row.clone());
+        fold_habits(
+            &mut on_a,
+            &BTreeMap::from([(habit_id.as_uuid().to_string(), habit_row_of(&cancel_row))]),
+            board,
+        );
+        fold_habits(
+            &mut on_b,
+            &BTreeMap::from([(habit_id.as_uuid().to_string(), habit_row_of(&extend_row))]),
+            board,
+        );
+        let (x, y) = (&on_a.habits[&habit_id], &on_b.habits[&habit_id]);
+        assert_eq!(x.pause_span, y.pause_span);
+        assert_eq!(x.paused_until, y.paused_until);
+        assert_eq!(
+            (x.pause_span.clone(), x.paused_until, x.clocks.paused_until),
+            (span(4_000, 4_900), date(2026, 12, 10), ts(4_000)),
+            "A's newer extension stands on both devices"
+        );
+    }
+
+    /// The habit-time family twin of the start-adjust-vs-stop walk:
+    /// the shared duel helper's algebra rides the second fold.
+    #[test]
+    fn fold_habit_time_start_adjust_vs_stop_both_mutations_survive() {
+        let habit_id = HabitId::from(uuid::Uuid::from_u128(0x42));
+        let board = BoardId::from(uuid::Uuid::from_u128(0xB0));
+        let mut habits = HabitState::default();
+        habits.habits.insert(
+            habit_id,
+            habit_fixture(habit_id, board, 1_000, None, None, Some(author_a())),
+        );
+        let raw = 0xE9_u128;
+        habits.time_log.insert(
+            habit_time_id(raw),
+            habit_time_entry(
+                raw,
+                habit_id,
+                1_500,
+                None,
+                1_000,
+                2_000,
+                Some(author_a()),
+                stamp(2_000, author_a()),
+                stamp(1_000, author_a()),
+            ),
+        );
+        // B's row: pre-adjust start, stopped at 3000.
+        let rows = BTreeMap::from([(
+            habit_time_id(raw).as_uuid().to_string(),
+            crate::appdata::HabitTimeRecord::Entry {
+                habit: habit_id.as_uuid().to_string(),
+                title: "shared".to_owned(),
+                start: ts(1_000),
+                end: Some(ts(3_000)),
+                created: ts(1_000),
+                clock: ts(3_000),
+                by: Some(author_a()),
+                start_stamp: wire_stamp(1_000, Some(author_a())),
+                end_stamp: wire_stamp(3_000, Some(author_b())),
+            },
+        )]);
+        fold_habit_time_entries(&mut habits, &rows);
+
+        let local = &habits.time_log[&habit_time_id(raw)];
+        assert_eq!(local.start, ts(1_500), "A's adjust survives");
+        assert_eq!(local.start_stamp, stamp(2_000, author_a()));
+        assert_eq!(local.end, Some(ts(3_000)), "B's stop lands");
+        assert_eq!(local.end_stamp, stamp(3_000, author_b()));
+        assert_eq!(local.updated_at, ts(3_000));
+    }
+
+    // ---- Two-device exchange helpers ---------------------------------
+
+    /// The emitter-law wire rows the exchanges pass (hand-built — the
+    /// emitters need task/habit tables the model does not carry).
+    fn wire_row_of(entry: &TimeEntry) -> TimeEntryRecord {
+        TimeEntryRecord::Entry {
+            task: Some("412".to_owned()),
+            title: entry.task_title.clone(),
+            start: entry.start,
+            end: entry.end,
+            created: entry.created_at,
+            clock: entry.updated_at,
+            kind: entry.kind,
+            by: entry.by,
+            start_stamp: Some(StampRecord::from(entry.effective_start_stamp())),
+            end_stamp: Some(StampRecord::from(entry.effective_end_stamp())),
+        }
+    }
+
+    fn habit_row_of(habit: &Habit) -> HabitRecord {
+        HabitRecord::Live {
+            title: habit.title.clone(),
+            description: habit.description.clone(),
+            target: habit.target,
+            order: habit.order,
+            anchor_time: habit.anchor_time,
+            anchor_day: habit.anchor_day,
+            paused_until: habit.paused_until,
+            scheduled_days: habit.scheduled_days,
+            reminder: habit.reminder,
+            clocks: habit.clocks,
+            continued_from: habit.continued_from,
+            pause_span: habit.pause_span.clone(),
+            by: habit.by,
+        }
+    }
+
+    fn habit_time_wire_row_of(
+        entry: &crate::habit_time::HabitTimeEntry,
+    ) -> (String, crate::appdata::HabitTimeRecord) {
+        (
+            entry.id.as_uuid().to_string(),
+            crate::appdata::HabitTimeRecord::Entry {
+                habit: entry.habit.as_uuid().to_string(),
+                title: entry.habit_title.clone(),
+                start: entry.start,
+                end: entry.end,
+                created: entry.created_at,
+                clock: entry.updated_at,
+                by: entry.by,
+                start_stamp: Some(StampRecord::from(entry.effective_start_stamp())),
+                end_stamp: Some(StampRecord::from(entry.effective_end_stamp())),
+            },
+        )
+    }
+
+    // ---- The two-device model (D13's walks, randomized) --------------
+
+    /// One planner-shaped write (C3-7's law, hand-modeled): the moved
+    /// leg stamps `(now, author)`, `updated_at = now`, the other legs
+    /// keep theirs. `HabitTimeEntry` shares the law field-for-field.
+    #[derive(Debug, Clone, Copy)]
+    enum EntryOp {
+        /// Start-only adjust: `start = <absolute instant>`.
+        AdjustStart { start: i64 },
+        /// End-only adjust: `end = Some(<absolute instant>)`.
+        AdjustEnd { end: i64 },
+        /// Stop: `end = now`.
+        Stop,
+        /// Reopen (chunk 2's verb, hand-modeled): `end = None`, fresh
+        /// end stamp.
+        Reopen,
+    }
+
+    fn apply_entry_op(entry: &TimeEntry, op: EntryOp, now: i64, by: AuthorId) -> TimeEntry {
+        let mut out = entry.clone();
+        match op {
+            EntryOp::AdjustStart { start } => {
+                out.start = ts(start);
+                out.start_stamp = Some(FieldStamp {
+                    clock: ts(now),
+                    by: Some(by),
+                });
+            }
+            EntryOp::AdjustEnd { end } => {
+                out.end = Some(ts(end));
+                out.end_stamp = Some(FieldStamp {
+                    clock: ts(now),
+                    by: Some(by),
+                });
+            }
+            EntryOp::Stop => {
+                out.end = Some(ts(now));
+                out.end_stamp = Some(FieldStamp {
+                    clock: ts(now),
+                    by: Some(by),
+                });
+            }
+            EntryOp::Reopen => {
+                out.end = None;
+                out.end_stamp = Some(FieldStamp {
+                    clock: ts(now),
+                    by: Some(by),
+                });
+            }
+        }
+        out.updated_at = ts(now);
+        out
+    }
+
+    fn apply_habit_time_op(
+        entry: &crate::habit_time::HabitTimeEntry,
+        op: EntryOp,
+        now: i64,
+        by: AuthorId,
+    ) -> crate::habit_time::HabitTimeEntry {
+        let mut out = entry.clone();
+        match op {
+            EntryOp::AdjustStart { start } => {
+                out.start = ts(start);
+                out.start_stamp = Some(FieldStamp {
+                    clock: ts(now),
+                    by: Some(by),
+                });
+            }
+            EntryOp::AdjustEnd { end } => {
+                out.end = Some(ts(end));
+                out.end_stamp = Some(FieldStamp {
+                    clock: ts(now),
+                    by: Some(by),
+                });
+            }
+            EntryOp::Stop => {
+                out.end = Some(ts(now));
+                out.end_stamp = Some(FieldStamp {
+                    clock: ts(now),
+                    by: Some(by),
+                });
+            }
+            EntryOp::Reopen => {
+                out.end = None;
+                out.end_stamp = Some(FieldStamp {
+                    clock: ts(now),
+                    by: Some(by),
+                });
+            }
+        }
+        out.updated_at = ts(now);
+        out
+    }
+
+    /// 0..=6 ops per device, each on a random entry of three, with a
+    /// strictly increasing per-device `now`.
+    fn entry_ops_strategy() -> impl proptest::strategy::Strategy<Value = Vec<(u128, EntryOp, i64)>>
+    {
+        proptest::collection::vec(
+            (
+                0_u128..3,
+                proptest::prop_oneof![
+                    (2_000_i64..=200_000).prop_map(|s| EntryOp::AdjustStart { start: s }),
+                    (2_000_i64..=200_000).prop_map(|s| EntryOp::AdjustEnd { end: s }),
+                    Just(EntryOp::Stop),
+                    Just(EntryOp::Reopen),
+                ],
+                1_i64..=300,
+            ),
+            0..=6,
+        )
+        .prop_map(|ops| {
+            let mut now = 2_000_i64;
+            ops.into_iter()
+                .map(|(entry, op, step)| {
+                    now += step;
+                    (entry, op, now)
+                })
+                .collect()
+        })
+    }
+
+    fn minted_entries() -> BTreeMap<TimeEntryId, TimeEntry> {
+        (0xE1..=0xE3_u128)
+            .map(|raw| {
+                (
+                    entry_id(raw),
+                    TimeEntry {
+                        id: entry_id(raw),
+                        task: bound_task(412).id,
+                        task_title: "shared".to_owned(),
+                        start: ts(1_000),
+                        end: None,
+                        created_at: ts(1_000),
+                        updated_at: ts(1_000),
+                        kind: TimeEntryKind::Work,
+                        by: Some(author_a()),
+                        start_stamp: stamp(1_000, author_a()),
+                        end_stamp: stamp(1_000, author_a()),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    fn visit_order(ids: &[TimeEntryId], keys: &[u64]) -> Vec<TimeEntryId> {
+        let mut visit = ids.to_vec();
+        visit.sort_by_key(|id| {
+            let ordinal = (id.as_uuid().as_u128() - 0xE1) as usize;
+            keys[ordinal % keys.len()]
+        });
+        visit
+    }
+
+    /// One full exchange (both directions, per-row visit orders from
+    /// the generated keys), one round. The fold is per-key
+    /// independent; the varying visit order pins the
+    /// order-independence the walk claims.
+    fn exchange_entries(
+        a: &mut crate::tracking::TrackingState,
+        b: &mut crate::tracking::TrackingState,
+        keys: &[u64],
+        cards: &BTreeMap<String, crate::ids::TaskId>,
+    ) {
+        let ids: Vec<TimeEntryId> = a.entries.keys().copied().collect();
+        let b_rows: BTreeMap<String, TimeEntryRecord> = b
+            .entries
+            .values()
+            .map(|e| (e.id.as_uuid().to_string(), wire_row_of(e)))
+            .collect();
+        for id in visit_order(&ids, keys) {
+            let single = BTreeMap::from([(
+                id.as_uuid().to_string(),
+                b_rows[&id.as_uuid().to_string()].clone(),
+            )]);
+            fold_time_entries(a, &single, cards);
+        }
+        let a_rows: BTreeMap<String, TimeEntryRecord> = a
+            .entries
+            .values()
+            .map(|e| (e.id.as_uuid().to_string(), wire_row_of(e)))
+            .collect();
+        for id in visit_order(&ids, keys) {
+            let single = BTreeMap::from([(
+                id.as_uuid().to_string(),
+                a_rows[&id.as_uuid().to_string()].clone(),
+            )]);
+            fold_time_entries(b, &single, cards);
+        }
+    }
+
+    /// The per-field convergence invariant's tuple (D13's walk): every
+    /// leg's value AND rank, the legacy clock, kind, and author slot.
+    type ConvergedRow = (
+        chrono::DateTime<chrono::Utc>,
+        Option<FieldStamp>,
+        Option<chrono::DateTime<chrono::Utc>>,
+        Option<FieldStamp>,
+        chrono::DateTime<chrono::Utc>,
+        TimeEntryKind,
+        Option<AuthorId>,
+    );
+
+    fn converged_fields(entry: &TimeEntry) -> ConvergedRow {
+        (
+            entry.start,
+            entry.start_stamp.clone(),
+            entry.end,
+            entry.end_stamp.clone(),
+            entry.updated_at,
+            entry.kind,
+            entry.by,
+        )
+    }
+
+    /// One planner-shaped habit write (the pause mint's engine law is
+    /// chunk 2's; the FOLD sees only the row it produces).
+    #[derive(Debug, Clone, Copy)]
+    enum HabitOp {
+        /// Pause: the span covers `now..now+days`, the through-date is
+        /// the picked day, the ONE clock leg bumps.
+        Pause { days: i64, picked: (i32, u32, u32) },
+        /// Cancel/resume: the triple clears, the clock leg bumps.
+        Cancel,
+        /// An unrelated field edit: bumps the title clock only.
+        Edit,
+    }
+
+    fn apply_habit_op(state: &mut HabitState, id: HabitId, op: HabitOp, now: i64, by: AuthorId) {
+        let habit = state.habits.get_mut(&id).expect("the minted habit");
+        // Every write carries the acting device's author in the row's
+        // `by` slot (the fold duel's identity law: equal clocks with an
+        // equal by are the documented identity-neutral tie, so a model
+        // whose devices write without their author would manufacture
+        // divergence the real writers cannot).
+        habit.by = Some(by);
+        match op {
+            HabitOp::Pause { days, picked } => {
+                habit.pause_span = Some(PauseSpan {
+                    from: ts(now),
+                    until: ts(now + days * 86_400),
+                });
+                habit.paused_until = chrono::NaiveDate::from_ymd_opt(picked.0, picked.1, picked.2);
+                habit.clocks.paused_until = ts(now);
+            }
+            HabitOp::Cancel => {
+                habit.pause_span = None;
+                habit.paused_until = None;
+                habit.clocks.paused_until = ts(now);
+            }
+            HabitOp::Edit => {
+                habit.title = format!("edited at {now}");
+                habit.clocks.title = ts(now);
+            }
+        }
+    }
+
+    fn habit_ops_strategy() -> impl proptest::strategy::Strategy<Value = Vec<(u128, HabitOp, i64)>>
+    {
+        proptest::collection::vec(
+            (
+                0_u128..2,
+                proptest::prop_oneof![
+                    (1_i64..=10).prop_map(|days| HabitOp::Pause {
+                        days,
+                        picked: (2026, 12, 24)
+                    }),
+                    (2_i64..=20).prop_map(|days| HabitOp::Pause {
+                        days,
+                        picked: (2026, 11, 30)
+                    }),
+                    Just(HabitOp::Cancel),
+                    Just(HabitOp::Edit),
+                ],
+                1_i64..=300,
+            ),
+            0..=6,
+        )
+        .prop_map(|ops| {
+            let mut now = 2_000_i64;
+            ops.into_iter()
+                .map(|(habit, op, step)| {
+                    now += step;
+                    (habit, op, now)
+                })
+                .collect()
+        })
+    }
+
+    /// A pre-round writer's op: bumps the clocks but never stamps
+    /// (the stamps are chunk 3's planner law).
+    #[derive(Debug, Clone, Copy)]
+    enum OldOp {
+        AdjustStart { start: i64 },
+        AdjustEnd { end: i64 },
+        Stop,
+        Reopen,
+    }
+
+    fn apply_old_op(entry: &TimeEntry, op: OldOp, now: i64) -> TimeEntry {
+        let mut out = entry.clone();
+        match op {
+            OldOp::AdjustStart { start } => out.start = ts(start),
+            OldOp::AdjustEnd { end } => out.end = Some(ts(end)),
+            OldOp::Stop => out.end = Some(ts(now)),
+            OldOp::Reopen => out.end = None,
+        }
+        out.updated_at = ts(now);
+        out
+    }
+
+    fn old_ops_strategy() -> impl proptest::strategy::Strategy<Value = Vec<(u128, OldOp, i64)>> {
+        proptest::collection::vec(
+            (
+                0_u128..3,
+                proptest::prop_oneof![
+                    (2_000_i64..=200_000).prop_map(|s| OldOp::AdjustStart { start: s }),
+                    (2_000_i64..=200_000).prop_map(|s| OldOp::AdjustEnd { end: s }),
+                    Just(OldOp::Stop),
+                    Just(OldOp::Reopen),
+                ],
+                1_i64..=300,
+            ),
+            0..=6,
+        )
+        .prop_map(|ops| {
+            let mut now = 2_000_i64;
+            ops.into_iter()
+                .map(|(entry, op, step)| {
+                    now += step;
+                    (entry, op, now)
+                })
+                .collect()
+        })
+    }
+
+    /// The OLD emitter's row shape: no stamp legs at all (chunk 1).
+    fn old_emitter_row(entry: &TimeEntry) -> (String, TimeEntryRecord) {
+        (
+            entry.id.as_uuid().to_string(),
+            TimeEntryRecord::Entry {
+                task: Some("412".to_owned()),
+                title: entry.task_title.clone(),
+                start: entry.start,
+                end: entry.end,
+                created: entry.created_at,
+                clock: entry.updated_at,
+                kind: entry.kind,
+                by: entry.by,
+                start_stamp: None,
+                end_stamp: None,
+            },
+        )
+    }
+
+    /// The reference whole-row walk (the pre-round fold, verbatim):
+    /// adopt-all-or-nothing on the `(clock, by)` tuple, `updated_at`
+    /// takes the max in the won arm, orphans import with `None` stamps.
+    fn reference_fold(
+        local: &mut crate::tracking::TrackingState,
+        rows: &BTreeMap<String, TimeEntryRecord>,
+        cards: &BTreeMap<String, crate::ids::TaskId>,
+    ) {
+        for (key, row) in rows {
+            let TimeEntryRecord::Entry {
+                task: Some(task_card),
+                title,
+                start,
+                end,
+                created,
+                clock,
+                kind,
+                by,
+                ..
+            } = row
+            else {
+                continue;
+            };
+            let Ok(uuid) = uuid::Uuid::parse_str(key) else {
+                continue;
+            };
+            let Some(&task_id) = cards.get(task_card) else {
+                continue;
+            };
+            let id = TimeEntryId::from(uuid);
+            match local.entries.get_mut(&id) {
+                Some(local_row) if (*clock, *by) > (local_row.updated_at, local_row.by) => {
+                    local_row.task = task_id;
+                    local_row.task_title.clone_from(title);
+                    local_row.start = *start;
+                    local_row.end = *end;
+                    local_row.kind = *kind;
+                    local_row.by = *by;
+                    local_row.updated_at = std::cmp::max(local_row.updated_at, *clock);
+                }
+                Some(_) => {}
+                None => {
+                    local.entries.insert(
+                        id,
+                        TimeEntry {
+                            id,
+                            task: task_id,
+                            task_title: title.clone(),
+                            start: *start,
+                            end: *end,
+                            created_at: *created,
+                            updated_at: *clock,
+                            kind: *kind,
+                            by: *by,
+                            start_stamp: None,
+                            end_stamp: None,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    proptest! {
+        #![proptest_config(crate::test_support::proptest_config(64))]
+
+        /// D13's per-field convergence: two devices apply random
+        /// planner-shaped op sequences, exchange twice in both
+        /// directions (row visits shuffled), and every entry either
+        /// knows converges to equal `(start, start_stamp, end,
+        /// end_stamp, updated_at, kind, by)`.
+        #[test]
+        fn proptest_time_entry_per_field_folds_converge(
+            a_ops in entry_ops_strategy(),
+            b_ops in entry_ops_strategy(),
+            keys in proptest::collection::vec(any::<u64>(), 3),
+        ) {
+            let cards = cards_map();
+            let mut a = crate::tracking::TrackingState { entries: minted_entries() };
+            let mut b = crate::tracking::TrackingState { entries: minted_entries() };
+            for (entry, op, now) in a_ops {
+                let id = entry_id(0xE1 + entry);
+                let next = apply_entry_op(&a.entries[&id], op, now, author_a());
+                a.entries.insert(id, next);
+            }
+            for (entry, op, now) in b_ops {
+                let id = entry_id(0xE1 + entry);
+                let next = apply_entry_op(&b.entries[&id], op, now, author_b());
+                b.entries.insert(id, next);
+            }
+            exchange_entries(&mut a, &mut b, &keys, &cards);
+            exchange_entries(&mut a, &mut b, &keys, &cards);
+
+            let ids: BTreeSet<TimeEntryId> =
+                a.entries.keys().chain(b.entries.keys()).copied().collect();
+            for id in ids {
+                let (x, y) = (&a.entries[&id], &b.entries[&id]);
+                prop_assert_eq!(converged_fields(x), converged_fields(y));
+            }
+        }
+
+        /// The characterization: stamp-less documents (old-format rows
+        /// on both sides) fold with the same winners and values as a
+        /// reference whole-row implementation — the per-field duels
+        /// degenerate to the whole-row law bit-for-bit; the only delta
+        /// is the materialized `Some` stamps, excluded from the
+        /// comparison deliberately. Also converges across visit
+        /// orders.
+        #[test]
+        fn proptest_old_format_documents_fold_as_the_whole_row_law(
+            local_ops in old_ops_strategy(),
+            remote_ops in old_ops_strategy(),
+            keys in proptest::collection::vec(any::<u64>(), 3),
+        ) {
+            let cards = cards_map();
+            // Two pre-round devices: stamp-less rows, unstamped ops,
+            // the old emitter shape.
+            let mut local = crate::tracking::TrackingState { entries: minted_entries() };
+            for row in local.entries.values_mut() {
+                row.start_stamp = None;
+                row.end_stamp = None;
+            }
+            for (entry, op, now) in local_ops {
+                let id = entry_id(0xE1 + entry);
+                let next = apply_old_op(&local.entries[&id], op, now);
+                local.entries.insert(id, next);
+            }
+            let mut remote = crate::tracking::TrackingState { entries: minted_entries() };
+            for row in remote.entries.values_mut() {
+                row.start_stamp = None;
+                row.end_stamp = None;
+            }
+            for (entry, op, now) in remote_ops {
+                let id = entry_id(0xE1 + entry);
+                let next = apply_old_op(&remote.entries[&id], op, now);
+                remote.entries.insert(id, next);
+            }
+            let remote_rows: BTreeMap<String, TimeEntryRecord> = remote
+                .entries
+                .values()
+                .map(old_emitter_row)
+                .collect();
+
+            // The reference whole-row walk over a copy.
+            let mut reference = crate::tracking::TrackingState {
+                entries: local.entries.clone(),
+            };
+            reference_fold(&mut reference, &remote_rows, &cards);
+            // The real fold over the same starting state.
+            let mut real = crate::tracking::TrackingState {
+                entries: local.entries.clone(),
+            };
+            fold_time_entries(&mut real, &remote_rows, &cards);
+            prop_assert_eq!(real.entries.len(), reference.entries.len());
+            for (id, expected) in &reference.entries {
+                let actual = &real.entries[id];
+                prop_assert_eq!(actual.start, expected.start);
+                prop_assert_eq!(actual.end, expected.end);
+                prop_assert_eq!(actual.updated_at, expected.updated_at);
+                prop_assert_eq!(actual.kind, expected.kind);
+                prop_assert_eq!(actual.by, expected.by);
+                prop_assert_eq!(actual.task_title.clone(), expected.task_title.clone());
+                prop_assert_eq!(actual.task, expected.task);
+            }
+
+            // Convergence across visit orders: folding in a second
+            // order lands the same state.
+            let ids: Vec<TimeEntryId> = remote.entries.keys().copied().collect();
+            let mut reordered = crate::tracking::TrackingState {
+                entries: local.entries.clone(),
+            };
+            for id in visit_order(&ids, &keys) {
+                let (key, row) = old_emitter_row(&remote.entries[&id]);
+                let single = BTreeMap::from([(key, row)]);
+                fold_time_entries(&mut reordered, &single, &cards);
+            }
+            prop_assert_eq!(reordered.entries.len(), real.entries.len());
+            for id in real.entries.keys() {
+                prop_assert_eq!(
+                    converged_fields(&reordered.entries[id]),
+                    converged_fields(&real.entries[id])
+                );
+            }
+        }
+
+        /// The legacy-clock tripwire: after any fold, on every row,
+        /// `updated_at == max(effective stamp clocks)` — an arm that
+        /// adopts a stamp newer than the row clock without bumping
+        /// `updated_at` breaks the ranking old readers depend on.
+        #[test]
+        fn proptest_updated_at_equals_the_max_effective_stamp_clock(
+            a_ops in entry_ops_strategy(),
+            b_ops in entry_ops_strategy(),
+            keys in proptest::collection::vec(any::<u64>(), 3),
+        ) {
+            let cards = cards_map();
+            let mut a = crate::tracking::TrackingState { entries: minted_entries() };
+            let mut b = crate::tracking::TrackingState { entries: minted_entries() };
+            for (entry, op, now) in a_ops {
+                let id = entry_id(0xE1 + entry);
+                let next = apply_entry_op(&a.entries[&id], op, now, author_a());
+                a.entries.insert(id, next);
+            }
+            for (entry, op, now) in b_ops {
+                let id = entry_id(0xE1 + entry);
+                let next = apply_entry_op(&b.entries[&id], op, now, author_b());
+                b.entries.insert(id, next);
+            }
+            exchange_entries(&mut a, &mut b, &keys, &cards);
+            exchange_entries(&mut a, &mut b, &keys, &cards);
+            for entry in a.entries.values().chain(b.entries.values()) {
+                let max_leg = entry
+                    .effective_start_stamp()
+                    .clock
+                    .max(entry.effective_end_stamp().clock);
+                prop_assert_eq!(
+                    entry.updated_at, max_leg,
+                    "the legacy clock must equal the max stamp clock after any fold"
+                );
+            }
+        }
+
+        /// D20's pause-triple convergence: extend/cancel/re-pause
+        /// sequences on two devices converge to one triple + date +
+        /// clock per habit, from either fold order.
+        #[test]
+        fn proptest_habit_pause_triple_folds_converge(
+            a_ops in habit_ops_strategy(),
+            b_ops in habit_ops_strategy(),
+        ) {
+            let board = BoardId::from(uuid::Uuid::from_u128(0xB0));
+            let ids = [
+                HabitId::from(uuid::Uuid::from_u128(0x42)),
+                HabitId::from(uuid::Uuid::from_u128(0x43)),
+            ];
+            let mint = || {
+                let mut state = HabitState::default();
+                for id in ids {
+                    state.habits.insert(
+                        id,
+                        habit_fixture(id, board, 1_000, None, None, Some(author_a())),
+                    );
+                }
+                state
+            };
+            let mut a = mint();
+            let mut b = mint();
+            for (habit, op, now) in a_ops {
+                apply_habit_op(&mut a, ids[habit as usize], op, now, author_a());
+            }
+            for (habit, op, now) in b_ops {
+                apply_habit_op(&mut b, ids[habit as usize], op, now, author_b());
+            }
+            // Two exchange rounds, both directions.
+            for _ in 0..2 {
+                let a_rows: BTreeMap<String, HabitRecord> = a
+                    .habits
+                    .values()
+                    .map(|h| (h.id.as_uuid().to_string(), habit_row_of(h)))
+                    .collect();
+                fold_habits(&mut b, &a_rows, board);
+                let b_rows: BTreeMap<String, HabitRecord> = b
+                    .habits
+                    .values()
+                    .map(|h| (h.id.as_uuid().to_string(), habit_row_of(h)))
+                    .collect();
+                fold_habits(&mut a, &b_rows, board);
+            }
+            for id in ids {
+                let (x, y) = (&a.habits[&id], &b.habits[&id]);
+                prop_assert_eq!(x.pause_span.clone(), y.pause_span.clone());
+                prop_assert_eq!(x.paused_until, y.paused_until);
+                prop_assert_eq!(x.clocks.paused_until, y.clocks.paused_until);
+            }
+        }
+
+        /// The habit-time family twin of the per-field convergence
+        /// property (a separate fold function, a separate property).
+        #[test]
+        fn proptest_habit_time_per_field_folds_converge(
+            a_ops in entry_ops_strategy(),
+            b_ops in entry_ops_strategy(),
+            keys in proptest::collection::vec(any::<u64>(), 3),
+        ) {
+            let ids: Vec<crate::ids::HabitTimeEntryId> =
+                (0xE9..=0xEB_u128).map(habit_time_id).collect();
+            let habit_id = HabitId::from(uuid::Uuid::from_u128(0x42));
+            let board = BoardId::from(uuid::Uuid::from_u128(0xB0));
+            let mint = || {
+                let mut state = HabitState::default();
+                state.habits.insert(
+                    habit_id,
+                    habit_fixture(habit_id, board, 1_000, None, None, Some(author_a())),
+                );
+                for raw in 0xE9..=0xEB_u128 {
+                    state.time_log.insert(
+                        habit_time_id(raw),
+                        habit_time_entry(
+                            raw,
+                            habit_id,
+                            1_000,
+                            None,
+                            1_000,
+                            1_000,
+                            Some(author_a()),
+                            stamp(1_000, author_a()),
+                            stamp(1_000, author_a()),
+                        ),
+                    );
+                }
+                state
+            };
+            let mut a = mint();
+            let mut b = mint();
+            for (entry, op, now) in a_ops {
+                let id = ids[entry as usize];
+                let next = apply_habit_time_op(&a.time_log[&id], op, now, author_a());
+                a.time_log.insert(id, next);
+            }
+            for (entry, op, now) in b_ops {
+                let id = ids[entry as usize];
+                let next = apply_habit_time_op(&b.time_log[&id], op, now, author_b());
+                b.time_log.insert(id, next);
+            }
+            for _ in 0..2 {
+                let ids_sorted: Vec<crate::ids::HabitTimeEntryId> = {
+                    let mut v = ids.clone();
+                    v.sort_by_key(|id| {
+                        let ordinal = (id.as_uuid().as_u128() - 0xE9) as usize;
+                        keys[ordinal % keys.len()]
+                    });
+                    v
+                };
+                let b_rows: BTreeMap<String, crate::appdata::HabitTimeRecord> = b
+                    .time_log
+                    .values()
+                    .map(habit_time_wire_row_of)
+                    .collect();
+                for id in &ids_sorted {
+                    let single = BTreeMap::from([(
+                        id.as_uuid().to_string(),
+                        b_rows[&id.as_uuid().to_string()].clone(),
+                    )]);
+                    fold_habit_time_entries(&mut a, &single);
+                }
+                let a_rows: BTreeMap<String, crate::appdata::HabitTimeRecord> = a
+                    .time_log
+                    .values()
+                    .map(habit_time_wire_row_of)
+                    .collect();
+                for id in &ids_sorted {
+                    let single = BTreeMap::from([(
+                        id.as_uuid().to_string(),
+                        a_rows[&id.as_uuid().to_string()].clone(),
+                    )]);
+                    fold_habit_time_entries(&mut b, &single);
+                }
+            }
+            for id in &ids {
+                let (x, y) = (&a.time_log[id], &b.time_log[id]);
+                prop_assert_eq!(x.start, y.start);
+                prop_assert_eq!(x.start_stamp.clone(), y.start_stamp.clone());
+                prop_assert_eq!(x.end, y.end);
+                prop_assert_eq!(x.end_stamp.clone(), y.end_stamp.clone());
+                prop_assert_eq!(x.updated_at, y.updated_at);
+                prop_assert_eq!(x.by, y.by);
+            }
+        }
     }
 }
 
@@ -7804,6 +9810,7 @@ mod habit_fold_tests {
             reminder: None,
             clocks: clocks_with_board(content, board_stamp),
             continued_from: None,
+            pause_span: None,
             by,
             paused_until: None,
         }
