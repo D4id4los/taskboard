@@ -296,7 +296,7 @@ avoiding central runtime bottlenecks.
 | *App authority → Everyone* | =tokio::sync::broadcast= | The all-down authority (=taskboard-app/src/authority.rs=): an app-layer counting task seeded from the configured connector module set and updated by the registry's attach/detach hooks. It subscribes the system broadcast and emits the global =SystemEvent::NetworkLost= on the all-down crossing (the last up connector flips down) and =NetworkRestored= on the first up — so one connector down while others respond is normal operation, not an outage. Single-connector installs keep the old semantics exactly. |
 | *Sync Actor → State Engine (reads)* | domain port =SyncStateReader= | =EngineEnvelope::ReadState= envelope behind the port: the cycle reads outbox, bindings, and validators via the engine, never direct SQL (ADR 0005/0007). |
 | *State Engine → Notifier* | =tokio::sync::mpsc= | =Notification= payloads (capacity 64, =NOTIFIER_CAPACITY=) consumed by the notifier task (=spawn_notifier=), which delivers them through the =NotificationSink= port (=LogSink= v1 and the daily-driver wave's =DesktopSink=, selected by =[reminders] sink= — ADR 0013). Delivery is durable-then-notify: delivery markers persist before any send and a failed batch fires nothing; =send= (not =try_send=) backpressures the tick; the consumer exits when the engine's exit closes the channel. Derived edge: =docs/flow_model.org= E-20 / actor NTF. |
-| *Actors ↔ Actors* | =tokio::sync::mpsc= | Direct point-to-point command delivery between backend actors (e.g., State Engine → Storage via the =TaskRepository= port adapter). |
+| *Actors ↔ Actors* | =tokio::sync::mpsc= | Direct point-to-point command delivery between backend actors (e.g., State Engine → Storage via the =StateRepository= port adapter). |
 | *System Notifications* | =tokio::sync::broadcast= | Broadcasts global status changes (=SystemEvent::NetworkLost=) to all interested actors. |
 | *CLI ⇄ Daemon (local socket)* | =interprocess= local sockets + length-framed JSON | Transport-only reuse of =dispatch_line= (ADR 0012): the daemon serves the per-database socket (<db>.sock sidecar); a CLI invocation relays raw argv and prints the daemon's rendered ={code, out, err}= verbatim — byte-identical to the in-process dispatch. Versioned envelopes (v1); one request per connection; serial execution on one dispatcher task. |
 | *Asynchronous Queries* | =tokio::sync::oneshot= | Embedded inside an =mpsc= message payload for direct, async request-response cycles. Payloads are pure domain types; the channel-bearing envelope is declared by the actor crate (payload/envelope split, ADR 0004). |
@@ -378,7 +378,7 @@ dependency hierarchies.
    superseded by =Board= and =UserPreferences= is deferred), inter-actor
    message payloads (=StateCommand=, =SystemEvent=, =SyncCommand=,
    =SyncReport=), the =ConnectorId= config-name newtype, the
-   persistence port (=TaskRepository=), and the pure
+   persistence port (=StateRepository=), and the pure
    sync conflict policy (=apply_sync_report=, ADR 0004). Board
    bindings carry their owning connector (=RemoteBoardBinding
    { connector, board }=), and the runtime state's =AppState.sync= is
@@ -438,7 +438,7 @@ dependency hierarchies.
    pure transition functions (=plan_command= for local commands,
    =apply_sync_report= for sync ingestion). Memory advances only by
    interpreting the action batches that were durably applied through the
-   =TaskRepository= port (consumed as =Arc<dyn TaskRepository>—
+   =StateRepository= port (consumed as =Arc<dyn StateRepository>—
    production wires the sqlite actor via a port adapter); after each
    interpreted batch it publishes the =AppState= projection through
    =ArcSwap<AppState>= and broadcasts =EngineSignal::StateUpdated=.
@@ -535,7 +535,7 @@ dependency hierarchies.
 4. *taskboard-storage-sqlite* — Manages local SQLite disk persistence.
    Ensures the app boots immediately with cached data if network
    connectivity is lost. Normalized schema (boards/stacks/tasks/labels,
-   =task_labels= join, =outbox=, =sync_metadata=, the per-board
+   =task_labels= join, =outbox=, =validators= (0034 renamed it from =sync_metadata=), the per-board
    =sync_status= table — migration 0006 rebuilt the v0.1.x singleton
    and also added the =boards.connector= binding tag, whose legacy
    =NULL= decodes as the spawn-time default connector
@@ -551,8 +551,8 @@ dependency hierarchies.
    the codec reads and writes since chunk 4 of the wave) and *0008*
    (the =adhoc_alarms= table on the 0004 conventions) —
    applied at boot from embedded migrations; WAL + =synchronous=NORMAL= on
-   a single connection; =SqliteTaskRepository= implements the domain's
-   =TaskRepository= port (one transaction per batch) behind the
+   a single connection; =SqliteStateRepository= implements the domain's
+   =StateRepository= port (one transaction per batch) behind the
    =StorageCommand= actor inbox (=StorageHandle=, oneshot replies —
    ADR 0005). Compile-time checked =query!= SQL against the committed
    =.sqlx/= offline cache; refresh it with =scripts/sqlx-prepare.sh= after

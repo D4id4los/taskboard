@@ -184,7 +184,7 @@ graph LR
 
   ENG -- "E-06 SyncCommand nudge cap=32 forward_sync_now actor.rs:587" --> SYN
   SYN -- "E-07 SyncReport cap=32 fan-in sync actor.rs:523" --> ENG
-  ENG -- "E-18 StorageCommand via TaskRepository port storage-sqlite/port.rs:3" --> STO
+  ENG -- "E-18 StorageCommand via StateRepository port storage-sqlite/port.rs:3" --> STO
   STO -- "E-19 apply load oneshots storage actor.rs:55 71" --> ENG
   ENG -- "E-20 Notification cap=64 reminder tick actor.rs:832" --> NTF
 
@@ -283,7 +283,7 @@ anchors at the derivation base.
 | E-15 | ENG → SIG hub | broadcast | =EngineSignal::StateUpdated= | 64 (=SIGNAL_BUFFER=, state/actor.rs:38) | state/actor.rs:260 | =publish= actor.rs:488 | subscribers below | — | swap-then-signal ordering :487-488 |
 | E-16 | SIG hub → UI | broadcast | =StateUpdated= | 64 (same) | state/actor.rs:260 | — | =try_recv= drain lib.rs:183 | — | rx handed at ui.rs:184 |
 | E-17 | SIG hub → boot-pull wait | broadcast | =StateUpdated= | 64 (same) | state/actor.rs:260 | — | subscribe bootstrap.rs:706, timeout recv :736 | — | =wait_for_boot_pull= :705 (REPL/attach/CLI boot flows) |
-| E-18 | ENG → STO | mpsc | =StorageCommand::Apply=/=Load= | 64 (literal) | storage-sqlite/actor.rs:85 | engine =repo.apply= via =TaskRepository= port: storage-sqlite/port.rs:3 (trait: domain/persistence.rs); call sites actor.rs:547, :663, :745, :793 | storage actor.rs:89 | embedded oneshots | the handle *is* the port adapter (bootstrap.rs:588ff) |
+| E-18 | ENG → STO | mpsc | =StorageCommand::Apply=/=Load= | 64 (literal) | storage-sqlite/actor.rs:85 | engine =repo.apply= via =StateRepository= port: storage-sqlite/port.rs:3 (trait: domain/persistence.rs); call sites actor.rs:547, :663, :745, :793 | storage actor.rs:89 | embedded oneshots | the handle *is* the port adapter (bootstrap.rs:588ff) |
 | E-19 | STO → ENG | oneshot | =Result<(), RepositoryError>= / =PersistedState= | n/a | storage actor.rs:55 (apply), :71 (load) | oneshot carried inside the command; actor replies :97 (apply), :104 (load) | engine at the call sites of E-18 | — | per-request pattern; dropped reply tolerated |
 | E-20 | ENG → NTF | mpsc | =Notification= | 64 (=NOTIFIER_CAPACITY=, notifications.rs:17) | bootstrap.rs:595 | reminder tick actor.rs:832 (=send=, not =try_send=: backpressures the tick) | notifications.rs:77 recv | — | consumer exits when the engine exit closes the channel (bootstrap.rs:600); sink ==LogSink= v1 (ADR 0013); delivery is durable-then-notify (markers persisted before any send) |
 | E-21 | UI → UIF | mpsc | =StateCommand= | 64 (=UI_COMMAND_CAPACITY=, ui.rs:39) | ui.rs:179 | adapter try_send adapter.rs:130, :162 | ui.rs:51 recv → =sink.dispatch= :52 | — | the UI never sees an =EngineHandle= (ui.rs:177-180) |

@@ -16,13 +16,13 @@ Isolate core logic from Nextcloud and SQLite via Dependency Injection
 through Rust traits.
 
 - *Define IO Traits in the Domain:* =taskboard-domain= defines async traits
-  for all external operations (e.g., =pub trait TaskRepository=).
+  for all external operations (e.g., =pub trait StateRepository=).
 - *Inject Dependencies:* The state engine and sync actors receive these
-  dependencies via dynamic dispatch (=Arc<dyn TaskRepository>=; the
+  dependencies via dynamic dispatch (=Arc<dyn StateRepository>=; the
   engine consumes the port as a trait object — no =Box<dyn>=, no
   generic repository parameter in production).
 - *The TDD Benefit:* In production, =taskboard-app= injects the real
-  =SqliteTaskRepository= (via the storage port adapter). In tests, an in-memory fake runs database-dependent
+  =SqliteStateRepository= (via the storage port adapter). In tests, an in-memory fake runs database-dependent
   logic in microseconds without touching the disk.
 
 * 2. "Black Box" Actor Testing via Channels
@@ -41,7 +41,7 @@ frameworks.
 * 3. Fakes over Mocks for Stateful Components
 
 - *Handwritten Fakes:* Instead of asserting that =save_task()= was called,
-  implement the =TaskRepository= trait on a simple =HashMap= wrapped in
+  implement the =StateRepository= trait on a simple =HashMap= wrapped in
   =Arc<Mutex<T>>=. This simulates true data persistence across multiple
   operations — far more robust than pre-programmed mock return values.
 - *No mocking crate:* the workspace deliberately wires no mocking
