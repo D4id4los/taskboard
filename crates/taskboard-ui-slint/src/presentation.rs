@@ -9568,6 +9568,87 @@ pub fn target_board_options(
     (options, selected_index, active_label)
 }
 
+/// The habit edit form's target-board row projection (#1766, W-3a):
+/// the option list, the selected row, the field text, and the offer
+/// bit in one pure fold over `live_boards(state)`. Deliberately NOT a
+/// `target_board_options` reuse: that function's contract falls
+/// `selected` back to index 0 when it is not among the live options
+/// (the #813/#1314 D-4 law) — exactly wrong here, where an archived
+/// or missing current board must leave NO row selected (US-3/S2) and
+/// an index-0 fallback would silently highlight a wrong board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HabitEditBoardProjection {
+    /// Live boards only, `live_boards` order (R-4; the operator
+    /// 2026-12-13 ruling — dead options are never offered, the save
+    /// gate's revalidation is the stale-pick law, and the engine's
+    /// typed refusal is the backstop for races the UI cannot see).
+    pub options: Vec<TargetBoardOption>,
+    /// `Some(i)` when a live option is the selection — the staged pick
+    /// if one is staged (its liveness decides: a pick whose board died
+    /// since staging selects nothing), else the habit's live current
+    /// board. `None` = no live option matches (archived/missing
+    /// current board, or a staged pick that died): no row is selected,
+    /// the label still names the current board.
+    pub selected: Option<usize>,
+    /// The field text: the staged pick's title if staged-and-live,
+    /// else the current board's title read from `AppState.boards`
+    /// INCLUDING archived rows (R-4/US-3/S2), else `""` (a deleted
+    /// current board with no staged pick — no invented name).
+    pub label: String,
+    /// The dropdown is offered only when more than one live board
+    /// exists (US-3/S1); the adapter ANDs its kiosk bit in (the twin's
+    /// `picker_visible` law, `refresh.rs::push_habit_create_board`).
+    pub picker_offered: bool,
+}
+
+/// Projects the habit edit form's Board row (#1766, W-3a) from the
+/// stored state, the habit's current board, and the draft's staged
+/// pick. Pure: no adapter, window, or model types cross the boundary —
+/// the adapter pushes the shape onto the row (W-3b).
+#[must_use]
+pub fn habit_edit_board_projection(
+    state: &AppState,
+    current: Option<BoardId>,
+    staged: Option<BoardId>,
+) -> HabitEditBoardProjection {
+    let live = taskboard_domain::order::live_boards(state);
+    let mut options: Vec<TargetBoardOption> = live
+        .iter()
+        .map(|board| TargetBoardOption {
+            board: Some(board.id),
+            label: board.title.clone(),
+            selected: false,
+        })
+        .collect();
+    // The selection resolves through the staged pick first: a staged
+    // pick that is still live selects its row; one that died since
+    // staging selects NOTHING (no current-board fallback — the pick
+    // can never render as selected; the adapter's reset is W-3b's).
+    let selected = match staged {
+        Some(picked) => options.iter().position(|opt| opt.board == Some(picked)),
+        None => current.and_then(|id| options.iter().position(|opt| opt.board == Some(id))),
+    };
+    if let Some(index) = selected {
+        options[index].selected = true;
+    }
+    // The label mirrors the shape contract: staged-and-live names the
+    // staged title, else the current board names itself from full
+    // state (archived rows included), else nothing is invented.
+    let label = match (staged, selected) {
+        (Some(_), Some(index)) => options[index].label.clone(),
+        _ => current
+            .and_then(|id| state.boards.get(&id))
+            .map_or(String::new(), |board| board.title.clone()),
+    };
+    let picker_offered = options.len() > 1;
+    HabitEditBoardProjection {
+        options,
+        selected,
+        label,
+        picker_offered,
+    }
+}
+
 #[cfg(test)]
 mod habit_history_tests {
     use super::*;
@@ -13293,6 +13374,189 @@ mod target_board_options_tests {
         assert_eq!(pos_b, 1);
         assert_eq!(opts_b[1].board, Some(id_b));
         assert!(opts_b[1].selected);
+    }
+}
+
+#[cfg(test)]
+mod habit_edit_board_projection_tests {
+    use super::*;
+    use taskboard_domain::Board;
+
+    /// The picker tests' board shape (the `target_board_options_tests`
+    /// fixture's own, copied verbatim — the mods are sealed): raw uuid
+    /// ints order canonically, so `live_boards` order is the raw order.
+    fn board(raw: u128, title: &str, archived: bool, deleted: bool) -> Board {
+        let epoch = chrono::DateTime::UNIX_EPOCH;
+        Board {
+            id: BoardId::from_uuid(uuid::Uuid::from_u128(raw)),
+            remote: None,
+            title: title.to_owned(),
+            color: taskboard_domain::Color::new(""),
+            archived,
+            deleted,
+            clocks: taskboard_domain::BoardClocks {
+                title: epoch,
+                color: epoch,
+                archived: epoch,
+                deleted: epoch,
+            },
+            authors: taskboard_domain::entities::BoardAuthors::default(),
+            remote_seen: None,
+        }
+    }
+
+    fn seeded(boards: &[Board]) -> AppState {
+        let mut state = AppState::default();
+        for b in boards {
+            state.boards.insert(b.id, b.clone());
+        }
+        state
+    }
+
+    /// R-4's typed half: the option list carries exactly the live ids
+    /// in `live_boards` order — archived and deleted boards are never
+    /// offered (the engine-refusal-vs-hide decision's test half; the
+    /// save gate's reconciliation, not a visible dead row, owns a
+    /// board dying mid-edit).
+    #[test]
+    fn habit_edit_board_projection_lists_live_boards_only() {
+        let live_a = board(1, "Alpha", false, false);
+        let live_b = board(2, "Beta", false, false);
+        let archived = board(3, "Archived", true, false);
+        let deleted = board(4, "Deleted", false, true);
+        let state = seeded(&[live_b, live_a, archived, deleted]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(1));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        let ids: Vec<Option<BoardId>> = p.options.iter().map(|o| o.board).collect();
+        assert_eq!(
+            ids,
+            vec![
+                Some(current),
+                Some(BoardId::from_uuid(uuid::Uuid::from_u128(2)))
+            ],
+            "live_boards order; the archived and deleted rows are absent"
+        );
+        assert_eq!(p.selected, Some(0), "the live current board selects");
+        assert!(p.options[0].selected);
+        assert!(!p.options[1].selected);
+        assert!(p.picker_offered);
+        // The label as DATA: the fixture board's own title field (the
+        // deterministic mapping; journeys never assert it).
+        assert_eq!(p.label, "Alpha");
+    }
+
+    /// A staged live pick wins the selection over the habit's current
+    /// board and names the field (W-3a's staged-pick law).
+    #[test]
+    fn habit_edit_board_projection_selects_the_staged_pick() {
+        let a = board(1, "Alpha", false, false);
+        let b = board(2, "Beta", false, false);
+        let state = seeded(&[a, b]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(1));
+        let staged = BoardId::from_uuid(uuid::Uuid::from_u128(2));
+
+        let p = habit_edit_board_projection(&state, Some(current), Some(staged));
+        assert_eq!(p.selected, Some(1));
+        assert!(p.options[1].selected);
+        assert!(!p.options[0].selected);
+        assert_eq!(p.label, "Beta", "the staged pick's title names the field");
+    }
+
+    /// Without a staged pick the live current board selects (the
+    /// editor-opens-showing-the-habit-as-it-is law).
+    #[test]
+    fn habit_edit_board_projection_selects_the_live_current_board() {
+        let a = board(1, "Alpha", false, false);
+        let b = board(2, "Beta", false, false);
+        let state = seeded(&[a, b]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(1));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        assert_eq!(p.selected, Some(0));
+        assert!(p.options[0].selected);
+        assert_eq!(p.label, "Alpha");
+    }
+
+    /// US-3/S2's exact posture: the current board is archived on a
+    /// multi-board desktop — the live two offer, NO row is selected
+    /// (an index-0 fallback here would highlight a wrong board), and
+    /// the field still names the archived board (read from state
+    /// including archived rows, R-4).
+    #[test]
+    fn habit_edit_board_projection_labels_archived_current_without_selection() {
+        let a = board(1, "Alpha", false, false);
+        let b = board(2, "Beta", false, false);
+        let archived_current = board(3, "Archived", true, false);
+        let state = seeded(&[a, b, archived_current]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(3));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        assert_eq!(p.options.len(), 2, "the live two only");
+        assert_eq!(p.selected, None, "no live option matches — no row selected");
+        assert!(p.options.iter().all(|o| !o.selected));
+        assert_eq!(
+            p.label, "Archived",
+            "the archived current board names the field (data)"
+        );
+        assert!(p.picker_offered);
+    }
+
+    /// US-3/S1's posture half: one live board offers no dropdown —
+    /// the adapter ANDs its kiosk bit in; the pure projection's half
+    /// is the live-count gate.
+    #[test]
+    fn habit_edit_board_projection_single_board_never_offers_the_picker() {
+        let a = board(1, "Alpha", false, false);
+        let state = seeded(&[a]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(1));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        assert!(!p.picker_offered);
+        assert_eq!(p.options.len(), 1);
+        assert_eq!(p.selected, Some(0));
+        assert_eq!(p.label, "Alpha");
+    }
+
+    /// The deleted-current edge: no staged pick and the current id
+    /// absent from state — no selection, no invented name (the label
+    /// is the typed empty string).
+    #[test]
+    fn habit_edit_board_projection_missing_current_board_renders_empty_label() {
+        let a = board(1, "Alpha", false, false);
+        let b = board(2, "Beta", false, false);
+        let state = seeded(&[a, b]);
+        let missing = BoardId::from_uuid(uuid::Uuid::from_u128(9));
+
+        let p = habit_edit_board_projection(&state, Some(missing), None);
+        assert_eq!(p.selected, None);
+        assert_eq!(p.label, "");
+    }
+
+    /// The projection's stale-pick half: a staged board archived
+    /// since staging yields NO selection — the dead pick never
+    /// renders as selected, and the label falls back to the current
+    /// board's name (the draft reset half is the adapter's, journeyed
+    /// in `us1_s5`).
+    #[test]
+    fn habit_edit_board_projection_stale_staged_pick_renders_unselected() {
+        let a = board(1, "Alpha", false, false);
+        let b_archived = board(2, "Beta", true, false);
+        let state = seeded(&[a, b_archived]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(1));
+        let staged = BoardId::from_uuid(uuid::Uuid::from_u128(2));
+
+        let p = habit_edit_board_projection(&state, Some(current), Some(staged));
+        assert_eq!(
+            p.selected, None,
+            "the dead staged pick selects nothing — no current-board fallback while staged"
+        );
+        assert!(p.options.iter().all(|o| !o.selected));
+        assert_eq!(p.options.len(), 1, "only the live current board offers");
+        assert_eq!(
+            p.label, "Alpha",
+            "the label re-derives to the current board"
+        );
     }
 }
 
