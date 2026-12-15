@@ -5209,6 +5209,47 @@ mod containment_tests {
         }
     }
 
+    /// The half-open boundary kills (the mutation shard's survivor):
+    /// the predicate is paused on `from` and unpaused on `until` —
+    /// exactly one instant of difference at each end.
+    #[test]
+    fn the_instant_predicate_boundaries_are_exact() {
+        let base = chrono::Utc.timestamp_opt(1_800_000_000, 0).unwrap();
+        let from = base;
+        let until = base + chrono::TimeDelta::try_seconds(100).expect("100 s is representable");
+        let habit = Habit {
+            id: HabitId::from(uuid::Uuid::from_u128(1)),
+            board: BoardId::from(uuid::Uuid::from_u128(2)),
+            title: "b".into(),
+            description: String::new(),
+            target: HabitTarget::PerDay(NonZeroCount::new(1).unwrap()),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            paused_until: None,
+            pause_span: Some(PauseSpan { from, until }),
+            scheduled_days: None,
+            reminder: None,
+            clocks: HabitClocks::all(base),
+            continued_from: None,
+            deleted: false,
+            by: None,
+        };
+        assert!(habit_is_paused_at(&habit, from), "paused ON the start");
+        assert!(
+            !habit_is_paused_at(&habit, until),
+            "UNpaused ON the exclusive end (half-open)"
+        );
+        assert!(habit_is_paused_at(
+            &habit,
+            until - chrono::TimeDelta::try_seconds(1).expect("1 s")
+        ));
+        assert!(!habit_is_paused_at(
+            &habit,
+            from - chrono::TimeDelta::try_seconds(1).expect("1 s")
+        ));
+    }
+
     /// The streak walk's termination across a scheduled pause
     /// (catalogue 23): with the span's start in the future, today is
     /// simply live — the walk runs today's rules exactly like the
