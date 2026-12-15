@@ -116,6 +116,20 @@ additive). Per preset, old → new:
   switch and vi's `h j k l` are unchanged; the earlier Alt-axis
   spellings remain as alternates).
 
+### Fixed
+
+**Undoing a board delete no longer silently reverts at the next sync
+(#1617, #1645).** The restored board and its content now carry a fresh
+liveness stamp that wins against the tombstone the delete left behind,
+so the board no longer vanishes again after the undo; edits and new
+content made on other devices while the delete was outstanding are
+kept and visible on every device; and devices that had already
+witnessed the delete are restored on their next sync, receiving the
+board together with its content in the same sync cycle. One boundary
+stands: a Deck board whose delete already pushed has no server copy to
+restore against — there the undo recovers the deleting device only,
+and the peers keep their tombstones until recreate-and-push (#1618).
+
 ### Added
 
 - Board-verb undo, wave 1 (#357, #980): renaming, recoloring and

@@ -151,3 +151,19 @@ mechanics.
   (strength without a threat model — decision 4); verbatim-outranks-
   clocked folds (would freeze old peers' blind spots over newer
   peers' understanding — decision 3).
+
+* Amendment 2026-12-14 — the restore publishes the subtree (C3)
+
+**Amendment 2026-12-14 (board-delete undo chunk 3, #1617/#1645,
+ruling OD-D of the accepted design):** the board-delete undo's flush
+group publishes the whole restored subtree in one create-once chunk —
+the chunk materializes the board row AND every live child of the
+board, liveness-filtered per row (a child tombstoned before the
+episode stays home; the ordinary board delete stays board-row-only on
+its own cycle, the dirty walk being per-op). The wire record format is
+unchanged: a record-COUNT change inside =BOARD_CHUNK_FORMAT= 1, so an
+old peer relays it verbatim. A resurrecting peer folds board + content
+in one cycle instead of waiting for the snapshot cadence. Design:
+=.artifacts/plans/2026-12-14-board-delete-undo-no-loss-design-plan.md=
+(§2 C3); chunk-3 plan (§0 holds the wire classification evidence):
+=.artifacts/plans/2026-12-14-board-delete-undo-chunk3-subtree-publish-plan.md=.
