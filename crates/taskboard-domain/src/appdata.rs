@@ -789,6 +789,42 @@ impl Serialize for DismissalEntry {
     }
 }
 
+/// The wire form of one field's write stamp
+/// ([`crate::tracking::FieldStamp`]'s wire-local twin — the wire
+/// vocabulary stays wire-local, the `TimeEntryKind` precedent):
+/// `{ "clock": rfc3339, "by": uuid|null }`. The `by` key is omitted
+/// when `None` (the row `by` convention); the decode routes the author
+/// leg through the row `by` law — absent/`null` → `None`,
+/// present-but-unparseable → the row demotes (never a silent
+/// de-authoring).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StampRecord {
+    /// The field write's clock (the writing planner's `now`).
+    pub clock: DateTime<Utc>,
+    /// The field write's author; omitted when `None` — "author unknown",
+    /// not "authored by nobody" (the row `by` leniency verbatim).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<crate::ids::AuthorId>,
+}
+
+impl From<StampRecord> for crate::tracking::FieldStamp {
+    fn from(stamp: StampRecord) -> Self {
+        Self {
+            clock: stamp.clock,
+            by: stamp.by,
+        }
+    }
+}
+
+impl From<crate::tracking::FieldStamp> for StampRecord {
+    fn from(stamp: crate::tracking::FieldStamp) -> Self {
+        Self {
+            clock: stamp.clock,
+            by: stamp.by,
+        }
+    }
+}
+
 /// One synced time entry's document shape, or a deletion tombstone, or a
 /// shape this version does not model (preserved verbatim, never folded —
 /// D-S2's materialization rule). Board-level section keyed by the entry
@@ -804,6 +840,14 @@ pub enum TimeEntryRecord {
     /// decodes tolerantly (a peer row without the key) but is never
     /// emitted by this version — an unbound-task entry has no identity
     /// another device could resolve (D-T10).
+    ///
+    /// The `start_stamp`/`end_stamp` keys are additive the same law (the
+    /// time-storage unification's D12): a pre-stamp row omits them and
+    /// decodes both legs `None`; a present-but-undecodable leg demotes
+    /// the row (bytes preserved, never a silent rewrite). This version's
+    /// emitters ALWAYS emit both legs (synthesized from the row write
+    /// when the stored leg is `None`); the serializer skips `None` legs,
+    /// so a relayed old row re-serializes byte-identically.
     Entry {
         task: Option<String>,
         title: String,
@@ -814,6 +858,11 @@ pub enum TimeEntryRecord {
         kind: crate::tracking::TimeEntryKind,
         /// The row's author (F1's `by` leg): default-absent.
         by: Option<crate::ids::AuthorId>,
+        /// The start leg's write stamp (`FieldStamp`'s wire form): the
+        /// per-field fold's rank, default-absent.
+        start_stamp: Option<StampRecord>,
+        /// The end leg's write stamp; the `start_stamp` law verbatim.
+        end_stamp: Option<StampRecord>,
     },
     /// `{ "deleted": true, "clock": rfc3339 }` — a global delete (D-T12:
     /// deliberate deletes roam; retention aging never does).
@@ -862,9 +911,19 @@ impl TimeEntryRecord {
             None | Some(Value::Null) => Some(None),
             Some(value) => serde_json::from_value(value.clone()).ok().map(Some),
         };
+        let start_stamp = match map.get("start_stamp") {
+            None | Some(Value::Null) => Some(None),
+            Some(value) => decode_stamp_record(value).ok().map(Some),
+        };
+        let end_stamp = match map.get("end_stamp") {
+            None | Some(Value::Null) => Some(None),
+            Some(value) => decode_stamp_record(value).ok().map(Some),
+        };
         if let (
             Some(task),
             Some(end),
+            Some(start_stamp),
+            Some(end_stamp),
             Ok(title),
             Ok(start),
             Ok(created),
@@ -874,6 +933,8 @@ impl TimeEntryRecord {
         ) = (
             task,
             end,
+            start_stamp,
+            end_stamp,
             serde_json::from_value(map.get("title").cloned().unwrap_or(Value::Null)),
             serde_json::from_value(map.get("start").cloned().unwrap_or(Value::Null)),
             serde_json::from_value(map.get("created").cloned().unwrap_or(Value::Null)),
@@ -894,10 +955,28 @@ impl TimeEntryRecord {
                 clock,
                 kind,
                 by,
+                start_stamp,
+                end_stamp,
             };
         }
         Self::Verbatim(raw)
     }
+}
+
+/// Decodes one stamp leg (`{ "clock": rfc3339, "by": uuid|null }`): the
+/// author leg rides [`decode_by`] on the stamp's own sub-map — absent or
+/// `null` → `None`, present but unparseable → `Err` (the caller demotes
+/// the whole row, never a silent de-authoring). A non-object leg, or a
+/// missing/unparseable `clock`, is `Err` (demote — a stamp without a
+/// clock ranks nothing).
+fn decode_stamp_record(raw: &Value) -> Result<StampRecord, ()> {
+    let Value::Object(map) = raw else {
+        return Err(());
+    };
+    let clock: DateTime<Utc> =
+        serde_json::from_value(map.get("clock").cloned().unwrap_or(Value::Null)).map_err(|_| ())?;
+    let by = decode_by(map)?;
+    Ok(StampRecord { clock, by })
 }
 
 /// Decodes the time-entry row's kind: absent →
@@ -936,6 +1015,8 @@ impl Serialize for TimeEntryRecord {
                 clock,
                 kind,
                 by,
+                start_stamp,
+                end_stamp,
             } => {
                 let mut object = serde_json::json!({
                     "task": task,
@@ -946,10 +1027,25 @@ impl Serialize for TimeEntryRecord {
                     "clock": clock,
                     "kind": kind.text_form(),
                 });
-                if let Some(map) = object.as_object_mut()
-                    && let Some(by) = by
-                {
-                    map.insert("by".into(), serde_json::to_value(by).unwrap_or(Value::Null));
+                if let Some(map) = object.as_object_mut() {
+                    // The stamp legs skip `None` (the `by` convention): a
+                    // relayed pre-stamp row re-serializes byte-identically
+                    // — no silent rewrite of keys it never had.
+                    if let Some(stamp) = start_stamp {
+                        map.insert(
+                            "start_stamp".into(),
+                            serde_json::to_value(stamp).unwrap_or(Value::Null),
+                        );
+                    }
+                    if let Some(stamp) = end_stamp {
+                        map.insert(
+                            "end_stamp".into(),
+                            serde_json::to_value(stamp).unwrap_or(Value::Null),
+                        );
+                    }
+                    if let Some(by) = by {
+                        map.insert("by".into(), serde_json::to_value(by).unwrap_or(Value::Null));
+                    }
                 }
                 object.serialize(serializer)
             }
@@ -1018,6 +1114,16 @@ pub enum HabitRecord {
         continued_from: Option<crate::ids::SeriesId>,
         /// The row's author (F1's `by` leg): default-absent.
         by: Option<crate::ids::AuthorId>,
+        /// The pause as two stored instants (`Habit.pause_span`'s wire
+        /// form, the time-storage unification's D12): default-absent
+        /// decode beside the kept `paused_until` date key — an old
+        /// reader ignores the key entirely and keeps reading the date.
+        /// The key serializes ONLY when `Some` (the conditional `by`
+        /// convention), so an unpaused habit's wire form stays
+        /// byte-identical (the chunk-1 field doc's promise); a
+        /// present-but-undecodable value demotes the row (never a
+        /// silent rewrite). The Tombstone arm carries no pause data.
+        pause_span: Option<crate::habit::PauseSpan>,
     },
     /// `{ "deleted": true, "clock": rfc3339 }` — deletion roams forever
     /// (D-H10): tombstone rows are tiny and must reach late-adopting
@@ -1148,6 +1254,13 @@ impl HabitRecord {
             None | Some(Value::Null) => Some(None),
             Some(value) => serde_json::from_value(value.clone()).ok().map(Some),
         };
+        // The span leg (D12): default-absent beside the kept
+        // `paused_until` date key; a present-but-undecodable value
+        // demotes the row (the `paused_until` posture).
+        let pause_span = match map.get("pause_span") {
+            None | Some(Value::Null) => Some(None),
+            Some(value) => serde_json::from_value(value.clone()).ok().map(Some),
+        };
         if let (
             Ok(title),
             Some(description),
@@ -1160,6 +1273,7 @@ impl HabitRecord {
             Some(reminder),
             Ok(clocks),
             Some(continued_from),
+            Some(pause_span),
             Ok(by),
         ) = (
             serde_json::from_value(map.get("title").cloned().unwrap_or(Value::Null)),
@@ -1175,6 +1289,7 @@ impl HabitRecord {
             reminder,
             serde_json::from_value(map.get("clocks").cloned().unwrap_or(Value::Null)),
             continued_from,
+            pause_span,
             decode_by(map),
         ) {
             return Self::Live {
@@ -1189,6 +1304,7 @@ impl HabitRecord {
                 reminder,
                 clocks,
                 continued_from,
+                pause_span,
                 by,
             };
         }
@@ -1221,6 +1337,7 @@ impl Serialize for HabitRecord {
                 reminder,
                 clocks,
                 continued_from,
+                pause_span,
                 by,
             } => {
                 // The additive fields serialize always (the
@@ -1241,10 +1358,20 @@ impl Serialize for HabitRecord {
                     "clocks": clocks,
                     "continued_from": continued_from,
                 });
-                if let Some(map) = object.as_object_mut()
-                    && let Some(by) = by
-                {
-                    map.insert("by".into(), serde_json::to_value(by).unwrap_or(Value::Null));
+                if let Some(map) = object.as_object_mut() {
+                    // The span key serializes ONLY when `Some` (the
+                    // conditional `by` convention): an unpaused habit's
+                    // wire form stays byte-identical to the pre-span
+                    // rows (the chunk-1 field doc's promise).
+                    if let Some(span) = pause_span {
+                        map.insert(
+                            "pause_span".into(),
+                            serde_json::to_value(span).unwrap_or(Value::Null),
+                        );
+                    }
+                    if let Some(by) = by {
+                        map.insert("by".into(), serde_json::to_value(by).unwrap_or(Value::Null));
+                    }
                 }
                 object.serialize(serializer)
             }
@@ -2606,6 +2733,13 @@ fn time_entries_for_lane(
                     clock: entry.updated_at,
                     kind: entry.kind,
                     by: entry.by.or(author),
+                    // The D12 encode law: new writers always emit both
+                    // stamp legs — the stored stamp passes through, a
+                    // `None` leg synthesizes its rank from the row's
+                    // true last write (the `effective_*` single-source
+                    // helpers, D15).
+                    start_stamp: Some(entry.effective_start_stamp().into()),
+                    end_stamp: Some(entry.effective_end_stamp().into()),
                 },
             ))
         })
@@ -2661,6 +2795,12 @@ pub enum HabitTimeRecord {
         clock: DateTime<Utc>,
         /// The row's author (F1's `by` leg): default-absent.
         by: Option<crate::ids::AuthorId>,
+        /// The start leg's write stamp ([`StampRecord`], the
+        /// [`TimeEntryRecord::Entry::start_stamp`] law verbatim):
+        /// default-absent, a present-but-undecodable leg demotes the row.
+        start_stamp: Option<StampRecord>,
+        /// The end leg's write stamp; the `start_stamp` law verbatim.
+        end_stamp: Option<StampRecord>,
     },
     /// `{ "deleted": true, "clock": rfc3339 }` — a global delete. No
     /// producer exists this slice (no delete verb); the arm exists so a
@@ -2709,9 +2849,29 @@ impl HabitTimeRecord {
             None | Some(Value::Null) => Some(None),
             Some(value) => serde_json::from_value(value.clone()).ok().map(Some),
         };
-        if let (Some(habit), Some(end), Ok(title), Ok(start), Ok(created), Ok(clock), Ok(by)) = (
+        let start_stamp = match map.get("start_stamp") {
+            None | Some(Value::Null) => Some(None),
+            Some(value) => decode_stamp_record(value).ok().map(Some),
+        };
+        let end_stamp = match map.get("end_stamp") {
+            None | Some(Value::Null) => Some(None),
+            Some(value) => decode_stamp_record(value).ok().map(Some),
+        };
+        if let (
+            Some(habit),
+            Some(end),
+            Some(start_stamp),
+            Some(end_stamp),
+            Ok(title),
+            Ok(start),
+            Ok(created),
+            Ok(clock),
+            Ok(by),
+        ) = (
             habit,
             end,
+            start_stamp,
+            end_stamp,
             serde_json::from_value(map.get("title").cloned().unwrap_or(Value::Null)),
             serde_json::from_value(map.get("start").cloned().unwrap_or(Value::Null)),
             serde_json::from_value(map.get("created").cloned().unwrap_or(Value::Null)),
@@ -2726,6 +2886,8 @@ impl HabitTimeRecord {
                 created,
                 clock,
                 by,
+                start_stamp,
+                end_stamp,
             };
         }
         Self::Verbatim(raw)
@@ -2753,6 +2915,8 @@ impl Serialize for HabitTimeRecord {
                 created,
                 clock,
                 by,
+                start_stamp,
+                end_stamp,
             } => {
                 let mut map = serde_json::Map::new();
                 map.insert("habit".to_owned(), Value::String(habit.clone()));
@@ -2773,6 +2937,20 @@ impl Serialize for HabitTimeRecord {
                     "clock".to_owned(),
                     serde_json::to_value(clock).map_err(serde::ser::Error::custom)?,
                 );
+                // The stamp legs skip `None` (the `by` convention): a
+                // relayed pre-stamp row re-serializes byte-identically.
+                if let Some(stamp) = start_stamp {
+                    map.insert(
+                        "start_stamp".to_owned(),
+                        serde_json::to_value(stamp).map_err(serde::ser::Error::custom)?,
+                    );
+                }
+                if let Some(stamp) = end_stamp {
+                    map.insert(
+                        "end_stamp".to_owned(),
+                        serde_json::to_value(stamp).map_err(serde::ser::Error::custom)?,
+                    );
+                }
                 if let Some(by) = by {
                     map.insert(
                         "by".to_owned(),
@@ -2837,6 +3015,10 @@ pub fn habit_time_entries_for(
                     created: entry.created_at,
                     clock: entry.updated_at,
                     by: entry.by.or(author),
+                    // The D12 encode law, the task-family twin: both
+                    // legs always emit, synthesized from the row write.
+                    start_stamp: Some(entry.effective_start_stamp().into()),
+                    end_stamp: Some(entry.effective_end_stamp().into()),
                 },
             ))
         })
@@ -2982,6 +3164,9 @@ pub fn habits_for(
                     reminder: habit.reminder,
                     clocks: habit.clocks,
                     continued_from: habit.continued_from,
+                    // The span rides beside the kept through-date (D12);
+                    // the serializer omits it when `None`.
+                    pause_span: habit.pause_span.clone(),
                     by: habit.by.or(author),
                 }
             } else {
@@ -3975,7 +4160,7 @@ mod tests {
     use crate::entities::{Task, TaskClocks};
     use crate::ids::{ReminderRuleId, TaskId};
 
-    fn task_fixture() -> Task {
+    pub(super) fn task_fixture() -> Task {
         let t = |secs: i64| Utc.timestamp_opt(secs, 0).unwrap();
         Task {
             id: TaskId::from(uuid::Uuid::from_u128(1)),
@@ -4864,6 +5049,8 @@ mod tests {
             kind: crate::tracking::TimeEntryKind::Work,
 
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -4878,6 +5065,8 @@ mod tests {
             kind: crate::tracking::TimeEntryKind::Work,
 
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -4902,6 +5091,8 @@ mod tests {
                 kind: crate::tracking::TimeEntryKind::Work,
 
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
             "absent kind folds default-off"
         );
@@ -5029,6 +5220,8 @@ mod tests {
                 clock: "2026-04-01T09:00:00Z".parse().unwrap(),
                 kind: crate::tracking::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
             "the full entry decodes typed"
         );
@@ -5235,7 +5428,7 @@ mod tests {
 
     /// A bound copy of `task_fixture` on board 2 (the `document()` board),
     /// card 412, optionally soft-deleted.
-    fn bound_task(deleted: bool) -> Task {
+    pub(super) fn bound_task(deleted: bool) -> Task {
         let mut task = task_fixture();
         task.remote = Some(RemoteCardRef {
             board: RemoteBoardId::deck(2),
@@ -5273,6 +5466,8 @@ mod tests {
             kind: crate::tracking::TimeEntryKind::Work,
 
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -5370,6 +5565,16 @@ mod tests {
                 clock: fresh.updated_at,
                 kind: crate::tracking::TimeEntryKind::Work,
                 by: None,
+                // The D12 encode law: a None-stamp row emits its
+                // synthesized (updated_at, by) rank on both legs.
+                start_stamp: Some(StampRecord {
+                    clock: fresh.updated_at,
+                    by: None,
+                }),
+                end_stamp: Some(StampRecord {
+                    clock: fresh.updated_at,
+                    by: None,
+                }),
             }
         );
     }
@@ -6365,7 +6570,7 @@ mod habit_section_tests {
         }
     }
 
-    fn live_row(stamp: i64) -> HabitRecord {
+    pub(super) fn live_row(stamp: i64) -> HabitRecord {
         HabitRecord::Live {
             title: "water".to_owned(),
             description: String::new(),
@@ -6381,6 +6586,7 @@ mod habit_section_tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -6427,6 +6633,7 @@ mod habit_section_tests {
             by: h.by,
 
             paused_until: None,
+            pause_span: None,
         };
         let json = serde_json::to_value(&row).unwrap();
         let map = json.as_object().unwrap();
@@ -7048,6 +7255,7 @@ mod habit_section_tests {
                 by: None,
 
                 paused_until: None,
+                pause_span: None,
             })
         );
         assert_eq!(
@@ -7374,6 +7582,8 @@ mod author_by_tests {
             created: ts(900),
             clock: ts(2_000),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         let json = serde_json::to_string(&row).unwrap();
         let back: HabitTimeRecord = serde_json::from_str(&json).unwrap();
@@ -7460,6 +7670,8 @@ mod author_by_tests {
             created: ts(9_900_000),
             clock: ts(9_900_000),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         // 180 days ≈ 15.55 Ms, so an aged start sits far before
         // `now − retention`.
@@ -7471,6 +7683,8 @@ mod author_by_tests {
             created: ts(-6_000_000),
             clock: ts(-5_999_000),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         };
         let verbatim = HabitTimeRecord::Verbatim(serde_json::json!({"future": true}));
         let doc = AppDataDocument {
@@ -8650,6 +8864,7 @@ mod mutation_kill_tests {
             reminder: None,
             clocks: crate::habit::HabitClocks::all(ts(clock)),
             continued_from: None,
+            pause_span: None,
             by,
         }
     }
@@ -8687,6 +8902,8 @@ mod mutation_kill_tests {
             created: ts(clock - 20),
             clock: ts(clock),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -9179,7 +9396,7 @@ mod mutation_kill_tests {
         assert!(!rows.contains_key(&foreign_entry.as_uuid().to_string()));
     }
 
-    fn habit(raw: u128, board: crate::ids::BoardId) -> crate::habit::Habit {
+    pub(super) fn habit(raw: u128, board: crate::ids::BoardId) -> crate::habit::Habit {
         crate::habit::Habit {
             id: crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(raw)),
             board,
@@ -9260,6 +9477,8 @@ mod mutation_kill_tests {
                 clock: ts(200),
                 kind: crate::tracking::TimeEntryKind::Work,
                 by: None,
+                start_stamp: None,
+                end_stamp: None,
             },
         );
         let local = BTreeMap::new();
@@ -9270,5 +9489,616 @@ mod mutation_kill_tests {
             tombstones.contains_key(&key),
             "a row at the window boundary tombstones instead of stripping"
         );
+    }
+}
+
+#[cfg(test)]
+mod wire_carriage_tests {
+    //! The chunk-3 wire-carriage catalogue (the time-storage
+    //! unification's D12, the plan's c1-c13): the stamp legs on the
+    //! two entry families and the habit `pause_span`. Fixtures reuse
+    //! the sibling test modules' helpers (one copy — the D15 law).
+
+    use super::*;
+    use chrono::TimeZone;
+
+    // ---- The time-storage unification's wire carriage (D12): the
+    // stamp legs on the two entry families and the habit pause_span.
+    // The additive-key law: absent legs decode `None`, a
+    // present-but-undecodable leg demotes the row (`Verbatim`, bytes
+    // preserved, never a silent rewrite), the emitters always emit
+    // (synthesizing the rank), the serializer skips `None` legs so a
+    // relayed old row re-serializes byte-identically. ---------------
+
+    fn ts(secs: i64) -> DateTime<Utc> {
+        Utc.timestamp_opt(secs, 0).unwrap()
+    }
+
+    fn stamp_author() -> crate::ids::AuthorId {
+        crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0xA11CE))
+    }
+
+    fn stamp(clock: i64, by: Option<crate::ids::AuthorId>) -> StampRecord {
+        StampRecord {
+            clock: ts(clock),
+            by,
+        }
+    }
+
+    #[test]
+    fn stamped_time_entry_row_round_trips_with_author() {
+        let author = stamp_author();
+        let row = TimeEntryRecord::Entry {
+            task: Some("412".to_owned()),
+            title: "write chapter 3".to_owned(),
+            start: ts(100),
+            end: Some(ts(200)),
+            created: ts(90),
+            clock: ts(300),
+            kind: crate::tracking::TimeEntryKind::Work,
+            by: Some(author),
+            start_stamp: Some(stamp(150, Some(author))),
+            end_stamp: Some(stamp(250, Some(author))),
+        };
+        let json = serde_json::to_value(&row).unwrap();
+        let mut keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            vec![
+                "by",
+                "clock",
+                "created",
+                "end",
+                "end_stamp",
+                "kind",
+                "start",
+                "start_stamp",
+                "task",
+                "title"
+            ],
+            "the stamped row's exact key set"
+        );
+        assert_eq!(
+            json["start_stamp"]["clock"],
+            serde_json::to_value(ts(150)).unwrap()
+        );
+        assert_eq!(
+            json["start_stamp"]["by"],
+            serde_json::to_value(author).unwrap()
+        );
+        let back: TimeEntryRecord = serde_json::from_value(json).unwrap();
+        assert_eq!(back, row, "the stamped row round-trips typed");
+    }
+
+    #[test]
+    fn stamped_time_entry_row_round_trips_without_author() {
+        let row = TimeEntryRecord::Entry {
+            task: Some("412".to_owned()),
+            title: "running".to_owned(),
+            start: ts(100),
+            end: None,
+            created: ts(90),
+            clock: ts(300),
+            kind: crate::tracking::TimeEntryKind::Work,
+            by: None,
+            start_stamp: Some(stamp(100, None)),
+            end_stamp: None,
+        };
+        let json = serde_json::to_value(&row).unwrap();
+        assert!(json.get("by").is_none(), "the row `by` key is omitted");
+        assert!(
+            json["start_stamp"].get("by").is_none(),
+            "the stamp's `by` key is omitted when None"
+        );
+        assert!(
+            json.get("end_stamp").is_none(),
+            "a None leg serializes nothing (the skip-on-None law)"
+        );
+        let back: TimeEntryRecord = serde_json::from_value(json).unwrap();
+        assert_eq!(back, row, "the authorless stamped row round-trips typed");
+    }
+
+    /// The old-reader structural pin: the decode reads named keys over
+    /// the row's whole map (the `deserialize_verbatim` tuple), so a row
+    /// carrying the new stamp keys still decodes `Entry` — unknown keys
+    /// never demote (what an old build does with a new-format row).
+    #[test]
+    fn a_row_with_stamp_keys_still_decodes_entry_not_verbatim() {
+        let raw = serde_json::json!({
+            "task": "412", "title": "stamped", "start": ts(100), "end": ts(200),
+            "created": ts(90), "clock": ts(300), "kind": "work",
+            "by": uuid::Uuid::from_u128(0xA11CE).to_string(),
+            "start_stamp": { "clock": ts(150), "by": Value::Null },
+            "end_stamp": { "clock": ts(250) },
+        });
+        let decoded = TimeEntryRecord::deserialize_verbatim(raw);
+        assert!(
+            matches!(decoded, TimeEntryRecord::Entry { .. }),
+            "stamp keys present + every required leg decodes Entry, never Verbatim"
+        );
+    }
+
+    #[test]
+    fn absent_stamp_legs_decode_none() {
+        let raw = serde_json::json!({
+            "task": "412", "title": "old", "start": ts(100), "end": ts(200),
+            "created": ts(90), "clock": ts(300),
+        });
+        assert_eq!(
+            TimeEntryRecord::deserialize_verbatim(raw),
+            TimeEntryRecord::Entry {
+                task: Some("412".to_owned()),
+                title: "old".to_owned(),
+                start: ts(100),
+                end: Some(ts(200)),
+                created: ts(90),
+                clock: ts(300),
+                kind: crate::tracking::TimeEntryKind::Work,
+                by: None,
+                start_stamp: None,
+                end_stamp: None,
+            },
+            "an old-format row decodes with both legs None"
+        );
+    }
+
+    #[test]
+    fn an_undecodable_stamp_leg_demotes_the_row_verbatim_preserving_bytes() {
+        let base = serde_json::json!({
+            "task": "412", "title": "t", "start": ts(100), "end": ts(200),
+            "created": ts(90), "clock": ts(300),
+        });
+        let bad_clock = {
+            let mut map = base.clone();
+            map["start_stamp"] = serde_json::json!({ "clock": "not-a-time" });
+            map
+        };
+        let bad_by = {
+            let mut map = base.clone();
+            map["end_stamp"] = serde_json::json!({ "clock": ts(250), "by": "not-a-uuid" });
+            map
+        };
+        let non_object = {
+            let mut map = base.clone();
+            map["start_stamp"] = serde_json::json!(7);
+            map
+        };
+        let null_legs = {
+            let mut map = base.clone();
+            map["start_stamp"] = Value::Null;
+            map["end_stamp"] = Value::Null;
+            map
+        };
+        for (raw, why) in [
+            (&bad_clock, "a non-rfc3339 clock leg"),
+            (
+                &bad_by,
+                "a present-but-unparseable `by` leg (decode_by's Err)",
+            ),
+            (&non_object, "a non-object leg"),
+        ] {
+            assert!(
+                matches!(
+                    TimeEntryRecord::deserialize_verbatim(raw.clone()),
+                    TimeEntryRecord::Verbatim(_)
+                ),
+                "{why} demotes the row"
+            );
+            assert_eq!(
+                serde_json::to_value(TimeEntryRecord::deserialize_verbatim(raw.clone())).unwrap(),
+                raw.clone(),
+                "{why}: the demoted row keeps its bytes"
+            );
+        }
+        // A null leg is the absent-leg posture, never a demote.
+        assert!(matches!(
+            TimeEntryRecord::deserialize_verbatim(null_legs),
+            TimeEntryRecord::Entry { .. }
+        ));
+    }
+
+    #[test]
+    fn relaying_a_decoded_old_row_re_serializes_without_stamp_keys() {
+        let raw = serde_json::json!({
+            "task": "412", "title": "old", "start": ts(100), "end": ts(200),
+            "created": ts(90), "clock": ts(300), "kind": "work",
+        });
+        let decoded = TimeEntryRecord::deserialize_verbatim(raw.clone());
+        assert!(matches!(decoded, TimeEntryRecord::Entry { .. }));
+        assert_eq!(
+            serde_json::to_value(&decoded).unwrap(),
+            raw,
+            "the decoded old row re-serializes byte-identically (no keys it never had)"
+        );
+    }
+
+    #[test]
+    fn encode_always_emits_both_stamp_legs_synthesized_from_the_row_write() {
+        use crate::ids::{RemoteBoardId, TimeEntryId};
+        let task = super::tests::bound_task(false);
+        let tasks = std::collections::BTreeMap::from([(task.id, task.clone())]);
+        let author = stamp_author();
+        // A pre-unification row (no stored stamps): both legs emit the
+        // row's true last write — the synthesized `(updated_at, by)` rank.
+        let entry = crate::tracking::TimeEntry {
+            id: TimeEntryId::from(uuid::Uuid::from_u128(9)),
+            task: task.id,
+            task_title: "task".to_owned(),
+            start: ts(100),
+            end: Some(ts(200)),
+            created_at: ts(90),
+            updated_at: ts(310),
+            kind: crate::tracking::TimeEntryKind::Work,
+            by: Some(author),
+            start_stamp: None,
+            end_stamp: None,
+        };
+        let entries = std::collections::BTreeMap::from([(entry.id, entry)]);
+        let emitted = time_entries_for(
+            &entries,
+            &tasks,
+            RemoteBoardId::deck(2),
+            ts(1_000_000),
+            None,
+        );
+        assert_eq!(
+            emitted.values().next().unwrap(),
+            &TimeEntryRecord::Entry {
+                task: Some("412".to_owned()),
+                title: "task".to_owned(),
+                start: ts(100),
+                end: Some(ts(200)),
+                created: ts(90),
+                clock: ts(310),
+                kind: crate::tracking::TimeEntryKind::Work,
+                by: Some(author),
+                start_stamp: Some(stamp(310, Some(author))),
+                end_stamp: Some(stamp(310, Some(author))),
+            },
+            "a None-stamp row emits its synthesized (updated_at, by) rank on both legs"
+        );
+        // A stamped row emits its stored legs verbatim (never re-stamped).
+        let stored = crate::tracking::TimeEntry {
+            id: TimeEntryId::from(uuid::Uuid::from_u128(10)),
+            task: task.id,
+            task_title: "task".to_owned(),
+            start: ts(100),
+            end: Some(ts(200)),
+            created_at: ts(90),
+            updated_at: ts(310),
+            kind: crate::tracking::TimeEntryKind::Work,
+            by: Some(author),
+            start_stamp: Some(crate::tracking::FieldStamp {
+                clock: ts(150),
+                by: Some(author),
+            }),
+            end_stamp: Some(crate::tracking::FieldStamp {
+                clock: ts(250),
+                by: None,
+            }),
+        };
+        let entries = std::collections::BTreeMap::from([(stored.id, stored)]);
+        let emitted = time_entries_for(
+            &entries,
+            &tasks,
+            RemoteBoardId::deck(2),
+            ts(1_000_000),
+            None,
+        );
+        assert_eq!(
+            emitted.values().next().unwrap(),
+            &TimeEntryRecord::Entry {
+                task: Some("412".to_owned()),
+                title: "task".to_owned(),
+                start: ts(100),
+                end: Some(ts(200)),
+                created: ts(90),
+                clock: ts(310),
+                kind: crate::tracking::TimeEntryKind::Work,
+                by: Some(author),
+                start_stamp: Some(stamp(150, Some(author))),
+                end_stamp: Some(stamp(250, None)),
+            },
+            "a stamped row emits its stored legs"
+        );
+    }
+
+    #[test]
+    fn habit_time_stamped_row_round_trips() {
+        let author = stamp_author();
+        let row = HabitTimeRecord::Entry {
+            habit: uuid::Uuid::from_u128(0x42).to_string(),
+            title: "water".to_owned(),
+            start: ts(100),
+            end: Some(ts(200)),
+            created: ts(90),
+            clock: ts(300),
+            by: Some(author),
+            start_stamp: Some(stamp(150, Some(author))),
+            end_stamp: Some(stamp(250, None)),
+        };
+        let json = serde_json::to_value(&row).unwrap();
+        assert_eq!(
+            json["start_stamp"]["clock"],
+            serde_json::to_value(ts(150)).unwrap()
+        );
+        assert!(
+            json["end_stamp"].get("by").is_none(),
+            "a None author omits the key"
+        );
+        let back: HabitTimeRecord = serde_json::from_value(json).unwrap();
+        assert_eq!(back, row, "the stamped habit-time row round-trips typed");
+    }
+
+    #[test]
+    fn habit_time_encode_always_emits_stamp_legs() {
+        let board = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(0xB0));
+        let habit = super::mutation_kill_tests::habit(0x42, board);
+        let habits = std::collections::BTreeMap::from([(habit.id, habit)]);
+        let author = stamp_author();
+        let entry = crate::habit_time::HabitTimeEntry {
+            id: crate::ids::HabitTimeEntryId::from_uuid(uuid::Uuid::from_u128(0xE9)),
+            habit: crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(0x42)),
+            habit_title: "water".to_owned(),
+            start: ts(100),
+            end: Some(ts(200)),
+            created_at: ts(90),
+            updated_at: ts(310),
+            by: Some(author),
+            start_stamp: None,
+            end_stamp: None,
+        };
+        let entries = std::collections::BTreeMap::from([(entry.id, entry)]);
+        let emitted = habit_time_entries_for(&entries, &habits, board, ts(1_000_000), None);
+        assert_eq!(
+            emitted.values().next().unwrap(),
+            &HabitTimeRecord::Entry {
+                habit: uuid::Uuid::from_u128(0x42).to_string(),
+                title: "water".to_owned(),
+                start: ts(100),
+                end: Some(ts(200)),
+                created: ts(90),
+                clock: ts(310),
+                by: Some(author),
+                start_stamp: Some(stamp(310, Some(author))),
+                end_stamp: Some(stamp(310, Some(author))),
+            },
+            "a None-stamp habit-time row emits its synthesized (updated_at, by) rank"
+        );
+    }
+
+    #[test]
+    fn an_undecodable_habit_time_stamp_leg_demotes_verbatim() {
+        let raw = serde_json::json!({
+            "habit": uuid::Uuid::from_u128(0x42).to_string(),
+            "title": "water", "start": ts(100), "end": ts(200),
+            "created": ts(90), "clock": ts(300),
+            "start_stamp": { "clock": "not-a-time" },
+        });
+        let decoded = HabitTimeRecord::deserialize_verbatim(raw.clone());
+        assert!(
+            matches!(decoded, HabitTimeRecord::Verbatim(_)),
+            "an undecodable stamp leg demotes the habit-time row"
+        );
+        assert_eq!(
+            serde_json::to_value(HabitTimeRecord::deserialize_verbatim(raw.clone())).unwrap(),
+            raw,
+            "the demoted row keeps its bytes"
+        );
+    }
+
+    #[test]
+    fn spanned_habit_row_round_trips() {
+        let mut row = super::habit_section_tests::live_row(300);
+        if let HabitRecord::Live { pause_span, .. } = &mut row {
+            *pause_span = Some(crate::habit::PauseSpan {
+                from: ts(1_700_000_000),
+                until: ts(1_700_086_400),
+            });
+        }
+        let json = serde_json::to_value(&row).unwrap();
+        assert_eq!(
+            json["pause_span"]["until"],
+            serde_json::to_value(ts(1_700_086_400)).unwrap()
+        );
+        let back: HabitRecord = serde_json::from_value(json).unwrap();
+        assert_eq!(back, row, "the spanned habit row round-trips typed");
+        // The span-less row's wire form stays byte-identical to today's
+        // (the chunk-1 field doc's promise): no pause_span key at all.
+        let spanless = super::habit_section_tests::live_row(300);
+        let json = serde_json::to_value(&spanless).unwrap();
+        assert!(
+            json.get("pause_span").is_none(),
+            "an unpaused habit serializes without the key"
+        );
+        let back: HabitRecord = serde_json::from_value(json).unwrap();
+        assert_eq!(back, spanless);
+    }
+
+    #[test]
+    fn a_date_only_habit_row_decodes_span_none() {
+        let clocks = serde_json::to_value(crate::habit::HabitClocks::all(ts(300))).unwrap();
+        let raw = serde_json::json!({
+            "title": "water", "description": "", "target": { "PerDay": 3 },
+            "order": 0, "anchor_time": Value::Null, "anchor_day": Value::Null,
+            "paused_until": "2026-11-20",
+            "clocks": clocks,
+            "continued_from": Value::Null,
+        });
+        let decoded = HabitRecord::deserialize_verbatim(raw);
+        assert!(
+            matches!(
+                &decoded,
+                HabitRecord::Live {
+                    paused_until: Some(_),
+                    pause_span: None,
+                    ..
+                }
+            ),
+            "the old reader's date-only row decodes Live with span None"
+        );
+    }
+
+    #[test]
+    fn an_undecodable_span_demotes_the_row_verbatim() {
+        let clocks = serde_json::to_value(crate::habit::HabitClocks::all(ts(300))).unwrap();
+        let base = serde_json::json!({
+            "title": "water", "description": "", "target": { "PerDay": 3 },
+            "order": 0, "anchor_time": Value::Null, "anchor_day": Value::Null,
+            "paused_until": "2026-11-20",
+            "clocks": clocks,
+            "continued_from": Value::Null,
+        });
+        let bad_from = {
+            let mut map = base.clone();
+            map["pause_span"] =
+                serde_json::json!({ "from": "not-a-time", "until": ts(1_700_086_400) });
+            map
+        };
+        let non_object = {
+            let mut map = base;
+            map["pause_span"] = serde_json::json!(7);
+            map
+        };
+        for (raw, why) in [
+            (&bad_from, "a non-rfc3339 span leg"),
+            (&non_object, "a non-object span"),
+        ] {
+            assert!(
+                matches!(
+                    HabitRecord::deserialize_verbatim(raw.clone()),
+                    HabitRecord::Verbatim(_)
+                ),
+                "{why} demotes the row"
+            );
+            assert_eq!(
+                serde_json::to_value(HabitRecord::deserialize_verbatim(raw.clone())).unwrap(),
+                raw.clone(),
+                "{why}: the demoted row keeps its bytes"
+            );
+        }
+    }
+
+    #[test]
+    fn habits_for_emits_pause_span_beside_the_kept_date() {
+        let board = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(0xB0));
+        let mut spanned = super::mutation_kill_tests::habit(0x42, board);
+        spanned.paused_until = Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap());
+        spanned.pause_span = Some(crate::habit::PauseSpan {
+            from: ts(1_700_000_000),
+            until: ts(1_700_086_400),
+        });
+        let habits = std::collections::BTreeMap::from([(spanned.id, spanned)]);
+        let rows = habits_for(&habits, board, None);
+        let HabitRecord::Live {
+            paused_until,
+            pause_span,
+            ..
+        } = rows.values().next().unwrap()
+        else {
+            panic!("a live habit emits Live");
+        };
+        assert_eq!(
+            paused_until,
+            &Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap()),
+            "the through-date keeps riding the row"
+        );
+        assert_eq!(
+            pause_span,
+            &Some(crate::habit::PauseSpan {
+                from: ts(1_700_000_000),
+                until: ts(1_700_086_400),
+            }),
+            "the span rides beside the kept date"
+        );
+        assert!(
+            serde_json::to_value(rows.values().next().unwrap()).unwrap()["pause_span"].is_object()
+        );
+        // A span-less habit emits no pause_span key (the conditional law).
+        let plain = super::mutation_kill_tests::habit(0x43, board);
+        let habits = std::collections::BTreeMap::from([(plain.id, plain)]);
+        let rows = habits_for(&habits, board, None);
+        let json = serde_json::to_value(rows.values().next().unwrap()).unwrap();
+        assert!(
+            json.get("pause_span").is_none(),
+            "the key serializes only when Some"
+        );
+    }
+
+    #[test]
+    fn a_spanned_rule_round_trips_through_the_recur_field() {
+        let author = stamp_author();
+        let rule = RecurRule {
+            series: crate::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(0x51)),
+            anchor: chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            pattern: crate::recur::RecurPattern::Daily {
+                every: crate::recur::EveryDays::new(2).unwrap(),
+            },
+            bound: crate::recur::RecurBound::None,
+            continued_from: None,
+            paused_until: None,
+            pause_span: Some(Box::new(crate::habit::PauseSpan {
+                from: ts(1_700_000_000),
+                until: ts(1_700_086_400),
+            })),
+        };
+        let mut task = super::tests::task_fixture();
+        task.recur = Some(rule.clone());
+        task.clocks.recur = ts(3_000);
+        task.authors.recur = Some(author);
+        let entry = task_entry_for(&task, false);
+        let encoded = serde_json::to_value(&entry.fields["recur"]).unwrap();
+        assert_eq!(
+            encoded["v"]["pause_span"]["until"],
+            serde_json::to_value(ts(1_700_086_400)).unwrap(),
+            "the span rides the rule's own serde JSON inside the recur field"
+        );
+        let decoded =
+            decode_field_write("recur", &encoded).expect("a well-formed recur write decodes");
+        assert_eq!(decoded.value, ModeledValue::Recur(Some(rule)));
+    }
+
+    #[test]
+    fn the_rule_json_carries_pause_span_only_when_set() {
+        let rule = RecurRule {
+            series: crate::ids::SeriesId::from_uuid(uuid::Uuid::from_u128(0x51)),
+            anchor: chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            pattern: crate::recur::RecurPattern::Daily {
+                every: crate::recur::EveryDays::new(2).unwrap(),
+            },
+            bound: crate::recur::RecurBound::None,
+            continued_from: None,
+            paused_until: None,
+            pause_span: None,
+        };
+        let json = serde_json::to_value(&rule).unwrap();
+        assert!(
+            json.get("pause_span").is_none(),
+            "an unpaused rule serializes without the key"
+        );
+        // The old-reader tolerance precondition: the rule serde ignores
+        // unknown keys (no deny_unknown_fields — the field doc's law),
+        // so an old build decodes a spanned rule with the span dropped
+        // and never fails.
+        let spanned_json = {
+            let mut map = json.as_object().unwrap().clone();
+            map.insert(
+                "pause_span".to_owned(),
+                serde_json::json!({ "from": ts(1_700_000_000), "until": ts(1_700_086_400) }),
+            );
+            map.insert("a-future-key".to_owned(), serde_json::json!(42));
+            Value::Object(map)
+        };
+        let decoded: RecurRule = serde_json::from_value(spanned_json).unwrap();
+        assert_eq!(
+            decoded.pause_span,
+            Some(Box::new(crate::habit::PauseSpan {
+                from: ts(1_700_000_000),
+                until: ts(1_700_086_400),
+            })),
+            "the span decodes on this build; the unknown key is ignored"
+        );
+        assert_eq!(decoded.series, rule.series);
     }
 }
