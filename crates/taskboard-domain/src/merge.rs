@@ -1196,6 +1196,8 @@ pub fn fold_time_entries(
                 clock,
                 kind,
                 by,
+                start_stamp: _,
+                end_stamp: _,
             } => {
                 let Ok(uuid) = uuid::Uuid::parse_str(key) else {
                     continue; // an unparseable key is not an entry identity
@@ -1298,6 +1300,8 @@ pub fn fold_habit_time_entries(
                 created,
                 clock,
                 by,
+                start_stamp: _,
+                end_stamp: _,
             } => {
                 let Ok(uuid) = uuid::Uuid::parse_str(key) else {
                     continue; // an unparseable key is not an entry identity
@@ -1423,6 +1427,7 @@ pub fn fold_habits(
                 reminder,
                 clocks,
                 continued_from,
+                pause_span: _,
                 by,
             } => {
                 let row_clock = effective_clock_of(clocks);
@@ -6402,6 +6407,8 @@ mod stamp_survival_tests {
                 clock: ts(8_000),
                 kind: crate::tracking::TimeEntryKind::Work,
                 by: Some(author()),
+                start_stamp: None,
+                end_stamp: None,
             },
         )]
         .into_iter()
@@ -6473,6 +6480,7 @@ mod stamp_survival_tests {
                 clocks: crate::habit::HabitClocks::all(ts(9_000)),
                 continued_from: None,
                 by: Some(author()),
+                pause_span: None,
             },
         )]
         .into_iter()
@@ -6998,6 +7006,8 @@ mod duplicate_reconcile_tests {
             clock: crate::merge_testutil::ts(clock),
             kind,
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -7160,6 +7170,8 @@ mod duplicate_reconcile_tests {
                     clock: crate::merge_testutil::ts(BASE + 900),
                     kind: crate::tracking::TimeEntryKind::Work,
                     by: None,
+                    start_stamp: None,
+                    end_stamp: None,
                 },
             ),
             (
@@ -7735,6 +7747,7 @@ mod habit_fold_tests {
         HabitRecord::Live {
             title: title.to_owned(),
             description: String::new(),
+            pause_span: None,
             target: HabitTarget::PerDay(NonZeroCount::new(3).unwrap()),
             order: 1,
             anchor_time: None,
@@ -8529,6 +8542,7 @@ mod habit_fold_tests {
                 by: None,
 
                 paused_until: None,
+                pause_span: None,
             },
         )]
         .into_iter()
@@ -8565,6 +8579,7 @@ mod habit_fold_tests {
                 by: None,
 
                 paused_until: None,
+                pause_span: None,
             },
         )]
         .into_iter()
@@ -9208,6 +9223,8 @@ mod habit_fold_tests {
             created: ts(BASE - 10),
             clock: ts(clock),
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -9593,6 +9610,8 @@ mod author_duel_tests {
                     clock: t,
                     kind: crate::tracking::TimeEntryKind::Work,
                     by,
+                    start_stamp: None,
+                    end_stamp: None,
                 }
             };
             let fold =
@@ -9668,6 +9687,7 @@ mod author_duel_tests {
                 by,
 
                 paused_until: None,
+                pause_span: None,
             };
             let fold =
                 |own: &str, own_author: AuthorId, foreign: &str, foreign_author: AuthorId| {
@@ -9840,6 +9860,8 @@ mod author_duel_tests {
                     clock: t,
                     kind: crate::tracking::TimeEntryKind::Work,
                     by: Some(a),
+                    start_stamp: None,
+                    end_stamp: None,
                 },
             )]
             .into_iter()
@@ -9901,6 +9923,7 @@ mod author_duel_tests {
                     by: Some(a),
 
                     paused_until: None,
+                    pause_span: None,
                 },
             )]
             .into_iter()
@@ -10053,6 +10076,8 @@ mod author_duel_tests {
                     clock: t2,
                     kind: crate::tracking::TimeEntryKind::Work,
                     by: Some(d),
+                    start_stamp: None,
+                    end_stamp: None,
                 },
             )]
             .into_iter()
@@ -10114,6 +10139,7 @@ mod author_duel_tests {
                     by: Some(d),
 
                     paused_until: None,
+                    pause_span: None,
                 },
             )]
             .into_iter()
@@ -10451,6 +10477,8 @@ mod sidecar_convergence_prop {
                             clock: ts(fact.clock),
                             kind: crate::tracking::TimeEntryKind::Work,
                             by: fact.by,
+                        start_stamp: None,
+                        end_stamp: None,
                         },
                     )
                 };
@@ -10509,6 +10537,7 @@ mod sidecar_convergence_prop {
                             by: fact.by,
 
         paused_until: None,
+                        pause_span: None,
     },
                     )
                 };

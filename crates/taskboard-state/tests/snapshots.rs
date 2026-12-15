@@ -3081,6 +3081,8 @@ async fn s_files_board_sync_golden() {
                         clock: ts(T0 + 120),
                         kind: taskboard_domain::tracking::TimeEntryKind::Work,
                         by: None,
+                        start_stamp: None,
+                        end_stamp: None,
                     },
                 )]
                 .into_iter()

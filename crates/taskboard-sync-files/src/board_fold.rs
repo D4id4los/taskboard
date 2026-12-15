@@ -257,6 +257,8 @@ mod sections_tests {
                             clock: clock.parse().expect("rfc3339"),
                             kind: TimeEntryKind::Work,
                             by: None,
+                            start_stamp: None,
+                            end_stamp: None,
                         },
                     )]
                     .into_iter()

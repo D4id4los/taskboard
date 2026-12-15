@@ -3004,6 +3004,7 @@ mod tests {
             by: None,
 
             paused_until: None,
+            pause_span: None,
         }
     }
 
@@ -3018,6 +3019,8 @@ mod tests {
             kind: crate::tracking::TimeEntryKind::Work,
 
             by: None,
+            start_stamp: None,
+            end_stamp: None,
         }
     }
 
@@ -9524,6 +9527,8 @@ mod tests {
                         created: ts(BASE),
                         clock: ts(BASE + 60),
                         by: None,
+                        start_stamp: None,
+                        end_stamp: None,
                     },
                 )])),
                 ..Default::default()
@@ -9575,6 +9580,8 @@ mod tests {
                         clock: ts(BASE + 120),
                         kind: crate::tracking::TimeEntryKind::Work,
                         by: None,
+                        start_stamp: None,
+                        end_stamp: None,
                     },
                 )])),
                 ..Default::default()
