@@ -30,17 +30,6 @@ fn ts(secs: i64) -> chrono::DateTime<Utc> {
     Utc.timestamp_opt(secs, 0).unwrap()
 }
 
-/// Chunk-1 intermediate state (#1766 CC-1), pinned as debt: the habits
-/// row carries no `ck_board` column yet (chunk 2's migration 0033 is
-/// the real wiring), so the board STAMP decodes to the epoch
-/// placeholder while the placement and every other clock round-trip
-/// byte-equal. Chunk 2 upgrades the affected assertions back to the
-/// full-row equality (its `habit_ck_board_round_trips` acceptance).
-fn with_epoch_board_placeholder(mut habit: taskboard_domain::Habit) -> taskboard_domain::Habit {
-    habit.clocks.board = ts(0);
-    habit
-}
-
 fn task_clocks(secs: i64) -> TaskClocks {
     let t = ts(secs);
     TaskClocks {
@@ -1872,9 +1861,8 @@ async fn habit_pause_span_round_trips() {
             paused_until: ts(150),
             scheduled_days: ts(100),
             reminder: ts(100),
-            // Chunk-1 compile carrier (#1766 CC-1): chunk 2's ck_board
-            // column is the real wiring; the fixture carries the epoch
-            // placeholder.
+            // The fixture's chosen stamp (the test's oracle reads the
+            // whole row; any anchored instant round-trips).
             board: ts(0),
             deleted: ts(100),
         },
@@ -1914,6 +1902,129 @@ async fn habit_pause_span_round_trips() {
     db.reopen().await;
     let loaded = db.repo().load().await.expect("load");
     assert_eq!(loaded.habits.habits.get(&habit.id), Some(&habit));
+    db.close().await;
+}
+
+/// The board stamp rides its own column (0034's `ck_board`): a habit
+/// upserted with an anchored, non-epoch board stamp reloads byte-equal
+/// through a close/reopen — the exact stamp survives, so the board
+/// duel ranks on the true write time, not a placeholder.
+#[tokio::test]
+async fn habit_ck_board_round_trips() {
+    let mut db = common::FileDb::new().await;
+    let b = board(11);
+    let habit = taskboard_domain::Habit {
+        id: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(63)),
+        board: b.id,
+        title: "water".into(),
+        description: String::new(),
+        target: taskboard_domain::HabitTarget::PerDay(
+            taskboard_domain::NonZeroCount::new(3).unwrap(),
+        ),
+        order: 0,
+        anchor_time: None,
+        anchor_day: None,
+        scheduled_days: None,
+        reminder: None,
+        clocks: taskboard_domain::HabitClocks {
+            title: ts(100),
+            description: ts(100),
+            target: ts(100),
+            order: ts(100),
+            anchor_time: ts(100),
+            anchor_day: ts(100),
+            paused_until: ts(100),
+            scheduled_days: ts(100),
+            reminder: ts(100),
+            // The anchored instant under test (single-read capture,
+            // §6.1 — never `now()`).
+            board: ts(500),
+            deleted: ts(100),
+        },
+        paused_until: None,
+        continued_from: None,
+        deleted: false,
+        by: None,
+        pause_span: None,
+    };
+    db.repo()
+        .apply(vec![
+            PersistenceAction::UpsertBoard(b),
+            PersistenceAction::UpsertHabit(habit.clone()),
+        ])
+        .await
+        .expect("apply");
+    db.reopen().await;
+    let loaded = db.repo().load().await.expect("load");
+    assert_eq!(
+        loaded.habits.habits.get(&habit.id),
+        Some(&habit),
+        "the board stamp survives the close/reopen byte-equal"
+    );
+    db.close().await;
+}
+
+/// The write path joins the column (the lowest layer): an
+/// `UpsertHabit` with a stamped board clock lands in `ck_board`, and
+/// the raw read-back decodes to the exact instant — the decode fallback
+/// cannot mask a missing write join.
+#[tokio::test]
+async fn upsert_habit_writes_ck_board() {
+    let mut db = common::FileDb::new().await;
+    let b = board(11);
+    let habit = taskboard_domain::Habit {
+        id: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(64)),
+        board: b.id,
+        title: "stretch".into(),
+        description: String::new(),
+        target: taskboard_domain::HabitTarget::PerDay(
+            taskboard_domain::NonZeroCount::new(2).unwrap(),
+        ),
+        order: 0,
+        anchor_time: None,
+        anchor_day: None,
+        scheduled_days: None,
+        reminder: None,
+        clocks: taskboard_domain::HabitClocks {
+            title: ts(100),
+            description: ts(100),
+            target: ts(100),
+            order: ts(100),
+            anchor_time: ts(100),
+            anchor_day: ts(100),
+            paused_until: ts(100),
+            scheduled_days: ts(100),
+            reminder: ts(100),
+            board: ts(750),
+            deleted: ts(100),
+        },
+        paused_until: None,
+        continued_from: None,
+        deleted: false,
+        by: None,
+        pause_span: None,
+    };
+    db.repo()
+        .apply(vec![
+            PersistenceAction::UpsertBoard(b),
+            PersistenceAction::UpsertHabit(habit.clone()),
+        ])
+        .await
+        .expect("apply");
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db.path().display()))
+        .await
+        .expect("raw connection");
+    let stored: String = sqlx::query_scalar("SELECT ck_board FROM habits WHERE habit_id = ?")
+        .bind(habit.id.as_uuid().to_string())
+        .fetch_one(&pool)
+        .await
+        .expect("the ck_board row");
+    pool.close().await;
+    assert_eq!(
+        stored,
+        habit.clocks.board.to_rfc3339(),
+        "the write path persists the board stamp verbatim"
+    );
     db.close().await;
 }
 
@@ -2147,9 +2258,8 @@ async fn habit_rows_survive_a_close_reopen_including_the_tombstone() {
 
             scheduled_days: ts(128),
             reminder: ts(0),
-            // Chunk-1 compile carrier (#1766 CC-1): chunk 2's ck_board
-            // column is the real wiring; the fixture carries the epoch
-            // placeholder.
+            // The fixture's chosen stamp (this test's oracle reads the
+            // whole row; any anchored instant round-trips).
             board: ts(0),
             deleted: ts(140),
         },
@@ -3354,16 +3464,16 @@ mod sidecar_author_slot {
             Some(&plain_break),
             "the authorless break rule stays None"
         );
-        // The habit legs ride `with_epoch_board_placeholder` (the file
-        // helper's chunk-1 intermediate-state debt note).
+        // The habit legs ride full-row equality (the board stamp is a
+        // real column since 0034).
         assert_eq!(
             loaded.habits.habits.get(&authored_habit.id),
-            Some(&with_epoch_board_placeholder(authored_habit.clone())),
+            Some(&authored_habit),
             "the authored habit's slot roundtrips"
         );
         assert_eq!(
             loaded.habits.habits.get(&plain_habit.id),
-            Some(&with_epoch_board_placeholder(plain_habit)),
+            Some(&plain_habit),
             "the authorless habit stays None"
         );
         assert_eq!(
@@ -3690,15 +3800,11 @@ mod sidecar_author_slot {
 // The 0027 additive upgrade pin (round 9 chunk 4): raw pre-0027-shape
 // `habits` rows (no description / anchor_day / ck_description /
 // ck_anchor_day columns written) decode with the additive defaults —
-// description empty, anchor day unset, the new clocks at the epoch —
-// and a post-field habit round-trips every pre-#1766 field
-// byte-equal. Named `_currently_pins_...` (AGENTS §5 debt spelling):
-// until chunk 2's `ck_board` column lands, the board STAMP pins the
-// epoch placeholder instead of a byte-equal round-trip (the file
-// helper's note).
+// description empty, anchor day unset, the new clocks (board included)
+// at the epoch — and a post-field habit round-trips byte-equal through
+// a close/reopen, the board stamp included (0034's column).
 #[tokio::test]
-async fn pre_0027_habit_rows_decode_with_additive_defaults_currently_pins_the_epoch_board_placeholder()
- {
+async fn pre_0027_habit_rows_decode_with_additive_defaults_and_the_board_stamp_round_trips() {
     let mut db = common::FileDb::new().await;
     let b = board(71);
     db.repo()
@@ -3748,8 +3854,17 @@ async fn pre_0027_habit_rows_decode_with_additive_defaults_currently_pins_the_ep
         )
         .anchor_day,
     );
+    // The board stamp is part of the same additive law: the raw row's
+    // `ck_board` is NULL (never written), so it decodes the epoch and
+    // loses every board duel alike.
+    assert_eq!(
+        upgraded.clocks.board,
+        chrono::TimeZone::timestamp_opt(&chrono::Utc, 0, 0).unwrap(),
+        "the never-written board stamp backfills the epoch"
+    );
     // The upgraded store accepts a post-field habit and round-trips
-    // both new fields byte-equal across a close/reopen.
+    // every field byte-equal across a close/reopen — the board stamp
+    // included, at a NON-epoch instant.
     db.reopen().await;
     let post = taskboard_domain::Habit {
         id: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(0x3d)),
@@ -3789,8 +3904,8 @@ async fn pre_0027_habit_rows_decode_with_additive_defaults_currently_pins_the_ep
     let loaded = db.repo().load().await.expect("reload");
     assert_eq!(
         loaded.habits.habits.get(&post.id),
-        Some(&with_epoch_board_placeholder(post)),
-        "the placement rides (board_id since 0017); only the stamp decodes the epoch placeholder"
+        Some(&post),
+        "the whole row round-trips byte-equal, board stamp included"
     );
 }
 

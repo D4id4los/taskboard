@@ -360,7 +360,7 @@ pub enum ValidatorKey {
 
 impl ValidatorKey {
     /// The text form shared by the serde wire encoding and the storage
-    /// `sync_metadata.key` column — one definition, three consumers.
+    /// `validators.key` column — one definition, three consumers.
     /// The Deck legs keep the pre-widening bare-number forms (stored
     /// keys decode unchanged); a `Files` payload rides the additive
     /// `files:<uuid>` suffix (D-BF4: the payload is the domain UUID,
@@ -1001,7 +1001,8 @@ mod tests {
     /// T10 — the validator-key tolerance (D-BF4): a Files payload rides
     /// the additive `files:<uuid>` suffix, and every pre-widening bare
     /// number form decodes as the `Deck` leg — old journal rows and
-    /// stored `sync_metadata` keys roundtrip untouched.
+    /// stored `validators` keys roundtrip untouched (rows written while
+    /// the table was named `sync_metadata` carry the same text).
     #[test]
     fn validator_key_files_form_is_additive_and_old_forms_decode_as_deck() {
         let files_id = uuid::Uuid::from_u128(0xF11E);

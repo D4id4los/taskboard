@@ -205,10 +205,10 @@ mod tests {
             .await
             .expect("migration bookkeeping");
         // The shipped-migration count (one literal per shipped file —
-        // 0033 is the time-storage unification's column set + forced
-        // drops, #1521/#1522/#1524; the assertion's substance is
-        // idempotence: reopening records no new row).
-        assert_eq!(applied, 33, "each shipped migration recorded exactly once");
+        // 0034 is the habit board clock + the #140 validators rename;
+        // the assertion's substance is idempotence: reopening records
+        // no new row).
+        assert_eq!(applied, 34, "each shipped migration recorded exactly once");
         raw.close().await;
         second.close().await;
     }
@@ -346,6 +346,12 @@ mod tests {
     /// the idempotence substance holds (a second reopen records no new
     /// migration row and the pause remap re-runs as a no-op over a
     /// mutated `paused_until` — the guard, not a marker).
+    ///
+    /// The rewind targets 32, so the replayed upgrade spans BOTH
+    /// migrations above it — 0033's column set and 0034's additive
+    /// board clock + rename; the raw habit INSERT names only pre-0033
+    /// columns, so nothing this test asserts moves (the `ck_board` NULL
+    /// decodes the epoch, off this test's oracle).
     ///
     /// Clock discipline: every fixture instant is anchored
     /// (`timestamp_opt`); the pause remap's through-instant oracle is
@@ -658,7 +664,7 @@ mod tests {
             .fetch_one(&raw)
             .await
             .expect("migration bookkeeping");
-        assert_eq!(applied, 33, "0033 is recorded exactly once");
+        assert_eq!(applied, 34, "the ledger is recorded exactly once");
 
         // The idempotence substance: a second reopen records no new
         // row, and the remap re-runs as a no-op over a MUTATED
@@ -692,7 +698,139 @@ mod tests {
             .fetch_one(&raw)
             .await
             .expect("migration bookkeeping");
-        assert_eq!(applied, 33, "the reopen records no new migration row");
+        assert_eq!(applied, 34, "the reopen records no new migration row");
+        raw.close().await;
+        reopened.close().await;
+    }
+
+    /// A pre-0034 database (no `ck_board`, the table still named
+    /// `sync_metadata`) upgrades cleanly through 0034 with ZERO hand
+    /// [`ExtraStrip`]s — the derived strips drop the added column and
+    /// rename `validators` back to `sync_metadata` before the replay
+    /// (the rewind grammar's rename inverse; the module's
+    /// zero-fixture-edit law). A raw pre-0034 habit INSERT lands with
+    /// `ck_board` NULL, which the read path decodes to the epoch stamp
+    /// (the COALESCE IS the backfill — the migration runs no data
+    /// statement), and the validator row seeded before the rewind keeps
+    /// its values through the rename and reads through the port.
+    #[tokio::test]
+    async fn migration_0034_upgrades_a_pre_board_clock_database() {
+        let file = tempfile::Builder::new().suffix(".db").tempfile().unwrap();
+        let repo = open(file.path(), test_connector()).await.expect("open");
+        // The validator row rides the rename both ways (a plain RENAME
+        // never rewrites rows).
+        repo.apply(vec![taskboard_domain::PersistenceAction::UpsertValidators(
+            taskboard_domain::persistence::ValidatorKey::Boards,
+            taskboard_domain::persistence::SyncValidators {
+                etag: Some("W/\"v34\"".to_owned()),
+                last_modified: Some("Thu, 01 Jan 2026 00:00:00 GMT".to_owned()),
+            },
+        )])
+        .await
+        .expect("seed validator");
+        repo.close().await;
+
+        let raw = SqlitePool::connect(&format!("sqlite://{}?mode=rwc", file.path().display()))
+            .await
+            .expect("raw connect");
+        rewind_to(&raw, 33, &[]).await.expect("rewind");
+        // A raw pre-0034-shape habit INSERT: the column set the
+        // 0033-era writer knew.
+        sqlx::query(
+            "INSERT INTO habits (habit_id, board_id, title, target, sort_order, anchor_time, \
+             ck_title, ck_target, ck_order, ck_anchor_time, ck_deleted, deleted) \
+             VALUES ('00000000-0000-0000-0000-00000000ec01', '00000000-0000-0000-0000-000000000047', \
+                     'h', '{\"PerDay\": 3}', 0, NULL, \
+                     '2026-12-01T09:00:00+00:00', '2026-12-01T09:00:00+00:00', \
+                     '2026-12-01T09:00:00+00:00', '2026-12-01T09:00:00+00:00', \
+                     '2026-12-01T09:00:00+00:00', 0)",
+        )
+        .execute(&raw)
+        .await
+        .expect("pre-0034 habit");
+        raw.close().await;
+
+        // The migrating open: 0034 replays over the restored schema.
+        let repo = open(file.path(), test_connector())
+            .await
+            .expect("migrating open");
+        let state = repo.load().await.expect("load");
+
+        // The board stamp decodes the epoch: NULL means never written,
+        // and the read-side COALESCE is the whole backfill (no UPDATE
+        // in the migration — every pre-0034 row loses every board duel
+        // alike).
+        let habit = state
+            .habits
+            .habits
+            .get(&taskboard_domain::HabitId::from(
+                uuid::Uuid::parse_str("00000000-0000-0000-0000-00000000ec01").expect("habit"),
+            ))
+            .expect("the habit loads");
+        assert_eq!(
+            habit.clocks.board,
+            chrono::TimeZone::timestamp_opt(&chrono::Utc, 0, 0).unwrap(),
+            "a never-written board stamp decodes the epoch"
+        );
+        // The validator row survives the rename and reads through the
+        // port unchanged.
+        assert_eq!(
+            state
+                .validators
+                .get(&taskboard_domain::persistence::ValidatorKey::Boards),
+            Some(&taskboard_domain::persistence::SyncValidators {
+                etag: Some("W/\"v34\"".to_owned()),
+                last_modified: Some("Thu, 01 Jan 2026 00:00:00 GMT".to_owned()),
+            }),
+            "the seeded validator row keeps its values through the table rename"
+        );
+
+        // The upgraded schema carries the column, the renamed table,
+        // and no legacy name (the exact habits column set is pinned in
+        // the schema suite — one exact-set pin, one layer).
+        let raw = SqlitePool::connect(&format!("sqlite://{}", file.path().display()))
+            .await
+            .expect("raw connect");
+        let ck_board_present: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM pragma_table_info('habits') WHERE name = 'ck_board'",
+        )
+        .fetch_one(&raw)
+        .await
+        .expect("habits table_info");
+        assert_eq!(ck_board_present.0, 1, "the habits table carries ck_board");
+        let validators_tables: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'validators'",
+        )
+        .fetch_one(&raw)
+        .await
+        .expect("sqlite_master probe");
+        assert_eq!(validators_tables.0, 1, "the table is named validators");
+        let legacy_tables: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sync_metadata'",
+        )
+        .fetch_one(&raw)
+        .await
+        .expect("sqlite_master probe");
+        assert_eq!(legacy_tables.0, 0, "sync_metadata is gone");
+        let applied: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+            .fetch_one(&raw)
+            .await
+            .expect("migration bookkeeping");
+        assert_eq!(applied, 34, "0034 is recorded exactly once");
+        raw.close().await;
+        repo.close().await;
+
+        // The idempotence substance: a second reopen records no new row.
+        let reopened = open(file.path(), test_connector()).await.expect("reopen");
+        reopened.load().await.expect("reload");
+        let raw = SqlitePool::connect(&format!("sqlite://{}", file.path().display()))
+            .await
+            .expect("raw connect");
+        let applied: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+            .fetch_one(&raw)
+            .await
+            .expect("migration bookkeeping");
+        assert_eq!(applied, 34, "the reopen records no new migration row");
         raw.close().await;
         reopened.close().await;
     }
@@ -775,14 +913,10 @@ mod tests {
 
         let reopened = open(file.path(), test_connector()).await.expect("reopen");
         let state = reopened.load().await.expect("load");
-        // Chunk-1 intermediate state (#1766 CC-1), pinned as debt: no
-        // `ck_board` column yet (chunk 2's migration 0033 is the real
-        // wiring), so the board STAMP decodes the epoch placeholder
-        // while the placement and every other clock round-trip
-        // byte-equal.
-        let mut expected = habit.clone();
-        expected.clocks.board = chrono::TimeZone::timestamp_opt(&chrono::Utc, 0, 0).unwrap();
-        assert_eq!(state.habits.habits[&habit.id], expected);
+        // The whole row round-trips byte-equal — the board stamp
+        // included (0034's column; the fixture carries
+        // `HabitClocks::all(ts(100))`).
+        assert_eq!(state.habits.habits[&habit.id], habit);
         assert_eq!(
             state.habits.events[&event.id], event,
             "the event round-trips"
