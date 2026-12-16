@@ -1155,6 +1155,37 @@ pub(crate) fn resolve_board(
     }
 }
 
+/// The habit board-move's pre-construction placement refusal (#1766
+/// chunk 5, plan D2): a `habits update --board` value naming an
+/// absent, tombstoned, or archived board is refused typed **before
+/// any dispatch** — the `resolve_board` "surfaced before construction"
+/// law, extended with the archived leg `resolve_board` deliberately
+/// does not carry (archived boards stay commandable; a habit cannot be
+/// placed onto one). The refusal wraps the DOMAIN's own placement
+/// variant the standing way; the engine's identical guard stays the
+/// backstop for the race between this state read and the engine's
+/// plan.
+///
+/// # Errors
+///
+/// [`CommandError::Engine`] wrapping the engine's `Rejected` domain
+/// `HabitBoardNotLive { habit, board }` — the
+/// `habit-board-not-live` kind.
+pub(crate) fn refuse_not_live_for_placement(
+    engine: &taskboard_state::EngineHandle,
+    habit: taskboard_domain::HabitId,
+    board: taskboard_domain::BoardId,
+) -> Result<(), CommandError> {
+    use taskboard_domain::CommandError as D;
+    let state = engine.shared_state().load_full();
+    match state.boards.get(&board) {
+        Some(b) if !b.deleted && !b.archived => Ok(()),
+        _ => Err(CommandError::Engine(Box::new(
+            taskboard_state::ExecuteError::Rejected(D::HabitBoardNotLive { habit, board }),
+        ))),
+    }
+}
+
 /// [`resolve_board`]'s bind-ceremony sibling (D3-7): zero live boards is
 /// the *fresh path* (`Ok(None)`) — a board-less install mints and binds,
 /// it is not ambiguous. `--board` rides the typed lookup refusals; ≥2

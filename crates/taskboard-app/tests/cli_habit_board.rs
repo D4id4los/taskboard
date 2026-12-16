@@ -9,10 +9,16 @@
 use clap::Parser as _;
 
 use taskboard_app::cli::{Cli, Command};
+use taskboard_app::commands::CommandError;
+use taskboard_app::commands::boards;
 use taskboard_app::commands::habits::{self, HabitsInvocation};
+use taskboard_app::commands::output::{HabitListView, HabitUpdateReceipt};
+use taskboard_app::config::AppConfig;
 
 #[path = "common/mod.rs"]
 mod common;
+
+use common::{forbidden_store, standalone_config, tempdir};
 
 /// Parses one `taskboard habits …` argv through the real clap surface
 /// and collapses it (the dispatch entry's own shape).
@@ -24,6 +30,81 @@ fn parse(argv: &[&str]) -> HabitsInvocation {
         panic!("the argv selects the habits group");
     };
     habits::collapse(cmd)
+}
+
+/// Runs one invocation on the one-shot lane: a full boot/work/shutdown
+/// "process" over the config's db (the h-series anatomy) — every call
+/// is a fresh boot, which is what makes the durability legs plain.
+async fn run_one(
+    config: &AppConfig,
+    invocation: HabitsInvocation,
+) -> Result<habits::HabitOutcome, CommandError> {
+    habits::run(config.clone(), forbidden_store(), invocation).await
+}
+
+/// Seeds the fresh db with one live board per title and returns the
+/// config plus the boards' uuid strings (the `--board` flags' tokens).
+async fn seeded_boards(
+    dir: &std::path::Path,
+    db: &str,
+    titles: &[&str],
+) -> (AppConfig, Vec<String>) {
+    let config = standalone_config(dir, db);
+    let mut ids = Vec::new();
+    for title in titles {
+        let receipt = boards::create(config.clone(), forbidden_store(), title, None)
+            .await
+            .expect("board create boots");
+        ids.push(receipt.id);
+    }
+    (config, ids)
+}
+
+/// Mints the typed id behind a board's uuid token (the flag's value).
+fn board_id(uuid: &str) -> taskboard_domain::BoardId {
+    taskboard_domain::BoardId::from_uuid(uuid::Uuid::parse_str(uuid).expect("uuid"))
+}
+
+/// Adds one daily habit on the named board.
+async fn add_habit(config: &AppConfig, title: &str, board: &str) {
+    run_one(
+        config,
+        parse(&["habits", "add", title, "--daily", "--board", board]),
+    )
+    .await
+    .expect("habit add");
+}
+
+/// The typed list observable for "the habit now lives on board B"
+/// (the `habits list --board` projection, in stored manual order).
+async fn list_titles(config: &AppConfig, board: &str) -> Vec<String> {
+    let listed = run_one(config, parse(&["habits", "list", "--board", board]))
+        .await
+        .expect("list");
+    let habits::HabitOutcome::Listed(HabitListView { habits }) = listed else {
+        panic!("the list outcome: {listed:?}");
+    };
+    habits.into_iter().map(|row| row.title).collect()
+}
+
+/// The placement refusal's typed shape: the DOMAIN's
+/// `HabitBoardNotLive` variant wrapped the app's standing way, naming
+/// the flag's board (the `error_kind()` reading is
+/// `habit-board-not-live` — the variant IS that kind's source).
+fn assert_not_live_refusal(err: &CommandError, expected_board: taskboard_domain::BoardId) {
+    assert!(
+        matches!(
+            err,
+            CommandError::Engine(boxed)
+            if matches!(
+                &**boxed,
+                taskboard_state::ExecuteError::Rejected(
+                    taskboard_domain::CommandError::HabitBoardNotLive { board, .. },
+                ) if *board == expected_board,
+            )
+        ),
+        "{err:?}"
+    );
 }
 
 /// The clap surface: `--board <uuid>` parses into the update
@@ -84,4 +165,137 @@ fn cli_update_board_parse_carries_the_uuid() {
         "{:?}",
         malformed.kind()
     );
+}
+
+/// US-3/S3 (the W-6 exact-name nomination): `habits update --board`
+/// routes the board change — the receipt is the update verb's own
+/// (`HabitOutcome::Updated`, `changed: true`; no second receipt kind
+/// is produced, the move rides the ONE `UpdateHabit`), and the change
+/// survives the boot boundary: the habit lists on the target board
+/// and no longer on the source.
+#[tokio::test]
+async fn us3_s3_cli_update_board_routes_the_change() {
+    let dir = tempdir();
+    let (config, ids) = seeded_boards(dir.path(), "us3-s3.db", &["first", "second"]).await;
+    let [first, second]: [String; 2] = ids.try_into().expect("two boards");
+    add_habit(&config, "water", &first).await;
+
+    let updated = run_one(
+        &config,
+        parse(&["habits", "update", "water", "--board", &second]),
+    )
+    .await
+    .expect("the board move");
+    let habits::HabitOutcome::Updated(HabitUpdateReceipt { changed: true, .. }) = &updated else {
+        panic!("the move receipt: {updated:?}");
+    };
+
+    assert_eq!(list_titles(&config, &second).await, vec!["water"]);
+    assert_eq!(list_titles(&config, &first).await, Vec::<String>::new());
+}
+
+/// A `--board` uuid naming no board refuses typed
+/// (`HabitBoardNotLive` naming the flag's id), and the habit stays on
+/// its board — nothing applied.
+#[tokio::test]
+async fn cli_update_board_refuses_absent_target_before_dispatch() {
+    // A well-formed uuid that names no board in this fresh db.
+    const ABSENT: &str = "0193b400-ffff-7c89-ab01-2345abcdef01";
+    let dir = tempdir();
+    let (config, ids) = seeded_boards(dir.path(), "absent-target.db", &["first", "second"]).await;
+    let first = &ids[0];
+    add_habit(&config, "water", first).await;
+
+    let err = run_one(
+        &config,
+        parse(&["habits", "update", "water", "--board", ABSENT]),
+    )
+    .await
+    .expect_err("an absent target refuses");
+    assert_not_live_refusal(&err, board_id(ABSENT));
+
+    assert_eq!(list_titles(&config, first).await, vec!["water"]);
+}
+
+/// The archived leg of the placement refusal (the case
+/// `resolve_board` deliberately does not carry — archived boards stay
+/// commandable, placement does not): same typed shape, state
+/// untouched.
+#[tokio::test]
+async fn cli_update_board_refuses_archived_target_before_dispatch() {
+    let dir = tempdir();
+    let (config, ids) = seeded_boards(dir.path(), "archived-target.db", &["first", "second"]).await;
+    let [first, second]: [String; 2] = ids.try_into().expect("two boards");
+    add_habit(&config, "water", &first).await;
+    boards::archive(
+        config.clone(),
+        forbidden_store(),
+        Some(board_id(&second)),
+        true,
+    )
+    .await
+    .expect("the archive");
+
+    let err = run_one(
+        &config,
+        parse(&["habits", "update", "water", "--board", &second]),
+    )
+    .await
+    .expect_err("an archived target refuses");
+    assert_not_live_refusal(&err, board_id(&second));
+
+    assert_eq!(list_titles(&config, &first).await, vec!["water"]);
+}
+
+/// The tombstoned leg (the three-way law's third leg, asserted
+/// separately so no leg can silently degrade into another): same
+/// typed shape, state untouched.
+#[tokio::test]
+async fn cli_update_board_refuses_deleted_target_before_dispatch() {
+    let dir = tempdir();
+    let (config, ids) = seeded_boards(dir.path(), "deleted-target.db", &["first", "second"]).await;
+    let [first, second]: [String; 2] = ids.try_into().expect("two boards");
+    add_habit(&config, "water", &first).await;
+    boards::delete(
+        config.clone(),
+        forbidden_store(),
+        Some(board_id(&second)),
+        true,
+    )
+    .await
+    .expect("the delete");
+
+    let err = run_one(
+        &config,
+        parse(&["habits", "update", "water", "--board", &second]),
+    )
+    .await
+    .expect_err("a deleted target refuses");
+    assert_not_live_refusal(&err, board_id(&second));
+
+    assert_eq!(list_titles(&config, &first).await, vec!["water"]);
+}
+
+/// `--board <the habit's current board>` is the engine's unchanged
+/// mask: the typed no-op receipt (`changed: false`), exit-0 outcome,
+/// the habit still on its board (D3's pin — never an error).
+#[tokio::test]
+async fn cli_update_board_unchanged_target_is_the_no_op() {
+    let dir = tempdir();
+    let (config, ids) =
+        seeded_boards(dir.path(), "unchanged-target.db", &["first", "second"]).await;
+    let [first, _second]: [String; 2] = ids.try_into().expect("two boards");
+    add_habit(&config, "water", &first).await;
+
+    let updated = run_one(
+        &config,
+        parse(&["habits", "update", "water", "--board", &first]),
+    )
+    .await
+    .expect("the unchanged target is accepted");
+    let habits::HabitOutcome::Updated(HabitUpdateReceipt { changed: false, .. }) = updated else {
+        panic!("the no-op receipt: {updated:?}");
+    };
+
+    assert_eq!(list_titles(&config, &first).await, vec!["water"]);
 }
