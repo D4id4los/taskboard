@@ -28,6 +28,17 @@ retained per the template's own instruction. -->
   layout) RULED **A** 2026-12-14 (#1524): a second, always-visible
   date field "Starts" beside "Through"; no "Schedule for later"
   toggle. Every question of the round is now ruled.
+  **AMENDED 2026-12-16 (operator ruling on the chunk-4 render review,
+  the Decision 15 amendment): the picker's two date fields carry
+  VISIBLE labels** — a lead-in naming the verb ("Pause habit" /
+  "Pause series") and `from:` immediately before the start field,
+  `to:` immediately before the through field (the stage-2 tree had
+  the names only as a11y labels + tip content; the ruled mockup's
+  visible captions were not implemented — the stage-3 review flagged
+  it, the operator ruled the labels in). "to:" replaces any visible
+  "through" wording in the picker row; the badge/phrase vocabulary
+  ("pauses … · through …", Q2-A/R-8) is unchanged. Q5-A's
+  always-visible start field stands.
   The engine/storage slice of the round (#1522 reflection instant,
   the per-endpoint stamps, the encoding unification, the migration
   itself) is engine-internal — see §1's invisibility ledger; it

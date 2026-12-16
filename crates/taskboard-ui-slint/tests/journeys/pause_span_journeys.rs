@@ -131,7 +131,11 @@ fn us5_s1_pause_editor_opens_with_today_default() {
 
 /// US-5/S2 (W-7): the editor shows BOTH fields' pushed halves — the
 /// populated STARTS seed and the THROUGH half (unseeded on a fresh
-/// open, today's posture) — and nothing dispatches on open.
+/// open, today's posture) — and nothing dispatches on open. The ruled
+/// visible labels (operator ruling 2026-12-16, the Decision 15
+/// amendment) assert as a11y-tree presence: the lead-in and the two
+/// field captions mount with the editor — structural presence over
+/// the accessible names, never copy equality.
 #[test]
 fn us5_s2_picker_shows_start_and_through_fields() {
     pause_journey(
@@ -148,6 +152,12 @@ fn us5_s2_picker_shows_start_and_through_fields() {
                 window.get_habits_pause_through_text().is_empty(),
                 "the through field starts unseeded (the fresh-open posture)"
             );
+            let lead = support::driver::find_by_label_on(window, "Pause habit");
+            assert!(lead.is_some(), "the editor's lead-in label mounts");
+            let from = support::driver::find_by_label_on(window, "from:");
+            assert!(from.is_some(), "the start field's caption mounts");
+            let to = support::driver::find_by_label_on(window, "to:");
+            assert!(to.is_some(), "the through field's caption mounts");
             assert!(
                 harness.engine.drain().is_empty(),
                 "the open dispatched nothing"
@@ -634,6 +644,17 @@ fn the_series_picker_routes_the_staged_start() {
             window.get_task_model().recur_pause_open,
             "the editor mounted"
         );
+        // The ruled visible labels (operator ruling 2026-12-16, the
+        // Decision 15 amendment): the series picker's lead-in uses the
+        // noun the surface already speaks ("Pause series" — the row's
+        // own affordance and the registry label), the captions mirror
+        // the habit picker's. A11y-tree presence, never copy equality.
+        let lead = support::driver::find_by_label_on(window, "Pause series");
+        assert!(lead.is_some(), "the series editor's lead-in label mounts");
+        let from = support::driver::find_by_label_on(window, "from:");
+        assert!(from.is_some(), "the start field's caption mounts");
+        let to = support::driver::find_by_label_on(window, "to:");
+        assert!(to.is_some(), "the through field's caption mounts");
         let start = pinned_today() + chrono::Duration::days(7);
         let through = pinned_today() + chrono::Duration::days(9);
         window.invoke_task_recur_pause_start_edited(start.to_string().into());

@@ -403,6 +403,28 @@ export component HabitsSection inherits Rectangle {
             }
             pause-editor := HorizontalLayout {
                 spacing: Theme.space-2;
+                // The ruled lead-in (operator ruling 2026-12-16, the
+                // Decision 15 amendment): the row names its verb before
+                // the fields — the form-row label grammar, tokens only.
+                RoleText {
+                    role: Typography.body;
+                    text-color: Theme.text-secondary;
+                    text: "Pause habit";
+                    vertical-alignment: center;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: "Pause habit";
+                }
+                // The ruled field captions ("from:" before Starts, "to:"
+                // before Through): the two date cells read as one
+                // sentence without opening the tips.
+                RoleText {
+                    role: Typography.caption;
+                    text-color: Theme.text-secondary;
+                    text: "from:";
+                    vertical-alignment: center;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: "from:";
+                }
                 // The STARTS field (the time-storage round's W-7, the
                 // ruled Q5-A layout): always visible beside Through,
                 // seeded today (or the stored span's start). Its
@@ -416,6 +438,14 @@ export component HabitsSection inherits Rectangle {
                     initial-text: root.pause-start-text;
                     accepted(text) => { root.pause-start-edited(text); }
                     edited(text) => { root.pause-start-edited(text); }
+                }
+                RoleText {
+                    role: Typography.caption;
+                    text-color: Theme.text-secondary;
+                    text: "to:";
+                    vertical-alignment: center;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: "to:";
                 }
                 pause-field := TippedField {
                     // The single-field inline prompt's explicit opt-in

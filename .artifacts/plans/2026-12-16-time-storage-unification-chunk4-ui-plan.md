@@ -168,7 +168,14 @@ no state mutation — a projection push only (the dumb-client law).
   "Starts" beside "Through" in BOTH inline pause editors — the habit
   editor (`habits.slint:349-373`) and the recur row's editor
   (`task-view.slint:1747-1760`). Default **today** (the ruled Q3
-  default). No "Schedule for later" toggle.
+  default). No "Schedule for later" toggle. **AMENDED at stage 3
+  (operator ruling 2026-12-16, the Decision 15 amendment, on the
+  render review): the two fields carry VISIBLE labels — a lead-in
+  ("Pause habit" / "Pause series") and `from:` / `to:` captions
+  immediately before each field** (the stage-3 review found the ruled
+  mockup's visible captions unimplemented — the names existed only as
+  a11y labels + tip content; "to:" replaces any visible "through"
+  wording in the picker row, the badge phrases are untouched).
 - **Draft state**: the adapter's through-date draft gains a companion
   staged start: `pause_start_draft: Option<chrono::NaiveDate>`
   (`router.rs`, beside `pause_draft: Option<NaiveDate>` at `:1332`;

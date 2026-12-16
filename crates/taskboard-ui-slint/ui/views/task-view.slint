@@ -1798,6 +1798,29 @@ export component TaskView inherits FocusScope {
                 }
                 if (root.task.recur-pause-open): HorizontalLayout {
                     spacing: Theme.space-2;
+                    // The ruled lead-in (operator ruling 2026-12-16,
+                    // the Decision 15 amendment): the noun the surface
+                    // already speaks — the row's own affordance and
+                    // the registry both say "Pause series".
+                    RoleText {
+                        role: Typography.body;
+                        text-color: Theme.text-secondary;
+                        text: "Pause series";
+                        vertical-alignment: center;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: "Pause series";
+                    }
+                    // The ruled field captions: the habit picker's
+                    // "from:" / "to:" grammar, verbatim (the twins stay
+                    // twin-shaped).
+                    RoleText {
+                        role: Typography.caption;
+                        text-color: Theme.text-secondary;
+                        text: "from:";
+                        vertical-alignment: center;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: "from:";
+                    }
                     // The STARTS field (the time-storage round's W-7,
                     // the ruled Q5-A layout): always visible beside
                     // Through, seeded today (or the stored span's
@@ -1819,6 +1842,14 @@ export component TaskView inherits FocusScope {
                         edited(text) => {
                             root.recur-pause-start-edited(text);
                         }
+                    }
+                    RoleText {
+                        role: Typography.caption;
+                        text-color: Theme.text-secondary;
+                        text: "to:";
+                        vertical-alignment: center;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: "to:";
                     }
                     pause-field := TippedField {
                         // The single-field inline prompt's explicit
