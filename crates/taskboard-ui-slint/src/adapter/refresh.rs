@@ -779,6 +779,10 @@ impl Adapter {
         let recur = crate::models::RecurRowPush {
             pause_open: self.recur_pause_open,
             confirm_open: self.recur_confirm_armed,
+            // The pause editor's field seeds (the time-storage round's
+            // W-7): the adapter-owned mirrors ride the push.
+            pause_start_text: self.pause_start_text.clone(),
+            pause_through_text: self.pause_through_text.clone(),
         };
         // The priority pickers' flag (UX R-3 D-1): it never outlives
         // its subject (the recur flags' rule) — a dead/switched
@@ -1082,7 +1086,7 @@ impl Adapter {
             self.focus.as_ref(),
             &mut self.models,
             &due,
-            recur,
+            &recur,
             priority,
             label_form.as_ref(),
             self.board_color_draft
@@ -1190,6 +1194,11 @@ impl Adapter {
         // pass (the create form's shape).
         window.set_habits_pause_open(self.habit_pause_open);
         window.set_habits_pause_mountable(!self.kiosk);
+        // The pause editor's field seeds (the time-storage round's
+        // W-7): the adapter-owned mirrors, cheap every pass (the
+        // create form's shape).
+        window.set_habits_pause_start_text(SharedString::from(self.pause_start_text.clone()));
+        window.set_habits_pause_through_text(SharedString::from(self.pause_through_text.clone()));
         let (quota_validity, quota_hint) =
             crate::presentation::habit_quota_validity(&self.habit_create_quota);
         window.set_habits_quota_validity(match quota_validity {

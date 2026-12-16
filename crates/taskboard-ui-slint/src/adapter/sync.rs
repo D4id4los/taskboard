@@ -918,6 +918,70 @@ impl Adapter {
         self.refresh_forced(window);
     }
 
+    /// The pause editor's field seeds (the time-storage round's W-7,
+    /// US-5/S1 + US-6/S1): the STARTS mirror carries the ruled default
+    /// (today on the adapter's calendar — the injected clock seam)
+    /// or the stored span's start date; the THROUGH mirror the stored
+    /// derived through-date when a pause stands (empty on a fresh
+    /// open — the unseeded posture). Every open re-seeds; the commit
+    /// seam is the mirrors' trust boundary.
+    pub(in crate::adapter) fn seed_habit_pause_editor(&mut self, habit: taskboard_domain::HabitId) {
+        let state = self.state.load();
+        let day = self.calendar();
+        let now = self.day_ctx().now;
+        let (start, through) = state
+            .habits
+            .habits
+            .get(&habit)
+            .map(|row| match row.pause_span.as_ref() {
+                Some(span) => (
+                    day.calendar_date(span.from).to_string(),
+                    row.paused_until.map_or_else(String::new, |d| d.to_string()),
+                ),
+                // A span-less row plans the ruled default: today (a
+                // legacy date-only row's start is unknown; the commit
+                // re-plans today's span — the engine's edit laws own
+                // the consequences).
+                None => (
+                    day.today(now).to_string(),
+                    row.paused_until.map_or_else(String::new, |d| d.to_string()),
+                ),
+            })
+            .unwrap_or_default();
+        drop(state);
+        self.pause_start_text = start;
+        self.pause_through_text = through;
+    }
+
+    /// The series pause editor's field seeds (the W-7 twin): the
+    /// rule's stored span start, else today; the through-date when a
+    /// pause stands.
+    pub(in crate::adapter) fn seed_series_pause_editor(&mut self, task: taskboard_domain::TaskId) {
+        let state = self.state.load();
+        let day = self.calendar();
+        let now = self.day_ctx().now;
+        let (start, through) = state
+            .tasks
+            .get(&task)
+            .and_then(|row| row.recur.as_ref())
+            .map(|rule| match rule.pause_span.as_deref() {
+                Some(span) => (
+                    day.calendar_date(span.from).to_string(),
+                    rule.paused_until
+                        .map_or_else(String::new, |d| d.to_string()),
+                ),
+                None => (
+                    day.today(now).to_string(),
+                    rule.paused_until
+                        .map_or_else(String::new, |d| d.to_string()),
+                ),
+            })
+            .unwrap_or_default();
+        drop(state);
+        self.pause_start_text = start;
+        self.pause_through_text = through;
+    }
+
     /// The timer setter's take-over dismissal (r4 D33's dismissal
     /// shape): the draft clears with the panel, the flag drops, the
     /// pass pushes — the B3 sibling settle runs it.
@@ -1487,8 +1551,14 @@ impl Adapter {
         if wants.wants(crate::router::OneShotSet::PAUSE_DRAFT) {
             ctx.pause_draft = self.pause_draft.take();
             // The span's `until` instant resolves through the adapter's
-            // calendar (D-e15.1); `from` rides the ctx's day_window.
+            // calendar (D-e15.1); `from` rides the staged START's
+            // day-open when the picker staged one (the time-storage
+            // round's C4-3), else the ctx's day_window (the ruled
+            // today default).
             ctx.pause_calendar = Some(self.calendar());
+        }
+        if wants.wants(crate::router::OneShotSet::PAUSE_START_DRAFT) {
+            ctx.pause_start_draft = self.pause_start_draft.take();
         }
         if wants.wants(crate::router::OneShotSet::CONVERT_TARGET) {
             ctx.convert_target = self.convert_target.take();

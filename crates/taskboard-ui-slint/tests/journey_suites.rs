@@ -103,6 +103,8 @@ mod misc_gated_journeys;
 mod modal_dismiss_reachability_inventory;
 #[path = "journeys/notifications_clicks_and_review_journeys.rs"]
 mod notifications_clicks_and_review_journeys;
+#[path = "journeys/pause_span_journeys.rs"]
+mod pause_span_journeys;
 #[path = "journeys/planner_and_flyouts_journeys.rs"]
 mod planner_and_flyouts_journeys;
 #[path = "journeys/reminders_menus_and_palette_journeys.rs"]

@@ -462,6 +462,10 @@ export component AppWindow inherits Window {
     // per pass (the create-open twin).
     in-out property <bool> habits-pause-open: false;
     in-out property <bool> habits-pause-mountable: false;
+    // The pause editor's field seeds (the time-storage round's W-7):
+    // the STARTS/THROUGH mirrors, adapter-owned and pushed per pass.
+    in-out property <string> habits-pause-start-text: "";
+    in-out property <string> habits-pause-through-text: "";
     // The deleted-habits restore section (#1290/#1245): the roster
     // rows, armed mirrors, and seams — pushed per pass, verbatim.
     in-out property <[string]> habits-deleted-rows;
@@ -912,9 +916,12 @@ export component AppWindow inherits Window {
                 habits-pause-asked(r) => root.habits-pause-asked(r);
                 habits-resume-asked(r) => root.habits-resume-asked(r);
                 habits-pause-until-picked(s) => root.habits-pause-until-picked(s);
+                habits-pause-start-edited(s) => root.habits-pause-start-edited(s);
                 habits-pause-cancelled() => root.habits-pause-cancelled();
                 habits-pause-mountable: root.habits-pause-mountable;
                 habits-pause-open: root.habits-pause-open;
+                habits-pause-start-text: root.habits-pause-start-text;
+                habits-pause-through-text: root.habits-pause-through-text;
                 habits-create-mountable: root.habits-create-mountable;
                 habits-create-open: root.habits-create-open;
                 habits-create-board-picker-mounted: root.habits-create-board-picker-mounted;
@@ -1102,6 +1109,7 @@ export component AppWindow inherits Window {
                 series-edit-asked() => root.series-edit-asked();
                 recur-pause-asked() => root.task-recur-pause-asked();
                 recur-pause-accepted(t) => root.task-recur-pause-accepted(t);
+                recur-pause-start-edited(t) => root.task-recur-pause-start-edited(t);
                 recur-pause-cancelled() => root.task-recur-pause-cancelled();
                 recur-resume-clicked() => root.task-recur-resume-clicked();
                 recur-convert-asked() => root.task-recur-convert-asked();
@@ -3329,6 +3337,9 @@ export component AppWindow inherits Window {
     pure callback habits-pause-asked(int);
     pure callback habits-resume-asked(int);
     pure callback habits-pause-until-picked(string);
+    // The STARTS field's mirror seam (the time-storage round's W-7,
+    // C4-3): the commit seam is the trust boundary.
+    pure callback habits-pause-start-edited(string);
     pure callback habits-pause-cancelled();
     pure callback habits-create-asked();
     pure callback habits-create-confirmed(string, string, int) -> bool;
@@ -3371,6 +3382,9 @@ export component AppWindow inherits Window {
     pure callback series-edit-asked();
     pure callback task-recur-pause-asked();
     pure callback task-recur-pause-accepted(string);
+    // The STARTS field's mirror seam (the time-storage round's W-7,
+    // C4-3): the commit seam is the trust boundary.
+    pure callback task-recur-pause-start-edited(string);
     pure callback task-recur-pause-cancelled();
     pure callback task-recur-resume-clicked();
     pure callback task-recur-convert-asked();

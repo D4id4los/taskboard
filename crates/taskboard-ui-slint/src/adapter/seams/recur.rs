@@ -158,13 +158,49 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
         .route(&window, ActionId::SeriesPause);
 
     });
+    install_seam!(window: window.on_task_recur_pause_start_edited, adapter: adapter; // slint: task-recur-pause-start-edited
+    bind mut (a, window), args (text), {        // The STARTS field's mirror (the time-storage round's W-7):
+    // the commit seam is the trust boundary — the mirror only carries
+    // what the field shows (empty = today, the ruled default).
+    a.pause_start_text = text.to_string();
+    a.refresh_forced(&window);
+
+    });
     install_seam!(window: window.on_task_recur_pause_accepted, adapter: adapter; // slint: task-recur-pause-accepted
     bind mut (a, window), args (text), {        // The typed date is the trust boundary: strict `%Y-%m-%d`, no
     // leniency — an unparseable draft dispatches nothing.
     let Ok(date) = chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d") else {
         return;
     };
+    // The START leg (the time-storage round's C4-3): the mirror is
+    // the trust boundary — the shared strict parse (an empty field
+    // plans today, None = the ruled default); an unparseable start
+    // refuses the commit (the through field's law verbatim). The
+    // past-start draft gate (C4-3's prevention choice) refuses typed
+    // and holds the editor open with the draft intact; the engine's
+    // `PauseStartInThePast` remains the authority across a rollover.
+    let Some(staging) = crate::presentation::parse_pause_start_text(&a.pause_start_text) else {
+        a.notice = Some(crate::adapter::Notice {
+            text: crate::presentation::habit_pause_invalid_phrase(),
+            until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,
+        });
+        a.push_notice(&window);
+        return;
+    };
+    let staged = match staging {
+        crate::presentation::PauseStartStaging::Today => None,
+        crate::presentation::PauseStartStaging::Staged(date) => Some(date),
+    };
+    if staged.is_some_and(|start| start < a.calendar().today(a.day_ctx().now)) {
+        a.notice = Some(crate::adapter::Notice {
+            text: crate::presentation::habit_pause_invalid_phrase(),
+            until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,
+        });
+        a.push_notice(&window);
+        return;
+    }
     a.pause_draft = Some(date);
+    a.pause_start_draft = staged;
     a.recur_pause_open = false;
     a.route(&window, ActionId::SeriesPauseCommit);
 
@@ -172,6 +208,7 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
     install_seam!(window: window.on_task_recur_pause_cancelled, adapter: adapter; // slint: task-recur-pause-cancelled
     bind mut (a, window), args (), {        a.recur_pause_open = false;
     a.pause_draft = None;
+    a.pause_start_draft = None;
     a.refresh_forced(&window);
 
     });

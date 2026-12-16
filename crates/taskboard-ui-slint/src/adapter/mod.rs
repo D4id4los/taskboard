@@ -670,6 +670,24 @@ pub(crate) struct Adapter {
     /// The pause editor's parsed inclusive date: consumed by the next
     /// `series.pause-commit` dispatch, then cleared.
     pause_draft: Option<chrono::NaiveDate>,
+    /// The pause editor's staged START (the time-storage round's
+    /// C4-3): written by the commit seams from the start mirror's
+    /// strict parse (`None` = today, the ruled default), consumed by
+    /// the next pause-commit dispatch — the router resolves the
+    /// commanded span's `from` instant through the adapter's calendar.
+    pause_start_draft: Option<chrono::NaiveDate>,
+    /// The pause editor's STARTS field mirror (the time-storage
+    /// round's W-7): seeded at every editor open (the ruled today
+    /// default, or the stored span's start date), updated by the
+    /// start-edit seams, parsed at the commit seam (the trust
+    /// boundary — empty = today, an unparseable text refuses the
+    /// commit). Shared by both editors (the `pause_draft` shape).
+    pause_start_text: String,
+    /// The pause editor's THROUGH field seed (the time-storage
+    /// round's W-7, US-6/S1): the stored derived through-date when a
+    /// pause stands (empty on a fresh open — the unseeded posture).
+    /// Seed-only: the commit receives the through text from the field.
+    pause_through_text: String,
     /// The conversion's quota draft (issue #506, D-2): the pattern's
     /// default mapping computed at the arm seam; consumed by the
     /// confirm dispatch.
@@ -1398,6 +1416,9 @@ pub(crate) fn install(
         pattern_draft: None,
         series_target: None,
         pause_draft: None,
+        pause_start_draft: None,
+        pause_start_text: String::new(),
+        pause_through_text: String::new(),
         convert_target: None,
         recur_edit_target: None,
         recur_draft_rule: None,
