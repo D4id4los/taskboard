@@ -162,6 +162,13 @@ export struct TaskDetailModel {
     // flag (the adapter owns both across refreshes).
     recur-pause-open: bool,
     recur-confirm-open: bool,
+    // The pause editor's field seeds (the time-storage round's W-7,
+    // US-5/S1 + US-6/S1): the STARTS mirror always carries the ruled
+    // default (today) or the stored span's start date; the THROUGH
+    // mirror the stored through-date when a pause stands (empty on a
+    // fresh open). The adapter owns both across refreshes.
+    recur-pause-start-text: string,
+    recur-pause-through-text: string,
     // The repeat affordances' mount flag (round-7 D-7.1, remediated
     // 2026-11-15 per UX R-1 D-2, #790): the add row for a rule-less
     // task and the recur row's edit button mount for an OPEN subject
@@ -432,6 +439,11 @@ export component TaskView inherits FocusScope {
     callback series-edit-asked();
     callback recur-pause-asked();
     callback recur-pause-accepted(string);
+    // The STARTS field's mirror seam (the time-storage round's W-7,
+    // C4-3): the commit seam is the trust boundary — the mirror
+    // carries what the field shows (empty = today, the ruled
+    // default).
+    callback recur-pause-start-edited(string);
     callback recur-pause-cancelled();
     callback recur-resume-clicked();
     callback recur-convert-asked();
@@ -1786,6 +1798,28 @@ export component TaskView inherits FocusScope {
                 }
                 if (root.task.recur-pause-open): HorizontalLayout {
                     spacing: Theme.space-2;
+                    // The STARTS field (the time-storage round's W-7,
+                    // the ruled Q5-A layout): always visible beside
+                    // Through, seeded today (or the stored span's
+                    // start). Its Return stages the mirror; the
+                    // commit stays the through field's.
+                    pause-start-field := TippedField {
+                        placeholder: "YYYY-MM-DD";
+                        label: "Starts";
+                        help: "The pause's start date; today pauses now, a future date schedules the pause.";
+                        initial-text: root.task.recur-pause-start-text;
+                        vertical-stretch: 0;
+                        // The mirror stages per keystroke and on
+                        // Return; the field keeps its text (the
+                        // commit stays the through field's, and the
+                        // editor's cancel rides its own seam).
+                        accepted(text) => {
+                            root.recur-pause-start-edited(text);
+                        }
+                        edited(text) => {
+                            root.recur-pause-start-edited(text);
+                        }
+                    }
                     pause-field := TippedField {
                         // The single-field inline prompt's explicit
                         // opt-in (#1464, ruling 45b): Ctrl+Shift+y /
@@ -1794,6 +1828,7 @@ export component TaskView inherits FocusScope {
                         placeholder: "YYYY-MM-DD";
                         label: "Pause through date";
                         help: "The inclusive pause-through date; the covered members do not exist.";
+                        initial-text: root.task.recur-pause-through-text;
                         vertical-stretch: 0;
                         accepted(text) => {
                             root.recur-pause-accepted(text);

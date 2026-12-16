@@ -63,6 +63,7 @@ fn one_habit_row() -> ModelRc<HabitCardModel> {
         skip: false,
         paused: false,
         paused_until: "".into(),
+        pause_posture: HabitPausePosture::None,
         progress_phrase: "0/2".into(),
         // #1315 / #1734: the card model's projected hint-keys — the
         // height probe needs no bindings (an empty model renders nothing).

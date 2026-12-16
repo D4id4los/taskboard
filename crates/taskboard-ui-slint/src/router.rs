@@ -1348,6 +1348,13 @@ pub struct DispatchCtx {
     /// The pause editor's parsed inclusive date: `series.pause-commit`
     /// routes `PauseSeries` from it (`NoTarget` without one).
     pub pause_draft: Option<chrono::NaiveDate>,
+    /// The pause editor's staged START (the time-storage round's
+    /// C4-3): the commit seams' strict parse of the STARTS mirror
+    /// (`None` = today, the ruled default — the two spellings are
+    /// whole-window-identical, UX R-4); `resolve_planned_pause`
+    /// resolves the commanded `from` through the adapter's calendar
+    /// when staged.
+    pub pause_start_draft: Option<chrono::NaiveDate>,
     /// The adapter's resolved day calendar (the time-storage reshape,
     /// D-e15.1): the pause commits resolve the commanded span's
     /// `until` instant through it (`through + 1`'s window-open; the
@@ -1461,6 +1468,11 @@ impl OneShotSet {
     pub(crate) const PATTERN_DRAFT: u32 = 1 << 19;
     pub(crate) const SERIES_TARGET: u32 = 1 << 20;
     pub(crate) const PAUSE_DRAFT: u32 = 1 << 21;
+    // The pause editor's staged START (the time-storage round's C4-3):
+    // the first free bit past the TASK_MOVE addition (the D1i restore
+    // bit's retirement freed 31; sharing one would cross-consume the
+    // through-date draft — the OR-based pin can't see it).
+    pub(crate) const PAUSE_START_DRAFT: u32 = 1 << 31;
     pub(crate) const CONVERT_TARGET: u32 = 1 << 22;
     pub(crate) const RECUR_EDIT_TARGET: u32 = 1 << 23;
     pub(crate) const RECUR_DRAFT_RULE: u32 = 1 << 24;
@@ -1556,6 +1568,9 @@ impl OneShotSet {
     pub(crate) const fn pause_draft(self) -> Self {
         self.set(Self::PAUSE_DRAFT)
     }
+    pub(crate) const fn pause_start_draft(self) -> Self {
+        self.set(Self::PAUSE_START_DRAFT)
+    }
     pub(crate) const fn convert_target(self) -> Self {
         self.set(Self::CONVERT_TARGET)
     }
@@ -1597,11 +1612,17 @@ pub(crate) fn route_consumes(id: ActionId) -> OneShotSet {
         A::HabitRepair => OneShotSet::default().habit_repair(),
         A::HabitConvertToSeries => OneShotSet::default().habit_convert_target().pattern_draft(),
         A::HabitRemoveConfirm => OneShotSet::default().habit_remove_target(),
-        A::HabitPauseCommit => OneShotSet::default().habit_pause_target().pause_draft(),
+        A::HabitPauseCommit => OneShotSet::default()
+            .habit_pause_target()
+            .pause_draft()
+            .pause_start_draft(),
         A::HabitResume => OneShotSet::default().habit_pause_target(),
         A::HabitCreateCommit => OneShotSet::default().habit_create_draft(),
         A::HabitQuotaCommit => OneShotSet::default().habit_quota_draft(),
-        A::SeriesPauseCommit => OneShotSet::default().series_target().pause_draft(),
+        A::SeriesPauseCommit => OneShotSet::default()
+            .series_target()
+            .pause_draft()
+            .pause_start_draft(),
         A::SeriesResume => OneShotSet::default().series_target(),
         A::SeriesConvertToHabit => OneShotSet::default().series_target().convert_target(),
         A::SeriesEditCommit => OneShotSet::default().recur_edit_target().recur_draft_rule(),
@@ -1627,21 +1648,26 @@ pub(crate) fn route_consumes(id: ActionId) -> OneShotSet {
     }
 }
 
-/// The pause commits' adapter-side span resolution (D-e15.1): `from`
-/// = the adapter-resolved today-window open (`day_window.0` — the
-/// ruled default start; the picker's start FIELD is chunk 4's W-7),
-/// `until` = `through + 1`'s window-open instant through the adapter's
-/// calendar (the D4 morning-instant law). `None` = the calendar or the
-/// today-window has not been published (a pre-boot dispatch) — the
-/// commit reads as `NoTarget`, the same stale-arm law the one-shot
-/// drafts carry.
+/// The pause commits' adapter-side span resolution (D-e15.1 + the
+/// time-storage round's C4-3): `from` = the STAGED start's day-open
+/// through the adapter's calendar when the picker's start field
+/// carries an explicit edit, else the adapter-resolved today-window
+/// open (`day_window.0` — the ruled default start; the two spellings
+/// are whole-window-identical, UX R-4); `until` = `through + 1`'s
+/// window-open instant through the adapter's calendar (the D4
+/// morning-instant law). `None` = the calendar or the today-window
+/// has not been published (a pre-boot dispatch) — the commit reads as
+/// `NoTarget`, the same stale-arm law the one-shot drafts carry.
 #[must_use]
 fn resolve_planned_pause(
     ctx: &DispatchCtx,
     through: chrono::NaiveDate,
 ) -> Option<taskboard_domain::PlannedPause> {
     let calendar = ctx.pause_calendar?;
-    let from = ctx.day_window.map(|(start, _)| start)?;
+    let from = match ctx.pause_start_draft {
+        Some(start) => calendar.day_first_instant(start),
+        None => ctx.day_window.map(|(start, _)| start)?,
+    };
     Some(taskboard_domain::PlannedPause {
         from,
         until: calendar.day_first_instant(through.succ_opt()?),
@@ -2833,6 +2859,7 @@ mod tests {
             plan_target: None,
             series_target: None,
             pause_draft: None,
+            pause_start_draft: None,
             pause_calendar: None,
             convert_target: None,
             recur_edit_target: None,
@@ -4040,6 +4067,7 @@ fn one_shot_bits_are_total() {
         .pattern_draft()
         .series_target()
         .pause_draft()
+        .pause_start_draft()
         .convert_target()
         .recur_edit_target()
         .recur_draft_rule()
@@ -4060,12 +4088,12 @@ fn one_shot_bits_are_total() {
     // blind to a duplicated bit, so the popcount of the ORed
     // vocabulary must equal the field count — one private bit per
     // one-shot, no two constants share a bit.
-    // 31 fields: bits 0..=30 (the D1i HABIT_RESTORE_TARGET's bit 31
+    // 32 fields: bits 0..=31 (the D1i HABIT_RESTORE_TARGET's bit 31
     // retired with the menu trio — #1290's enumeration replaced it;
-    // the freed bit is the next addition's).
+    // the freed bit is the time-storage round's staged START).
     assert_eq!(
         full.0.count_ones(),
-        31,
+        32,
         "every one-shot field owns a distinct bit"
     );
     // The conversion confirm is the fix's flagship pair: exactly its

@@ -370,6 +370,10 @@ impl Adapter {
                     // (D-2 site 4, the opener sweep).
                     self.view_state.clear_rule_cursor();
                     self.series_target = Some(task);
+                    // The field seeds (the time-storage round's W-7):
+                    // the STARTS default (today) or the stored span's
+                    // start; the through-date when a pause stands.
+                    self.seed_series_pause_editor(task);
                     self.recur_pause_open = true;
                     self.recur_confirm_armed = false;
                     // The open echo rides adapter-owned flags outside
@@ -545,6 +549,10 @@ impl Adapter {
                     // its armed siblings before it arms.
                     self.settle_sibling_popovers(window, Some(IndependentPopover::HabitPause));
                     self.habit_pause_target = Some(habit);
+                    // The field seeds (the time-storage round's W-7):
+                    // the STARTS default (today) or the stored span's
+                    // start; the through-date when a pause stands.
+                    self.seed_habit_pause_editor(habit);
                     self.habit_pause_open = true;
                     self.refresh_forced(window);
                 } else {

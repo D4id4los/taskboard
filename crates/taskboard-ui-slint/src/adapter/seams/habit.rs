@@ -178,6 +178,10 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     // armed siblings (setter, quota) before it arms.
     a.settle_sibling_popovers(&window, Some(IndependentPopover::HabitPause));
     a.habit_pause_target = Some(habit);
+    // The field seeds (the time-storage round's W-7): the STARTS
+    // default (today) or the stored span's start; the through-date
+    // when a pause stands.
+    a.seed_habit_pause_editor(habit);
     a.habit_pause_open = true;
     a.refresh_forced(&window);
 
@@ -196,12 +200,49 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     a.route(&window, ActionId::HabitResume);
 
     });
+    install_seam!(window: window.on_habits_pause_start_edited, adapter: adapter; // slint: habits-pause-start-edited
+    bind mut (a, window), args (text), {        // The STARTS field's mirror (the time-storage round's W-7):
+    // the commit seam is the trust boundary — the mirror only carries
+    // what the field shows (empty = today, the ruled default).
+    a.pause_start_text = text.to_string();
+    a.refresh_forced(&window);
+
+    });
     install_seam!(window: window.on_habits_pause_until_picked, adapter: adapter; // slint: habits-pause-until-picked
     bind mut (a, window), args (text), {        let Ok(date) =
         chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d")
     else {
         return; // an unparseable draft dispatches nothing
     };
+    // The START leg (the time-storage round's C4-3): the mirror is
+    // the trust boundary — the shared strict parse (an empty field
+    // plans today, None = the ruled default); an unparseable start
+    // refuses the commit (the through field's law verbatim).
+    let Some(staging) = crate::presentation::parse_pause_start_text(&a.pause_start_text) else {
+        a.notice = Some(crate::adapter::Notice {
+            text: crate::presentation::habit_pause_invalid_phrase(),
+            until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,
+        });
+        a.push_notice(&window);
+        return;
+    };
+    let staged = match staging {
+        crate::presentation::PauseStartStaging::Today => None,
+        crate::presentation::PauseStartStaging::Staged(date) => Some(date),
+    };
+    // The past-start draft gate (C4-3's prevention choice, the
+    // through-date gate's mirror): the picker refuses the commit
+    // typed, the editor stays open with the draft intact (the
+    // refusal is not a dismissal) — the engine's
+    // `PauseStartInThePast` remains the authority across a rollover.
+    if staged.is_some_and(|start| start < a.calendar().today(a.day_ctx().now)) {
+        a.notice = Some(crate::adapter::Notice {
+            text: crate::presentation::habit_pause_invalid_phrase(),
+            until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,
+        });
+        a.push_notice(&window);
+        return;
+    }
     // The draft gate (US-2/S2's escape leg; the quota-validity
     // posture): a through-date before today covers nothing and reads
     // as a stale badge — the draft is refused here (typed notice, the
@@ -216,6 +257,7 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
         return;
     }
     a.pause_draft = Some(date);
+    a.pause_start_draft = staged;
     a.habit_pause_open = false;
     a.route(&window, ActionId::HabitPauseCommit);
 

@@ -162,6 +162,9 @@ const SEAM_INVENTORY: &[&str] = &[
     "habits_habit_restore_cancelled",
     "habits_habit_restore_all_requested",
     "habits_habit_restore_all_cancelled",
+    // The STARTS field's mirror seam (the time-storage round's W-7,
+    // C4-3): the commit seam's companion mirror.
+    "habits_pause_start_edited",
     "entry_restore_requested",
     "entry_restore_cancelled",
     "rules_clear_asked",
@@ -542,6 +545,9 @@ const SEAM_INVENTORY: &[&str] = &[
     "task_recur_convert_cancelled",
     "task_recur_convert_confirmed",
     "task_recur_pause_accepted",
+    // The STARTS field's mirror seam (the time-storage round's W-7,
+    // C4-3): the commit seam's companion mirror.
+    "task_recur_pause_start_edited",
     "task_recur_pause_asked",
     "task_recur_pause_cancelled",
     "task_recur_resume_clicked",

@@ -73,6 +73,15 @@ enum UndoFace {
         updated_at: chrono::DateTime<chrono::Utc>,
         end_stamp: Option<taskboard_domain::tracking::FieldStamp>,
     },
+    /// A habit pause's pre-image face (the pause-span journeys'
+    /// continuity, US-6/S5): the pause triple the undo restores.
+    /// Fixture continuity, never an oracle — the domain undo suite
+    /// owns the pause-restore semantics.
+    HabitPauseChanged {
+        habit: taskboard_domain::HabitId,
+        paused_until: Option<chrono::NaiveDate>,
+        pause_span: Option<taskboard_domain::habit::PauseSpan>,
+    },
     /// A board edit's field face (the wave-1 edit verbs).
     BoardEdited(BoardEditFace),
     /// A deleted board's subtree face (the wave-1 delete verb).
@@ -1026,6 +1035,18 @@ impl FakeEngine {
                                 entry.end_stamp = end_stamp;
                             }
                         }
+                        // The pause's undo face (US-6/S5): the
+                        // pre-image restores the pause triple.
+                        Some(UndoFace::HabitPauseChanged {
+                            habit,
+                            paused_until,
+                            pause_span,
+                        }) => {
+                            if let Some(row) = state.habits.habits.get_mut(&habit) {
+                                row.paused_until = paused_until;
+                                row.pause_span = pause_span;
+                            }
+                        }
                         // The wave-1 board faces (#357/#980): the
                         // inverse applies the `before` half; the popped
                         // face joins the redoable stack (the replay
@@ -1190,6 +1211,30 @@ impl FakeEngine {
                         };
                         entry.end = None;
                         entry.updated_at = chrono::Utc::now();
+                        self.ledger.push(face);
+                    }
+                }
+                // The pause verb's continuity (the time-storage
+                // round's pause-span journeys, US-6/S4 + US-6/S5): the
+                // triple applies and the pre-image face lands on the
+                // ledger — fixture continuity, never an oracle.
+                StateCommand::PauseHabit { habit, pause } => {
+                    let day = crate::support::fixture::harness_calendar();
+                    if let Some(row) = state.habits.habits.get_mut(&habit) {
+                        let face = UndoFace::HabitPauseChanged {
+                            habit,
+                            paused_until: row.paused_until,
+                            pause_span: row.pause_span.clone(),
+                        };
+                        if let Some(commanded) = pause {
+                            let span = taskboard_domain::habit::PauseSpan::from(&commanded);
+                            row.paused_until =
+                                Some(taskboard_domain::habit::pause_through_date(&span, day));
+                            row.pause_span = Some(span);
+                        } else {
+                            row.paused_until = None;
+                            row.pause_span = None;
+                        }
                         self.ledger.push(face);
                     }
                 }

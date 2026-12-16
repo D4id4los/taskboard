@@ -544,6 +544,10 @@ export component TodayView inherits FocusScope {
     // editor's seams, and the row affordances — verbatim.
     in property <bool> habits-pause-open: false;
     in property <bool> habits-pause-mountable: false;
+    // The pause editor's field seeds (the time-storage round's W-7):
+    // the STARTS/THROUGH mirrors, verbatim.
+    in property <string> habits-pause-start-text: "";
+    in property <string> habits-pause-through-text: "";
     // The deleted-habits restore section's forwarding (#1290/#1245,
     // the undo-family amendment): the roster rows and armed mirrors,
     // verbatim (the labels-overlay forwarding's shape).
@@ -564,6 +568,8 @@ export component TodayView inherits FocusScope {
     callback habits-pause-asked(int);
     callback habits-resume-asked(int);
     callback habits-pause-until-picked(string);
+    // The STARTS field's mirror seam (the time-storage round's W-7).
+    callback habits-pause-start-edited(string);
     callback habits-pause-cancelled();
     callback habits-create-asked();
     callback habits-create-confirmed(string, string, int) -> bool;
@@ -812,9 +818,12 @@ export component TodayView inherits FocusScope {
                             pause-asked(r) => root.habits-pause-asked(r);
                             resume-asked(r) => root.habits-resume-asked(r);
                             pause-until-picked(s) => root.habits-pause-until-picked(s);
+                            pause-start-edited(s) => root.habits-pause-start-edited(s);
                             pause-cancelled() => root.habits-pause-cancelled();
                             pause-open: root.habits-pause-open;
                             pause-mountable: root.habits-pause-mountable;
+                            pause-start-text: root.habits-pause-start-text;
+                            pause-through-text: root.habits-pause-through-text;
                             create-open: root.habits-create-open;
                             create-board-picker-mounted: root.habits-create-board-picker-mounted;
                             create-board-rows: root.habits-create-board-rows;
@@ -919,9 +928,12 @@ export component TodayView inherits FocusScope {
                         pause-asked(r) => root.habits-pause-asked(r);
                         resume-asked(r) => root.habits-resume-asked(r);
                         pause-until-picked(s) => root.habits-pause-until-picked(s);
+                        pause-start-edited(s) => root.habits-pause-start-edited(s);
                         pause-cancelled() => root.habits-pause-cancelled();
                         pause-open: root.habits-pause-open;
                         pause-mountable: root.habits-pause-mountable;
+                        pause-start-text: root.habits-pause-start-text;
+                        pause-through-text: root.habits-pause-through-text;
                         create-open: root.habits-create-open;
                         create-board-picker-mounted: root.habits-create-board-picker-mounted;
                         create-board-rows: root.habits-create-board-rows;

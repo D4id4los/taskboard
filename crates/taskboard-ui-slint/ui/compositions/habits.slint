@@ -32,6 +32,21 @@ import { Dropdown, DropdownConsumer, DropdownRow } from "../widgets/dropdown.sli
 import { HabitPauseFacts, HabitQuotaFacts } from "../menu-facts.slint";
 import { TooltipState } from "../widgets/tooltip.slint";
 
+// The pause badge's typed posture (the time-storage round's C4-4):
+// the span's position against now — the row model's typed oracle for
+// the badge's active/scheduled legs (the label text is never
+// asserted).
+export enum HabitPausePosture {
+    // Nothing stands (unpaused, a lapsed span, or a legacy date-only
+    // row — today's no-since posture).
+    none,
+    // The span contains now: the active posture (the since half).
+    active,
+    // The span's start lies ahead: the scheduled posture (R-8) —
+    // nothing is excused yet.
+    scheduled,
+}
+
 // One tracker row on the card substrate (H2 D2): the card slots are
 // the model derivation's (models::habit_card); the strip facts ride
 // beside it — the make-up affordance's mount flag (issue #506) and
@@ -60,6 +75,9 @@ export struct HabitCardModel {
     // The inclusive pause-through date (the badge's meta text; empty
     // while unpaused).
     paused-until: string,
+    // The pause badge's typed posture (the time-storage round's
+    // C4-4): the span's position against now, beside the paused bit.
+    pause-posture: HabitPausePosture,
     // The row's progress phrase ("3/8", W-5 #961): the strip's
     // clickable quota-edit affordance carries it (the same derivation
     // the card's decoration chip renders — one phrase, two mounts).
@@ -139,6 +157,12 @@ export component HabitsSection inherits Rectangle {
     // law: cancel writes nothing.
     // slint: habits-pause-until-picked
     callback pause-until-picked(string);
+    // The STARTS field's mirror seam (the time-storage round's W-7,
+    // C4-3): the commit seam is the trust boundary — the mirror
+    // carries what the field shows (empty = today, the ruled
+    // default).
+    // slint: habits-pause-start-edited
+    callback pause-start-edited(string);
     // slint: habits-pause-cancelled
     callback pause-cancelled();
     // The resume affordance (HF1, W-3): routes the None clear leg.
@@ -150,6 +174,13 @@ export component HabitsSection inherits Rectangle {
     // no-op-safe clear).
     in property <bool> pause-open: false;
     in property <bool> pause-mountable: false;
+    // The pause editor's field seeds (the time-storage round's W-7,
+    // US-5/S1 + US-6/S1): the STARTS mirror always carries the ruled
+    // default (today) or the stored span's start date; the THROUGH
+    // mirror the stored through-date when a pause stands (empty on a
+    // fresh open). The adapter owns both across refreshes.
+    in property <string> pause-start-text: "";
+    in property <string> pause-through-text: "";
     // The pointer drag's gap-drop grammar (chunk 8 D5, US-4/AC-1 —
     // the #918 board pattern over the flat list): each card carries a
     // full-size child DropArea that resolves the gap edge from the
@@ -372,6 +403,20 @@ export component HabitsSection inherits Rectangle {
             }
             pause-editor := HorizontalLayout {
                 spacing: Theme.space-2;
+                // The STARTS field (the time-storage round's W-7, the
+                // ruled Q5-A layout): always visible beside Through,
+                // seeded today (or the stored span's start). Its
+                // Return stages the mirror; the commit stays the
+                // through field's.
+                pause-start-field := TippedField {
+                    horizontal-stretch: 1;
+                    placeholder: "YYYY-MM-DD";
+                    label: "Starts";
+                    help: "The pause's start date; today pauses now, a future date schedules the pause.";
+                    initial-text: root.pause-start-text;
+                    accepted(text) => { root.pause-start-edited(text); }
+                    edited(text) => { root.pause-start-edited(text); }
+                }
                 pause-field := TippedField {
                     // The single-field inline prompt's explicit opt-in
                     // (#1464, ruling 45b): the Pause click arms
@@ -381,6 +426,7 @@ export component HabitsSection inherits Rectangle {
                     placeholder: "YYYY-MM-DD";
                     label: "Pause through date";
                     help: "The inclusive pause-through date; covered windows are neither counted nor missed.";
+                    initial-text: root.pause-through-text;
                     accepted(text) => { root.pause-until-picked(text); }
                 }
                 IconButton {

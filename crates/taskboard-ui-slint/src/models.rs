@@ -759,12 +759,17 @@ fn push_rows<T: PartialEq + Clone + 'static>(
 /// inline pause editor's open flag and the conversion confirm's armed
 /// flag — the adapter owns them across refreshes (the due buffers
 /// pattern), this push only carries.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct RecurRowPush {
     /// The inline pause editor is open.
     pub pause_open: bool,
     /// The conversion confirm strip is armed.
     pub confirm_open: bool,
+    /// The pause editor's field seeds (the time-storage round's W-7):
+    /// the STARTS and THROUGH mirrors — the adapter owns them across
+    /// refreshes; this push only carries (the initial-text seeds).
+    pub pause_start_text: String,
+    pub pause_through_text: String,
 }
 
 /// The priority pickers' adapter-owned state (UX R-3 D-1, #788):
@@ -1007,14 +1012,24 @@ pub fn habit_card_decorations(row: &presentation::HabitRow) -> Vec<TaskDecoratio
             tone: Tone::Info,
         });
     }
-    // The paused badge (HF1, W-4): the standing pause renders with the
-    // inclusive through-date (US-2/S4).
-    if row.paused {
+    // The paused badge (HF1, W-4; re-keyed by the time-storage round's
+    // C4-4): a standing pause renders the posture's vocabulary — the
+    // active span's ruled since half (Q2-A), a scheduled span its own
+    // commitment (R-8), a legacy date-only row today's no-since
+    // posture. The badge mounts on the paused bit OR the scheduled
+    // posture (the commitment is visible before it fires).
+    if row.paused
+        || matches!(
+            row.pause_posture,
+            presentation::PauseBadgePosture::Scheduled { .. }
+        )
+    {
         decorations.push(TaskDecoration {
             kind: DecorationKind::Habit,
-            label: SharedString::from(row.paused_until.map_or_else(
-                || "paused".to_owned(),
-                |until| format!("paused through {until}"),
+            label: SharedString::from(presentation::pause_badge_phrase(
+                &row.pause_posture,
+                row.paused_until,
+                &chrono::Local,
             )),
             tone: Tone::Info,
         });
@@ -1145,6 +1160,15 @@ fn push_habits(
                     row.paused_until
                         .map_or_else(String::new, |until| until.to_string()),
                 ),
+                pause_posture: match row.pause_posture {
+                    presentation::PauseBadgePosture::None => crate::HabitPausePosture::None,
+                    presentation::PauseBadgePosture::Active { .. } => {
+                        crate::HabitPausePosture::Active
+                    }
+                    presentation::PauseBadgePosture::Scheduled { .. } => {
+                        crate::HabitPausePosture::Scheduled
+                    }
+                },
                 progress_phrase: SharedString::from(presentation::habit_progress_phrase(row)),
                 // #1315 / #1734: per-control projected first-binding rows.
                 hint_keys: hint_keys.clone(),
@@ -1304,7 +1328,7 @@ pub fn push(
     focus: Option<&taskboard_domain::focus::FocusTiming>,
     models: &mut PushModels,
     due: &DueEditorPush<'_>,
-    recur: crate::models::RecurRowPush,
+    recur: &crate::models::RecurRowPush,
     priority: crate::models::PriorityPickerPush,
     label_form: Option<&crate::models::LabelFormPush>,
     // The board colour strip's free-form draft text (#1446, the
@@ -2792,7 +2816,7 @@ fn push_task_detail(
     kiosk: bool,
     models: &mut PushModels,
     due: &DueEditorPush<'_>,
-    recur: crate::models::RecurRowPush,
+    recur: &crate::models::RecurRowPush,
     priority: crate::models::PriorityPickerPush,
     label_form: Option<&crate::models::LabelFormPush>,
     effort: Option<&crate::models::EffortEditorPush<'_>>,
@@ -3111,11 +3135,11 @@ fn push_task_detail(
         recur_paused_chip: SharedString::from(recur_badge.as_ref().map_or_else(
             String::new,
             |badge| {
-                if badge
-                    .paused_until
-                    .is_some_and(|pause| calendar.today(now) <= pause)
-                {
-                    presentation::recur_badge_label(badge, calendar.today(now))
+                // The standing gate re-keys to the span (the
+                // time-storage round's C4-4): active containment, the
+                // scheduled commitment, or the legacy date law.
+                if presentation::recur_pause_standing(badge, now, calendar.today(now)) {
+                    presentation::recur_badge_label(badge, calendar.today(now), now, &chrono::Local)
                 } else {
                     String::new()
                 }
@@ -3123,6 +3147,10 @@ fn push_task_detail(
         )),
         recur_pause_open: recur.pause_open,
         recur_confirm_open: recur.confirm_open,
+        // The pause editor's field seeds (the time-storage round's
+        // W-7): the adapter-owned mirrors ride the push.
+        recur_pause_start_text: SharedString::from(recur.pause_start_text.as_str()),
+        recur_pause_through_text: SharedString::from(recur.pause_through_text.as_str()),
         // The repeat affordances' mount flag (round-7 D-7.1): the
         // presentation fold over the subject — the done-subject
         // precondition only (UX R-1 D-2: kiosk no longer hides the
@@ -3861,7 +3889,13 @@ fn field_decorations(
         };
         out.push(TaskDecoration {
             kind: DecorationKind::Recur,
-            label: presentation::recur_badge_label(&badge, calendar.today(now)).into(),
+            label: presentation::recur_badge_label(
+                &badge,
+                calendar.today(now),
+                now,
+                &chrono::Local,
+            )
+            .into(),
             tone,
         });
     }
@@ -6002,7 +6036,7 @@ mod tests {
                 None,
                 models,
                 &due,
-                crate::models::RecurRowPush::default(),
+                &crate::models::RecurRowPush::default(),
                 crate::models::PriorityPickerPush::default(),
                 None,
                 None,
@@ -7707,6 +7741,7 @@ mod habit_card_tests {
             skip: false,
             paused: false,
             paused_until: None,
+            pause_posture: crate::presentation::PauseBadgePosture::None,
 
             off_schedule: false,
         }

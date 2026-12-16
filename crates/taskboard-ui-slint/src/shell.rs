@@ -205,6 +205,7 @@ impl KeymapShell {
             pattern_draft: None,
             series_target: None,
             pause_draft: None,
+            pause_start_draft: None,
             pause_calendar: None,
             convert_target: None,
             recur_edit_target: None,

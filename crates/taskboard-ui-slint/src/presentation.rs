@@ -1968,6 +1968,125 @@ pub fn tracking_badge_visible(open_task: Option<TaskId>, card_task: TaskId) -> b
     open_task == Some(card_task)
 }
 
+/// The pause badge's typed posture (the time-storage round's C4-4,
+/// D22): the span's position against `now` — the badge vocabulary's
+/// single input. UI-local presentation type (the [`RecurBadge`]
+/// precedent); the domain's containment law is the one authority.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseBadgePosture {
+    /// Nothing stands: an unpaused row, a lapsed span (`now >=
+    /// until`), or a legacy date-only row — the badge (when the
+    /// paused bit renders one) carries NO since half.
+    None,
+    /// The span contains `now` (the containment read) — the active
+    /// posture; the badge's since half renders this instant's local
+    /// date (ruled Q2-A).
+    Active {
+        /// The span's start instant (the "since" half).
+        since: DateTime<Utc>,
+    },
+    /// `now < span.from` — the scheduled posture: the commitment
+    /// renders before it fires (R-8) while nothing is excused yet
+    /// (the containment read; no sweep).
+    Scheduled {
+        /// The span's start instant (the "pauses-from" half).
+        from: DateTime<Utc>,
+    },
+}
+
+/// The span-generic posture read (the time-storage round's C4-4): the
+/// D18 containment predicate's posture projection — the habit rows
+/// and the recur chip share this ONE read (`habit.rs:628`'s law: the
+/// half-open span contains `t`).
+#[must_use]
+pub fn pause_span_posture(
+    span: Option<&taskboard_domain::habit::PauseSpan>,
+    now: DateTime<Utc>,
+) -> PauseBadgePosture {
+    let Some(span) = span else {
+        return PauseBadgePosture::None;
+    };
+    if span.from <= now && now < span.until {
+        PauseBadgePosture::Active { since: span.from }
+    } else if now < span.from {
+        PauseBadgePosture::Scheduled { from: span.from }
+    } else {
+        PauseBadgePosture::None
+    }
+}
+
+/// The habit row's posture (the time-storage round's C4-4): the
+/// span-bearing rows read the landed containment predicate through
+/// [`pause_span_posture`]; a legacy date-only row (span `None`,
+/// through-date present — every pre-span row) answers
+/// [`PauseBadgePosture::None`] — the badge's vocabulary is span-shaped
+/// and the legacy badge rides today's date law verbatim (a legacy row
+/// must NOT grow a fabricated since half).
+#[must_use]
+pub fn pause_badge_posture(
+    habit: &taskboard_domain::Habit,
+    now: DateTime<Utc>,
+) -> PauseBadgePosture {
+    pause_span_posture(habit.pause_span.as_ref(), now)
+}
+
+/// The pause badge's phrase vocabulary (the time-storage round's
+/// C4-4; ruled Q2-A/R-8): the posture's verb over the derived
+/// through-date. One home — the habit badge and the recur chip glue
+/// it, never re-spell. Total on every input (the UX plan's escape
+/// column); the wording is judged at the stage-3 walkthrough, never
+/// asserted.
+#[must_use]
+pub fn pause_badge_phrase(
+    posture: &PauseBadgePosture,
+    through: Option<chrono::NaiveDate>,
+    tz: &impl TimeZone,
+) -> String {
+    let through_half = through.map_or_else(String::new, |d| format!(" \u{b7} through {d}"));
+    match posture {
+        PauseBadgePosture::None => format!("paused{through_half}"),
+        PauseBadgePosture::Active { since } => format!(
+            "paused since {}{through_half}",
+            tz.from_utc_datetime(&since.naive_utc()).date_naive()
+        ),
+        PauseBadgePosture::Scheduled { from } => format!(
+            "pauses {}{through_half}",
+            tz.from_utc_datetime(&from.naive_utc()).date_naive()
+        ),
+    }
+}
+
+/// The STARTS mirror's commit-time parse (the time-storage round's
+/// C4-3): strict `%Y-%m-%d`, an empty field plans today (`None` —
+/// the ruled default), an unparseable start is the typed refusal's
+/// The STARTS field's staged outcome (the C4-3 parse's typed result):
+/// today's default or the staged date. `None` from
+/// [`parse_pause_start_text`] is the typed refusal's input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseStartStaging {
+    /// The field stayed empty: today's default (the `None` draft).
+    Today,
+    /// The field parses: this start stages.
+    Staged(chrono::NaiveDate),
+}
+
+/// The STARTS mirror's commit-time parse (the time-storage round's
+/// C4-3): strict `%Y-%m-%d`, an empty field plans today, an
+/// unparseable start answers `None` (the typed refusal's input). One
+/// home — both pause-commit seams call it; the refusal handling (the
+/// notice, the held-open editor) is the seam's.
+#[must_use]
+pub fn parse_pause_start_text(text: &str) -> Option<PauseStartStaging> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        Some(PauseStartStaging::Today)
+    } else {
+        chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
+            .ok()
+            .map(PauseStartStaging::Staged)
+    }
+}
+
 /// The recurring badge's typed parts (DR-6/4, D-S7): the domain's
 /// next-occurrence law, displayed. `next: None` renders the
 /// pattern-only badge (the series' last head — the `Until` bound
@@ -1984,6 +2103,10 @@ pub struct RecurBadge {
     /// paused_until` the covered members do not exist, so the label
     /// renders the paused chip instead of a next-member phrase.
     pub paused_until: Option<chrono::NaiveDate>,
+    /// The rule's stored pause span (the time-storage round's C4-4):
+    /// the chip's gate re-keys from the date comparison to the span's
+    /// containment; `None` keeps the legacy date law verbatim.
+    pub pause_span: Option<taskboard_domain::habit::PauseSpan>,
 }
 
 /// The recurring badge's pure decision (D-S7): `None` (hidden) unless
@@ -2009,6 +2132,7 @@ pub fn recur_badge(
         stale: next.stale,
         pattern: rule.pattern.clone(),
         paused_until: rule.paused_until,
+        pause_span: rule.pause_span.as_deref().cloned(),
     })
 }
 
@@ -2333,6 +2457,23 @@ pub(crate) fn weekday_of_slot(index: usize) -> chrono::Weekday {
     }
 }
 
+/// The chip's standing gate (the time-storage round's C4-4): a
+/// span-bearing rule stands while `now < span.until` (active
+/// containment or the scheduled posture — a lapsed span is inert); a
+/// legacy date-only rule keeps today's `today <= paused_until`
+/// comparison verbatim (the fallback law).
+#[must_use]
+pub fn recur_pause_standing(
+    badge: &RecurBadge,
+    now: DateTime<Utc>,
+    today: chrono::NaiveDate,
+) -> bool {
+    match badge.pause_span.as_ref() {
+        Some(span) => now < span.until,
+        None => badge.paused_until.is_some_and(|pause| today <= pause),
+    }
+}
+
 /// The badge's label glue: the pattern's canonical text form plus a
 /// day-granularity next phrase over the [`duration_bucket`] day bucket
 /// of `next - today` (never a wall-clock delta — day granularity keeps
@@ -2341,18 +2482,28 @@ pub(crate) fn weekday_of_slot(index: usize) -> chrono::Weekday {
 /// the stale tone carries the overdue-recurring display);
 /// `next: None` renders the pattern-only badge. The string is UX copy:
 /// tests assert non-empty and deterministic, never the wording.
+/// The paused chip (issue #506 + the time-storage round's C4-4): a
+/// standing pause re-keys to the span — the active posture renders
+/// the ruled since half (Q2-A), a scheduled span its own commitment
+/// (R-8), a legacy date-only pause today's phrase with no since half.
 #[must_use]
-pub fn recur_badge_label(badge: &RecurBadge, today: chrono::NaiveDate) -> String {
-    // The paused chip (issue #506, plan D-8): while the pause stands
-    // the covered members do not exist — a "next in Nd" phrase would
-    // be a lie, so the chip names the pause's truth instead. An
-    // expired pause is inert (the domain law), and this read is the
-    // same date comparison — the chip disappears with the pause.
-    if let Some(pause) = badge.paused_until.filter(|pause| today <= *pause) {
-        return format!(
-            "{} \u{b7} paused through {pause}",
-            badge.pattern.text_form()
-        );
+pub fn recur_badge_label(
+    badge: &RecurBadge,
+    today: chrono::NaiveDate,
+    now: DateTime<Utc>,
+    tz: &impl TimeZone,
+) -> String {
+    let pattern = badge.pattern.text_form();
+    if let Some(span) = badge.pause_span.as_ref() {
+        if now < span.until {
+            let posture = pause_span_posture(Some(span), now);
+            return format!(
+                "{pattern} \u{b7} {}",
+                pause_badge_phrase(&posture, badge.paused_until, tz)
+            );
+        }
+    } else if let Some(pause) = badge.paused_until.filter(|pause| today <= *pause) {
+        return format!("{pattern} \u{b7} paused through {pause}");
     }
     let phrase = badge.next.map(|next| {
         match duration_bucket(next.signed_duration_since(today)) {
@@ -7953,14 +8104,14 @@ mod recur_badge_tests {
         // member (the covered members do not exist).
         let badge = recur_badge(&t, day, now).expect("open + rule shows");
         assert_eq!(badge.paused_until, Some(date(2026, 10, 25)));
-        let label = recur_badge_label(&badge, today);
+        let label = recur_badge_label(&badge, today, now, &chrono::Utc);
         assert_ne!(label, String::new(), "the paused chip is never empty");
         // Structural determinism: same read, same phrase (no
         // wall-clock drift within a window).
-        assert_eq!(recur_badge_label(&badge, today), label);
+        assert_eq!(recur_badge_label(&badge, today, now, &chrono::Utc), label);
         // An expired pause is inert (the domain law): the chip is
         // gone and the next-member phrase is back.
-        let expired_label = recur_badge_label(&badge, date(2026, 10, 26));
+        let expired_label = recur_badge_label(&badge, date(2026, 10, 26), now, &chrono::Utc);
         assert_ne!(expired_label, label);
         assert_ne!(expired_label, String::new());
         // A pause past the Until bound: the badge renders the
@@ -7969,6 +8120,255 @@ mod recur_badge_tests {
         t.recur = Some(paused);
         let badge = recur_badge(&t, day, now).expect("open + rule shows");
         assert_eq!(badge.next, None);
+    }
+
+    /// The posture's typed boundary (the time-storage round's C4-4):
+    /// containment at `now` picks Active, the pre-start flank
+    /// Scheduled, the post-end flank None — the D18 predicate's three
+    /// regions, asserted as the enum (never label text).
+    #[test]
+    fn pause_span_posture_picks_the_region_by_containment() {
+        let day = calendar();
+        let today = date(2026, 10, 21);
+        let now = midnight(today);
+        let span = |from: chrono::NaiveDate, through: chrono::NaiveDate| {
+            taskboard_domain::habit::PauseSpan {
+                from: day.day_first_instant(from),
+                until: day
+                    .day_first_instant(through.succ_opt().expect("the day after the through-date")),
+            }
+        };
+        // Before the start: the scheduled posture (nothing excused).
+        assert_eq!(
+            pause_span_posture(Some(&span(date(2026, 10, 25), date(2026, 10, 27))), now),
+            PauseBadgePosture::Scheduled {
+                from: day.day_first_instant(date(2026, 10, 25))
+            }
+        );
+        // Containing now: the active posture carrying the span's
+        // start instant (the since half's source — the SPAN's from,
+        // never the through-date).
+        assert_eq!(
+            pause_span_posture(Some(&span(date(2026, 10, 20), date(2026, 10, 27))), now),
+            PauseBadgePosture::Active {
+                since: day.day_first_instant(date(2026, 10, 20))
+            }
+        );
+        // Past the end: inert.
+        assert_eq!(
+            pause_span_posture(Some(&span(date(2026, 10, 10), date(2026, 10, 20))), now),
+            PauseBadgePosture::None
+        );
+        // No span at all: None (the legacy rows' posture).
+        assert_eq!(pause_span_posture(None, now), PauseBadgePosture::None);
+    }
+
+    /// The habit row's posture (the time-storage round's C4-4): a
+    /// legacy date-only pause (span `None`, through-date present)
+    /// answers None — a legacy row must NOT grow a fabricated since
+    /// half.
+    #[test]
+    fn pause_badge_posture_answers_none_for_a_legacy_date_row() {
+        let mut habit = fixture_habit();
+        habit.paused_until = Some(date(2026, 10, 25));
+        assert_eq!(
+            pause_badge_posture(&habit, midnight(date(2026, 10, 21))),
+            PauseBadgePosture::None
+        );
+        // A span-bearing row answers by containment.
+        let day = calendar();
+        habit.pause_span = Some(taskboard_domain::habit::PauseSpan {
+            from: day.day_first_instant(date(2026, 10, 25)),
+            until: day.day_first_instant(date(2026, 10, 28)),
+        });
+        assert_eq!(
+            pause_badge_posture(&habit, midnight(date(2026, 10, 21))),
+            PauseBadgePosture::Scheduled {
+                from: day.day_first_instant(date(2026, 10, 25))
+            }
+        );
+    }
+
+    /// The `habit_rows` paused bit's containment re-key (the
+    /// time-storage round's C4-4, D18 reader 10): a scheduled span
+    /// excuses nothing (the bit stays down while the posture arms), an
+    /// active span renders the bit, a legacy date-only row keeps the
+    /// date law.
+    #[test]
+    fn habit_rows_rekey_the_paused_bit_to_containment() {
+        let day = calendar();
+        let now = midnight(date(2026, 10, 21));
+        let span = |from: chrono::NaiveDate, through: chrono::NaiveDate| {
+            taskboard_domain::habit::PauseSpan {
+                from: day.day_first_instant(from),
+                until: day
+                    .day_first_instant(through.succ_opt().expect("the day after the through-date")),
+            }
+        };
+        let mut state = taskboard_domain::AppState::default();
+        let board = taskboard_domain::BoardId::from(uuid::Uuid::from_u128(7));
+        state.boards.insert(
+            board,
+            taskboard_domain::Board {
+                id: board,
+                remote: None,
+                title: "board".into(),
+                color: taskboard_domain::Color::new("#4ea784"),
+                archived: false,
+                deleted: false,
+                clocks: taskboard_domain::BoardClocks {
+                    title: now,
+                    color: now,
+                    archived: now,
+                    deleted: now,
+                },
+                authors: taskboard_domain::entities::BoardAuthors::default(),
+                remote_seen: None,
+            },
+        );
+        let mut habit = fixture_habit();
+        habit.board = board;
+        // Scheduled: the bit stays down, the posture arms.
+        habit.pause_span = Some(span(date(2026, 10, 25), date(2026, 10, 27)));
+        habit.paused_until = Some(date(2026, 10, 27));
+        let id = habit.id;
+        state.habits.habits.insert(id, habit.clone());
+        let rows = habit_rows(&state, board, now, day);
+        assert_eq!(rows.len(), 1);
+        assert!(
+            !rows[0].paused,
+            "a scheduled pause excuses nothing yet (containment)"
+        );
+        assert_eq!(
+            rows[0].pause_posture,
+            PauseBadgePosture::Scheduled {
+                from: day.day_first_instant(date(2026, 10, 25))
+            }
+        );
+        // Active: the bit rides containment.
+        habit.pause_span = Some(span(date(2026, 10, 20), date(2026, 10, 27)));
+        state.habits.habits.insert(id, habit.clone());
+        let rows = habit_rows(&state, board, now, day);
+        assert!(rows[0].paused, "the containing span renders the bit");
+        assert!(matches!(
+            rows[0].pause_posture,
+            PauseBadgePosture::Active { .. }
+        ));
+        // Legacy date-only: the date law verbatim, no posture.
+        habit.pause_span = None;
+        habit.paused_until = Some(date(2026, 10, 25));
+        state.habits.habits.insert(id, habit);
+        let rows = habit_rows(&state, board, now, day);
+        assert!(rows[0].paused, "the legacy date law renders the bit");
+        assert_eq!(rows[0].pause_posture, PauseBadgePosture::None);
+    }
+
+    /// The badge phrase's structural shape (the time-storage round's
+    /// C4-4): each posture renders a non-empty phrase and a lapsed
+    /// legacy row renders today's no-since form — the wording itself
+    /// is judged at the stage-3 walkthrough, never asserted.
+    #[test]
+    fn pause_badge_phrase_is_total_over_the_postures() {
+        let day = calendar();
+        let through = Some(date(2026, 10, 27));
+        let scheduled = PauseBadgePosture::Scheduled {
+            from: day.day_first_instant(date(2026, 10, 25)),
+        };
+        let active = PauseBadgePosture::Active {
+            since: day.day_first_instant(date(2026, 10, 20)),
+        };
+        for phrase in [
+            pause_badge_phrase(&PauseBadgePosture::None, through, &chrono::Utc),
+            pause_badge_phrase(&active, through, &chrono::Utc),
+            pause_badge_phrase(&scheduled, through, &chrono::Utc),
+            pause_badge_phrase(&PauseBadgePosture::None, None, &chrono::Utc),
+        ] {
+            assert!(!phrase.is_empty(), "the phrase vocabulary is total");
+        }
+    }
+
+    /// The recur chip's standing gate (the time-storage round's
+    /// C4-4): a span stands while `now < until` (either bearing
+    /// posture), a legacy date-only rule keeps the date comparison,
+    /// a lapsed span is inert.
+    #[test]
+    fn recur_pause_standing_keys_on_the_span() {
+        let day = calendar();
+        let now = midnight(date(2026, 10, 21));
+        let badge = |pause_span: Option<taskboard_domain::habit::PauseSpan>,
+                     paused_until: Option<chrono::NaiveDate>| RecurBadge {
+            next: None,
+            stale: false,
+            pattern: Pattern::Daily {
+                every: taskboard_domain::EveryDays::new(1).unwrap(),
+            },
+            paused_until,
+            pause_span,
+        };
+        let span = taskboard_domain::habit::PauseSpan {
+            from: day.day_first_instant(date(2026, 10, 25)),
+            until: day.day_first_instant(date(2026, 10, 28)),
+        };
+        assert!(
+            recur_pause_standing(&badge(Some(span.clone()), None), now, date(2026, 10, 21)),
+            "the scheduled span stands"
+        );
+        let active = taskboard_domain::habit::PauseSpan {
+            from: day.day_first_instant(date(2026, 10, 20)),
+            until: day.day_first_instant(date(2026, 10, 28)),
+        };
+        assert!(
+            recur_pause_standing(&badge(Some(active), None), now, date(2026, 10, 21)),
+            "the containing span stands"
+        );
+        let lapsed = taskboard_domain::habit::PauseSpan {
+            from: day.day_first_instant(date(2026, 10, 10)),
+            until: day.day_first_instant(date(2026, 10, 20)),
+        };
+        assert!(
+            !recur_pause_standing(&badge(Some(lapsed), None), now, date(2026, 10, 21)),
+            "a lapsed span is inert"
+        );
+        assert!(
+            recur_pause_standing(
+                &badge(None, Some(date(2026, 10, 25))),
+                now,
+                date(2026, 10, 21)
+            ),
+            "the legacy date law stands"
+        );
+        assert!(
+            !recur_pause_standing(
+                &badge(None, Some(date(2026, 10, 20))),
+                now,
+                date(2026, 10, 21)
+            ),
+            "an expired legacy pause is inert"
+        );
+    }
+
+    /// The badge tests' habit fixture (the repair test's shape): one
+    /// live daily habit on a detached board.
+    fn fixture_habit() -> taskboard_domain::habit::Habit {
+        use taskboard_domain::habit::{HabitClocks, HabitTarget};
+        taskboard_domain::habit::Habit {
+            id: taskboard_domain::ids::HabitId::from(uuid::Uuid::from_u128(11)),
+            board: taskboard_domain::BoardId::from(uuid::Uuid::from_u128(12)),
+            title: "badge".into(),
+            description: String::new(),
+            target: HabitTarget::PerDay(taskboard_domain::NonZeroCount::new(1).unwrap()),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: HabitClocks::all(midnight(date(2026, 10, 1))),
+            continued_from: None,
+            deleted: false,
+            by: None,
+            paused_until: None,
+            pause_span: None,
+        }
     }
 
     #[test]
@@ -8136,9 +8536,12 @@ mod recur_badge_tests {
         let badge = recur_badge(&t, day, now).expect("exhausted head still shows");
         assert_eq!(badge.next, None);
         // The pattern-only label is non-empty and deterministic.
-        let label = recur_badge_label(&badge, date(2026, 10, 21));
+        let label = recur_badge_label(&badge, date(2026, 10, 21), now, &chrono::Utc);
         assert!(!label.is_empty(), "the pattern-only label renders");
-        assert_eq!(label, recur_badge_label(&badge, date(2026, 10, 21)));
+        assert_eq!(
+            label,
+            recur_badge_label(&badge, date(2026, 10, 21), now, &chrono::Utc)
+        );
     }
 
     #[test]
@@ -8161,9 +8564,12 @@ mod recur_badge_tests {
         let a = recur_badge(&t, day, morning).expect("badge");
         let b = recur_badge(&t, day, evening).expect("badge");
         assert_eq!(a, b, "same window, same badge");
-        let label_a = recur_badge_label(&a, day.today(morning));
+        let label_a = recur_badge_label(&a, day.today(morning), morning, &chrono::Utc);
         assert!(!label_a.is_empty(), "the label renders");
-        assert_eq!(label_a, recur_badge_label(&b, day.today(evening)));
+        assert_eq!(
+            label_a,
+            recur_badge_label(&b, day.today(evening), evening, &chrono::Utc)
+        );
         // The day bucket arithmetic the phrase rides: the next member
         // (Nov 15) sits 25 days out from the 21st.
         assert_eq!(
@@ -8230,11 +8636,19 @@ pub struct HabitRow {
     /// renders the typed skip chip instead of the miss posture
     /// (display only).
     pub skip: bool,
-    /// The paused bit (HF1, W-4): the habit's pause stands (`today <=
-    /// paused_until`, the nudge disarm law's read-side mirror) — the
-    /// row renders the paused badge with the through-date (display
-    /// only).
+    /// The paused bit (HF1, W-4; re-keyed by the time-storage round's
+    /// C4-4): a span-bearing row reads the landed containment
+    /// predicate (`habit_is_paused_at` — a *scheduled* pause excuses
+    /// nothing yet); a legacy date-only row keeps the date law
+    /// (`today <= paused_until`, the fallback at `habit.rs`). The row
+    /// renders the paused badge with the through-date (display only).
     pub paused: bool,
+    /// The pause badge's typed posture (the time-storage round's
+    /// C4-4): the span's position against `now` — [`PauseBadgePosture`]
+    /// — the badge's since/scheduled vocabulary's input. A legacy
+    /// date-only row answers [`PauseBadgePosture::None`] (today's
+    /// posture, no since half).
+    pub pause_posture: PauseBadgePosture,
     /// The running bit (journey plan 2026-11-24 W-4/D-7, #1305): this
     /// habit's open time entry exists — the card fold reports
     /// `RunningHere` and the elapsed chip mounts (display derives at
@@ -8337,8 +8751,15 @@ pub fn habit_rows(
                 repair_undoable: repair_target.is_some(),
                 met: count >= quota,
                 skip: posture.get(&window).is_some_and(|skip| *skip),
-                paused: habit.paused_until.is_some_and(|until| until >= today),
+                // The containment re-key (the time-storage round's
+                // C4-4, D18 reader 10): a span-bearing row reads the
+                // landed predicate; a legacy date-only row keeps the
+                // date law (the fallback at habit.rs).
+                paused: taskboard_domain::habit_is_paused_at(habit, now)
+                    || (habit.pause_span.is_none()
+                        && habit.paused_until.is_some_and(|until| until >= today)),
                 paused_until: habit.paused_until,
+                pause_posture: pause_badge_posture(habit, now),
 
                 // HF4's display bit (US-5/S3): the domain's membership
                 // rule read once, here — the row shows the off-day
