@@ -358,13 +358,20 @@ fn us6_s1_editor_shows_current_span() {
 
 /// US-6/S2 (W-7): extending the end of an ACTIVE pause re-plans the
 /// span with the stored start (the aged start rides the edit law) and
-/// the new through-day — the exact command.
+/// the new through-day — the exact command. The stored start is AGED
+/// (three days back — the real active pause's shape): the seeded field
+/// carries a past date, and the commit stays legal through the engine's
+/// D-e5 unchanged-start exception (`validate_pause`'s
+/// `stored_from_matches` — the domain suite's
+/// `pause_extend_with_unchanged_aged_start_passes` owns the engine
+/// half; this journey owns the picker's routing half).
 #[test]
 fn us6_s2_extend_end_re_derives() {
     pause_journey(
         |state, habit| {
+            let aged = pinned_today() - chrono::Duration::days(3);
             let through = pinned_today() + chrono::Duration::days(2);
-            seed_pause_span(state, habit, day_open(pinned_today()), through);
+            seed_pause_span(state, habit, day_open(aged), through);
         },
         |harness, _habit| {
             let window = harness.handle.window();
@@ -381,8 +388,8 @@ fn us6_s2_extend_end_re_derives() {
                 ] => {
                     assert_eq!(
                         pause.from,
-                        day_open(pinned_today()),
-                        "the stored start rides the edit unchanged"
+                        day_open(pinned_today() - chrono::Duration::days(3)),
+                        "the aged stored start rides the edit unchanged"
                     );
                     assert_eq!(
                         pause.until,
