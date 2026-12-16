@@ -19,7 +19,9 @@ use taskboard_domain::{
 
 use crate::cli::{MonthlyFlag, RepeatArgs, TasksCmd, WeekdaysFlag};
 use crate::commands::CommandError;
-use crate::commands::output::{RecurPreviewView, RecurRuleReceipt, RepeatReceipt};
+use crate::commands::output::{
+    RecurPausePostureView, RecurPauseSpanView, RecurPreviewView, RecurRuleReceipt, RepeatReceipt,
+};
 use crate::config::AppConfig;
 use crate::secrets::CredentialStore;
 
@@ -42,14 +44,17 @@ pub enum RepeatInvocation {
         /// The task selector.
         task: String,
     },
-    /// `--pause <task> <date>` | `--resume <task>`: the series pause
-    /// verb (issue #506) — collapses to
-    /// [`StateCommand::PauseSeries`], the one field the verb moves.
+    /// `--pause <task> <date> [--from <date>]` | `--resume <task>`:
+    /// the series pause verb (issue #506 + the time-storage round's
+    /// C4-7) — collapses to [`StateCommand::PauseSeries`], the one
+    /// field the verb moves.
     Pause {
         /// The task selector.
         task: String,
         /// The inclusive pause-through date; `None` resumes.
         until: Option<chrono::NaiveDate>,
+        /// The pause's start date (`None` = today, the ruled default).
+        from: Option<chrono::NaiveDate>,
     },
     /// A pattern (exactly one, clap-enforced) plus an optional bound.
     Set {
@@ -134,6 +139,7 @@ pub fn collapse(cmd: TasksCmd) -> Option<RepeatInvocation> {
         every_weeks,
         until,
         count,
+        from,
     } = args;
     // The preview guard comes first (chunk-2 D1): the flag's clap
     // conflicts make the mode exclusive, and a preview invocation never
@@ -146,13 +152,20 @@ pub fn collapse(cmd: TasksCmd) -> Option<RepeatInvocation> {
         return Some(RepeatInvocation::Off { task });
     }
     if let Some(date) = mode.pause {
+        // A resume-collapse (`--resume` with `--from`) is clap-excluded
+        // (the `--from` conflicts arm); `from` rides only the pause.
         return Some(RepeatInvocation::Pause {
             task,
             until: Some(date),
+            from,
         });
     }
     if mode.resume {
-        return Some(RepeatInvocation::Pause { task, until: None });
+        return Some(RepeatInvocation::Pause {
+            task,
+            until: None,
+            from: None,
+        });
     }
     let pattern = if let Some(daily) = mode.daily {
         PatternSpec::Daily(daily)
@@ -252,14 +265,20 @@ pub async fn repeat_on(
         .get(&task_id)
         .filter(|t| t.is_live())
         .ok_or_else(|| CommandError::UnknownTask(selector.clone()))?;
-    if let RepeatInvocation::Pause { until, .. } = &invocation {
+    if let RepeatInvocation::Pause { until, from, .. } = &invocation {
         // The pause verb rides the domain command; the commanded span
         // resolves on the CLI's calendar (`resolve_planned_pause`, the
-        // ruled adapter-side instants) and the engine's typed
-        // rejections (rule-less head, backdated span) surface as
-        // CommandError verbatim.
+        // ruled adapter-side instants; the `--from` start rides the
+        // same resolution — the time-storage round's C4-7) and the
+        // engine's typed rejections (rule-less head, backdated span or
+        // start) surface as CommandError verbatim.
         let pause = until.map(|through| {
-            crate::commands::resolve_planned_pause(app.config.resolved_day_calendar(), through, now)
+            crate::commands::resolve_planned_pause(
+                app.config.resolved_day_calendar(),
+                through,
+                now,
+                *from,
+            )
         });
         app.engine
             .execute(StateCommand::PauseSeries {
@@ -376,6 +395,18 @@ pub(crate) fn recur_rule_receipt(
         bound: rule.bound.text_form(),
         next: next.date,
         paused_until: rule.paused_until,
+        // The typed span fields (the time-storage round's C4-7): the
+        // posture at projection time — the containing span is active,
+        // a future start is scheduled.
+        pause_span: rule.pause_span.as_deref().map(|span| RecurPauseSpanView {
+            from: span.from,
+            until: span.until,
+            posture: if now < span.from {
+                RecurPausePostureView::Scheduled
+            } else {
+                RecurPausePostureView::Active
+            },
+        }),
     }
 }
 
@@ -414,12 +445,30 @@ pub fn render_text_repeat(receipt: &RepeatReceipt) -> String {
             } else {
                 format!(" ({})", rule.bound)
             };
-            // The paused phrase rides the receipt's pause field (the
-            // date-derived resume needs no phrase: an expired pause is
-            // inert, the field is the truth).
-            let paused = rule
-                .paused_until
-                .map_or_else(String::new, |d| format!(" — paused through {d}"));
+            // The paused phrase rides the receipt's typed span (the
+            // time-storage round's D22/D23): an active span names the
+            // ruled since half, a scheduled one its commitment; a
+            // legacy date-only rule keeps today's phrase. UX copy —
+            // never asserted.
+            let paused = match &rule.pause_span {
+                Some(span) => {
+                    let from_date = span.from.with_timezone(&chrono::Local).date_naive();
+                    let through = rule
+                        .paused_until
+                        .map_or_else(String::new, |d| format!(" \u{b7} through {d}"));
+                    match span.posture {
+                        RecurPausePostureView::Scheduled => {
+                            format!(" — pauses {from_date}{through}")
+                        }
+                        RecurPausePostureView::Active => {
+                            format!(" — paused since {from_date}{through}")
+                        }
+                    }
+                }
+                None => rule
+                    .paused_until
+                    .map_or_else(String::new, |d| format!(" — paused through {d}")),
+            };
             format!(
                 "\"{}\" repeats {}{}{} — next {} (series {})",
                 receipt.task_title, rule.pattern, bound, paused, next, rule.series

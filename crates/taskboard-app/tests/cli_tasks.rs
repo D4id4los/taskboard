@@ -23,6 +23,8 @@ mod cli_exit_codes;
 mod cli_habits;
 #[path = "cli/cli_journal.rs"]
 mod cli_journal;
+#[path = "cli/cli_pause_span.rs"]
+mod cli_pause_span;
 #[path = "cli/cli_reminders.rs"]
 mod cli_reminders;
 #[path = "cli/cli_repeat.rs"]
@@ -37,5 +39,7 @@ mod cli_tasks_show;
 mod cli_timers;
 #[path = "cli/cli_track.rs"]
 mod cli_track;
+#[path = "cli/cli_track_reopen.rs"]
+mod cli_track_reopen;
 #[path = "cli/cli_undo.rs"]
 mod cli_undo;

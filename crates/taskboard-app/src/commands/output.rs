@@ -962,6 +962,35 @@ pub struct RecurRuleReceipt {
     /// The pause-through date while the pause stands (`None` = the
     /// series is not paused) — issue #506.
     pub paused_until: Option<chrono::NaiveDate>,
+    /// The stored pause span's typed state (the time-storage round's
+    /// C4-7, D22): `None` while no span stands — every pre-span rule
+    /// and every un-paused series.
+    pub pause_span: Option<RecurPauseSpanView>,
+}
+
+/// The series pause's typed posture at projection time (the
+/// time-storage round's C4-7, D22).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RecurPausePostureView {
+    /// The span contains `now` — the active posture.
+    Active,
+    /// The span's start lies ahead — the scheduled posture (R-8).
+    Scheduled,
+}
+
+/// One series pause's typed span projection (the time-storage round's
+/// C4-7): the frozen instants plus the posture at projection time —
+/// device-local, free to change.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RecurPauseSpanView {
+    /// The span's start instant.
+    pub from: DateTime<Utc>,
+    /// The span's end instant (exclusive).
+    pub until: DateTime<Utc>,
+    /// The typed posture at projection time (an active span contains
+    /// `now`; a scheduled one starts ahead).
+    pub posture: RecurPausePostureView,
 }
 
 /// The `tasks repeat --preview` projection (US-3, chunk-2 D3): the
@@ -1599,6 +1628,37 @@ pub struct TrackDeleteReceipt {
     pub deleted: bool,
 }
 
+/// The `track reopen` receipt's family (the time-storage round's
+/// C4-6): the id resolved into the family whose verb dispatched.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackReopenFamily {
+    /// The task tracking family.
+    Task,
+    /// The habit tracking family (the CLI's only management surface —
+    /// R-1/#1933).
+    Habit,
+}
+
+/// The `track reopen` receipt (the time-storage round's C4-6):
+/// device-local; the reopened row's typed span state read back from
+/// the published snapshot — never an input echo.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TrackReopenReceipt {
+    /// The addressed entry's uuid.
+    pub entry_id: String,
+    /// The family the id resolved to.
+    pub family: TrackReopenFamily,
+    /// `false` = the id named no row at projection time (the
+    /// sync-race fold) — the engine's accepted-absent law surfaced
+    /// typed.
+    pub found: bool,
+    /// The row's span end (`None` = open = the running timer).
+    pub end: Option<DateTime<Utc>>,
+    /// The running flag: the row is the one open timer when true.
+    pub running: bool,
+}
+
 /// The `breaks add` receipt (the `TimerAddReceipt` shape over a
 /// duration trigger).
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1815,14 +1875,45 @@ pub struct HabitSkipReceipt {
     pub streak: u32,
 }
 
+/// The habit pause's typed posture at projection time (the
+/// time-storage round's C4-7, D22): the two span-bearing forms.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HabitPausePostureView {
+    /// The span contains `now` — the active posture.
+    Active,
+    /// The span's start lies ahead — the scheduled posture (R-8).
+    Scheduled,
+}
+
+/// The stored pause's typed span projection (the time-storage round's
+/// C4-7): the frozen instants plus the derived through-date and the
+/// posture at projection time — device-local, free to change.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct HabitPauseSpanView {
+    /// The span's start instant.
+    pub from: DateTime<Utc>,
+    /// The span's end instant (exclusive: the morning after the
+    /// through-day).
+    pub until: DateTime<Utc>,
+    /// The derived inclusive through-date (the display leg).
+    pub through: Option<chrono::NaiveDate>,
+    /// The typed posture at projection time.
+    pub posture: HabitPausePostureView,
+}
+
 /// The `habits pause`/`habits resume` receipt: the pause-through date
-/// read back (`None` = resumed, the badge-hygiene posture).
+/// read back (`None` = resumed, the badge-hygiene posture) plus the
+/// stored span's typed state (`None` while no span stands — a legacy
+/// date-only row or a resume).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct HabitPauseReceipt {
     /// The addressed habit's uuid.
     pub habit_id: String,
     /// The stored pause-through date (`None` after a resume).
     pub until: Option<chrono::NaiveDate>,
+    /// The stored span's typed state (the time-storage round's C4-7).
+    pub span: Option<HabitPauseSpanView>,
 }
 
 /// The `habits update` receipt. `changed: false` is the zero-flag (or

@@ -243,6 +243,7 @@ fn render_text_show_carries_the_field_segments() {
             bound: "count 5".to_owned(),
             next: Some(start.date_naive()),
             paused_until: None,
+            pause_span: None,
         }),
         reminders_muted: true,
         tracked_total_seconds: 3_661,
