@@ -1255,6 +1255,11 @@ mod tests {
             ActionId::RowCursorDisarm,
             ActionId::TaskTrackEntryLog,
             ActionId::TaskTrackEntryAdjust,
+            // The reopen verb (the time-storage round's C4-1): group-less
+            // by the family's ruling — its own affordance is the only
+            // invocation — so it joins this census in the registry's
+            // rank order (240, between adjust 230 and delete 250).
+            ActionId::TaskTrackEntryReopen,
             ActionId::TaskTrackEntryDelete,
             ActionId::TaskTrackEntryDismiss,
             ActionId::FocusModeToggle,
