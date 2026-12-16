@@ -2063,9 +2063,6 @@ pub fn pause_badge_phrase(
     }
 }
 
-/// The STARTS mirror's commit-time parse (the time-storage round's
-/// C4-3): strict `%Y-%m-%d`, an empty field plans today (`None` —
-/// the ruled default), an unparseable start is the typed refusal's
 /// The STARTS field's staged outcome (the C4-3 parse's typed result):
 /// today's default or the staged date. `None` from
 /// [`parse_pause_start_text`] is the typed refusal's input.
