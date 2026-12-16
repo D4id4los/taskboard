@@ -293,7 +293,13 @@
   operator rules; goldens are never re-baselined for a mockup.
 </div>
 <div class="banner ruled" id="ruled-banner">
-  <strong>Ruled so far:</strong> none yet &mdash; this sheet is the proposal.
+  <strong>Ruled (2026-12-16):</strong>
+  <strong>Decision 23:</strong> Q1 = <strong>B</strong> publish-back (two-way) &middot;
+  Q2 = <strong>A + B together</strong> (per-row badge AND the differing-count banner with a ring "next differing setting" button) &middot;
+  Q3 = <strong>A</strong> one click per setting, no adopt-all &middot;
+  Q4 = <strong>A</strong> the 15-key roam-set confirmed &middot;
+  Q5 = <strong>A</strong> kiosk confirmed (silent apply + publish) &middot;
+  <strong>Decision 24:</strong> Q6 = <strong>MOOT &mdash; "All settings that are fleet synced should be editable in the UI"</strong> (they already are; every edit publishes). The combined treatment is rendered in &sect;3; the original option cards below are unchanged.
 </div>
 
 <div class="switch" role="group" aria-label="palette switch">
@@ -302,11 +308,13 @@
 </div>
 
 <h2>1 &mdash; The current look</h2>
-<p>Today the settings rows carry per-key facts as small badges (the env-locked
-grammar). A fleet-set value that this device is not using renders <em>nothing</em>:
-the roaming home syncs in below the UI and the settings screen cannot tell you it
-exists. The measured crop shows the established badge grammar a roaming badge would
-join.</p>
+<p>The settings screen's rows are EDITABLE for all 15 roam-set keys (the
+editors landed 2026-11-04) and carry per-key facts as small badges (the
+env-locked grammar). A fleet-set value that this device is not using renders
+<em>nothing</em>: the roaming home syncs in below the UI and the settings screen
+cannot tell you it exists. The measured crop shows this same screen's editable
+row + badge grammar that the roaming badge joins (Decision 24: these editors
+stay, and every edit now publishes).</p>
 
 <h3>1.1 The settings row's badge grammar today (measured)</h3>
 <div class="cellrow s10 z1">
@@ -341,7 +349,7 @@ join.</p>
 <h3>Q2 &mdash; how a fleet-set value this device is not using shows up</h3>
 <div class="optrow">
   <div class="optcard">
-    <h4>A &mdash; per-row badge + inline fleet value + Adopt <span class="rec-badge">recommended</span></h4>
+    <h4>A &mdash; per-row badge + inline fleet value + Adopt <span class="rec-badge">RULED (with B)</span></h4>
     <p class="trade">Sits with the key it concerns and reuses the existing per-row badge grammar; a banner cannot, and silence hides the whole feature.</p>
     <div class="cellrow s10 z2"><div class="stage specrow">
       <div class="spec"><div class="statelabel">local-only</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><span class="rf-badge" style="background:var(--color-surface-hover)"></span></div></div></div>
@@ -355,7 +363,7 @@ join.</p>
     <p class="states"><b>States that differ vs current:</b> local-only and same-value stay unmarked (the quiet class); roaming-only, both-present-differing, and the Adopt pick are new; env-locked composes (badge beside badge).</p>
   </div>
   <div class="optcard">
-    <h4>B &mdash; banner strip at the top of the settings screen</h4>
+    <h4>B &mdash; banner strip at the top of the settings screen <span class="rec-badge">RULED (with A, + ring button)</span></h4>
     <p class="trade">One glance says "the fleet set preferences you are not using", but it cannot say which of the 15 keys without a second list &mdash; two places to read for one fact.</p>
     <div class="cellrow s10 z2"><div class="stage specrow">
       <div class="spec"><div class="statelabel">banner above the rows</div><div class="rf-banner">3 fleet-set preferences are not in use on this device &mdash; Reminders, Focus lengths, Due-soon window. <span class="rf-adopt">Review</span></div></div>
@@ -378,7 +386,7 @@ join.</p>
 <h3>Q3 &mdash; adopting: per key or global</h3>
 <div class="optrow">
   <div class="optcard">
-    <h4>A &mdash; one Adopt pick per row <span class="rec-badge">recommended</span></h4>
+    <h4>A &mdash; one Adopt pick per row <span class="rec-badge">RULED (Decision 23)</span></h4>
     <p class="trade">Matches the per-key sync model: you decide per setting, and a wrong pick affects one key.</p>
     <div class="cellrow s10 z2"><div class="stage specrow">
       <div class="spec"><div class="statelabel">both-present, Adopt per row</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Focus lengths</span><span class="rf-badge" style="background:var(--semantic-warning)">local: 50/10 min</span></div><div class="rf-fleet">fleet: <b>25/5 min</b><span class="rf-adopt">Adopt</span></div></div></div>
@@ -400,7 +408,7 @@ join.</p>
 means on a row.</p>
 <div class="optrow">
   <div class="optcard">
-    <h4>A &mdash; receive-only <span class="rec-badge">recommended</span></h4>
+    <h4>A &mdash; receive-only &mdash; NOT ruled (Decision 23 picked B)</h4>
     <p class="trade">Fleet values flow in; your local edits stay yours. Strictly simpler, no way for two devices to fight over one key; two-way can be added later without reworking this UI.</p>
     <div class="cellrow s10 z2"><div class="stage specrow">
       <div class="spec"><div class="statelabel">editing locally: stays "local", no travel</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><span class="rf-badge" style="background:var(--semantic-warning)">local: OFF (edited here)</span></div><div class="rf-fleet">fleet: <b>ON</b><span class="rf-adopt">Adopt</span></div></div></div>
@@ -408,7 +416,7 @@ means on a row.</p>
     <p class="states"><b>States that differ:</b> both-present persists until you Adopt or delete the local value; the other devices never learn your local edit.</p>
   </div>
   <div class="optcard">
-    <h4>B &mdash; full two-way (publish-back)</h4>
+    <h4>B &mdash; full two-way (publish-back) <span class="rec-badge">RULED (Decision 23)</span></h4>
     <p class="trade">Editing locally publishes with a fresh timestamp and the fleet takes it &mdash; but every device write now needs a clock stamp and a defined conflict answer, and one device's edit silently overrides every other device's older choice.</p>
     <div class="cellrow s10 z2"><div class="stage specrow">
       <div class="spec"><div class="statelabel">editing locally: publishes, devices converge</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><span class="rf-badge" style="background:var(--semantic-sync-active)">synced</span></div><div class="rf-fleet">fleet: <b>OFF (published by you)</b></div></div></div>
@@ -417,18 +425,79 @@ means on a row.</p>
   </div>
 </div>
 
-<h2 id="ruled">3 &mdash; Recommended set</h2>
+<h2 id="ruled">3 &mdash; Ruled direction (Decisions 23&ndash;24)</h2>
 <div class="banner">
-  <strong>Recommended set: Q1-A (receive-only) + Q2-A (per-row badge + fleet
-  value + Adopt) + Q3-A (per-key adopt) + Q4-confirm + Q5-confirm + Q6-no.</strong>
-  The badge treatment holds on both palettes (the sync-active tone marks
-  fleet-adopted rows, the warning tone marks disagreement, the quiet class stays
-  unmarked) and at kiosk 0.5 the kiosk renders no rows at all, so the treatment is
-  desktop-only by construction. Tokens: no new tokens &mdash; the treatment re-points
-  existing semantic tones only. Goldens it would touch:
-  <code>settings-1.0-600/1000/1500.png</code> and <code>settings-light-1.0-1000.png</code>
-  (the general/facts rows gain the posture badge);
-  <code>settings-account-cascade-overlay-1.0-1000.png</code> is untouched.
+  <strong>Ruled set: Q1-B (publish-back) + Q2 A+B together (badge + banner +
+  ring button) + Q3-A (per-key adopt) + Q4-A (roam-set confirmed) + Q5-A
+  (kiosk confirmed) + Q6 MOOT (every fleet-synced setting is editable in the
+  UI and every edit publishes).</strong>
+  The combined treatment holds on both palettes (the sync-active tone marks
+  fleet-adopted rows, the warning tone marks disagreement and carries the
+  banner's left rule; the quiet class stays unmarked) and at kiosk 0.5 the kiosk
+  renders no settings rows at all &mdash; the divergence furniture is desktop-side;
+  the kiosk's own settings view edits and publishes like desktop's. Tokens: no
+  new tokens &mdash; existing semantic tones re-pointed only. Goldens it touches:
+  <code>settings-1.0-600/1000/1500.png</code> and
+  <code>settings-light-1.0-1000.png</code> (the rows gain the posture badge AND
+  the banner mounts above them); <code>settings-account-cascade-overlay-1.0-1000.png</code>
+  is untouched.
+</div>
+
+<h3>3.1 The combined ruled treatment (approximated from source)</h3>
+<div class="cellrow s10 z1">
+  <div class="cell-label">scale 1.0 &mdash; sheet zoom 1x &mdash; banner with the ring button + badge rows</div>
+  <div class="stage">
+    <div class="rf-banner">2 preferences differ from the fleet settings. <span class="rf-adopt">Next differing &rsaquo;</span></div>
+    <div style="height:10px"></div>
+    <div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><span class="rf-badge" style="background:var(--semantic-warning)">local: OFF</span></div><div class="rf-fleet">fleet: <b>ON</b><span class="rf-adopt">Adopt</span></div></div>
+    <div style="height:6px"></div>
+    <div class="rf-row"><div class="rf-main"><span class="rf-label">Due-soon window</span><span class="rf-badge" style="background:var(--color-surface-hover)">3 days</span></div></div>
+    <div style="height:6px"></div>
+    <div class="rf-row"><div class="rf-main"><span class="rf-label">Focus lengths</span><span class="rf-badge" style="background:var(--semantic-sync-active)">fleet</span></div><div class="rf-fleet">fleet: <b>25/5 min</b></div></div>
+  </div>
+</div>
+<div class="cellrow s10 z2">
+  <div class="cell-label">scale 1.0 &mdash; 2x &mdash; the four postures of the ruled badge</div>
+  <div class="stage specrow">
+    <div class="spec"><div class="statelabel">local-only (quiet)</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><span class="rf-badge" style="background:var(--color-surface-hover)"></span></div></div></div>
+    <div class="spec"><div class="statelabel">fleet-only (roaming value runs)</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><span class="rf-badge" style="background:var(--semantic-sync-active)">fleet</span></div></div></div>
+    <div class="spec"><div class="statelabel">both present, local wins (fresh local clock)</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><span class="rf-badge" style="background:var(--semantic-warning)">local: OFF</span></div><div class="rf-fleet">fleet: <b>ON</b><span class="rf-adopt">Adopt</span></div></div></div>
+    <div class="spec"><div class="statelabel">both present, fleet wins (fresher fleet clock)</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><span class="rf-badge" style="background:var(--semantic-warning)">local: OFF</span></div><div class="rf-fleet">fleet: <b>ON (newer)</b><span class="rf-adopt">Adopt</span></div></div></div>
+  </div>
+</div>
+<div class="cellrow s10 z2">
+  <div class="cell-label">scale 1.0 &mdash; 2x &mdash; the ring button's focus/scroll behaviour: each pick scrolls the view to the next differing row and focuses it; the ring wraps (a ring of one re-picks the same key; a shrunk differing set re-derives live)</div>
+  <div class="stage specrow">
+    <div class="spec"><div class="statelabel">pick 1 &rarr; first differing row focused</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><span class="rf-badge" style="background:var(--semantic-warning)">local: OFF</span></div><div class="rf-fleet">fleet: <b>ON</b><span class="rf-adopt">Adopt</span></div></div></div>
+    <div class="spec"><div class="statelabel">pick 2 &rarr; the next differing row focused (wraps after the last)</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Focus lengths</span><span class="rf-badge" style="background:var(--semantic-warning)">local: 50/10 min</span></div><div class="rf-fleet">fleet: <b>25/5 min</b><span class="rf-adopt">Adopt</span></div></div></div>
+  </div>
+</div>
+<div class="cellrow s05 z2">
+  <div class="cell-label">scale 0.5 (kiosk) &mdash; 2x &mdash; ruled: no divergence furniture on the kiosk display; the kiosk's own settings view (where one runs) edits and publishes like desktop's, and CLI/file edits publish silently (Q5)</div>
+  <div class="stage specrow">
+    <div class="spec"><div class="statelabel">kiosk display: no rows</div><div class="placeholder-specimen t-body">no divergence surface</div></div>
+    <div class="spec"><div class="statelabel">badge @0.5 (token re-resolution reference)</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><span class="rf-badge" style="background:var(--semantic-warning)">local: OFF</span></div><div class="rf-fleet">fleet: <b>ON</b><span class="rf-adopt">Adopt</span></div></div></div>
+  </div>
+</div>
+
+<h3>3.2 The editors ruling (Decision 24) &mdash; the rows already edit; every edit publishes</h3>
+<p>The settings view has editors for every one of the 15 roam-set keys (landed
+2026-11-04) &mdash; the measured &sect;1 crop shows this same screen's editable row
+grammar. Ruled: every fleet-synced setting stays editable, and each editor
+commit now publishes with a fresh clock in the same pass (ruled Q1). Shown:
+the same row as an editor mid-edit; the badge/banner/ring furniture is
+unchanged. The guard: an invariant test walks the roam-set names and fails if a
+future roamer lands without an editor seam.</p>
+<div class="optrow">
+  <div class="optcard">
+    <h4>Editor commit = publish <span class="rec-badge">RULED (Decision 24)</span></h4>
+    <p class="trade">One surface to read, change, and sync a preference; the commit funnels already exist, so the publish hooks the existing write port &mdash; no new write path, no new UI chrome beyond badge + banner + ring.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">editing: commit publishes (dark palette)</div><div class="rf-row"><div class="rf-main"><span class="rf-label">Reminders</span><input class="rf-edit" value="OFF"><span class="rf-adopt">Save</span></div><div class="rf-fleet">fleet: <b>ON</b> &mdash; saving publishes with a fresh clock</div></div></div>
+      <div class="spec"><div class="statelabel">editing @0.5</div><div class="rf-row" style="min-width:calc(160 * var(--u,1px))"><div class="rf-main"><span class="rf-label">Reminders</span><input class="rf-edit" value="OFF"><span class="rf-adopt">Save</span></div></div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs today:</b> the Save commit publishes (today it only writes the local config); the badge/banner/ring furniture is new; every other affordance is unchanged.</p>
+  </div>
 </div>
 
 <h2 id="questions">4 &mdash; Questions the operator must rule on</h2>
@@ -437,18 +506,18 @@ trade-offs reference the cards in &sect;2. The same questions live in the draft 
 &sect;10 and will be posted on the issue.</p>
 <table>
   <tr><th>#</th><th>Question</th><th>Choices / notes</th></tr>
-  <tr><td><strong>Q1</strong></td><td>When you change a preference on THIS device, should that change travel to your other devices (publish-back), or stay on this device while fleet-set values keep flowing in (receive-only)?</td>
-      <td><strong>A</strong> receive-only (recommended) &middot; <strong>B</strong> full two-way &mdash; every local write gains a timestamp and "last writer wins" across devices</td></tr>
-  <tr><td><strong>Q2</strong></td><td>What should the settings screen show for a fleet-set value this device is not using?</td>
-      <td><strong>A</strong> a small badge on the row, naming the fleet value, with Adopt (recommended) &middot; <strong>B</strong> a banner strip at the top listing diverging keys &middot; <strong>C</strong> nothing (silent)</td></tr>
-  <tr><td><strong>Q3</strong></td><td>Can a device take the fleet's value, and is that one click per setting or one global "adopt everything"?</td>
-      <td><strong>A</strong> yes, one click per setting (recommended) &middot; <strong>B</strong> yes, one global adopt-all &middot; <strong>C</strong> no adoption (CLI only)</td></tr>
-  <tr><td><strong>Q4</strong></td><td>Which settings travel between devices? Confirm the list: day start time; reminders on/off; default reminder lead time; due-soon window; upcoming window; short &amp; long review windows; snooze postpone; snooze choices; alarm snooze; timer presets; focus on/off; focus work/break lengths; focus chain; focus notifications. Polling cadence, notification hardware, display scale, window layout, paths and secrets never travel.</td>
+  <tr><td><strong>Q1</strong> &mdash; <strong>RULED B</strong> (Decision 23)</td><td>When you change a preference on THIS device, should that change travel to your other devices (publish-back), or stay on this device while fleet-set values keep flowing in (receive-only)?</td>
+      <td><strong>A</strong> receive-only &middot; <strong>B</strong> full two-way &mdash; RULED: "Receive only does not make sense, as at the beginning there are no fleet settings; fleet settings are established by a user changing them on one device and this change propagating."</td></tr>
+  <tr><td><strong>Q2</strong> &mdash; <strong>RULED A+B</strong> (Decision 23)</td><td>What should the settings screen show for a fleet-set value this device is not using?</td>
+      <td><strong>A</strong> badge &middot; <strong>B</strong> banner &middot; <strong>C</strong> nothing &mdash; RULED: A and B TOGETHER; the banner says how many preferences differ and carries ONE button that scrolls to the next differing setting in a ring (&sect;3.1)</td></tr>
+  <tr><td><strong>Q3</strong> &mdash; <strong>RULED A</strong> (Decision 23)</td><td>Can a device take the fleet's value, and is that one click per setting or one global "adopt everything"?</td>
+      <td><strong>A</strong> one click per setting &mdash; RULED &middot; <strong>B</strong> adopt-all &middot; <strong>C</strong> CLI only</td></tr>
+  <tr><td><strong>Q4</strong> &mdash; <strong>RULED A</strong> (Decision 23)</td><td>Which settings travel between devices? Confirm the list: day start time; reminders on/off; default reminder lead time; due-soon window; upcoming window; short &amp; long review windows; snooze postpone; snooze choices; alarm snooze; timer presets; focus on/off; focus work/break lengths; focus chain; focus notifications. Polling cadence, notification hardware, display scale, window layout, paths and secrets never travel.</td>
       <td><strong>A</strong> confirm as-is (recommended) &middot; <strong>B</strong> name a key to add or remove (a deliberate code change; the list is pinned by a test)</td></tr>
-  <tr><td><strong>Q5</strong></td><td>On the kiosk (which has no settings editor), fleet-set values should apply silently at boot and live &mdash; no new kiosk UI. Confirm?</td>
-      <td><strong>A</strong> confirm (recommended) &middot; <strong>B</strong> add some kiosk-visible indication (new surface work, out of this round's shape)</td></tr>
-  <tr><td><strong>Q6</strong></td><td>Does editing settings in the UI enter scope with this round? (The editors already exist and are untouched by it.)</td>
-      <td><strong>A</strong> no &mdash; this round is consumption + divergence + adopt only (recommended) &middot; <strong>B</strong> yes (grows the round)</td></tr>
+  <tr><td><strong>Q5</strong> &mdash; <strong>RULED A</strong> (Decision 23)</td><td>On the kiosk, fleet-set values apply silently at boot and live; the kiosk's own settings view (where a UI runs) edits and publishes like desktop's, and its CLI/config-file edits publish silently too &mdash; no kiosk-specific divergence UI. Confirm?</td>
+      <td><strong>A</strong> confirm &mdash; RULED &middot; <strong>B</strong> kiosk-visible indication</td></tr>
+  <tr><td><strong>Q6</strong> &mdash; <strong>RULED (Decision 24)</strong></td><td>Should every fleet-synced setting be editable in the UI?</td>
+      <td><strong>RULED YES</strong> &mdash; and the editors already exist for all 15 roam-set keys (landed 2026-11-04); every edit there publishes (&sect;3.2). The read-only rows on that screen are device facts, which do not roam by design.</td></tr>
 </table>
 
 <h2 id="ledger">5 &mdash; Verification ledger (measured vs approximated)</h2>
@@ -456,6 +525,8 @@ trade-offs reference the cards in &sect;2. The same questions live in the draft 
   <tr><th>Claim</th><th>Status</th><th>Evidence</th></tr>
   <tr><td>The settings view's per-row badge grammar (&sect;1.1 crop)</td><td>measured</td>
       <td>pixel crop of <code>crates/taskboard-ui-slint/tests/goldens/settings-1.0-1000.png</code> (the Files roster rows)</td></tr>
+  <tr><td>All 15 roam-set keys are editable in the settings view (Decision 24 premise)</td><td>measured (source)</td>
+      <td><code>crates/taskboard-ui-slint/src/adapter/settings.rs:1013-1031</code>, <code>:2515</code>, <code>:2572</code>, <code>:2624</code>, <code>:2677</code> (the commit funnels + pick seams); the &sect;1 crop shows the same screen's editable rows</td></tr>
   <tr><td>The env-locked badge's existence and grammar</td><td>measured (source)</td>
       <td><code>crates/taskboard-ui-slint/ui/views/settings-view.slint</code> (<code>SettingsFactRow.env-locked</code>); its rendered look in the crop is approximated</td></tr>
   <tr><td>Every roaming-posture treatment (all &sect;2 cards)</td><td>approximated from source</td>
@@ -500,6 +571,16 @@ no implementation, no golden re-baselines, nothing approved until the operator r
     border-radius: calc(var(--radius-small) * var(--zoom, 1));
     padding: calc(3 * var(--u, 1px)) calc(8 * var(--u, 1px));
     cursor: pointer;
+  }
+  .rf-edit {
+    font-size: calc(var(--typography-body-size) * var(--zoom, 1));
+    font-family: var(--typography-body-family), system-ui, sans-serif;
+    color: var(--color-text-primary);
+    background: var(--color-surface);
+    border: var(--hairline-width) solid var(--color-border);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    padding: calc(3 * var(--u, 1px)) calc(6 * var(--u, 1px));
+    width: calc(90 * var(--u, 1px));
   }
   .rf-banner {
     display: flex; align-items: center; gap: calc(8 * var(--u, 1px));
