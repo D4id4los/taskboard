@@ -112,6 +112,13 @@ earned by a recovered incident. The full narrative:
     measure; the self-caps are the protection. Evidence: the #923
     two-mode corollary and the mutants stage-2 report §4
     (.artifacts/reports/2026-11-17-cargo-mutants-taskboard-app-report.md).
+  - *Mutations only in dedicated mutation work (operator ruling
+    2026-12-16)*: stage-2 and stage-3 agents never run =cargo mutants=
+    — no shards, however small. Mutation testing is a test-suite quality
+    tool, not a requirement for any feature; it runs only in a dedicated
+    mutation-testing chunk or dedicated mutation-testing issue work. A
+    plan's mutation section is a hand-off note for such a chunk; the
+    dispatcher's stage prompts restate this ban (=AGENTS.md= §10).
   - *Gate-lock liveness is detection-only (#1110)*: both gate locks
     release on holder *death* (flock is kernel-owned) but a holder
     that hangs while *alive* blinds every queued waiter —
@@ -325,7 +332,8 @@ landed-state summary, not a from-scratch prompt.
 
 - This file: the full law (agents read it via AGENTS.md §7).
 - =AGENTS.md= §7: the pointer + the two non-negotiables inline (the
-  coverage-trio prohibition; dispatcher verification).
+  coverage-trio prohibition; dispatcher verification); =AGENTS.md= §10:
+  the mutation ban for stage agents (§2 of this file).
 - =.artifacts/templates/dispatch-plan.md=: the long-command discipline
   block in the shared execution model — every new dispatch plan
   inherits it and its stage prompts restate it verbatim.

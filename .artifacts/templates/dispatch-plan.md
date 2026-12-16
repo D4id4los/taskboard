@@ -139,7 +139,11 @@ observable activity, so long silent commands kill working agents.
    the hook's clippy step route gated-hold; self-capped long runs
    (mutants/miri-style — own job cap + wall-clock cap) route
    `memory-gate.sh --preflight` only; never hold the gate lock across a
-   multi-hour run. Gate deferral follows item 3.
+   multi-hour run. Gate deferral follows item 3. *Mutations only in
+   dedicated mutation work* (operator ruling 2026-12-16): stage-2 and
+   stage-3 agents never run `cargo mutants` — mutation testing belongs
+   to a dedicated mutation-testing chunk or mutation-issue work only
+   (AGENTS.md §10).
    Evidence: the 2026-11-17 global OOM
    (`.artifacts/reports/2026-11-17-oom-incident-concurrency-learning-report.md`);
    full law: `docs/agent_dispatch.org` §2.

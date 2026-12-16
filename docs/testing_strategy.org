@@ -725,6 +725,11 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
   =enforce= in the workflow's SPECS table. Surviving mutants are
   retained as CI artifacts of the =mutation-testing.yml= runs; no report
   file is committed under =.artifacts/=.
+  - *Who may run mutants (operator ruling 2026-12-16):* only a
+    dedicated mutation-testing chunk or dedicated mutation-testing issue
+    work. Implementation and review stages never run =cargo mutants=
+    (=AGENTS.md= §10); a plan's mutation section is a hand-off note for
+    such a chunk.
   - *Scoped local runs (#1739):* always invoke through the sanctioned
     wrapper =scripts/mutants-gate.sh= (=AGENTS.md= §10) and pair
     =--file <path>= with an unanchored =--re '<pattern>'= (or =-F=):
