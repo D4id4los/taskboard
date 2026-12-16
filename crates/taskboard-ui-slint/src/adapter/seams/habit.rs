@@ -658,8 +658,11 @@ pub(in crate::adapter) fn install_habit_editor_seams(
     });
     // The save: ONE sparse `UpdateHabit` computed against the stored
     // row, then the editor closes (the back grammar — the subject
-    // dies with the root swap). An empty changeset is unreachable
-    // (the gate greys); a stale draft's dead subject reads no row.
+    // dies with the root swap). An empty draft changeset dispatches
+    // nothing: the text_edit arm's flow command carries a text-only
+    // save, and a pick-only draft emptied by the W-2 reconciliation
+    // above gates the whole arm (`can_save` false); a stale draft's
+    // dead subject reads no row.
     install_seam!(window: window.on_habit_save_clicked, adapter: adapter; // slint callback: habit-save-clicked (H4 W-4)
     bind mut (a, window), args (), {
         let mut draft = a.habit_edit_draft.clone();
