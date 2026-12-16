@@ -2399,20 +2399,23 @@ pub const REGISTRY: &[ActionEntry] = &[
         contexts: &[ContextId::TrackEntries],
         category: Category::Task,
         enabled: true,
-        menu_rank: 240,
+        menu_rank: 250,
         description: "Deletes the armed entry row (not undoable — the confirm is the affordance).",
         menu_group: None,
     },
     // The reopen verb (the time-storage round's C4-1, Q1-A): the
     // closed row's own control (pointer-driven with walk stops, the
-    // family's D-P13 posture — no preset chord).
+    // family's D-P13 posture — no preset chord). The construct-first
+    // order (reopen before the destructive pair) keeps the registry's
+    // rank-spacing contract (every_row_carries_a_description_and_
+    // spaced_top_ranks).
     ActionEntry {
         id: ActionId::TaskTrackEntryReopen,
         label: "Reopen time entry",
         contexts: &[ContextId::TrackEntries],
         category: Category::Task,
         enabled: true,
-        menu_rank: 235,
+        menu_rank: 240,
         description: "Reopens the closed entry row: its end clears and it becomes the running timer.",
         menu_group: None,
     },
@@ -2422,7 +2425,7 @@ pub const REGISTRY: &[ActionEntry] = &[
         contexts: &[ContextId::TrackEntries],
         category: Category::Task,
         enabled: true,
-        menu_rank: 250,
+        menu_rank: 260,
         description: "Steps the entries overlay back: a focused field's Escape first, then the form, then the overlay.",
         menu_group: None,
     },
