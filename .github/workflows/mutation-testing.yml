@@ -168,8 +168,7 @@ jobs:
           # here.)
           # (sync-files + storage-sqlite added 2026-12-14, #1589
           # operator ruling — the two lane-eligible crates whose tests
-          # need no network; the two Nextcloud transport crates stay
-          # parked until they have network-free tests. Counts measured
+          # need no network. Counts measured
           # via `cargo mutants --list` on main f8b76c41c through
           # scripts/mutants-gate.sh; per-mutant costs sampled through
           # scripts/mutants-gate.sh on one file per crate (sync-files
@@ -185,6 +184,45 @@ jobs:
           # triage wave that rules them flips the gate column.)
           #   sync-files        377 × 20 s /  1 = ~151 min/job
           #   storage-sqlite    283 × 40 s /  2 = ~120 min/job
+          # (sync-files-nextcloud + sync-nextcloud added 2026-12-16,
+          # #1589 operator Decision 18 — the 2026-12-14 parking
+          # premise is stale: BOTH transport crates have network-free
+          # tests. sync-files-nextcloud: the in-crate
+          # FakeFilesTransport (src/test_support.rs, impl FilesTransport)
+          # drives its whole #[cfg(test)] actor/cycle suite offline.
+          # sync-nextcloud: pure codec/actor tests + wiremock loopback
+          # servers only (MockServer binds a loopback socket; the only
+          # https:// strings under src/ are a doc-comment example and
+          # #[cfg(test)] URL-parse fixtures, never dialed; zero dotenv
+          # uses — f1d61fa58). Counts via `cargo mutants --list` on
+          # f1d61fa58: 522 and 533 raw; the sync-nextcloud verify.rs
+          # Kani proof harness (cfg(kani), 10 mutants, never compiled
+          # by nextest) is --exclude'd like domain's verify.rs
+          # (#1480 follow-up) → 523 effective. Sized at 45 s/mutant:
+          # heavier than sync-files' pure codecs (multi-tokio-test
+          # actor loops, per-test wiremock spin-up), one notch above
+          # the storage-sqlite figure, planned at ~4x the local
+          # figure for the 4-vCPU CI runners — the first complete
+          # dispatch is the true measurement, adjusted ONLY here.
+          # Both open on gate=measure, same contract as the
+          # 2026-12-14 rows.)
+          #   sync-files-nextcloud 522 × 45 s / 3 = ~155 min/job
+          #   sync-nextcloud       523 × 45 s / 3 = ~155 min/job
+          # (app-core added 2026-12-16, #1338 operator Decision 19 —
+          # the full-crate COMPLEMENT of the app-pdf window (the
+          # domain-behavioural/domain-data exclude-complement idiom),
+          # chosen over more per-module windows: windows duplicate the
+          # per-window bookkeeping AND still leave src/pdf/, ipc/ and
+          # repl* unswept — #1338's exact gap; with the complement,
+          # app-pdf + app-core sweep the WHOLE crate, including the
+          # never-before-swept src/pdf/ tree. --features pdf-export,
+          # same as app-pdf: pdf code is cfg-gated inside non-excluded
+          # files too (cli.rs, ui.rs, ui_requests.rs) — without the
+          # flag the cfg(not(pdf-export)) variants get mutated
+          # instead, the wrong half of the pair. 3506 listed across
+          # 62 files − 147 app-pdf window = 3359 mutants. apt=full
+          # for the cpal/alsa + slint GL chain, same as app-pdf.)
+          #   app-core          3359 × 65 s / 22 = ~190 min/job
           # Slices use the tool's --shard k/n (--sharding slice, the
           # default: consecutive source-order ranges, disjoint and
           # complete by construction). The tool's k is ZERO-based
@@ -210,6 +248,9 @@ jobs:
             "app-pdf|1|full|enforce|-p taskboard-app --file crates/taskboard-app/src/commands/mod.rs --file crates/taskboard-app/src/commands/output.rs --features pdf-export"
             "sync-files|1|minimal|measure|-p taskboard-sync-files"
             "storage-sqlite|2|minimal|measure|-p taskboard-storage-sqlite"
+            "sync-files-nextcloud|3|minimal|measure|-p taskboard-sync-files-nextcloud"
+            "sync-nextcloud|3|minimal|measure|-p taskboard-sync-nextcloud --exclude crates/taskboard-sync-nextcloud/src/verify.rs"
+            "app-core|22|full|measure|-p taskboard-app --features pdf-export --exclude crates/taskboard-app/src/commands/mod.rs --exclude crates/taskboard-app/src/commands/output.rs"
           )
 
           matrix='[]'
