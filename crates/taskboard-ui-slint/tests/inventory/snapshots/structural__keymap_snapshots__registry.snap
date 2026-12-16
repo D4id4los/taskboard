@@ -1098,8 +1098,17 @@ expression: rows
     - track-entries
   category: task
   enabled: true
-  menu_rank: 240
+  menu_rank: 250
   description: Deletes the armed entry row (not undoable — the confirm is the affordance).
+  menu_group: ~
+- id: task.track-entry-reopen
+  label: Reopen time entry
+  contexts:
+    - track-entries
+  category: task
+  enabled: true
+  menu_rank: 240
+  description: "Reopens the closed entry row: its end clears and it becomes the running timer."
   menu_group: ~
 - id: task.track-entry-dismiss
   label: Dismiss entries overlay
@@ -1107,7 +1116,7 @@ expression: rows
     - track-entries
   category: task
   enabled: true
-  menu_rank: 250
+  menu_rank: 260
   description: "Steps the entries overlay back: a focused field's Escape first, then the form, then the overlay."
   menu_group: ~
 - id: focus.toggle
