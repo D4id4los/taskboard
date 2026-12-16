@@ -2042,9 +2042,15 @@ pub fn pause_badge_phrase(
     through: Option<chrono::NaiveDate>,
     tz: &impl TimeZone,
 ) -> String {
+    // The None posture is the LEGACY row's vocabulary (the time-
+    // storage round's C4-4): today's byte-identical chrome — "paused
+    // through {d}" with no separator (the "·" glue belongs to the
+    // since/scheduled halves' ruled wording only).
+    if *posture == PauseBadgePosture::None {
+        return through.map_or_else(|| "paused".to_owned(), |d| format!("paused through {d}"));
+    }
     let through_half = through.map_or_else(String::new, |d| format!(" \u{b7} through {d}"));
     match posture {
-        PauseBadgePosture::None => format!("paused{through_half}"),
         PauseBadgePosture::Active { since } => format!(
             "paused since {}{through_half}",
             tz.from_utc_datetime(&since.naive_utc()).date_naive()
@@ -2053,6 +2059,7 @@ pub fn pause_badge_phrase(
             "pauses {}{through_half}",
             tz.from_utc_datetime(&from.naive_utc()).date_naive()
         ),
+        PauseBadgePosture::None => unreachable!("handled above"),
     }
 }
 
