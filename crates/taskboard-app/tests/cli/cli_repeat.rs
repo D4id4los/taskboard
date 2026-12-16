@@ -360,6 +360,7 @@ fn every_flag_tuple_folds_to_exactly_one_invocation() {
         every_weeks: None,
         until: None,
         count: None,
+        from: None,
     }) {
         repeat::RepeatInvocation::Set {
             pattern: repeat::PatternSpec::Weekly { interval, on },
@@ -378,6 +379,7 @@ fn every_flag_tuple_folds_to_exactly_one_invocation() {
         every_weeks: None,
         until: None,
         count: None,
+        from: None,
     }) {
         repeat::RepeatInvocation::Set {
             pattern: repeat::PatternSpec::Monthly { on },
@@ -393,6 +395,7 @@ fn every_flag_tuple_folds_to_exactly_one_invocation() {
         every_weeks: None,
         until: Some(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()),
         count: None,
+        from: None,
     }) {
         repeat::RepeatInvocation::Set {
             pattern: repeat::PatternSpec::Daily(every),
@@ -411,6 +414,7 @@ fn every_flag_tuple_folds_to_exactly_one_invocation() {
         every_weeks: None,
         until: None,
         count: None,
+        from: None,
     });
     assert!(matches!(
         folded,
@@ -451,6 +455,7 @@ fn the_count_bound_folds_as_itself_and_non_repeat_does_not_collapse() {
         every_weeks: Some(EveryWeeks::new(2).unwrap()),
         until: None,
         count: Some(OccurrenceCount::new(5).unwrap()),
+        from: None,
     }) {
         repeat::RepeatInvocation::Set {
             pattern:
@@ -843,6 +848,7 @@ async fn p6_session_lane_serves_repeat_end_to_end() {
                 every_weeks: None,
                 until,
                 count,
+                from: None,
             }),
         }
     };
@@ -935,6 +941,7 @@ fn repeat_routes_ipc_or_local() {
             every_weeks: None,
             until: None,
             count: None,
+            from: None,
         }),
     };
     assert_eq!(route_for_ipc(&command), IpcRoute::IpcOrLocal);
@@ -1007,6 +1014,7 @@ fn pause_and_resume_flags_collapse_to_the_pause_invocation() {
         every_weeks: None,
         until: None,
         count: None,
+        from: None,
     }) {
         repeat::RepeatInvocation::Pause { until: Some(d), .. } => {
             assert_eq!(d, noon_date(2026, 12, 31));
@@ -1021,6 +1029,7 @@ fn pause_and_resume_flags_collapse_to_the_pause_invocation() {
         every_weeks: None,
         until: None,
         count: None,
+        from: None,
     }) {
         repeat::RepeatInvocation::Pause { until: None, .. } => {}
         other => panic!("expected the resume arm, got {other:?}"),
@@ -1033,6 +1042,7 @@ fn pause_and_resume_flags_collapse_to_the_pause_invocation() {
         every_weeks: None,
         until: None,
         count: None,
+        from: None,
     }) {
         repeat::RepeatInvocation::Off { .. } => {}
         other => panic!("expected Off, got {other:?}"),
@@ -1056,6 +1066,7 @@ async fn p8_pause_and_resume_ride_the_domain_verb() {
     let pause_invocation = |until: Option<NaiveDate>| repeat::RepeatInvocation::Pause {
         task: "Water plants".into(),
         until,
+        from: None,
     };
     // The through-dates anchor to the captured now (the §6.1
     // relative-oracle rule): a future through-day validates.
@@ -1135,6 +1146,7 @@ async fn us4_s1_cli_rule_replace_preserves_paused_until() {
     let pause_invocation = |until: Option<NaiveDate>| repeat::RepeatInvocation::Pause {
         task: "Water plants".into(),
         until,
+        from: None,
     };
 
     repeat::repeat(
@@ -1202,6 +1214,7 @@ fn repeat_render_arity_and_distinguishment() {
         bound: String::new(),
         next: None,
         paused_until,
+        pause_span: None,
     };
     let on = repeat::render_text_repeat(&receipt(Some(rule("--daily", None))));
     let off = repeat::render_text_repeat(&receipt(None));
@@ -1436,6 +1449,7 @@ async fn preview_of_a_paused_series_lists_live_members_and_names_the_pause() {
         repeat::RepeatInvocation::Pause {
             task: "Water plants".into(),
             until: Some(through),
+            from: None,
         },
     )
     .await

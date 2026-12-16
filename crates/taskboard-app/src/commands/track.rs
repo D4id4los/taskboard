@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 
+use taskboard_domain::ids::HabitTimeEntryId;
 use taskboard_domain::{
     AppState, CommandOutcome, DayCalendar, StateCommand, TimeEntryId, TrackingState,
 };
@@ -23,7 +24,8 @@ use taskboard_domain::{
 use crate::cli::{ExportFormat, ExportWhat, TrackCmd};
 use crate::commands::output::{
     ExportRow, TrackAdjustReceipt, TrackDeleteReceipt, TrackEntryRow, TrackHabitEntryRow,
-    TrackListView, TrackLogReceipt, TrackStartReceipt, TrackStatusView, TrackStopReceipt,
+    TrackListView, TrackLogReceipt, TrackReopenFamily, TrackReopenReceipt, TrackStartReceipt,
+    TrackStatusView, TrackStopReceipt,
 };
 use crate::commands::{CommandError, outcome_mismatch};
 use crate::config::AppConfig;
@@ -146,6 +148,82 @@ pub async fn delete(
 ) -> Result<TrackDeleteReceipt, CommandError> {
     let selector = entry_selector.to_owned();
     super::tasks::with_core(config, store, async |app| delete_on(app, &selector).await).await
+}
+
+/// Boots the core and reopens the resolved entry (the one-shot lane).
+///
+/// # Errors
+///
+/// [`CommandError`] — typed, see the variant docs.
+pub async fn reopen(
+    config: AppConfig,
+    store: Arc<dyn CredentialStore>,
+    entry_selector: &str,
+) -> Result<TrackReopenReceipt, CommandError> {
+    let selector = entry_selector.to_owned();
+    super::tasks::with_core(config, store, async |app| reopen_on(app, &selector).await).await
+}
+
+/// The `track reopen` steps on a booted core (the time-storage
+/// round's C4-6): resolve the id across both families from the
+/// published snapshot, dispatch the family's verb, project the
+/// receipt from the post-state — the row is read back, never an echo.
+/// A neither-family id is the CLI's typed refusal (nothing
+/// dispatched — the engine's accepted-absent law keeps its sync-race
+/// backstop role); an already-open target is the engine's typed no-op
+/// (the idempotent receipt).
+///
+/// # Errors
+///
+/// [`CommandError`] — typed, see the variant docs.
+pub async fn reopen_on(
+    app: &crate::App,
+    entry_selector: &str,
+) -> Result<TrackReopenReceipt, CommandError> {
+    let state = app.engine.shared_state().load_full();
+    let target = resolve_reopen_target(&state, entry_selector)?;
+    drop(state);
+    let (entry_id, family, command) = match target {
+        ReopenTarget::Task(id) => (
+            id.as_uuid().to_string(),
+            TrackReopenFamily::Task,
+            StateCommand::ReopenTimeEntry { id },
+        ),
+        ReopenTarget::Habit(id) => (
+            id.as_uuid().to_string(),
+            TrackReopenFamily::Habit,
+            StateCommand::ReopenHabitTimeEntry { id },
+        ),
+    };
+    match app.engine.execute(command).await? {
+        CommandOutcome::EntryReopened { .. }
+        | CommandOutcome::HabitTimeEntryReopened { .. }
+        | CommandOutcome::NoOp => {
+            // The receipt is state truth: the row read back from the
+            // post-state (the close-all may have touched other rows —
+            // the receipt names only the addressed row, the close-all
+            // rows ride the engine's actions as landed).
+            let state = app.engine.shared_state().load_full();
+            let (end, found) = match target {
+                ReopenTarget::Task(id) => (
+                    state.tracking.entries.get(&id).and_then(|row| row.end),
+                    state.tracking.entries.contains_key(&id),
+                ),
+                ReopenTarget::Habit(id) => (
+                    state.habits.time_log.get(&id).and_then(|row| row.end),
+                    state.habits.time_log.contains_key(&id),
+                ),
+            };
+            Ok(TrackReopenReceipt {
+                entry_id,
+                family,
+                found,
+                end,
+                running: found && end.is_none(),
+            })
+        }
+        _ => Err(outcome_mismatch()),
+    }
 }
 
 /// Boots the core and projects the export payload (the one-shot lane).
@@ -895,6 +973,79 @@ pub fn resolve_time_entry(state: &AppState, selector: &str) -> Result<TimeEntryI
     })
 }
 
+/// The family-resolved reopen target (the time-storage round's C4-6):
+/// the id's arm — the CLI dispatches the family's own verb.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReopenTarget {
+    /// The task family's row.
+    Task(TimeEntryId),
+    /// The habit family's row (the CLI is that family's only
+    /// management surface — R-1/#1933).
+    Habit(HabitTimeEntryId),
+}
+
+/// Resolves a reopen selector across BOTH entry families from the
+/// published snapshot (the C4-6 lookup): exact uuid in either map →
+/// unique ≥8-char prefix over the merged candidates (a collision is
+/// the typed ambiguity, candidates in deterministic map order) → the
+/// typed miss. The miss refuses BEFORE any dispatch; the engine's
+/// accepted-absent law stays the sync-race backstop for a row that
+/// folds away mid-race.
+///
+/// # Errors
+///
+/// [`CommandError::UnknownTimeEntry`] / [`CommandError::AmbiguousTimeEntry`]
+/// — typed, never text-matched in the engine.
+pub fn resolve_reopen_target(
+    state: &AppState,
+    selector: &str,
+) -> Result<ReopenTarget, CommandError> {
+    if let Ok(uuid) = uuid::Uuid::parse_str(selector) {
+        let task_id = TimeEntryId::from_uuid(uuid);
+        if state.tracking.entries.contains_key(&task_id) {
+            return Ok(ReopenTarget::Task(task_id));
+        }
+        let habit_id = HabitTimeEntryId::from(uuid);
+        if state.habits.time_log.contains_key(&habit_id) {
+            return Ok(ReopenTarget::Habit(habit_id));
+        }
+    }
+    if selector.len() >= 8 {
+        let needle = selector.to_lowercase();
+        let task_hits: Vec<TimeEntryId> = state
+            .tracking
+            .entries
+            .keys()
+            .filter(|id| id.as_uuid().to_string().starts_with(&needle))
+            .copied()
+            .collect();
+        let habit_hits: Vec<HabitTimeEntryId> = state
+            .habits
+            .time_log
+            .keys()
+            .filter(|id| id.as_uuid().to_string().starts_with(&needle))
+            .copied()
+            .collect();
+        match (task_hits.as_slice(), habit_hits.as_slice()) {
+            ([id], []) => return Ok(ReopenTarget::Task(*id)),
+            ([], [id]) => return Ok(ReopenTarget::Habit(*id)),
+            ([..], [..]) if task_hits.len() + habit_hits.len() > 1 => {
+                return Err(CommandError::AmbiguousTimeEntry {
+                    candidates: task_hits
+                        .iter()
+                        .map(|id| id.as_uuid().to_string())
+                        .chain(habit_hits.iter().map(|id| id.as_uuid().to_string()))
+                        .collect(),
+                });
+            }
+            _ => {}
+        }
+    }
+    Err(CommandError::UnknownTimeEntry {
+        selector: selector.to_owned(),
+    })
+}
+
 /// One resolved `track` invocation: the clap subcommand collapsed to
 /// exactly one mode.
 #[derive(Debug, Clone)]
@@ -939,6 +1090,14 @@ pub enum TrackInvocation {
     },
     /// `delete <entry>`.
     Delete {
+        /// The entry selector.
+        entry: String,
+    },
+    /// `reopen <entry>` — the closed entry's resurrection verb (the
+    /// time-storage round's C4-6): the id resolves across BOTH entry
+    /// families (the habit family's only management surface), one
+    /// activation dispatches the family's verb.
+    Reopen {
         /// The entry selector.
         entry: String,
     },
@@ -1035,6 +1194,7 @@ pub fn collapse(cmd: TrackCmd) -> Option<TrackInvocation> {
             kind,
         }),
         TrackCmd::Delete { entry } => Some(TrackInvocation::Delete { entry }),
+        TrackCmd::Reopen { entry } => Some(TrackInvocation::Reopen { entry }),
         TrackCmd::Restore {
             from: Some(from), ..
         } => Some(TrackInvocation::RestoreFromJournal { from }),
@@ -1567,6 +1727,26 @@ pub fn render_text_delete(receipt: &TrackDeleteReceipt) -> String {
     }
 }
 
+/// The human-readable `reopen` receipt (the time-storage round's
+/// C4-6): the typed span state, phrased. UX copy — never asserted.
+#[must_use]
+pub fn render_text_reopen(receipt: &TrackReopenReceipt) -> String {
+    if !receipt.found {
+        return format!(
+            "entry {} is already absent (nothing to reopen)",
+            receipt.entry_id
+        );
+    }
+    if receipt.running {
+        format!("entry {} is the running timer", receipt.entry_id)
+    } else {
+        format!(
+            "entry {} still holds its end at projection time",
+            receipt.entry_id
+        )
+    }
+}
+
 /// The one-shot `track` dispatch: the mode switch over
 /// [`super::run_core`], each mode with its own handler and renderer.
 #[allow(clippy::too_many_lines)] // one arm per subcommand, kept flat for review
@@ -1643,6 +1823,15 @@ pub async fn track_command(
             )
             .await
         }
+        TrackInvocation::Reopen { entry } => {
+            super::run_core(
+                io,
+                config_path,
+                render_text_reopen,
+                move |config, store| async move { reopen(config, store, &entry).await },
+            )
+            .await
+        }
         TrackInvocation::RestoreFromJournal { from } => super::run_core(
             io,
             config_path,
@@ -1711,6 +1900,9 @@ pub async fn track_line(
         ),
         TrackInvocation::Delete { entry } => {
             crate::commands::emit_result(io, delete_on(app, &entry).await, render_text_delete)
+        }
+        TrackInvocation::Reopen { entry } => {
+            crate::commands::emit_result(io, reopen_on(app, &entry).await, render_text_reopen)
         }
         TrackInvocation::RestoreFromJournal { from } => crate::commands::emit_result(
             io,

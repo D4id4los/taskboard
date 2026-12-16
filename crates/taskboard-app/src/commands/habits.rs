@@ -24,8 +24,8 @@ use crate::cli::DayEdit;
 use crate::cli::{AnchorEdit, HabitsCmd, SeamEdit};
 use crate::commands::output::{
     HabitAddReceipt, HabitAdjustReceipt, HabitDeleteReceipt, HabitHistoryView, HabitListView,
-    HabitLogReceipt, HabitPauseReceipt, HabitRow, HabitSkipReceipt, HabitStatsView,
-    HabitUpdateReceipt, HabitWindowRow, HabitWindowStateView,
+    HabitLogReceipt, HabitPausePostureView, HabitPauseReceipt, HabitPauseSpanView, HabitRow,
+    HabitSkipReceipt, HabitStatsView, HabitUpdateReceipt, HabitWindowRow, HabitWindowStateView,
 };
 use crate::commands::{CommandError, outcome_mismatch};
 use crate::config::AppConfig;
@@ -151,12 +151,15 @@ pub enum HabitsInvocation {
         /// The habit selector.
         habit: String,
     },
-    /// `pause <habit> --until <date>`.
+    /// `pause <habit> --until <date> [--from <date>]`.
     Pause {
         /// The habit selector.
         habit: String,
         /// The inclusive pause-through date.
         until: NaiveDate,
+        /// The pause's start date (`None` = today, the ruled default —
+        /// the time-storage round's D23).
+        from: Option<NaiveDate>,
     },
     /// `resume <habit>`.
     Resume {
@@ -255,7 +258,7 @@ pub fn collapse(cmd: HabitsCmd) -> HabitsInvocation {
         },
         HabitsCmd::Rm { habit } => HabitsInvocation::Rm { habit },
         HabitsCmd::Skip { habit } => HabitsInvocation::Skip { habit },
-        HabitsCmd::Pause { habit, until } => HabitsInvocation::Pause { habit, until },
+        HabitsCmd::Pause { habit, until, from } => HabitsInvocation::Pause { habit, until, from },
         HabitsCmd::Resume { habit } => HabitsInvocation::Resume { habit },
         HabitsCmd::Restore { habit } => HabitsInvocation::Restore { habit },
         HabitsCmd::History { habit } => HabitsInvocation::History { habit },
@@ -342,9 +345,11 @@ pub async fn skip_on(app: &crate::App, selector: &str) -> Result<HabitSkipReceip
 
 /// The `habits pause` steps: resolve, resolve the commanded span on the
 /// CLI's calendar (`resolve_planned_pause` — the ruled adapter-side
-/// instants), execute the pause (a backdated through-day is the
-/// planner's typed refusal passed through structurally), read the
-/// derived through-date back.
+/// instants; the `--from` start rides the same resolution, today when
+/// omitted — the time-storage round's C4-7), execute the pause (a
+/// backdated through-day or start is the planner's typed refusal
+/// passed through structurally), read the derived through-date and the
+/// stored span back.
 ///
 /// # Errors
 ///
@@ -353,11 +358,12 @@ pub async fn pause_on(
     app: &crate::App,
     selector: &str,
     until: Option<NaiveDate>,
+    from: Option<NaiveDate>,
 ) -> Result<HabitPauseReceipt, CommandError> {
     let id = resolve_habit(&app.engine.shared_state().load_full(), selector)?;
     let day = app.config.resolved_day_calendar();
     let pause =
-        until.map(|through| crate::commands::resolve_planned_pause(day, through, Utc::now()));
+        until.map(|through| crate::commands::resolve_planned_pause(day, through, Utc::now(), from));
     match app
         .engine
         .execute(StateCommand::PauseHabit { habit: id, pause })
@@ -365,9 +371,25 @@ pub async fn pause_on(
     {
         CommandOutcome::Applied | CommandOutcome::NoOp => {
             let state = app.engine.shared_state().load_full();
+            let row = &state.habits.habits[&id];
+            let now = Utc::now();
             Ok(HabitPauseReceipt {
                 habit_id: id.as_uuid().to_string(),
-                until: state.habits.habits[&id].paused_until,
+                until: row.paused_until,
+                span: row.pause_span.as_ref().map(|span| HabitPauseSpanView {
+                    from: span.from,
+                    until: span.until,
+                    through: row.paused_until,
+                    // The typed posture at projection time (D22): the
+                    // span's start instant against `now` — the
+                    // containing span is active, the future start is
+                    // scheduled.
+                    posture: if now < span.from {
+                        HabitPausePostureView::Scheduled
+                    } else {
+                        HabitPausePostureView::Active
+                    },
+                }),
             })
         }
         _ => Err(outcome_mismatch()),
@@ -383,7 +405,7 @@ pub async fn resume_on(
     app: &crate::App,
     selector: &str,
 ) -> Result<HabitPauseReceipt, CommandError> {
-    pause_on(app, selector, None).await
+    pause_on(app, selector, None, None).await
 }
 
 /// The `habits` steps on a booted core (the session seam).
@@ -457,8 +479,8 @@ pub async fn run_on(
         }
         HabitsInvocation::Rm { habit } => Ok(HabitOutcome::Removed(rm_on(app, &habit).await?)),
         HabitsInvocation::Skip { habit } => Ok(HabitOutcome::Skipped(skip_on(app, &habit).await?)),
-        HabitsInvocation::Pause { habit, until } => Ok(HabitOutcome::Paused(
-            pause_on(app, &habit, Some(until)).await?,
+        HabitsInvocation::Pause { habit, until, from } => Ok(HabitOutcome::Paused(
+            pause_on(app, &habit, Some(until), from).await?,
         )),
         HabitsInvocation::Resume { habit } => {
             Ok(HabitOutcome::Paused(resume_on(app, &habit).await?))
@@ -1102,6 +1124,36 @@ pub const fn row_state_label(state: HabitWindowStateView) -> &'static str {
     }
 }
 
+/// The pause receipt's human phrase (the time-storage round's
+/// D22/D23): the span's typed posture picks the verb — an active span
+/// names the ruled since half, a scheduled one its commitment; a
+/// legacy date-only row (no span) keeps today's phrase; a resume
+/// reads the clear. UX copy — never asserted.
+#[must_use]
+fn render_paused_receipt(receipt: &HabitPauseReceipt) -> String {
+    match &receipt.span {
+        Some(span) => {
+            let through = span
+                .through
+                .map_or_else(String::new, |d| format!(" \u{b7} through {d}"));
+            let from_date = span.from.with_timezone(&chrono::Local).date_naive();
+            match span.posture {
+                crate::commands::output::HabitPausePostureView::Scheduled => {
+                    format!("habit {} pauses {from_date}{through}", receipt.habit_id)
+                }
+                crate::commands::output::HabitPausePostureView::Active => format!(
+                    "habit {} paused since {from_date}{through}",
+                    receipt.habit_id
+                ),
+            }
+        }
+        None => match receipt.until {
+            Some(until) => format!("habit {} paused through {until}", receipt.habit_id),
+            None => format!("habit {} resumed", receipt.habit_id),
+        },
+    }
+}
+
 /// The human render of any [`HabitOutcome`].
 #[must_use]
 pub fn render_text(outcome: &HabitOutcome) -> String {
@@ -1167,13 +1219,7 @@ pub fn render_text(outcome: &HabitOutcome) -> String {
             "skipped habit {} — window {} marked (streak {})",
             receipt.habit_id, receipt.window, receipt.streak
         ),
-        HabitOutcome::Paused(receipt) => {
-            if let Some(until) = receipt.until {
-                format!("habit {} paused through {until}", receipt.habit_id)
-            } else {
-                format!("habit {} resumed", receipt.habit_id)
-            }
-        }
+        HabitOutcome::Paused(receipt) => render_paused_receipt(receipt),
         HabitOutcome::History(view) => render_history(view),
         HabitOutcome::Stats(view) => render_stats(view),
         HabitOutcome::Removed(receipt) => {

@@ -956,6 +956,20 @@ pub struct RepeatArgs {
         value_parser = parse_count_flag
     )]
     pub count: Option<taskboard_domain::OccurrenceCount>,
+    /// The pause's start date (the time-storage round's D23): today
+    /// when omitted (the ruled default), a future date schedules the
+    /// pause; a date before today is the engine's typed refusal.
+    /// Requires `--pause` and excludes every other mode.
+    #[arg(
+        long,
+        requires = "pause",
+        conflicts_with_all = [
+            "every_weeks", "until", "count", "preview", "resume", "daily", "weekly",
+            "monthly", "off",
+        ],
+        value_parser = parse_until_flag
+    )]
+    pub from: Option<chrono::NaiveDate>,
 }
 
 /// The `timers add --at` flag (D-R9's host-local ruling, applied at the
@@ -1546,6 +1560,20 @@ pub enum TrackCmd {
         /// The entry (uuid | unique ≥8-char uuid prefix).
         entry: String,
     },
+    /// Reopen a closed time entry: its end clears and it becomes the
+    /// running timer (whatever else runs closes at the same engine
+    /// instant — the close-all law). The id resolves across BOTH
+    /// entry families from the published snapshot — the habit
+    /// family's rows have no other management surface (the CLI is
+    /// their only path). A neither-family id is the CLI's typed
+    /// refusal, nothing dispatched; the engine's accepted-absent law
+    /// stays the sync-race backstop. An already-open target is the
+    /// typed no-op receipt (the idempotent repeat).
+    Reopen {
+        /// The entry (uuid | unique ≥8-char uuid prefix), resolved
+        /// across the task and habit families.
+        entry: String,
+    },
     /// Re-materialize one hard-deleted time entry from its verbatim
     /// facts (the #901 restore-family verb's first surface): whatever
     /// the flags carry is what the engine restores. A present same-id
@@ -1802,13 +1830,19 @@ pub enum HabitsCmd {
     /// Pause a habit through an inclusive local date (`YYYY-MM-DD`) —
     /// covered windows are neither counted nor missed and no nudges
     /// fire. A past-date through-date is the typed
-    /// `invalid-habit-pause` refusal.
+    /// `invalid-habit-pause` refusal. `--from` (the time-storage
+    /// round's D23) plans the span's start: today when omitted (the
+    /// ruled default), a future date schedules the pause; a date
+    /// before today is the engine's typed refusal.
     Pause {
         /// The habit (uuid | prefix | exact live title).
         habit: String,
         /// The inclusive pause-through date (YYYY-MM-DD).
         #[arg(long, value_parser = parse_date_flag)]
         until: chrono::NaiveDate,
+        /// The pause's start date (YYYY-MM-DD); today when omitted.
+        #[arg(long, value_parser = parse_date_flag)]
+        from: Option<chrono::NaiveDate>,
     },
     /// Resume a paused habit (clears the pause; badge hygiene). A
     /// not-paused habit is the accepted no-op.

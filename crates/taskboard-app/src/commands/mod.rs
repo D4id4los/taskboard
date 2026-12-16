@@ -3244,15 +3244,55 @@ pub fn resolve_planned_pause(
     day: taskboard_domain::days::DayCalendar,
     through: chrono::NaiveDate,
     now: chrono::DateTime<chrono::Utc>,
+    from: Option<chrono::NaiveDate>,
 ) -> taskboard_domain::habit::PlannedPause {
-    let today = day.today(now);
+    // The start (the time-storage round's C4-7/D23): the staged
+    // `--from` verbatim, else the ruled today default — the day-open
+    // instant through the CLI's own calendar ("no engine dates" law).
+    let start = from.unwrap_or_else(|| day.today(now));
     taskboard_domain::habit::PlannedPause {
-        from: day.day_first_instant(today),
+        from: day.day_first_instant(start),
         until: day.day_first_instant(
             through
                 .succ_opt()
                 .expect("through + 1 day is representable"),
         ),
+    }
+}
+
+#[cfg(test)]
+mod resolve_planned_pause_tests {
+    use super::resolve_planned_pause;
+
+    /// The default start (the ruled Q3 default): `None` plans today's
+    /// day-open on the CLI's calendar; a staged `--from` resolves
+    /// verbatim — the pure fn is the default's lowest-layer oracle.
+    #[test]
+    fn the_default_start_plans_today_and_a_staged_from_resolves_verbatim() {
+        let day = taskboard_domain::days::DayCalendar {
+            day_start_time: chrono::NaiveTime::from_hms_opt(5, 0, 0).expect("05:00"),
+            offset: chrono::FixedOffset::east_opt(2 * 3_600).expect("+02:00"),
+        };
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-16T09:00:00Z")
+            .expect("fixed instant")
+            .with_timezone(&chrono::Utc);
+        let through = chrono::NaiveDate::from_ymd_opt(2999, 12, 31).expect("valid date");
+        // The default: today's day-open.
+        let default = resolve_planned_pause(day, through, now, None);
+        assert_eq!(
+            default.from,
+            day.day_first_instant(day.today(now)),
+            "None plans today's day-window open (the ruled default)"
+        );
+        // A staged start resolves verbatim; the end is the through+1
+        // morning either way.
+        let from = chrono::NaiveDate::from_ymd_opt(2999, 12, 1).expect("valid date");
+        let staged = resolve_planned_pause(day, through, now, Some(from));
+        assert_eq!(staged.from, day.day_first_instant(from));
+        assert_eq!(
+            staged.until,
+            day.day_first_instant(through.succ_opt().expect("next day"))
+        );
     }
 }
 
@@ -3412,6 +3452,7 @@ mod ipc_routing_tests {
                     every_weeks: None,
                     until: None,
                     count: None,
+                    from: None,
                 }),
             },
             Command::Find {
