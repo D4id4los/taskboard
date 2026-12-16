@@ -15,8 +15,8 @@
   backlog became #701); the GUI options are proposed on
   `.artifacts/reports/2026-12-16-roaming-settings-mockups.html`
   (AGENTS §7 mockup-sheet ruling, 2026-12-04).
-- **Status**: DRAFT — awaiting operator acceptance of the amended
-  plan. Q1–Q6 all RULED (2026-12-16): **Decision 23** ruled Q1 =
+- **Status**: ACCEPTED — the operator accepted this plan on 2026-12-16
+  (Decision 25). Q1–Q6 all RULED (2026-12-16): **Decision 23** ruled Q1 =
   publish-back (full two-way) — "Receive only does not make sense, as
   at the beginning there are no fleet settings; fleet settings are
   established by a user changing them on one device and this change
