@@ -795,6 +795,13 @@ pub async fn update_on(
     reminder_mask: Option<Option<taskboard_domain::habit::HabitReminderOverride>>,
 ) -> Result<HabitUpdateReceipt, CommandError> {
     let id = resolve_habit(&app.engine.shared_state().load_full(), selector)?;
+    // The placement refusal runs BEFORE any dispatch (chunk 5 D2): a
+    // `--board` naming an absent, tombstoned, or archived board never
+    // reaches the engine through the CLI — the engine's own guard
+    // stays the backstop for the read-to-plan race.
+    if let Some(board) = board {
+        super::refuse_not_live_for_placement(&app.engine, id, board)?;
+    }
     let changes = HabitChanges {
         title,
         description,
