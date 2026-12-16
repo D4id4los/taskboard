@@ -594,7 +594,7 @@ answered from this report alone (plain-language options + recommendations).
 
 ## Rulings — operator session 2026-12-16 (Decision 26)
 
-Recorded on each issue; `needs-design` removed where the decision is final.
+Recorded on each issue; `needs-design` removed where the decision is final. The operator confirmed on 2026-12-16 that "with design option A" on the five visual questions meant: option A as drawn on the mockup sheet, which they reviewed and approved.
 
 | Q | Issue | Ruling |
 |---|---|---|
@@ -606,7 +606,7 @@ Recorded on each issue; `needs-design` removed where the decision is final.
 | Q-1902 | #1902 | **A, as drawn** — a right press on the parent dead band closes only the child. |
 | Q-1926 | #1926 | **A, as drawn** — the chain yields Return/Space to a focused activation widget; piloted on the toolbar. |
 | Q-1954 | #1954 | **A, as drawn** — accept the one-cycle window; record it in the census. |
-| Q-1825 | #1825 | **PENDING** — the operator leans A and asked for an explanation of the total-mask / chord mechanics first. |
+| Q-1825 | #1825 | **A** (confirmed 2026-12-16, Decision 27) — stay outside the family; tabulate the `ExclusiveByMask` pairs. |
 | Q-1857 | #1857 | **A** — the fallback defers to mask-headed chains. |
 | Q-1879 | #1879 | **A** — attach geometry sidecars to the highest-value legacy families first (overrides the recommendation). |
 | Q-1924 | #1924 | Deferral to the #138 round accepted; one-line doc note now. Stays `needs-design`. |
