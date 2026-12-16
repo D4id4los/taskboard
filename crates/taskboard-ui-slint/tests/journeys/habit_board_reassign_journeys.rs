@@ -77,6 +77,19 @@ fn open_habit_editor(h: &mut support::harness::Harness) {
     assert_eq!(window.get_current_view(), View::TaskDetail);
 }
 
+/// The move-save arm the atomic-save journeys share (`us1_s4` /
+/// `us4_s1` — the Sonar new-code dedupe, one helper many arms):
+/// stages the board pick plus a 07:30 anchor-time edit, then saves.
+/// The assertions stay per-test (one behavior, one test).
+fn save_pick_with_time_edit(h: &mut support::harness::Harness, board_b_idx: i32) {
+    let window = h.handle.window();
+    window.invoke_habit_edit_board_picked(board_b_idx);
+    window.invoke_habit_time_edited("07:30".into());
+    h.driver.advance_time(0);
+    window.invoke_habit_save_clicked();
+    h.driver.advance_time(0);
+}
+
 /// `us1_s1` (W-3/W-4, US-1/S1): the editor opens with the habit's
 /// current board selected — the picker mounts (desktop multi-board),
 /// the rows carry the live count, the selected index names the
@@ -186,13 +199,8 @@ fn us1_s4_save_moves_habit_and_appends_order() {
     let (state, _a, board_b, board_b_idx) = two_board_with_habit();
     support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
         open_habit_editor(h);
-        let window = h.handle.window();
 
-        window.invoke_habit_edit_board_picked(board_b_idx);
-        window.invoke_habit_time_edited("07:30".into());
-        h.driver.advance_time(0);
-        window.invoke_habit_save_clicked();
-        h.driver.advance_time(0);
+        save_pick_with_time_edit(h, board_b_idx);
 
         let anchor_time = chrono::NaiveTime::from_hms_opt(7, 30, 0).unwrap();
         match h.engine.drain().as_slice() {
@@ -209,7 +217,7 @@ fn us1_s4_save_moves_habit_and_appends_order() {
             other => panic!("the save routes one sparse UpdateHabit, got {other:?}"),
         }
         assert_eq!(
-            window.get_current_view(),
+            h.handle.window().get_current_view(),
             View::Today,
             "the editor closes on save (the origin-return grammar)"
         );
@@ -413,13 +421,8 @@ fn us4_s1_move_is_one_atomic_undo_step() {
     let (state, _a, _b, board_b_idx) = two_board_with_habit();
     support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
         open_habit_editor(h);
-        let window = h.handle.window();
 
-        window.invoke_habit_edit_board_picked(board_b_idx);
-        window.invoke_habit_time_edited("07:30".into());
-        h.driver.advance_time(0);
-        window.invoke_habit_save_clicked();
-        h.driver.advance_time(0);
+        save_pick_with_time_edit(h, board_b_idx);
 
         let cmds = h.engine.drain();
         assert_eq!(cmds.len(), 1, "one save, one command, one undo step");
