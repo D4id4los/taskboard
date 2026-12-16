@@ -1641,6 +1641,7 @@ export component AppWindow inherits Window {
             form-end-nearest-row: root.track-form-end-nearest-row;
             row-activated(index) => root.track-entry-row-activated(index);
             delete-clicked(index) => root.track-entry-delete-clicked(index);
+            reopen-clicked(index) => root.track-entry-reopen-clicked(index);
             armed-index: root.track-armed-index;
             has-deleted-entries: root.track-has-deleted;
             deleted-entry-rows: root.track-deleted-rows;
@@ -1784,6 +1785,7 @@ export component AppWindow inherits Window {
                 form-end-nearest-row: root.track-form-end-nearest-row;
                 row-activated(index) => root.track-entry-row-activated(index);
                 delete-clicked(index) => root.track-entry-delete-clicked(index);
+                reopen-clicked(index) => root.track-entry-reopen-clicked(index);
                 armed-index: root.track-armed-index;
                 has-deleted-entries: root.track-has-deleted;
                 deleted-entry-rows: root.track-deleted-rows;
@@ -3485,6 +3487,9 @@ export component AppWindow inherits Window {
     pure callback labels-overlay-form-cancelled();
     pure callback track-entry-row-activated(int);
     pure callback track-entry-delete-clicked(int);
+    // The reopen affordance's seam (the time-storage round's C4-1):
+    // the delete twin — one-shot index resolved adapter-side.
+    pure callback track-entry-reopen-clicked(int);
     pure callback track-form-add-requested();
     pure callback track-form-date-edited(string);
     pure callback track-form-grid-toggled();

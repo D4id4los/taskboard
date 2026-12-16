@@ -43,6 +43,9 @@ export struct TrackEntryRowModel {
     end: string,
     spent: string,
     running: bool,
+    // The closed-row reopen affordance bit (the time-storage round's
+    // C4-2): a projection push only — the id stays adapter-side.
+    reopenable: bool,
 }
 
 export component TrackEntriesPanel inherits Rectangle {
@@ -134,6 +137,13 @@ export component TrackEntriesPanel inherits Rectangle {
     // mirror (the adapter holds the armed id; the index seam
     // resolves it — a refresh that drops the row renders unarmed).
     callback delete-clicked(int);
+    // The reopen affordance (the time-storage round's C4-1): the armed
+    // delete's placement SIBLING, not its two-step grammar — a reopen
+    // is constructive (nothing is destroyed), so one activation
+    // dispatches. Rendered only on rows whose model flag says closed;
+    // open rows mount nothing (the golden-zero posture).
+    // slint: reopen-clicked (adapter: track_entry_reopen_clicked)
+    callback reopen-clicked(int);
     in property <int> armed-index: -1;
     // The deleted-entries restore section (the undo-family journey
     // plan W-9, D-5 — zero-input): the journal's restorable deletes,
@@ -483,6 +493,18 @@ export component TrackEntriesPanel inherits Rectangle {
                                 // first activate, dispatch on the
                                 // second. No timer-based disarm: nothing
                                 // ticks (the fence).
+                                // The reopen affordance (the
+                                // time-storage round's C4-1) mounts only
+                                // on closed rows and sits BEFORE the
+                                // destructive control (constructive
+                                // first, destructive last).
+                                if (row.reopenable): IconButton {
+                                    icon: IconKind.reopen;
+                                    tone: Tone.neutral;
+                                    label: "Reopen time entry";
+                                    description: "Reopens the closed entry: its end clears and it becomes the running timer.";
+                                    clicked => { root.reopen-clicked(row-index); }
+                                }
                                 IconButton {
                                     icon: IconKind.trash;
                                     tone: row-index == root.armed-index ? Tone.danger : Tone.neutral;
