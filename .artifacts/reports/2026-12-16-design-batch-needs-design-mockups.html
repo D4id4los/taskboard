@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en" data-palette="dark">
+<head>
+<meta charset="utf-8">
+<title>Design batch needs-design rulings — GUI design-exploration mockups #1867 #1893 #1902 #1926 #1954 #1968 (+ #1853 closure)</title>
+<style>
+  /* ===== page scaffold — every colour/spacing is a token reference;
+     the data-palette switch re-skins the entire sheet ===== */
+  :root {
+    --page-bg: var(--color-background);
+    --pane: var(--color-surface);
+    --pane-raised: var(--color-surface-raised);
+    --fg: var(--color-text-primary);
+    --fg-dim: var(--color-text-secondary);
+    --edge: var(--color-border);
+    --accent: var(--color-focus-ring);
+    --defect: var(--semantic-danger);
+    --ok: var(--semantic-success);
+    --code-bg: var(--color-surface-hover);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 32px 64px;
+    background: var(--page-bg); color: var(--fg);
+    font-family: var(--typography-family-sans), system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 40px 0 8px; border-bottom: 2px solid var(--edge); padding-bottom: 4px; }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { max-width: 110ch; }
+  code {
+    background: var(--code-bg); padding: 1px 4px; border-radius: 3px;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+    font-size: 12.5px;
+  }
+  .meta { color: var(--fg-dim); font-size: 13px; }
+  .banner {
+    border: 1px solid var(--edge); background: var(--pane-raised);
+    border-left: 4px solid var(--accent);
+    padding: 10px 14px; border-radius: 4px; margin: 14px 0 4px;
+  }
+  .banner.honesty { border-left-color: var(--defect); }
+  .banner.ruled { border-left-color: var(--ok); }
+  table { border-collapse: collapse; margin: 8px 0; background: var(--pane-raised); }
+  th, td { border: 1px solid var(--edge); padding: 4px 10px; font-size: 13px; text-align: left; }
+  th { background: var(--pane); }
+  .swatch {
+    display: inline-block; width: 12px; height: 12px; vertical-align: -2px;
+    border: 1px solid var(--edge);
+  }
+  .switch { display: inline-flex; gap: 6px; margin: 10px 0; vertical-align: middle; }
+  .switch button {
+    font: 600 12px/1 var(--typography-family-sans), system-ui, sans-serif;
+    padding: 6px 12px; border-radius: var(--radius-small);
+    border: var(--focus-ring-width) solid var(--edge);
+    background: var(--pane-raised); color: var(--fg-dim); cursor: pointer;
+  }
+  .switch button[aria-pressed="true"] { color: var(--fg); border-color: var(--accent); }
+
+  .cellrow { margin: 0 0 14px; }
+  .cell-label {
+    font-size: 12px; color: var(--fg-dim); margin-bottom: 6px;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+  .s10 { --base-scale: 1; } .s05 { --base-scale: 0.5; }
+  .z1 { --zoom: 1; } .z2 { --zoom: 2; }
+  .stage, .spec { --u: calc(var(--base-scale, 1) * var(--zoom, 1) * 1px); }
+  .stage { padding: 18px; border-radius: 4px; background: var(--pane); min-height: 46px; }
+  .specrow { display: flex; align-items: flex-end; gap: 26px; flex-wrap: wrap; }
+  .spec { position: relative; }
+  .spec .cap {
+    font-size: 11px; color: var(--fg-dim); margin-top: 6px; max-width: 34ch; line-height: 1.35;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+  .statelabel {
+    font-size: 10px; color: var(--fg-dim); font-family: var(--typography-family-mono), ui-monospace, monospace;
+    margin-bottom: 4px; letter-spacing: .03em;
+  }
+  .callout { position: absolute; border: 1.5px dashed var(--defect); border-radius: 4px; pointer-events: none; }
+  .callout .tag {
+    position: absolute; top: 0; left: 0;
+    background: var(--defect); color: var(--color-surface-raised);
+    font: 700 10px/1 var(--typography-family-mono), monospace;
+    padding: 3px 5px; border-radius: 0 0 3px 0; white-space: nowrap;
+  }
+
+  .golden-crop {
+    position: relative; overflow: hidden; margin: 0;
+    width: calc(var(--gc-w, 0) * var(--zoom, 1) * 1px);
+    height: calc(var(--gc-h, 0) * var(--zoom, 1) * 1px);
+    background: var(--pane-raised);
+  }
+  .golden-crop > img {
+    display: block; max-width: none;
+    object-fit: none;
+    object-position: calc(var(--gc-x, 0) * -1px) calc(var(--gc-y, 0) * -1px);
+    width: calc(var(--gc-w, 0) * 1px);
+    height: calc(var(--gc-h, 0) * 1px);
+    transform: scale(var(--zoom, 1));
+    transform-origin: 0 0;
+  }
+  .spec > figcaption {
+    font-size: 11px; color: var(--fg-dim); margin-top: 6px; max-width: 60ch;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+  .optrow { display: flex; gap: 18px; flex-wrap: wrap; align-items: stretch; margin: 10px 0; }
+  .optcard {
+    background: var(--pane-raised); border: 1px solid var(--edge); border-radius: 6px;
+    padding: 12px 14px 14px; min-width: 480px; flex: 1 1 480px;
+  }
+  .optcard h4 { margin: 0 0 2px; font-size: 13px; }
+  .optcard .trade { font-size: 12.5px; color: var(--fg-dim); margin: 2px 0 8px; max-width: 100ch; }
+  .optcard .states { font-size: 12px; color: var(--fg-dim); margin: 8px 0 0; }
+  .optcard .states b { color: var(--fg); font-weight: 600; }
+  .rec-badge {
+    display: inline-block; background: var(--accent); color: var(--pane-raised);
+    font: 700 10px/1 var(--typography-family-mono), monospace;
+    padding: 3px 6px; border-radius: 3px; margin-left: 6px; vertical-align: 2px;
+  }
+  .t-body { font-size: calc(var(--typography-body-size) * var(--zoom, 1)); font-weight: var(--typography-body-weight); }
+  .t-caption { font-size: calc(var(--typography-caption-size) * var(--zoom, 1)); }
+
+  /* ===== per-question specimen CSS (all values are var() refs) ===== */
+  /* TextButton approximation — geometry mirrors text-button.slint
+     (height 33 design px, radius-small, focus-ring-width border) */
+  .tb {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: calc(33 * var(--u, 1px)); padding: 0 calc(10 * var(--u, 1px));
+    background: var(--color-surface-raised);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    color: var(--color-text-primary);
+    font-size: calc(var(--typography-body-size) * var(--zoom, 1));
+  }
+  .tb.wide { width: calc(180 * var(--u, 1px)); }
+  .tb.rest   { border: var(--hairline-width) solid transparent; }
+  .tb.hover  { border: var(--focus-ring-width) solid var(--color-border); }
+  .tb.focus  { border: var(--focus-ring-width) solid var(--color-focus-ring); }
+  .tb.always { border: var(--focus-ring-width) solid var(--color-border); }
+  .tb.always.hover { border: var(--focus-ring-width) solid var(--color-border); background: var(--color-surface-hover); }
+  .tb.cta    { border: var(--focus-ring-width) solid var(--color-border); }
+  /* dialog-verb row (the #700-ruled treatment these already have) */
+  .dlgbtns { display: inline-flex; gap: calc(10 * var(--u, 1px)); }
+  /* SegmentedControl approximation — the toolbar Board|Today pair */
+  .seg {
+    display: inline-flex;
+    border: var(--hairline-width) solid var(--color-border);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    overflow: hidden;
+  }
+  .seg > span {
+    padding: calc(6 * var(--u, 1px)) calc(14 * var(--u, 1px));
+    font-size: calc(var(--typography-body-size) * var(--zoom, 1));
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+  }
+  .seg > span.on {
+    background: var(--color-surface-hover);
+    color: var(--color-text-primary);
+  }
+  .seg > span.focused {
+    outline: calc(var(--focus-ring-width) * var(--zoom, 1)) solid var(--color-focus-ring);
+    outline-offset: calc(-1 * var(--focus-ring-width) * var(--zoom, 1));
+    color: var(--color-text-primary);
+  }
+  /* nested-overlay dead-band diagram (approximated) */
+  .ovl {
+    position: relative; width: calc(260 * var(--u, 1px)); height: calc(120 * var(--u, 1px));
+    background: var(--color-surface-sunken); border-radius: calc(var(--radius-medium) * var(--zoom, 1));
+    overflow: hidden;
+  }
+  .ovl .parent {
+    position: absolute; left: 15%; top: 12%; width: 70%; height: 76%;
+    background: var(--color-surface); border: var(--hairline-width) solid var(--color-border);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+  }
+  .ovl .child {
+    position: absolute; right: 6%; bottom: 8%; width: 40%; height: 40%;
+    background: var(--color-surface-raised); border: var(--hairline-width) solid var(--color-border);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    font-size: calc(var(--typography-caption-size) * var(--zoom, 1));
+    display: flex; align-items: center; justify-content: center;
+    color: var(--color-text-secondary);
+  }
+  .band { position: absolute; background: var(--semantic-warning); opacity: .18; }
+  .ovl .hit { position: absolute; font-size: calc(var(--typography-badge-size) * var(--zoom, 1)); color: var(--color-text-secondary); font-family: var(--typography-family-mono), monospace; }
+  /* alarm-window row approximations */
+  .awrow {
+    display: flex; align-items: center; gap: calc(8 * var(--u, 1px));
+    width: calc(420 * var(--u, 1px));
+    padding: calc(8 * var(--u, 1px)) calc(10 * var(--u, 1px));
+    background: var(--color-surface-raised);
+    border: var(--focus-ring-width) solid var(--color-focus-ring);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    font-size: calc(var(--typography-body-size) * var(--zoom, 1));
+  }
+  .awrow .when { color: var(--color-text-secondary); margin-left: auto; font-size: calc(var(--typography-caption-size) * var(--zoom, 1)); }
+  .awrow .acts { display: inline-flex; gap: calc(6 * var(--u, 1px)); color: var(--color-text-secondary); }
+  /* habit row + edit-form field approximations */
+  .hrow {
+    display: flex; align-items: center; gap: calc(8 * var(--u, 1px));
+    padding: calc(8 * var(--u, 1px)) calc(10 * var(--u, 1px));
+    background: var(--color-surface-raised);
+    border: var(--hairline-width) solid var(--color-border);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    width: calc(360 * var(--u, 1px));
+    font-size: calc(var(--typography-body-size) * var(--zoom, 1));
+  }
+  .hrow .badge {
+    font: 600 calc(var(--typography-badge-size) * var(--zoom, 1))/1 var(--typography-family-mono), monospace;
+    color: var(--semantic-warning);
+    border: var(--hairline-width) solid var(--semantic-warning);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    padding: calc(3 * var(--u, 1px)) calc(5 * var(--u, 1px));
+    margin-left: auto;
+  }
+  .field {
+    display: flex; align-items: center;
+    height: calc(30 * var(--u, 1px)); width: calc(220 * var(--u, 1px));
+    padding: 0 calc(8 * var(--u, 1px));
+    background: var(--color-surface-sunken);
+    border: var(--hairline-width) solid var(--color-border);
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    color: var(--color-text-secondary);
+    font-size: calc(var(--typography-body-size) * var(--zoom, 1));
+  }
+  .field.disabled { color: var(--color-text-secondary); background: var(--color-surface); opacity: .75; }
+  .field .chev { margin-left: auto; color: var(--color-text-secondary); }
+</style>
+<!-- Theme tokens: regenerate with `python3 scripts/mockup-tokens.py --html`
+     and replace this whole block. Do not hand-edit the values. -->
+<style id="mockup-tokens">
+/* Generated by scripts/mockup-tokens.py from crates/taskboard-ui-slint/ui/theme.slint
+   and crates/taskboard-ui-slint/src/palette.rs — do not hand-edit.
+   Regenerate: python3 scripts/mockup-tokens.py --html (splice the whole
+   <style id="mockup-tokens"> block into the sheet). */
+/* Skipped — not mechanically mappable (never guessed):
+   - Theme.layout-today-two-column-min-width: unmappable length expression 'TwoColumnBreakpoint.expansive-min-width' (the literal lives in the referenced source, not here)
+   - Theme.radius-inner: unmappable length expression 'Theme.radius-small - Theme.focus-ring-width' (the literal lives in the referenced source, not here)
+   - Semantic.tone-color: conditional tone-ladder function — not mapped; compose mockup colours from the --semantic-* values instead
+   - Semantic.tone-fill: conditional tone-ladder function — not mapped; compose mockup colours from the --semantic-* values instead
+   */
+:root {
+  --base-scale: 1.0; /* the app's [ui] scale — override per mockup cell */
+  --color-picker-hue-red: #ff0000; /* palette-invariant */
+  --color-picker-hue-yellow: #ffff00; /* palette-invariant */
+  --color-picker-hue-green: #00ff00; /* palette-invariant */
+  --color-picker-hue-cyan: #00ffff; /* palette-invariant */
+  --color-picker-hue-blue: #0000ff; /* palette-invariant */
+  --color-picker-hue-magenta: #ff00ff; /* palette-invariant */
+  --color-picker-sv-white: #ffffff; /* palette-invariant */
+  --color-picker-sv-black: #000000; /* palette-invariant */
+  --space-1: calc(4px * var(--base-scale));
+  --space-2: calc(8px * var(--base-scale));
+  --space-3: calc(12px * var(--base-scale));
+  --space-4: calc(16px * var(--base-scale));
+  --space-5: calc(24px * var(--base-scale));
+  --space-6: calc(32px * var(--base-scale));
+  --space-7: calc(48px * var(--base-scale));
+  --space-8: calc(64px * var(--base-scale));
+  --space-15: calc(96px * var(--base-scale));
+  --card-title-min-width: calc(84px * var(--base-scale));
+  --layout-severing-max-width: 99999px;
+  --resize-handle-width: calc(10px * var(--base-scale));
+  --icon-size: calc(12px * var(--base-scale));
+  --radius-small: calc(4px * var(--base-scale));
+  --radius-medium: calc(8px * var(--base-scale));
+  --focus-ring-width: calc(2px * var(--base-scale));
+  --shadow-blur: calc(12px * var(--base-scale));
+  --color-shadow-color: var(--color-surface-hover); /* alias — reference, not data */
+  --hairline-width: calc(1px * var(--base-scale));
+  --rule-width: calc(2px * var(--base-scale));
+  --window-default-width: calc(1024px * var(--base-scale));
+  --window-default-height: calc(640px * var(--base-scale));
+  --dialog-min-width: calc(280px * var(--base-scale));
+  --dialog-max-width: calc(560px * var(--base-scale));
+  --menu-min-width: calc(200px * var(--base-scale));
+  --menu-max-width: calc(360px * var(--base-scale));
+  --panel-width: calc(420px * var(--base-scale));
+  --panel-width-narrow: calc(300px * var(--base-scale));
+  --panel-width-slim: calc(280px * var(--base-scale));
+  --journal-field-width: calc(160px * var(--base-scale));
+  --journal-field-narrow: calc(140px * var(--base-scale));
+  --typography-family-sans: "Inter";
+  --typography-family-mono: "JetBrains Mono";
+  --typography-display-size: calc(30px * var(--base-scale));
+  --typography-display-weight: 700;
+  --typography-display-family: var(--typography-family-sans);
+  --typography-title-size: calc(20px * var(--base-scale));
+  --typography-title-weight: 700;
+  --typography-title-family: var(--typography-family-sans);
+  --typography-heading-size: calc(16px * var(--base-scale));
+  --typography-heading-weight: 600;
+  --typography-heading-family: var(--typography-family-sans);
+  --typography-body-size: calc(14px * var(--base-scale));
+  --typography-body-weight: 400;
+  --typography-body-family: var(--typography-family-sans);
+  --typography-body-emphasized-size: calc(14px * var(--base-scale));
+  --typography-body-emphasized-weight: 600;
+  --typography-body-emphasized-family: var(--typography-family-sans);
+  --typography-caption-size: calc(12px * var(--base-scale));
+  --typography-caption-weight: 400;
+  --typography-caption-family: var(--typography-family-sans);
+  --typography-badge-size: calc(11px * var(--base-scale));
+  --typography-badge-weight: 600;
+  --typography-badge-family: var(--typography-family-sans);
+  --typography-mono-size: calc(12.5px * var(--base-scale));
+  --typography-mono-weight: 400;
+  --typography-mono-family: var(--typography-family-mono);
+  --semantic-offline: var(--color-text-secondary); /* alias — reference, not data */
+  --semantic-focus-ring: var(--color-focus-ring); /* alias — reference, not data */
+}
+:root[data-palette="dark"] {
+  --color-background: #14161c;
+  --color-surface: #1d2028;
+  --color-surface-raised: #262a35;
+  --color-surface-hover: #303545;
+  --color-surface-sunken: #101218;
+  --color-selection-fill: #262a35;
+  --color-text-primary: #e8eaf0;
+  --color-text-secondary: #a6abbd;
+  --color-border: #7b8297;
+  --color-focus-ring: #7aa2f7;
+  --color-scrim: #0b0d1280;
+  --semantic-success: #6fd98b;
+  --semantic-warning: #e8c268;
+  --semantic-danger: #eb8680;
+  --semantic-overdue: #ff9e64;
+  --semantic-sync-active: #7aa2f7;
+}
+:root[data-palette="light"] {
+  --color-background: #ffffff;
+  --color-surface: #f7f8f8;
+  --color-surface-raised: #eef0f2;
+  --color-surface-hover: #e2e6ea;
+  --color-surface-sunken: #dfe3e8;
+  --color-selection-fill: #ffffff;
+  --color-text-primary: #333333;
+  --color-text-secondary: #5f6368;
+  --color-border: #6b7280;
+  --color-focus-ring: #3a63a8;
+  --color-scrim: #1a1c2280;
+  --semantic-success: #1d6f3e;
+  --semantic-warning: #7a5f00;
+  --semantic-danger: #a03a32;
+  --semantic-overdue: #8a4416;
+  --semantic-sync-active: #3a63a8;
+}
+</style>
+
+</head>
+<body>
+
+<h1>The needs-design ruling batch — design exploration</h1>
+<p class="meta">
+  Ruling batch for issues <code>#1867 #1893 #1902 #1926 #1954 #1968</code> (+ the
+  <code>#1853</code> closure proposal, no question). Stage-1 mockups committed on
+  <code>design/batch-needs-design-rulings-2026-12-16</code>, 2026-12-16. Companion note:
+  <code>.artifacts/reports/2026-12-16-design-batch-needs-design-mockups-report.md</code>;
+  the full fourteen-question report (the non-visual ten answered without mockups):
+  <code>.artifacts/reports/2026-12-16-design-batch-needs-design-rulings-report.md</code>.
+</p>
+
+<div class="banner">
+  <strong>How to read this sheet.</strong>
+  Every specimen is sized from the real theme tokens (the generated block at the top of
+  <code>&lt;head&gt;</code>), at real pixel sizes. The switch below flips the whole sheet
+  between the dark and light palettes; inside each section the cells show app scale 1.0 and —
+  where hairlines decide — the true kiosk 0.5, each at sheet zoom 1x/2x. The ruling questions
+  are <a href="#questions">numbered at the bottom</a> and phrased to be answerable without
+  reading any code; each question number matches the main report (Q-1867 …).
+</div>
+<div class="banner honesty">
+  <strong>What is measured vs approximated.</strong>
+  Current-look specimens are crops of the committed goldens where a golden captures the state
+  (named per crop); everything else is rebuilt from the Slint source at token sizes and labelled
+  "approximated from source". Every alternative is an HTML approximation, <em>not</em> a render
+  of the real widget; browser antialiasing differs from Slint's by up to half a pixel. The full
+  per-claim ledger is <a href="#ledger">§8</a>. Nothing here is approved until the operator
+  rules; goldens are never re-baselined for a mockup.
+</div>
+<div class="banner ruled">
+  <strong>Ruled so far:</strong> none yet — this sheet is the proposal. When the operator
+  rules, record each pick on the issue and in the main report's per-question ruling line.
+</div>
+<div class="banner honesty">
+  <strong>No question — #1853.</strong> This issue's premise (keymap rows binding
+  <code>Tab</code> on the shared DatePicker context, changing Tab semantics in pickers
+  outside the editor) is <em>false on <code>main</code></em>: the landed #1829
+  (commit <code>255837a67</code>) binds Tab nowhere in the keymap — the walk is a
+  special-scope arm guarded to the editor's own flow
+  (<code>adapter/sync.rs:836</code> + <code>keyscope.rs:492-499</code>; zero
+  <code>ControlNext</code>/<code>ControlPrev</code> rows in <code>presets.rs</code>).
+  Proposal: close as superseded-by-implementation. Evidence in the main report, group D.
+</div>
+
+<div class="switch" role="group" aria-label="palette switch">
+  <button type="button" id="btn-dark" aria-pressed="true">dark palette</button>
+  <button type="button" id="btn-light" aria-pressed="false">light palette</button>
+</div>
+
+<!-- ============================== Q-1867 ============================== -->
+<h2>Q-1867 — the button-look rule: should every button show its border all the time? (#1867)</h2>
+
+<h3>1.1 — the current look: dialog buttons bordered, big quiet buttons borderless at rest</h3>
+<div class="cellrow s10 z1">
+  <div class="cell-label">scale 1.0 — sheet zoom 1x — crops of committed goldens</div>
+  <div class="stage specrow">
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:24; --gc-y:762; --gc-w:560; --gc-h:92;">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/status-panel-1.0-1000.png" alt=""></div>
+      <div class="callout" style="left:0; top:0; width:100%; height:100%"><span class="tag">1 no border at rest</span></div>
+      <figcaption>measured — crop of <code>status-panel-1.0-1000.png</code>:
+        "Restart daemon" / "Refresh", full-width normal TextButtons, borderless
+        until hover/focus (measured current look).</figcaption>
+    </figure>
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:395; --gc-y:540; --gc-w:290; --gc-h:60;">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/widget-catalogue-1.0-1000.png" alt=""></div>
+      <figcaption>measured — crop of <code>widget-catalogue-1.0-1000.png</code>:
+        dialog Cancel / Save — the #700-ruled treatment (always-visible border).</figcaption>
+    </figure>
+  </div>
+</div>
+<div class="cellrow s10 z2">
+  <div class="cell-label">scale 1.0 — 2x — the states that differ (approximated from source)</div>
+  <div class="stage specrow">
+    <div class="spec"><div class="statelabel">normal @ rest (today)</div><div class="tb rest t-body">Restart daemon</div></div>
+    <div class="spec"><div class="statelabel">normal @ hover</div><div class="tb hover t-body">Restart daemon</div></div>
+    <div class="spec"><div class="statelabel">normal @ rest (option A)</div><div class="tb always t-body">Restart daemon</div></div>
+    <div class="spec"><div class="statelabel">cta (unchanged)</div><div class="tb cta t-body">Save</div></div>
+  </div>
+</div>
+<div class="cellrow s05 z2">
+  <div class="cell-label">scale 0.5 (kiosk) — 2x — where the hairline border decides</div>
+  <div class="stage specrow">
+    <div class="spec"><div class="statelabel">rest (today)</div><div class="tb rest t-body">Refresh</div></div>
+    <div class="spec"><div class="statelabel">rest (option A)</div><div class="tb always t-body">Refresh</div></div>
+  </div>
+</div>
+<p class="cap">Tag meanings: 1 = the resting normal-size TextButtons paint no border until
+hover/keyboard focus — the exact affordance the #700 ruling called "must look like buttons",
+recurring on non-dialog surfaces. Root causes with <code>file:line</code> anchors live in the
+companion report.</p>
+
+<h3>1.2 — the options</h3>
+<div class="optrow">
+  <div class="optcard">
+    <h4>A — always-on border on every normal TextButton</h4>
+    <p class="trade">Uniform button-ness everywhere — but nearly every committed golden
+    (any frame with a resting normal TextButton) re-baselines.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">rest</div><div class="tb always t-body wide">Restart daemon</div></div>
+      <div class="spec"><div class="statelabel">hover</div><div class="tb always hover t-body wide">Restart daemon</div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> every resting normal TextButton
+    on every surface gains a constant border (hover/focus unchanged).</p>
+  </div>
+  <div class="optcard">
+    <h4>B — keep the rule scoped to dialogs <span class="rec-badge">recommended</span></h4>
+    <p class="trade">Status quo formalised: dialogs bordered, quiet verbs hover-revealed;
+    no code, no goldens.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">rest (status quo)</div><div class="tb rest t-body wide">Restart daemon</div></div>
+      <div class="spec"><div class="statelabel">dialog (already ruled)</div><div class="dlgbtns"><span class="tb cta t-body">Cancel</span><span class="tb cta t-body">Save</span></div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> none — this records today's
+    grammar as deliberate.</p>
+  </div>
+  <div class="optcard">
+    <h4>C — always-on border on primary single-action surfaces only</h4>
+    <p class="trade">Targeted fix (e.g. the status panel's full-width verbs) — but minting
+    a third border grammar to document and keep.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">status-panel verb</div><div class="tb always t-body wide">Restart daemon</div></div>
+      <div class="spec"><div class="statelabel">other normal buttons</div><div class="tb rest t-body">Catalogue button</div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> only the named primary
+    surfaces' resting buttons; everything else stays hover-revealed.</p>
+  </div>
+</div>
+
+<!-- ============================== Q-1893 ============================== -->
+<h2>Q-1893 — alarm rules that escalate but never reach the alarm window (#1893)</h2>
+
+<h3>2.1 — the current look</h3>
+<div class="cellrow s10 z1">
+  <div class="cell-label">scale 1.0 — sheet zoom 1x — crop of committed golden (the window's row shape today)</div>
+  <div class="stage specrow">
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:0; --gc-y:0; --gc-w:600; --gc-h:52;">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/alarm-window-1.0-600.png" alt=""></div>
+      <figcaption>measured — crop of <code>alarm-window-1.0-600.png</code>: an
+        alarm-anchored row ("tea is ready", fired 30m ago) with its Done / snooze /
+        dismiss affordances. A task-anchored alarm payload has <em>no</em> row here
+        today — the window's fold drops it.</figcaption>
+    </figure>
+  </div>
+</div>
+<p class="cap">Today: <code>tasks remind … --insistence alarm</code> is accepted, the payload
+IS escalated (re-toast/sound ladder), but the window's filter requires an alarm anchor, so the
+same escalated payload never appears here. Approximated rows below show what the two fix
+options would add.</p>
+
+<h3>2.2 — the options</h3>
+<div class="optrow">
+  <div class="optcard">
+    <h4>A — the window shows them <span class="rec-badge">recommended</span></h4>
+    <p class="trade">The two folds agree; the escalated payload gets the management surface
+    its escalation implies — at the cost of a second row shape in the window.</p>
+    <div class="cellrow s10 z1"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">task-anchored alarm row (new, approximated)</div>
+        <div class="awrow"><span>tea is ready</span><span class="when">reminder · 30m ago</span>
+          <span class="acts">✓ · ⏻ · ✕</span></div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> the alarm window gains
+    task-anchored rows with Done/Mute affordances (the D-P11 shape); alarm-anchored rows
+    unchanged.</p>
+  </div>
+  <div class="optcard">
+    <h4>B — refuse/coerce <code>alarm</code> insistence on task reminder rules</h4>
+    <p class="trade">The folds agree by construction — but the CLI stops accepting a flag it
+    accepts today (a contract change), for a state the system itself created.</p>
+    <div class="cellrow s10 z1"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">rule grammar pins Normal (approximated)</div>
+        <div class="field disabled">insistence: normal (alarm refused)</div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> no UI row; the rule editor/CLI
+    reject <code>alarm</code> for task reminder rules.</p>
+  </div>
+  <div class="optcard">
+    <h4>C — document the asymmetry</h4>
+    <p class="trade">Zero code — but the user keeps an alarm they cannot see or manage in
+    the window built for alarms.</p>
+    <p class="states"><b>States that differ vs current:</b> none.</p>
+  </div>
+</div>
+
+<!-- ============================== Q-1902 ============================== -->
+<h2>Q-1902 — a right-button press on the parent panel's dead band (#1902)</h2>
+
+<h3>3.1 — the current behaviour (approximated from source — no golden captures a nested press)</h3>
+<div class="cellrow s10 z1">
+  <div class="cell-label">scale 1.0 — sheet zoom 1x — the nested overlay shape; the dead band is the yellow wash</div>
+  <div class="stage specrow">
+    <div class="spec">
+      <div class="ovl">
+        <div class="band" style="left:15%; top:12%; width:70%; height:76%"></div>
+        <div class="parent"></div>
+        <div class="child">child</div>
+        <span class="hit" style="left:18%; top:18%">parent panel dead band</span>
+        <span class="hit" style="left:4%; top:4%">scrim (right-down closes)</span>
+      </div>
+      <div class="callout" style="left:15%; top:12%; width:70%; height:76%"><span class="tag">right press absorbed here</span></div>
+      <figcaption>approximated from source: LEFT click on the band closes the child
+        (ruled C-4(a)); a RIGHT press on the band does nothing. A right press on the
+        scrim (outside the parent) still resolves the parent.</figcaption>
+    </div>
+  </div>
+</div>
+
+<h3>3.2 — the options</h3>
+<div class="optrow">
+  <div class="optcard">
+    <h4>A — the band's right press also closes only the child <span class="rec-badge">recommended</span></h4>
+    <p class="trade">Symmetric with the left-click law on the same pixels; restores the
+    pre-nesting behaviour on that face; one probe leg per host.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">right press on band</div>
+        <div class="field">child closes — parent stays</div></div>
+      <div class="spec"><div class="statelabel">right press on scrim</div>
+        <div class="field">parent resolves (unchanged)</div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> only the dead-band right press
+    (absorbed → child-dismissed); scrim and left-click behaviour unchanged.</p>
+  </div>
+  <div class="optcard">
+    <h4>B — the band's right press resolves the parent</h4>
+    <p class="trade">A different rule for each hand on the same pixels — confusing; not
+    recommended.</p>
+    <p class="states"><b>States that differ vs current:</b> dead-band right press closes
+    the parent AND its child.</p>
+  </div>
+  <div class="optcard">
+    <h4>C — keep absorbing, document it</h4>
+    <p class="trade">Zero code; the right hand keeps a hole in the middle of the dismiss
+    grammar.</p>
+    <p class="states"><b>States that differ vs current:</b> none.</p>
+  </div>
+</div>
+
+<!-- ============================== Q-1926 ============================== -->
+<h2>Q-1926 — Return/Space on a focused toolbar segment picks elsewhere (#1926)</h2>
+
+<h3>4.1 — the current look: the focused segment whose Return does not pick</h3>
+<div class="cellrow s10 z1">
+  <div class="cell-label">scale 1.0 — sheet zoom 1x — crop of committed golden (the toolbar SegmentedControl)</div>
+  <div class="stage specrow">
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:200; --gc-y:0; --gc-w:150; --gc-h:62;">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/status-panel-1.0-1000.png" alt=""></div>
+      <div class="callout" style="left:60px; top:0; width:80px; height:60px"><span class="tag">focused — Return does not pick it</span></div>
+      <figcaption>measured — crop of <code>status-panel-1.0-1000.png</code>: the
+        Board | Today segments with keyboard focus on "Today". Pressing Return here
+        routes the view chain's own binding (e.g. Today's Return = edit a habit) —
+        the segment is not picked; focus jumps.</figcaption>
+    </figure>
+    <figure class="spec">
+      <div class="statelabel">approximated from source — the same control at rest</div>
+      <div class="seg"><span class="on">Board</span><span class="focused">Today</span></div>
+      <figcaption>approximated from source — focus ring on the right segment.</figcaption>
+    </figure>
+  </div>
+</div>
+
+<h3>4.2 — the options</h3>
+<div class="optrow">
+  <div class="optcard">
+    <h4>A — the chain yields Return/Space to a focused activation widget <span class="rec-badge">recommended</span></h4>
+    <p class="trade">The universal keyboard grammar (focus a control, press Return) works
+    everywhere — a routing-rule change with a wide blast radius, piloted best on this
+    toolbar first.</p>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">Return on focused segment (A)</div>
+        <div class="field">segment picks — view binding waits</div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> Return/Space over a focused
+    RadioStop/ActivationStop/CheckBox activate that widget instead of routing the view
+    verb.</p>
+  </div>
+  <div class="optcard">
+    <h4>B — a dedicated commit key through the chain</h4>
+    <p class="trade">No capture-law change — but a non-standard grammar to teach and
+    document.</p>
+    <p class="states"><b>States that differ vs current:</b> none until the new key is
+    pressed; the standard Return keeps its view meaning.</p>
+  </div>
+  <div class="optcard">
+    <h4>C — accept and document (selection-follows-focus is the pick path)</h4>
+    <p class="trade">Zero code — the wall between keyboard users and the standard grammar
+    stays.</p>
+    <p class="states"><b>States that differ vs current:</b> none.</p>
+  </div>
+</div>
+
+<!-- ============================== Q-1954 ============================== -->
+<h2>Q-1954 — what the UI shows for a habit whose board vanished (#1954)</h2>
+
+<h3>5.1 — the current posture (approximated from source — no golden captures the edit form)</h3>
+<div class="cellrow s10 z1">
+  <div class="cell-label">scale 1.0 — sheet zoom 1x</div>
+  <div class="stage specrow">
+    <div class="spec">
+      <div class="statelabel">edit form, board locally deleted (today, tested posture)</div>
+      <div class="field disabled">&nbsp;<span class="chev">▾</span></div>
+      <div class="cap">approximated from source: an EMPTY label, no selection — nothing
+        invented; the dropdown still lists live boards. The habit itself appears in NO
+        board-scoped list for the one-cycle window.</div>
+    </div>
+    <div class="spec">
+      <div class="statelabel">edit form, board archived (today, tested posture)</div>
+      <div class="field disabled">Home renos (archived)</div>
+      <div class="cap">approximated from source: the archived board's name, read-only.</div>
+    </div>
+  </div>
+</div>
+
+<h3>5.2 — the options</h3>
+<div class="optrow">
+  <div class="optcard">
+    <h4>A — accept the one-cycle window, record it in the census <span class="rec-badge">recommended</span></h4>
+    <p class="trade">Zero code: the window is one sync cycle, the fold law is deliberate,
+    and the edit form's honest empty-field posture already exists.</p>
+    <p class="states"><b>States that differ vs current:</b> none.</p>
+  </div>
+  <div class="optcard">
+    <h4>B — a persistent "orphaned habits" strip</h4>
+    <div class="cellrow s10 z1"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">new surface (approximated)</div>
+        <div class="hrow">Stretch morning <span class="badge">no board</span></div></div>
+    </div></div>
+    <p class="trade">Always correct — a new permanent surface for a rare, brief state.</p>
+    <p class="states"><b>States that differ vs current:</b> Today/habit surfaces gain an
+    orphan strip with a move affordance while any habit lacks a live home.</p>
+  </div>
+  <div class="optcard">
+    <h4>C — a transient "1 habit is between boards" notice</h4>
+    <div class="cellrow s10 z1"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">transient notice (approximated)</div>
+        <div class="field disabled">1 habit is between boards…</div></div>
+    </div></div>
+    <p class="trade">A middle surface — still a new element to place, style and test.</p>
+    <p class="states"><b>States that differ vs current:</b> a one-line notice where the
+    habit would have listed, for the window's duration.</p>
+  </div>
+</div>
+
+<!-- ============================== Q-1968 ============================== -->
+<h2>Q-1968 — the habit on an archived board with exactly one live board left (#1968)</h2>
+
+<h3>6.1 — the current posture (approximated from source — no golden captures the edit form)</h3>
+<div class="cellrow s10 z2">
+  <div class="cell-label">scale 1.0 — 2x — the Board row with one live board</div>
+  <div class="stage specrow">
+    <div class="spec">
+      <div class="statelabel">today: read-only, no move offered</div>
+      <div class="field disabled">Home renos (archived)</div>
+      <div class="cap">approximated from source: the offer rule is "more than one live
+        board", so with one live board the row is disabled and the GUI offers no move —
+        the one action that would rescue the habit is unreachable.</div>
+    </div>
+    <div class="spec">
+      <div class="statelabel">option B: the picker offered for the same state</div>
+      <div class="field">Inbox <span class="chev">▾</span></div>
+      <div class="cap">approximated from source: the dropdown lists the single live board;
+        picking it moves the habit off the dead board.</div>
+    </div>
+  </div>
+</div>
+
+<h3>6.2 — the options</h3>
+<div class="optrow">
+  <div class="optcard">
+    <h4>A — accept the read-only posture (close the issue as the ruling)</h4>
+    <p class="trade">The uniform "one option is no offer" law survives; the rescue move
+    stays CLI-only.</p>
+    <p class="states"><b>States that differ vs current:</b> none.</p>
+  </div>
+  <div class="optcard">
+    <h4>B — amend the edit row's offer rule <span class="rec-badge">recommended</span></h4>
+    <div class="cellrow s10 z2"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">the same state, move enabled</div>
+        <div class="field">Inbox <span class="chev">▾</span></div></div>
+    </div></div>
+    <p class="trade">The edit row exists to fix a habit's home — refusing the only
+    meaningful action inverts priorities; the exception is scoped to the edit row.</p>
+    <p class="states"><b>States that differ vs current:</b> only the
+      archived-or-dead-current + one-live-board state gains an enabled dropdown;
+      journeys gain a new fixture (the existing single-live-board pin is untouched).</p>
+  </div>
+</div>
+
+<!-- ============================== 3 ============================== -->
+<h2 id="ruled">7 — Recommended set</h2>
+<div class="banner">
+  <strong>Recommended set: Q-1867-B · Q-1893-A · Q-1902-A · Q-1926-A (piloted on the toolbar)
+  · Q-1954-A · Q-1968-B · Q-1853 close as superseded.</strong>
+  The set holds on both palettes and at kiosk 0.5 — every specimen above re-resolves the same
+  tokens under the palette switch, and no option mints or re-points a token. Golden exposure is
+  deliberately lopsided: four of the six questions (1893-new-row aside, 1902, 1926, 1954, 1968)
+  touch only transient states no committed golden captures, so the only re-baseline risk in the
+  whole batch is Q-1867-A — which is exactly why it is not recommended now.
+</div>
+
+<!-- ============================== 4 ============================== -->
+<h2 id="questions">8 — Questions the operator must rule on</h2>
+<p>Answer by number (e.g. "Q-1867: B"). The non-visual questions (Q-1825, Q-1857, Q-1879,
+Q-1880, Q-1924, Q-1928, Q-1952) live in the main report only.</p>
+<table>
+  <tr><th>#</th><th>Question</th><th>Choices / notes</th></tr>
+  <tr><td><strong>Q-1867</strong></td><td>Should every quiet button show its border all the time, like dialog buttons do?</td>
+      <td><strong>A</strong> yes, everywhere (big golden pass) · <strong>B</strong> no, dialogs only — record as deliberate (recommended) · <strong>C</strong> only on primary single-action surfaces</td></tr>
+  <tr><td><strong>Q-1893</strong></td><td>An alarm-insistent reminder escalates (sound/re-toast) but never appears in the alarm window. What should happen?</td>
+      <td><strong>A</strong> the window lists it with Done/Mute (recommended) · <strong>B</strong> stop accepting alarm insistence on reminder rules · <strong>C</strong> document the asymmetry</td></tr>
+  <tr><td><strong>Q-1902</strong></td><td>Right-clicking the empty space around a child pop-up currently does nothing. Should it close just the child, like left-click does?</td>
+      <td><strong>A</strong> yes, close only the child (recommended) · <strong>B</strong> close the whole parent · <strong>C</strong> keep doing nothing, document it</td></tr>
+  <tr><td><strong>Q-1926</strong></td><td>Pressing Enter (or Space) on a highlighted toolbar segment does not pick it — the view's own shortcut wins. Should Enter pick the focused control?</td>
+      <td><strong>A</strong> yes, yield Return/Space to the focused control (recommended) · <strong>B</strong> a separate dedicated commit key · <strong>C</strong> accept, document the arrow-driven pick path</td></tr>
+  <tr><td><strong>Q-1954</strong></td><td>A habit whose board vanished shows nowhere for about one sync cycle (its edit form shows an honest empty field). Acceptable?</td>
+      <td><strong>A</strong> yes, record it (recommended) · <strong>B</strong> a permanent "orphaned habits" strip · <strong>C</strong> a transient "between boards" notice</td></tr>
+  <tr><td><strong>Q-1968</strong></td><td>A habit sits on an archived board and exactly one other live board exists — the GUI offers no move. Should it?</td>
+      <td><strong>A</strong> no, keep the read-only field (recommended: no) · <strong>B</strong> yes, offer the single-board dropdown (recommended)</td></tr>
+  <tr><td><strong>#1853</strong></td><td>No question — proposal to close the issue: the feared Tab-keymap rows never landed; the merged fix binds Tab nowhere and guards the walk to the editor's own flow.</td>
+      <td>Close as superseded-by-implementation (recommended) · keep open only if a Tab pinning journey is wanted</td></tr>
+</table>
+
+<!-- ============================== 5 ============================== -->
+<h2 id="ledger">9 — Verification ledger (measured vs approximated)</h2>
+<table>
+  <tr><th>Claim</th><th>Status</th><th>Evidence</th></tr>
+  <tr><td>Normal-size TextButtons borderless at rest (status panel)</td><td>measured</td>
+      <td>pixel crop of <code>status-panel-1.0-1000.png</code>; source <code>ui/widgets/text-button.slint:97-104</code> (hover/focus-only border for normal size)</td></tr>
+  <tr><td>Dialog buttons always-bordered (the #700 treatment)</td><td>measured</td>
+      <td>pixel crop of <code>widget-catalogue-1.0-1000.png</code>; source <code>text-button.slint:97-104</code> (cta/compact always-on)</td></tr>
+  <tr><td>Toolbar SegmentedControl focus ring on a segment</td><td>measured</td>
+      <td>pixel crop of <code>status-panel-1.0-1000.png</code></td></tr>
+  <tr><td>Alarm window's row shape and affordances</td><td>measured</td>
+      <td>pixel crop of <code>alarm-window-1.0-600.png</code>; the fold dropping task-anchored payloads: <code>src/presentation.rs:3476-3506</code></td></tr>
+  <tr><td>Nested-overlay dead band right-press absorbed</td><td>approximated from source</td>
+      <td>transient pointer state, no golden; <code>ui/widgets/anchored-overlay.slint:345-349</code> (clicked-only) vs <code>:174-177</code> (underlay right-down)</td></tr>
+  <tr><td>Habit edit form postures (deleted/archived current board)</td><td>approximated from source</td>
+      <td>transient form state, no golden; <code>src/presentation.rs:10060-10099</code> + tests at <code>:13920</code>/<code>:13958</code></td></tr>
+  <tr><td>Orphan-strip / transient-notice / single-board-picker alternatives</td><td>HTML approximation</td>
+      <td>proposals — no widget exists to render</td></tr>
+  <tr><td>Browser rendering of borders/corners</td><td>approximated</td>
+      <td>differs from Skia/Slint by up to half a pixel on curves</td></tr>
+</table>
+
+<p class="meta">End of sheet — branch <code>design/batch-needs-design-rulings-2026-12-16</code>,
+2026-12-16. Mockups only: no implementation, no golden re-baselines, nothing approved until the
+operator rules.</p>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var dark = document.getElementById("btn-dark");
+    var light = document.getElementById("btn-light");
+    function pick(name) {
+      root.dataset.palette = name;
+      dark.setAttribute("aria-pressed", String(name === "dark"));
+      light.setAttribute("aria-pressed", String(name === "light"));
+    }
+    dark.addEventListener("click", function () { pick("dark"); });
+    light.addEventListener("click", function () { pick("light"); });
+    pick(location.hash === "#light" ? "light" : "dark");
+  })();
+</script>
+</body>
+</html>
