@@ -299,3 +299,54 @@ async fn cli_update_board_unchanged_target_is_the_no_op() {
 
     assert_eq!(list_titles(&config, &first).await, vec!["water"]);
 }
+
+/// The D6 pin (emergent sequencing, kept per plan §8 Q-2's
+/// recommendation): the `--before` neighbour resolves against the
+/// habit's NEW board after the same invocation's board move — a
+/// neighbour on the target board moves AND places in one invocation;
+/// a neighbour still on the old board reads `MoveNeighbourMismatch`
+/// typed (the #1356 per-section law).
+#[tokio::test]
+async fn cli_update_board_and_before_place_within_the_target_board() {
+    let dir = tempdir();
+    let (config, ids) = seeded_boards(
+        dir.path(),
+        "board-and-before.db",
+        &["first", "second", "third"],
+    )
+    .await;
+    let [first, second, third]: [String; 3] = ids.try_into().expect("three boards");
+    add_habit(&config, "moved", &first).await;
+    add_habit(&config, "stay", &first).await;
+    add_habit(&config, "legacy", &first).await;
+    add_habit(&config, "peer", &second).await;
+
+    let placed = run_one(
+        &config,
+        parse(&[
+            "habits", "update", "moved", "--board", &second, "--before", "peer",
+        ]),
+    )
+    .await
+    .expect("the move-and-place invocation");
+    let habits::HabitOutcome::Updated(HabitUpdateReceipt { changed: true, .. }) = &placed else {
+        panic!("the move-and-place receipt: {placed:?}");
+    };
+    assert_eq!(list_titles(&config, &second).await, vec!["moved", "peer"]);
+    assert_eq!(list_titles(&config, &first).await, vec!["stay", "legacy"]);
+
+    // The old-board neighbour: the neighbour must live on the habit's
+    // (new) board — the per-section reorder grammar refuses typed.
+    let err = run_one(
+        &config,
+        parse(&[
+            "habits", "update", "stay", "--board", &third, "--before", "legacy",
+        ]),
+    )
+    .await
+    .expect_err("an old-board neighbour refuses");
+    assert!(
+        matches!(err, CommandError::MoveNeighbourMismatch { .. }),
+        "{err:?}"
+    );
+}
