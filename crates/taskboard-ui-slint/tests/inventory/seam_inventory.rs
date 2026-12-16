@@ -590,6 +590,9 @@ const SEAM_INVENTORY: &[&str] = &[
     "toolbar_switcher_today_clicked",
     "track_entries_dismiss_requested",
     "track_entry_delete_clicked",
+    // The reopen affordance's seam (the time-storage round's C4-1):
+    // the delete twin's callback, window-level spelling.
+    "track_entry_reopen_clicked",
     "track_entry_row_activated",
     "track_form_add_requested",
     "track_form_commit_requested",

@@ -2486,6 +2486,11 @@ pub struct TrackEntryRow {
     pub spent: String,
     /// `end.is_none()` — the running mark bit (the status dot).
     pub running: bool,
+    /// `end.is_some()` — the closed-row reopen affordance bit (the
+    /// time-storage round's C4-2): exactly the population the engine's
+    /// reopen accepts, derived from the row's stored state — never a
+    /// callback, a projection push only (the dumb-client law).
+    pub reopenable: bool,
 }
 
 /// The subject's entry rows in display order (D-TS3): **newest-first**,
@@ -2530,6 +2535,7 @@ pub fn track_entry_rows(
                 },
                 spent: tracked_total_phrase(&part_total(entry.duration(now))),
                 running: entry.is_open(),
+                reopenable: !entry.is_open(),
             };
             (entry, row)
         })

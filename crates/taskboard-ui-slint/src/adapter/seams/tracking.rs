@@ -128,6 +128,27 @@ pub(in crate::adapter) fn install_tracking_seams(
 
     });
 
+    // The reopen control (the time-storage round's C4-1): the armed
+    // delete's placement sibling, NOT its two-step grammar — a reopen
+    // is constructive (nothing is destroyed), so one activation
+    // dispatches. The id resolves through the delete's same mirror law
+    // (the adapter holds the id; a refresh that dropped the row makes
+    // the pushed index stale → return, nothing dispatches — the
+    // US-1/S2 escape).
+    install_seam!(window: window.on_track_entry_reopen_clicked, adapter: adapter; // slint: track-entry-reopen-clicked
+    bind mut (a, window), args (index), {        let Some(entry) = a
+        .tables
+        .track_entries
+        .get(usize::try_from(index).unwrap_or(usize::MAX))
+        .copied()
+    else {
+        return; // a stale index
+    };
+    a.track_entry_target = Some(entry);
+    a.route(&window, ActionId::TaskTrackEntryReopen);
+
+    });
+
     // The add seam (D-TS4): opens the unseeded form over the subject;
     // the seeding lands in the same window as row-activation's.
     install_seam!(window: window.on_track_form_add_requested, adapter: adapter; // slint: track-form-add-requested

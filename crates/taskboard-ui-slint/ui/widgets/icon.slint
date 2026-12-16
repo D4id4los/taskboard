@@ -82,6 +82,11 @@ export enum IconKind {
     // The period-start affordance (#1430, US-12/S3): the alarm clock —
     // the period's start-of-day fire semantics (the alarm family).
     alarm-clock,
+    // The reopen affordance (the time-storage round's chunk 4, C4-1):
+    // a rotate-ccw arrow — deliberately NOT the history clock (that is
+    // the entries-overlay opener's glyph; F1 was exactly a shared-icon
+    // bug).
+    reopen,
     // The priority/level indicator dot (#1692): a filled circle tinted
     // via DropdownTone in importance/urgency dropdown rows.
     dot,
@@ -132,6 +137,7 @@ export component Icon inherits Image {
         : kind == IconKind.archive              ? @image-url("../assets/icons/archive.svg")
         : kind == IconKind.calendar-days        ? @image-url("../assets/icons/calendar-days.svg")
         : kind == IconKind.alarm-clock          ? @image-url("../assets/icons/alarm-clock.svg")
+        : kind == IconKind.reopen               ? @image-url("../assets/icons/rotate-ccw.svg")
         : kind == IconKind.dot                  ? @image-url("../assets/icons/dot.svg")
         // The `none` sentinel's loud arm: never mounted by MenuRow
         // (the slot collapses), so a hit here is a caller bug — shout.

@@ -1614,7 +1614,11 @@ pub(crate) fn route_consumes(id: ActionId) -> OneShotSet {
         A::TaskTrackEntryAdjust => OneShotSet::default()
             .track_entry_target()
             .track_entry_draft(),
-        A::TaskTrackEntryDelete => OneShotSet::default().track_entry_target(),
+        // The delete confirm and the reopen dispatch consume the same
+        // one-shot target (the id-mirror law's two verbs).
+        A::TaskTrackEntryDelete | A::TaskTrackEntryReopen => {
+            OneShotSet::default().track_entry_target()
+        }
         A::PlanBeginPlace | A::PlanBoxEarlier | A::PlanBoxLater | A::PlanRemoveBox => {
             OneShotSet::default().plan_target()
         }
@@ -2198,6 +2202,16 @@ impl ActionRouter {
             }
             ActionId::TaskTrackEntryDelete => match ctx.track_entry_target {
                 Some(id) => DispatchOutcome::Command(StateCommand::DeleteTimeEntry { id }),
+                None => DispatchOutcome::NoTarget,
+            },
+            // The reopen twin (the time-storage round's C4-1): the
+            // one-shot target routes the domain verb — the delete arm's
+            // shape. Already-open/unknown-id targets never surface here
+            // (the control renders on closed rows only; the id resolves
+            // before dispatch) — the engine's typed no-op laws remain
+            // the sync-race backstop.
+            ActionId::TaskTrackEntryReopen => match ctx.track_entry_target {
+                Some(id) => DispatchOutcome::Command(StateCommand::ReopenTimeEntry { id }),
                 None => DispatchOutcome::NoTarget,
             },
             ActionId::TaskTrackEntryDismiss => {

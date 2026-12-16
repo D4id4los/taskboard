@@ -538,6 +538,12 @@ pub enum ActionId {
     /// The armed delete's confirm: routes `DeleteTimeEntry` from the
     /// row's one-shot target (`NoTarget` without one).
     TaskTrackEntryDelete,
+    /// The closed row's reopen verb (the time-storage round's C4-1,
+    /// Q1-A): the armed delete's placement sibling — one activation
+    /// dispatches (a reopen is constructive, the D-TS5 armed-confirm
+    /// grammar stays destructive-only). Routes `ReopenTimeEntry` from
+    /// the row's one-shot target (`NoTarget` without one).
+    TaskTrackEntryReopen,
     /// The overlay's Escape ladder (D-TS2): a view intent resolved
     /// against the current flow (form → list; list → close; a
     /// focused field's Insert disengages first — the adapter reads
@@ -973,6 +979,7 @@ impl ActionId {
             Self::TaskTrackEntryLog => "task.track-entry-log",
             Self::TaskTrackEntryAdjust => "task.track-entry-adjust",
             Self::TaskTrackEntryDelete => "task.track-entry-delete",
+            Self::TaskTrackEntryReopen => "task.track-entry-reopen",
             Self::TaskTrackEntryDismiss => "task.track-entry-dismiss",
             Self::FocusModeToggle => "focus.toggle",
             Self::HabitLog => "habit.log",
@@ -2396,6 +2403,19 @@ pub const REGISTRY: &[ActionEntry] = &[
         description: "Deletes the armed entry row (not undoable — the confirm is the affordance).",
         menu_group: None,
     },
+    // The reopen verb (the time-storage round's C4-1, Q1-A): the
+    // closed row's own control (pointer-driven with walk stops, the
+    // family's D-P13 posture — no preset chord).
+    ActionEntry {
+        id: ActionId::TaskTrackEntryReopen,
+        label: "Reopen time entry",
+        contexts: &[ContextId::TrackEntries],
+        category: Category::Task,
+        enabled: true,
+        menu_rank: 235,
+        description: "Reopens the closed entry row: its end clears and it becomes the running timer.",
+        menu_group: None,
+    },
     ActionEntry {
         id: ActionId::TaskTrackEntryDismiss,
         label: "Dismiss entries overlay",
@@ -3438,6 +3458,7 @@ mod tests {
             ActionId::TaskTrackEntryLog,
             ActionId::TaskTrackEntryAdjust,
             ActionId::TaskTrackEntryDelete,
+            ActionId::TaskTrackEntryReopen,
             ActionId::TaskTrackEntryDismiss,
             ActionId::FocusModeToggle,
             ActionId::HabitLog,

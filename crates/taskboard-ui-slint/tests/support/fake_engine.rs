@@ -62,6 +62,17 @@ enum UndoFace {
     /// A habit reorder's pre-move section order (#1198 chunk A1 D1;
     /// the domain's inverse suite owns undo semantics).
     ReorderedSections(Vec<(taskboard_domain::HabitId, i64)>),
+    /// A reopened time entry's pre-image face (the reopen journeys'
+    /// continuity, US-4/S2): the end/stamp legs the undo restores.
+    /// Fixture continuity, never an oracle — the domain undo suite
+    /// (`undo/tests.rs::undo_of_a_reopen_restores_the_closed_row_exactly`)
+    /// owns the restore semantics.
+    ReopenedTimeEntry {
+        id: taskboard_domain::TimeEntryId,
+        end: Option<chrono::DateTime<chrono::Utc>>,
+        updated_at: chrono::DateTime<chrono::Utc>,
+        end_stamp: Option<taskboard_domain::tracking::FieldStamp>,
+    },
     /// A board edit's field face (the wave-1 edit verbs).
     BoardEdited(BoardEditFace),
     /// A deleted board's subtree face (the wave-1 delete verb).
@@ -1000,6 +1011,21 @@ impl FakeEngine {
                                 }
                             }
                         }
+                        // The reopen's undo face (US-4/S2): the
+                        // pre-image restores the closed row's stamped
+                        // end.
+                        Some(UndoFace::ReopenedTimeEntry {
+                            id,
+                            end,
+                            updated_at,
+                            end_stamp,
+                        }) => {
+                            if let Some(entry) = state.tracking.entries.get_mut(&id) {
+                                entry.end = end;
+                                entry.updated_at = updated_at;
+                                entry.end_stamp = end_stamp;
+                            }
+                        }
                         // The wave-1 board faces (#357/#980): the
                         // inverse applies the `before` half; the popped
                         // face joins the redoable stack (the replay
@@ -1147,6 +1173,24 @@ impl FakeEngine {
                             entry.end = Some(now);
                             entry.updated_at = now;
                         }
+                    }
+                }
+                // The reopen verb's continuity (the time-storage
+                // round's reopen journeys, US-1/S5 + US-4/S2): the end
+                // clears and the pre-image face lands on the ledger —
+                // fixture continuity, never an oracle (the domain undo
+                // suite owns the restore semantics).
+                StateCommand::ReopenTimeEntry { id } => {
+                    if let Some(entry) = state.tracking.entries.get_mut(&id) {
+                        let face = UndoFace::ReopenedTimeEntry {
+                            id,
+                            end: entry.end,
+                            updated_at: entry.updated_at,
+                            end_stamp: entry.end_stamp.clone(),
+                        };
+                        entry.end = None;
+                        entry.updated_at = chrono::Utc::now();
+                        self.ledger.push(face);
                     }
                 }
                 StateCommand::LogHabit { habit } => {

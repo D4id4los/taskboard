@@ -2989,6 +2989,7 @@ fn push_task_detail(
             }),
             spent: SharedString::from(row.spent.clone()),
             running: row.running,
+            reopenable: row.reopenable,
         })
         .collect();
     // The overlay's open flag reads the active track flow in the
