@@ -594,8 +594,9 @@ keymap-bound actions (the census `settings.knob_set` precedent).
 - [ ] Every P1 story's journey completes end-to-end including escapes
 - [ ] Walkthrough protocol executed at stage 3; findings resolved or homed
 - [ ] All matrix absences carry rulings; census updated
-- [ ] Non-goals filed as backlog issues (none new this round: the
-      remaining open item is Q6 itself, tracked on #701; the rest
+- [ ] Non-goals filed as backlog issues (none new this round: all six
+      rulings R-1..R-6 are closed — Decisions 23–24 — and the only
+      pending gate is the operator's acceptance of this plan; the rest
       reference existing homes)
 
 ## 10. Numbered ruling questions — ALL RULED (Decisions 23–24, 2026-12-16)
