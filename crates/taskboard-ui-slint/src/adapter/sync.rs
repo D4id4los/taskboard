@@ -11,6 +11,7 @@ use taskboard_domain::{AppState, StateCommand};
 
 use super::Adapter;
 use super::IndependentPopover;
+use super::Notice;
 use super::settings_vm::to_stroke;
 use super::{FocusHandover, FocusOrigin, FocusSeam, MenuAnchor, OriginAnchor};
 use crate::actions::{ActionId, ContextId, REGISTRY};
@@ -980,6 +981,50 @@ impl Adapter {
         drop(state);
         self.pause_start_text = start;
         self.pause_through_text = through;
+    }
+
+    /// The STARTS mirror's commit-time staging (the time-storage
+    /// round's C4-3) — ONE home for both pause-commit seams: the
+    /// shared strict parse, then the past-start draft gate carrying
+    /// the engine's D-e5 unchanged-start exception verbatim
+    /// ([`crate::presentation::pause_start_draft_legal`] — the gate
+    /// must agree with the engine it preempts, or the seeded aged
+    /// start of a standing pause could never re-commit). `Ok(staged)`
+    /// stages (`None` = today, the ruled default); `Err(())` armed the
+    /// typed notice — the caller holds the editor open with the draft
+    /// intact and dispatches nothing (the refusal is not a dismissal).
+    pub(in crate::adapter) fn stage_pause_start(
+        &mut self,
+        window: &AppWindow,
+        stored_span: Option<&taskboard_domain::habit::PauseSpan>,
+    ) -> Result<Option<chrono::NaiveDate>, ()> {
+        let staged = match crate::presentation::parse_pause_start_text(&self.pause_start_text) {
+            Some(crate::presentation::PauseStartStaging::Today) => None,
+            Some(crate::presentation::PauseStartStaging::Staged(date)) => Some(date),
+            None => {
+                self.arm_pause_draft_notice(window);
+                return Err(());
+            }
+        };
+        let day = self.calendar();
+        let today = day.today(self.day_ctx().now);
+        let stored_from = stored_span.map(|span| day.calendar_date(span.from));
+        if !crate::presentation::pause_start_draft_legal(staged, stored_from, today) {
+            self.arm_pause_draft_notice(window);
+            return Err(());
+        }
+        Ok(staged)
+    }
+
+    /// The pause-commit draft gates' shared typed notice (the
+    /// quota-validity posture): one arm, pushed; the editor stays
+    /// open — the refusal is not a dismissal.
+    fn arm_pause_draft_notice(&mut self, window: &AppWindow) {
+        self.notice = Some(Notice {
+            text: crate::presentation::habit_pause_invalid_phrase(),
+            until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,
+        });
+        self.push_notice(window);
     }
 
     /// The timer setter's take-over dismissal (r4 D33's dismissal

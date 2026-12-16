@@ -173,32 +173,20 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
         return;
     };
     // The START leg (the time-storage round's C4-3): the mirror is
-    // the trust boundary — the shared strict parse (an empty field
-    // plans today, None = the ruled default); an unparseable start
-    // refuses the commit (the through field's law verbatim). The
-    // past-start draft gate (C4-3's prevention choice) refuses typed
-    // and holds the editor open with the draft intact; the engine's
-    // `PauseStartInThePast` remains the authority across a rollover.
-    let Some(staging) = crate::presentation::parse_pause_start_text(&a.pause_start_text) else {
-        a.notice = Some(crate::adapter::Notice {
-            text: crate::presentation::habit_pause_invalid_phrase(),
-            until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,
-        });
-        a.push_notice(&window);
+    // the trust boundary — the shared staging gate (an empty field
+    // plans today; the engine's D-e5 unchanged-start exception keeps
+    // the seeded aged start of a standing pause legal). A refusal
+    // arms typed and holds the editor open with the draft intact.
+    let stored_span = {
+        let state = a.state.load();
+        a.series_target
+            .and_then(|task| state.tasks.get(&task))
+            .and_then(|row| row.recur.as_ref())
+            .and_then(|rule| rule.pause_span.as_deref().cloned())
+    };
+    let Ok(staged) = a.stage_pause_start(&window, stored_span.as_ref()) else {
         return;
     };
-    let staged = match staging {
-        crate::presentation::PauseStartStaging::Today => None,
-        crate::presentation::PauseStartStaging::Staged(date) => Some(date),
-    };
-    if staged.is_some_and(|start| start < a.calendar().today(a.day_ctx().now)) {
-        a.notice = Some(crate::adapter::Notice {
-            text: crate::presentation::habit_pause_invalid_phrase(),
-            until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,
-        });
-        a.push_notice(&window);
-        return;
-    }
     a.pause_draft = Some(date);
     a.pause_start_draft = staged;
     a.recur_pause_open = false;

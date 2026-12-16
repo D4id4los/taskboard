@@ -2094,6 +2094,26 @@ pub fn parse_pause_start_text(text: &str) -> Option<PauseStartStaging> {
     }
 }
 
+/// The pause-start draft gate's decision (the time-storage round's
+/// C4-3 + the engine's D-e5 unchanged-start exception, `validate_pause`'s
+/// `stored_from_matches` law — the picker's gate must agree with the
+/// engine it preempts): today and the future stage freely; a past date
+/// is legal ONLY as the stored span's own from-date (the aged-start
+/// extension — the seeded field of a standing pause), any other past
+/// date backdates and refuses.
+#[must_use]
+pub fn pause_start_draft_legal(
+    staged: Option<chrono::NaiveDate>,
+    stored_from_date: Option<chrono::NaiveDate>,
+    today: chrono::NaiveDate,
+) -> bool {
+    match staged {
+        None => true,
+        Some(start) if start >= today => true,
+        Some(start) => stored_from_date == Some(start),
+    }
+}
+
 /// The recurring badge's typed parts (DR-6/4, D-S7): the domain's
 /// next-occurrence law, displayed. `next: None` renders the
 /// pattern-only badge (the series' last head — the `Until` bound
@@ -14072,5 +14092,42 @@ mod audio_posture_tests {
         assert!(!audio_test_chime_enabled(AudioPosture::Gated {
             reason: AudioGateReason::SinkChoice
         }));
+    }
+}
+
+#[cfg(test)]
+mod pause_start_gate_tests {
+    use super::pause_start_draft_legal;
+
+    /// The gate's decision table (the time-storage round's C4-3 plus
+    /// the engine's D-e5 unchanged-start exception — the
+    /// `validate_pause` law's picker-side mirror): today and the
+    /// future stage freely, a past date is legal only as the stored
+    /// span's own from-date (the aged-start extension), and any other
+    /// past date backdates and refuses.
+    #[test]
+    fn the_start_gate_keeps_the_unchanged_aged_start_legal() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 16).expect("valid date");
+        let aged = today - chrono::Duration::days(3);
+        let other_past = today - chrono::Duration::days(9);
+        let future = today + chrono::Duration::days(7);
+        // An empty field plans today (the ruled default — always legal).
+        assert!(pause_start_draft_legal(None, None, today));
+        // Today and the future stage freely (no stored span needed).
+        assert!(pause_start_draft_legal(Some(today), None, today));
+        assert!(pause_start_draft_legal(Some(future), None, today));
+        // The aged-start extension: a past date equal to the stored
+        // span's from-date is the engine's own legal edit.
+        assert!(pause_start_draft_legal(Some(aged), Some(aged), today));
+        // A different past date backdates — refused with or without a
+        // stored span.
+        assert!(!pause_start_draft_legal(
+            Some(other_past),
+            Some(aged),
+            today
+        ));
+        assert!(!pause_start_draft_legal(Some(other_past), None, today));
+        // A past date on a span-less row: nothing makes it legal.
+        assert!(!pause_start_draft_legal(Some(aged), None, today));
     }
 }

@@ -215,34 +215,19 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
         return; // an unparseable draft dispatches nothing
     };
     // The START leg (the time-storage round's C4-3): the mirror is
-    // the trust boundary — the shared strict parse (an empty field
-    // plans today, None = the ruled default); an unparseable start
-    // refuses the commit (the through field's law verbatim).
-    let Some(staging) = crate::presentation::parse_pause_start_text(&a.pause_start_text) else {
-        a.notice = Some(crate::adapter::Notice {
-            text: crate::presentation::habit_pause_invalid_phrase(),
-            until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,
-        });
-        a.push_notice(&window);
+    // the trust boundary — the shared staging gate (an empty field
+    // plans today; the engine's D-e5 unchanged-start exception keeps
+    // the seeded aged start of a standing pause legal). A refusal
+    // arms typed and holds the editor open with the draft intact.
+    let stored_span = {
+        let state = a.state.load();
+        a.habit_pause_target
+            .and_then(|habit| state.habits.habits.get(&habit))
+            .and_then(|row| row.pause_span.clone())
+    };
+    let Ok(staged) = a.stage_pause_start(&window, stored_span.as_ref()) else {
         return;
     };
-    let staged = match staging {
-        crate::presentation::PauseStartStaging::Today => None,
-        crate::presentation::PauseStartStaging::Staged(date) => Some(date),
-    };
-    // The past-start draft gate (C4-3's prevention choice, the
-    // through-date gate's mirror): the picker refuses the commit
-    // typed, the editor stays open with the draft intact (the
-    // refusal is not a dismissal) — the engine's
-    // `PauseStartInThePast` remains the authority across a rollover.
-    if staged.is_some_and(|start| start < a.calendar().today(a.day_ctx().now)) {
-        a.notice = Some(crate::adapter::Notice {
-            text: crate::presentation::habit_pause_invalid_phrase(),
-            until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,
-        });
-        a.push_notice(&window);
-        return;
-    }
     // The draft gate (US-2/S2's escape leg; the quota-validity
     // posture): a through-date before today covers nothing and reads
     // as a stale badge — the draft is refused here (typed notice, the
