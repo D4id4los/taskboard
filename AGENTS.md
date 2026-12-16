@@ -270,6 +270,32 @@ implementation specs into the root directory or source folders.
     a category label (`architecture`, `refactoring`, `testing`,
     `performance`, `ui`, `dx`, `ci`, `security`, `documentation`, ...)
     and, when a priority is known, `p1`/`p2`/`p3`.
+  - **Uniform categorisation — every open issue (operator ruling
+    2026-12-16):** each issue carries exactly one label of each kind
+    below, at filing time (the filer applies it) and after any triage:
+
+    | Kind | Labels | Rule |
+    |---|---|---|
+    | Queue | `backlog` | every issue that is not a flaky test |
+    | Category | one or more of `architecture`, `refactoring`, `testing`, `performance`, `ui`, `dx`, `ci`, `security`, `documentation`, `bug`, `enhancement`, `accessibility`, `storage`, `sync`, `reliability`, `observability`, `scaling`, `design`, `chore` | what the work *is*, not where the report came from |
+    | Priority | `p1` / `p2` / `p3` | p1: data loss, crash, severe workflow blocker; p2: broken interaction, wrong state, data-integrity or sync risk, serious layout or a11y defect, multi-view systemic bug; p3: localized polish, minor inconsistency, low-impact ergonomics |
+    | Effort | `effort:low` / `effort:medium` / `effort:high` | low: about one small PR, one localized chunk; medium: 1–3 chunks or a focused change across layers; high: multi-wave, a new crate/connector/platform/capability |
+    | Scope | `scope:existing` / `scope:new` | new: the work ADDS a capability that does not exist today (a new surface, verb, harness capability, lane); existing: polish, bugfix, cleanup, or improvement of something that already runs — test coverage of existing screens is existing |
+
+    Flaky tests are the one exception: exactly `flaky-test` +
+    `watchlist` + `testing` (the watchlist pass classifies them; no
+    queue/priority/effort/scope labels). Three optional labels sit on
+    top of a complete set: `needs-design` (a UX ruling or an
+    architecture decision by the operator is required BEFORE
+    implementation — never for a clear bug with an obvious fix),
+    `under-watch` (accepted end state: monitored, re-triage on
+    recurrence, close after a clean window), and `watchlist` (a
+    review-cadence item that is not a flaky test). Use existing labels
+    only; never create one to fit an issue. The target steady state:
+    the only open issues are `under-watch`, `watchlist`, or
+    `scope:new`; everything else is work to be scheduled. A stale
+    issue whose condition has resolved is closed with the evidence,
+    not relabelled.
   - Milestones (`vX.Y.Z`) are the "when": assign one only when a
     decision has been made to schedule the work; issues without a
     milestone are the unscheduled queue.
