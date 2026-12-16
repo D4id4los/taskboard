@@ -11,6 +11,9 @@ Rules:
   needed, never plain `--force`) and open the PR, then stop. Do not watch
   checks, merge, comment on or close issues, or remove the worktree —
   the dispatcher owns all of that. [src: docs/agent_dispatch.org §2]
+- Never run `cargo mutants`: mutation testing belongs to dedicated
+  mutation-testing chunks or issue work only; a plan's mutation
+  section is a hand-off note, not your deliverable. [src: AGENTS.md §10]
 - Do not re-run a command whose evidence block you hold, and do not
   re-read a document the digest summarises, unless you doubt a specific
   result — then name the doubt and re-run that one thing.

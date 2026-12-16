@@ -509,6 +509,20 @@ For scoped local runs on `cargo-mutants` 27.1.0, always pair
 cannot exclude `StructField` mutants and `$`-anchored patterns miss
 `FnValue`; see `docs/testing_strategy.org` §13, #1739).
 
+**Mutations only in dedicated mutation work (operator ruling 2026-12-16):**
+implementation and review agents never run `cargo mutants` — no shards,
+however small or "quick", in stage 2 or stage 3. Mutation testing is a
+test-suite quality tool, not a requirement for any feature: it runs only
+in a dedicated mutation-testing chunk (a dispatch chunk whose deliverable
+is mutation results) or dedicated mutation-testing issue work (the
+sweeps, the accept-list triage, the lane work under the `mutation`/
+`flaky-test` labels). Reason: runs are long and edge-case-heavy (filter
+spelling, in-place trees, poisoned target dirs); implementers stall on
+them (#1766 chunk 4, 2026-12-16). A plan's mutation section is a hand-off
+note for such a chunk, not a stage-2/3 deliverable; `cargo mutants
+--list` (a listing, not a run) stays allowed for accept-list coordinates.
+CI's mutation lane is unchanged.
+
 The coverage gate is the CI-identical three-command sequence (not the
 monolithic `cargo llvm-cov --workspace`): the quarantine step drops torn
 profraws from legitimately SIGKILLed instrumented children before the

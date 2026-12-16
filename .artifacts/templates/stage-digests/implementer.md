@@ -13,6 +13,9 @@ Rules:
   [src: AGENTS.md §10]
 - No coverage trio locally; CI's Code Coverage job is the oracle.
   [src: docs/agent_dispatch.org §2]
+- Never run `cargo mutants`: mutation testing belongs to dedicated
+  mutation-testing chunks or issue work only; a plan's mutation
+  section is a hand-off note, not your deliverable. [src: AGENTS.md §10]
 - Set `CARGO_TARGET_DIR=/var/tmp/taskboard-target/<branch-slug>`
   explicitly (a slash in the branch name becomes `-`). [src: AGENTS.md §8]
 - TDD: write or flip the test first, see it fail for the expected reason,
