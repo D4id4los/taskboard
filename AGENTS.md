@@ -276,7 +276,8 @@ implementation specs into the root directory or source folders.
   - Closing an issue as completed **is** the archive — do not delete
     issues, and do not reopen closed ones without new information.
   - **Flaky tests**: record each observation as a comment on an issue
-    labelled `flaky-test` + `watchlist` (one issue per distinct test).
+    labelled `flaky-test` + `watchlist` + `testing` (one issue per
+    distinct test; these three are its complete label set).
     Never fix flaky tests opportunistically inside unrelated work;
     triage them in a dedicated pass over that label query.
 
