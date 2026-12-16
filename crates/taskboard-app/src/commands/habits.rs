@@ -119,6 +119,9 @@ pub enum HabitsInvocation {
         title: Option<String>,
         /// New target.
         target: Option<TargetPick>,
+        /// The board-move edit (#1766 R-3): the target board; `None`
+        /// = untouched.
+        board: Option<taskboard_domain::BoardId>,
         /// The chip's edit.
         at: Option<AnchorEdit>,
         /// The description's edit (`none` clears via `Some("")`).
@@ -232,6 +235,7 @@ pub fn collapse(cmd: HabitsCmd) -> HabitsInvocation {
             daily,
             weekly,
             monthly,
+            board,
             at,
             description,
             day,
@@ -246,6 +250,7 @@ pub fn collapse(cmd: HabitsCmd) -> HabitsInvocation {
             habit,
             title,
             target: TargetPick::pick(daily, weekly, monthly),
+            board,
             at,
             description,
             day,
@@ -445,6 +450,7 @@ pub async fn run_on(
             habit,
             title,
             target,
+            board,
             at,
             description,
             day,
@@ -464,6 +470,7 @@ pub async fn run_on(
                     &habit,
                     title,
                     target,
+                    board,
                     at,
                     description,
                     day,
@@ -776,6 +783,7 @@ pub async fn update_on(
     selector: &str,
     title: Option<String>,
     target: Option<TargetPick>,
+    board: Option<taskboard_domain::BoardId>,
     at: Option<AnchorEdit>,
     description: Option<String>,
     day: Option<DayEdit>,
@@ -802,9 +810,11 @@ pub async fn update_on(
             SeamEdit::Link(series) => Some(series),
             SeamEdit::Unlink => None,
         }),
-        // Chunk-1 compile carrier (#1766 CC-1): chunk 5 routes the real
-        // `--board` flag into this leg.
-        board: None,
+        // The board-move edit (#1766 R-3): the move rides the same
+        // one-save mask as every other leg; `None` = untouched. The
+        // placement refusal lives ahead of the dispatch (chunk 5 D2);
+        // the engine's guard is the race backstop.
+        board,
     };
     let mut mask_hit = false;
     match app
@@ -2071,6 +2081,7 @@ mod engine_seam_tests {
             None,
             None,
             None,
+            None,
         )
         .await
         .expect("the update lands");
@@ -2079,6 +2090,7 @@ mod engine_seam_tests {
         let reorder = update_on(
             &fixture.app,
             "water daily",
+            None,
             None,
             None,
             None,
@@ -2099,6 +2111,7 @@ mod engine_seam_tests {
             &fixture.app,
             "water daily",
             Some("water daily".to_owned()),
+            None,
             None,
             None,
             None,
@@ -2134,17 +2147,18 @@ mod engine_seam_tests {
         let receipt = update_on(
             &fixture.app,
             "a",
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some("b".to_owned()),
-            None,
-            None,
-            None,
+            None,                 // title
+            None,                 // target
+            None,                 // board
+            None,                 // at
+            None,                 // description
+            None,                 // day
+            None,                 // order
+            None,                 // before
+            Some("b".to_owned()), // after
+            None,                 // continued_from
+            None,                 // days
+            None,                 // reminder
         )
         .await
         .expect("the dense adjacent move");
@@ -2185,6 +2199,7 @@ mod engine_seam_tests {
             "a",
             None,                 // title
             None,                 // target
+            None,                 // board
             None,                 // at
             None,                 // description
             None,                 // day

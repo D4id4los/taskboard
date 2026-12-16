@@ -1759,6 +1759,11 @@ pub enum HabitsCmd {
             value_parser = parse_quota_flag
         )]
         monthly: Option<u32>,
+        /// Target board (uuid); the habit's current board when
+        /// omitted (untouched). The move rides the same one-save
+        /// mask as every other edit leg (#1766 R-3).
+        #[arg(long, value_parser = parse_board_id)]
+        board: Option<taskboard_domain::BoardId>,
         /// New anchor chip (`HH:MM[:SS]`), or `none` to clear it.
         #[arg(long, value_parser = parse_anchor_edit)]
         at: Option<AnchorEdit>,
