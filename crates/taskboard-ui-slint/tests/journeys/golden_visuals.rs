@@ -1183,10 +1183,17 @@ fn capture_light(
     frame: impl FnOnce(&mut SlintDriver, &taskboard_ui_slint::UiHandle),
     regen: bool,
 ) {
+    let mut settings = light_settings(scale);
+    // The settings cells' divergence twin (D-c11): the light corpus
+    // shows the same furniture as the dark — other surfaces are
+    // unaffected (their `general` stays the default).
+    if surface == "settings" {
+        settings.general = divergence_general();
+    }
     capture_golden(
         driver,
         state,
-        light_settings(scale),
+        settings,
         frame,
         &GoldenMeta {
             fixture: fixture_note,
@@ -1372,14 +1379,17 @@ fn the_settings_light_golden_holds() {
             let state = Arc::new(ArcSwap::from_pointee(
                 fixture::golden_state_enriched_at(fixture::PINNED_NOW).1,
             ));
+            // The light twin carries the SAME divergence fixture as
+            // the dark corpus (D-c11: both palettes show the
+            // furniture; the tokens re-resolve per palette).
             capture_light(
                 driver,
                 state,
                 "settings",
                 1.0,
                 1000,
-                "golden_state_enriched_at(PINNED_NOW)",
-                "settings view; the theme row + scale row; the light palette (#1437 D7 subset)",
+                "golden_state_enriched_at(PINNED_NOW) + the divergence general fixture",
+                "settings view; the roam rows' divergence furniture + the banner; the light palette (#1437 D7 subset; dark twin: settings-1.0-1000)",
                 |driver, handle| {
                     handle.dispatch_action(taskboard_ui_slint::actions::ActionId::AppSettings);
                     driver.advance_time(0);
@@ -1951,7 +1961,7 @@ fn finish_gap_golden(
         (width, HEIGHT),
         "renderer-presence contract at the {label} golden"
     );
-    let path = gap_golden_path(surface, width);
+    let path = gap_golden_path(surface, meta.scale, width);
     if regen {
         let bytes = golden_compare::encode_png(snapshot).expect("encodes");
         std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
@@ -1967,9 +1977,9 @@ fn finish_gap_golden(
         .unwrap_or_else(|error| panic!("golden {} drifted: {error}", path.display()));
 }
 
-fn gap_golden_path(surface: &str, width: u32) -> PathBuf {
+fn gap_golden_path(surface: &str, scale: f64, width: u32) -> PathBuf {
     PathBuf::from(format!(
-        "{}/tests/goldens/{surface}-1.0-{width}.png",
+        "{}/tests/goldens/{surface}-{scale:.1}-{width}.png",
         env!("CARGO_MANIFEST_DIR")
     ))
 }
@@ -2001,7 +2011,7 @@ fn capture_capture_overlay(driver: &mut SlintDriver, width: u32, regen: bool) {
             scale: 1.0,
         },
         width,
-        &gap_golden_path("capture-overlay", width),
+        &gap_golden_path("capture-overlay", 1.0, width),
         regen,
     );
 }
@@ -2056,7 +2066,7 @@ fn capture_action_menu(driver: &mut SlintDriver, width: u32, regen: bool) {
             scale: 1.0,
         },
         width,
-        &gap_golden_path("action-menu", width),
+        &gap_golden_path("action-menu", 1.0, width),
         regen,
     );
 }
@@ -2157,7 +2167,7 @@ fn capture_labels_submenu(driver: &mut SlintDriver, width: u32, regen: bool) {
             scale: 1.0,
         },
         width,
-        &gap_golden_path("labels-submenu", width),
+        &gap_golden_path("labels-submenu", 1.0, width),
         regen,
     );
 }
@@ -2204,7 +2214,7 @@ fn capture_plan_next_day(driver: &mut SlintDriver, width: u32, regen: bool) {
             scale: 1.0,
         },
         width,
-        &gap_golden_path("plan-next-day", width),
+        &gap_golden_path("plan-next-day", 1.0, width),
         regen,
     );
 }
@@ -2265,7 +2275,7 @@ fn capture_review_walk(driver: &mut SlintDriver, width: u32, regen: bool) {
             scale: 1.0,
         },
         width,
-        &gap_golden_path("review-walk", width),
+        &gap_golden_path("review-walk", 1.0, width),
         regen,
     );
 }
@@ -2381,23 +2391,79 @@ fn the_search_palette_goldens_hold_across_the_breakpoints() {
 /// renders one bound row (the Disconnect stop) and one free row (the
 /// picker + Create stops). The request lane stays alive: the mount's
 /// auto-listings and the refresh are answered through it (the
-/// component journeys' `settings_fixture` shape). The bound-Deck
-/// mint, the connector `UiSettings`, and the dance are the shared
-/// legacy staging (`support::legacy_walks` — the #1879 atlas remount
-/// drives the same definitions; only this tail differs).
-fn capture_settings(driver: &mut SlintDriver, width: u32, regen: bool) {
+/// component journeys' `settings_fixture` shape).
+#[allow(clippy::too_many_lines)] // the request/reply dance is the capture's body
+/// The divergence general snapshot (the #701 UI chunk, D-c11): the
+/// mockup §3.1 composition mapped onto real keys — `reminders_enabled`
+/// both-present/differing (fleet "true" over the local "false"),
+/// `day_start_time` both-present/differing (fleet "08:30"),
+/// `due_soon_days` both-present converged (quiet), and `focus_timing`
+/// roaming-only → banner count 2, one sync-active badge, two warning
+/// badges + Adopt picks. The render clock is the capture's frozen pin
+/// (the clock discipline; the goldens embed clock-derived text).
+fn divergence_general() -> taskboard_ui_slint::requests::SettingsSnapshot {
+    use taskboard_domain::RoamingPosture;
+    use taskboard_ui_slint::requests::{RoamingDivergence, SettingsSnapshot};
+    let divergence = |posture, fleet: &str| RoamingDivergence {
+        posture,
+        fleet_value: fleet.to_owned(),
+    };
+    SettingsSnapshot {
+        roaming: [
+            (
+                "reminders_enabled",
+                RoamingPosture::BothPresent { differs: true },
+                "true",
+            ),
+            (
+                "day_start_time",
+                RoamingPosture::BothPresent { differs: true },
+                "08:30",
+            ),
+            (
+                "due_soon_days",
+                RoamingPosture::BothPresent { differs: false },
+                "1",
+            ),
+            ("focus_timing", RoamingPosture::RoamingOnly, "minted"),
+        ]
+        .into_iter()
+        .map(|(name, posture, fleet)| (name.to_owned(), divergence(posture, fleet)))
+        .collect(),
+        ..SettingsSnapshot::default()
+    }
+}
+
+/// The bound-Deck mint, the connector `UiSettings`, and the dance are
+/// the shared legacy staging (`support::legacy_walks` — the #1879
+/// atlas remount drives the same definitions); the divergence
+/// `general` overlay and the caller's scale axis (`base`) are this
+/// binary's own tail (the #701 render review's 0.5 cell).
+#[allow(clippy::too_many_lines)] // the request/reply dance is the capture body
+fn capture_settings(driver: &mut SlintDriver, width: u32, regen: bool, base: &UiSettings) {
     let state = Arc::new(ArcSwap::from_pointee(
         support::legacy_walks::bound_deck_enriched_state(),
     ));
     let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&state));
     let (requests_tx, mut requests_rx) = tokio::sync::mpsc::channel(16);
+    // The divergence fixture (D-c11): the roam rows gain the posture
+    // furniture + the banner mounts. The legacy staging's pinned clock
+    // + connector roster ride the shared mint (the #1879
+    // one-definition law); the caller's scale axis rides last.
+    let settings = UiSettings {
+        general: divergence_general(),
+        ..UiSettings {
+            scale: base.scale,
+            ..support::legacy_walks::connector_settings()
+        }
+    };
     let handle = taskboard_ui_slint::mount(
         Arc::clone(&state),
         dummy_signals(),
         dummy_system(),
         commands,
         requests_tx,
-        support::legacy_walks::connector_settings(),
+        settings,
         detached_health(),
         detached_audio(),
         None,
@@ -2417,9 +2483,9 @@ fn capture_settings(driver: &mut SlintDriver, width: u32, regen: bool) {
         "settings",
         width,
         &GoldenMeta {
-            fixture: "golden_state_enriched_at + bound Deck connection",
-            state: "settings view; connection cards + board roster rows",
-            scale: 1.0,
+            fixture: "golden_state_enriched_at + bound Deck connection + the divergence general fixture",
+            state: "settings view; the roam rows' divergence furniture + the banner; connection cards + board roster rows",
+            scale: f64::from(base.scale.get_f32()),
         },
         regen,
         "settings",
@@ -2430,14 +2496,30 @@ fn capture_settings(driver: &mut SlintDriver, width: u32, regen: bool) {
 /// at the given breakpoint width (the #1242 breakpoint law — the
 /// wave-1 surface's fixture/state at the 600/1500 axes).
 fn run_capture_settings(width: u32) {
+    run_capture_settings_at_scale(width, scale_settings(1.0));
+}
+
+/// The breakpoint runner over a base (the scale axis rides it): the
+/// 1.0 cells are the desktop corpus; the 0.5 cell is the kiosk-scale
+/// reference the #701 render review requires (D-c11).
+fn run_capture_settings_at_scale(width: u32, base: UiSettings) {
     pin_utc_zone();
     let regen = regen_requested();
     support::driver::run(
         DriverOptions {
             headless_renderer: true,
         },
-        move |driver| capture_settings(driver, width, regen),
+        move |driver| capture_settings(driver, width, regen, &base),
     );
+}
+
+/// The kiosk-scale settings cell (#701 D-c11): dark, frozen clock, the
+/// divergence fixture — the operator's render review needs 1.0 AND
+/// 0.5, and no 0.5 settings cell existed.
+#[test]
+fn the_settings_golden_holds_at_half_scale() {
+    run_capture_settings_at_scale(1000, scale_settings(0.5));
+    assert_regen_marker();
 }
 
 #[test]
@@ -2504,7 +2586,7 @@ fn capture_alarm_window(driver: &mut SlintDriver, width: u32, regen: bool) {
     // window parameter: at the mid breakpoint the window opens at its
     // default (content-sized) width — 351px realized, not the 1000
     // axis the sibling breakpoints set (the #1390 law).
-    let path = gap_golden_path("alarm-window", snapshot.width);
+    let path = gap_golden_path("alarm-window", 1.0, snapshot.width);
     if regen {
         let bytes = golden_compare::encode_png(&snapshot).expect("encodes");
         std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
