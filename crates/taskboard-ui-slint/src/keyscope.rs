@@ -147,10 +147,12 @@ pub fn editor_normal_rests(
 /// consume point: `editor_scope_arm` claims them ahead of the
 /// resolver (the strip's ordering is the guard; no second ladder
 /// table). Wired in the resolver's `Unhandled` arm, AFTER the
-/// notification fallback: the D-N1 grammar's letters keep their
-/// ambient claim (#1857's collision is deliberately untouched here;
-/// its letters `d e s m c t o` and Down/Up never overlap the
-/// deletion keys).
+/// notification fallback — which, since Decision 26.10 (#1857),
+/// defers to mask-headed chains: at editor-Normal the D-N1 grammar's
+/// letters no longer claim the stroke ahead of this consume; the
+/// verb letters starve INTO it (they are printables here), and
+/// Down/Up decline it as caret-only keys (today's delivery). The
+/// deletion keys never overlap the grammar's strokes.
 #[must_use]
 pub fn editor_normal_printable_or_deletion_is_inert(
     editor_normal_rest: bool,

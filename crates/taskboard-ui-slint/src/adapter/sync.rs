@@ -565,9 +565,16 @@ impl Adapter {
                 // key first (the focus overlay's walk regression is
                 // the recorded bar). Down/Up engage on the unbound
                 // chains; the verb keys engage everywhere they are
-                // dead.
+                // dead — except under a mask head (Decision 26.10,
+                // #1857): a chain whose visible walk stops at a
+                // masking context starves the fallback, because the
+                // mask's totality claim ("everything else: unhandled")
+                // outranks the ambient grammar. The vi editor-Normal
+                // mask is the ruled case; every future mask inherits
+                // the deferral by declaration (no per-surface rows).
                 if !self.shell.notification_surface
                     && !self.tables.notifications.is_empty()
+                    && !self.keymap.mask_headed(&chain)
                     && let Some(gram) = crate::keyscope::notification_grammar_stroke(&stroke)
                 {
                     match gram {
