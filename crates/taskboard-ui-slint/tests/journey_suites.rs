@@ -113,6 +113,8 @@ mod reminders_menus_and_palette_journeys;
 mod repeater_double_refresh_journeys;
 #[path = "journeys/review_walk_journeys.rs"]
 mod review_walk_journeys;
+#[path = "journeys/roaming_settings_journeys.rs"]
+mod roaming_settings_journeys;
 #[path = "journeys/schedule_colour_journeys.rs"]
 mod schedule_colour_journeys;
 #[path = "journeys/settings_general_and_focus_journeys.rs"]

@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! The roaming settings consumption journeys (the #701 UI chunk):
+//! US-5's adopt ladder (S1 dispatch, S2 busy refusal, S3 the
+//! posture-less typed refusal, S4 the settled re-render). Assertion
+//! discipline as everywhere: typed model properties, the fold's tone
+//! variants, and the drained requests; label/status text is never
+//! matched.
+
+use crate::journeys_support::{no_rows, settle_auto_lists};
+use crate::support;
+use slint::ComponentHandle as _;
+use slint::Model as _;
+use support::driver::{DriverOptions, SlintDriver};
+use support::fixture;
+use support::harness::Harness;
+use taskboard_domain::AppState;
+use taskboard_domain::RoamingPosture;
+use taskboard_ui_slint::UiSettings;
+use taskboard_ui_slint::actions::ActionId;
+use taskboard_ui_slint::requests::{RoamingDivergence, SettingsSnapshot};
+
+// ---------------------------------------------------------------------
+// The divergence fixtures (the Task-1 data lane's shape): typed
+// postures only — the fold is an enum end to end, and the journeys
+// assert tones/presence/counts, never the badge or caption text.
+
+/// Two differing keys (`day_start_time` + `reminders_enabled`), one
+/// converged key (`due_soon_days`); every other name stays MISSING
+/// from the map (the defensive quiet arm rides the fold).
+fn divergent_snapshot() -> SettingsSnapshot {
+    SettingsSnapshot {
+        roaming: [
+            (
+                "day_start_time",
+                RoamingPosture::BothPresent { differs: true },
+                "08:30",
+            ),
+            (
+                "reminders_enabled",
+                RoamingPosture::BothPresent { differs: true },
+                "true",
+            ),
+            (
+                "due_soon_days",
+                RoamingPosture::BothPresent { differs: false },
+                "1",
+            ),
+        ]
+        .into_iter()
+        .map(|(name, posture, fleet)| {
+            (
+                name.to_owned(),
+                RoamingDivergence {
+                    posture,
+                    fleet_value: fleet.to_owned(),
+                },
+            )
+        })
+        .collect(),
+        ..SettingsSnapshot::default()
+    }
+}
+
+/// The adopt settle's reply shape (US-5/S4): the adopted key lands
+/// roaming-only — the post-adopt fold.
+fn adopted_snapshot() -> SettingsSnapshot {
+    let mut snapshot = divergent_snapshot();
+    snapshot.roaming.insert(
+        "day_start_time".to_owned(),
+        RoamingDivergence {
+            posture: RoamingPosture::RoamingOnly,
+            fleet_value: "08:30".to_owned(),
+        },
+    );
+    snapshot
+}
+
+fn roaming_harness(state: AppState, snapshot: SettingsSnapshot) -> Harness {
+    let settings = UiSettings {
+        general: snapshot,
+        ..UiSettings::default()
+    };
+    Harness::mount_with_settings(SlintDriver::default(), state, settings)
+}
+
+/// US-5/S1: the Adopt pick dispatches exactly one typed adopt request
+/// addressed to the roam setting's first dotted key (D-c5), and the
+/// lane arms busy (the outcome's structural projection).
+#[test]
+fn us5_s1_adopt_pick_dispatches_per_key_request() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let mut harness = roaming_harness(state, divergent_snapshot());
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            let window = harness.handle.window();
+
+            // Pick the first differing row (index 0 = day_start_time).
+            window.invoke_settings_roaming_adopt_picked(0);
+            let mut requests = harness.drain_requests();
+            assert_eq!(requests.len(), 1, "exactly one adopt request staged");
+            match requests.remove(0) {
+                taskboard_ui_slint::requests::UiRequest::AdoptRoamingSetting { key, reply } => {
+                    assert_eq!(
+                        key, "preferences.day_start_time",
+                        "the request addresses the roam setting's first dotted key"
+                    );
+                    // Settle the lane cleanly (the reply shape is S4's
+                    // subject; here it just parks and drains).
+                    let _ = reply.send(Ok(divergent_snapshot()));
+                }
+                other => {
+                    panic!("the adopt pick routes the adopt request, got {other:?}")
+                }
+            }
+            assert_eq!(
+                window
+                    .global::<taskboard_ui_slint::SettingsModel>()
+                    .get_last_outcome(),
+                taskboard_ui_slint::SettingsOutcome::Busy,
+                "the lane arms busy on the staged adopt"
+            );
+        },
+    );
+}
+
+/// US-5/S2: a second pick under a parked adopt refuses typed through
+/// the busy lane — zero new requests, the `RequestPending` detail
+/// class renders (the T-38 grammar).
+#[test]
+fn us5_s2_adopt_refuses_while_request_pending() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let mut harness = roaming_harness(state, divergent_snapshot());
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            let window = harness.handle.window();
+            let model = || window.global::<taskboard_ui_slint::SettingsModel>();
+
+            window.invoke_settings_roaming_adopt_picked(0);
+            assert_eq!(harness.drain_requests().len(), 1, "the first pick routed");
+            // The reply stays deliberately parked: the lane is busy.
+            window.invoke_settings_roaming_adopt_picked(0);
+            assert!(
+                harness.drain_requests().is_empty(),
+                "the busy pick routes nothing"
+            );
+            assert_eq!(
+                model().get_last_outcome(),
+                taskboard_ui_slint::SettingsOutcome::Rejected
+            );
+            assert!(
+                model().get_last_error_request_pending(),
+                "the typed busy posture renders"
+            );
+        },
+    );
+}
+
+/// US-5/S3: the pick on a quiet/posture-less key refuses typed BEFORE
+/// staging — zero requests, `Rejected`, and the row's facts unchanged
+/// (the validate-before-staging gate; the "somehow dispatched" arm).
+#[test]
+fn us5_s3_adopt_without_a_roaming_row_refuses_typed() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let mut harness = roaming_harness(state, divergent_snapshot());
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            let window = harness.handle.window();
+            let model = || window.global::<taskboard_ui_slint::SettingsModel>();
+
+            // Index 13 = focus_chain: MISSING from the fixture's map —
+            // the quiet arm.
+            window.invoke_settings_roaming_adopt_picked(13);
+            assert!(
+                harness.drain_requests().is_empty(),
+                "a posture-less key never stages"
+            );
+            assert_eq!(
+                model().get_last_outcome(),
+                taskboard_ui_slint::SettingsOutcome::Rejected
+            );
+            let rows = model().get_roaming_rows();
+            let row = rows.row_data(13).expect("the 15-entry model holds");
+            assert!(
+                row.badge_text.is_empty() && !row.adopt_visible,
+                "the quiet row's facts are unchanged by the refusal"
+            );
+        },
+    );
+}
+
+/// US-5/S4: the settled adopt reply re-renders the row's posture —
+/// the tone flips sync-active, the pick disappears (the reply, never
+/// the click, is the render's source; the data lane's drain arm).
+#[test]
+fn us5_s4_adopt_rerenders_roaming_only_posture() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let mut harness = roaming_harness(state, divergent_snapshot());
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            let window = harness.handle.window();
+            let model = || window.global::<taskboard_ui_slint::SettingsModel>();
+
+            window.invoke_settings_roaming_adopt_picked(0);
+            let mut requests = harness.drain_requests();
+            assert_eq!(requests.len(), 1, "the adopt staged");
+            let taskboard_ui_slint::requests::UiRequest::AdoptRoamingSetting { reply, .. } =
+                requests.remove(0)
+            else {
+                panic!("the adopt pick routes the adopt request");
+            };
+            reply
+                .send(Ok(adopted_snapshot()))
+                .expect("the reply lane is alive");
+            harness.handle.drain_setting_replies();
+
+            let rows = model().get_roaming_rows();
+            let row = rows.row_data(0).expect("the 15-entry model holds");
+            assert_eq!(
+                row.badge_tone,
+                taskboard_ui_slint::Tone::SyncActive,
+                "the adopted row re-derives roaming-only"
+            );
+            assert!(
+                !row.badge_text.is_empty(),
+                "the fleet badge still renders (the fleet value runs now)"
+            );
+            assert!(!row.adopt_visible, "the pick disappears on the re-render");
+        },
+    );
+}
