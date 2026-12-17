@@ -1334,6 +1334,13 @@ the verb keys; the engaged context's head then owns the walk pair.
 The keymap contract's totality (AC-4) is posture-independent. The
 operator may order the literal total mask at review.
 
+Revised 2026-12-17 (Decision 26.10, issue #1857, option A): the
+fallback defers to mask-headed chains — where the visible walk stops
+at a masking context (=EditorNormal= is the ruled case; every
+declared mask inherits the deferral by declaration) the grammar does
+not arm, so the mask's totality claim holds again; the arming stays
+exactly as recorded on chains with no mask head.
+
 *Named finding (the create/rename rows' withdrawal)*: the chunk plan's
 census row 16 (the create/rename flows) is withdrawn from the origin
 record — the inline create row's commit is the braindump grammar whose
