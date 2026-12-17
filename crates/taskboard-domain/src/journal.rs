@@ -422,12 +422,14 @@ impl JournalState {
     }
 
     /// The ids of the entries whose `parent` is `id` (the redo
-    /// candidates, D5).
+    /// candidates, D5). `None` = the line's root entries — the children
+    /// of the emptied line's virtual root (#1952): what a redo
+    /// considers when the head sits at `None`.
     #[must_use]
-    pub fn children_of(&self, id: JournalId) -> Vec<&JournalEntry> {
+    pub fn children_of(&self, id: Option<JournalId>) -> Vec<&JournalEntry> {
         self.entries
             .iter()
-            .filter(|entry| entry.parent == Some(id))
+            .filter(|entry| entry.parent == id)
             .collect()
     }
 }
@@ -439,7 +441,8 @@ pub struct UndoView {
     /// A head exists. A `NotUndoable` head still shows `true` — the undo
     /// attempt refuses and names the reason (R-U6).
     pub can_undo: bool,
-    /// The head has a child (a redo target exists).
+    /// The head has a child (a redo target exists) — or, from the
+    /// emptied line (head `None`, #1952), the line carries a root entry.
     pub can_redo: bool,
     /// Derived display text of the head's command (never test-asserted —
     /// the label is presentation, the typed facts are the contract).
@@ -452,7 +455,8 @@ pub struct UndoView {
     /// engine-derived window caption in the undo picker).
     pub total_recent: usize,
     /// The head's children — the redo candidates, i.e. the abandoned
-    /// sibling branches (UF2, #353): newest-first by the redo
+    /// sibling branches (UF2, #353) — or, from the emptied line (head
+    /// `None`, #1952), the line's root entries: newest-first by the redo
     /// tie-break's `(created_at, id)` order, bounded by the same cap
     /// discipline as `recent` ([`UNDO_RECENT_WINDOW`]; kiosk memory
     /// stays modest). Engine-derived typed projection — the UI renders
@@ -534,27 +538,23 @@ impl UndoView {
     #[must_use]
     pub fn derive(journal: &JournalState) -> Self {
         let head = journal.head.and_then(|id| journal.entry(id));
-        let can_redo = journal
-            .head
-            .is_some_and(|head| !journal.children_of(head).is_empty());
+        // The redo candidates are the head's children — or, from the
+        // emptied line (head `None`, #1952), the line's root entries.
+        let can_redo = !journal.children_of(journal.head).is_empty();
         // Newest-first by the redo tie-break's own `(created_at, id)`
         // order (the greatest child is the one repeated `Redo` would
         // take), then the bounded window.
-        let branch_children: Vec<UndoLabel> = match journal.head {
-            Some(head) => {
-                let mut rows: Vec<(DateTime<Utc>, JournalId)> = journal
-                    .children_of(head)
-                    .into_iter()
-                    .map(|entry| (entry.created_at, entry.id))
-                    .collect();
-                rows.sort_by_key(|&(created_at, id)| std::cmp::Reverse((created_at, id)));
-                rows.into_iter()
-                    .take(UNDO_RECENT_WINDOW)
-                    .filter_map(|(_, id)| journal.entry(id).map(undo_label_of))
-                    .collect()
-            }
-            None => Vec::new(),
-        };
+        let mut rows: Vec<(DateTime<Utc>, JournalId)> = journal
+            .children_of(journal.head)
+            .into_iter()
+            .map(|entry| (entry.created_at, entry.id))
+            .collect();
+        rows.sort_by_key(|&(created_at, id)| std::cmp::Reverse((created_at, id)));
+        let branch_children: Vec<UndoLabel> = rows
+            .into_iter()
+            .take(UNDO_RECENT_WINDOW)
+            .filter_map(|(_, id)| journal.entry(id).map(undo_label_of))
+            .collect();
         UndoView {
             can_undo: head.is_some(),
             can_redo,
@@ -577,7 +577,8 @@ impl UndoView {
     /// an entry is in scope iff `entry.board == Some(board)` — a
     /// `None`-tagged entry belongs to no board scope. `can_undo` iff
     /// the head exists *and* is in scope (the strict frontier rule);
-    /// `can_redo` iff the head has at least one in-scope child (the
+    /// `can_redo` iff the head has at least one in-scope child — or,
+    /// from the emptied line, an in-scope root child (#1952) — (the
     /// sibling rule); `head_label` only when `can_undo`; `recent` is
     /// the newest-first in-scope slice, still bounded by
     /// [`UNDO_RECENT_WINDOW`] (the window applies per board). Pure, so
@@ -587,12 +588,10 @@ impl UndoView {
     #[must_use]
     pub fn derive_for_board(journal: &JournalState, board: BoardId) -> Self {
         let head = journal.head.and_then(|id| journal.entry(id));
-        let can_redo = journal.head.is_some_and(|head| {
-            journal
-                .children_of(head)
-                .iter()
-                .any(|entry| entry.board == Some(board))
-        });
+        let can_redo = journal
+            .children_of(journal.head)
+            .iter()
+            .any(|entry| entry.board == Some(board));
         // UF2 (N1): `branch_children` stays a global-line projection —
         // the board-scoped picker ships with #355's scoping vehicle,
         // so the per-board view carries the empty default.
@@ -623,16 +622,13 @@ impl UndoView {
 }
 
 /// The undo-line redo selection shared by the bare `Redo` planner and
-/// the derived fact: the head's children, newest-first by the
-/// tie-break's `(created_at, id)` order. `None` head or no children
-/// → empty.
+/// the derived fact: the head's children — or, with the head `None`,
+/// the line's root entries (#1952) — newest-first by the tie-break's
+/// `(created_at, id)` order. No candidates → empty.
 fn redo_children_newest_first(
     journal: &JournalState,
     head: Option<JournalId>,
 ) -> Vec<&JournalEntry> {
-    let Some(head) = head else {
-        return Vec::new();
-    };
     let mut rows: Vec<&JournalEntry> = journal.children_of(head);
     rows.sort_by_key(|entry| std::cmp::Reverse((entry.created_at, entry.id)));
     rows

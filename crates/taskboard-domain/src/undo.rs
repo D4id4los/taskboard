@@ -1619,18 +1619,22 @@ pub fn plan_undo(
 
 /// Redoes the head's most recent child (D5: greatest `(created_at, id)`
 /// — stateless, deterministic, editor-equivalent in every v1-reachable
-/// case). Under [`UndoScope::Board`] the D5 freedom narrows: the
-/// greatest child *among the in-scope children* — siblings are
-/// alternative continuations, so an out-of-scope newer sibling never
-/// blocks an in-scope child (#355). Redo re-plans the *forward* intent
-/// through the catalogue — a fresh edit with fresh stamps by
+/// case). When the head is `None` — the emptied line, the undo of a
+/// journal-root entry (#1952) — the line's root entries are the
+/// children: the greatest root entry replans, so the line's first-ever
+/// entry is redoable too. Under [`UndoScope::Board`] the D5 freedom
+/// narrows: the greatest child *among the in-scope children* — siblings
+/// are alternative continuations, so an out-of-scope newer sibling
+/// never blocks an in-scope child (#355). Redo re-plans the *forward*
+/// intent through the catalogue — a fresh edit with fresh stamps by
 /// construction; no watermark check, but the catalogue's typed
 /// rejections still apply.
 ///
 /// # Errors
 ///
-/// `NothingToRedo` / `NothingToRedoForBoard` (no head, or no child in
-/// scope), `TargetNotUndoable` (a `NotUndoable` child is unreachable as
+/// `NothingToRedo` / `NothingToRedoForBoard` (no child of the head —
+/// or, from the emptied line, no root entry — in scope),
+/// `TargetNotUndoable` (a `NotUndoable` child is unreachable as
 /// a redo target — defensive), or the forward command's own rejection.
 #[allow(clippy::too_many_arguments)] // plan_command's own shape, threaded
 pub fn plan_redo(
@@ -1645,13 +1649,14 @@ pub fn plan_redo(
     now: DateTime<Utc>,
     author: Option<crate::ids::AuthorId>,
 ) -> Result<CommandPlan, CommandError> {
-    let target = journal.head.and_then(|head_id| {
-        journal
-            .children_of(head_id)
-            .into_iter()
-            .filter(|entry| scope_covers(scope, entry.board))
-            .max_by_key(|entry| (entry.created_at, entry.id))
-    });
+    // The D5 candidates: the head's children — or, from the emptied
+    // line (head `None`, #1952), the line's root entries. The scope
+    // filter and the tie-break are the head-`Some` law, unchanged.
+    let target = journal
+        .children_of(journal.head)
+        .into_iter()
+        .filter(|entry| scope_covers(scope, entry.board))
+        .max_by_key(|entry| (entry.created_at, entry.id));
     // #1659: entry-pinned consent (from the UI's re-armed strip)
     // requires that the head's current greatest in-scope child is still
     // the exact entry the user consented to. Any head movement between
@@ -4140,7 +4145,10 @@ pub fn plan_undo_to(
 /// fork→target path ([`plan_redo_of_entry`] per step), then keep the
 /// greatest-child walk going ([`plan_redo`]) to the branch's tip — the
 /// head lands on the tip and the receipt names it (the plan's S2 law:
-/// the presented state reflects the branch's head).
+/// the presented state reflects the branch's head). From the emptied
+/// line (head `None`, #1952) the fork is the virtual root the target's
+/// chain terminates at: the undo-to-fork leg is vacuous and the walk
+/// replans forward from the line's root entry.
 ///
 /// # Errors
 ///
@@ -4166,7 +4174,10 @@ pub fn plan_redo_to(
     // target's fork then redo down the chosen sibling to the tip"):
     // walk both ancestor chains to their deepest common node — the
     // fork. No common node ⇒ the target is not on the head's tree ⇒
-    // `TargetNotInLine` (the stale-picker-row case).
+    // `TargetNotInLine` (the stale-picker-row case). With the head
+    // `None` (the emptied line, #1952) the chains share only the
+    // virtual root the target's chain terminates at: that `None` fork
+    // is legal, and the undo-to-fork leg is vacuous.
     let chain = |journal: &JournalState, mut id: Option<crate::ids::JournalId>| {
         let mut chain = Vec::new();
         while let Some(entry_id) = id {
@@ -4175,25 +4186,35 @@ pub fn plan_redo_to(
         }
         chain
     };
-    let head = journal.head.ok_or(CommandError::TargetNotInLine)?;
-    let head_chain = chain(journal, Some(head));
+    let head = journal.head;
+    let head_chain = chain(journal, head);
     let target_chain = chain(journal, Some(target));
     if target_chain.is_empty() {
         return Err(CommandError::TargetNotInLine);
     }
-    let fork = target_chain
+    let fork: Option<crate::ids::JournalId> = match target_chain
         .iter()
         .find(|id| head_chain.contains(id))
-        .ok_or(CommandError::TargetNotInLine)?;
+        .copied()
+    {
+        Some(fork) => Some(fork),
+        // `head_chain` is empty only for the emptied line; any other
+        // miss means the target is off the head's tree.
+        None if head.is_none() => None,
+        None => return Err(CommandError::TargetNotInLine),
+    };
     let mut mirror = WalkMirror::seed(app, outbox, journal);
     let mut merged = Vec::new();
-    let mut final_entry = head;
+    // The emptied-line walk always redoes at least the target itself
+    // (its fork is the virtual root, so phase 1 never runs empty); the
+    // seed survives only the head-`Some` target-equals-head case.
+    let mut final_entry = head.unwrap_or(target);
     let budget = walk_budget(journal);
     // Phase 0: the undo-to-fork leg. While the head sits above the
     // fork, the walk repeats `plan_undo` until the head lands on it —
     // the same per-entry D-U2 behaviour `UndoTo` applies.
     let mut steps = 0;
-    while mirror.journal().head != Some(*fork) {
+    while mirror.journal().head != fork {
         steps += 1;
         if steps > budget {
             return Err(CommandError::TargetNotInLine);
@@ -4223,17 +4244,21 @@ pub fn plan_redo_to(
     let child_path: Vec<crate::ids::JournalId>;
     {
         // The fork→target path: walk the target's parent pointers back
-        // to the fork, then reverse.
+        // to the fork, then reverse. A mid-chain missing entry is a
+        // stale/foreign row, not the virtual root — refuse typed rather
+        // than walk a broken path (the `None` cursor must mean
+        // parent-is-`None`, the emptied line's fork).
         let mut path = Vec::new();
         let mut cursor = Some(target);
         while let Some(id) = cursor {
-            if id == *fork {
+            if Some(id) == fork {
                 break;
             }
             path.push(id);
-            cursor = journal.entry(id).and_then(|entry| entry.parent);
+            let entry = journal.entry(id).ok_or(CommandError::TargetNotInLine)?;
+            cursor = entry.parent;
         }
-        if cursor != Some(*fork) {
+        if cursor != fork {
             return Err(CommandError::TargetNotInLine);
         }
         path.reverse();
@@ -4273,7 +4298,7 @@ pub fn plan_redo_to(
         };
         let Some(next) = mirror
             .journal()
-            .children_of(tip)
+            .children_of(Some(tip))
             .into_iter()
             .max_by_key(|entry| (entry.created_at, entry.id))
         else {
