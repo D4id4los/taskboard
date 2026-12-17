@@ -5650,6 +5650,231 @@ fn cross_board_move_entry_is_tagged_with_the_source_board() {
     assert_eq!(h.disk.tasks[&task].stack, stack_a);
 }
 
+// ---- root-entry redo (#1952): the emptied line's children --------------
+
+/// Seeds the adoption lineage (#1952): the entity rows exist but the
+/// journal line restarts empty — the posture of a device that adopted
+/// its boards before its first journaled command, so the next accepted
+/// edit is the line's first-ever (root) entry.
+fn wipe_journal_line(h: &mut Harness) {
+    h.disk.journal = JournalState::default();
+    h.sync();
+}
+
+/// #1952 (Decision 26.2): the undo of a root `DeleteBoard` entry moves
+/// the head to `None` (the emptied line), and the redo from there
+/// re-plans and re-applies that root entry — informed consent and all —
+/// instead of refusing `NothingToRedo` forever.
+#[test]
+fn undo_of_a_root_delete_restores_and_redo_replans_from_the_emptied_line() {
+    let mut h = Harness::new();
+    let board = h.board();
+    wipe_journal_line(&mut h);
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    assert_eq!(h.journal.entries.len(), 1, "the line restarted here");
+    assert_eq!(
+        h.journal.entries[0].parent, None,
+        "the delete is the line's root entry"
+    );
+    let delete_entry = h.journal.entries[0].id;
+
+    let outcome = h.exec(&StateCommand::Undo).expect("the root undo plans");
+    assert!(
+        matches!(outcome, CommandOutcome::UndoneBoardRestored { board: b, .. } if b == board),
+        "the delete's inverse restores the board"
+    );
+    assert_eq!(h.journal.head, None, "the emptied line");
+    assert!(!h.disk.boards[&board].deleted, "the board is back");
+
+    let outcome = h
+        .exec(&StateCommand::Redo {
+            consent: RedoConsent::ForEntry(delete_entry),
+        })
+        .expect("the root redo replans");
+    assert_eq!(
+        outcome,
+        CommandOutcome::Redone {
+            entry: delete_entry
+        }
+    );
+    assert!(h.disk.boards[&board].deleted, "the re-delete applied");
+    assert_eq!(
+        h.journal.head,
+        Some(delete_entry),
+        "the head adopts the root branch"
+    );
+}
+
+/// The D5 selection reaches root children with the scope law intact
+/// (#1952): from the emptied line, a board-scoped redo takes the
+/// greatest *in-scope* root child — the newer out-of-scope root sibling
+/// never blocks it — while the global redo takes the greatest overall.
+#[test]
+fn scoped_redo_picks_the_greatest_in_scope_root_child() {
+    let mut h = Harness::new();
+    let board_a = h.board();
+    let board_b = h.board();
+    let stack_a = h.stack(board_a);
+    let stack_b = h.stack(board_b);
+    wipe_journal_line(&mut h);
+    // Root child A (in scope), then root child B (newer, out of scope);
+    // each undone, so the line ends emptied with two root children.
+    h.exec(&StateCommand::CreateTask {
+        title: "child-a".into(),
+        stack: stack_a,
+        order: 1,
+    })
+    .expect("child a");
+    h.exec(&StateCommand::Undo)
+        .expect("retreat to the emptied line");
+    h.exec(&StateCommand::CreateTask {
+        title: "child-b".into(),
+        stack: stack_b,
+        order: 1,
+    })
+    .expect("child b");
+    h.exec(&StateCommand::Undo)
+        .expect("retreat to the emptied line");
+    let entry_a = h
+        .journal
+        .entries
+        .iter()
+        .find(|entry| matches!(entry.command, StateCommand::CreateTask { ref title, .. } if title == "child-a"))
+        .map(|entry| entry.id)
+        .expect("the A root child entry");
+    let entry_b = h
+        .journal
+        .entries
+        .iter()
+        .find(|entry| matches!(entry.command, StateCommand::CreateTask { ref title, .. } if title == "child-b"))
+        .map(|entry| entry.id)
+        .expect("the B root child entry");
+
+    let outcome = h
+        .exec(&StateCommand::RedoOnBoard {
+            board: board_a,
+            consent: RedoConsent::None,
+        })
+        .expect("in-scope root child");
+    assert_eq!(
+        outcome,
+        CommandOutcome::Redone { entry: entry_a },
+        "the greatest in-scope root child, though the out-of-scope sibling is newer"
+    );
+    h.exec(&StateCommand::Undo)
+        .expect("retreat to the emptied line");
+    let outcome = h
+        .exec(&StateCommand::Redo {
+            consent: RedoConsent::None,
+        })
+        .expect("global redo");
+    assert_eq!(outcome, CommandOutcome::Redone { entry: entry_b });
+}
+
+/// The entry-pinned consent gate (#1659) sees the emptied line's root
+/// truth (#1952): a `ForEntry` pin that is not the greatest root child
+/// refuses typed with that root child as `actual`; with no root child
+/// at all it refuses typed with `actual: None` — never a panic, and
+/// consent for one entry never applies to another.
+#[test]
+fn redo_consent_mismatch_from_the_emptied_line_names_the_root_target() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stranger = crate::ids::JournalId::from_uuid(uuid::Uuid::from_u128(99));
+    // The emptied line with no root children: `actual: None`.
+    let err = h
+        .exec(&StateCommand::Redo {
+            consent: RedoConsent::ForEntry(stranger),
+        })
+        .expect_err("no candidate to consent to");
+    assert_eq!(
+        err,
+        CommandError::RedoTargetMismatch {
+            expected: stranger,
+            actual: None,
+        }
+    );
+    // With a root delete as the only (and thus greatest) root child, a
+    // foreign pin names it as `actual`.
+    wipe_journal_line(&mut h);
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let delete_entry = h.journal.entries[0].id;
+    h.exec(&StateCommand::Undo).expect("the emptied line");
+    let err = h
+        .exec(&StateCommand::Redo {
+            consent: RedoConsent::ForEntry(stranger),
+        })
+        .expect_err("stale pinned consent must refuse");
+    assert_eq!(
+        err,
+        CommandError::RedoTargetMismatch {
+            expected: stranger,
+            actual: Some(delete_entry),
+        }
+    );
+    assert_eq!(h.journal.head, None, "the refusal never moves the head");
+}
+
+/// The picker agrees with the bare redo on root visibility (#1952):
+/// from the emptied line, `RedoTo` walks a root target (the undo-to-fork
+/// leg is vacuous — the fork is the virtual root), and a foreign id
+/// still refuses `TargetNotInLine` typed.
+#[test]
+fn redo_to_replans_a_root_target_from_the_emptied_line() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    wipe_journal_line(&mut h);
+    h.exec(&StateCommand::CreateTask {
+        title: "root-a".into(),
+        stack,
+        order: 1,
+    })
+    .expect("root a");
+    h.exec(&StateCommand::Undo)
+        .expect("retreat to the emptied line");
+    h.exec(&StateCommand::CreateTask {
+        title: "root-b".into(),
+        stack,
+        order: 2,
+    })
+    .expect("root b");
+    h.exec(&StateCommand::Undo)
+        .expect("retreat to the emptied line");
+    let root_a = h
+        .journal
+        .entries
+        .iter()
+        .find(|entry| matches!(entry.command, StateCommand::CreateTask { ref title, .. } if title == "root-a"))
+        .map(|entry| entry.id)
+        .expect("the root-a entry");
+
+    let foreign = crate::ids::JournalId::from_uuid(uuid::Uuid::from_u128(77));
+    let err = h
+        .exec(&StateCommand::RedoTo {
+            target: foreign,
+            consent: RedoConsent::None,
+        })
+        .expect_err("a foreign id is not on the line");
+    assert!(matches!(err, CommandError::TargetNotInLine));
+    assert_eq!(h.journal.head, None, "the refusal never moves the head");
+
+    let outcome = h
+        .exec(&StateCommand::RedoTo {
+            target: root_a,
+            consent: RedoConsent::None,
+        })
+        .expect("the picker walks the root target");
+    assert_eq!(outcome, CommandOutcome::Redone { entry: root_a });
+    assert_eq!(
+        h.journal.head,
+        Some(root_a),
+        "the head lands on the chosen root branch"
+    );
+}
+
 // ---- the per-board proptest corpus (#355) ---------------------------------
 
 /// The shared two-board edit fixture: board B's edits land first, board
