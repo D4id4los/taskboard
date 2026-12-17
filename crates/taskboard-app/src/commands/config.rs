@@ -790,7 +790,12 @@ pub(crate) async fn set_with_locked(
 /// `config unset <k1> [<k2> …]` (T-18, #801; propagation #845; batch
 /// #1014): removes every named toml-layer override as **one atomic
 /// document** — one prove verdict, one write, one lane bit — so the
-/// defaults (or env layer) apply again. The same typed lanes as
+/// defaults (or env layer) apply again. A named key inside the
+/// roam-set unsets its WHOLE roam setting (the ruling on #1997,
+/// Decision 34, operator 2026-12-17): the roam name's whole dotted set
+/// leaves the file at once, the write port publishes nothing for it,
+/// and the device falls back to the roaming home's values — the same
+/// path a full unset of the setting takes. The same typed lanes as
 /// [`set_batch`]: zero keys, an unknown key, an env-pinned key, a
 /// duplicate key, or a prove-gate refusal leaves the file
 /// byte-identical and names the offending key typed. A one-key
@@ -811,8 +816,10 @@ pub async fn unset(
 }
 
 /// The lock-set seam for the unset batch (the [`set_batch_with_locked`]
-/// twin, journey W-2): parse *all* keys → env-guard *all* keys →
-/// duplicate-key check → **one** `run_settings_write`-shaped port call
+/// twin, journey W-2): parse *all* keys → expand the roam-set keys to
+/// their whole roam dotted sets (#1997's ruling, Decision 34) →
+/// env-guard *all* expanded keys → duplicate-key check over the
+/// requested keys → **one** `run_settings_write`-shaped port call
 /// carrying the doc-level removals writer. The chain runs before the
 /// document load, so the prove skeleton is never invoked on a doomed
 /// batch. No size-1 fallback: one key flows through this same chain
@@ -835,29 +842,60 @@ async fn unset_batch_with_locked(
             .ok_or_else(|| ConfigBatchEditError::UnknownKey { key: key.clone() })?;
         parsed_keys.push((key.clone(), parsed));
     }
-    // Env-guard ALL keys before the write (US-1/S2), naming the pin.
+    // The #1997 ruling (Decision 34, operator 2026-12-17): a
+    // field-level unset of a roam-set dotted key unsets the WHOLE roam
+    // setting — the roam name's whole dotted set leaves the file at
+    // once (the same atomic shape `config adopt` uses), so a
+    // partially-explicit roam setting never survives the write: the
+    // write port finds nothing explicit and publishes nothing, and
+    // every field falls back to the roaming home's values (the device
+    // lands roaming-only, exactly as a full unset of the setting
+    // does). A key outside the roam-set expands to itself.
+    let mut removal_keys: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for (key, _) in &parsed_keys {
-        if locked.contains(key) {
-            return Err(ConfigBatchEditError::EnvLocked { key: key.clone() });
+        match crate::ui::roam_key_of_dotted(key) {
+            Some(roam) => removal_keys.extend(
+                crate::ui::roam_dotted_keys(roam)
+                    .iter()
+                    .map(|dotted| (*dotted).to_owned()),
+            ),
+            None => {
+                removal_keys.insert(key.clone());
+            }
+        }
+    }
+    // Env-guard the whole expanded set before the write (US-1/S2),
+    // naming the pin — the write removes the siblings' file layer too,
+    // so a locked sibling refuses exactly as `config adopt`'s whole-set
+    // guard does.
+    for dotted in &removal_keys {
+        if locked.contains(dotted) {
+            return Err(ConfigBatchEditError::EnvLocked {
+                key: dotted.clone(),
+            });
         }
     }
     // Duplicate check after the guards (US-1/S3, AC-5): removal is
     // idempotent, but ambiguity is never resolved silently — the same
-    // posture as the set batch's last-wins rejection (D-ATOMIC).
+    // posture as the set batch's last-wins rejection (D-ATOMIC). The
+    // check walks the *requested* keys: the grammar's user-facing
+    // shape is unchanged by the ruling's expansion.
     let mut seen = std::collections::BTreeSet::new();
     for (key, _) in &parsed_keys {
         if !seen.insert(key.as_str()) {
             return Err(ConfigBatchEditError::DuplicateKey { key: key.clone() });
         }
     }
-    let removals: Vec<(String, String)> = parsed_keys
+    let removals: Vec<(String, String)> = removal_keys
         .iter()
-        .map(|(_, parsed)| {
-            let (section, key) = parsed.dotted();
-            (section.to_owned(), key.to_owned())
+        .map(|dotted| {
+            dotted
+                .split_once('.')
+                .map(|(section, key)| (section.to_owned(), key.to_owned()))
+                .expect("the knob vocabulary's dotted keys are section.key pairs")
         })
         .collect();
-    let guard_keys: Vec<&str> = parsed_keys.iter().map(|(key, _)| key.as_str()).collect();
+    let guard_keys: Vec<&str> = removal_keys.iter().map(String::as_str).collect();
     let outcome = run_settings_write(
         write_path,
         locked,
@@ -3205,7 +3243,7 @@ mod config_key_mapping_tests {
 
 #[cfg(test)]
 mod config_write_lane_tests {
-    use super::{AppConfig, ConfigBatchEditError, adopt_with_locked, set};
+    use super::{AppConfig, ConfigBatchEditError, adopt_with_locked, set, unset_batch_with_locked};
 
     /// The #984 dated-pin gate (`set_tests::clean_ambient`'s doc).
     fn clean_ambient() -> bool {
@@ -3287,6 +3325,114 @@ mod config_write_lane_tests {
             published.roaming.0["due_soon_days"].clock,
             crate::test_support::roam_ts(1_000),
             "the adopt stamps nothing"
+        );
+        app.shutdown().await;
+    }
+
+    /// The #1997 partial-unset ruling (Decision 34, operator
+    /// 2026-12-17): unsetting ONE field of a multi-key roam setting
+    /// unsets the WHOLE setting. With `focus.break_mins` still
+    /// explicit in the file, `config unset focus.work_mins` removes
+    /// the roam setting's whole dotted set — so the write port finds
+    /// nothing explicit and publishes nothing (the roaming home's
+    /// `focus_timing` row keeps its seed clock byte-unchanged), and
+    /// the device lands roaming-only, every field falling back to the
+    /// home's values — exactly as a full unset of the setting does.
+    #[tokio::test]
+    async fn unset_one_field_of_a_roam_setting_unsets_the_whole_setting() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("taskboard-partial-unset.toml");
+        std::fs::write(&path, "[focus]\nwork_mins = 50\nbreak_mins = 25\n").expect("seed config");
+        let home_timing = taskboard_domain::RoamingSettingValue::FocusTiming(Some(
+            taskboard_domain::focus::FocusTiming::try_new(
+                chrono::TimeDelta::minutes(45),
+                chrono::TimeDelta::minutes(15),
+                chrono::TimeDelta::minutes(10),
+                2,
+            )
+            .expect("in range"),
+        ));
+        let (_fixture_dir, _fixture_path, mut config) = crate::test_support::roam_boot_fixture(
+            "partial-unset",
+            "[focus]\nwork_mins = 50\nbreak_mins = 25\n",
+            Some(taskboard_domain::RoamingSettingRow {
+                value: home_timing,
+                clock: crate::test_support::roam_ts(1_000),
+            }),
+        )
+        .await;
+        config.source_path = Some(path.clone());
+        let app = crate::bootstrap::bootstrap_in(
+            config,
+            crate::test_support::refusing_store(),
+            std::sync::Arc::new(crate::notifications::LogSink),
+            crate::bootstrap::BootIdentity::At(dir.path().to_path_buf()),
+            crate::ui::FrontendPosture::Headless,
+        )
+        .await
+        .expect("the partial-unset boot");
+
+        // The pre-shape: both dotted fields explicit and differing from
+        // the home row — there is a divergence to keep distinct.
+        let published = app.engine.shared_state().load();
+        assert_eq!(
+            published.settings.roaming_postures.get("focus_timing"),
+            Some(&taskboard_domain::RoamingPosture::BothPresent { differs: true })
+        );
+        assert_eq!(
+            published.roaming.0["focus_timing"].clock,
+            crate::test_support::roam_ts(1_000),
+            "the home row carries its seed clock"
+        );
+
+        let locked = std::collections::BTreeSet::new();
+        let view = unset_batch_with_locked(
+            &path,
+            &["focus.work_mins".to_owned()],
+            &locked,
+            Some(&app.engine),
+        )
+        .await
+        .expect("the unset lands");
+        assert!(view.applied_live, "the live lane re-merged");
+        assert_eq!(
+            view.entries.len(),
+            1,
+            "the receipt mirrors the requested key"
+        );
+
+        // The roam setting's whole dotted set left the file — the still
+        // explicit `break_mins` fell with it (the ruling: one field's
+        // unset unsets the whole setting).
+        let file_only = AppConfig::extract_file_only(Some(path.as_path()))
+            .expect("the post-unset file decodes");
+        assert_eq!(
+            file_only.focus,
+            crate::config::FocusSection::default(),
+            "the whole timing set left the file"
+        );
+
+        // The device runs the home's values; the posture re-derives to
+        // roaming-only — the full-removal path.
+        let published = app.engine.shared_state().load();
+        assert_eq!(
+            published.settings.roaming_postures.get("focus_timing"),
+            Some(&taskboard_domain::RoamingPosture::RoamingOnly),
+            "the device fell back to the roaming home"
+        );
+        let focus = published
+            .settings
+            .focus
+            .expect("the home row's timing fills the key");
+        assert_eq!(focus.work(), chrono::TimeDelta::minutes(45));
+        assert_eq!(focus.respite(), chrono::TimeDelta::minutes(15));
+
+        // Nothing published: a removal carries no new value, the home
+        // row keeps its seed clock byte-unchanged.
+        assert_eq!(
+            published.roaming.0["focus_timing"].clock,
+            crate::test_support::roam_ts(1_000),
+            "the partial unset stamps nothing"
         );
         app.shutdown().await;
     }
