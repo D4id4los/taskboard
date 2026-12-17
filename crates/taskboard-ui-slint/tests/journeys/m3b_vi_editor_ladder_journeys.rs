@@ -610,3 +610,172 @@ fn us5_s3_other_flows_keep_their_escape_contract() {
         );
     });
 }
+
+// ---- The notification fallback defers to the mask head ---------------
+// (Decision 26.10, issue #1857, operator ruling 2026-12-16 — option A:
+// the D-N1 grammar's fallback arming defers to mask-headed chains —
+// a modal mask head on the visible chain silences it, so the vi
+// editor-Normal mask's totality claim ("everything else: unhandled →
+// starved") holds again. A key-routing behaviour correction, not a
+// capability — no UX journey plan; the fixture is this file's
+// editor-Normal shape over the notification harness's one delivered
+// task notification.)
+
+/// The editor-Normal + notifications journey: the ladder fixture with
+/// one delivered task notification, so the ambient fallback has a row
+/// to claim. The due stamp only feeds the delivery posture — every
+/// assertion below is a typed fact (drained commands, the walk
+/// selection, the editor mirror), never clock-derived text.
+fn run_editor_journey_with_notifications(body: impl FnOnce(&mut Harness) + Send + 'static) {
+    let (fixture, mut state) = fixture::journey_state();
+    let due = chrono::Utc::now() - chrono::TimeDelta::minutes(5);
+    fixture::deliver_task_notification(&mut state, fixture.task1, due);
+    run_editor_journey(state, Preset::Vi, body);
+}
+
+/// The fallback defers to the editor-Normal mask (Decision 26.10,
+/// #1857). The polarity twin comes first (the `us6_s1` posture — the
+/// settings stage, no mask head on the chain, Down dead): the walk
+/// stroke arms the surface and pre-selects row 0 exactly as the
+/// ambient fallback always has, and the engaged context's own Escape
+/// close disarms it again. Then the deferral legs, at editor-Normal
+/// with rows present: the walk pair is DELIVERED to the resting
+/// field (the caret walks the lines; the selection stays
+/// disengaged), the seven verb letters starve into the #1858 inert
+/// consume (nothing dispatches, the buffer is byte-identical), and
+/// the ladder still answers (`h` steps the caret — Normal held
+/// throughout). Typed outcomes throughout: the drained boundary, the
+/// walk-selection fact, the editor mirror — never rendered text.
+#[test]
+fn the_notification_fallback_defers_to_the_editor_normal_mask() {
+    run_editor_journey_with_notifications(move |harness| {
+        // The polarity twin (the us6_s1 posture: the settings stage,
+        // where no mask heads the chain and Down is dead): the
+        // fallback claims the walk stroke — it arms and pre-selects
+        // row 0. Under vi the verb letters are NOT this polarity's
+        // strokes: on view chains `d` is the resolver's own pending
+        // prefix (`dd` delete, `gd` board-delete — a prior claim the
+        // Pending arm consumes before the fallback ever runs), so the
+        // walk pair is the honest unmasked-chain evidence.
+        press_preset(&mut *harness, Preset::Vi, ActionId::AppSettings);
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Down").expect("Down"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_notification_selected(),
+            0,
+            "unmasked, the fallback arms and pre-selects"
+        );
+        // The surface's own engagement arm: Escape closes and
+        // disarms (nothing dispatched — the us6_s3 posture), then
+        // the settings close returns to the board for the editor
+        // legs.
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert_eq!(
+            harness.handle.window().get_notification_selected(),
+            -1,
+            "the surface disengaged again"
+        );
+        press_preset(&mut *harness, Preset::Vi, ActionId::AppSettings);
+        harness.driver.advance_time(0);
+
+        // The window is sized UP from the 1024x640 default before the
+        // walk: the mounted notification panel consumes viewport
+        // height, and at the default fit the detail's page scrolls —
+        // the description row falls below the Flickable's clip, where
+        // the a11y traversal cannot reach it (clipped items are
+        // skipped, so no labelled element survives to click). At the
+        // taller fit the viewport absorbs the panel and every walked
+        // row stays inside the clip.
+        harness.driver.set_window_size(1024, 1000);
+        harness.driver.advance_time(0);
+        open_description_editor(&mut *harness, Preset::Vi);
+        harness.type_text("ab");
+        harness.stroke(parse("Return").expect("Return"));
+        harness.type_text("cd");
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .get_task_model()
+                .description_edit_open,
+            "editor-Normal armed"
+        );
+        assert_eq!(editor_mirror(&*harness).1, 5, "the caret sits after cd");
+
+        // The walk pair: delivered to the field (the caret walks the
+        // logical lines — the us1_s4 geometry's twin), never the
+        // notification walk.
+        harness.stroke(parse("Up").expect("Up"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_notification_selected(),
+            -1,
+            "Up never arms the walk under the mask"
+        );
+        assert_eq!(
+            editor_mirror(&*harness).1,
+            2,
+            "Up walked the caret up a line"
+        );
+        harness.stroke(parse("Down").expect("Down"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_notification_selected(),
+            -1,
+            "Down never arms the walk under the mask"
+        );
+        assert_eq!(
+            editor_mirror(&*harness).1,
+            5,
+            "Down walked the caret back down"
+        );
+
+        // The verb letters: the mask starves them and the #1858
+        // consume answers — consumed inert, nothing dispatches, the
+        // grammar never arms.
+        for spelling in ["d", "e", "s", "m", "c", "t", "o"] {
+            harness.stroke(parse(spelling).expect(spelling));
+            harness.driver.advance_time(0);
+            assert!(
+                harness
+                    .handle
+                    .window()
+                    .get_task_model()
+                    .description_edit_open,
+                "{spelling}: editor-Normal holds"
+            );
+            assert_eq!(
+                editor_focus(&*harness),
+                1,
+                "{spelling}: the editor keeps focus"
+            );
+            assert_eq!(
+                harness.handle.window().get_notification_selected(),
+                -1,
+                "{spelling}: the grammar never armed"
+            );
+            assert_eq!(
+                editor_mirror(&*harness),
+                ("ab\ncd".to_string(), 5),
+                "{spelling}: consumed inert — buffer and caret byte-identical"
+            );
+            harness.assert_commands(&[]);
+        }
+
+        // The ladder still answers — Normal held throughout (in
+        // Insert the `h` would TYPE, growing the buffer instead).
+        harness.stroke(parse("h").expect("h"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            editor_mirror(&*harness).1,
+            4,
+            "the editor table still claims the strip"
+        );
+    });
+}
