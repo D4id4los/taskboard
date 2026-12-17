@@ -184,6 +184,9 @@ const SEAM_INVENTORY: &[&str] = &[
     // The roam rows' per-key Adopt pick (the #701 UI chunk, W-3): the
     // typed adopt request's staging seam.
     "settings_roaming_adopt_picked",
+    // The divergence banner's ring pick (the #701 UI chunk, W-7):
+    // pure scroll+focus navigation, no command.
+    "settings_roaming_differs_next_picked",
     "settings_files_action_confirmed",
     "settings_files_action_cancelled",
     // The habit row's −1 recovery seam (UX R-2 D-3, #786): the

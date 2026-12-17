@@ -84,7 +84,7 @@ import { ScrollPageHint } from "scroll-page.slint";
 import { TextField, FieldValidity } from "widgets/text-field.slint";
 export { FieldValidity }
 import { MenuPanelFacts, DatePickerFacts, HabitPauseFacts, HabitQuotaFacts } from "menu-facts.slint";
-import { SettingsScrollFacts, SettingsBoardFacts, SettingsFacts } from "settings-facts.slint";
+import { SettingsScrollFacts, SettingsRoamingFacts, SettingsBoardFacts, SettingsFacts } from "settings-facts.slint";
 import { DropdownConsumer, DropdownFacts, DropdownLadder, DropdownRow, PriorityPickerFacts } from "widgets/dropdown.slint";
 import { DropdownFlyout } from "widgets/dropdown-flyout.slint";
 import { TimeFieldFacts } from "widgets/time-field.slint";
@@ -98,7 +98,7 @@ export { AlarmWindow, AlarmRowModel }
 
 // Re-export the globals so the generated Rust module exposes them
 // (mount/adapter read/write them through the generated accessors).
-export { Theme, Typography, Semantic, Responsive, TooltipState, MenuPanelFacts, StatusPanelFacts, StatusPanelData, StatusPanelPosture, StatusAudioPosture, SettingsScrollFacts, SettingsBoardFacts, SettingsFacts, DragState, FocusScrollHint, FocusFacts, MaskWalkFacts, ScrollPageHint, EditingFacts, EditorScope, TaskViewWalkFacts, TrackPanelFacts, TrackPanelWalkFacts, DropdownConsumer, DropdownFacts, DropdownLadder, PriorityPickerFacts, TimeFieldFacts, TodayAnchorFacts, TimerSetterFacts, HabitPauseFacts, HabitQuotaFacts, HabitAnchorFacts, TodayViewport, TodayClipFacts, TodayLayoutFacts, TryRefocus }
+export { Theme, Typography, Semantic, Responsive, TooltipState, MenuPanelFacts, StatusPanelFacts, StatusPanelData, StatusPanelPosture, StatusAudioPosture, SettingsScrollFacts, SettingsRoamingFacts, SettingsBoardFacts, SettingsFacts, DragState, FocusScrollHint, FocusFacts, MaskWalkFacts, ScrollPageHint, EditingFacts, EditorScope, TaskViewWalkFacts, TrackPanelFacts, TrackPanelWalkFacts, DropdownConsumer, DropdownFacts, DropdownLadder, PriorityPickerFacts, TimeFieldFacts, TodayAnchorFacts, TimerSetterFacts, HabitPauseFacts, HabitQuotaFacts, HabitAnchorFacts, TodayViewport, TodayClipFacts, TodayLayoutFacts, TryRefocus }
 export { ReviewWalkModel, DialogButtonModel, DialogButtonRole }
 export { BoardBarModel, BoardSegmentModel, BoardBarFacts }
 export { SettingsBoardCopy }
@@ -389,6 +389,11 @@ export component AppWindow inherits Window {
     // ActionId).
     // slint: roaming-adopt-picked
     callback settings-roaming-adopt-picked(int);
+    // The divergence banner's ring pick (the #701 UI chunk, W-7):
+    // pure navigation — the adapter addresses the next differing row;
+    // no request dispatches.
+    // slint: roaming-differs-next-picked
+    callback settings-roaming-differs-next-picked();
     in-out property <BoardModel> board-model;
     in-out property <BoardBarModel> board-bar-model;
     in-out property <StackDetailModel> stack-model;
@@ -1003,6 +1008,7 @@ export component AppWindow inherits Window {
                 focus-chain-picked(i) => root.settings-focus-chain-picked(i);
                 focus-notify-picked(i) => root.settings-focus-notify-picked(i);
                 roaming-adopt-picked(i) => root.settings-roaming-adopt-picked(i);
+                roaming-differs-next-picked() => root.settings-roaming-differs-next-picked();
             }
             if (root.current-view == View.plan-next-day): PlanNextDayView {
                 plan: root.plan-model;

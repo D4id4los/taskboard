@@ -20,6 +20,42 @@ export global SettingsScrollFacts {
     in-out property <bool> anchor-requested: false;
 }
 
+// The roam rows' ring-navigation facts (the #701 UI chunk, D-c8):
+// each furniture site mirrors its row's content-space y (the
+// scale-row anchor's measured-term grammar, scroll-independent
+// layout space); the adapter addresses a ring pick with the target
+// key + its mirrored y + the edge-triggered nonce (the
+// FocusScrollHint/TryRefocus pattern — one write, one consume), and
+// the view applies the clamped scroll + the focus. `focused-key`
+// mirrors the row whose control holds focus (-1 none) — the
+// journeys' typed oracle; the y slots are explicit names (no dynamic
+// model), compile-checked against the 15 pinned sites.
+export global SettingsRoamingFacts {
+    in-out property <length> y-day-start;
+    in-out property <length> y-reminders-enabled;
+    in-out property <length> y-reminder-before;
+    in-out property <length> y-due-soon;
+    in-out property <length> y-upcoming-days;
+    in-out property <length> y-review-short;
+    in-out property <length> y-review-long;
+    in-out property <length> y-snooze-postpone;
+    in-out property <length> y-snooze-spans;
+    in-out property <length> y-alarm-snooze;
+    in-out property <length> y-timer-presets;
+    in-out property <length> y-focus-enabled;
+    in-out property <length> y-focus-timing;
+    in-out property <length> y-focus-chain;
+    in-out property <length> y-focus-notify;
+    // The adapter-addressed ring target: the roam-set index, its
+    // mirrored content-space y, and the edge-triggered request bit
+    // (-1 = no pick has landed).
+    in-out property <int> ring-target-key: -1;
+    in-out property <length> ring-target-y;
+    in-out property <int> ring-focus-nonce: 0;
+    // The observation seam: the row whose control holds focus.
+    in-out property <int> focused-key: -1;
+}
+
 // The remote rows' local-board picker facts (r4 D39, re-targeted by
 // round-5 chunk 8): the journeys' observation seam onto the open
 // picker — open state, highlight, the field's geometry, and the

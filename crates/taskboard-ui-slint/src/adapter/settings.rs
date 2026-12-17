@@ -1016,6 +1016,14 @@ impl Adapter {
         // (D-c9, the `export_affordance` mint precedent).
         let roaming_rows = roaming_row_facts(&self.settings, self.kiosk);
         self.models.push_roaming_rows(global, &roaming_rows);
+        // The banner's facts (the #701 UI chunk, D-c7): the differing
+        // count derives from the SAME live fold as the rows (a
+        // differing row folds adopt-visible — one definition of
+        // "differs", never a second count); the kiosk gate folds
+        // all-quiet, so the banner never mounts on the appliance.
+        let differing = roaming_rows.iter().filter(|row| row.adopt_visible).count();
+        global.set_roaming_banner_visible(differing > 0);
+        global.set_roaming_banner_count(i32::try_from(differing).unwrap_or(i32::MAX));
         let vm = &self.settings;
         for (gf, draft) in [
             (GeneralField::DayStart, &vm.day_start_draft),
@@ -2632,6 +2640,82 @@ impl Adapter {
         );
     }
 
+    /// The mirrored y slot per roam-set index (D-c8): the explicit
+    /// name list compile-checks the ring against the pinned 15-site
+    /// set — a renamed or dropped y slot fails here first.
+    fn roam_y_slot(facts: &crate::SettingsRoamingFacts<'_>, index: usize) -> Option<f32> {
+        match index {
+            0 => Some(facts.get_y_day_start()),
+            1 => Some(facts.get_y_reminders_enabled()),
+            2 => Some(facts.get_y_reminder_before()),
+            3 => Some(facts.get_y_due_soon()),
+            4 => Some(facts.get_y_upcoming_days()),
+            5 => Some(facts.get_y_review_short()),
+            6 => Some(facts.get_y_review_long()),
+            7 => Some(facts.get_y_snooze_postpone()),
+            8 => Some(facts.get_y_snooze_spans()),
+            9 => Some(facts.get_y_alarm_snooze()),
+            10 => Some(facts.get_y_timer_presets()),
+            11 => Some(facts.get_y_focus_enabled()),
+            12 => Some(facts.get_y_focus_timing()),
+            13 => Some(facts.get_y_focus_chain()),
+            14 => Some(facts.get_y_focus_notify()),
+            _ => None,
+        }
+    }
+
+    /// The banner ring's pick seam (the #701 UI chunk, D-c8): PURE
+    /// navigation — no request dispatches (W-7). The differing ring
+    /// re-derives from the LIVE fold at every pick (roam-set order;
+    /// US-4/S4's escape — a shrunk set never targets a stale key),
+    /// wrapping; a ring of one re-picks the same key. The write is the
+    /// one-shot triple (target key + its mirrored y + the nonce edge);
+    /// the view applies the clamped scroll + the focus.
+    pub(in crate::adapter) fn settings_roaming_differs_next(&mut self, window: &AppWindow) {
+        if self.kiosk {
+            // No ring behaviour is installed on the appliance (D-c9):
+            // the banner never mounts, so this is the "somehow
+            // dispatched" arm — absorb silently.
+            return;
+        }
+        let differing: Vec<usize> = taskboard_domain::ROAMING_SETTING_NAMES
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| {
+                matches!(
+                    self.settings
+                        .snapshot
+                        .roaming
+                        .get(**name)
+                        .map(|divergence| &divergence.posture),
+                    Some(taskboard_domain::RoamingPosture::BothPresent { differs: true })
+                )
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if differing.is_empty() {
+            return;
+        }
+        let facts = window.global::<crate::SettingsRoamingFacts>();
+        // The ring cursor is the LAST target (the global's key), never
+        // cached lane state: a vanished target restarts the walk at
+        // the ring's head.
+        let current = facts.get_ring_target_key();
+        let next = match differing
+            .iter()
+            .position(|&key| i32::try_from(key) == Ok(current))
+        {
+            Some(position) => differing[(position + 1) % differing.len()],
+            None => differing[0],
+        };
+        let Some(y) = Self::roam_y_slot(&facts, next) else {
+            return;
+        };
+        facts.set_ring_target_key(i32::try_from(next).unwrap_or(-1));
+        facts.set_ring_target_y(y);
+        facts.set_ring_focus_nonce(facts.get_ring_focus_nonce().wrapping_add(1));
+    }
+
     pub(crate) fn settings_reminders_picked(&mut self, window: &AppWindow, index: usize) {
         let Some(enabled) = [true, false].get(index).copied() else {
             return;
@@ -3352,6 +3436,10 @@ pub(in crate::adapter) fn install_settings_seams(
                 return;
             };
             a.settings_roaming_adopt_picked(&window, index);
+
+        });
+        install_seam!(window: window.on_settings_roaming_differs_next_picked, adapter: adapter; // slint: roaming-differs-next-picked
+        bind mut (a, window), args (), {            a.settings_roaming_differs_next(&window);
 
         });
         install_seam!(window: window.on_settings_files_board_restore_clicked, adapter: adapter; // slint: files-board-restore-clicked (US-6, D-7)
