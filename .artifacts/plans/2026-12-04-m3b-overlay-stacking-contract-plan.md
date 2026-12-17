@@ -446,6 +446,32 @@ invariant and retires exactly those live non-pointer routes — which
 is why B3's settle must cover the timer-setter on every opener row
 of the table above.
 
+**B3 erratum (Decision 27, issue #1825, operator ruling
+2026-12-16; recorded 2026-12-17)**: the Menu and Undo-picker rows'
+"B3 adds" cells above name export-dialog and habit-history among
+the shells the settle disarms ("habit-quota, timer-setter,
+habits-pause, export-dialog, habit-history shell booleans") — the
+LANDED `settle_sibling_popovers`
+(`crates/taskboard-ui-slint/src/adapter/sync.rs:1052-1069`) disarms
+the three popovers ONLY. The dialogs stayed out deliberately: both
+arming heads (`ContextId::ExportDialog`, `ContextId::HabitHistory`)
+are total masks (the presets' masks list, `keymap/presets.rs`;
+`keyscope.rs` returns the mask head + `ViInsert` + `Global` over
+each armed dialog), so a settle over them is unreachable by any
+chord — unreachable-by-construction code, the exact shape Decision
+27 rejects. The ruling records both dialogs as modal OUTSIDERS of
+the independent-overlay family, and the pair table
+(`tests/inventory/overlay_host_stacking_inventory.rs`) carries the
+verdicts: the four `ExclusiveByMask` rows (each dialog ×
+menu-host / undo-picker), the B3b `ExclusiveByAdapter` row for
+habits-pause × export-dialog, and — the UNVERIFIED block's first
+half, resolved — habit-history's opener
+(`open_habit_history_from_subject`) joined NO settle and stays out
+per the ruling, so its Today-bound `Ctrl+Shift+i` chord over the
+mask-less setter and pause editor remains a live co-open route,
+recorded as two `StackedAccepted` rows (today's grammar, not a
+defect).
+
 1. **TDD steps**: flip the landed stage-A test
    `the_quota_and_setter_families_carry_no_adapter_cross_close` to
    assert the cross-close EXISTS (red) → implement the three
