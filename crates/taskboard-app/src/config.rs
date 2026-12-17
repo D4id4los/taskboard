@@ -2215,6 +2215,10 @@ impl AppConfig {
             focus,
             focus_chain: self.focus.chain,
             focus_notify: self.focus.notify,
+            // The config-only mint carries no postures: the merge pass
+            // fills the map (the #701 fold); an empty map is the
+            // honest "no merge ran" shape.
+            roaming_postures: std::collections::BTreeMap::new(),
         }
     }
 
