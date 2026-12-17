@@ -1246,6 +1246,13 @@ pub async fn run_desktop(
         crate::bootstrap::bootstrap(config, store, sink, crate::ui::FrontendPosture::DesktopUi)
             .await?;
 
+    // The roaming re-merge observer (the #701 consumption round,
+    // US-2/S2): the desktop session is a session-shaped boot — the
+    // daemon/kiosk tail spawns the same actor in `boot_and_serve`; a
+    // fleet ingest applies live here too, no restart.
+    let _settings_merge =
+        crate::settings_merge::spawn(&app.system, &app.engine, config_write_path.clone());
+
     // The hand-over (D6): the app keeps the receiver half of the
     // command channel and forwards; the UI never sees an EngineHandle.
     let (commands_tx, commands_rx) = ui_command_channel();
