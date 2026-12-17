@@ -685,6 +685,12 @@ impl CommandError {
                 crate::commands::config::ConfigBatchEditError::UnknownKey { .. } => {
                     "config-unknown-key"
                 }
+                crate::commands::config::ConfigBatchEditError::NotRoaming { .. } => {
+                    "config-not-roaming"
+                }
+                crate::commands::config::ConfigBatchEditError::NoRoamingRow { .. } => {
+                    "config-no-roaming-row"
+                }
                 // `BadArity` is `BadValue`-class per the plan (US-2/S1):
                 // the even-pair grammar's refusal shares the kind.
                 crate::commands::config::ConfigBatchEditError::BadArity
@@ -3082,7 +3088,12 @@ pub fn route_for_ipc(command: &Command) -> IpcRoute {
         // fallback). No new wire variant — `Request::Exec` relays the
         // argv and the daemon re-parses it (D2).
         | Command::Config {
-            cmd: crate::cli::ConfigCmd::Set { .. } | crate::cli::ConfigCmd::Unset { .. },
+            cmd:
+                crate::cli::ConfigCmd::Set { .. }
+                | crate::cli::ConfigCmd::Unset { .. }
+                // The adopt twin rides the same relay lane (the #701
+                // US-5 CLI twin, W-4): the live re-merge is the daemon's.
+                | crate::cli::ConfigCmd::Adopt { .. },
         }
         // (`config reload` above: `IpcOnly` — daemon-only, D-RELOAD-ROUTE.)
         | Command::Sync { .. } => IpcRoute::IpcOrLocal,

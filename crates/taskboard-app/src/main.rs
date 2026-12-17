@@ -668,6 +668,16 @@ async fn boot_and_serve(
     // graceful ordering as every other actor).
     let _watcher = taskboard_app::bootstrap::spawn_config_watcher(&app, config_path.clone());
 
+    // The roaming re-merge observer (the #701 consumption round,
+    // US-2/S2): wakes on every engine signal, re-merges when the
+    // published roaming home changed, applies on difference — the same
+    // resolved path the watcher reads and the same graceful shutdown.
+    let _settings_merge = taskboard_app::settings_merge::spawn(
+        &app.system,
+        &app.engine,
+        AppConfig::write_path(config_path.clone()),
+    );
+
     // The IPC gate (`[ipc] enabled`, the #194 knob): the ONLY
     // conditional step in the boot — the core, the instance lock, the
     // actors, and the optional `[web]` dashboard below run either way.
@@ -1008,9 +1018,14 @@ async fn run_kiosk(
             let forwarder =
                 taskboard_app::ui::spawn_ui_command_forwarder(commands_rx, app.engine.clone());
             // The general snapshot before the workspace consumes the
-            // write path (one read of the boot env, plan D1).
-            ui_settings.general =
-                taskboard_app::ui::resolve_settings_snapshot(&app.config, &config_write_path);
+            // write path (one read of the boot env, plan D1). The echo
+            // follows the engine's published settings — the boot
+            // merge's merged snapshot.
+            ui_settings.general = taskboard_app::ui::resolve_settings_snapshot(
+                &app.config,
+                &config_write_path,
+                &app.engine.shared_state().load().settings,
+            );
             // The export dialog's defaults ride the hand-over (the
             // general snapshot's precedent); the kiosk never mounts
             // the dialog (R-2), the postures are inert facts.
@@ -1024,6 +1039,7 @@ async fn run_kiosk(
                 app.engine.shared_state(),
                 taskboard_app::ui_requests::ConnectionWorkspace {
                     config_write_path,
+                    clock: std::sync::Arc::new(taskboard_domain::SystemClock),
                     store: taskboard_app::secrets::resolve_credential_store(
                         app.config.nextcloud.credential_store,
                         app.config.credential_base_dir(),

@@ -2138,6 +2138,24 @@ pub enum ConfigCmd {
     /// mid-save or unbootable; the running app keeps its
     /// last-known-good settings then).
     Reload,
+    /// Adopt the fleet's value for one roam-set setting (the #701
+    /// US-5 CLI twin, W-4 — the kiosk-surface escape hatch of the
+    /// settings view's per-row Adopt pick): removes the named key's
+    /// toml-layer override(s) through the same atomic removal port
+    /// `config unset` uses, so the roaming home's value fills the key
+    /// on the next merge pass. The key is the dotted config vocabulary
+    /// (`preferences.day_start_time`, `focus.work_mins`, …); the
+    /// whole roam name's dotted set leaves the file at once. A
+    /// running app re-merges live; without one the removal applies at
+    /// the next start. A key outside the roam set, an env-pinned key,
+    /// or a validity-crossing removal refuses typed naming the key —
+    /// nothing writes.
+    Adopt {
+        /// The dotted config key whose roam-set setting adopts the
+        /// fleet's value.
+        #[arg(value_name = "KEY")]
+        key: String,
+    },
 }
 
 /// The `labels edit` flags: at least one is required per line —

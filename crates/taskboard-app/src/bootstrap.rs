@@ -1159,6 +1159,32 @@ pub async fn bootstrap_in(
     identity: BootIdentity,
     posture: crate::ui::FrontendPosture,
 ) -> Result<App, BootstrapError> {
+    // The boot's state machine is boxed at the boundary (the #1944
+    // boxing precedent): the whole wiring sequence's future is a large
+    // type, and a deep poll caller (a one-shot verb's dispatch future,
+    // a test harness nesting twenty boots) otherwise pays its
+    // debug-codegen spills on the poll stack — measured overflowing the
+    // test-thread stack in the one-shot dispatch parity probe. One
+    // box per boot; nothing else changes.
+    Box::pin(bootstrap_in_inner(
+        config,
+        credentials,
+        notifier_sink,
+        identity,
+        posture,
+    ))
+    .await
+}
+
+#[allow(clippy::too_many_arguments)] // the boot's own wiring sequence
+#[allow(clippy::result_large_err)] // the error is constructed once at boot
+async fn bootstrap_in_inner(
+    config: AppConfig,
+    credentials: Arc<dyn CredentialStore>,
+    notifier_sink: Arc<dyn NotificationSink>,
+    identity: BootIdentity,
+    posture: crate::ui::FrontendPosture,
+) -> Result<App, BootstrapError> {
     // The module list derives from the legacy scalar config
     // (synthesis-of-one; the loop body below is the seam a second
     // connector kind plugs into — a match arm, nothing else).
@@ -1512,6 +1538,46 @@ async fn bootstrap_with_modules(
     // The engine reaches the database only through the storage actor
     // (single-writer discipline): the handle *is* the port adapter.
     let repo_port: Arc<dyn StateRepository> = Arc::new(storage.clone());
+    // The boot merge's home pre-read (the #701 consumption round,
+    // US-1/S1): the roaming home hydrates below the app lane, and the
+    // seed must carry the merged values *before* the engine's first
+    // publish — so the app lane reads the home once here and folds it
+    // over the config-minted base. The read rides the same storage
+    // actor the engine's own hydration uses; a failure is the boot's
+    // storage-read class (the engine's hydration would fail identically
+    // one step later). The read runs as its OWN task, never inlined
+    // into the caller's future: a one-shot verb's dispatch future
+    // nests this whole boot, and polling the deep sqlx hydration chain
+    // inside it overflowed the test-thread stack (the parity probe,
+    // one_shot_core_verbs) — a spawned task polls from a fresh stack
+    // root, and the boot joins the handle before seeding the engine.
+    let boot_home = {
+        let storage = storage.clone();
+        tokio::spawn(async move {
+            taskboard_domain::StateRepository::load(&storage)
+                .await
+                .map(|state| state.roaming)
+                .map_err(BootstrapError::StorageRead)
+        })
+        .await
+        .map_err(|_| {
+            BootstrapError::StorageRead(taskboard_domain::persistence::RepositoryError::Unavailable)
+        })??
+    };
+    let settings_seed = match crate::ui::roaming_merge_inputs(config.source_path.as_deref()) {
+        Some(inputs) if !boot_home.0.is_empty() || !inputs.explicit.is_empty() => {
+            taskboard_domain::merge_roaming_settings(
+                &config.settings_snapshot(),
+                &inputs.explicit,
+                &boot_home,
+                &inputs.env_locked,
+            )
+        }
+        // No roam data at all (an empty home over a roam-less
+        // file): the config-only mint stands — nothing to merge,
+        // and the postures map stays empty (no merge pass ran).
+        _ => config.settings_snapshot(),
+    };
     let spawned = spawn_state_engine_with_user_data(
         repo_port,
         Arc::new(taskboard_domain::idgen::UuidV7Generator),
@@ -1524,8 +1590,9 @@ async fn bootstrap_with_modules(
         notifier,
         // The boot seed (round-5 chunk 5): the engine owns the live
         // settings from here on; the UI's commits replace them via
-        // `UpdateSettings`.
-        config.settings_snapshot(),
+        // `UpdateSettings`. The #701 boot merge folds the roaming home
+        // in above (US-1/S1 — the merge precedes the first publish).
+        settings_seed,
         config.day_calendar(),
         author,
     )

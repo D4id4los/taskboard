@@ -734,6 +734,7 @@ fn command_from_config_relay(command: Option<Command>) -> Command {
                 cmd:
                     crate::cli::ConfigCmd::Set { .. }
                     | crate::cli::ConfigCmd::Unset { .. }
+                    | crate::cli::ConfigCmd::Adopt { .. }
                     | crate::cli::ConfigCmd::Reload,
             },
         ) => command,

@@ -53,6 +53,7 @@ pub fn workspace(
 ) -> ConnectionWorkspace {
     ConnectionWorkspace {
         config_write_path,
+        clock: std::sync::Arc::new(taskboard_domain::SystemClock),
         store,
         control: app.connector_control(),
         engine: app.engine.clone(),

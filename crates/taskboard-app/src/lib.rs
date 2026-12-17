@@ -53,6 +53,7 @@ pub(crate) mod platform_dirs;
 pub mod repl;
 mod repl_history;
 pub mod secrets;
+pub mod settings_merge;
 pub mod settings_overlay;
 pub mod signals;
 pub mod status_remediation;

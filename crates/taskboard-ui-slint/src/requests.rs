@@ -193,6 +193,30 @@ pub enum SettingsError {
     /// AssignRefused, UnbindRefused, NotDeckBound}` (the last via
     /// race).
     MoveFailed,
+    /// The adopt's key is a valid config knob but outside the roam
+    /// set — there is no fleet value to adopt (the #701 US-5 lane's
+    /// typed refusal, W-4's CLI twin shares the class). Nothing
+    /// wrote.
+    NotRoaming {
+        /// The refused dotted key.
+        key: String,
+    },
+    /// There is no roaming row for the key — nothing to adopt
+    /// (US-5/AC-3's "somehow dispatched" refusal). Nothing wrote; the
+    /// key keeps its config-layer value.
+    NoRoamingRow {
+        /// The refused dotted key.
+        key: String,
+    },
+    /// The adopt's key is pinned by a `TASKBOARD_*` env override —
+    /// the removal would be dead text under the env layer (the same
+    /// honesty the editor's env-locked refusal renders; the Field-less
+    /// shape: the adopt names a roam-set key, not one editor field).
+    /// Nothing wrote.
+    EnvLockedKey {
+        /// The pinned dotted key.
+        key: String,
+    },
 }
 
 /// The validated field of a [`SettingsError::Invalid`].
@@ -1110,6 +1134,21 @@ pub enum UiRequest {
     /// prove gate re-refuses with the config's own typed verdict.
     SetFilesSyncPollSecs {
         secs: u64,
+        reply: oneshot::Sender<Result<SettingsSnapshot, SettingsError>>,
+    },
+    /// Adopts the fleet's value for one roam-set setting (the #701
+    /// US-5 pick, W-3's request half — the CLI twin `config adopt`
+    /// rides the same app lane): the app removes the key's toml-layer
+    /// override(s) through the landed removal port, re-merges live,
+    /// and replies the post-adopt snapshot (the row re-derives to
+    /// roaming-only). The adapter validates roam-set membership and
+    /// both-present posture before staging (the divergence UI's own
+    /// gate); the app lane's typed refusals are the authority — a key
+    /// outside the roam set, an env-pinned key, or a vanished roaming
+    /// row refuses and nothing writes (US-5/S3's escape).
+    AdoptRoamingSetting {
+        /// The dotted config key whose roam-set setting adopts.
+        key: String,
         reply: oneshot::Sender<Result<SettingsSnapshot, SettingsError>>,
     },
     /// The status panel's remediation lane (the command plan D-1):

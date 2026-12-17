@@ -84,6 +84,7 @@ async fn booted_workspace(
     .await
     .expect("standalone boot");
     let workspace = ConnectionWorkspace {
+        clock: std::sync::Arc::new(taskboard_domain::SystemClock),
         config_write_path,
         store,
         control: app.connector_control(),
@@ -2669,6 +2670,7 @@ async fn the_port_applies_live_to_a_real_engine() {
         &["reminders.tick_secs"],
         |path| taskboard_app::settings_overlay::set_reminder_tick(path, 45),
         Some(&workspace.engine),
+        workspace.clock.as_ref(),
     )
     .await
     .expect("the write lands");
@@ -2729,6 +2731,7 @@ async fn owned_boot_at(config_write_path: PathBuf, dir: tempfile::TempDir) -> Ow
     .await
     .expect("standalone boot");
     let workspace = ConnectionWorkspace {
+        clock: std::sync::Arc::new(taskboard_domain::SystemClock),
         config_write_path,
         store: Arc::new(FakeCredentialStore::default()),
         control: app.connector_control(),
@@ -2961,6 +2964,7 @@ async fn the_port_engine_gone_reports_the_next_start_lane() {
         &["reminders.tick_secs"],
         |path| taskboard_app::settings_overlay::set_reminder_tick(path, 45),
         Some(&workspace.engine),
+        workspace.clock.as_ref(),
     )
     .await
     .expect("the write still lands");
@@ -2987,6 +2991,7 @@ async fn the_port_no_engine_lane_reports_next_start() {
         &["reminders.tick_secs"],
         |path| taskboard_app::settings_overlay::set_reminder_tick(path, 45),
         None,
+        workspace.clock.as_ref(),
     )
     .await
     .expect("the write lands");

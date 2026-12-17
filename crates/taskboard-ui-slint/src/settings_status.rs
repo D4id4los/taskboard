@@ -43,7 +43,7 @@ const UNAVAILABLE_GENERIC: &str = "The server or store is unreachable.";
 const FAILED_GENERIC: &str = "The operation failed.";
 
 /// One typed failure's sentence (r2 D28/F21): short, present tense,
-/// user-actionable. Exhaustive, 14 arms — no wildcard.
+/// user-actionable. Exhaustive over the enum — no wildcard.
 fn error_text(err: &SettingsError) -> &'static str {
     match err {
         SettingsError::Invalid { field, kind } => invalid_text(*field, *kind),
@@ -70,9 +70,13 @@ fn error_text(err: &SettingsError) -> &'static str {
         SettingsError::BindRefused => {
             "That board or account is still bound elsewhere; disconnect it there first."
         }
-        SettingsError::EnvLocked { .. } => {
+        SettingsError::EnvLocked { .. } | SettingsError::EnvLockedKey { .. } => {
             "This value is set by an environment variable; change it there."
         }
+        SettingsError::NotRoaming { .. } => {
+            "That setting is not fleet-synced; there is nothing to adopt."
+        }
+        SettingsError::NoRoamingRow { .. } => "No fleet value has synced for that setting yet.",
         SettingsError::SyncTimedOut => {
             "The board is published and bound; its first sync is still settling."
         }
@@ -571,6 +575,11 @@ mod tests {
             Just(SettingsError::NothingToUndo),
             Just(SettingsError::UndoClosed),
             Just(SettingsError::UndoCoordinatesLost),
+            Just("sync.poll_interval_secs".to_owned())
+                .prop_map(|key| SettingsError::NotRoaming { key }),
+            Just("ui.due_soon_days".to_owned()).prop_map(|key| SettingsError::NoRoamingRow { key }),
+            Just("reminders.tick_secs".to_owned())
+                .prop_map(|key| SettingsError::EnvLockedKey { key }),
         ]
     }
 
@@ -647,6 +656,9 @@ mod tests {
             SettingsError::NothingToUndo => "nothing-to-undo",
             SettingsError::UndoClosed => "undo-closed",
             SettingsError::UndoCoordinatesLost => "undo-coordinates-lost",
+            SettingsError::NotRoaming { .. } => "not-roaming",
+            SettingsError::NoRoamingRow { .. } => "no-roaming-row",
+            SettingsError::EnvLockedKey { .. } => "env-locked-key",
         }
     }
 

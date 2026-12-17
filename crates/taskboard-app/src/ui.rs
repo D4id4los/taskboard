@@ -396,12 +396,18 @@ pub fn resolve_day_start(
 /// never re-derive it). A failed env read degrades to the empty set,
 /// loud in the log — the snapshot is a display surface, never a boot
 /// gate.
+///
+/// `published` is the engine's live settings snapshot: the hand-over
+/// echo follows the one-source-of-truth contract (the write replies'
+/// echo law) — with the #701 merge, the engine's snapshot is the
+/// merged one, so the first paint shows the effective values.
 #[must_use]
 pub fn resolve_settings_snapshot(
     config: &crate::config::AppConfig,
     config_write_path: &std::path::Path,
+    published: &taskboard_domain::SettingsSnapshot,
 ) -> taskboard_ui_slint::requests::SettingsSnapshot {
-    let mut snapshot = settings_snapshot_from_config(config);
+    let mut snapshot = settings_snapshot_from_domain(config, published);
     snapshot.env_overridden =
         match crate::config::AppConfig::env_overridden_keys(Some(config_write_path)) {
             Ok(set) => set,
@@ -473,6 +479,278 @@ fn resolved_files_sync_anchor_name(config: &crate::config::AppConfig) -> Option<
     config
         .resolved_files_sync_anchor()
         .map(|spec| spec.name.to_string())
+}
+
+/// The dotted config keys each roam-set name covers — the merge
+/// vocabulary's one bridge between the wire's stable names
+/// ([`taskboard_domain::ROAMING_SETTING_NAMES`]) and the config
+/// layer's dotted keys. `focus_timing` is the one many-to-one arm: the
+/// four `[focus]` minute fields mint one roam value (the same
+/// flag-blind mint the snapshot uses).
+pub(crate) fn roam_dotted_keys(roam_key: &str) -> &'static [&'static str] {
+    match roam_key {
+        "day_start_time" => &["preferences.day_start_time"],
+        "reminders_enabled" => &["reminders.enabled"],
+        "reminder_before" => &["reminders.default_before"],
+        "due_soon_days" => &["ui.due_soon_days"],
+        "upcoming_days" => &["ui.upcoming_days"],
+        "review_window_short_days" => &["ui.review_window_short_days"],
+        "review_window_long_days" => &["ui.review_window_long_days"],
+        "snooze_postpone_mins" => &["reminders.snooze_postpone_mins"],
+        "snooze_spans_mins" => &["reminders.snooze_spans_mins"],
+        "alarm_window_snooze_mins" => &["reminders.alarm_window_snooze_mins"],
+        "timer_preset_mins" => &["ui.timer_preset_mins"],
+        "focus_enabled" => &["focus.enabled"],
+        "focus_timing" => &[
+            "focus.work_mins",
+            "focus.break_mins",
+            "focus.long_break_mins",
+            "focus.long_break_every",
+        ],
+        "focus_chain" => &["focus.chain"],
+        "focus_notify" => &["focus.notify"],
+        _ => &[],
+    }
+}
+
+/// The roam-set name a dotted config key belongs to, if any — the
+/// inverse walk of [`roam_dotted_keys`].
+pub(crate) fn roam_key_of_dotted(dotted: &str) -> Option<&'static str> {
+    taskboard_domain::ROAMING_SETTING_NAMES
+        .iter()
+        .find(|name| roam_dotted_keys(name).contains(&dotted))
+        .copied()
+}
+
+/// Mints one roam-set value from a decoded config's fields — the one
+/// mint between the config layer and the wire vocabulary (the
+/// `default_before` sign flip and the `day_start_time` parse ride the
+/// snapshot mint's conventions verbatim). `None` — the value failed
+/// its own mint (documented leniency, the fold never invents: an
+/// unmintable value reads as not-explicit and the key keeps its
+/// default).
+#[must_use]
+pub(crate) fn mint_roam_value(
+    config: &crate::config::AppConfig,
+    roam_key: &str,
+) -> Option<taskboard_domain::RoamingSettingValue> {
+    use taskboard_domain::RoamingSettingValue;
+    match roam_key {
+        "day_start_time" => Some(RoamingSettingValue::DayStartTime(
+            config
+                .preferences
+                .day_start_time
+                .parse::<chrono::NaiveTime>()
+                .ok()?,
+        )),
+        "reminders_enabled" => Some(RoamingSettingValue::RemindersEnabled(
+            config.reminders.enabled,
+        )),
+        "reminder_before" => {
+            let parsed = crate::config::parse_before(&config.reminders.default_before)?;
+            let before = if parsed.is_zero() {
+                Ok(taskboard_domain::ReminderOffset::at_due())
+            } else {
+                taskboard_domain::ReminderOffset::before(-parsed)
+            };
+            Some(RoamingSettingValue::ReminderBefore(before.ok()?))
+        }
+        "due_soon_days" => Some(RoamingSettingValue::DueSoonDays(
+            taskboard_domain::DueSoonDays::new(config.ui.due_soon_days).ok()?,
+        )),
+        "upcoming_days" => Some(RoamingSettingValue::UpcomingDays(
+            taskboard_domain::UpcomingDays::new(config.ui.upcoming_days).ok()?,
+        )),
+        "review_window_short_days" => Some(RoamingSettingValue::ReviewWindowShortDays(
+            taskboard_domain::ReviewWindowDays::new(config.ui.review_window_short_days).ok()?,
+        )),
+        "review_window_long_days" => Some(RoamingSettingValue::ReviewWindowLongDays(
+            taskboard_domain::ReviewWindowDays::new(config.ui.review_window_long_days).ok()?,
+        )),
+        "snooze_postpone_mins" => Some(RoamingSettingValue::SnoozePostponeMins(
+            taskboard_domain::SnoozeMinutes::new(config.reminders.snooze_postpone_mins).ok()?,
+        )),
+        "snooze_spans_mins" => Some(RoamingSettingValue::SnoozeSpansMins(
+            taskboard_domain::SnoozeSpans::new(config.reminders.snooze_spans_mins.clone()).ok()?,
+        )),
+        "alarm_window_snooze_mins" => Some(RoamingSettingValue::AlarmWindowSnoozeMins(
+            taskboard_domain::AlarmSnoozeMinutes::new(config.reminders.alarm_window_snooze_mins)
+                .ok()?,
+        )),
+        "timer_preset_mins" => Some(RoamingSettingValue::TimerPresetMins(
+            taskboard_domain::TimerPresets::new(config.ui.timer_preset_mins.clone()).ok()?,
+        )),
+        "focus_enabled" => Some(RoamingSettingValue::FocusEnabled(config.focus.enabled)),
+        "focus_timing" => Some(RoamingSettingValue::FocusTiming(Some(
+            config.focus_timing().ok()?,
+        ))),
+        "focus_chain" => Some(RoamingSettingValue::FocusChain(config.focus.chain)),
+        "focus_notify" => Some(RoamingSettingValue::FocusNotify(config.focus.notify)),
+        _ => None,
+    }
+}
+
+/// The toml-layer explicit roam-set values over one config file: the
+/// roam-set dotted keys physically present in the document (defaults
+/// and env never count as "locally set" — the merge's explicitness is
+/// the file layer's), with their file-layer typed values minted
+/// through the validated domain types.
+///
+/// # Errors
+///
+/// [`std::io::Error`] from the document read (a missing file is the
+/// caller's empty-map case, never an error); the file-layer decode's
+/// own classes surface through [`crate::config::ConfigError`].
+#[allow(clippy::result_large_err)] // the figment source's own shape
+pub(crate) fn roaming_explicit_values(
+    path: &std::path::Path,
+) -> Result<
+    std::collections::BTreeMap<String, taskboard_domain::RoamingSettingValue>,
+    crate::config::ConfigError,
+> {
+    use crate::config::AppConfig;
+
+    // Which roam-set dotted keys the document physically carries.
+    let doc = crate::config::overlay_document(path).map_err(|source| {
+        crate::config::ConfigError::UnreadableFile {
+            path: path.to_path_buf(),
+            source,
+        }
+    })?;
+    let mut present: std::collections::BTreeSet<&'static str> = std::collections::BTreeSet::new();
+    for (section, item) in doc.as_table() {
+        let Some(table) = item.as_table() else {
+            continue;
+        };
+        for (key, _) in table {
+            if let Some(roam) = roam_key_of_dotted(&format!("{section}.{key}")) {
+                present.insert(roam);
+            }
+        }
+    }
+    drop(doc);
+    if present.is_empty() {
+        return Ok(std::collections::BTreeMap::new());
+    }
+    // The file-layer decode mints the typed values. A value that fails
+    // its own mint drops the key (documented leniency): the fold never
+    // invents a value, so an unmintable file value reads as
+    // not-explicit and the key keeps its default.
+    let config = AppConfig::extract_file_only(Some(path))?;
+    let mut explicit = std::collections::BTreeMap::new();
+    for roam in &present {
+        if let Some(value) = mint_roam_value(&config, roam) {
+            explicit.insert((*roam).to_owned(), value);
+        }
+    }
+    Ok(explicit)
+}
+
+/// The merge pass's gathered inputs over one config file: the
+/// toml-layer explicit map and the env-locked roam-set names (the env
+/// layer's own diff — a locked key keeps its env value above whatever
+/// the merge fills). `None` — a read failed (US-1/S2's escape): the
+/// caller keeps its last-known-good snapshot; the pass contributes
+/// nothing rather than a half-read merge.
+pub(crate) struct RoamingMergeInputs {
+    /// The file layer's explicit roam-set values.
+    pub explicit: std::collections::BTreeMap<String, taskboard_domain::RoamingSettingValue>,
+    /// The roam-set names whose effective value the env layer pins.
+    pub env_locked: std::collections::BTreeSet<String>,
+}
+
+/// Gathers [`RoamingMergeInputs`] over `path` (`None` — no source
+/// file: an empty explicit map, the env diff over the default
+/// candidate).
+pub(crate) fn roaming_merge_inputs(path: Option<&std::path::Path>) -> Option<RoamingMergeInputs> {
+    let explicit = match path {
+        Some(path) => roaming_explicit_values(path).ok()?,
+        None => std::collections::BTreeMap::new(),
+    };
+    let env_locked = crate::config::AppConfig::env_overridden_keys(path)
+        .ok()?
+        .iter()
+        .filter_map(|dotted| roam_key_of_dotted(dotted))
+        .map(str::to_owned)
+        .collect();
+    Some(RoamingMergeInputs {
+        explicit,
+        env_locked,
+    })
+}
+
+/// One roam-set value's secret-free display form (the facts row's
+/// value cell — presentation; the row's typed posture enum is the
+/// asserted surface, never this text).
+#[must_use]
+fn roam_value_display(value: &taskboard_domain::RoamingSettingValue) -> String {
+    use taskboard_domain::RoamingSettingValue as V;
+    // A display table: several keys legitimately share one text rule
+    // (the booleans render true/false, the scalar counts render their
+    // number) — the identical arms are the point, not a refactor hole.
+    #[allow(clippy::match_same_arms)]
+    match value {
+        V::DayStartTime(time) => time.format("%H:%M").to_string(),
+        V::RemindersEnabled(enabled) => enabled.to_string(),
+        V::ReminderBefore(before) => before.text_form(),
+        V::DueSoonDays(days) => days.get().to_string(),
+        V::UpcomingDays(days) => days.get().to_string(),
+        V::ReviewWindowShortDays(days) => days.get().to_string(),
+        V::ReviewWindowLongDays(days) => days.get().to_string(),
+        V::SnoozePostponeMins(mins) => mins.get().to_string(),
+        V::SnoozeSpansMins(spans) => crate::commands::config::minutes_list_text(spans.get()),
+        V::AlarmWindowSnoozeMins(mins) => mins.get().to_string(),
+        V::TimerPresetMins(presets) => crate::commands::config::minutes_list_text(presets.get()),
+        V::FocusEnabled(enabled) => enabled.to_string(),
+        V::FocusTiming(timing) => timing.map_or("absent".to_owned(), |_| "minted".to_owned()),
+        V::FocusChain(chain) => chain.to_string(),
+        V::FocusNotify(notify) => notify.to_string(),
+    }
+}
+
+/// The roam-set's divergence facts (US-4/S2, W-5): one row per
+/// roam-set dotted key, each carrying the typed merge posture — the
+/// one producer's second frontend (the settings view folds the same
+/// postures from the published snapshot's map). The postures fold
+/// from the config layer's explicit map over `home`, exactly as the
+/// merge does; a merge-inputs read failure is the empty vec (the
+/// display-surface degrade, never a boot gate — the dash where a
+/// posture cannot be known).
+#[must_use]
+pub(crate) fn settings_roaming_facts(
+    config: &crate::config::AppConfig,
+    path: Option<&std::path::Path>,
+    home: &taskboard_domain::RoamingSettings,
+) -> Vec<crate::commands::output::ConfigFactRow> {
+    use crate::commands::output::{ConfigFactApply, ConfigFactRow};
+    let Some(inputs) = roaming_merge_inputs(path) else {
+        tracing::warn!("config facts: the roaming posture read failed; the column degrades");
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for roam in taskboard_domain::ROAMING_SETTING_NAMES {
+        let posture = match (inputs.explicit.get(*roam), home.0.get(*roam)) {
+            (Some(value), Some(row)) => taskboard_domain::RoamingPosture::BothPresent {
+                differs: *value != row.value,
+            },
+            (Some(_) | None, None) => taskboard_domain::RoamingPosture::LocalOnly,
+            (None, Some(_)) => taskboard_domain::RoamingPosture::RoamingOnly,
+        };
+        let display = mint_roam_value(config, roam)
+            .as_ref()
+            .map(roam_value_display)
+            .unwrap_or_default();
+        for dotted in roam_dotted_keys(roam) {
+            rows.push(ConfigFactRow {
+                key: (*dotted).to_owned(),
+                value: display.clone(),
+                apply: ConfigFactApply::Live,
+                env_locked: inputs.env_locked.contains(*roam),
+                roaming: Some(posture.clone()),
+            });
+        }
+    }
+    rows
 }
 
 /// The post-apply reply snapshot (round-5 chunk 5, D-5.3): the editable
@@ -973,8 +1251,13 @@ pub async fn run_desktop(
     let (commands_tx, commands_rx) = ui_command_channel();
     let forwarder = spawn_ui_command_forwarder(commands_rx, app.engine.clone());
     // The general snapshot before the workspace consumes the write
-    // path (one read of the boot env, plan D1).
-    ui_settings.general = resolve_settings_snapshot(&app.config, &config_write_path);
+    // path (one read of the boot env, plan D1). The echo follows the
+    // engine's published settings — the boot merge's merged snapshot.
+    ui_settings.general = resolve_settings_snapshot(
+        &app.config,
+        &config_write_path,
+        &app.engine.shared_state().load().settings,
+    );
     // The export dialog's defaults (the J2 export plan D-2/D-3): the
     // config postures minted at hand-over (the general snapshot's
     // precedent).
@@ -989,6 +1272,7 @@ pub async fn run_desktop(
         app.engine.shared_state(),
         crate::ui_requests::ConnectionWorkspace {
             config_write_path,
+            clock: std::sync::Arc::new(taskboard_domain::SystemClock),
             store: crate::secrets::resolve_credential_store(
                 app.config.nextcloud.credential_store,
                 app.config.credential_base_dir(),
@@ -1149,7 +1433,7 @@ mod tests {
 
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("taskboard.toml");
-        let snapshot = resolve_settings_snapshot(&config, &path);
+        let snapshot = resolve_settings_snapshot(&config, &path, &config.settings_snapshot());
 
         assert_eq!(
             snapshot.day_start_time,
@@ -1307,6 +1591,552 @@ mod tests {
             "the anchor key is not an editor Field — listed once, here"
         );
         assert_eq!(registry, expected);
+    }
+
+    /// The merge vocabulary's dotted-key bridge is total and
+    /// unambiguous: every roam-set name covers at least one dotted
+    /// config key, the dotted sets are pairwise disjoint (a dotted key
+    /// maps back to exactly one roam name), and the inverse walk
+    /// round-trips. A future roamer without a dotted-key arm fails
+    /// here — the same pin-the-list discipline the domain exact-list
+    /// test uses, at the config layer's side of the bridge.
+    #[test]
+    fn the_roam_dotted_lattice_covers_the_roam_set() {
+        let mut seen: std::collections::BTreeMap<&'static str, &'static str> =
+            std::collections::BTreeMap::new();
+        for name in taskboard_domain::ROAMING_SETTING_NAMES {
+            let dotted = roam_dotted_keys(name);
+            assert!(!dotted.is_empty(), "{name} covers no dotted config key");
+            for key in dotted {
+                assert_eq!(
+                    roam_key_of_dotted(key),
+                    Some(*name),
+                    "{key} must round-trip to {name}"
+                );
+                assert!(
+                    seen.insert(key, name).is_none(),
+                    "{key} is claimed twice: {name} and {}",
+                    seen[key]
+                );
+            }
+        }
+    }
+
+    // ---- the #701 roaming merge (US-1/US-3/US-6) ------------------
+
+    /// `us1_s1_merge_fills_unset_keys_from_roaming_home` (US-1 AC-1):
+    /// a fresh device boots with a roaming row for an unset key — the
+    /// boot merge fills the key from the home *before the engine's
+    /// first publish*, and the merged seed's posture folds
+    /// roaming-only.
+    #[tokio::test]
+    async fn us1_s1_merge_fills_unset_keys_from_roaming_home() {
+        let (dir, _path, config) = crate::test_support::roam_boot_fixture(
+            "us1s1",
+            "[reminders]\ntick_secs = 30\n",
+            Some(taskboard_domain::RoamingSettingRow {
+                value: taskboard_domain::RoamingSettingValue::DayStartTime(
+                    chrono::NaiveTime::from_hms_opt(5, 30, 0).expect("time"),
+                ),
+                clock: crate::test_support::roam_ts(1_000),
+            }),
+        )
+        .await;
+        let app = crate::bootstrap::bootstrap_in(
+            config,
+            crate::test_support::refusing_store(),
+            Arc::new(crate::notifications::LogSink),
+            crate::bootstrap::BootIdentity::At(dir.path().to_path_buf()),
+            crate::ui::FrontendPosture::Headless,
+        )
+        .await
+        .expect("the merged boot");
+        let published = app.engine.shared_state().load();
+        assert_eq!(
+            published.settings.day_start_time,
+            chrono::NaiveTime::from_hms_opt(5, 30, 0).expect("time"),
+            "the roaming value fills the unset key at boot"
+        );
+        assert_eq!(
+            published.settings.roaming_postures.get("day_start_time"),
+            Some(&taskboard_domain::RoamingPosture::RoamingOnly),
+            "the fill's posture is roaming-only"
+        );
+        app.shutdown().await;
+    }
+
+    /// `us1_s2_merge_failure_keeps_last_known_good_snapshot` (US-1/S2's
+    /// escape): the merge pass's own read fails (I/O at the overlay
+    /// read — the source path is a directory) and the boot continues
+    /// with config-only values — the seeded home contributes nothing,
+    /// no half-read merge exists.
+    #[tokio::test]
+    async fn us1_s2_merge_failure_keeps_last_known_good_snapshot() {
+        let (dir, _path, mut config) = crate::test_support::roam_boot_fixture(
+            "us1s2",
+            "[reminders]\ntick_secs = 30\n",
+            Some(taskboard_domain::RoamingSettingRow {
+                value: taskboard_domain::RoamingSettingValue::DayStartTime(
+                    chrono::NaiveTime::from_hms_opt(5, 30, 0).expect("time"),
+                ),
+                clock: crate::test_support::roam_ts(1_000),
+            }),
+        )
+        .await;
+        // The merge pass's own read: the source path is a directory —
+        // the document read refuses, the inputs gather returns None.
+        assert!(
+            roaming_merge_inputs(Some(dir.path())).is_none(),
+            "a failed overlay read contributes nothing"
+        );
+        // The boot fallback: the config-only seed stands.
+        config.source_path = Some(dir.path().to_path_buf());
+        let app = crate::bootstrap::bootstrap_in(
+            config,
+            crate::test_support::refusing_store(),
+            Arc::new(crate::notifications::LogSink),
+            crate::bootstrap::BootIdentity::At(dir.path().to_path_buf()),
+            crate::ui::FrontendPosture::Headless,
+        )
+        .await
+        .expect("the boot continues");
+        let published = app.engine.shared_state().load();
+        assert_eq!(
+            published.settings.day_start_time,
+            chrono::NaiveTime::MIN,
+            "the config-only seed stands through the failed pass"
+        );
+        assert!(
+            published.settings.roaming_postures.is_empty(),
+            "no merge ran, no postures exist"
+        );
+        app.shutdown().await;
+    }
+
+    /// `us3_s1_explicit_toml_key_wins_and_marks_both_present` (US-3
+    /// AC-1): where the config layer and a roaming row both exist, the
+    /// config value runs (device-authoritative) and the posture is
+    /// both-present — `differs` naming the divergence the UI surfaces.
+    #[test]
+    fn us3_s1_explicit_toml_key_wins_and_marks_both_present() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("taskboard.toml");
+        std::fs::write(&path, "[ui]\ndue_soon_days = 4\n").expect("seed config");
+        let inputs = roaming_merge_inputs(Some(&path)).expect("the inputs gather");
+        let mut config = crate::config::AppConfig::default();
+        config.storage.db_path = Some(dir.path().join("taskboard.db"));
+        config.validate().expect("valid");
+        let base = config.settings_snapshot();
+        let row = |days: u32| taskboard_domain::RoamingSettingRow {
+            value: taskboard_domain::RoamingSettingValue::DueSoonDays(
+                taskboard_domain::DueSoonDays::new(days).expect("in range"),
+            ),
+            clock: crate::test_support::roam_ts(1_000),
+        };
+        let mut home = taskboard_domain::RoamingSettings::default();
+        home.0.insert("due_soon_days".to_owned(), row(7));
+        let merged = taskboard_domain::merge_roaming_settings(
+            &base,
+            &inputs.explicit,
+            &home,
+            &inputs.env_locked,
+        );
+        assert_eq!(
+            merged.due_soon_days,
+            taskboard_domain::DueSoonDays::new(4).expect("in range"),
+            "the explicit toml value wins"
+        );
+        assert_eq!(
+            merged.roaming_postures.get("due_soon_days"),
+            Some(&taskboard_domain::RoamingPosture::BothPresent { differs: true }),
+            "the divergence is the badge's fact"
+        );
+        // The converged shape: the home holds the published local value.
+        home.0.insert("due_soon_days".to_owned(), row(4));
+        let merged = taskboard_domain::merge_roaming_settings(
+            &base,
+            &inputs.explicit,
+            &home,
+            &inputs.env_locked,
+        );
+        assert_eq!(
+            merged.roaming_postures.get("due_soon_days"),
+            Some(&taskboard_domain::RoamingPosture::BothPresent { differs: false }),
+            "a local write's same-pass publish converges the posture"
+        );
+    }
+
+    /// `us3_s2_env_layer_wins_above_the_merge` (US-3 AC-2): an
+    /// env-overridden key keeps the env value above whatever the merge
+    /// fills beneath it — the env-locked roam names ride the merge
+    /// inputs (derived from the config layer's own env diff), and the
+    /// posture still folds beneath the env layer.
+    #[test]
+    fn us3_s2_env_layer_wins_above_the_merge() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("taskboard.toml");
+        std::fs::write(&path, "[ui]\ndue_soon_days = 4\n").expect("seed config");
+        let inputs = roaming_merge_inputs(Some(&path)).expect("the inputs gather");
+        // The env layer pins the key: the roam name derives from the
+        // dotted key the env diff carries.
+        assert_eq!(
+            crate::ui::roam_key_of_dotted("ui.due_soon_days"),
+            Some("due_soon_days"),
+            "the env diff's dotted key derives the roam name"
+        );
+        let mut config = crate::config::AppConfig::default();
+        config.storage.db_path = Some(dir.path().join("taskboard.db"));
+        // The env value stands in the base mint (the env layer above).
+        config.ui.due_soon_days = 10;
+        config.validate().expect("valid");
+        let base = config.settings_snapshot();
+        let mut home = taskboard_domain::RoamingSettings::default();
+        home.0.insert(
+            "due_soon_days".to_owned(),
+            taskboard_domain::RoamingSettingRow {
+                value: taskboard_domain::RoamingSettingValue::DueSoonDays(
+                    taskboard_domain::DueSoonDays::new(7).expect("in range"),
+                ),
+                clock: crate::test_support::roam_ts(1_000),
+            },
+        );
+        let mut locked = inputs.env_locked;
+        locked.insert("due_soon_days".to_owned());
+        let merged =
+            taskboard_domain::merge_roaming_settings(&base, &inputs.explicit, &home, &locked);
+        assert_eq!(
+            merged.due_soon_days,
+            taskboard_domain::DueSoonDays::new(10).expect("in range"),
+            "the env value wins the effective run"
+        );
+        assert_eq!(
+            merged.roaming_postures.get("due_soon_days"),
+            Some(&taskboard_domain::RoamingPosture::BothPresent { differs: true }),
+            "the config/roaming divergence beneath the env layer still folds"
+        );
+    }
+
+    /// `us6_s1_kiosk_merge_is_platform_invariant` (US-6 AC-1): the
+    /// merge is the same function for every `app.mode` — identical
+    /// config layers over identical homes merge to identical effective
+    /// snapshots whether the file says kiosk or desktop.
+    #[test]
+    fn us6_s1_kiosk_merge_is_platform_invariant() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let home = taskboard_domain::RoamingSettings::default();
+        let mut merged = std::collections::BTreeMap::new();
+        for (tag, mode) in [("kiosk", "kiosk"), ("desktop", "desktop")] {
+            let path = dir.path().join(format!("taskboard-{tag}.toml"));
+            std::fs::write(
+                &path,
+                format!("[app]\nmode = \"{mode}\"\n[ui]\ndue_soon_days = 3\n"),
+            )
+            .expect("seed config");
+            let inputs = roaming_merge_inputs(Some(&path)).expect("the inputs gather");
+            let mut config = crate::config::AppConfig::default();
+            config.storage.db_path = Some(dir.path().join("taskboard.db"));
+            config.validate().expect("valid");
+            merged.insert(
+                tag,
+                taskboard_domain::merge_roaming_settings(
+                    &config.settings_snapshot(),
+                    &inputs.explicit,
+                    &home,
+                    &inputs.env_locked,
+                ),
+            );
+        }
+        let kiosk = merged.remove("kiosk").expect("the kiosk merge minted");
+        let desktop = merged.remove("desktop").expect("the desktop merge minted");
+        assert_eq!(
+            kiosk, desktop,
+            "the merge is platform-invariant: one fold, every mode"
+        );
+        assert_eq!(
+            kiosk.roaming_postures.get("due_soon_days"),
+            Some(&taskboard_domain::RoamingPosture::LocalOnly),
+            "the roam-less file folds local-only on both platforms"
+        );
+    }
+
+    /// `us4_s2_facts_carry_the_roaming_posture` (US-4/S2, W-5): the
+    /// facts producer's roam-set rows carry the typed merge posture —
+    /// an enum, never label text — and the `focus_timing` posture rides
+    /// all four focus minute rows. The inventory rows (outside the
+    /// roam-set) carry no posture cell (absence is the dash).
+    #[test]
+    fn us4_s2_facts_carry_the_roaming_posture() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("taskboard.toml");
+        std::fs::write(&path, "[ui]\ndue_soon_days = 4\n[focus]\nwork_mins = 50\n")
+            .expect("seed config");
+        let mut config = crate::config::AppConfig::default();
+        config.storage.db_path = Some(dir.path().join("taskboard.db"));
+        config.validate().expect("valid");
+        let mut home = taskboard_domain::RoamingSettings::default();
+        home.0.insert(
+            "due_soon_days".to_owned(),
+            taskboard_domain::RoamingSettingRow {
+                value: taskboard_domain::RoamingSettingValue::DueSoonDays(
+                    taskboard_domain::DueSoonDays::new(7).expect("in range"),
+                ),
+                clock: crate::test_support::roam_ts(1_000),
+            },
+        );
+        let rows = settings_roaming_facts(&config, Some(&path), &home);
+        // Both present: the explicit toml value over the fleet row.
+        let due = rows
+            .iter()
+            .find(|row| row.key == "ui.due_soon_days")
+            .expect("the due_soon row exists");
+        assert_eq!(
+            due.roaming,
+            Some(taskboard_domain::RoamingPosture::BothPresent { differs: true }),
+            "the divergence folds the typed enum"
+        );
+        assert!(!due.env_locked, "no env override in this fixture");
+        // Roaming only: the unset key fills from the fleet row — here
+        // no row exists, so the explicit-less keys fold local-only.
+        let day = rows
+            .iter()
+            .find(|row| row.key == "preferences.day_start_time")
+            .expect("the day_start row exists");
+        assert_eq!(
+            day.roaming,
+            Some(taskboard_domain::RoamingPosture::LocalOnly)
+        );
+        // The one many-to-one arm: the focus_timing posture rides all
+        // four focus minute rows.
+        for key in [
+            "focus.work_mins",
+            "focus.break_mins",
+            "focus.long_break_mins",
+            "focus.long_break_every",
+        ] {
+            let row = rows
+                .iter()
+                .find(|row| row.key == key)
+                .expect("the focus row exists");
+            assert_eq!(
+                row.roaming,
+                Some(taskboard_domain::RoamingPosture::LocalOnly),
+                "{key} folds the shared focus_timing posture"
+            );
+        }
+        // The posture set is exactly the roam set's dotted keys.
+        let keys: std::collections::BTreeSet<&str> =
+            rows.iter().map(|row| row.key.as_str()).collect();
+        let expected: std::collections::BTreeSet<&str> = taskboard_domain::ROAMING_SETTING_NAMES
+            .iter()
+            .flat_map(|name| roam_dotted_keys(name).iter().copied())
+            .collect();
+        assert_eq!(keys, expected, "one posture row per roam dotted key");
+    }
+
+    // ---- the #701 publish path (US-7) ------------------------------
+
+    /// `us7_s1_local_roam_set_write_stamps_and_publishes` (US-7 AC-1):
+    /// a local write of a roam-set key through the settings write port
+    /// stamps a fresh clock (the injected seam — never the wall clock)
+    /// and dispatches `PublishRoamingSetting`; the engine folds the
+    /// per-key LWW, and the published state carries the merged
+    /// effective snapshot.
+    #[tokio::test]
+    async fn us7_s1_local_roam_set_write_stamps_and_publishes() {
+        let fixture = crate::test_support::standalone_boot_fixture("publish").await;
+        let (path, app) = (fixture.config_path.clone(), fixture.app);
+        let clock = taskboard_domain::test_support::FrozenClock::from_secs(7_000);
+        let locked = std::collections::BTreeSet::new();
+        let outcome = crate::ui_requests::run_settings_write(
+            &path,
+            &locked,
+            &["ui.due_soon_days"],
+            |p| crate::settings_overlay::set_due_soon_days(p, 7),
+            Some(&app.engine),
+            &clock,
+        )
+        .await
+        .expect("the write lands");
+        assert_eq!(outcome.apply, crate::ui_requests::LiveApply::Applied);
+        let published = app.engine.shared_state().load();
+        assert_eq!(
+            published.settings.due_soon_days.get(),
+            7,
+            "the merged effective snapshot applied"
+        );
+        let row = published
+            .roaming
+            .0
+            .get("due_soon_days")
+            .expect("the write published");
+        assert_eq!(
+            row.value,
+            taskboard_domain::RoamingSettingValue::DueSoonDays(
+                taskboard_domain::DueSoonDays::new(7).expect("in range")
+            )
+        );
+        assert_eq!(
+            row.clock,
+            clock.instant(),
+            "the write port stamped the injected clock's instant"
+        );
+        app.shutdown().await;
+    }
+
+    /// `us7_s2_publish_offline_persists_and_forwards_next_cycle` (US-7
+    /// AC-2): the publish persists into the local home immediately —
+    /// the storage batch commits regardless of connectivity (the
+    /// fixture runs no sync actor at all; the offline extreme) — and
+    /// the row rides the landed store-and-forward posture to the
+    /// transport's next cycle (no new queue). The persisted read-back
+    /// through a fresh open of the same store is the commit proof.
+    #[tokio::test]
+    async fn us7_s2_publish_offline_persists_and_forwards_next_cycle() {
+        use taskboard_domain::StateRepository as _;
+        let fixture = crate::test_support::standalone_boot_fixture("offline").await;
+        let (path, app) = (fixture.config_path.clone(), fixture.app);
+        let clock = taskboard_domain::test_support::FrozenClock::from_secs(7_100);
+        let locked = std::collections::BTreeSet::new();
+        crate::ui_requests::run_settings_write(
+            &path,
+            &locked,
+            &["ui.due_soon_days"],
+            |p| crate::settings_overlay::set_due_soon_days(p, 9),
+            Some(&app.engine),
+            &clock,
+        )
+        .await
+        .expect("the write lands");
+        // The persisted home, read back through a fresh open of the
+        // same store (the offline extreme: nothing forwards anywhere).
+        let db_path = app.config.storage.db_path.clone().expect("the fixture db");
+        let repo = taskboard_storage_sqlite::open(
+            db_path,
+            taskboard_domain::ConnectorId::from_kebab(crate::connectors::DEFAULT_CONNECTOR_NAME)
+                .expect("the default connector name is kebab"),
+        )
+        .await
+        .expect("the persisted store reopens");
+        let state = repo.load().await.expect("the persisted state loads");
+        let row = state
+            .roaming
+            .0
+            .get("due_soon_days")
+            .expect("the publish persisted locally");
+        assert_eq!(
+            row.value,
+            taskboard_domain::RoamingSettingValue::DueSoonDays(
+                taskboard_domain::DueSoonDays::new(9).expect("in range")
+            )
+        );
+        assert_eq!(
+            row.clock,
+            clock.instant(),
+            "the persisted row carries the write port's stamp"
+        );
+        app.shutdown().await;
+    }
+
+    /// `us7_s4_equal_value_publish_is_a_silent_no_op` (US-7 AC-4): a
+    /// write whose value equals the current roaming row stamps and
+    /// dispatches, and the engine's per-key LWW fold makes it the
+    /// silent no-op — no batch lands, the row keeps its clock, nothing
+    /// publishes beyond the fold's skip.
+    #[tokio::test]
+    async fn us7_s4_equal_value_publish_is_a_silent_no_op() {
+        let fixture = crate::test_support::standalone_boot_fixture("equal").await;
+        let (path, app) = (fixture.config_path.clone(), fixture.app);
+        let clock = taskboard_domain::test_support::ManualClock::from_secs(7_000);
+        let locked = std::collections::BTreeSet::new();
+        let write = |mins: u32| {
+            crate::ui_requests::run_settings_write(
+                &path,
+                &locked,
+                &["ui.due_soon_days"],
+                move |p| crate::settings_overlay::set_due_soon_days(p, mins),
+                Some(&app.engine),
+                &clock,
+            )
+        };
+        write(7).await.expect("the first write lands");
+        let first = app.engine.shared_state().load().roaming.0["due_soon_days"].clock;
+        assert_eq!(
+            first,
+            crate::test_support::roam_ts(7_000),
+            "the first write stamped the hand-driven clock's cell"
+        );
+
+        // The equal-value write: stamped at the later instant,
+        // dispatched — and the fold skips it (the row keeps the first
+        // clock; a batch would have advanced it).
+        clock.advance_secs(100);
+        write(7).await.expect("the equal write lands");
+        let second = app.engine.shared_state().load().roaming.0["due_soon_days"].clock;
+        assert_eq!(
+            second, first,
+            "the equal-value publish was the fold's silent no-op"
+        );
+        app.shutdown().await;
+    }
+
+    /// `us2_s2_changed_roaming_home_remerges_and_applies` (US-2/S1–S2):
+    /// a changed roaming home re-merges and applies live — one
+    /// `UpdateSettings` application, no restart — and the posture folds
+    /// roaming-only for the filled key. Drives the re-merge observer
+    /// actor (`settings_merge::run`) through the crate seam; the plan's
+    /// nomination homes this test beside the other app-lane merge
+    /// journeys.
+    #[tokio::test]
+    async fn us2_s2_changed_roaming_home_remerges_and_applies() {
+        let fixture = crate::test_support::standalone_boot_fixture("remerge").await;
+        let (path, app) = (fixture.config_path.clone(), fixture.app);
+        let handle = crate::settings_merge::spawn(&app.system, &app.engine, path);
+
+        // A fleet-shaped home change: the row lands through the
+        // engine's publish arm (the ingest arm's home mutation, driven
+        // through the public surface — the receive side is the
+        // engine suite's own subject).
+        app.engine
+            .execute(taskboard_domain::StateCommand::PublishRoamingSetting {
+                value: taskboard_domain::RoamingSettingValue::DayStartTime(
+                    chrono::NaiveTime::from_hms_opt(5, 30, 0).expect("time"),
+                ),
+                clock: crate::test_support::roam_ts(4_000),
+            })
+            .await
+            .expect("the home row lands");
+
+        // The observer applies the merged snapshot: the published
+        // settings carry the filled key. Bounded, deterministic polling
+        // (yield-only — never a sleep): a miss is this test's honest
+        // failure.
+        let mut applied = false;
+        for _ in 0..2_000 {
+            tokio::task::yield_now().await;
+            let published = app.engine.shared_state().load();
+            if published.settings.day_start_time
+                == chrono::NaiveTime::from_hms_opt(5, 30, 0).expect("time")
+            {
+                assert_eq!(
+                    published.settings.roaming_postures.get("day_start_time"),
+                    Some(&taskboard_domain::RoamingPosture::RoamingOnly),
+                    "the fill's posture is roaming-only"
+                );
+                applied = true;
+                break;
+            }
+        }
+        assert!(applied, "the changed home re-merged and applied");
+
+        // Shutdown ordering: the graceful broadcast ends the actor.
+        app.system
+            .send(taskboard_domain::SystemEvent::Shutdown)
+            .expect("the actor subscribes");
+        tokio::time::timeout(std::time::Duration::from_secs(5), handle)
+            .await
+            .expect("the actor ended on Shutdown")
+            .expect("the observer task joined cleanly");
+        app.shutdown().await;
     }
 
     use std::sync::{Arc, Mutex};
@@ -1788,6 +2618,7 @@ mod keymap_resolution_tests {
         let snapshot = resolve_settings_snapshot(
             &config,
             &std::env::temp_dir().join("taskboard-us58-s1.toml"),
+            &config.settings_snapshot(),
         );
         let find = |key: &str| {
             snapshot
