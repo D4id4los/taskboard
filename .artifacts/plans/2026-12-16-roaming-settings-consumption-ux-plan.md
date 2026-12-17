@@ -164,10 +164,11 @@ folds:
 - **Roaming-only** — no explicit config-layer value and a roaming row
   exists: the roaming value runs (the fleet-fill path).
 - **Both present** — an explicit config-layer value AND a roaming row:
-  the per-key clocks decide (Q1 ruled two-way). The freshly stamped
-  local publish is by construction the newest write, so a local edit
-  wins immediately; a fleet edit with a later clock wins on the next
-  ingest. The divergence badge tells the user where the fleet and the
+  the DEVICE'S config value runs (ruling 2026-12-17, Decision 33);
+  the per-key clocks decide only the fleet-side propagation (the
+  freshly stamped local publish wins the fleet's row by LWW, so the
+  fleet converges to the last writer), never which value the device
+  runs. The divergence badge tells the user where the fleet and the
   device currently differ, and *Adopt* takes the fleet value without
   editing. Env-locked keys never change posture by merging (the env
   layer still overrides the effective value; the badge reflects the
@@ -304,10 +305,11 @@ being added read-only:
 - **Priority**: P1
 - **Acceptance**:
   - AC-1: Given an explicit toml-layer key and a roaming row with a
-    newer clock When the merge runs Then the newer clock's value runs
-    (ruled Q1 two-way: the local write publishes with a fresh clock,
-    so the last writer of the key wins) and the posture is
-    both-present — verified by fold test.
+    newer clock When the merge runs Then the device's config value
+    runs and the posture is both-present with the differs badge
+    (ruled 2026-12-17, Decision 33: the explicit config value is
+    device-authoritative; the newer clock decides only the fleet's
+    row) — verified by fold test.
   - AC-2: Given a key set only by env override (no toml value, no
     default change) When a roaming row lands Then the env value still
     wins the effective run and the merge fills the layer beneath it —
@@ -433,11 +435,11 @@ being added read-only:
 | US-2/S1 | sync ingest (no affordance) | — (ingest) | — internal (the landed ingest arm folds the row, `actor.rs:1497`) | the roaming home changes and the state publishes | the row is stale (older/equal clock): the fold skips it, no publish-side change |
 | US-2/S2 | effective settings (display) | — | `StateCommand::UpdateSettings` (the whole-snapshot apply) | the app lane observes the changed roaming home, re-merges, applies | a no-op ingest (home unchanged) stays silent — no re-merge, no apply |
 
-### US-3 — Per-key clocks decide where both exist
+### US-3 — The explicit config value runs where both exist
 
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
-| US-3/S1 | effective settings (display) | — (display only) | — internal merge pass | where the config layer and a roaming row both exist, the newer per-key clock's value runs (the local publish is the newest write by construction); the posture folds to both-present | the config decode fails for the key: the config value still runs (the decode is pre-validated; a failure is a config-level error surfaced by the landed config reload lane, not the merge) |
+| US-3/S1 | effective settings (display) | — (display only) | — internal merge pass | where the config layer and a roaming row both exist, the device's explicitly set config value runs (ruling 2026-12-17, Decision 33); the posture folds to both-present | the config decode fails for the key: the config value still runs (the decode is pre-validated; a failure is a config-level error surfaced by the landed config reload lane, not the merge) |
 | US-3/S2 | effective settings (display) | — (display only) | — internal merge pass | an env-overridden key keeps the env value above whatever the merge fills beneath it | the env var is unset: the next config re-read lets the merged value take effect (the landed env re-read path, no new machinery) |
 
 ### US-4 — Divergence display, both frontends (badge + banner + ring, ruled Q2 A+B)
