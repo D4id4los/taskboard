@@ -25,7 +25,7 @@ import { TooltipState } from "../widgets/tooltip.slint";
 import { InfoTip } from "../widgets/info-tip.slint";
 import { Responsive, Breakpoint } from "../responsive.slint";
 import { IconButton, IconKind } from "../widgets/icon-button.slint";
-import { TextButton } from "../widgets/text-button.slint";
+import { TextButton, TextButtonSize } from "../widgets/text-button.slint";
 import { ConfirmStrip, ConfirmButtonStyle } from "../widgets/confirm-strip.slint";
 import { StatusNotice, NoticeShape } from "../widgets/status-notice.slint";
 import { StatusDot } from "../widgets/status-dot.slint";
@@ -180,12 +180,31 @@ export struct ConnectionItem {
     armed: bool,
 }
 
+// One roam-set row's divergence furniture facts (the #701 UI chunk,
+// D-c4): the adapter folds the typed posture into the row's badge
+// grammar — empty badge text = absent (the files-roster badge
+// grammar above), `adopt-visible` gates the per-key Adopt pick, and
+// `fleet-text` carries the app-minted fleet display form verbatim
+// (the one producer's frontend law). The view renders facts only.
+export struct RoamingRowFacts {
+    badge-tone: Tone,
+    badge-text: string,
+    fleet-text: string,
+    adopt-visible: bool,
+}
+
 export global SettingsModel {
     // The configured connectors, secret-free (the per-connector truth
     // the account cards fold from).
     in-out property <[ConnectionRow]> rows: [];
     // The account cards' rendered projection (round-5 chunk 8).
     in-out property <[ConnectionItem]> connection-items: [];
+    // The roam rows' divergence furniture (the #701 UI chunk, D-c4):
+    // exactly 15 entries in `ROAMING_SETTING_NAMES` order, pushed
+    // every pass from the VM snapshot's typed map (the
+    // connection-items positional-projection precedent). The view
+    // sites read constant indices; a quiet row renders nothing.
+    in-out property <[RoamingRowFacts]> roaming-rows: [];
     // The remote rows' local-board choices (the unbound live boards —
     // one list for every remote row's picker; the flyout's rows).
     in-out property <[DropdownRow]> board-options: [];
@@ -501,6 +520,49 @@ component LabeledField inherits VerticalLayout {
     }
 }
 
+// The roam rows' divergence furniture line (the #701 UI chunk,
+// D-c4/D-c6): the posture badge + the fleet caption + the per-key
+// Adopt pick, one line under the row's control (the env-locked
+// caption's slot grammar). The CALLER gates the line's presence —
+// quiet rows mount nothing (true absence, the recorded conditional
+// fact) — and composes `adopt-enabled` from the row's env-lock facts
+// (D-c6: an env-pinned row's pick renders disabled; the app's typed
+// refusal stays defence-in-depth for the "somehow dispatched" arm).
+// `roam-index` addresses `SettingsModel.roaming-rows`; the pick's
+// callback rides the view root's seam (the adapter mounts it).
+component RoamingFactsLine inherits HorizontalLayout {
+    spacing: Theme.space-2;
+    in property <int> roam-index;
+    in property <bool> adopt-enabled: true;
+    callback adopt-picked(int);
+    if SettingsModel.roaming-rows[root.roam-index].badge-text != "": Badge {
+        tone: SettingsModel.roaming-rows[root.roam-index].badge-tone;
+        text: SettingsModel.roaming-rows[root.roam-index].badge-text;
+    }
+    if SettingsModel.roaming-rows[root.roam-index].fleet-text != "": HorizontalLayout {
+        spacing: Theme.space-1;
+        RoleText {
+            role: Typography.caption;
+            text: "fleet:";
+            text-color: Theme.text-secondary;
+            vertical-alignment: center;
+        }
+        RoleText {
+            role: Typography.badge;
+            text: SettingsModel.roaming-rows[root.roam-index].fleet-text;
+            vertical-alignment: center;
+        }
+    }
+    if SettingsModel.roaming-rows[root.roam-index].adopt-visible: TextButton {
+        label: "Adopt";
+        size: TextButtonSize.compact;
+        enabled: root.adopt-enabled;
+        clicked => {
+            root.adopt-picked(root.roam-index);
+        }
+    }
+}
+
 // The account cards' copy constants (round-5 chunk 8, replacing the
 // r4 D39 selector copy): presentation copy, never asserted.
 export global SettingsBoardCopy {
@@ -726,6 +788,12 @@ export component SettingsView inherits FocusScope {
     callback focus-enabled-picked(int);
     callback focus-chain-picked(int);
     callback focus-notify-picked(int);
+    // The roam rows' per-key Adopt pick (the #701 UI chunk, D-c5):
+    // the int is the row's roam-set index (SettingsModel.roaming-rows
+    // order). The adapter's seam mounts with the typed request
+    // dispatch; until then the pick routes nothing (inert).
+    // slint: roaming-adopt-picked
+    callback roaming-adopt-picked(int);
 
     // The D15 mount-focus parity (round-5 F13): the view is the
     // holding scope at mount, ringed while it holds focus — the
@@ -1598,6 +1666,14 @@ export component SettingsView inherits FocusScope {
                 root.general-focus-lost(i);
             }
         }
+        if (SettingsModel.roaming-rows[0].badge-text != ""
+                || SettingsModel.roaming-rows[0].adopt-visible): RoamingFactsLine {
+            roam-index: 0;
+            adopt-enabled: !SettingsModel.day-start-env-locked;
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
+            }
+        }
 
         // -- focus (the focus settings editor, #625) ------------------------
         HorizontalLayout {
@@ -1639,6 +1715,14 @@ export component SettingsView inherits FocusScope {
             // The restart caption retired (ruling 66a, #1768): the
             // toggle applies to the running session — the runtime
             // wakes (or parks) on the publish, no restart.
+            if (SettingsModel.roaming-rows[11].badge-text != ""
+                    || SettingsModel.roaming-rows[11].adopt-visible): RoamingFactsLine {
+                roam-index: 11;
+                adopt-enabled: !SettingsModel.focus-enabled-env-locked;
+                adopt-picked(i) => {
+                    root.roaming-adopt-picked(i);
+                }
+            }
         }
         GeneralField {
             label: "Focus block (minutes)";
@@ -1658,6 +1742,17 @@ export component SettingsView inherits FocusScope {
             }
             focus-lost(i) => {
                 root.general-focus-lost(i);
+            }
+        }
+        if (SettingsModel.roaming-rows[12].badge-text != ""
+                || SettingsModel.roaming-rows[12].adopt-visible): RoamingFactsLine {
+            roam-index: 12;
+            adopt-enabled: !(SettingsModel.focus-work-env-locked
+                || SettingsModel.focus-break-env-locked
+                || SettingsModel.focus-long-break-env-locked
+                || SettingsModel.focus-every-env-locked);
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
             }
         }
         GeneralField {
@@ -1710,6 +1805,14 @@ export component SettingsView inherits FocusScope {
                 role: Typography.caption;
                 text: "Takes effect at the next restart.";
                 text-color: Theme.text-secondary;
+            }
+            if (SettingsModel.roaming-rows[13].badge-text != ""
+                    || SettingsModel.roaming-rows[13].adopt-visible): RoamingFactsLine {
+                roam-index: 13;
+                adopt-enabled: !SettingsModel.focus-chain-env-locked;
+                adopt-picked(i) => {
+                    root.roaming-adopt-picked(i);
+                }
             }
         }
         GeneralField {
@@ -1779,6 +1882,14 @@ export component SettingsView inherits FocusScope {
             }
             // The restart caption retired (ruling 66a, #1768): the
             // next runtime-driven boundary follows the toggle.
+            if (SettingsModel.roaming-rows[14].badge-text != ""
+                    || SettingsModel.roaming-rows[14].adopt-visible): RoamingFactsLine {
+                roam-index: 14;
+                adopt-enabled: !SettingsModel.focus-notify-env-locked;
+                adopt-picked(i) => {
+                    root.roaming-adopt-picked(i);
+                }
+            }
         }
 
         // -- reminders ----------------------------------------------------
@@ -1824,6 +1935,14 @@ export component SettingsView inherits FocusScope {
                 text: "Takes effect at the next restart.";
                 text-color: Theme.text-secondary;
             }
+            if (SettingsModel.roaming-rows[1].badge-text != ""
+                    || SettingsModel.roaming-rows[1].adopt-visible): RoamingFactsLine {
+                roam-index: 1;
+                adopt-enabled: !SettingsModel.reminders-enabled-env-locked;
+                adopt-picked(i) => {
+                    root.roaming-adopt-picked(i);
+                }
+            }
         }
         GeneralField {
             label: "Tick (seconds)";
@@ -1863,6 +1982,14 @@ export component SettingsView inherits FocusScope {
             }
             focus-lost(i) => {
                 root.general-focus-lost(i);
+            }
+        }
+        if (SettingsModel.roaming-rows[2].badge-text != ""
+                || SettingsModel.roaming-rows[2].adopt-visible): RoamingFactsLine {
+            roam-index: 2;
+            adopt-enabled: !SettingsModel.before-env-locked;
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
             }
         }
         VerticalLayout {
@@ -2011,6 +2138,14 @@ export component SettingsView inherits FocusScope {
                 root.general-focus-lost(i);
             }
         }
+        if (SettingsModel.roaming-rows[3].badge-text != ""
+                || SettingsModel.roaming-rows[3].adopt-visible): RoamingFactsLine {
+            roam-index: 3;
+            adopt-enabled: !SettingsModel.due-soon-env-locked;
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
+            }
+        }
         // -- time constants (#1697/#1698): the promoted presentation
         //    constants' editor rows, the general text-field grammar
         //    verbatim (indices 17–23). --
@@ -2034,6 +2169,14 @@ export component SettingsView inherits FocusScope {
                 root.general-focus-lost(i);
             }
         }
+        if (SettingsModel.roaming-rows[4].badge-text != ""
+                || SettingsModel.roaming-rows[4].adopt-visible): RoamingFactsLine {
+            roam-index: 4;
+            adopt-enabled: !SettingsModel.upcoming-days-env-locked;
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
+            }
+        }
         GeneralField {
             label: "Review short (days)";
             placeholder: "7";
@@ -2052,6 +2195,14 @@ export component SettingsView inherits FocusScope {
             }
             focus-lost(i) => {
                 root.general-focus-lost(i);
+            }
+        }
+        if (SettingsModel.roaming-rows[5].badge-text != ""
+                || SettingsModel.roaming-rows[5].adopt-visible): RoamingFactsLine {
+            roam-index: 5;
+            adopt-enabled: !SettingsModel.review-short-env-locked;
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
             }
         }
         GeneralField {
@@ -2074,6 +2225,14 @@ export component SettingsView inherits FocusScope {
                 root.general-focus-lost(i);
             }
         }
+        if (SettingsModel.roaming-rows[6].badge-text != ""
+                || SettingsModel.roaming-rows[6].adopt-visible): RoamingFactsLine {
+            roam-index: 6;
+            adopt-enabled: !SettingsModel.review-long-env-locked;
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
+            }
+        }
         GeneralField {
             label: "Snooze postpone (minutes)";
             placeholder: "60";
@@ -2092,6 +2251,14 @@ export component SettingsView inherits FocusScope {
             }
             focus-lost(i) => {
                 root.general-focus-lost(i);
+            }
+        }
+        if (SettingsModel.roaming-rows[7].badge-text != ""
+                || SettingsModel.roaming-rows[7].adopt-visible): RoamingFactsLine {
+            roam-index: 7;
+            adopt-enabled: !SettingsModel.snooze-postpone-env-locked;
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
             }
         }
         GeneralField {
@@ -2114,6 +2281,14 @@ export component SettingsView inherits FocusScope {
                 root.general-focus-lost(i);
             }
         }
+        if (SettingsModel.roaming-rows[8].badge-text != ""
+                || SettingsModel.roaming-rows[8].adopt-visible): RoamingFactsLine {
+            roam-index: 8;
+            adopt-enabled: !SettingsModel.snooze-spans-env-locked;
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
+            }
+        }
         GeneralField {
             label: "Alarm snooze (minutes)";
             placeholder: "10";
@@ -2134,6 +2309,14 @@ export component SettingsView inherits FocusScope {
                 root.general-focus-lost(i);
             }
         }
+        if (SettingsModel.roaming-rows[9].badge-text != ""
+                || SettingsModel.roaming-rows[9].adopt-visible): RoamingFactsLine {
+            roam-index: 9;
+            adopt-enabled: !SettingsModel.alarm-snooze-env-locked;
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
+            }
+        }
         GeneralField {
             label: "Timer presets (minutes)";
             placeholder: "1, 5, 10, 25, 60";
@@ -2152,6 +2335,14 @@ export component SettingsView inherits FocusScope {
             }
             focus-lost(i) => {
                 root.general-focus-lost(i);
+            }
+        }
+        if (SettingsModel.roaming-rows[10].badge-text != ""
+                || SettingsModel.roaming-rows[10].adopt-visible): RoamingFactsLine {
+            roam-index: 10;
+            adopt-enabled: !SettingsModel.timer-presets-env-locked;
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
             }
         }
 

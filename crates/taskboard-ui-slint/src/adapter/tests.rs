@@ -951,4 +951,80 @@ mod ui_small_inventory_tests {
             let _ = &rig.requests_rx; // the lane stays drainable by construction
         });
     }
+
+    /// The posture fold's totality (the #701 UI chunk, D-c2): every
+    /// variant maps its structural class — local-only and
+    /// both-present-converged render the quiet class (no badge text,
+    /// no pick), roaming-only the sync-active fleet badge,
+    /// both-present-differing the warning badge with the fleet
+    /// caption and the Adopt pick — and a MISSING map entry renders
+    /// the quiet class (the defensive arm). The vec is total over the
+    /// roam-set order; the kiosk gate folds all-quiet (D-c9). Typed
+    /// facts only: tone variants and presence bools, never text.
+    #[test]
+    fn the_posture_fold_maps_every_variant_structurally() {
+        use crate::requests::RoamingDivergence;
+        use taskboard_domain::RoamingPosture;
+
+        let mut vm = crate::adapter::settings_vm::SettingsVm::default();
+        let divergence = |posture| RoamingDivergence {
+            posture,
+            fleet_value: "7".to_owned(),
+        };
+        vm.snapshot.roaming.insert(
+            "day_start_time".to_owned(),
+            divergence(RoamingPosture::LocalOnly),
+        );
+        vm.snapshot.roaming.insert(
+            "reminders_enabled".to_owned(),
+            divergence(RoamingPosture::RoamingOnly),
+        );
+        vm.snapshot.roaming.insert(
+            "due_soon_days".to_owned(),
+            divergence(RoamingPosture::BothPresent { differs: false }),
+        );
+        vm.snapshot.roaming.insert(
+            "upcoming_days".to_owned(),
+            divergence(RoamingPosture::BothPresent { differs: true }),
+        );
+        // `review_window_short_days` stays MISSING: the defensive
+        // quiet arm. Every other name too (the map is partial here).
+
+        let rows = crate::adapter::settings::roaming_row_facts(&vm, false);
+        assert_eq!(
+            rows.len(),
+            taskboard_domain::ROAMING_SETTING_NAMES.len(),
+            "the fold is total over the roam set"
+        );
+        let index_of = |name: &str| {
+            taskboard_domain::ROAMING_SETTING_NAMES
+                .iter()
+                .position(|n| *n == name)
+                .expect("the name is in the pinned roam set")
+        };
+        let quiet = |row: &crate::RoamingRowFacts| row.badge_text.is_empty() && !row.adopt_visible;
+        // Local-only: quiet.
+        assert!(quiet(&rows[index_of("day_start_time")]));
+        // Roaming-only: the sync-active fleet badge, no pick.
+        let row = &rows[index_of("reminders_enabled")];
+        assert_eq!(row.badge_tone, crate::Tone::SyncActive);
+        assert!(!row.badge_text.is_empty(), "the fleet badge renders");
+        assert!(!row.adopt_visible, "roaming-only carries no pick");
+        // Both-present converged: quiet (the Q3 provisional reading).
+        assert!(quiet(&rows[index_of("due_soon_days")]));
+        // Both-present differing: the warning badge + the pick.
+        let row = &rows[index_of("upcoming_days")];
+        assert_eq!(row.badge_tone, crate::Tone::Warning);
+        assert!(!row.badge_text.is_empty(), "the divergence badge renders");
+        assert!(!row.fleet_text.is_empty(), "the fleet caption renders");
+        assert!(row.adopt_visible, "the Adopt pick renders");
+        // The missing entry: the defensive quiet arm.
+        assert!(quiet(&rows[index_of("review_window_short_days")]));
+
+        // The kiosk gate (D-c9): all-quiet, total, regardless of the
+        // map's contents.
+        let rows = crate::adapter::settings::roaming_row_facts(&vm, true);
+        assert_eq!(rows.len(), taskboard_domain::ROAMING_SETTING_NAMES.len());
+        assert!(rows.iter().all(quiet), "the kiosk folds every row quiet");
+    }
 }

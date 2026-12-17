@@ -383,6 +383,12 @@ export component AppWindow inherits Window {
     callback settings-focus-enabled-picked(int);
     callback settings-focus-chain-picked(int);
     callback settings-focus-notify-picked(int);
+    // The roam rows' per-key Adopt pick (the #701 UI chunk, W-3):
+    // the int is the row's roam-set index; the adapter mounts the
+    // typed request seam (the settings verbs are requests, no
+    // ActionId).
+    // slint: roaming-adopt-picked
+    callback settings-roaming-adopt-picked(int);
     in-out property <BoardModel> board-model;
     in-out property <BoardBarModel> board-bar-model;
     in-out property <StackDetailModel> stack-model;
@@ -996,6 +1002,7 @@ export component AppWindow inherits Window {
                 focus-enabled-picked(i) => root.settings-focus-enabled-picked(i);
                 focus-chain-picked(i) => root.settings-focus-chain-picked(i);
                 focus-notify-picked(i) => root.settings-focus-notify-picked(i);
+                roaming-adopt-picked(i) => root.settings-roaming-adopt-picked(i);
             }
             if (root.current-view == View.plan-next-day): PlanNextDayView {
                 plan: root.plan-model;

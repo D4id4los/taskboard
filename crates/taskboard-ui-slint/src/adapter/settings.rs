@@ -1008,6 +1008,14 @@ impl Adapter {
     /// options' re-derive precedent).
     #[allow(clippy::too_many_lines)] // per-field push, one arm per field
     fn push_general_settings(&mut self, global: &crate::SettingsModel) {
+        // The roam rows' divergence furniture (the #701 UI chunk,
+        // D-c4/D-c9): the 15-entry model re-derives from the VM
+        // snapshot's typed map EVERY pass — the live-fold law, a stale
+        // badge is never cached (the connection-items projection
+        // precedent). The kiosk gate folds all-quiet model-side
+        // (D-c9, the `export_affordance` mint precedent).
+        let roaming_rows = roaming_row_facts(&self.settings, self.kiosk);
+        self.models.push_roaming_rows(global, &roaming_rows);
         let vm = &self.settings;
         for (gf, draft) in [
             (GeneralField::DayStart, &vm.day_start_draft),
@@ -2989,6 +2997,116 @@ pub(in crate::adapter) fn install_settings_back_seam(
 
     });
 }
+
+/// One roam-set key's local-value display form (the #701 UI chunk,
+/// D-c2): the differing badge's "local:" half, minted from the VM
+/// snapshot's own echoed values by the one producer's display rules
+/// re-expressed presentation-side (the badge text is copy over
+/// UI-lane state; the FLEET caption stays the app-minted
+/// `fleet_value` verbatim — W-5's one-producer law for the fleet
+/// lane, no second fleet producer). Presentation copy: never
+/// asserted by tests.
+fn roam_local_display(name: &str, vm: &SettingsVm) -> String {
+    let snapshot = &vm.snapshot;
+    let minutes = |list: &[u32]| {
+        list.iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match name {
+        "day_start_time" => snapshot.day_start_time.format("%H:%M").to_string(),
+        "reminders_enabled" => snapshot.reminders_enabled.to_string(),
+        "reminder_before" => snapshot.reminder_before.clone(),
+        "due_soon_days" => snapshot.due_soon_days.to_string(),
+        "upcoming_days" => snapshot.upcoming_days.to_string(),
+        "review_window_short_days" => snapshot.review_window_short_days.to_string(),
+        "review_window_long_days" => snapshot.review_window_long_days.to_string(),
+        "snooze_postpone_mins" => snapshot.snooze_postpone_mins.to_string(),
+        "snooze_spans_mins" => minutes(&snapshot.snooze_spans_mins),
+        "alarm_window_snooze_mins" => snapshot.alarm_window_snooze_mins.to_string(),
+        "timer_preset_mins" => minutes(&snapshot.timer_preset_mins),
+        // The one many-to-one arm: the four echoed minute fields in
+        // the roam-set's work/break/long/every order (the fleet side's
+        // display form rides the app producer, never this table).
+        "focus_timing" => format!(
+            "{}, {}, {}, {}",
+            snapshot.focus_work_mins,
+            snapshot.focus_break_mins,
+            snapshot.focus_long_break_mins,
+            snapshot.focus_long_break_every,
+        ),
+        "focus_enabled" => snapshot.focus_enabled.to_string(),
+        "focus_chain" => snapshot.focus_chain.to_string(),
+        "focus_notify" => snapshot.focus_notify.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// The quiet-class facts (the files-roster badge grammar: empty text
+/// = absent).
+fn quiet_roaming_facts() -> crate::RoamingRowFacts {
+    crate::RoamingRowFacts {
+        badge_tone: crate::Tone::Neutral,
+        badge_text: "".into(),
+        fleet_text: "".into(),
+        adopt_visible: false,
+    }
+}
+
+/// The roaming divergence fold (the #701 UI chunk, D-c2/D-c4/D-c9):
+/// the VM snapshot's typed map → the 15-entry row-facts vec in
+/// [`taskboard_domain::ROAMING_SETTING_NAMES`] order (the view sites
+/// read constant indices). Total over the enum and over the map — a
+/// MISSING entry renders the quiet class (the defensive arm) — and
+/// the kiosk gate folds all-quiet (D-c9, the `export_affordance`
+/// mint precedent): on the appliance the furniture never renders,
+/// while the editors keep rendering and publishing.
+pub(in crate::adapter) fn roaming_row_facts(
+    vm: &SettingsVm,
+    kiosk: bool,
+) -> Vec<crate::RoamingRowFacts> {
+    if kiosk {
+        return taskboard_domain::ROAMING_SETTING_NAMES
+            .iter()
+            .map(|_| quiet_roaming_facts())
+            .collect();
+    }
+    taskboard_domain::ROAMING_SETTING_NAMES
+        .iter()
+        .map(|name| {
+            let Some(divergence) = vm.snapshot.roaming.get(*name) else {
+                return quiet_roaming_facts();
+            };
+            match divergence.posture {
+                // The quiet classes: local-only, and both-present with
+                // converged values (Decision 33 — one differing
+                // treatment, no clock comparison, no "fresher fleet"
+                // state; Q3's provisional reading: same-value rows
+                // render nothing).
+                taskboard_domain::RoamingPosture::LocalOnly
+                | taskboard_domain::RoamingPosture::BothPresent { differs: false } => {
+                    quiet_roaming_facts()
+                }
+                taskboard_domain::RoamingPosture::RoamingOnly => crate::RoamingRowFacts {
+                    badge_tone: crate::Tone::SyncActive,
+                    badge_text: "fleet".into(),
+                    fleet_text: "".into(),
+                    adopt_visible: false,
+                },
+                taskboard_domain::RoamingPosture::BothPresent { differs: true } => {
+                    crate::RoamingRowFacts {
+                        badge_tone: crate::Tone::Warning,
+                        badge_text: format!("local: {}", roam_local_display(name, vm)).into(),
+                        fleet_text: divergence.fleet_value.clone().into(),
+                        adopt_visible: true,
+                    }
+                }
+            }
+        })
+        .collect()
+}
+
 /// The settings seams (round-1 chunk 3, D7/D9; the r2 D29 gesture
 /// trio joins): the form's mirror and send callbacks resolve straight
 /// onto the [`Adapter`] settings VM — never ad-hoc logic. One wiring
