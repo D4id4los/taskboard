@@ -425,6 +425,10 @@ pub struct PushModels {
     board_options: MirroredRows<crate::DropdownRow>,
     connection_items: MirroredRows<crate::ConnectionItem>,
     settings_facts: MirroredRows<crate::SettingsFactRow>,
+    // The roam rows' divergence furniture (the #701 UI chunk, D-c4):
+    // 15 fixed-order entries; the positional diff keeps the row
+    // handles stable across pushes like every settings list.
+    roaming_rows: MirroredRows<crate::RoamingRowFacts>,
     hints: HintModels,
     /// The tasks whose decoration models the current pass touched
     /// (cleared at pass start) — the prune set for
@@ -2685,6 +2689,23 @@ impl PushModels {
         push_rows(
             &mut self.board_options,
             |rc| global.set_board_options(rc),
+            desired,
+        )
+    }
+
+    /// Diffs the roam rows' divergence furniture (the #701 UI chunk,
+    /// D-c4) onto its persistent handle — positional (the
+    /// connection-items grammar); the 15-entry order is the pinned
+    /// roam-set order, so a refresh pass never re-instantiates the
+    /// badge line's controls.
+    pub(crate) fn push_roaming_rows(
+        &mut self,
+        global: &crate::SettingsModel<'_>,
+        desired: &[crate::RoamingRowFacts],
+    ) -> usize {
+        push_rows(
+            &mut self.roaming_rows,
+            |rc| global.set_roaming_rows(rc),
             desired,
         )
     }
