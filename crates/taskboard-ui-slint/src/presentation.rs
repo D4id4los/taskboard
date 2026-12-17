@@ -8146,6 +8146,73 @@ mod recur_badge_tests {
         assert_eq!(badge.next, None);
     }
 
+    /// The span pause's gate (the time-storage round's C4-4, the
+    /// span-bearing badge): a span standing at `now` renders the pause
+    /// phrase, a lapsed one the pattern class — the branch's
+    /// structural distinction and the half-open ceiling, never the
+    /// wording (AGENTS §5). The legacy date badge's gate is the
+    /// `the_paused_badge_names_the_pause_and_clears_with_it` pin; the
+    /// span gate is this one.
+    #[test]
+    fn the_span_pause_phrase_keys_on_the_half_open_gate() {
+        let today = date(2026, 10, 21);
+        let span = taskboard_domain::habit::PauseSpan {
+            from: midnight(date(2026, 10, 20)),
+            until: midnight(date(2026, 10, 25)),
+        };
+        let badge = RecurBadge {
+            next: None,
+            stale: false,
+            pattern: Pattern::Daily {
+                every: taskboard_domain::EveryDays::new(1).unwrap(),
+            },
+            paused_until: None,
+            pause_span: Some(span),
+        };
+        // Strictly inside the span: the pause branch renders.
+        let inside = recur_badge_label(&badge, today, midnight(date(2026, 10, 22)), &chrono::Utc);
+        assert!(!inside.is_empty(), "the standing span renders a label");
+        // Past the until instant: the lapsed (pattern) class.
+        let lapsed = recur_badge_label(&badge, today, midnight(date(2026, 10, 26)), &chrono::Utc);
+        assert_ne!(
+            inside, lapsed,
+            "the standing and lapsed renderings are distinct classes"
+        );
+        // The ceiling instant itself (`now == span.until`) is the
+        // lapsed class: the gate is half-open, and the day-granularity
+        // label does not re-key at the boundary instant.
+        let at_ceiling =
+            recur_badge_label(&badge, today, midnight(date(2026, 10, 25)), &chrono::Utc);
+        assert_eq!(
+            at_ceiling, lapsed,
+            "the ceiling instant renders the lapsed class"
+        );
+    }
+
+    /// The posture's typed boundary (the time-storage round's C4-4):
+    /// containment at `now` picks Active, the pre-start flank
+    /// Scheduled, the post-end flank None — the D18 predicate's three
+    /// regions, asserted as the enum (never label text).
+    #[test]
+    fn an_empty_span_is_inert_at_its_own_instant() {
+        // PauseSpan is an invariant-free pair (habit.rs's type law): a
+        // degenerate empty span (from == until) contains nothing, and
+        // its own start instant is neither Active (the half-open
+        // containment never fires at equality against an empty span)
+        // nor Scheduled (the scheduled flank is strictly BEFORE the
+        // start) — the inert None.
+        let instant = midnight(date(2026, 10, 21));
+        let empty = taskboard_domain::habit::PauseSpan {
+            from: instant,
+            until: instant,
+        };
+        assert_eq!(
+            pause_span_posture(Some(&empty), instant),
+            PauseBadgePosture::None,
+            "an empty span at its own instant is neither active nor scheduled"
+        );
+    }
+
     /// The posture's typed boundary (the time-storage round's C4-4):
     /// containment at `now` picks Active, the pre-start flank
     /// Scheduled, the post-end flank None — the D18 predicate's three
@@ -8368,6 +8435,16 @@ mod recur_badge_tests {
                 date(2026, 10, 21)
             ),
             "an expired legacy pause is inert"
+        );
+        // The ceiling instant itself is inert: `now == span.until`
+        // stands for nothing (the half-open span's law).
+        let ceiling = taskboard_domain::habit::PauseSpan {
+            from: day.day_first_instant(date(2026, 10, 18)),
+            until: now,
+        };
+        assert!(
+            !recur_pause_standing(&badge(Some(ceiling), None), now, date(2026, 10, 21)),
+            "a span standing exactly at its own until-instant is inert"
         );
     }
 
@@ -13532,6 +13609,62 @@ mod chip_ink_tests {
     }
 
     #[test]
+    fn tracking_chip_resolves_an_identical_rank_to_the_task_entry() {
+        // The chip's newest-open duel is STRICT: the habit family wins
+        // only on a strictly greater `(start, id)` rank — an identical
+        // rank lands on the task entry (the else leg), keeping the
+        // fold total and deterministic across the families.
+        let now = Utc.with_ymd_and_hms(2026, 10, 28, 10, 0, 0).unwrap();
+        let start = now - TimeDelta::minutes(5);
+        let task = TaskId::from_uuid(uuid::Uuid::from_u128(101));
+        let habit = taskboard_domain::HabitId::from(uuid::Uuid::from_u128(202));
+        let shared_raw = 404_u128;
+        let t_id = taskboard_domain::TimeEntryId::from_uuid(uuid::Uuid::from_u128(shared_raw));
+        let h_id = taskboard_domain::ids::HabitTimeEntryId::from(uuid::Uuid::from_u128(shared_raw));
+        let mut state = AppState::default();
+        state.habits.time_log.insert(
+            h_id,
+            taskboard_domain::habit_time::HabitTimeEntry {
+                id: h_id,
+                habit,
+                habit_title: "Daily Stretch".to_owned(),
+                start,
+                end: None,
+                created_at: start,
+                updated_at: start,
+                by: None,
+                start_stamp: None,
+                end_stamp: None,
+            },
+        );
+        state.tracking.entries.insert(
+            t_id,
+            taskboard_domain::TimeEntry {
+                id: t_id,
+                task,
+                task_title: "Write report".to_owned(),
+                start,
+                end: None,
+                created_at: start,
+                updated_at: start,
+                kind: taskboard_domain::tracking::TimeEntryKind::Work,
+                by: None,
+                start_stamp: None,
+                end_stamp: None,
+            },
+        );
+        assert_eq!(
+            tracking_chip(&state),
+            Some(TrackingChip {
+                subject: RowSubject::Task(task),
+                title: "Write report".to_owned(),
+                start,
+            }),
+            "an identical (start, id) rank is the task entry's win"
+        );
+    }
+
+    #[test]
     fn label_surface_contrast_low_flags_below_three_to_one() {
         let dark_surface = "262a35";
         assert!(
@@ -13549,6 +13682,10 @@ mod chip_ink_tests {
         assert!(
             !label_surface_contrast_low("not-hex", dark_surface),
             "invalid hex must not trigger low-contrast warning"
+        );
+        assert!(
+            !label_surface_contrast_low("31cc7c", "zzzzzz"),
+            "an invalid 6-char surface must not trigger the warning either — the check reports false, never a parse failure"
         );
 
         let light_surface = "eef0f2";
@@ -13701,7 +13838,10 @@ mod chip_ink_tests {
     /// asserted per AGENTS §5).
     #[test]
     fn the_ladder_phrase_helpers_produce_non_empty_distinct_labels() {
-        let snooze_samples = [1_u32, 30, 45, 60, 90, 120, 1440, 2880, 4320];
+        // 1500 (25 h) rides along: a span of whole hours that is NOT
+        // whole days must speak its own hour bucket — day-bucketing it
+        // would collide with 1440's label (the coarsest EXACT unit law).
+        let snooze_samples = [1_u32, 30, 45, 60, 90, 120, 1440, 1500, 2880, 4320];
         let snooze_labels: std::collections::BTreeSet<String> = snooze_samples
             .iter()
             .map(|&mins| {
@@ -14077,6 +14217,18 @@ mod audio_posture_tests {
         }));
     }
 
+    /// The healthy default is silent chrome (the module law above): the
+    /// Enabled posture renders NO note — any caption under Enabled
+    /// would fabricate a warning the posture does not carry. Presence
+    /// and absence only; the sentences are never asserted (AGENTS §5).
+    #[test]
+    fn the_enabled_posture_renders_no_caption_note() {
+        assert!(
+            audio_posture_note(AudioPosture::Enabled).is_empty(),
+            "the Enabled posture renders no note (the ruled silence)"
+        );
+    }
+
     /// The Test chime button's enabled gate: `Enabled`/`Degraded` play
     /// (degraded is the retry trigger), `Gated` has nothing to test.
     #[test]
@@ -14089,6 +14241,36 @@ mod audio_posture_tests {
         assert!(!audio_test_chime_enabled(AudioPosture::Gated {
             reason: AudioGateReason::SinkChoice
         }));
+    }
+}
+
+#[cfg(test)]
+mod board_delete_redo_caption_tests {
+    use super::*;
+
+    /// The #1659 wire law: the armed redo strip's caption BINDS the
+    /// armed subject's title — a redo armed while viewing a different
+    /// board names the board it will delete, so two different titles
+    /// render two different captions (input sensitivity only; the
+    /// wording is never asserted, AGENTS §5).
+    #[test]
+    fn the_redo_caption_binds_the_armed_boards_title() {
+        let facts = board_delete_recovery_facts();
+        let alpha = board_delete_redo_caption(&facts, "alpha");
+        let beta = board_delete_redo_caption(&facts, "beta");
+        assert!(!alpha.is_empty() && !beta.is_empty());
+        assert_ne!(
+            alpha, beta,
+            "the caption names the armed board — distinct titles, distinct captions"
+        );
+        // The facts fold rides the base caption verbatim: the redo
+        // caption is the base with the subject bound in, not a new
+        // phrase table.
+        assert_eq!(
+            board_delete_redo_caption(&facts, "alpha"),
+            alpha,
+            "the caption is deterministic in its inputs"
+        );
     }
 }
 
