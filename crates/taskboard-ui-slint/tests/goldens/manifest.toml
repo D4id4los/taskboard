@@ -228,8 +228,8 @@ axes = { scale = 1.0, width = 1000, height = 900 }
 
 [[golden]]
 name = "settings-1.0-1000"
-fixture = "golden_state_enriched_at + bound Deck connection"
-state = "settings view; connection cards + board roster rows"
+fixture = "golden_state_enriched_at + bound Deck connection + the divergence general fixture"
+state = "settings view; the roam rows' divergence furniture + the banner; connection cards + board roster rows"
 axes = { scale = 1.0, width = 1000, height = 900 }
 
 [[golden]]
@@ -366,8 +366,8 @@ axes = { scale = 1.0, width = 600, height = 900 }
 
 [[golden]]
 name = "settings-1.0-600"
-fixture = "golden_state_enriched_at + bound Deck connection"
-state = "settings view; connection cards + board roster rows"
+fixture = "golden_state_enriched_at + bound Deck connection + the divergence general fixture"
+state = "settings view; the roam rows' divergence furniture + the banner; connection cards + board roster rows"
 axes = { scale = 1.0, width = 600, height = 900 }
 
 [[golden]]
@@ -408,8 +408,8 @@ axes = { scale = 1.0, width = 1500, height = 900 }
 
 [[golden]]
 name = "settings-1.0-1500"
-fixture = "golden_state_enriched_at + bound Deck connection"
-state = "settings view; connection cards + board roster rows"
+fixture = "golden_state_enriched_at + bound Deck connection + the divergence general fixture"
+state = "settings view; the roam rows' divergence furniture + the banner; connection cards + board roster rows"
 axes = { scale = 1.0, width = 1500, height = 900 }
 
 [[golden]]
@@ -462,8 +462,8 @@ axes = { scale = 1.0, width = 1000, height = 900 }
 
 [[golden]]
 name = "settings-light-1.0-1000"
-fixture = "golden_state_enriched_at(PINNED_NOW)"
-state = "settings view; the theme row + scale row; the light palette (#1437 D7 subset)"
+fixture = "golden_state_enriched_at(PINNED_NOW) + the divergence general fixture"
+state = "settings view; the roam rows' divergence furniture + the banner; the light palette (#1437 D7 subset; dark twin: settings-1.0-1000)"
 axes = { scale = 1.0, width = 1000, height = 900 }
 
 [[golden]]
@@ -693,3 +693,9 @@ name = "settings-account-cascade-overlay-1.0-1000"
 fixture = "golden_state_enriched_at + a board bound through nextcloud"
 state = "settings view; the cascade confirm overlay armed (every affected board listed)"
 axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "settings-0.5-1000"
+fixture = "golden_state_enriched_at + bound Deck connection + the divergence general fixture"
+state = "settings view; the roam rows' divergence furniture + the banner; connection cards + board roster rows"
+axes = { scale = 0.5, width = 1000, height = 900 }
