@@ -2465,10 +2465,12 @@ impl ViewState {
             TodayRow::Task(task) => {
                 self.focused_task = Some(task);
                 self.focused_habit = None;
+                self.break_rule_cursor = None;
             }
             TodayRow::Habit(habit) => {
                 self.focused_habit = Some(habit);
                 self.focused_task = None;
+                self.break_rule_cursor = None;
             }
             // The roster row's landing arms the K4 cursor (US-9,
             // W-10): the arming IS the landing (arm-on-first-vertical
@@ -11348,5 +11350,204 @@ mod edit_recur_tests {
                 board: Some(target),
             })) if title == "ship picker" && *target == board
         ));
+    }
+
+    // ---- the 2026-12-16 sweep triage kills (#1993) --------------------
+
+    /// The landing write's exclusivity law (the function is the law's
+    /// one home): every landing clears BOTH twin cursors, whichever
+    /// half moves — a task or habit landing demotes an armed roster
+    /// cursor exactly as a roster landing demotes the task/habit pair.
+    /// (The 2026-12-16 sweep triage found the Task/Habit arms leaving
+    /// a stale roster cursor behind — the `WalkFocus` exclusivity law's
+    /// violation; #1993.)
+    #[test]
+    fn the_walk_landing_clears_both_twin_cursors() {
+        let (state, board, [a, _], _) = today_fixture();
+        let mut vs = today_walk(&state, board);
+        let rule = taskboard_domain::BreakRuleId::from_uuid(uuid::Uuid::now_v7());
+        vs.select_break_rule_cursor(rule);
+        assert_eq!(vs.walk_focus().roster, Some(rule));
+        // A task landing demotes the roster cursor.
+        vs.focus_today_row(TodayRow::Task(a));
+        assert_eq!(
+            vs.walk_focus().roster,
+            None,
+            "the task landing demotes the roster cursor"
+        );
+        assert_eq!(vs.walk_focus().task, Some(a));
+        // A habit landing demotes the task cursor.
+        let habit = taskboard_domain::HabitId::from_uuid(uuid::Uuid::now_v7());
+        vs.focus_today_row(TodayRow::Habit(habit));
+        assert_eq!(
+            vs.walk_focus().task,
+            None,
+            "the habit landing demotes the task cursor"
+        );
+        assert_eq!(vs.walk_focus().habit, Some(habit));
+        // A roster landing demotes both (the arm's own law, pinned).
+        vs.focus_today_row(TodayRow::BreakRule(rule));
+        assert_eq!(vs.walk_focus().task, None);
+        assert_eq!(vs.walk_focus().habit, None);
+        assert_eq!(vs.walk_focus().roster, Some(rule));
+    }
+
+    /// A habit row carrying the walk's cursor lands on a still-visible
+    /// row when the Habits section collapses (the retarget law over the
+    /// walk's habit family): the landing comparison must answer the
+    /// habit row's own arm, or the cursor survives pointing at an
+    /// unmounted row.
+    #[test]
+    fn a_habit_focused_walk_retargets_when_the_habits_section_collapses() {
+        let (state, board, _, [h0, _, _]) = today_fixture();
+        let mut vs = today_walk(&state, board);
+        // Step the walk forward until the first habit row carries it
+        // (the domain's tasks come first, then the habits).
+        vs.focused_task = None;
+        for _ in 0..3 {
+            vs.advance_focus(&state, false, false, &day());
+        }
+        assert_eq!(
+            vs.walk_focus().habit,
+            Some(h0),
+            "precondition: the walk sits on the first habit row"
+        );
+        // Collapse the Habits section: the cursor's row unmounts, the
+        // landing retargets onto a still-visible task row.
+        vs.toggle_today_section(TodaySectionKey::Habits, &state, false, &day());
+        assert!(
+            vs.walk_focus().habit.is_none(),
+            "the habit cursor cannot survive its section's collapse"
+        );
+        assert!(
+            vs.walk_focus().task.is_some(),
+            "the landing retargeted onto a still-visible row"
+        );
+    }
+
+    /// The roster row's family of the same law, at the clean-clear
+    /// edge: a roster cursor whose Timers section collapses with NO
+    /// remaining rows lands on the clear (the all-collapsed escape —
+    /// no stranded cursor, US-3/S2).
+    #[test]
+    fn a_roster_focused_walk_clears_when_the_timers_section_collapses() {
+        let (mut state, board, _, [_, _, h2]) = today_fixture();
+        let rule_raw = taskboard_domain::BreakRuleId::from_uuid(uuid::Uuid::now_v7());
+        state.reminders.break_rules.insert(
+            rule_raw,
+            taskboard_domain::BreakRule {
+                id: rule_raw,
+                board,
+                label: "stretch".to_owned(),
+                threshold: taskboard_domain::WorkThreshold::try_new(
+                    chrono::TimeDelta::try_minutes(5).expect("positive"),
+                )
+                .expect("the test threshold is strictly positive"),
+                insistence: taskboard_domain::Insistence::Normal,
+                created_at: DateTime::<Utc>::UNIX_EPOCH,
+                by: None,
+            },
+        );
+        let mut vs = today_walk(&state, board);
+        vs.select_break_rule_cursor(rule_raw);
+        assert_eq!(
+            vs.walk_focus().roster,
+            Some(rule_raw),
+            "precondition: the roster row carries the walk"
+        );
+        // Collapse the Timers section: the roster unmounts, the
+        // landing retargets onto the nearest remaining visible row
+        // (the last habit), and the roster cursor demotes.
+        vs.toggle_today_section(TodaySectionKey::Timers, &state, false, &day());
+        assert_eq!(
+            vs.walk_focus().roster,
+            None,
+            "the roster cursor cannot survive its section's collapse"
+        );
+        assert_eq!(
+            vs.walk_focus().habit,
+            Some(h2),
+            "the landing retargets to the previous position's visible row"
+        );
+        assert_eq!(vs.walk_focus().task, None);
+    }
+
+    /// The Timers roster is desktop-only (the section's kiosk absence,
+    /// R-2's read-side guard): a kiosk walk carries no roster rows even
+    /// with the Timers section expanded.
+    #[test]
+    fn the_kiosk_walk_never_carries_the_break_rule_roster() {
+        let (mut state, board, _, _) = fixture();
+        let rule_raw = taskboard_domain::BreakRuleId::from_uuid(uuid::Uuid::now_v7());
+        state.reminders.break_rules.insert(
+            rule_raw,
+            taskboard_domain::BreakRule {
+                id: rule_raw,
+                board,
+                label: "stretch".to_owned(),
+                threshold: taskboard_domain::WorkThreshold::try_new(
+                    chrono::TimeDelta::try_minutes(5).expect("positive"),
+                )
+                .expect("the test threshold is strictly positive"),
+                insistence: taskboard_domain::Insistence::Normal,
+                created_at: DateTime::<Utc>::UNIX_EPOCH,
+                by: None,
+            },
+        );
+        let vs = today_walk(&state, board);
+        let rows = vs.today_rows(&state, true, &day());
+        assert!(
+            !rows.iter().any(|row| matches!(row, TodayRow::BreakRule(_))),
+            "the kiosk walk carries no roster rows"
+        );
+    }
+
+    /// The targeted redo strip's armed subject is the exact published
+    /// `(entry, board)` pair: a branch row carrying only one half (the
+    /// armed board under a foreign entry) never keeps the strip armed,
+    /// while the exact pair does (the positive control).
+    #[test]
+    fn the_targeted_redo_strip_disarms_when_only_half_the_pair_is_published() {
+        let (mut state, board1, _, _) = fixture();
+        let entry = JournalId::from_uuid(uuid::Uuid::from_u128(0x0019_9302));
+        let foreign = JournalId::from_uuid(uuid::Uuid::from_u128(0x0019_9303));
+        let pair_row = |row_id, board| taskboard_domain::journal::UndoLabel {
+            id: row_id,
+            label: "delete board".to_owned(),
+            payload: None,
+            redo_delete: Some(board),
+            not_undoable: None,
+        };
+        state.undo.branch_children = vec![pair_row(foreign, board1)];
+        let mut vs = ViewState::new();
+        vs.reconcile(&state);
+        let target = RedoDeleteTarget {
+            entry,
+            board: board1,
+        };
+        assert_eq!(
+            vs.begin_board_delete_redo_targeted(&state, target),
+            vec![FlowOutcome::RefreshNow],
+            "the strip arms over the published pair"
+        );
+        // The published set carries no row for the armed entry: the
+        // stale strip disarms silently.
+        vs.reconcile(&state);
+        assert_eq!(
+            *vs.flow(),
+            Flow::None,
+            "a one-half branch match never keeps the strip armed"
+        );
+        // Positive control: the exact pair keeps the strip armed.
+        state.undo.branch_children = vec![pair_row(entry, board1)];
+        assert_eq!(
+            vs.begin_board_delete_redo_targeted(&state, target),
+            vec![FlowOutcome::RefreshNow],
+        );
+        vs.reconcile(&state);
+        assert!(
+            matches!(*vs.flow(), Flow::ConfirmBoardDeleteRedo { .. }),
+            "the exact published pair keeps the consent strip armed"
+        );
     }
 }
