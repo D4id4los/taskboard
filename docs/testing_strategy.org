@@ -237,6 +237,13 @@ accessible labels are element *addresses* — message/label text is
 never matched; journeys assert typed outcomes at stable seams, never
 per-widget internals.
 
+*Probe authoring (#1880, Decision 26.3):* a =tests/*.slint= probe
+never instantiates a bare =Text= — its font-size ignores
+=Theme.base-scale= and silently pins a mixed-scale frame into the
+layout atlas; use =RoleText= or another role-carrying widget (the
+token lint warns on a bare =Text= in probe scope, with this note in
+its message).
+
 *Pin discipline.* =slint = "1.18.1"= (caret) and
 =i-slint-backend-testing = "=1.18.1"= (exact) move together on every
 bump; =tests/pin_guard.rs= asserts the pin equality in CI. Every
