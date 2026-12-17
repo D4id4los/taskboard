@@ -1472,6 +1472,39 @@ mod today_tests {
         assert_eq!(s.scheduled, vec![in_window], "first-match: in-window wins");
     }
 
+    /// The duedate leg of the half-open band: a duedate exactly at
+    /// `horizon_end` lands nowhere (the band excludes its ceiling) and
+    /// one strictly inside the band lands in Upcoming — the scheduled
+    /// leg's twin over the `[end, horizon_end)` duedate filter.
+    #[test]
+    fn a_duedate_at_the_horizon_ceiling_is_not_upcoming() {
+        let start = stamp(1_781_481_600);
+        let end = start + day();
+        let now = start + TimeDelta::try_hours(12).unwrap();
+        let horizon = day();
+        let horizon_end = end + horizon;
+        let (inside, at_ceiling) = (
+            TaskId::from(uuid::Uuid::from_u128(1)),
+            TaskId::from(uuid::Uuid::from_u128(2)),
+        );
+        let tasks = map(vec![
+            task(
+                1,
+                0,
+                Some(end + TimeDelta::try_hours(2).unwrap()),
+                None,
+                None,
+            ),
+            task(2, 1, Some(horizon_end), None, None),
+        ]);
+        let s = today_sections_with_horizon(&tasks, now, (start, end), horizon);
+        assert_eq!(s.upcoming, vec![inside], "inside the band is upcoming");
+        assert!(
+            !s.upcoming.contains(&at_ceiling),
+            "the band's ceiling instant is excluded"
+        );
+    }
+
     /// Zero horizon disables the section (empty, not merely
     /// unpopulated) and the fold equals the historical zero-horizon
     /// spelling verbatim.

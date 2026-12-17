@@ -7087,6 +7087,151 @@ mod per_field_fold_tests {
         assert_eq!(local.updated_at, ts(3_000));
     }
 
+    /// D13 walk 1's reporting leg: a start-leg win from a row the row
+    /// duel LOST still reports the upsert (the fold's typed return
+    /// contract — the persisted upsert rides the batch even when the
+    /// row-level rank stayed local), and the reported clone carries the
+    /// max rank (never the losing row's older clock).
+    #[test]
+    fn fold_a_won_start_leg_from_a_lost_row_still_reports_the_upsert() {
+        let cards = cards_map();
+        // A leg-less local entry (its effective stamps are the row
+        // write's `(updated_at, by)`), last written at 3000 by A.
+        let mut tracking = tracking_of([local_entry(
+            0xE5,
+            "shared",
+            1_000,
+            Some(2_000),
+            1_000,
+            3_000,
+            Some(author_a()),
+            None,
+            None,
+        )]);
+        // An OLDER wire row (the duel loses) carrying a NEWER start
+        // leg: the leg adopts even though the row's rank stayed local.
+        let rows = BTreeMap::from([(
+            entry_id(0xE5).as_uuid().to_string(),
+            wire_row(
+                "remote",
+                900,
+                Some(2_000),
+                1_000,
+                2_000,
+                Some(author_a()),
+                wire_stamp(3_500, Some(author_a())),
+                wire_stamp(1_000, Some(author_a())),
+            ),
+        )]);
+        let changes = fold_time_entries(&mut tracking, &rows, &cards);
+
+        let local = &tracking.entries[&entry_id(0xE5)];
+        assert_eq!(
+            local.task_title, "shared",
+            "the lost row's title never lands"
+        );
+        assert_eq!(local.start, ts(900), "the won start leg adopts the value");
+        assert_eq!(
+            local.start_stamp,
+            stamp(3_500, author_a()),
+            "the won leg adopts its stamp"
+        );
+        assert_eq!(
+            local.end,
+            Some(ts(2_000)),
+            "the lost end leg keeps the local value"
+        );
+        assert_eq!(
+            local.updated_at,
+            ts(3_000),
+            "the losing row's older clock never lowers the rank"
+        );
+        let [upserted] = &changes.upserts[..] else {
+            panic!(
+                "the leg-only adoption still reports the upsert, got {:?}",
+                changes.upserts
+            );
+        };
+        assert_eq!(upserted.id, entry_id(0xE5));
+        assert_eq!(upserted.start, ts(900));
+        assert_eq!(upserted.start_stamp, stamp(3_500, author_a()));
+        assert_eq!(
+            upserted.updated_at,
+            ts(3_000),
+            "the reported upsert carries the max rank"
+        );
+    }
+
+    /// The habit-log twin of the reporting leg: a start-leg win from a
+    /// row the row duel lost still reports the upsert, carrying the
+    /// max rank.
+    #[test]
+    fn fold_habit_time_a_won_start_leg_from_a_lost_row_still_reports_the_upsert() {
+        let habit_id = HabitId::from(uuid::Uuid::from_u128(0x42));
+        let board = BoardId::from(uuid::Uuid::from_u128(0xB0));
+        let mut habits = HabitState::default();
+        habits.habits.insert(
+            habit_id,
+            habit_fixture(habit_id, board, 1_000, None, None, Some(author_a())),
+        );
+        let raw = 0xEA_u128;
+        habits.time_log.insert(
+            habit_time_id(raw),
+            habit_time_entry(
+                raw,
+                habit_id,
+                1_000,
+                Some(2_000),
+                1_000,
+                3_000,
+                Some(author_a()),
+                None,
+                None,
+            ),
+        );
+        let rows = BTreeMap::from([(
+            habit_time_id(raw).as_uuid().to_string(),
+            crate::appdata::HabitTimeRecord::Entry {
+                habit: habit_id.as_uuid().to_string(),
+                title: "remote".to_owned(),
+                start: ts(900),
+                end: Some(ts(2_000)),
+                created: ts(1_000),
+                clock: ts(2_000),
+                by: Some(author_a()),
+                start_stamp: wire_stamp(3_500, Some(author_a())),
+                end_stamp: wire_stamp(1_000, Some(author_a())),
+            },
+        )]);
+        let changes = fold_habit_time_entries(&mut habits, &rows);
+
+        let local = &habits.time_log[&habit_time_id(raw)];
+        assert_eq!(
+            local.habit_title, "shared",
+            "the lost row's title never lands"
+        );
+        assert_eq!(local.start, ts(900), "the won start leg adopts the value");
+        assert_eq!(
+            local.start_stamp,
+            stamp(3_500, author_a()),
+            "the won leg adopts its stamp"
+        );
+        let [upserted] = &changes.upserts[..] else {
+            panic!(
+                "the leg-only adoption still reports the upsert, got {:?}",
+                changes.upserts
+            );
+        };
+        assert_eq!(upserted.id, habit_time_id(raw));
+        assert_eq!(upserted.start, ts(900));
+        assert_eq!(upserted.start_stamp, stamp(3_500, author_a()));
+        assert_eq!(
+            upserted.updated_at,
+            ts(3_000),
+            "the reported upsert carries the max rank"
+        );
+    }
+
     /// D13 walk 1's convergence: folding in either order lands both
     /// devices on the same values, stamps, and clocks.
     #[test]
