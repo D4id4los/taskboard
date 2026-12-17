@@ -1644,6 +1644,27 @@ mod tests {
         assert_eq!(registry, expected);
     }
 
+    /// `every_roaming_setting_has_an_editor_seam` (the #701 UI
+    /// chunk's guard, D-c10; Decision 24): every roam-set name covers
+    /// only dotted keys that are editor Field lattice keys — a future
+    /// roamer added without an editor seam fails here first (the
+    /// read-only landing can never happen silently; the pin-the-list
+    /// discipline's UI-twin).
+    #[test]
+    fn every_roaming_setting_has_an_editor_seam() {
+        let editor_keys = crate::ui_requests::editor_field_keys();
+        for name in taskboard_domain::ROAMING_SETTING_NAMES {
+            let dotted = roam_dotted_keys(name);
+            assert!(!dotted.is_empty(), "{name} covers no dotted config key");
+            for key in dotted {
+                assert!(
+                    editor_keys.contains(key),
+                    "{name}'s dotted key {key} has no editor seam — a                      roamer cannot land read-only (Decision 24)"
+                );
+            }
+        }
+    }
+
     /// The merge vocabulary's dotted-key bridge is total and
     /// unambiguous: every roam-set name covers at least one dotted
     /// config key, the dotted sets are pairwise disjoint (a dotted key

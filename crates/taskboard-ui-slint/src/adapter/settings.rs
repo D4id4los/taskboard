@@ -2586,6 +2586,13 @@ impl Adapter {
         window: &AppWindow,
         index: usize,
     ) {
+        if self.kiosk {
+            // No adopt behaviour is installed on the appliance (D-c9):
+            // the pick never renders there, so this is the "somehow
+            // dispatched" arm — absorb silently, exactly like the
+            // ring's kiosk arm.
+            return;
+        }
         let Some(name) = taskboard_domain::ROAMING_SETTING_NAMES.get(index).copied() else {
             return;
         };
