@@ -394,3 +394,137 @@ fn us4_s4_ring_button_scrolls_and_focuses_the_next_differing_row() {
         },
     );
 }
+
+/// US-4/S1: the row furniture folds the typed enum — all four
+/// postures across four keys through a real mount, plus the
+/// missing-entry quiet arm; per-row tone/presence/adopt-visible
+/// assertions (typed facts only, never the badge or caption text).
+#[test]
+fn us4_s1_posture_badge_folds_the_typed_enum() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let mut snapshot = SettingsSnapshot::default();
+            let divergence = |posture| RoamingDivergence {
+                posture,
+                fleet_value: "7".to_owned(),
+            };
+            snapshot.roaming.insert(
+                "day_start_time".to_owned(),
+                divergence(RoamingPosture::LocalOnly),
+            );
+            snapshot.roaming.insert(
+                "reminders_enabled".to_owned(),
+                divergence(RoamingPosture::RoamingOnly),
+            );
+            snapshot.roaming.insert(
+                "due_soon_days".to_owned(),
+                divergence(RoamingPosture::BothPresent { differs: false }),
+            );
+            snapshot.roaming.insert(
+                "upcoming_days".to_owned(),
+                divergence(RoamingPosture::BothPresent { differs: true }),
+            );
+            // `review_window_short_days` (index 5) stays MISSING: the
+            // defensive quiet arm.
+            let mut harness = roaming_harness(state, snapshot);
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            let model = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::SettingsModel>();
+            let rows = model.get_roaming_rows();
+            assert_eq!(
+                rows.row_count(),
+                15,
+                "the model is total over the pinned roam set"
+            );
+            let quiet = |row: &taskboard_ui_slint::RoamingRowFacts| {
+                row.badge_text.is_empty() && row.fleet_text.is_empty() && !row.adopt_visible
+            };
+            // LocalOnly: quiet.
+            assert!(quiet(&rows.row_data(0).expect("row 0")));
+            // RoamingOnly: the sync-active fleet badge, no pick.
+            let row = rows.row_data(1).expect("row 1");
+            assert_eq!(row.badge_tone, taskboard_ui_slint::Tone::SyncActive);
+            assert!(!row.badge_text.is_empty());
+            assert!(!row.adopt_visible);
+            // Both-present converged: quiet (Q3's provisional reading).
+            assert!(quiet(&rows.row_data(3).expect("row 3")));
+            // Both-present differing: the warning badge, the fleet
+            // caption, the pick.
+            let row = rows.row_data(4).expect("row 4");
+            assert_eq!(row.badge_tone, taskboard_ui_slint::Tone::Warning);
+            assert!(!row.badge_text.is_empty());
+            assert!(!row.fleet_text.is_empty());
+            assert!(row.adopt_visible);
+            // The missing entry: the quiet arm.
+            assert!(quiet(&rows.row_data(5).expect("row 5")));
+        },
+    );
+}
+
+/// US-6/S2: the kiosk gate — a divergence-carrying snapshot renders
+/// NO divergence affordance on the appliance: the banner flag false,
+/// every row's badge and pick absent, the count 0, and the ring and
+/// adopt seams route nothing — while the editors' echoes still render
+/// (the gate pins the FURNITURE's absence, not the view's; Decision
+/// 24). A structural pin, never a skip.
+#[test]
+fn us6_s2_kiosk_mounts_no_settings_affordance() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let settings = UiSettings {
+                kiosk: true,
+                general: divergent_snapshot(),
+                ..UiSettings::default()
+            };
+            let harness = Harness::mount_with_settings(SlintDriver::default(), state, settings);
+            let mut harness = harness;
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            let window = harness.handle.window();
+            let model = || window.global::<taskboard_ui_slint::SettingsModel>();
+
+            assert!(!model().get_roaming_banner_visible(), "no banner on kiosk");
+            assert_eq!(model().get_roaming_banner_count(), 0);
+            let rows = model().get_roaming_rows();
+            assert_eq!(rows.row_count(), 15, "the model stays total");
+            for i in 0..rows.row_count() {
+                let row = rows.row_data(i).expect("the 15-entry model holds");
+                assert!(
+                    row.badge_text.is_empty() && !row.adopt_visible,
+                    "row {i} folds quiet on the appliance"
+                );
+            }
+            // The editors still render and publish (Decision 24): the
+            // row's echo is live.
+            assert!(
+                !model().get_day_start_echo().is_empty(),
+                "the editors' echoes still render"
+            );
+            // The affordances' seams route nothing on the appliance.
+            window.invoke_settings_roaming_differs_next_picked();
+            assert_eq!(
+                window
+                    .global::<taskboard_ui_slint::SettingsRoamingFacts>()
+                    .get_ring_target_key(),
+                -1,
+                "the ring never addresses a row on kiosk"
+            );
+            window.invoke_settings_roaming_adopt_picked(0);
+            assert!(
+                harness.drain_requests().is_empty(),
+                "the adopt never stages on kiosk"
+            );
+        },
+    );
+}
