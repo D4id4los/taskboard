@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Token lint gate for the Slint UI (GUI Phase 7, design §3.4).
 
-Three rules, enforced over every ``*.slint`` file under
-``crates/taskboard-ui-slint/`` (any future .slint location joins by
-construction — the scanner walks the whole tree):
+Three error-class rules and one warning-class rule, enforced over every
+``*.slint`` file under ``crates/taskboard-ui-slint/`` (any future .slint
+location joins by construction — the scanner walks the whole tree):
 
 1. No literal colours outside ``ui/theme.slint``: hex forms
    (``#rgb``, ``#rrggbb``, ``#rrggbbaa``, ``#aarrggbb``), ``rgb(``,
@@ -19,6 +19,13 @@ construction — the scanner walks the whole tree):
    ``Semantic.``) or is proportional/relative (percent values, ``fr``
    units). Pure arithmetic over other lengths carries no ``px`` literal
    and passes by construction.
+4. WARNING (reported, never fails the lint): a bare ``Text {`` element
+   instantiation inside a probe file (anything under ``tests/``) — a
+   bare Text's font-size comes from the platform default and ignores
+   ``Theme.base-scale``, silently pinning a mixed-scale frame into the
+   layout atlas (#1880, ruling 2026-12-16). Probes use ``RoleText`` /
+   role-carrying widgets; the ruling's doc note rides in the warning
+   message itself. The production tree is out of scope by ruling.
 
 The regex set is conservative on purpose: prefer a miss (a literal
 slips through; the reviewer greps new .slint diffs as the second net)
@@ -27,8 +34,9 @@ over a false hit (a compliant expression fails).
 No suppression escape hatch exists — no comment pragma, no per-file
 waivers. Adding one later needs a recorded reason (design §3.4).
 
-Usage: ``check_slint_tokens.py [--self-test]``; exit 0 = clean, 1 =
-violations (or self-test failure).
+Usage: ``check_slint_tokens.py [--self-test]``; exit 0 = clean (or
+warnings only — rule 4 is advisory), 1 = violations (or self-test
+failure).
 """
 
 from __future__ import annotations
@@ -72,6 +80,24 @@ LAYOUT_BINDING = re.compile(
 PX_LITERAL = re.compile(r"\b\d+(?:\.\d+)?px\b")
 TOKEN_REF = re.compile(r"\b(?:Theme|Typography|Semantic)\s*\.")
 PROPORTIONAL = re.compile(r"%|\bfr\b")
+
+# Rule 4 (#1880, Decision 26.3): WARNING-class — a bare `Text {`
+# element instantiation inside a probe file (anything under tests/).
+# A bare Text's font-size comes from the platform default and never
+# multiplies Theme.base-scale, so a probe that stages the scale still
+# renders a mixed-scale frame — and the layout atlas pixel-compares
+# whatever was recorded, blessing the garbage silently. Warning, not
+# error: soft rollout (ruling 2026-12-16); the doc note rides in the
+# message. The lookbehind keeps RoleText and every longer identifier
+# out of the net; scope is the tests/ prefix, never the production tree.
+PROBE_PREFIX = "tests/"
+BARE_TEXT = re.compile(r"(?<![A-Za-z0-9_-])Text\s*\{")
+BARE_TEXT_MESSAGE = (
+    "bare Text in a probe: a bare Text's font-size comes from the platform"
+    " default and ignores Theme.base-scale, silently pinning a mixed-scale"
+    " frame into the layout atlas — use RoleText (or another role-carrying"
+    " widget) with a Typography.* role instead (ruling 2026-12-16, #1880)"
+)
 
 # Layout binding may span lines; normalise whitespace per statement.
 
@@ -145,14 +171,43 @@ def scan_text(rel_path: str, text: str) -> list[tuple[int, str]]:
     return sorted(violations)
 
 
-def scan_tree(root: Path = SCAN_ROOT) -> list[str]:
-    """Scans every *.slint under ``root``; returns formatted violations."""
+def scan_text_warnings(rel_path: str, text: str) -> list[tuple[int, str]]:
+    """Returns (line, description) WARNINGs for one file's content.
+
+    Warnings never fail the lint (exit 0) — rule 4's soft rollout.
+    Scope: probe files only (``tests/`` prefix of the scan-root-relative
+    path); the production tree is out of scope by ruling (#1880).
+    """
+    if not rel_path.startswith(PROBE_PREFIX):
+        return []
+    stripped = strip_comments(text)
+    normalised, offsets = normalise(stripped)
+
+    def line_of(match: re.Match[str]) -> int:
+        return stripped.count("\n", 0, offsets[match.start()]) + 1
+
+    warnings: list[tuple[int, str]] = []
+    for match in BARE_TEXT.finditer(normalised):
+        warnings.append((line_of(match), BARE_TEXT_MESSAGE))
+    return sorted(warnings)
+
+
+def scan_tree(root: Path = SCAN_ROOT) -> tuple[list[str], list[str]]:
+    """Scans every *.slint under ``root``; returns formatted violations.
+
+    Returns ``(errors, warnings)`` — errors fail the lint, warnings are
+    reported advisory-only (rule 4).
+    """
     problems: list[str] = []
+    warnings: list[str] = []
     for path in sorted(root.rglob("*.slint")):
         rel = str(path.relative_to(root))
-        for line, description in scan_text(rel, path.read_text(encoding="utf-8")):
+        text = path.read_text(encoding="utf-8")
+        for line, description in scan_text(rel, text):
             problems.append(f"{rel}:{line}: {description}")
-    return problems
+        for line, description in scan_text_warnings(rel, text):
+            warnings.append(f"{rel}:{line}: {description}")
+    return problems, warnings
 
 
 # ---------------------------------------------------------------------------
@@ -173,6 +228,18 @@ def _self_test() -> int:
         got = scan_text(rel, text)
         if got:
             failures.append(f"{name}: expected clean, got {got}")
+
+    # Warning-channel helpers (rule 4): mirror the error-channel pair —
+    # warnings assert on counts and structure, never on message text.
+    def expect_warnings(name: str, rel: str, text: str, count: int = 1) -> None:
+        got = scan_text_warnings(rel, text)
+        if len(got) != count:
+            failures.append(f"{name}: expected {count} warning(s), got {len(got)}: {got}")
+
+    def expect_warning_clean(name: str, rel: str, text: str) -> None:
+        got = scan_text_warnings(rel, text)
+        if got:
+            failures.append(f"{name}: expected warning-clean, got {got}")
 
     # Rule 1: literal colours fail outside the theme.
     expect_violations("rule1-hex", "ui/other.slint", 'rect { background: #ff0000; }')
@@ -221,6 +288,39 @@ def _self_test() -> int:
     # hit; the reviewer greps diffs).
     expect_clean("rule3-non-layout", "ui/other.slint", "rect { implicit-size: 4px; }")
 
+    # Rule 4 (#1880, Decision 26.3): WARNING-class — a bare `Text {`
+    # instantiation in a probe file (tests/ prefix) warns; RoleText and
+    # longer identifiers never do (the lookbehind), lowercase property
+    # names and comments never do, the production tree (ui/) is out of
+    # scope, and a warning must never land in the error channel (the
+    # plain lint stays exit-0 — soft rollout).
+    expect_warnings("rule4-bare-text-probe", "tests/widget_probe.slint",
+                    'component P inherits Window {\n    Text {\n        text: "hi";\n    }\n}')
+    expect_warnings("rule4-two-bare-texts", "tests/widget_probe.slint",
+                    'VerticalLayout {\n    Text { text: "a"; }\n    Text { text: "b"; }\n}',
+                    count=2)
+    expect_warning_clean("rule4-role-text-probe", "tests/widget_probe.slint",
+                         'RoleText { role: Typography.body; text: "hi"; }')
+    expect_warning_clean("rule4-tail-identifier-probe", "tests/widget_probe.slint",
+                         "CaptionText { }")
+    expect_warning_clean("rule4-property-name-probe", "tests/widget_probe.slint",
+                         'text: "x";\nother.text <=> text;')
+    expect_warning_clean("rule4-comment-probe", "tests/widget_probe.slint",
+                         "// Text { once\nrect {}")
+    expect_warning_clean("rule4-ui-out-of-scope", "ui/other.slint", 'Text { text: "hi"; }')
+    # Severity separation: the bare-Text probe snippet leaves the ERROR
+    # channel empty — rule 4 exists only in the warning channel.
+    expect_clean("rule4-not-an-error", "tests/widget_probe.slint",
+                 'component P inherits Window {\n    Text {\n        text: "hi";\n    }\n}')
+    # Reported line numbers cite the source text (rule3-line-report's
+    # discipline): the hit points at the instantiation's own line.
+    got = scan_text_warnings(
+        "tests/widget_probe.slint",
+        'component P {\n    rect {}\n    Text {\n        text: "hi";\n    }\n}',
+    )
+    if [line for line, _ in got] != [3]:
+        failures.append(f"rule4-line-report: expected line 3, got {got}")
+
     if failures:
         for failure in failures:
             print(f"self-test FAIL: {failure}", file=sys.stderr)
@@ -232,7 +332,13 @@ def _self_test() -> int:
 def main() -> int:
     if "--self-test" in sys.argv[1:]:
         return _self_test()
-    problems = scan_tree()
+    problems, warnings = scan_tree()
+    if warnings:
+        # Advisory: printed into the committer's terminal, never fails
+        # the hook or CI (soft rollout, ruling 2026-12-16).
+        print(f"slint token lint: {len(warnings)} warning(s):", file=sys.stderr)
+        for warning in warnings:
+            print(f"  {warning}", file=sys.stderr)
     if problems:
         print(f"slint token lint: {len(problems)} violation(s):", file=sys.stderr)
         for problem in problems:
@@ -243,7 +349,10 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    print("slint token lint: clean")
+    if warnings:
+        print("slint token lint: clean (warnings above are advisory)")
+    else:
+        print("slint token lint: clean")
     return 0
 
 
