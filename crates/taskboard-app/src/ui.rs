@@ -401,13 +401,17 @@ pub fn resolve_day_start(
 /// echo follows the one-source-of-truth contract (the write replies'
 /// echo law) — with the #701 merge, the engine's snapshot is the
 /// merged one, so the first paint shows the effective values.
+/// `roaming` is the published roaming home (the divergence map's
+/// fleet-value source — minted from the same state load the echo
+/// reads, never a second read).
 #[must_use]
 pub fn resolve_settings_snapshot(
     config: &crate::config::AppConfig,
     config_write_path: &std::path::Path,
     published: &taskboard_domain::SettingsSnapshot,
+    roaming: &taskboard_domain::RoamingSettings,
 ) -> taskboard_ui_slint::requests::SettingsSnapshot {
-    let mut snapshot = settings_snapshot_from_domain(config, published);
+    let mut snapshot = settings_snapshot_from_domain(config, published, roaming);
     snapshot.env_overridden =
         match crate::config::AppConfig::env_overridden_keys(Some(config_write_path)) {
             Ok(set) => set,
@@ -469,6 +473,10 @@ pub fn settings_snapshot_from_config(
         env_overridden: std::collections::BTreeSet::new(),
         facts: settings_facts(config),
         applies: settings_applies(),
+        // The engine-less boot mint: no published postures exist (the
+        // merge runs with the engine in the loop) — the empty map, the
+        // quiet class everywhere.
+        roaming: std::collections::BTreeMap::new(),
     }
 }
 
@@ -758,15 +766,42 @@ pub(crate) fn settings_roaming_facts(
 /// truth, never the file re-decode — while the read-only facts and the
 /// apply semantics still render from the config (the domain snapshot
 /// carries neither). The env-override set stays empty (the hand-over
-/// contract).
+/// contract). `roaming` is the published roaming home (the #701
+/// divergence map's fleet-value source): the posture map copies the
+/// published snapshot's `roaming_postures` verbatim (total over the
+/// roam set whenever a merge minted it), each `fleet_value` mints from
+/// the home row by the one display producer's rules (W-5 — no display
+/// formatting re-implemented here).
 #[must_use]
 pub fn settings_snapshot_from_domain(
     config: &crate::config::AppConfig,
     settings: &taskboard_domain::SettingsSnapshot,
+    roaming: &taskboard_domain::RoamingSettings,
 ) -> taskboard_ui_slint::requests::SettingsSnapshot {
     use taskboard_ui_slint::requests::{ReminderSink, SettingsSnapshot};
 
     let mins = |delta: chrono::TimeDelta| u64::try_from(delta.num_minutes()).unwrap_or_default();
+    let roaming_divergence: std::collections::BTreeMap<
+        String,
+        taskboard_ui_slint::requests::RoamingDivergence,
+    > = settings
+        .roaming_postures
+        .iter()
+        .map(|(name, posture)| {
+            let fleet_value = roaming
+                .0
+                .get(name)
+                .map(|row| roam_value_display(&row.value))
+                .unwrap_or_default();
+            (
+                name.clone(),
+                taskboard_ui_slint::requests::RoamingDivergence {
+                    posture: posture.clone(),
+                    fleet_value,
+                },
+            )
+        })
+        .collect();
     SettingsSnapshot {
         day_start_time: settings.day_start_time,
         reminders_enabled: settings.reminders_enabled,
@@ -811,6 +846,7 @@ pub fn settings_snapshot_from_domain(
         env_overridden: std::collections::BTreeSet::new(),
         facts: settings_facts(config),
         applies: settings_applies(),
+        roaming: roaming_divergence,
     }
 }
 
@@ -1259,11 +1295,14 @@ pub async fn run_desktop(
     let forwarder = spawn_ui_command_forwarder(commands_rx, app.engine.clone());
     // The general snapshot before the workspace consumes the write
     // path (one read of the boot env, plan D1). The echo follows the
-    // engine's published settings — the boot merge's merged snapshot.
+    // engine's published settings — the boot merge's merged snapshot;
+    // the divergence map mints from the same state load.
+    let published = app.engine.shared_state().load();
     ui_settings.general = resolve_settings_snapshot(
         &app.config,
         &config_write_path,
-        &app.engine.shared_state().load().settings,
+        &published.settings,
+        &published.roaming,
     );
     // The export dialog's defaults (the J2 export plan D-2/D-3): the
     // config postures minted at hand-over (the general snapshot's
@@ -1440,7 +1479,12 @@ mod tests {
 
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("taskboard.toml");
-        let snapshot = resolve_settings_snapshot(&config, &path, &config.settings_snapshot());
+        let snapshot = resolve_settings_snapshot(
+            &config,
+            &path,
+            &config.settings_snapshot(),
+            &taskboard_domain::RoamingSettings::default(),
+        );
 
         assert_eq!(
             snapshot.day_start_time,
@@ -1938,6 +1982,89 @@ mod tests {
             .flat_map(|name| roam_dotted_keys(name).iter().copied())
             .collect();
         assert_eq!(keys, expected, "one posture row per roam dotted key");
+    }
+
+    /// `the_ui_snapshot_carries_the_roaming_divergence_map` (the #701
+    /// UI chunk's data lane): the UI lane's snapshot mint copies the
+    /// published postures verbatim (an enum end to end, never label
+    /// text), is total over the roam set whenever the published
+    /// snapshot carries postures (the merge mints them), mints each
+    /// fleet-value display form by the one producer's rules, and the
+    /// engine-less boot mint carries the empty map (the quiet class
+    /// everywhere).
+    #[test]
+    fn the_ui_snapshot_carries_the_roaming_divergence_map() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("taskboard.toml");
+        std::fs::write(&path, "[ui]\ndue_soon_days = 4\n").expect("seed config");
+        let inputs = roaming_merge_inputs(Some(&path)).expect("the inputs gather");
+        let mut config = crate::config::AppConfig::default();
+        config.storage.db_path = Some(dir.path().join("taskboard.db"));
+        config.validate().expect("valid");
+        let base = config.settings_snapshot();
+        let row = |value| taskboard_domain::RoamingSettingRow {
+            value,
+            clock: crate::test_support::roam_ts(1_000),
+        };
+        let mut home = taskboard_domain::RoamingSettings::default();
+        home.0.insert(
+            "due_soon_days".to_owned(),
+            row(taskboard_domain::RoamingSettingValue::DueSoonDays(
+                taskboard_domain::DueSoonDays::new(7).expect("in range"),
+            )),
+        );
+        home.0.insert(
+            "day_start_time".to_owned(),
+            row(taskboard_domain::RoamingSettingValue::DayStartTime(
+                chrono::NaiveTime::from_hms_opt(8, 30, 0).expect("time"),
+            )),
+        );
+        let merged = taskboard_domain::merge_roaming_settings(
+            &base,
+            &inputs.explicit,
+            &home,
+            &inputs.env_locked,
+        );
+        let snapshot = settings_snapshot_from_domain(&config, &merged, &home);
+        // Total over the roam set: one divergence entry per name.
+        assert_eq!(
+            snapshot.roaming.len(),
+            taskboard_domain::ROAMING_SETTING_NAMES.len(),
+            "the divergence map is total over the roam set"
+        );
+        for name in taskboard_domain::ROAMING_SETTING_NAMES {
+            assert_eq!(
+                snapshot.roaming.get(*name).map(|d| &d.posture),
+                merged.roaming_postures.get(*name),
+                "{name}'s posture copies the published fold verbatim"
+            );
+        }
+        // The fold's postures, spot-checked as the merge mints them.
+        assert_eq!(
+            snapshot.roaming["due_soon_days"].posture,
+            taskboard_domain::RoamingPosture::BothPresent { differs: true },
+            "the explicit toml value over the fleet row folds both-present/differing"
+        );
+        assert_eq!(
+            snapshot.roaming["day_start_time"].posture,
+            taskboard_domain::RoamingPosture::RoamingOnly,
+            "the unset key filled from the home folds roaming-only"
+        );
+        assert_eq!(
+            snapshot.roaming["reminders_enabled"].posture,
+            taskboard_domain::RoamingPosture::LocalOnly,
+            "the untouched key folds local-only"
+        );
+        // The fleet display form mints by the one producer's rules
+        // (the day_start clock form; the scalar's count form).
+        assert_eq!(snapshot.roaming["day_start_time"].fleet_value, "08:30");
+        assert_eq!(snapshot.roaming["due_soon_days"].fleet_value, "7");
+        // The engine-less boot mint: the empty map.
+        let boot = settings_snapshot_from_config(&config);
+        assert!(
+            boot.roaming.is_empty(),
+            "the engine-less mint carries no divergence map"
+        );
     }
 
     // ---- the #701 publish path (US-7) ------------------------------
@@ -2626,6 +2753,7 @@ mod keymap_resolution_tests {
             &config,
             &std::env::temp_dir().join("taskboard-us58-s1.toml"),
             &config.settings_snapshot(),
+            &taskboard_domain::RoamingSettings::default(),
         );
         let find = |key: &str| {
             snapshot

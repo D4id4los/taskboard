@@ -106,6 +106,9 @@ fn general_snapshot() -> SettingsSnapshot {
             },
         ],
         applies,
+        // The quiet class everywhere: no divergence in this fixture
+        // (the roaming journeys mint their own divergence sets).
+        roaming: std::collections::BTreeMap::new(),
     }
 }
 
