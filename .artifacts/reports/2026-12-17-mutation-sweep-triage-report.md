@@ -22,12 +22,12 @@ All 36 relocated by description via the sanctioned scoped spelling
 
 | verdict | count | scoped-run verification |
 |---|---|---|
-| killed by new test | 29 | all 29 verified caught (§6.1) |
-| proposed-equivalent / unreachable (operator to rule) | 7 (§4) | all 7 verified as their scope's only misses (§6.1) |
-| real bug (production fix landed) | 1 (§5) | failing-on-clean-code demonstration + full package run |
+| killed by new test | 30 | all 30 verified caught (§6.1; stage 2's 29 + the stage-3 kill of `view_state.rs:2621:77`, §3/§5b) |
+| proposed-equivalent / unreachable (operator to rule) | 6 (§4) | all 6 verified as their scope's only misses (§6.1) |
+| real bug (production fix landed) | 2 (§5 keyboard landing, §5b pointer twins — the stage-3 extension) | failing-on-clean-code demonstration + full package run |
 | unresolved | 0 | |
 
-29 + 7 = 36. Every one of the 36 has run-level ground truth: each kill
+30 + 6 = 36. Every one of the 36 has run-level ground truth: each kill
 claim verified caught by a scoped mutants run; each accept proposal
 verified as the ONLY miss in its run's scope (plus its proof sketch).
 
@@ -77,14 +77,14 @@ proposed-accept (§4 carries the entry verbatim; NOT applied to
 | `presentation.rs:9438:13 >= → <` (`timer_preset_phrase`) | A | class-a text producer whose arms differ only in the number inside the label; both the original and mutant label functions are injective over distinct inputs, so the suite's distinctness/presence patterns cannot see the flip, and the label's only consumer is the model's 1:1 mapping (models.rs:891) — no re-parse. A kill would assert label text (AGENTS.md §5) |
 | `presentation.rs:9439:26 / → *` | A | same class: `hours * 60` changes only the number inside the label |
 | `presentation.rs:9475:9 || → &&` (`label_surface_contrast_low`) | K | the invalid-surface pin in `label_surface_contrast_low_flags_below_three_to_one` — a 6-char non-hexdigit surface must answer `false` (the documented contract, presentation.rs:9469); the mutant gates past the check and panics in `relative_luminance` (`u8::from_str_radix(…).expect`, presentation.rs:961) |
-| `presentation.rs:9479:38 < → <=` | A | distinguishable only by a valid hex pair whose f64 contrast ratio computes to exactly 3.0: exhaustive 256×256 gray-lattice scan — zero hits (closest 3.000004265562698 at `242424`/`6d6d6d`); black pairs reduce to an exact-0.1 relative luminance that no 8-bit triple reaches (targeted reduction over the 16.7M grid); sRGB 2.4-power luminances are irrational. The `<=` arm is unreachable on the representable input grid |
+| `presentation.rs:9479:38 < → <=` | A | distinguishable only by a valid hex pair whose f64 contrast ratio computes to exactly 3.0: exhaustive 256×256 gray-lattice scan — zero hits (closest 3.000004265562698 at `242424`/`6d6d6d`); black pairs reduce to an exact-0.1 relative luminance that no 8-bit triple reaches (targeted reduction over the 16.7M grid); sRGB 2.4-power luminances are irrational. The `<=` arm is unreachable on the representable input grid. Stage 3 upgraded the proof to an EXHAUSTIVE full-grid scan — all 16 777 216 valid colours, zero exact-3.0 pairs (§4's entry carries the method) |
 | `presentation.rs:9957:5 audio_posture_note → "xyzzy"` | K | `the_enabled_posture_renders_no_caption_note` — the Enabled posture renders NO note (the ruled silence, presentation.rs:9959); presence/absence only, never the sentences |
 | `presentation.rs:616:5 board_delete_redo_caption → "xyzzy".into()` | K | `the_redo_caption_binds_the_armed_boards_title` — the #1659 wire law: two different armed titles render two different captions (input-sensitivity distinctness, never wording) |
 | `presentation.rs:1641:42 > → >=` (`tracking_chip`) | K | `tracking_chip_resolves_an_identical_rank_to_the_task_entry` — the duel is STRICT: an identical `(start, id)` rank lands on the task entry; existing tests never tie both fields |
 | `presentation.rs:2011:19 < → <=` (`pause_span_posture`) | K | `an_empty_span_is_inert_at_its_own_instant` — `PauseSpan` is invariant-free (habit.rs:518–526): the empty span (`from == until`) at its own instant is `None`, never `Scheduled` |
 | `view_state.rs:2619:13 delete Habit arm` (`row_carries`) | K | `a_habit_focused_walk_retargets_when_the_habits_section_collapses` — the retarget law over the habit family; arm deletion reads `previous_position: None` and never retargets |
 | `view_state.rs:2620:13 delete BreakRule arm` | K | `a_roster_focused_walk_clears_when_the_timers_section_collapses` — the roster family (§5's bug surfaced writing this test) |
-| `view_state.rs:2619:77 == → !=` | A | equivalent at `row_carries`'s SOLE consumer (the `toggle_today_section` stranded retarget, view_state.rs:2591–2610): while the retarget fires, the landing's family rows are absent from `focused_rows`, so the `any()` leg (2595–2597) cannot see the flip; and the `position()` leg's first-match advance (an earlier same-family row matching `!=`) always clamps to the SAME neighbour — the landing's family sorts AFTER the remaining rows in `today_rows` order (tasks, then habits, then roster), so both the original and mutant positions exceed the `min(pos, len−1)` cap (2599–2605). VERIFIED: the run's only miss in its 10-mutant scope. The roster twin (2625:20) is NOT equivalent — a lone roster row has no other row to false-match, so `!=` matches nothing and the cursor survives (caught) — the asymmetry is the proof's sharpest edge |
+| `view_state.rs:2619:77 == → !=` | K | `the_habit_walks_retarget_lands_the_nearest_remaining_row` (stage 3) — the plan's A-classification and stage 2's equivalence proof were BOTH refuted: the proof's clamp argument ("both positions exceed the `min(pos, len−1)` cap") holds only while NO rows follow the collapsed family in `today_rows` order (tasks, then habits, then roster, view_state.rs:2701–2720). With ≥ 2 break-rule rows present (desktop, Timers expanded), the retarget fires with remaining roster rows after the tasks: original `position()` = the cursor habit's index T, mutant's first `!=` match = the NEXT habit at T+1, and `focused_rows.get(min(·, T+R−1))` lands roster[0] vs roster[1] respectively — a typed `WalkFocus::roster` difference. Stage 2's scoped run missed it because its fixture carried no break rules (R = 0 → the cap clamps both positions to the same task) |
 | `view_state.rs:2625:20 == → !=` | K | the roster-retarget test |
 | `view_state.rs:2633:9 clear_today_walk → ()` | K | the roster-retarget test's retarget leg exercises the landing write whose cursor demotion the clear branch depends on; the clear branch itself is pinned by `the_walk_landing_clears_both_twin_cursors` + the roster test's end state |
 | `view_state.rs:2715:19 && → ||` (`today_rows` Timers gate) | K | `the_kiosk_walk_never_carries_the_break_rule_roster` — the kiosk roster absence (R-2's read-side guard) |
@@ -95,18 +95,41 @@ proposed-accept (§4 carries the entry verbatim; NOT applied to
 NOT applied — accept-list edits are the operator's alone (chunk scope).
 The entries follow the file's exact one-line format, with coordinates at
 the CURRENT tree (post-chunk — the coordinates the next complete sweep's
-`missed.txt` will carry; the checker also normalizes line numbers away,
-matching on `file:col:text`). Only days.rs:387:39, command.rs:1079:27/49
+`missed.txt` will carry). Only days.rs:387:39, command.rs:1079:27/49
 are unchanged from the sweep's coordinates; the presentation.rs entries
 carry this chunk's shifted coordinates.
+
+**The matching rule (stage-3 correction — this draft's earlier
+"normalizes line numbers away" claim was WRONG):**
+`scripts/mutation-accepted-check.sh` matches byte-for-byte on the whole
+comment-stripped line — `file:LINE:COL: description` INCLUDED
+(`parse_entries` strips only leading/trailing whitespace and `#…`
+comments, then `comm -23` compares; the workflow pins this contract at
+`.github/workflows/mutation-testing.yml:363` — "matched byte-for-byte by
+the accepted-baseline checker" — and the checker's own self-test case
+"partial overlap is a new survivor" proves differing line numbers do not
+match). Stale line numbers are therefore NOT harmless: the 15 existing
+presentation.rs entries in this chunk's +77 region (old lines 8809,
+8898, 9343–9353, 9364, 9377) drift to +77 and would read as
+NEW-SURVIVOR on the next ui-pure sweep. Applying this list MUST also
+rewrite those 15 numbers (each +77: 8886, 8975, 9420–9430, 9441, 9454),
+the list's own 2026-12-14 "line carry" procedure (numbers rewritten,
+entries byte-identical otherwise). No other file's existing entries
+drift: view_state.rs's highest accepted line is 1952 (below the +2
+region), undo.rs was not touched at all (this chunk's undo tests live in
+the separate `src/undo/tests.rs`), command.rs's highest accepted line is
+3975 (both inserts at 6461+/11852+ are below it), merge.rs's highest is
+2508 (inserts at 7088+), days.rs has none.
+
+Six entries (was seven: the `view_state.rs:2621:77` proposal is
+WITHDRAWN — refuted and killed, §3):
 
 crates/taskboard-domain/src/days.rs:387:39: replace > with >= in today_sections_with_horizon # equivalent (class c): operator ruling pending #1993 2026-12-17 — horizon_on at an exactly-zero horizon gates a block that admits nothing: horizon_end == end (days.rs:388–390), the candidate filters `s >= end && s < horizon_end` / `d >= end && d < horizon_end` (days.rs:409–410) form the empty half-open band, so `candidate` is None for every input and the mutant only flips the flag where the gated block is a no-op; negative horizons fail `>=` exactly like `>` — issue #1993
 crates/taskboard-domain/src/command.rs:1079:27: replace || with && in task_reorder_plan # equivalent (class c): operator ruling pending #1993 2026-12-17 — the gate is unreachable at the only call site: TaskMoveUp/TaskMoveDown mint `target = position − 1` or `target = position + 2` (command.rs:1890–1898), both strictly off the mover's own edges, so `target == position || target == position + 1` is false for every reachable input; the in-place-drop pin (command.rs tests::task_reorder_gap_grammar_clamps_and_no_ops_in_place) exercises the TaskReorder alias, which delegates to move_tasks_to_gap_plan and never reaches this gate — issue #1993
 crates/taskboard-domain/src/command.rs:1079:49: replace + with * in task_reorder_plan # equivalent (class c): operator ruling pending #1993 2026-12-17 — same unreachable gate as the || sibling: `position * 1 == position` only duplicates the dead first condition for the TaskMoveUp/TaskMoveDown mint (command.rs:1890–1898, targets strictly off the own edges) — issue #1993
-crates/taskboard-ui-slint/src/presentation.rs:9515:13: replace >= with < in timer_preset_phrase # equivalent (class c): operator ruling pending #1993 2026-12-17 — text-producing (class a) whose two arms differ only in the number inside the label: both the original and the mutant label functions are injective over distinct inputs (the minute branch renders `{mins}m` verbatim; the mutant's hour branch admits only mins < 60 multiples of 60), so the suite's established distinctness/presence patterns cannot see the flip, and the label's only consumer is the model's 1:1 mapping (models.rs:891) with no re-parse — a kill would have to assert label text, which AGENTS.md §5 forbids — issue #1993
+crates/taskboard-ui-slint/src/presentation.rs:9515:13: replace >= with < in timer_preset_phrase # equivalent (class c): operator ruling pending #1993 2026-12-17 — the two arms differ only in the number inside the label, and the mutant's hour branch admits only mins < 60 multiples of 60 — for u32 that is mins == 0 alone, which the ONLY producer of the input excludes: `TimerPresets::new` rejects zero ("1..=1440", settings.rs:608–624), so the mutant is value-identical at every REACHABLE input; the label's only consumer is the model's 1:1 mapping (models.rs:891) with no re-parse, and a kill over the function's full u32 domain would have to assert label text, which AGENTS.md §5 forbids — issue #1993
 crates/taskboard-ui-slint/src/presentation.rs:9516:26: replace / with * in timer_preset_phrase # equivalent (class c): operator ruling pending #1993 2026-12-17 — same class-a text producer as the >= sibling: `hours * 60` changes only the number inside the label (60 → a distinct label, no collision), every sample set stays distinct under the mutant, and there is no re-parse consumer (models.rs:891) — unassertable without pinning the wording — issue #1993
-crates/taskboard-ui-slint/src/view_state.rs:2621:77: replace == with != in ViewState::row_carries # equivalent (class c): operator ruling pending #1993 2026-12-17 — row_carries' sole consumer is the toggle_today_section stranded retarget (view_state.rs:2591–2610): while the retarget fires the landing's family rows are absent from focused_rows, so the any() leg (2595–2597) cannot see the flip, and the position leg's first-match advance always clamps to the same neighbour — the landing's family sorts after the remaining rows in today_rows order (tasks, then habits, then roster), so both positions exceed the min(pos, len−1) cap (2599–2605); the roster twin (2625:20) is killable exactly because a lone roster row has no other row to false-match (verified caught), the habit arm is not — issue #1993
-crates/taskboard-ui-slint/src/presentation.rs:9479:38: replace < with <= in label_surface_contrast_low # equivalent (class c): operator ruling pending #1993 2026-12-17 — distinguishable only by a valid hex pair whose f64 contrast ratio computes to exactly 3.0: an exhaustive scan of the 256×256 gray lattice found zero exact hits (closest 3.000004265562698 at 242424/6d6d6d), black-pair hits reduce to an exact-0.1 relative luminance that no 8-bit triple reaches (targeted reduction over the 16.7M-candidate grid), and the sRGB 2.4-power channel luminances are irrational — the `<=` arm is unreachable on the representable input grid, no NaN exists (lo ≥ 0 always) — issue #1993
+crates/taskboard-ui-slint/src/presentation.rs:9556:38: replace < with <= in label_surface_contrast_low # equivalent (class c): operator ruling pending #1993 2026-12-17 — distinguishable only by a valid hex pair whose f64 contrast ratio computes to exactly 3.0: an EXHAUSTIVE full-grid scan (stage 3) over all 16 777 216 valid colours found zero pairs at exactly 3.0 — for each distinct lower luminance the sorted-window search enumerated every candidate within 16 ulps of 3 × (lo + 0.05) and evaluated the production op order (channel/255, `c <= 0.03928` branch, powf 2.4, 0.2126/0.7152/0.0722 left-associated sum, `(hi+0.05)/(lo+0.05)` division) exactly; the sub-family results agree (256×256 gray lattice: zero, closest 3.000004265562698 at 242424/6d6d6d; black pairs: an exact-0.1 luminance no 8-bit triple reaches) — the `<=` arm is unreachable on the representable input grid, no NaN exists (lo ≥ 0 always) — issue #1993
 
 ## 5. Real bug found and fixed (production change)
 
@@ -127,6 +150,37 @@ BreakRule-arm mutants pointed at the law's home); fixed by clearing
 `the_walk_landing_clears_both_twin_cursors` (all three landings, lowest
 layer). No existing test pinned the stale state; the full ui package run
 passes with the fix.
+
+Stage-3 scrutiny of the fix: all four `focus_today_row` call sites were
+read (the step-walk's entry landing and advance view_state.rs:2434/2453,
+`jump_focus`'s first/last view_state.rs:2544, the toggle stranded
+retarget view_state.rs:2609) — none relies on the roster cursor
+surviving a task/habit landing; the retarget path is the fix's
+beneficiary (the retarget's own contract is that the cursor never
+survives its section's collapse). The user-visible effect is exactly
+the documented law: landing on a task/habit no longer keeps a
+break-rule cursor/highlight armed (the Timers K4 highlight drops;
+`BreakRuleRemoveArm` answers the typed cursorless refusal until a
+roster row is landed again). Zero goldens touched.
+
+## 5b. Real bug found by the stage-3 review, fixed (production change)
+
+**The landing write's POINTER twins kept the same stale roster cursor**
+(same file, stage-3 commit). `activate_today_row` and
+`activate_habit_row` are documented as the exclusivity law at the click
+seam — "the walk's own twin of the stepper's landing write" and
+"`focus_today_row`'s Habit arm verbatim" (view_state.rs:2765–2767,
+2774–2776) — but neither cleared `break_rule_cursor`, so a pointer
+landing on a task/habit row (today-row click, habit-row click) left the
+stale roster cursor armed exactly as §5's keyboard bug did. Reachable
+from shipped seams: the Timers break-row click arms the cursor
+(adapter/seams/timer.rs:164), then a today task/habit click strands it.
+Stage 2's fix also made both twins' doc claims ("verbatim") false. Fixed
+by clearing `break_rule_cursor` in both twins (their doc comments now
+match the arms they mirror), pinned by
+`the_pointer_landings_demote_the_roster_cursor_too` (lowest layer).
+Same user-visible category as §5 — a pointer landing no longer keeps a
+stale roster highlight armed — the documented law, not new design.
 
 ## 6. Verification evidence (scoped mutants runs)
 
@@ -162,7 +216,29 @@ also passes on clean code (the nextest runs in §8).
 | view_state.rs: `in ViewState::clear_today_walk` | 4 | 4 | 0 — kill 2633:9 verified |
 | view_state.rs: `&& → ||` in ViewState::today_rows | 5 | 5 | 0 — kill 2715:19 verified |
 | view_state.rs: `&& → ||` in ViewState::reconcile | 9 | 6 (+3 unviable) | 0 — kill 5477:52 verified |
-| view_state.rs: `in ViewState::row_carries` | 10 | 9 | **1** — `2621:77 == → !=` (RECLASSIFIED to §4 accept #7 — the run's only miss is the equivalence ground truth; the roster twin 2625:20 among the caught, the asymmetry the proof's sharpest edge) |
+| view_state.rs: `in ViewState::row_carries` | 10 | 9 | **1** — `2621:77 == → !=` (stage 2 reclassified to §4 accept; **stage 3 REFUTED that classification and KILLED it**, see §3 and the stage-3 runs below — the roster twin 2625:20 among the caught, the asymmetry argument that survives) |
+
+**Stage-3 verification runs (2026-12-17 evening).** All six surviving
+§4 entries' exact `file:line:col: description` re-verified against the
+post-chunk tree via `scripts/memory-gate.sh cargo mutants --list --file
+<path> --re '<fn>'` — all byte-exact (days.rs:387:39, command.rs:1079:27
++ 1079:49, presentation.rs:9515:13 + 9516:26 + 9556:38; the withdrawn
+view_state.rs:2621:77 equally confirmed at its coordinate before the
+kill). The `view_state.rs:2621:77` accept proposal was refuted by code
+reading (roster rows after the collapsed family break the clamp
+argument, §3) and then killed by
+`the_habit_walks_retarget_lands_the_nearest_remaining_row`:
+
+| stage-3 run (scope: `--file` + `--re`) | mutants | caught | missed |
+|---|---|---|---|
+| view_state.rs: `in ViewState::row_carries` (post-`eca83fed5`) | 12 | **12** | **0** — `2621:77 == → !=` now CAUGHT by the retarget kill test; the 11 siblings stay caught (run log: "12 mutants tested in 42m: 12 caught") |
+| view_state.rs: `activate_today_row` scope (the §5b fix's added lines) | 6 | 5 (+1 unviable) | **0** — the demotion statements' mutants caught by `the_pointer_landings_demote_the_roster_cursor_too`; the function's FnValue replacement (`vec![Default::default()]`) unviable (the #1739 genre) |
+| view_state.rs: `activate_habit_row` scope (the §5b fix's added lines) | 6 | 5 (+1 unviable) | **0** — the same shape as the activate_today_row run: the demotion statements' mutants caught, the function's FnValue replacement unviable |
+
+The activate_* rows verify the §5b production lines introduce no new
+survivors (their only viable mutants are the demotion statements'
+deletions, caught by `the_pointer_landings_demote_the_roster_cursor_too`;
+the functions' FnValue replacements are unviable, the #1739 genre).
 
 ### 6.2 Suite mechanics
 
@@ -253,19 +329,35 @@ command.rs at 6464+ — each entry's line sits before the insert region
 in its file) → the domain accepted entries are UNSHIFTED ✓.
 
 No accepted entry's TEXT or COLUMN changes — only line numbers drift in
-the listed regions, and `scripts/mutation-accepted-check.sh` matches on
-`file:col:text` with line numbers normalized away (the sweep-2 report
-§2's mechanics), so the drift is editorial: the next complete sweep
-re-measures and the list refreshes with it (the sweep-2 "repair B"
-precedent). No other file's accepted entries drift (days/merge/undo/
-command edits are inside `#[cfg(test)]` code BELOW each entry's line…
-with one check: the undo.rs accepted entries (3703/3707/3815/3854/3855
-per the list's 2026-12-14 carry note) sit BELOW my appended tests at
-the file end → unshifted ✓; the command.rs accepted entries (1294,
-2396, 2410, 3715) sit above my test insertions at 6464/11809 → the
-tests are BELOW them → unshifted ✓; merge.rs accepted entries (196,
-…) — my inserts at 7088+ are below → unshifted ✓; days.rs has no
-accepted entries).
+the listed regions. **The matching rule (stage-3 correction — an
+earlier draft of this section claimed the checker "normalizes line
+numbers away", which is FALSE):** `scripts/mutation-accepted-check.sh`
+matches byte-for-byte on the whole comment-stripped mutant name,
+`file:LINE:COL: description` INCLUDED (`parse_entries` strips only
+whitespace and `#…` comments, then `comm -23` compares the sorted
+lines); the workflow states the same contract
+(`.github/workflows/mutation-testing.yml:363` — "matched byte-for-byte
+by the accepted-baseline checker") and the checker's self-test
+("partial overlap is a new survivor") proves differing line numbers do
+not match. Stale numbers are therefore NOT harmless, and the shift
+above is NOT purely editorial:
+
+- **15 EXISTING presentation.rs entries drift by +77** (old lines 8809,
+  8898, 9343–9353, 9364, 9377 → 8886, 8975, 9420–9430, 9441, 9454).
+  Applying this chunk's §4 list to `scripts/mutation-accepted.txt` MUST
+  rewrite those 15 numbers in the same edit (the list's own
+  2026-12-14 "line carry" procedure: numbers rewritten, entries
+  byte-identical otherwise), or the next ui-pure sweep fails on them
+  as NEW-SURVIVORs.
+- No other file's existing entries drift: days.rs has no accepted
+  entries; merge.rs's highest accepted line is 2508 (inserts at
+  7088+); undo.rs was NOT modified at all — this chunk's undo tests
+  live in the separate `src/undo/tests.rs` file (an earlier draft of
+  this section reasoned about undo.rs-internal inserts; the
+  unshifted conclusion stands for the simpler reason); command.rs's
+  highest accepted line is 3975 (inserts at 6461+/11852+, deeper in
+  the file); view_state.rs's highest accepted line is 1952 (below the
+  §5/§5b +2 region at ~2470).
 
 Commits (this branch, on top of `8c7e783bf`):
 
@@ -274,7 +366,10 @@ Commits (this branch, on top of `8c7e783bf`):
 - `91991be6d` fix(ui): the walk-landing exclusivity fix (+ pins)
 - `5cc73256b` test(ui): the presentation kills
 - `a3a387f57` ci(mutation): the app-core re-slice
-- (this report: the commit this file lands in)
+- `8b385b3e0` / `9015774e8` docs(artifacts): the triage report
+- `eca83fed5` fix(ui): the pointer twins demote the roster cursor too —
+  the stage-3 §5b fix + the §3 `row_carries` kill test
+- (this report's stage-3 corrections: the commit this file lands in)
 
 `scripts/mutation-accepted.txt`: NOT edited — the full pin analysis is §8.
 
