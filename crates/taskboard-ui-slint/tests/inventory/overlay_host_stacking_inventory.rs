@@ -2142,6 +2142,15 @@ fn the_history_dialog_chord_route_survives_over_the_mask_less_popovers() {
         interpret.text[arm_block.0..arm_block.1].contains("open_habit_history_from_subject"),
         "the desktop arm routes through the settle-less opener"
     );
+    // The route's other half: the arm itself settles nothing ahead of
+    // the funnel call — a settle there would disarm the armed popover
+    // before the dialog mounts and flip the two StackedAccepted rows.
+    let arm_body = &interpret.text[arm_block.0..arm_block.1];
+    assert!(
+        !arm_body.contains("settle_sibling_popovers") && !arm_body.contains("disarm_"),
+        "the interpret arm settles nothing ahead of the opener (the \
+         chord route stays live over the armed popover)"
+    );
 }
 
 /// The single-flow XOR law's basis (the `ExclusiveByFlow` rows): the
