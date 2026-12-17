@@ -300,7 +300,9 @@ pub(crate) async fn roam_boot_fixture(
 ) {
     let dir = tempfile::tempdir().expect("tempdir");
     let config_path = dir.path().join(format!("taskboard-{tag}.toml"));
-    std::fs::write(&config_path, body).expect("seed config");
+    tokio::fs::write(&config_path, body)
+        .await
+        .expect("seed config");
     let db_path = dir.path().join("taskboard.db");
     if let Some(row) = seed {
         use taskboard_domain::StateRepository as _;
