@@ -22,12 +22,14 @@ All 36 relocated by description via the sanctioned scoped spelling
 
 | verdict | count | scoped-run verification |
 |---|---|---|
-| killed by new test | 30 | 18 verified caught (§6); 12 deferred (contended box, §6.2) |
-| proposed-equivalent / unreachable (operator to rule) | 6 (§4) | 5 verified as the run's only misses (§6); 1 deferred |
+| killed by new test | 29 | all 29 verified caught (§6.1) |
+| proposed-equivalent / unreachable (operator to rule) | 7 (§4) | all 7 verified as their scope's only misses (§6.1) |
 | real bug (production fix landed) | 1 (§5) | failing-on-clean-code demonstration + full package run |
 | unresolved | 0 | |
 
-30 + 6 = 36.
+29 + 7 = 36. Every one of the 36 has run-level ground truth: each kill
+claim verified caught by a scoped mutants run; each accept proposal
+verified as the ONLY miss in its run's scope (plus its proof sketch).
 
 Per-survivor table: §3. The accept-list proposals, verbatim: §4.
 
@@ -82,7 +84,7 @@ proposed-accept (§4 carries the entry verbatim; NOT applied to
 | `presentation.rs:2011:19 < → <=` (`pause_span_posture`) | K | `an_empty_span_is_inert_at_its_own_instant` — `PauseSpan` is invariant-free (habit.rs:518–526): the empty span (`from == until`) at its own instant is `None`, never `Scheduled` |
 | `view_state.rs:2619:13 delete Habit arm` (`row_carries`) | K | `a_habit_focused_walk_retargets_when_the_habits_section_collapses` — the retarget law over the habit family; arm deletion reads `previous_position: None` and never retargets |
 | `view_state.rs:2620:13 delete BreakRule arm` | K | `a_roster_focused_walk_clears_when_the_timers_section_collapses` — the roster family (§5's bug surfaced writing this test) |
-| `view_state.rs:2619:77 == → !=` | K | the habit-retarget test (equal ids must carry) |
+| `view_state.rs:2619:77 == → !=` | A | equivalent at `row_carries`'s SOLE consumer (the `toggle_today_section` stranded retarget, view_state.rs:2591–2610): while the retarget fires, the landing's family rows are absent from `focused_rows`, so the `any()` leg (2595–2597) cannot see the flip; and the `position()` leg's first-match advance (an earlier same-family row matching `!=`) always clamps to the SAME neighbour — the landing's family sorts AFTER the remaining rows in `today_rows` order (tasks, then habits, then roster), so both the original and mutant positions exceed the `min(pos, len−1)` cap (2599–2605). VERIFIED: the run's only miss in its 10-mutant scope. The roster twin (2625:20) is NOT equivalent — a lone roster row has no other row to false-match, so `!=` matches nothing and the cursor survives (caught) — the asymmetry is the proof's sharpest edge |
 | `view_state.rs:2625:20 == → !=` | K | the roster-retarget test |
 | `view_state.rs:2633:9 clear_today_walk → ()` | K | the roster-retarget test's retarget leg exercises the landing write whose cursor demotion the clear branch depends on; the clear branch itself is pinned by `the_walk_landing_clears_both_twin_cursors` + the roster test's end state |
 | `view_state.rs:2715:19 && → ||` (`today_rows` Timers gate) | K | `the_kiosk_walk_never_carries_the_break_rule_roster` — the kiosk roster absence (R-2's read-side guard) |
@@ -91,14 +93,19 @@ proposed-accept (§4 carries the entry verbatim; NOT applied to
 ## 4. Proposed `scripts/mutation-accepted.txt` entries (verbatim, FOR THE OPERATOR)
 
 NOT applied — accept-list edits are the operator's alone (chunk scope).
-Coordinates are at `8c7e783bf`; the entries follow the file's exact
-one-line format.
+The entries follow the file's exact one-line format, with coordinates at
+the CURRENT tree (post-chunk — the coordinates the next complete sweep's
+`missed.txt` will carry; the checker also normalizes line numbers away,
+matching on `file:col:text`). Only days.rs:387:39, command.rs:1079:27/49
+are unchanged from the sweep's coordinates; the presentation.rs entries
+carry this chunk's shifted coordinates.
 
 crates/taskboard-domain/src/days.rs:387:39: replace > with >= in today_sections_with_horizon # equivalent (class c): operator ruling pending #1993 2026-12-17 — horizon_on at an exactly-zero horizon gates a block that admits nothing: horizon_end == end (days.rs:388–390), the candidate filters `s >= end && s < horizon_end` / `d >= end && d < horizon_end` (days.rs:409–410) form the empty half-open band, so `candidate` is None for every input and the mutant only flips the flag where the gated block is a no-op; negative horizons fail `>=` exactly like `>` — issue #1993
 crates/taskboard-domain/src/command.rs:1079:27: replace || with && in task_reorder_plan # equivalent (class c): operator ruling pending #1993 2026-12-17 — the gate is unreachable at the only call site: TaskMoveUp/TaskMoveDown mint `target = position − 1` or `target = position + 2` (command.rs:1890–1898), both strictly off the mover's own edges, so `target == position || target == position + 1` is false for every reachable input; the in-place-drop pin (command.rs tests::task_reorder_gap_grammar_clamps_and_no_ops_in_place) exercises the TaskReorder alias, which delegates to move_tasks_to_gap_plan and never reaches this gate — issue #1993
 crates/taskboard-domain/src/command.rs:1079:49: replace + with * in task_reorder_plan # equivalent (class c): operator ruling pending #1993 2026-12-17 — same unreachable gate as the || sibling: `position * 1 == position` only duplicates the dead first condition for the TaskMoveUp/TaskMoveDown mint (command.rs:1890–1898, targets strictly off the own edges) — issue #1993
-crates/taskboard-ui-slint/src/presentation.rs:9438:13: replace >= with < in timer_preset_phrase # equivalent (class c): operator ruling pending #1993 2026-12-17 — text-producing (class a) whose two arms differ only in the number inside the label: both the original and the mutant label functions are injective over distinct inputs (the minute branch renders `{mins}m` verbatim; the mutant's hour branch admits only mins < 60 multiples of 60), so the suite's established distinctness/presence patterns cannot see the flip, and the label's only consumer is the model's 1:1 mapping (models.rs:891) with no re-parse — a kill would have to assert label text, which AGENTS.md §5 forbids — issue #1993
-crates/taskboard-ui-slint/src/presentation.rs:9439:26: replace / with * in timer_preset_phrase # equivalent (class c): operator ruling pending #1993 2026-12-17 — same class-a text producer as the >= sibling: `hours * 60` changes only the number inside the label (60 → a distinct label, no collision), every sample set stays distinct under the mutant, and there is no re-parse consumer (models.rs:891) — unassertable without pinning the wording — issue #1993
+crates/taskboard-ui-slint/src/presentation.rs:9515:13: replace >= with < in timer_preset_phrase # equivalent (class c): operator ruling pending #1993 2026-12-17 — text-producing (class a) whose two arms differ only in the number inside the label: both the original and the mutant label functions are injective over distinct inputs (the minute branch renders `{mins}m` verbatim; the mutant's hour branch admits only mins < 60 multiples of 60), so the suite's established distinctness/presence patterns cannot see the flip, and the label's only consumer is the model's 1:1 mapping (models.rs:891) with no re-parse — a kill would have to assert label text, which AGENTS.md §5 forbids — issue #1993
+crates/taskboard-ui-slint/src/presentation.rs:9516:26: replace / with * in timer_preset_phrase # equivalent (class c): operator ruling pending #1993 2026-12-17 — same class-a text producer as the >= sibling: `hours * 60` changes only the number inside the label (60 → a distinct label, no collision), every sample set stays distinct under the mutant, and there is no re-parse consumer (models.rs:891) — unassertable without pinning the wording — issue #1993
+crates/taskboard-ui-slint/src/view_state.rs:2621:77: replace == with != in ViewState::row_carries # equivalent (class c): operator ruling pending #1993 2026-12-17 — row_carries' sole consumer is the toggle_today_section stranded retarget (view_state.rs:2591–2610): while the retarget fires the landing's family rows are absent from focused_rows, so the any() leg (2595–2597) cannot see the flip, and the position leg's first-match advance always clamps to the same neighbour — the landing's family sorts after the remaining rows in today_rows order (tasks, then habits, then roster), so both positions exceed the min(pos, len−1) cap (2599–2605); the roster twin (2625:20) is killable exactly because a lone roster row has no other row to false-match (verified caught), the habit arm is not — issue #1993
 crates/taskboard-ui-slint/src/presentation.rs:9479:38: replace < with <= in label_surface_contrast_low # equivalent (class c): operator ruling pending #1993 2026-12-17 — distinguishable only by a valid hex pair whose f64 contrast ratio computes to exactly 3.0: an exhaustive scan of the 256×256 gray lattice found zero exact hits (closest 3.000004265562698 at 242424/6d6d6d), black-pair hits reduce to an exact-0.1 relative luminance that no 8-bit triple reaches (targeted reduction over the 16.7M-candidate grid), and the sRGB 2.4-power channel luminances are irrational — the `<=` arm is unreachable on the representable input grid, no NaN exists (lo ≥ 0 always) — issue #1993
 
 ## 5. Real bug found and fixed (production change)
@@ -146,49 +153,28 @@ also passes on clean code (the nextest runs in §8).
 | presentation.rs: `< → ==/ >/ <=` in recur_badge_label | 5 | 5 | 0 — kills 2522:16 ×3 verified |
 | presentation.rs: `&& → ||` in snooze_span_phrase | 4 | 4 | 0 — kill 9420:21 verified (the 1500-minute sample) |
 | presentation.rs: `in timer_preset_phrase` | 6 | 4 | **2** — `9515:13 >= → <` + `9516:26 / → *` (§4 accepts — at their CURRENT-tree coordinates; the plan's 9438/9439 shifted +77 by this chunk's test inserts above the function, see §8) |
+| presentation.rs: `|| → &&` in label_surface_contrast_low | 5 | 5 | 0 — kill 9475:9 verified (the invalid-surface pin: the mutant panics in `relative_luminance` instead of returning false) |
+| presentation.rs: `< → <=` in label_surface_contrast_low | 3 | 2 | **1** — `9556:38` (§4 accept; old 9479:38, +77) — the equivalence ground truth |
+| presentation.rs: `in audio_posture_note` | 2 | 2 | 0 — kill 9957:5 verified |
+| presentation.rs: `in board_delete_redo_caption` | 2 | 2 | 0 — kill 616:5 verified |
+| presentation.rs: `> → >=` in tracking_chip | 3 | 3 | 0 — kill 1641:42 verified |
+| presentation.rs: `< → <=` in pause_span_posture | 4 | 4 | 0 — kill 2011:19 verified |
+| view_state.rs: `in ViewState::clear_today_walk` | 4 | 4 | 0 — kill 2633:9 verified |
+| view_state.rs: `&& → ||` in ViewState::today_rows | 5 | 5 | 0 — kill 2715:19 verified |
+| view_state.rs: `&& → ||` in ViewState::reconcile | 9 | 6 (+3 unviable) | 0 — kill 5477:52 verified |
+| view_state.rs: `in ViewState::row_carries` | 10 | 9 | **1** — `2621:77 == → !=` (RECLASSIFIED to §4 accept #7 — the run's only miss is the equivalence ground truth; the roster twin 2625:20 among the caught, the asymmetry the proof's sharpest edge) |
 
-Verified so far: 18 kills + 5 accepts as exact ground truth; zero
-unexpected misses anywhere (no regression, no tautological kill).
+### 6.2 Suite mechanics
 
-### 6.2 Deferred runs (9 scopes, 12 kill-claims + 1 accept-claim)
-
-The box fell below the memory floor mid-suite (MemAvailable 3.9–6.0 GiB
-vs the 8192 MiB floor; the memory-gate preflight refused, and two batch
-runs were killed at `phase=Build` under the pressure) while a parallel
-agent (`feat/roaming-settings-ui`, lock held from 14:35 UTC) ran its own
-heavy suite. Per the dispatch's contention law these are DEFERRED, not
-dropped — every one has a committed kill test; only the mutant-side
-demonstration is outstanding. Resume (one at a time, tree committed):
-
-```sh
-cd /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-test-mutation-sweep-triage
-scripts/mutants-gate.sh --in-place --timeout-multiplier 2.0 --test-tool nextest --test-workspace=false \
-  -p taskboard-ui-slint --file crates/taskboard-ui-slint/src/presentation.rs \
-  --re '<pattern>'   # expect: 0 missed for the kills, the accept the only miss
-```
-
-| kill claims | presentation.rs `--re` | expected |
-|---|---|---|
-| 9475:9 `|| → &&` | `replace \|\| with && in label_surface_contrast_low` | 3/3 caught |
-| 9479:38 `< → <=` (§4 accept) | `replace < with <= in label_surface_contrast_low` | 1 missed (the accept) |
-| 9957:5 audio note | `in audio_posture_note` | 2/2 caught |
-| 616:5 caption | `in board_delete_redo_caption` | 2/2 caught |
-| 1641:42 chip | `replace > with >= in tracking_chip` | 1/1 caught |
-| 2011:19 posture | `replace < with <= in pause_span_posture` | 2/2 caught |
-
-| kill claims | view_state.rs `--re` | expected |
-|---|---|---|
-| 2619:13, 2620:13, 2619:77, 2625:20 | `in ViewState::row_carries` | all caught |
-| 2633:9 clear walk | `in ViewState::clear_today_walk` | 1/1 caught |
-| 2715:19 kiosk roster gate | `replace && with \|\| in ViewState::today_rows` | 1/1 caught |
-| 5477:52 targeted redo pair | `replace && with \|\| in ViewState::reconcile` | 1/1 caught |
-
-(view_state.rs coordinates shift +2 below old line 2470 — the §5 fix's
-two `break_rule_cursor = None` lines; the next sweep's coordinates for
-those mutants will read 2621/2622/2627/2635/2717/5479. The §6.2 `--re`
-patterns are name-based and unaffected; the presentation.rs shifts are
-§8's.)
-
+21 scopes ran in total, sequential, one mutants process at a time,
+tree committed before every run and verified clean after (two batch
+runs were killed mid-`Build` when the box fell below the memory floor
+under a parallel agent's suite — the memory-gate preflight refused
+correctly twice; every affected scope was re-run individually after
+the box recovered, 12:34–18:35 UTC). The unviables are the
+StructField-genre mutants every `--re` drags in (the #1739 caveat) —
+not compile-viable, no escape. Zero unexpected misses anywhere: no
+regression, no tautological kill.
 ## 7. The app-core re-slice (#1993 item 2)
 
 `.github/workflows/mutation-testing.yml` SPECS row: `app-core|22|…` →
@@ -222,23 +208,18 @@ figure, consistent with app-pdf's measured sizing). Per-shard: 3359/32 ≈
 
 ## 8. Gates, commits, shifted pins
 
-**Gates.** `cargo fmt --all -- --check` + `cargo clippy --workspace
---all-targets -- -D warnings`: GREEN on every commit via the pre-commit
-hooks (five hook runs, each gate-wrapped). The remaining three gates —
-`scripts/run-quality-gates.sh cargo nextest run --workspace`,
-`scripts/memory-gate.sh cargo test --doc --workspace`,
-`scripts/memory-gate.sh cargo deny check` — **DEFERRED: contended box**
-(the parallel agent's suite below the memory floor at report time).
-Clean-code evidence for every touched test: the targeted nextest runs
-passed (domain: 13/13 new tests; ui: 128/128 incl. the us3 families and
-the new tests). Resume commands:
+**Gates — ALL GREEN.** `cargo fmt --all -- --check` + `cargo clippy
+--workspace --all-targets -- -D warnings`: green on every commit via
+the pre-commit hooks (six hook runs, each gate-wrapped). The three
+suite gates ran after the box recovered (2026-12-17 14:47–15:05 UTC):
 
-```sh
-scripts/run-quality-gates.sh cargo nextest run --workspace
-scripts/memory-gate.sh cargo test --doc --workspace
-scripts/memory-gate.sh cargo deny check
-```
+- `scripts/run-quality-gates.sh cargo nextest run --workspace` → exit 0,
+  **7178 tests run: 7178 passed**, 65 skipped (16 min wall);
+- `scripts/memory-gate.sh cargo test --doc --workspace` → exit 0;
+- `scripts/memory-gate.sh cargo deny check` → exit 0.
 
+Clean-code evidence for every touched test on top: the targeted nextest
+runs passed (domain: 13/13; ui: 128/128 incl. the us3 families).
 Zero golden-image changes (no goldens touched).
 
 **Shifted pins.** `scripts/mutation-accepted.txt` NOT edited (zero
