@@ -6462,6 +6462,36 @@ mod tests {
     }
 
     #[test]
+    fn task_reorder_resolves_over_the_movers_own_stack_only() {
+        // The row source is the mover's own stack's live rows: a live
+        // task on another stack must not inflate the mover's position —
+        // that would skew the excluded-gap translation and land the
+        // move below the crossed row instead of holding it in place.
+        let (mut app, outbox, ids) = task_reorder_app(3); // [A, B, C] orders 0,1,2
+        let foreign_stack_raw = u128::from(STACK) + 1;
+        let foreign_stack = StackId::from(uuid::Uuid::from_u128(foreign_stack_raw));
+        app.stacks.insert(
+            foreign_stack,
+            stack(u64::try_from(foreign_stack_raw).expect("raw fits"), true),
+        );
+        let mut foreign = task(TASK + 50, foreign_stack, true);
+        foreign.order = 0; // sorts between A and B in the polluted row source
+        app.tasks.insert(foreign.id, foreign);
+        // B drops at its own bottom edge (gap 2): the identity splice —
+        // the accepted no-op, whatever other stacks carry.
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::TaskReorder {
+                id: ids[1],
+                target: 2,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan, no_op(), "the cross-stack row never moves the mover");
+    }
+
+    #[test]
     fn task_reorder_renumbers_dense_and_sparse_alike_with_only_changed_upserts() {
         // Sparse [A(0), B(10), C(20)]: drop A at gap 2 (after B) →
         // [B, A, C], orders renumbered 0..2 — only the two rows whose
@@ -11820,6 +11850,30 @@ mod tests {
             PersistenceAction::EnqueueOp(op)
                 if matches!(op.op, crate::outbox::LocalOp::FlushBoardAppData(_))
         )));
+    }
+
+    #[test]
+    fn reopen_time_entry_flushes_every_task_the_close_all_touched() {
+        // The `StartTracking` flush shape (one op per touched task, the
+        // target's op last and always): a close-all victim on another
+        // task keeps its own flush op — the sidecar must learn that
+        // task's rows closed, target on top of it or not.
+        let (app, outbox) = base_with_task_b();
+        let target = tracked_entry(1, task_id(), T0 - 3_600, Some(T0 - 600));
+        let victim = tracked_entry(2, task_b(), T0 - 300, None);
+        let app = with_entry(with_entry(app, victim.clone()), target.clone());
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::ReopenTimeEntry { id: target.id },
+        )
+        .unwrap();
+        assert!(matches!(plan.outcome, CommandOutcome::EntryReopened { .. }));
+        assert_eq!(
+            flush_targets(&plan),
+            vec![task_b(), task_id()],
+            "the close-all victim keeps its flush op; the target's rides last"
+        );
     }
 
     #[test]

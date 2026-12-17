@@ -9909,3 +9909,340 @@ fn log_habit_undo_restores_event_without_reopening_closed_habit_time_entry() {
         "closed habit time entry remains closed after undoing LogHabit"
     );
 }
+
+// ---- the 2026-12-16 sweep triage kills (#1993) -------------------------
+
+/// The pause restore's resolution scope: the inverse resolves the
+/// addressed habit's OWN pre-image — another habit's `PreImage::Habit`
+/// in the images slice is not this line's subject, and the synthesis
+/// refuses rather than restore a foreign pause triple.
+#[test]
+fn the_pause_restore_resolves_only_the_addressed_habits_pre_image() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = |h: &mut Harness, title: &str| match h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: title.into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("habit created")
+    {
+        CommandOutcome::HabitCreated(id) => id,
+        other => panic!("expected HabitCreated, got {other:?}"),
+    };
+    let other = habit(&mut h, "other");
+    let addressed = habit(&mut h, "addressed");
+    let day = Harness::day();
+    let ws = |d: chrono::NaiveDate| crate::days::window_start(d, day.day_start_time, day.offset);
+    let today = chrono::Utc.timestamp_opt(h.now, 0).unwrap().date_naive();
+    let minted_today = |from: chrono::NaiveDate, through: chrono::NaiveDate| {
+        Some(crate::habit::PlannedPause {
+            from: ws(from),
+            until: ws(through.succ_opt().expect("in range")),
+        })
+    };
+    let before_other = h.journal.entries.len();
+    h.exec(&StateCommand::PauseHabit {
+        habit: other,
+        pause: minted_today(today, today + chrono::Duration::days(7)),
+    })
+    .expect("the other habit paused");
+    let before_addressed = h.journal.entries.len();
+    h.exec(&StateCommand::PauseHabit {
+        habit: addressed,
+        pause: minted_today(today, today + chrono::Duration::days(3)),
+    })
+    .expect("the addressed habit paused");
+    let crate::journal::UndoFacts::PreImages {
+        images: other_images,
+        ..
+    } = h.journal.entries[before_other].facts.clone()
+    else {
+        panic!("the pause journals PreImages");
+    };
+    let addressed_entry = h.journal.entries[before_addressed].clone();
+    let addressed_facts = addressed_entry.facts.clone();
+    let crate::journal::UndoFacts::PreImages { watermark, .. } = addressed_facts else {
+        panic!("the pause journals PreImages");
+    };
+    // The addressed line carries the OTHER habit's pre-images: the
+    // resolution must refuse, never adopt the foreign row.
+    let err = synthesize_undo(&h.app(), &addressed_entry, &other_images, &watermark, day);
+    assert!(
+        matches!(err, Err(CommandError::NothingToUndo)),
+        "a foreign habit's pre-image does not satisfy the resolution, got {err:?}"
+    );
+}
+
+/// The habit-log reopen's checked scope (the
+/// `a_reopened_entry_edited_since_refuses_the_reopen_undo` twin): a
+/// row whose `updated_at` moved since the recorded stamp refuses the
+/// verbatim restore typed — never a silent clobber.
+#[test]
+fn a_reopened_habit_entry_edited_since_refuses_the_reopen_undo() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let CommandOutcome::HabitCreated(habit) = h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "Stretch".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("habit created")
+    else {
+        panic!("expected HabitCreated");
+    };
+    let CommandOutcome::HabitTrackingStarted { entry: opened, .. } = h
+        .exec(&StateCommand::StartHabitTracking { habit })
+        .expect("habit tracking started")
+    else {
+        panic!("expected HabitTrackingStarted");
+    };
+    h.exec(&StateCommand::StopHabitTracking { habit })
+        .expect("stopped");
+    let before_reopen = h.journal.entries.len();
+    h.exec(&StateCommand::ReopenHabitTimeEntry { id: opened.id })
+        .expect("reopened");
+    // A later write moved the row's rank after the reopen.
+    let mut moved = h.disk.habits.time_log[&opened.id].clone();
+    moved.updated_at = h.tick();
+    h.disk.habits.time_log.insert(opened.id, moved);
+    h.sync();
+    let crate::journal::UndoFacts::PreImages { images, watermark } =
+        h.journal.entries[before_reopen].facts.clone()
+    else {
+        panic!("the reopen journals PreImages");
+    };
+    let err = synthesize_undo(
+        &h.app(),
+        &h.journal.entries[before_reopen],
+        &images,
+        &watermark,
+        Harness::day(),
+    );
+    assert!(matches!(
+        err,
+        Err(CommandError::TargetNoLongerInvertible {
+            field: UndoField::UpdatedAt,
+            ..
+        })
+    ));
+}
+
+/// The `DeletedStack` tombstone-stand guard is a FLOOR, not equality
+/// (2026-12-14): a stack re-tombstoned on a stamp strictly above the
+/// recorded one still stands at-or-above, and the composite restore
+/// goes through.
+#[test]
+fn undo_of_a_deleted_stack_succeeds_when_the_tombstone_advanced() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    h.exec(&StateCommand::DeleteStack { id: stack })
+        .expect("deleted");
+    // A peer re-delete wrote a later stamp onto the standing tombstone.
+    let mut advanced = h.disk.stacks[&stack].clone();
+    advanced.clocks.deleted = ts(h.now + 3_600);
+    h.disk.stacks.insert(stack, advanced);
+    h.sync();
+    h.exec(&StateCommand::Undo)
+        .expect("the at-or-above tombstone still undoes");
+    assert!(!h.disk.stacks[&stack].deleted, "the stack is restored");
+}
+
+/// The `DeletedBoard` label leg of the at-or-above floor law: a label
+/// re-tombstoned above the recorded stamp keeps the composite restore
+/// alive — the whole line refuses under an equality-armed guard.
+#[test]
+fn undo_of_a_deleted_board_succeeds_when_a_child_labels_tombstone_advanced() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let label = h.label(board);
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let mut advanced = h.disk.labels[&label].clone();
+    advanced.clocks.deleted = ts(h.now + 3_600);
+    h.disk.labels.insert(label, advanced);
+    h.sync();
+    h.exec(&StateCommand::Undo)
+        .expect("the label's at-or-above tombstone still undoes");
+    assert!(
+        !h.disk.labels[&label].deleted,
+        "the label rides the composite restore"
+    );
+}
+
+/// The reopen restore's resolution scope: the inverse resolves the
+/// addressed row's OWN pre-image — another entry's `PreImage::TimeEntry`
+/// is not this line's subject, and the synthesis refuses.
+#[test]
+fn the_reopen_restore_resolves_only_the_addressed_rows_pre_image() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    let closed = |h: &mut Harness| {
+        let CommandOutcome::TrackingStarted { entry, .. } = h
+            .exec(&StateCommand::StartTracking {
+                task,
+                kind: crate::tracking::TimeEntryKind::Work,
+            })
+            .expect("tracking started")
+        else {
+            panic!("expected TrackingStarted");
+        };
+        h.exec(&StateCommand::StopTracking).expect("stopped");
+        entry.id
+    };
+    let first = closed(&mut h);
+    let second = closed(&mut h);
+    let before_first = h.journal.entries.len();
+    h.exec(&StateCommand::ReopenTimeEntry { id: first })
+        .expect("the first reopen");
+    let before_second = h.journal.entries.len();
+    h.exec(&StateCommand::ReopenTimeEntry { id: second })
+        .expect("the second reopen");
+    let crate::journal::UndoFacts::PreImages {
+        images: first_images,
+        ..
+    } = h.journal.entries[before_first].facts.clone()
+    else {
+        panic!("the reopen journals PreImages");
+    };
+    let second_entry = h.journal.entries[before_second].clone();
+    let second_facts = second_entry.facts.clone();
+    let crate::journal::UndoFacts::PreImages { watermark, .. } = second_facts else {
+        panic!("the reopen journals PreImages");
+    };
+    let err = synthesize_undo(
+        &h.app(),
+        &second_entry,
+        &first_images,
+        &watermark,
+        Harness::day(),
+    );
+    assert!(
+        matches!(err, Err(CommandError::NothingToUndo)),
+        "a foreign entry's pre-image does not satisfy the resolution, got {err:?}"
+    );
+}
+
+/// The habit-log twin of the resolution scope: another row's
+/// `PreImage::HabitTimeEntry` is not the addressed reopen's subject.
+#[test]
+fn the_habit_reopen_restore_resolves_only_the_addressed_rows_pre_image() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let CommandOutcome::HabitCreated(habit) = h
+        .exec(&StateCommand::CreateHabit {
+            board,
+            title: "Stretch".into(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(1).expect("valid quota"),
+            ),
+        })
+        .expect("habit created")
+    else {
+        panic!("expected HabitCreated");
+    };
+    let closed = |h: &mut Harness| {
+        let CommandOutcome::HabitTrackingStarted { entry, .. } = h
+            .exec(&StateCommand::StartHabitTracking { habit })
+            .expect("habit tracking started")
+        else {
+            panic!("expected HabitTrackingStarted");
+        };
+        h.exec(&StateCommand::StopHabitTracking { habit })
+            .expect("stopped");
+        entry.id
+    };
+    let first = closed(&mut h);
+    let second = closed(&mut h);
+    let before_first = h.journal.entries.len();
+    h.exec(&StateCommand::ReopenHabitTimeEntry { id: first })
+        .expect("the first reopen");
+    let before_second = h.journal.entries.len();
+    h.exec(&StateCommand::ReopenHabitTimeEntry { id: second })
+        .expect("the second reopen");
+    let crate::journal::UndoFacts::PreImages {
+        images: first_images,
+        ..
+    } = h.journal.entries[before_first].facts.clone()
+    else {
+        panic!("the reopen journals PreImages");
+    };
+    let second_entry = h.journal.entries[before_second].clone();
+    let second_facts = second_entry.facts.clone();
+    let crate::journal::UndoFacts::PreImages { watermark, .. } = second_facts else {
+        panic!("the reopen journals PreImages");
+    };
+    let err = synthesize_undo(
+        &h.app(),
+        &second_entry,
+        &first_images,
+        &watermark,
+        Harness::day(),
+    );
+    assert!(
+        matches!(err, Err(CommandError::NothingToUndo)),
+        "a foreign row's pre-image does not satisfy the resolution, got {err:?}"
+    );
+}
+
+/// The `RestoredTimeEntryVerbatim` totality row's law: the verb never
+/// journals, but a line carrying it inverts to the re-delete of the
+/// restored row (the `RestoredTimeEntry` mirror) — the catalogue stays
+/// total, guarded by the row's `updated_at`.
+#[test]
+fn undo_of_a_verbatim_restore_redeletes_the_restored_row() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let stack = h.stack(board);
+    let task = h.task(stack, "t");
+    let CommandOutcome::TrackingStarted { entry: opened, .. } = h
+        .exec(&StateCommand::StartTracking {
+            task,
+            kind: crate::tracking::TimeEntryKind::Work,
+        })
+        .expect("tracking started")
+    else {
+        panic!("expected TrackingStarted");
+    };
+    h.exec(&StateCommand::StopTracking).expect("stopped");
+    let row = h.disk.tracking.entries[&opened.id].clone();
+    let images = vec![PreImage::TimeEntry {
+        id: opened.id,
+        before: Some(Box::new(row.clone())),
+    }];
+    let watermark = UndoWatermark(std::collections::BTreeMap::from([(
+        JournalEntity::TimeEntry(opened.id),
+        EntityStamps::TimeEntry(row.updated_at),
+    )]));
+    let line = JournalEntry {
+        id: crate::ids::JournalId::from_uuid(uuid::Uuid::from_u128(0x0019_9301)),
+        parent: None,
+        command: StateCommand::RestoreTimeEntryVerbatim {
+            entry: Box::new(row),
+        },
+        facts: crate::journal::UndoFacts::PreImages {
+            images: images.clone(),
+            watermark: watermark.clone(),
+        },
+        ops: Vec::new(),
+        pushed: false,
+        board: None,
+        created_at: ts(h.now),
+    };
+    let inverses = synthesize_undo(&h.app(), &line, &images, &watermark, Harness::day())
+        .expect("the verbatim restore inverts");
+    assert_eq!(
+        inverses,
+        vec![StateCommand::DeleteTimeEntry { id: opened.id }],
+        "undoing the verbatim restore re-deletes the restored row"
+    );
+}
