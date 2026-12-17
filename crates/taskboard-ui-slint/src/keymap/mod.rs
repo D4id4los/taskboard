@@ -83,6 +83,22 @@ impl Keymap {
         visible
     }
 
+    /// Whether the chain is mask-headed (D11): the visible chain's
+    /// walk stops at a masking context, so the head claims totality —
+    /// every stroke its own bindings leave dead starves ("everything
+    /// else: unhandled"). The notification fallback's deferral reads
+    /// this (Decision 26.10, #1857): the D-N1 grammar arms only on
+    /// chains with NO mask head, because a modal mask's totality
+    /// claim outranks the ambient grammar — the vi editor-Normal mask
+    /// is the ruled case, and every future mask inherits the deferral
+    /// by declaration, never by per-surface rows.
+    #[must_use]
+    pub fn mask_headed(&self, chain: &[ContextId]) -> bool {
+        self.visible_chain(chain)
+            .last()
+            .is_some_and(|head| self.masks.contains(head))
+    }
+
     /// First-match resolution over a chain (D11): the highest visible
     /// context carrying exactly `seq` wins.
     ///
@@ -850,6 +866,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The notification fallback's deferral predicate (Decision 26.10,
+    /// #1857): mask-headed = the visible walk stops at a masking
+    /// context. The editor-Normal single-head chain, the open menu's,
+    /// and the truncated modal chains (the export-dialog head over
+    /// its masked tail) all defer; a plain view chain carries no mask
+    /// head and keeps the grammar's ambient claim (the notification
+    /// journeys' pin).
+    #[test]
+    fn mask_headed_reads_the_visible_walks_stopping_head() {
+        let vi = Keymap::from_preset(Preset::Vi);
+        assert!(
+            vi.mask_headed(&[ContextId::EditorNormal]),
+            "the editor-Normal mask heads its own chain"
+        );
+        let standard = Keymap::from_preset(Preset::Standard);
+        assert!(standard.mask_headed(&[ContextId::Menu]));
+        assert!(
+            standard.mask_headed(&[
+                ContextId::ExportDialog,
+                ContextId::ViInsert,
+                ContextId::Global
+            ]),
+            "the truncated modal chain is mask-headed at its head"
+        );
+        assert!(
+            !standard.mask_headed(&[ContextId::Board, ContextId::Global]),
+            "a plain view chain carries no mask head"
+        );
     }
 
     /// Round-1 chunk 2 (D18): every preset resolves both stack-width
