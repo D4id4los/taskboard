@@ -138,6 +138,11 @@ export component TextField inherits Rectangle {
         input.focus();
     }
 
+    // The focus-state mirror (the #701 ring's observation seam): the
+    // callers' facts globals read which field holds focus without
+    // reaching into the inner TextInput.
+    out property <bool> field-focused: input.has-focus;
+
     // The clear affordance's one seam (round 3 D11): select-all +
     // delete, not Return — the buffer empties and the staged clear
     // rides `edited("")`.

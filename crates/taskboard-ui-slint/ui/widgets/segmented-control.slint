@@ -73,6 +73,20 @@ export component SegmentedControl inherits Rectangle {
     // resolutions — the probe reads exactly what the widget paints.
     out property <int> hovered-slot: -1;
     out property <int> focused-slot: -1;
+    // The group's focus mirror (the #701 ring's observation seam):
+    // true while any segment holds focus.
+    out property <bool> group-focused: root.focused-slot >= 0;
+    // The ring's programmatic focus seam (the #701 UI chunk, D-c8):
+    // the caller addresses a segment (the picker rows' first); the
+    // edge-triggered nonce makes identical re-addresses land (the
+    // FocusScrollHint pattern). A parent cannot address into a `for`,
+    // so each slot observes the request itself.
+    in-out property <int> focus-request-index: -1;
+    in-out property <int> focus-request-nonce: 0;
+    public function request-focus-at(index: int) {
+        root.focus-request-index = index;
+        root.focus-request-nonce += 1;
+    }
     // The realized inset row's origin (the M2c §2.1 probe seam): one
     // focus-ring-width inside the container — the ring-never-stops
     // geometry law, realized.
@@ -180,6 +194,15 @@ export component SegmentedControl inherits Rectangle {
                         stop-label: option;
                         stop-checked: root.selected-index == index;
                         stop-enabled: root.enabled-at(index);
+                        // The ring's per-slot request observer (D-c8):
+                        // the addressed slot takes focus on the nonce
+                        // edge (a parent cannot address into a `for`).
+                        property <int> slot-request-nonce: root.focus-request-nonce;
+                        changed slot-request-nonce => {
+                            if (root.focus-request-index == index) {
+                                seg-focus.focus();
+                            }
+                        }
                         // The focus mirror (the ToggleStrip pattern):
                         // whichever slot holds focus writes
                         // `focused-slot`, the width gate's input.

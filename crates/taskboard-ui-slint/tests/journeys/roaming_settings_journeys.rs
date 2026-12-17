@@ -9,6 +9,7 @@
 
 use crate::journeys_support::{no_rows, settle_auto_lists};
 use crate::support;
+use crate::support::driver::JourneyDriver as _;
 use slint::ComponentHandle as _;
 use slint::Model as _;
 use support::driver::{DriverOptions, SlintDriver};
@@ -47,6 +48,29 @@ fn divergent_snapshot() -> SettingsSnapshot {
                 "1",
             ),
         ]
+        .into_iter()
+        .map(|(name, posture, fleet)| {
+            (
+                name.to_owned(),
+                RoamingDivergence {
+                    posture,
+                    fleet_value: fleet.to_owned(),
+                },
+            )
+        })
+        .collect(),
+        ..SettingsSnapshot::default()
+    }
+}
+
+/// The ring-of-one fixture: exactly one differing key.
+fn single_differs_snapshot() -> SettingsSnapshot {
+    SettingsSnapshot {
+        roaming: [(
+            "day_start_time",
+            RoamingPosture::BothPresent { differs: true },
+            "08:30",
+        )]
         .into_iter()
         .map(|(name, posture, fleet)| {
             (
@@ -234,6 +258,11 @@ fn us5_s4_adopt_rerenders_roaming_only_posture() {
                 .expect("the reply lane is alive");
             harness.handle.drain_setting_replies();
 
+            // The banner's count re-derives from the same live fold:
+            // the adopted key left the differing set (2 → 1).
+            assert_eq!(model().get_roaming_banner_count(), 1);
+            assert!(model().get_roaming_banner_visible());
+
             let rows = model().get_roaming_rows();
             let row = rows.row_data(0).expect("the 15-entry model holds");
             assert_eq!(
@@ -246,6 +275,122 @@ fn us5_s4_adopt_rerenders_roaming_only_posture() {
                 "the fleet badge still renders (the fleet value runs now)"
             );
             assert!(!row.adopt_visible, "the pick disappears on the re-render");
+        },
+    );
+}
+
+/// US-4/S3: the banner mounts iff ≥1 key differs — the flag rides the
+/// structural count (0/1/2 differing fixtures); zero differences
+/// leave the mount absent (the true-absence conditional).
+#[test]
+fn us4_s3_banner_mounts_iff_a_key_differs() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            for (snapshot, expected_count) in [
+                (divergent_snapshot(), 2),
+                (single_differs_snapshot(), 1),
+                (SettingsSnapshot::default(), 0),
+            ] {
+                let mut harness = roaming_harness(state.clone(), snapshot);
+                harness.press(ActionId::AppSettings);
+                settle_auto_lists(&harness, no_rows);
+                let model = harness
+                    .handle
+                    .window()
+                    .global::<taskboard_ui_slint::SettingsModel>();
+                assert_eq!(
+                    model.get_roaming_banner_count(),
+                    expected_count,
+                    "the count is the differing-key count"
+                );
+                assert_eq!(
+                    model.get_roaming_banner_visible(),
+                    expected_count > 0,
+                    "the banner mounts iff ≥1 key differs"
+                );
+            }
+        },
+    );
+}
+
+/// US-4/S4: the banner's ring button scrolls to and focuses the next
+/// differing row — roam-set order, wrapping; a ring of one re-picks
+/// the same key. Pure navigation: no request ever dispatches.
+#[test]
+fn us4_s4_ring_button_scrolls_and_focuses_the_next_differing_row() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |driver| {
+            let mut harness = roaming_harness(state.clone(), divergent_snapshot());
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            let window = harness.handle.window();
+            let facts = || window.global::<taskboard_ui_slint::SettingsRoamingFacts>();
+            let scroll = || window.global::<taskboard_ui_slint::SettingsScrollFacts>();
+
+            assert_eq!(
+                facts().get_ring_target_key(),
+                -1,
+                "no ring pick has landed yet"
+            );
+
+            // Pick 1: the first differing row (day_start_time).
+            window.invoke_settings_roaming_differs_next_picked();
+            assert_eq!(
+                facts().get_ring_target_key(),
+                0,
+                "the first pick targets the first differing row in roam-set order"
+            );
+            driver.advance_time(0);
+            assert_eq!(
+                facts().get_focused_key(),
+                0,
+                "the targeted row's control holds focus"
+            );
+            assert_eq!(
+                scroll().get_viewport_y(),
+                -facts().get_ring_target_y(),
+                "the viewport sits at the target row (in range: the exact top-of-row scroll)"
+            );
+
+            // Pick 2: the second differing row (reminders_enabled).
+            window.invoke_settings_roaming_differs_next_picked();
+            assert_eq!(facts().get_ring_target_key(), 1);
+            driver.advance_time(0);
+            assert_eq!(facts().get_focused_key(), 1);
+
+            // Pick 3: wraps to the first.
+            window.invoke_settings_roaming_differs_next_picked();
+            assert_eq!(facts().get_ring_target_key(), 0, "the ring wraps");
+            driver.advance_time(0);
+            assert_eq!(facts().get_focused_key(), 0);
+
+            assert!(
+                harness.drain_requests().is_empty(),
+                "the ring is pure navigation: no request dispatches"
+            );
+
+            // A ring of one re-picks the same key.
+            let mut harness = roaming_harness(state, single_differs_snapshot());
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            let window = harness.handle.window();
+            let facts = || window.global::<taskboard_ui_slint::SettingsRoamingFacts>();
+            window.invoke_settings_roaming_differs_next_picked();
+            window.invoke_settings_roaming_differs_next_picked();
+            assert_eq!(
+                facts().get_ring_target_key(),
+                0,
+                "a ring of one re-picks its only key"
+            );
+            assert!(harness.drain_requests().is_empty());
         },
     );
 }
