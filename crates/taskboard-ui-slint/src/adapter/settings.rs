@@ -2520,6 +2520,118 @@ impl Adapter {
 
     /// The reminders toggle's seam (commit-on-pick, the keymap
     /// preset grammar): index 0 = On, 1 = Off.
+    /// The UI lane's dotted-key vocabulary for the roam set (the #701
+    /// adopt seam, D-c5): each roam-set index's dotted config keys in
+    /// the app lane's order — the FIRST element is the adopt request's
+    /// payload address. The app lane's `roam_dotted_keys` is the
+    /// authority (any dotted key of a setting resolves back to the
+    /// same roam name app-side); a drift here cannot dispatch
+    /// silently — the app's typed refusals render, and `us5_s1` pins
+    /// the staged key.
+    fn roam_first_dotted_key(roam_index: usize) -> Option<&'static str> {
+        let name = taskboard_domain::ROAMING_SETTING_NAMES
+            .get(roam_index)
+            .copied()?;
+        let keys: &[&str] = match name {
+            "day_start_time" => &["preferences.day_start_time"],
+            "reminders_enabled" => &["reminders.enabled"],
+            "reminder_before" => &["reminders.default_before"],
+            "due_soon_days" => &["ui.due_soon_days"],
+            "upcoming_days" => &["ui.upcoming_days"],
+            "review_window_short_days" => &["ui.review_window_short_days"],
+            "review_window_long_days" => &["ui.review_window_long_days"],
+            "snooze_postpone_mins" => &["reminders.snooze_postpone_mins"],
+            "snooze_spans_mins" => &["reminders.snooze_spans_mins"],
+            "alarm_window_snooze_mins" => &["reminders.alarm_window_snooze_mins"],
+            "timer_preset_mins" => &["ui.timer_preset_mins"],
+            "focus_enabled" => &["focus.enabled"],
+            // The one many-to-one arm: all four resolve to the same
+            // roam setting app-side (Decision 34's whole-setting lane);
+            // the first element is the request's address.
+            "focus_timing" => &[
+                "focus.work_mins",
+                "focus.break_mins",
+                "focus.long_break_mins",
+                "focus.long_break_every",
+            ],
+            "focus_chain" => &["focus.chain"],
+            "focus_notify" => &["focus.notify"],
+            _ => &[],
+        };
+        keys.first().copied()
+    }
+
+    /// The roam rows' per-key Adopt pick (the #701 UI chunk, D-c5):
+    /// the seam's gates, in order — (a) busy → the typed
+    /// `RequestPending` refusal (the T-38 doctrine, US-5/S2); (b) the
+    /// fold's posture for the key must be both-present/differing —
+    /// anything else refuses typed `NoRoamingRow` with NO request
+    /// staged (the UX plan §7's validate-before-staging; US-5/S3's
+    /// "somehow dispatched" arm); (c) stage through `SettingsVm::send`
+    /// with the adopt attribution and the EXISTING
+    /// `PendingReply::Snapshot` reply shape — the app replies the
+    /// post-adopt snapshot and the drain arm re-renders the posture
+    /// (US-5/S4 falls out of the data lane). A stale index routes
+    /// nothing (the silent-absorb law).
+    pub(in crate::adapter) fn settings_roaming_adopt_picked(
+        &mut self,
+        window: &AppWindow,
+        index: usize,
+    ) {
+        let Some(name) = taskboard_domain::ROAMING_SETTING_NAMES.get(index).copied() else {
+            return;
+        };
+        if self.settings.pending.is_some() {
+            self.set_settings_outcome(
+                window,
+                SettingsOutcome::Rejected,
+                Some(SettingsError::RequestPending),
+            );
+            return;
+        }
+        let key = Self::roam_first_dotted_key(index)
+            .unwrap_or(name)
+            .to_owned();
+        let differing = matches!(
+            self.settings
+                .snapshot
+                .roaming
+                .get(name)
+                .map(|divergence| &divergence.posture),
+            Some(taskboard_domain::RoamingPosture::BothPresent { differs: true })
+        );
+        if !differing {
+            // Nothing to adopt: no roaming row, or the values already
+            // converged (Decision 33 — one differing treatment; the
+            // pick only renders on differing rows, so this is the
+            // "somehow dispatched" arm). Nothing wrote.
+            self.set_settings_outcome(
+                window,
+                SettingsOutcome::Rejected,
+                Some(SettingsError::NoRoamingRow { key }),
+            );
+            return;
+        }
+        let (reply, reply_rx) = oneshot::channel();
+        let request = UiRequest::AdoptRoamingSetting { key, reply };
+        let sent = self.settings.send(
+            &self.requests,
+            request,
+            PendingKind::AdoptRoaming,
+            PendingReply::Snapshot(reply_rx),
+            "",
+        );
+        self.set_settings_outcome(
+            window,
+            if sent {
+                SettingsOutcome::Busy
+            } else {
+                SettingsOutcome::Failed
+            },
+            None,
+        );
+    }
+
     pub(crate) fn settings_reminders_picked(&mut self, window: &AppWindow, index: usize) {
         let Some(enabled) = [true, false].get(index).copied() else {
             return;
@@ -3233,6 +3345,13 @@ pub(in crate::adapter) fn install_settings_seams(
                 return;
             };
             a.settings_files_board_action(&window, item);
+
+        });
+        install_seam!(window: window.on_settings_roaming_adopt_picked, adapter: adapter; // slint: roaming-adopt-picked
+        bind mut (a, window), args (index), {            let Ok(index) = usize::try_from(index) else {
+                return;
+            };
+            a.settings_roaming_adopt_picked(&window, index);
 
         });
         install_seam!(window: window.on_settings_files_board_restore_clicked, adapter: adapter; // slint: files-board-restore-clicked (US-6, D-7)

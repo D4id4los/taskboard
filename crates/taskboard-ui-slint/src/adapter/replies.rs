@@ -84,6 +84,12 @@ pub(in crate::adapter) enum PendingKind {
     /// choice picks alike (the kind is attribution only; no busy
     /// marker matches it).
     General(crate::requests::Field),
+    /// `AdoptRoamingSetting` (the #701 UI chunk, W-3): the roam rows'
+    /// per-key Adopt pick's marker. Attribution only; no busy marker
+    /// matches it (the `Theme` precedent), and the restart-pending arm
+    /// matches `General` only — an adopt never arms the restart badge
+    /// (the adopt applies live through the re-merge).
+    AdoptRoaming,
 }
 
 /// One rendered connections item's address (round-5 chunk 8): what a
