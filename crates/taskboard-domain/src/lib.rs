@@ -201,8 +201,9 @@ pub use settings::{
     AlarmSnoozeMinutes, DueSoonDays, InvalidAlarmSnoozeMinutes, InvalidDueSoonDays,
     InvalidReviewWindowDays, InvalidSnoozeMinutes, InvalidSnoozeSpans, InvalidTickSecs,
     InvalidTimerPresets, InvalidUpcomingDays, ROAMING_SETTING_NAMES, ReminderSinkChoice,
-    ReviewWindowDays, RoamingSettingRow, RoamingSettingValue, RoamingSettings, SettingsSnapshot,
-    SnoozeMinutes, SnoozeSpans, TickSecs, TimerPresets, UpcomingDays, import_settings,
+    ReviewWindowDays, RoamingPosture, RoamingSettingRow, RoamingSettingValue, RoamingSettings,
+    SettingsSnapshot, SnoozeMinutes, SnoozeSpans, TickSecs, TimerPresets, UpcomingDays,
+    import_settings, merge_roaming_settings,
 };
 pub use state::{
     AppState, SidecarHealth, SyncCounters, SyncErrorKind, SyncPhase, SyncStates, SyncStatus,

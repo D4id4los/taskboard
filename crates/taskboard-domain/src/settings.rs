@@ -736,6 +736,15 @@ pub struct SettingsSnapshot {
     pub focus_chain: bool,
     /// `[focus] notify`.
     pub focus_notify: bool,
+    /// The per-key roaming merge posture over the roam set (the #701
+    /// consumption fold), total over [`ROAMING_SETTING_NAMES`] when a
+    /// merge pass minted the snapshot. Empty on a config-only mint —
+    /// the serde lane skips it so that wire form stays byte-stable
+    /// with the pre-merge shape; the snapshot is memory-only (never
+    /// persisted), so the map rides the wholesale `UpdateSettings`
+    /// apply like every other field.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub roaming_postures: std::collections::BTreeMap<String, RoamingPosture>,
 }
 
 impl Default for SettingsSnapshot {
@@ -770,6 +779,7 @@ impl Default for SettingsSnapshot {
             focus: None,
             focus_chain: false,
             focus_notify: false,
+            roaming_postures: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -983,6 +993,112 @@ pub fn import_settings(
         }
     }
     report
+}
+
+/// The per-key roaming merge posture (the #701 consumption fold's
+/// typed outcome, US-4): an enum end to end — the UI folds it into a
+/// badge, never label text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RoamingPosture {
+    /// No roaming row for the key: the config layer runs, unchanged
+    /// (explicitly set or defaulted — the config layer owns the key
+    /// either way).
+    LocalOnly,
+    /// No explicit config-layer value and a roaming row exists: the
+    /// roaming value fills the key (the fleet-fill path, US-1).
+    RoamingOnly,
+    /// An explicit config-layer value AND a roaming row: the config
+    /// value runs (device-authoritative — the freshly stamped local
+    /// publish is by construction the newest write, so a local edit
+    /// made the home match; `differs` stays false until a fleet edit
+    /// lands). `differs` is the config/roaming divergence the
+    /// divergence UI surfaces; *Adopt* takes the fleet value by
+    /// dropping the local override (US-3/US-4/US-5).
+    BothPresent {
+        /// `true` when the fleet row's value differs from the running
+        /// config value.
+        differs: bool,
+    },
+}
+
+/// Writes one roam-set value onto the snapshot fields it owns — the
+/// one mapping between the wire variant set and the snapshot's field
+/// set (the bijection test pins the two vocabularies together; the
+/// merge is the only writer of this mapping).
+fn apply_roaming_value(snapshot: &mut SettingsSnapshot, value: &RoamingSettingValue) {
+    match value {
+        RoamingSettingValue::DayStartTime(time) => snapshot.day_start_time = *time,
+        RoamingSettingValue::RemindersEnabled(enabled) => snapshot.reminders_enabled = *enabled,
+        RoamingSettingValue::ReminderBefore(before) => snapshot.reminder_before = *before,
+        RoamingSettingValue::DueSoonDays(days) => snapshot.due_soon_days = *days,
+        RoamingSettingValue::UpcomingDays(days) => snapshot.upcoming_days = *days,
+        RoamingSettingValue::ReviewWindowShortDays(days) => {
+            snapshot.review_window_short_days = *days;
+        }
+        RoamingSettingValue::ReviewWindowLongDays(days) => snapshot.review_window_long_days = *days,
+        RoamingSettingValue::SnoozePostponeMins(mins) => snapshot.snooze_postpone_mins = *mins,
+        RoamingSettingValue::SnoozeSpansMins(spans) => snapshot.snooze_spans_mins = spans.clone(),
+        RoamingSettingValue::AlarmWindowSnoozeMins(mins) => {
+            snapshot.alarm_window_snooze_mins = *mins;
+        }
+        RoamingSettingValue::TimerPresetMins(presets) => {
+            snapshot.timer_preset_mins = presets.clone();
+        }
+        RoamingSettingValue::FocusEnabled(enabled) => snapshot.focus_enabled = *enabled,
+        RoamingSettingValue::FocusTiming(timing) => snapshot.focus = *timing,
+        RoamingSettingValue::FocusChain(chain) => snapshot.focus_chain = *chain,
+        RoamingSettingValue::FocusNotify(notify) => snapshot.focus_notify = *notify,
+    }
+}
+
+/// Folds the roaming home over the config-minted base snapshot (the
+/// #701 merge, US-1/US-2/US-3): per roam-set key the explicit
+/// toml-layer value is device-authoritative (it runs whether or not a
+/// row exists), an unset key fills from the home, and an env-locked
+/// key keeps the base value above the merge (the env layer still
+/// overrides the effective run; the posture folds beneath it, US-3
+/// AC-2). Pure: no clock, no I/O, no async. The postures ride the
+/// returned snapshot's `roaming_postures` map, total over
+/// [`ROAMING_SETTING_NAMES`].
+///
+/// The caller supplies the inputs at its own trust boundary: the
+/// explicit map holds only values that minted through the typed enum
+/// (a row or file value that failed its mint never enters — the fold
+/// never invents a value, US-1 AC-2), and `env_locked` carries roam-set
+/// key names derived from the config layer's env-override diff.
+#[must_use]
+pub fn merge_roaming_settings(
+    base: &SettingsSnapshot,
+    explicit: &std::collections::BTreeMap<String, RoamingSettingValue>,
+    home: &RoamingSettings,
+    env_locked: &std::collections::BTreeSet<String>,
+) -> SettingsSnapshot {
+    let mut merged = base.clone();
+    merged.roaming_postures.clear();
+    for name in ROAMING_SETTING_NAMES {
+        let row = home.0.get(*name);
+        let set = explicit.get(*name);
+        let posture = match (set, row) {
+            (Some(value), Some(row)) => RoamingPosture::BothPresent {
+                differs: *value != row.value,
+            },
+            (Some(_) | None, None) => RoamingPosture::LocalOnly,
+            (None, Some(_)) => RoamingPosture::RoamingOnly,
+        };
+        merged.roaming_postures.insert((*name).to_owned(), posture);
+        // The effective value: env wins above the merge; the explicit
+        // value is device-authoritative; an unset key fills from the
+        // home; otherwise the base (config-minted) value stands.
+        if env_locked.contains(*name) {
+            continue;
+        }
+        match (set, row) {
+            (Some(value), _) => apply_roaming_value(&mut merged, value),
+            (None, Some(row)) => apply_roaming_value(&mut merged, &row.value),
+            (None, None) => {}
+        }
+    }
+    merged
 }
 
 /// The `Option<FocusTiming>` serde lane: the four validated numbers as
@@ -1254,6 +1370,149 @@ mod roaming_tests {
         assert_eq!(state.roaming, home);
     }
 
+    /// The publish-side LWW laws (US-7/S3, the landed fold in the
+    /// publish vocabulary): a concurrent fleet edit with a later clock
+    /// wins the key everywhere, the older write is skipped stale, and
+    /// a tie goes to the imported row — so convergence is
+    /// order-independent no matter which device folds first. The
+    /// landed LWW laws, unchanged (the accepted plan pins them); this
+    /// test is the regression pin beside the merge fold this chunk
+    /// adds.
+    #[test]
+    fn us7_s3_concurrent_fleet_edit_fresher_clock_wins_stale_skipped() {
+        let mut home = RoamingSettings::default();
+        // The device's last local publish established the key.
+        let local = imported(
+            RoamingSettingValue::DueSoonDays(DueSoonDays::new(3).unwrap()),
+            1_000,
+        );
+        assert_eq!(import_settings(&mut home, &[local]).applied, 1);
+        // A concurrent fleet edit with a later clock wins.
+        let fleet = imported(
+            RoamingSettingValue::DueSoonDays(DueSoonDays::new(9).unwrap()),
+            2_000,
+        );
+        let report = import_settings(&mut home, std::slice::from_ref(&fleet));
+        assert_eq!(report.applied, 1, "the fresher fleet edit wins");
+        assert_eq!(
+            home.0["due_soon_days"],
+            RoamingSettingRow {
+                value: RoamingSettingValue::DueSoonDays(DueSoonDays::new(9).unwrap()),
+                clock: ts(2_000),
+            }
+        );
+        // The same key's older local write, replayed from the other
+        // direction, is the stale skip.
+        let stale = imported(
+            RoamingSettingValue::DueSoonDays(DueSoonDays::new(3).unwrap()),
+            1_000,
+        );
+        let report = import_settings(&mut home, std::slice::from_ref(&stale));
+        assert_eq!(report.applied, 0, "the older write is skipped stale");
+        assert_eq!(report.skipped_stale, 1);
+        assert_eq!(
+            home.0["due_soon_days"].clock,
+            ts(2_000),
+            "the newer clock stands"
+        );
+        // An equal-clock different value ties to the import (the fold
+        // winner adoption rule, unchanged).
+        let tied = imported(
+            RoamingSettingValue::DueSoonDays(DueSoonDays::new(6).unwrap()),
+            2_000,
+        );
+        let report = import_settings(&mut home, std::slice::from_ref(&tied));
+        assert_eq!(report.applied, 1, "the tie goes to the imported row");
+        assert_eq!(
+            home.0["due_soon_days"].value,
+            RoamingSettingValue::DueSoonDays(DueSoonDays::new(6).unwrap())
+        );
+    }
+
+    /// The merge fold's truth table (US-1's shape at the fold layer):
+    /// an explicit toml-layer value is device-authoritative (it runs
+    /// with or without a row), an unset key fills from the home
+    /// (roaming-only), a key with neither keeps its base value
+    /// (local-only), and every posture is the typed enum.
+    #[test]
+    fn merge_fold_fills_unset_keys_and_folds_postures() {
+        let base = SettingsSnapshot::default();
+        let explicit: std::collections::BTreeMap<String, RoamingSettingValue> = [(
+            "due_soon_days".to_owned(),
+            RoamingSettingValue::DueSoonDays(DueSoonDays::new(4).unwrap()),
+        )]
+        .into();
+        let mut home = RoamingSettings::default();
+        home.0.insert(
+            "due_soon_days".to_owned(),
+            RoamingSettingRow {
+                value: RoamingSettingValue::DueSoonDays(DueSoonDays::new(7).unwrap()),
+                clock: ts(1_000),
+            },
+        );
+        home.0.insert(
+            "day_start_time".to_owned(),
+            RoamingSettingRow {
+                value: RoamingSettingValue::DayStartTime(
+                    chrono::NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
+                ),
+                clock: ts(1_000),
+            },
+        );
+        let locked = std::collections::BTreeSet::new();
+        let merged = merge_roaming_settings(&base, &explicit, &home, &locked);
+        // Both present: the config value runs (device-authoritative,
+        // US-3's story); the divergence is the badge's fact.
+        assert_eq!(
+            merged.due_soon_days,
+            DueSoonDays::new(4).unwrap(),
+            "the explicit toml value wins"
+        );
+        assert_eq!(
+            merged.roaming_postures["due_soon_days"],
+            RoamingPosture::BothPresent { differs: true }
+        );
+        // Roaming only: the fleet value fills the unset key.
+        assert_eq!(
+            merged.day_start_time,
+            chrono::NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
+            "the roaming row fills the unset key"
+        );
+        assert_eq!(
+            merged.roaming_postures["day_start_time"],
+            RoamingPosture::RoamingOnly
+        );
+        // Neither: the base value stands, local-only.
+        assert_eq!(
+            merged.reminders_enabled, base.reminders_enabled,
+            "the base value stands with no explicit value and no row"
+        );
+        assert_eq!(
+            merged.roaming_postures["reminders_enabled"],
+            RoamingPosture::LocalOnly
+        );
+    }
+
+    /// The posture map is total over the roam set — the US-4/S1
+    /// escape's structural pin: a fold gap is a fold-test failure,
+    /// never a silent quiet-class render.
+    #[test]
+    fn merge_postures_are_total_over_the_roam_set() {
+        let base = SettingsSnapshot::default();
+        let merged = merge_roaming_settings(
+            &base,
+            &std::collections::BTreeMap::new(),
+            &RoamingSettings::default(),
+            &std::collections::BTreeSet::new(),
+        );
+        for name in ROAMING_SETTING_NAMES {
+            assert!(
+                merged.roaming_postures.contains_key(*name),
+                "{name} folds a posture"
+            );
+        }
+    }
+
     /// The value serde round-trips through the enum's own lane.
     #[test]
     fn values_roundtrip_through_serde() {
@@ -1484,6 +1743,11 @@ mod tests {
             focus: Some(timing()),
             focus_chain: true,
             focus_notify: true,
+            roaming_postures: [(
+                "day_start_time".to_owned(),
+                RoamingPosture::BothPresent { differs: true },
+            )]
+            .into(),
         };
         let json = serde_json::to_string(&snapshot).expect("serializes");
         let back: SettingsSnapshot = serde_json::from_str(&json).expect("deserializes");
