@@ -2762,10 +2762,13 @@ impl ViewState {
         task: TaskId,
         stack: StackId,
     ) -> Vec<FlowOutcome> {
-        // The task landing clears the habit cursor (chunk 8 D2's
+        // The task landing clears its twin cursors (chunk 8 D2's
         // exclusivity law at the pointer seam too — the walk's own
-        // twin of the stepper's landing write).
+        // twin of the stepper's landing write, `focus_today_row`'s
+        // Task arm verbatim: the habit cursor AND the roster cursor
+        // demote, whichever half moves).
         self.focused_habit = None;
+        self.break_rule_cursor = None;
         let outcomes = self.activate_card(task, stack);
         self.follow_board(state);
         outcomes
@@ -2773,12 +2776,14 @@ impl ViewState {
 
     /// The habit row's pointer landing (#1200, chunk A1 D2): the
     /// walk landing write's twin at the click seam — the exclusivity
-    /// law in one place (`focus_today_row`'s Habit arm verbatim) and
-    /// the emphasis ring's refresh. The seam opens no editor (habits
-    /// have no click-to-open verb; H4's reserved verbs untouched).
+    /// law in one place (`focus_today_row`'s Habit arm verbatim: the
+    /// task cursor AND the roster cursor demote) and the emphasis
+    /// ring's refresh. The seam opens no editor (habits have no
+    /// click-to-open verb; H4's reserved verbs untouched).
     pub fn activate_habit_row(&mut self, habit: taskboard_domain::HabitId) -> Vec<FlowOutcome> {
         self.focused_habit = Some(habit);
         self.focused_task = None;
+        self.break_rule_cursor = None;
         vec![FlowOutcome::RefreshNow]
     }
 
@@ -11469,6 +11474,103 @@ mod edit_recur_tests {
             Some(h2),
             "the landing retargets to the previous position's visible row"
         );
+        assert_eq!(vs.walk_focus().task, None);
+    }
+
+    /// The stranded retarget lands the NEAREST remaining visible row
+    /// at the captured position, not the cursor's family neighbour:
+    /// with roster rows behind the collapsed Habits section, the
+    /// landing resolves to the first remaining row at the capped
+    /// position (the roster's head). A landing comparison that answered
+    /// the cursor's own family by inequality would advance the captured
+    /// position past the cursor's row and land the wrong remaining row
+    /// (the `row_carries` habit-arm equality law, #1993).
+    #[test]
+    fn the_habit_walks_retarget_lands_the_nearest_remaining_row() {
+        fn rule(
+            id: taskboard_domain::BreakRuleId,
+            board: taskboard_domain::BoardId,
+            label: &str,
+        ) -> taskboard_domain::BreakRule {
+            taskboard_domain::BreakRule {
+                id,
+                board,
+                label: label.to_owned(),
+                threshold: taskboard_domain::WorkThreshold::try_new(
+                    chrono::TimeDelta::try_minutes(5).expect("positive"),
+                )
+                .expect("the test threshold is strictly positive"),
+                insistence: taskboard_domain::Insistence::Normal,
+                created_at: DateTime::<Utc>::UNIX_EPOCH,
+                by: None,
+            }
+        }
+        let (mut state, board, _, [h0, _, _]) = today_fixture();
+        let raw = |n: u128| taskboard_domain::BreakRuleId::from_uuid(uuid::Uuid::from_u128(n));
+        let (r0, r1) = (raw(0x0019_9311), raw(0x0019_9312));
+        state
+            .reminders
+            .break_rules
+            .insert(r0, rule(r0, board, "first"));
+        state
+            .reminders
+            .break_rules
+            .insert(r1, rule(r1, board, "second"));
+        let mut vs = today_walk(&state, board);
+        vs.focused_task = None;
+        for _ in 0..3 {
+            vs.advance_focus(&state, false, false, &day());
+        }
+        assert_eq!(
+            vs.walk_focus().habit,
+            Some(h0),
+            "precondition: the walk sits on the first habit row"
+        );
+        // Collapse the Habits section: the cursor's row unmounts; the
+        // landing is the nearest remaining row at the captured
+        // position — the roster's head (the rules' own order), not the
+        // second one.
+        vs.toggle_today_section(TodaySectionKey::Habits, &state, false, &day());
+        assert_eq!(
+            vs.walk_focus().roster,
+            Some(r0),
+            "the retarget lands the nearest remaining row at the captured position"
+        );
+        assert_eq!(vs.walk_focus().habit, None);
+        assert_eq!(vs.walk_focus().task, None);
+    }
+
+    /// The pointer twins of the landing write (`activate_today_row` /
+    /// `activate_habit_row`) demote the roster cursor exactly as their
+    /// keyboard twin does: a click landing on a task or habit row
+    /// cannot leave a break-rule cursor armed behind it (the
+    /// exclusivity law's pointer half — the #1993 fix extended to the
+    /// twins whose docs claim the landing write verbatim).
+    #[test]
+    fn the_pointer_landings_demote_the_roster_cursor_too() {
+        let (state, board, [a, _], _) = today_fixture();
+        let mut vs = today_walk(&state, board);
+        let rule = taskboard_domain::BreakRuleId::from_uuid(uuid::Uuid::now_v7());
+        vs.select_break_rule_cursor(rule);
+        assert_eq!(vs.walk_focus().roster, Some(rule));
+        // A task click demotes the roster cursor.
+        let stack = state.tasks.get(&a).map(|t| t.stack).expect("fixture stack");
+        vs.activate_today_row(&state, a, stack);
+        assert_eq!(
+            vs.walk_focus().roster,
+            None,
+            "the task click demotes the roster cursor"
+        );
+        assert_eq!(vs.walk_focus().task, Some(a));
+        // A habit click demotes the roster cursor (and the task cursor).
+        let habit = taskboard_domain::HabitId::from_uuid(uuid::Uuid::now_v7());
+        vs.activate_habit_row(habit);
+        assert_eq!(
+            vs.walk_focus().roster,
+            None,
+            "the habit click demotes the roster cursor too"
+        );
+        assert_eq!(vs.walk_focus().habit, Some(habit));
         assert_eq!(vs.walk_focus().task, None);
     }
 
