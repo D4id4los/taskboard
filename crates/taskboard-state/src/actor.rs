@@ -913,6 +913,113 @@ struct Seams<'a> {
     author: Option<taskboard_domain::ids::AuthorId>,
 }
 
+/// The sync nudge's engine half (the `RequestSync` special arm): mark
+/// the bound boards' transient `Syncing` rows and forward the nudge to
+/// the sync actors — no board-scoped commands exist yet (chunk 2):
+/// both nudge sites derive the set engine-side, every bound board.
+fn execute_request_sync(
+    core: &mut EngineCore,
+    shared: &Arc<ArcSwap<AppState>>,
+    signals: &broadcast::Sender<EngineSignal>,
+    metrics: &EngineMetrics,
+    sync_outs: &mut Vec<mpsc::Sender<SyncCommand>>,
+    reply: Option<oneshot::Sender<Result<CommandOutcome, ExecuteError>>>,
+) {
+    let forwarded = forward_sync_now(sync_outs);
+    let outcome = if forwarded {
+        if mark_bound_syncing(core) {
+            publish(core, shared, signals, metrics);
+        }
+        CommandOutcome::SyncRequested
+    } else {
+        CommandOutcome::NoOp
+    };
+    if let Some(reply) = reply {
+        let _ = reply.send(Ok(outcome));
+    }
+}
+
+/// The live-settings apply (round-5 chunk 5, D-5.2): memory-only
+/// like `last_updated` — no journal row, no outbox op, no sqlite
+/// write (the file overlay is the store). The snapshot arrived
+/// already minted; the newtypes make an invalid value
+/// unrepresentable, which *is* the validation. Publish first so
+/// every `ArcSwap` reader woken by `StateUpdated` sees the new
+/// values; the system doorbell then wakes the actors that do
+/// not read the engine-signal bus.
+fn apply_settings_snapshot(
+    core: &mut EngineCore,
+    shared: &Arc<ArcSwap<AppState>>,
+    signals: &broadcast::Sender<EngineSignal>,
+    metrics: &EngineMetrics,
+    system_out: &broadcast::WeakSender<SystemEvent>,
+    settings: taskboard_domain::SettingsSnapshot,
+) {
+    core.set_settings(settings);
+    publish(core, shared, signals, metrics);
+    if let Some(system_out) = system_out.upgrade() {
+        let _ = system_out.send(SystemEvent::SettingsChanged);
+    }
+}
+
+/// The roaming publish arm (the #701 publish path, US-7): the ingest
+/// arm's shape verbatim — fold the single row through the landed
+/// per-key LWW on a clone, then persist-then-interpret the emitted
+/// batch. Applied == 0 (the value equals the local row, or the clock
+/// lost the LWW guard) is the silent no-op: no batch, no write, no
+/// publish, no stamp. The command itself is never journaled and never
+/// persisted — the batch carries the home's own `UpsertRoamingSetting`,
+/// the same grammar every synced home writes through.
+#[allow(clippy::too_many_arguments)] // the seams + receipt are the context
+async fn execute_roaming_publish(
+    core: &mut EngineCore,
+    shared: &Arc<ArcSwap<AppState>>,
+    repo: &Arc<dyn StateRepository>,
+    clock: &dyn Clock,
+    signals: &broadcast::Sender<EngineSignal>,
+    metrics: &EngineMetrics,
+    system_out: &broadcast::WeakSender<SystemEvent>,
+    storage_failing: &mut bool,
+    value: taskboard_domain::RoamingSettingValue,
+    stamped: chrono::DateTime<chrono::Utc>,
+    reply: Option<oneshot::Sender<Result<CommandOutcome, ExecuteError>>>,
+) {
+    let mut roaming = core.app().roaming.clone();
+    let import = taskboard_domain::import_settings(
+        &mut roaming,
+        &[taskboard_domain::ImportedSetting {
+            value,
+            clock: stamped,
+        }],
+    );
+    if import.applied == 0 {
+        if let Some(reply) = reply {
+            let _ = reply.send(Ok(CommandOutcome::NoOp));
+        }
+        return;
+    }
+    let persist_started = std::time::Instant::now();
+    if let Err(err) = persist_batch(repo.as_ref(), &import.actions).await {
+        // Memory never advanced (interpret runs only after a
+        // successful apply) — the planner path's discard rule.
+        tracing::error!(
+            ?err,
+            duration_ms = u64::try_from(persist_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "roaming publish batch lost; state unchanged"
+        );
+        note_storage_failure(storage_failing, system_out);
+        if let Some(reply) = reply {
+            let _ = reply.send(Err(ExecuteError::Storage(err)));
+        }
+        return;
+    }
+    core.interpret(&import.actions, clock.now());
+    publish(core, shared, signals, metrics);
+    if let Some(reply) = reply {
+        let _ = reply.send(Ok(CommandOutcome::Applied));
+    }
+}
+
 /// Applies one planned batch to the repository — the engine's
 /// per-batch persist leg. The `engine_persist` span (with the
 /// batch's `actions` count) and the caller's `duration_ms` events make
@@ -941,56 +1048,85 @@ async fn execute_command(
     reply: Option<oneshot::Sender<Result<CommandOutcome, ExecuteError>>>,
     storage_failing: &mut bool,
 ) {
-    let Seams {
-        repo,
-        ids,
-        clock,
-        sync_outs,
-        system_out,
-        notifier,
-        author,
-    } = seams;
     tracing::debug!("command received");
-    let now = clock.now();
+    let now = seams.clock.now();
 
     if let StateCommand::RequestSync = command {
-        let forwarded = forward_sync_now(sync_outs);
-        let outcome = if forwarded {
-            // No board-scoped commands exist yet (chunk 2): both nudge
-            // sites derive the set engine-side — every bound board.
-            if mark_bound_syncing(core) {
-                publish(core, shared, signals, metrics);
-            }
-            CommandOutcome::SyncRequested
-        } else {
-            CommandOutcome::NoOp
-        };
-        if let Some(reply) = reply {
-            let _ = reply.send(Ok(outcome));
-        }
+        execute_request_sync(core, shared, signals, metrics, seams.sync_outs, reply);
         return;
     }
 
     if let StateCommand::UpdateSettings { settings } = command {
-        // The live-settings apply (round-5 chunk 5, D-5.2): memory-only
-        // like `last_updated` — no journal row, no outbox op, no sqlite
-        // write (the file overlay is the store). The snapshot arrived
-        // already minted; the newtypes make an invalid value
-        // unrepresentable, which *is* the validation. Publish first so
-        // every ArcSwap reader woken by `StateUpdated` sees the new
-        // values; the system doorbell then wakes the actors that do
-        // not read the engine-signal bus.
-        core.set_settings(*settings);
-        publish(core, shared, signals, metrics);
-        if let Some(system_out) = system_out.upgrade() {
-            let _ = system_out.send(SystemEvent::SettingsChanged);
-        }
+        apply_settings_snapshot(core, shared, signals, metrics, seams.system_out, *settings);
         if let Some(reply) = reply {
             let _ = reply.send(Ok(CommandOutcome::SettingsApplied));
         }
         return;
     }
 
+    if let StateCommand::PublishRoamingSetting {
+        value,
+        clock: stamped,
+    } = command
+    {
+        execute_roaming_publish(
+            core,
+            shared,
+            seams.repo,
+            seams.clock,
+            signals,
+            metrics,
+            seams.system_out,
+            storage_failing,
+            value,
+            stamped,
+            reply,
+        )
+        .await;
+        return;
+    }
+
+    execute_journaled(
+        core,
+        shared,
+        signals,
+        seams,
+        metrics,
+        boot_offset,
+        command,
+        reply,
+        storage_failing,
+        now,
+    )
+    .await;
+}
+
+/// The journaled pipeline's tail (everything past the engine's three
+/// special arms): plan through the catalogue with the journal capture,
+/// persist-then-interpret, publish once, withdraw. `now` rides in —
+/// captured once at the command boundary.
+#[allow(clippy::too_many_arguments)] // the seams + receipt are the context
+async fn execute_journaled(
+    core: &mut EngineCore,
+    shared: &Arc<ArcSwap<AppState>>,
+    signals: &broadcast::Sender<EngineSignal>,
+    seams: Seams<'_>,
+    metrics: &EngineMetrics,
+    boot_offset: chrono::FixedOffset,
+    command: StateCommand,
+    reply: Option<oneshot::Sender<Result<CommandOutcome, ExecuteError>>>,
+    storage_failing: &mut bool,
+    now: chrono::DateTime<chrono::Utc>,
+) {
+    let Seams {
+        repo,
+        ids,
+        clock: _clock,
+        sync_outs,
+        system_out,
+        notifier,
+        author,
+    } = seams;
     // Live reads: the planner's implicit-reminder defaults and the day
     // calendar come from the current snapshot, never a spawn capture.
     let reminder_defaults = core.settings().reminder_defaults();
@@ -1944,6 +2080,115 @@ mod tests {
     use super::*;
 
     use taskboard_domain::test_support::CountingIds;
+
+    /// Whole-second stamp helper (the domain roaming tests' `ts`
+    /// shape): fixtures stamp fixed, distinct clocks — never the wall
+    /// clock.
+    fn ts(secs: i64) -> chrono::DateTime<chrono::Utc> {
+        use chrono::TimeZone as _;
+        chrono::Utc
+            .timestamp_opt(secs, 0)
+            .single()
+            .expect("in-range stamp")
+    }
+
+    /// `us2_s1_stale_roaming_row_is_skipped_without_a_change_publish`
+    /// (US-2/S1's escape, the ingest arm's silence law): an ingest
+    /// row that loses the per-key LWW guard — an older clock than the
+    /// local row — folds to nothing: no batch, no write, no
+    /// publish-side change. The fresh-row contrast at the end proves
+    /// the fixture observes real publishes (a green silence is only
+    /// evidence when the same wiring is shown to fire).
+    #[tokio::test]
+    async fn us2_s1_stale_roaming_row_is_skipped_without_a_change_publish() {
+        use taskboard_domain::test_support::{InMemoryRepository, ManualClock};
+        use taskboard_domain::{DueSoonDays, RoamingSettingRow, RoamingSettingValue};
+
+        let mut persisted = PersistedState::default();
+        persisted.roaming.0.insert(
+            "due_soon_days".to_owned(),
+            RoamingSettingRow {
+                value: RoamingSettingValue::DueSoonDays(DueSoonDays::new(7).unwrap()),
+                clock: ts(2_000),
+            },
+        );
+        let mut core = EngineCore::from_persisted(persisted.clone());
+        let shared = Arc::new(ArcSwap::from_pointee(AppState::from(persisted.clone())));
+        let (signals, mut signal_rx) = broadcast::channel::<EngineSignal>(4);
+        let repo: Arc<dyn StateRepository> = Arc::new(InMemoryRepository::with_state(persisted));
+        let clock = ManualClock::from_secs(9_000);
+        let (_notifier, _notifier_rx) = mpsc::channel::<NotifierMessage>(4);
+        let metrics = EngineMetrics::default();
+        let (system_tx, _system_rx) = broadcast::channel::<SystemEvent>(4);
+        let _system_out = system_tx.downgrade();
+
+        // The stale row: an older clock than the local row's.
+        let stale = taskboard_domain::ImportedSetting {
+            value: RoamingSettingValue::DueSoonDays(DueSoonDays::new(3).unwrap()),
+            clock: ts(1_000),
+        };
+        ingest_user_data_report(
+            &mut core,
+            &shared,
+            &repo,
+            &clock,
+            &signals,
+            &metrics,
+            UserDataReport {
+                journal: Vec::new(),
+                settings: vec![stale],
+                proofs: Vec::new(),
+            },
+        )
+        .await;
+        assert!(
+            signal_rx.try_recv().is_err(),
+            "a stale row publishes nothing"
+        );
+        assert_eq!(
+            core.app().roaming.0["due_soon_days"].clock,
+            ts(2_000),
+            "the local row stands"
+        );
+        let stored = taskboard_domain::StateRepository::load(repo.as_ref())
+            .await
+            .expect("the fake loads");
+        assert_eq!(
+            stored.roaming.0["due_soon_days"].clock,
+            ts(2_000),
+            "nothing was written for the stale row"
+        );
+
+        // The contrast: a fresher row folds and publishes — the same
+        // wiring, observably live.
+        let fresh = taskboard_domain::ImportedSetting {
+            value: RoamingSettingValue::DueSoonDays(DueSoonDays::new(9).unwrap()),
+            clock: ts(3_000),
+        };
+        ingest_user_data_report(
+            &mut core,
+            &shared,
+            &repo,
+            &clock,
+            &signals,
+            &metrics,
+            UserDataReport {
+                journal: Vec::new(),
+                settings: vec![fresh],
+                proofs: Vec::new(),
+            },
+        )
+        .await;
+        assert_eq!(
+            signal_rx.try_recv().expect("the fresh row publishes"),
+            EngineSignal::StateUpdated,
+            "the changed home publishes"
+        );
+        assert_eq!(
+            core.app().roaming.0["due_soon_days"].value,
+            RoamingSettingValue::DueSoonDays(DueSoonDays::new(9).unwrap())
+        );
+    }
 
     /// A fabricated `PersistedState` carrying one marker board with a
     /// known title — the observable effect `publish` must swap in before

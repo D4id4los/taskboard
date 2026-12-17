@@ -979,6 +979,26 @@ pub enum StateCommand {
         /// The already-minted snapshot (no raw strings cross here).
         settings: Box<crate::settings::SettingsSnapshot>,
     },
+    /// Publishes one local roam-set write into the roaming settings
+    /// home (the #701 publish path, US-7 — Q1 ruled two-way): the app
+    /// lane stamps `clock` fresh at the settings write port via its
+    /// injected `Clock` and dispatches per changed key; the engine
+    /// folds the row through the landed per-key LWW
+    /// ([`taskboard_domain::import_settings`], ties-to-import),
+    /// persists via the landed `UpsertRoamingSetting` batch, and
+    /// publishes — the store-and-forward posture carries it to the
+    /// fleet. An equal-value or clock-stale publish is the fold's
+    /// silent no-op (`NoOp` receipt, no batch, no write, no publish).
+    /// Never journaled, never persisted as a command (the
+    /// `UpdateSettings` boxing precedent): the engine's special arm
+    /// handles it before the planner; the row's persistence is the
+    /// home's own upsert, not a command record.
+    PublishRoamingSetting {
+        /// The written value (its variant names the roam-set key).
+        value: crate::settings::RoamingSettingValue,
+        /// The write clock the app lane stamped at the write port.
+        clock: chrono::DateTime<chrono::Utc>,
+    },
     /// Restore a tombstoned stack (the #356 recovery surface,
     /// `RestoreTask`'s stack-shaped sibling). Forward verb: the **stack
     /// entity only** — tasks tombstoned by an old `DeleteStack` cascade

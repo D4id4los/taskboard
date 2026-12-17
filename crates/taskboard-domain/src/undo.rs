@@ -916,7 +916,8 @@ fn record_entry(
         | StateCommand::UndoTo { .. }
         | StateCommand::RedoTo { .. }
         | StateCommand::RequestSync
-        | StateCommand::UpdateSettings { .. } => {
+        | StateCommand::UpdateSettings { .. }
+        | StateCommand::PublishRoamingSetting { .. } => {
             UndoFacts::NotUndoable(NotUndoableReason::BoardCeremony)
         }
     };
@@ -1081,7 +1082,8 @@ fn touched_board(
         | StateCommand::UndoTo { .. }
         | StateCommand::RedoTo { .. }
         | StateCommand::RequestSync
-        | StateCommand::UpdateSettings { .. } => None,
+        | StateCommand::UpdateSettings { .. }
+        | StateCommand::PublishRoamingSetting { .. } => None,
     }
 }
 
@@ -2099,7 +2101,8 @@ impl JournalEntry {
             | StateCommand::UndoTo { .. }
             | StateCommand::RedoTo { .. }
             | StateCommand::RequestSync
-            | StateCommand::UpdateSettings { .. } => Err(CommandError::TargetNotUndoable(
+            | StateCommand::UpdateSettings { .. }
+            | StateCommand::PublishRoamingSetting { .. } => Err(CommandError::TargetNotUndoable(
                 NotUndoableReason::BoardCeremony,
             )),
         }

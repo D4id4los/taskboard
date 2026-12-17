@@ -4652,6 +4652,15 @@ pub fn plan_command(
             actions: Vec::new(),
             outcome: CommandOutcome::SettingsApplied,
         }),
+        // Engine-applied, never journaled, never persisted as a
+        // command (the `UpdateSettings` shape): the engine's publish
+        // arm folds the row through the landed per-key LWW and
+        // persists via the home's own `UpsertRoamingSetting` batch.
+        // Totality only — this arm is never reached.
+        StateCommand::PublishRoamingSetting { .. } => Ok(CommandPlan {
+            actions: Vec::new(),
+            outcome: CommandOutcome::Applied,
+        }),
     }
 }
 
