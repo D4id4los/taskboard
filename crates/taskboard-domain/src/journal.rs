@@ -796,6 +796,9 @@ pub fn command_label(command: &StateCommand) -> String {
         | StateCommand::RedoTo { .. } => "Undo/redo".into(),
         StateCommand::RequestSync => "Sync".into(),
         StateCommand::UpdateSettings { .. } => "Update settings".into(),
+        // Never journaled (the engine's special arm handles it before
+        // the planner) — the label is totality only.
+        StateCommand::PublishRoamingSetting { .. } => "Publish setting".into(),
     }
 }
 
