@@ -612,3 +612,16 @@ Recorded on each issue; `needs-design` removed where the decision is final. The 
 | Q-1924 | #1924 | Deferral to the #138 round accepted; one-line doc note now. Stays `needs-design`. |
 | Q-1928 | #1928 | Own design round + UX journey plan; scheduling accepted. Stays `needs-design`. |
 | Q-1853 | #1853 | Closed as superseded by implementation. |
+
+## Rulings — operator session 2026-12-17 (Decisions 32–35)
+
+The roaming-settings consumption round (#701, PR #1999) on the
+`feat/roaming-settings-merge-publish` branch; recorded here in the
+Decision table's format, numbers only as issued.
+
+| Decision | Ref | Ruling |
+|---|---|---|
+| Decision 32 | #701 | **Chunk-1 merge hold accepted** — the roaming publish writes rows into the existing `roaming_settings` table (no schema change, no wire change); the nine renumbered `crates/taskboard-domain/src/undo.rs` accept-list pins are approved. |
+| Decision 33 | #701 | **Option a** — when a device's explicitly set config value and the fleet's roaming value differ, the DEVICE'S config value runs and the setting shows the differs badge with Adopt (the UX plan's §5 flowchart reading, not the §1/US-3-AC-1 prose's newer-clock-wins reading). The UX plan's contradicting prose (§1 both-present bullet, §3 US-3 AC-1, §4 US-3 journey) is corrected to the ruled reading in this round's ruling-record commit, each spot carrying a "(ruling 2026-12-17, Decision 33)" note. |
+| Decision 34 | #1997 | **Option c** — unsetting EITHER field of a multi-key roam setting (`focus_timing`'s `focus.work_mins` / `focus.break_mins`) is treated as unsetting the WHOLE setting: the write port publishes NOTHING for the key, and every field falls back to the fleet's (roaming home's) values — the device lands in the `RoamingOnly` posture, exactly as a full unset of the setting does today. Generalised over the roam set (`ROAMING_SETTING_NAMES`): any roam-set setting whose dotted set becomes PARTIALLY explicit through a field-level unset takes the same path as a full removal. Non-roam settings and `config set` of a field are unchanged (a set still publishes the whole setting — existing, accepted behaviour). Implemented on #1999; closes #1997 at the PR's merge. |
+| Decision 35 | #701 | **Option a** — a roam-set edit merely READ at boot (file changed while the app was off, or written by the engine-less one-shot CLI) does NOT publish to the fleet; it applies locally with posture `BothPresent{differs}` and propagates on the next live edit. No boot-diff design. |
