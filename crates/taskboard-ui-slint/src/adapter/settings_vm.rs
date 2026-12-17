@@ -234,6 +234,12 @@ impl SettingsVm {
             SettingsError::FilesSyncDisabled
             | SettingsError::OutboxNotQuiescent
             | SettingsError::NothingToUndo
+            // The adopt's typed refusals (the #701 US-5 lane): a key
+            // outside the roam set, a vanished roaming row, an
+            // env-pinned key — each a refusal, never a failure.
+            | SettingsError::NotRoaming { .. }
+            | SettingsError::NoRoamingRow { .. }
+            | SettingsError::EnvLockedKey { .. }
             | SettingsError::UndoClosed => {
                 SettingsOutcome::Rejected
             }

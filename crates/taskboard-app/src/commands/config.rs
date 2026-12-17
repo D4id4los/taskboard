@@ -59,7 +59,7 @@ pub fn print(config_path: Option<std::path::PathBuf>) -> Result<ConfigView, Comm
 ///
 /// [`CommandError`] — the `decode` kind for provider failures; never
 /// a validation failure (that travels in the payload).
-pub fn facts(config_path: Option<&std::path::Path>) -> Result<ConfigFactsView, CommandError> {
+pub async fn facts(config_path: Option<&std::path::Path>) -> Result<ConfigFactsView, CommandError> {
     let path = AppConfig::config_path(config_path.map(std::path::Path::to_path_buf));
     // Decode + db-path fill, no validation gate (the `print` precedent).
     let config = AppConfig::extract_raw(path.as_deref())?;
@@ -72,11 +72,19 @@ pub fn facts(config_path: Option<&std::path::Path>) -> Result<ConfigFactsView, C
         .into_iter()
         .map(|fact| fact_row(fact, &locked))
         .collect();
+    // The roam-set's posture column (US-4/S2, W-5): the persisted
+    // roaming home read best-effort — an absent store is the honest
+    // empty home (nothing has roamed yet); an open or read failure
+    // degrades to it too, loud in the log (the display-surface law,
+    // never a boot gate).
+    let home = roam_home_for_facts(&config).await;
+    let roaming = crate::ui::settings_roaming_facts(&config, path.as_deref(), &home);
     Ok(ConfigFactsView {
         config_path: path.as_ref().map(|p| p.display().to_string()),
         valid: invalid_kind.is_none(),
         invalid_kind,
         facts,
+        roaming,
     })
 }
 
@@ -91,6 +99,36 @@ fn env_locked_keys(explicit: Option<&std::path::Path>) -> std::collections::BTre
         Err(err) => {
             tracing::warn!(error = %err, "config facts: the env-override read failed");
             std::collections::BTreeSet::new()
+        }
+    }
+}
+
+/// The persisted roaming home for the facts posture column, read
+/// best-effort through the real open path: an absent store is the
+/// empty home (nothing has roamed yet); an open or read failure
+/// degrades to the empty home, loud in the log.
+async fn roam_home_for_facts(config: &AppConfig) -> taskboard_domain::RoamingSettings {
+    use taskboard_domain::StateRepository as _;
+    let Some(db_path) = config.storage.db_path.as_deref() else {
+        return taskboard_domain::RoamingSettings::default();
+    };
+    if !db_path.exists() {
+        return taskboard_domain::RoamingSettings::default();
+    }
+    let connector =
+        taskboard_domain::ConnectorId::from_kebab(crate::connectors::DEFAULT_CONNECTOR_NAME)
+            .expect("DEFAULT_CONNECTOR_NAME is kebab");
+    match taskboard_storage_sqlite::open(db_path, connector).await {
+        Ok(repo) => match repo.load().await {
+            Ok(state) => state.roaming,
+            Err(err) => {
+                tracing::warn!(error = %err, "config facts: the store read failed");
+                taskboard_domain::RoamingSettings::default()
+            }
+        },
+        Err(err) => {
+            tracing::warn!(error = %err, "config facts: the store open failed");
+            taskboard_domain::RoamingSettings::default()
         }
     }
 }
@@ -111,6 +149,9 @@ fn fact_row(
         value: fact.value,
         apply,
         env_locked: locked.contains(fact.key),
+        // The inventory rows are outside the roam-set: no posture cell
+        // (absence is the dash, US-4/S2's escape).
+        roaming: None,
     }
 }
 
@@ -239,6 +280,36 @@ pub fn render_facts_text(view: &ConfigFactsView) -> String {
             fact.value.as_str()
         };
         lines.push(format!("{} = {value} (apply: {apply}{env})", fact.key));
+    }
+    // The roam-set's posture rows (US-4/S2, W-5): the same row grammar
+    // plus the typed posture's word — the JSON lane is the asserted
+    // surface; this text is presentation.
+    for fact in &view.roaming {
+        let apply = match fact.apply {
+            ConfigFactApply::Live => "live",
+            ConfigFactApply::OnRestart => "on-restart",
+        };
+        let env = if fact.env_locked { "; env-locked" } else { "" };
+        let posture = match &fact.roaming {
+            Some(taskboard_domain::RoamingPosture::LocalOnly) => "local-only",
+            Some(taskboard_domain::RoamingPosture::RoamingOnly) => "roaming-only",
+            Some(taskboard_domain::RoamingPosture::BothPresent { differs: false }) => {
+                "both-present"
+            }
+            Some(taskboard_domain::RoamingPosture::BothPresent { differs: true }) => {
+                "both-present-differs"
+            }
+            None => continue,
+        };
+        let value = if fact.value.is_empty() {
+            "(unset)"
+        } else {
+            fact.value.as_str()
+        };
+        lines.push(format!(
+            "{} = {value} (apply: {apply}{env}; roaming: {posture})",
+            fact.key
+        ));
     }
     lines.join("\n")
 }
@@ -640,7 +711,7 @@ fn parse_minutes_list(raw: &str) -> Option<Vec<u32>> {
 
 /// The canonical minutes-list echo: comma-space separated (the
 /// journey's own spelling), never the raw user whitespace.
-fn minutes_list_text(mins: &[u32]) -> String {
+pub(crate) fn minutes_list_text(mins: &[u32]) -> String {
     mins.iter()
         .map(u32::to_string)
         .collect::<Vec<_>>()
@@ -699,6 +770,7 @@ pub(crate) async fn set_with_locked(
         &[key],
         |path| parsed.write(path, &typed),
         engine,
+        &taskboard_domain::SystemClock,
     )
     .await
     .map_err(|err| match err {
@@ -792,6 +864,7 @@ async fn unset_batch_with_locked(
         &guard_keys,
         |path| crate::settings_overlay::prove_and_remove_doc(path, &removals),
         engine,
+        &taskboard_domain::SystemClock,
     )
     .await
     .map_err(|err| match err {
@@ -817,6 +890,113 @@ async fn unset_batch_with_locked(
         .into_iter()
         .map(|(key, _)| ConfigSetView {
             key,
+            value: None,
+            applied_live,
+        })
+        .collect();
+    Ok(ConfigBatchUnsetView {
+        entries,
+        applied_live,
+    })
+}
+
+/// `config adopt <key>` (the #701 US-5 CLI twin, W-4): removes the
+/// named roam-set key's toml-layer override(s) — the whole dotted set
+/// the roam name covers (the four `[focus]` minute fields are one
+/// setting) — through the same atomic removal port `config unset`
+/// uses, so the roaming home's value fills the key on the next merge
+/// pass. A running app re-merges live (the removal carries no new
+/// value, so nothing publishes); without one the removal applies at
+/// the next start, where the boot merge fills from the home. A key
+/// outside the roam-set, an env-pinned key, or a prove-gate refusal
+/// refuses typed and touches nothing — nothing publishes (US-7/S1's
+/// write-leg escape: a failed or refused write is no write).
+///
+/// # Errors
+///
+/// [`ConfigBatchEditError`] — the shared batch classes plus
+/// `NotRoaming` (the adopt vocabulary's own typed refusal).
+pub async fn adopt(
+    config_path: Option<std::path::PathBuf>,
+    key: &str,
+) -> Result<ConfigBatchUnsetView, ConfigBatchEditError> {
+    let write_path = AppConfig::write_path(config_path);
+    let locked = AppConfig::env_overridden_keys(Some(write_path.as_path()))
+        .map_err(|err| ConfigBatchEditError::Io(std::io::Error::other(err.to_string())))?;
+    adopt_with_locked(&write_path, key, &locked, None).await
+}
+
+/// The lock-set seam for [`adopt`] (the [`set_with_locked`] twin):
+/// the daemon's adopt arm calls this with `Some(&engine)` (the live
+/// lane), the CLI's local lane with `None` (the next-start lane).
+pub(crate) async fn adopt_with_locked(
+    write_path: &std::path::Path,
+    key: &str,
+    locked: &std::collections::BTreeSet<String>,
+    engine: Option<&taskboard_state::EngineHandle>,
+) -> Result<ConfigBatchUnsetView, ConfigBatchEditError> {
+    let roam =
+        crate::ui::roam_key_of_dotted(key).ok_or_else(|| ConfigBatchEditError::NotRoaming {
+            key: key.to_owned(),
+        })?;
+    // The roam name's whole dotted set leaves the file at once: a
+    // partial removal would leave the setting explicit and the roaming
+    // value could never fill it.
+    // The live lane's authority (US-5/AC-3): no roaming row — nothing
+    // to adopt. The engine-less lane cannot know (the file applies at
+    // the next start, where the boot merge fills whatever the home
+    // holds), so the guard rides the handed engine only.
+    if let Some(engine) = engine {
+        let has_row = engine.shared_state().load().roaming.0.contains_key(roam);
+        if !has_row {
+            return Err(ConfigBatchEditError::NoRoamingRow {
+                key: key.to_owned(),
+            });
+        }
+    }
+    let removals: Vec<(String, String)> = crate::ui::roam_dotted_keys(roam)
+        .iter()
+        .map(|dotted| {
+            dotted
+                .split_once('.')
+                .map(|(section, key)| (section.to_owned(), key.to_owned()))
+                .expect("the roam vocabulary's dotted keys are section.key pairs")
+        })
+        .collect();
+    let guard_keys: Vec<&str> = crate::ui::roam_dotted_keys(roam).to_vec();
+    for dotted in &guard_keys {
+        if locked.contains(*dotted) {
+            return Err(ConfigBatchEditError::EnvLocked {
+                key: (*dotted).to_owned(),
+            });
+        }
+    }
+    let outcome = run_settings_write(
+        write_path,
+        locked,
+        &guard_keys,
+        |path| crate::settings_overlay::prove_and_remove_doc(path, &removals),
+        engine,
+        &taskboard_domain::SystemClock,
+    )
+    .await
+    .map_err(|err| match err {
+        SettingsWriteError::EnvLocked => ConfigBatchEditError::EnvLocked {
+            key: key.to_owned(),
+        },
+        SettingsWriteError::Overlay(overlay) => match overlay {
+            crate::settings_overlay::OverlayError::Io(io) => ConfigBatchEditError::Io(io),
+            crate::settings_overlay::OverlayError::Rejected(config_err) => {
+                ConfigBatchEditError::Rejected(config_err)
+            }
+        },
+        SettingsWriteError::Config(config_err) => ConfigBatchEditError::Rejected(config_err),
+    })?;
+    let applied_live = outcome.apply == LiveApply::Applied;
+    let entries = guard_keys
+        .into_iter()
+        .map(|key| ConfigSetView {
+            key: key.to_owned(),
             value: None,
             applied_live,
         })
@@ -877,6 +1057,22 @@ pub enum ConfigBatchEditError {
     #[error("unknown config key")]
     UnknownKey {
         /// The unknown dotted key.
+        key: String,
+    },
+    /// The key is a valid config knob but not in the roam-set — there
+    /// is no fleet value to adopt (US-5/S3's typed refusal, W-4).
+    #[error("the key is not fleet-synced (not in the roam set)")]
+    NotRoaming {
+        /// The refused dotted key.
+        key: String,
+    },
+    /// There is no roaming row for the key — nothing to adopt
+    /// (US-5/AC-3's "somehow dispatched" refusal; the live lane's
+    /// authority). Nothing wrote; the key keeps its config-layer
+    /// value.
+    #[error("no fleet value has synced for the key yet")]
+    NoRoamingRow {
+        /// The refused dotted key.
         key: String,
     },
     /// A value failed its key's predicate (US-2/S1, AC-2). Set-only:
@@ -1039,6 +1235,7 @@ async fn set_batch_with_locked(
         &guard_keys,
         |path| crate::settings_overlay::prove_and_write_doc(path, &edits),
         engine,
+        &taskboard_domain::SystemClock,
     )
     .await
     .map_err(|err| match err {
@@ -1100,7 +1297,7 @@ pub(crate) async fn handle(cmd: &ConfigCmd, ctx: &mut CommandCtx<'_>) -> u8 {
             emit_to(&mut ctx.io, &view, &render_path_text(&view));
             0
         }
-        ConfigCmd::Facts => match facts(ctx.config_path.as_deref()) {
+        ConfigCmd::Facts => match facts(ctx.config_path.as_deref()).await {
             Ok(view) => {
                 emit_to(&mut ctx.io, &view, &render_facts_text(&view));
                 0
@@ -1115,6 +1312,13 @@ pub(crate) async fn handle(cmd: &ConfigCmd, ctx: &mut CommandCtx<'_>) -> u8 {
             Err(err) => report_to(&mut ctx.io, &CommandError::ConfigBatch(err)),
         },
         ConfigCmd::Unset { ref keys } => match unset(ctx.config_path.clone(), keys).await {
+            Ok(view) => {
+                emit_to(&mut ctx.io, &view, &render_batch_set_text(&view));
+                0
+            }
+            Err(err) => report_to(&mut ctx.io, &CommandError::ConfigBatch(err)),
+        },
+        ConfigCmd::Adopt { ref key } => match adopt(ctx.config_path.clone(), key).await {
             Ok(view) => {
                 emit_to(&mut ctx.io, &view, &render_batch_set_text(&view));
                 0
@@ -1191,6 +1395,26 @@ pub(crate) async fn handle_daemon(
                 Err(err) => report_to(io, &CommandError::ConfigBatch(err)),
             }
         }
+        ConfigCmd::Adopt { ref key } => {
+            let locked = match env_lock_set(&write_path) {
+                Ok(locked) => locked,
+                Err(err) => return report_to(io, &err),
+            };
+            match crate::commands::config::adopt_with_locked(
+                &write_path,
+                key,
+                &locked,
+                Some(&app.engine),
+            )
+            .await
+            {
+                Ok(view) => {
+                    emit_to(io, &view, &render_batch_set_text(&view));
+                    0
+                }
+                Err(err) => report_to(io, &CommandError::ConfigBatch(err)),
+            }
+        }
         // The manual reload runs the watcher lane's own choreography
         // (D-RELOAD-PATH): `reload_once` is the *same function* the
         // watcher's debouncer calls, so manual and watcher convergence
@@ -1199,7 +1423,15 @@ pub(crate) async fn handle_daemon(
         // broadcast is emitted here (the watcher's broadcast lane stays
         // watcher-triggered-only — double-reporting is noise, R-5).
         ConfigCmd::Reload => {
-            let outcome = crate::config_watcher::reload_once(&write_path, &app.engine).await;
+            let mut seen =
+                crate::ui::roaming_merge_inputs(Some(&write_path)).map(|inputs| inputs.explicit);
+            let outcome = crate::config_watcher::reload_once(
+                &write_path,
+                &app.engine,
+                &mut seen,
+                &taskboard_domain::SystemClock,
+            )
+            .await;
             let view = ConfigReloadView {
                 outcome,
                 path: write_path.clone(),
@@ -1686,10 +1918,14 @@ mod set_tests {
         assert_eq!(view.entries.len(), 1);
         assert_eq!(view.entries[0].value, None);
         let published = app.engine.shared_state().load();
-        assert_ne!(
-            published.settings.focus.as_ref().map(|focus| focus.work()),
-            Some(chrono::TimeDelta::minutes(50)),
-            "the engine fell back off the override"
+        // The removed override no longer governs: the roam-set key
+        // falls through to the roaming home (the set's own publish
+        // fills it — the #701 consumption semantics; the typed posture
+        // is the claim, not a value equality).
+        assert_eq!(
+            published.settings.roaming_postures.get("focus_timing"),
+            Some(&taskboard_domain::RoamingPosture::RoamingOnly),
+            "the engine fell back off the override onto the home"
         );
         let text = std::fs::read_to_string(&path).expect("the file");
         assert!(!text.contains("work_mins"), "the key left the file: {text}");
@@ -1723,10 +1959,14 @@ mod set_tests {
         assert_eq!(view.entries.len(), 1);
         assert_eq!(view.entries[0].value, None);
         let published = app.engine.shared_state().load();
-        assert_ne!(
-            published.settings.focus.as_ref().map(|focus| focus.work()),
-            Some(chrono::TimeDelta::minutes(50)),
-            "the engine fell back off the override"
+        // The removed override no longer governs: the roam-set key
+        // falls through to the roaming home (the set's own publish
+        // fills it — the #701 consumption semantics; the typed posture
+        // is the claim, not a value equality).
+        assert_eq!(
+            published.settings.roaming_postures.get("focus_timing"),
+            Some(&taskboard_domain::RoamingPosture::RoamingOnly),
+            "the engine fell back off the override onto the home"
         );
         let text = std::fs::read_to_string(&path).expect("the file");
         assert!(!text.contains("work_mins"), "the key left the file: {text}");
@@ -2623,10 +2863,15 @@ mod set_tests {
             "both overrides left the file as one document: {text}"
         );
         let published = app.engine.shared_state().load();
-        assert_ne!(
-            published.settings.focus.as_ref().map(|focus| focus.work()),
-            Some(chrono::TimeDelta::minutes(50)),
-            "the engine fell back off the removed override"
+        // The removed override no longer governs. For the roam-set key
+        // the fallback lands on the roaming home (the #701 consumption
+        // semantics — the seeding batch's own publish fills it, and the
+        // posture re-derives roaming-only); the typed posture, not the
+        // value equality, is the claim that the override is gone.
+        assert_eq!(
+            published.settings.roaming_postures.get("focus_timing"),
+            Some(&taskboard_domain::RoamingPosture::RoamingOnly),
+            "the removed override left the roam-set key to the home"
         );
         assert_ne!(
             published.settings.tick_secs,
@@ -2960,11 +3205,136 @@ mod config_key_mapping_tests {
 
 #[cfg(test)]
 mod config_write_lane_tests {
-    use super::{AppConfig, set};
+    use super::{AppConfig, ConfigBatchEditError, adopt_with_locked, set};
 
     /// The #984 dated-pin gate (`set_tests::clean_ambient`'s doc).
     fn clean_ambient() -> bool {
         !std::env::vars_os().any(|(key, _)| key.as_encoded_bytes().starts_with(b"TASKBOARD_"))
+    }
+    /// `us5_s3_cli_adopt_removes_the_local_override` (US-5/S2–S3,
+    /// W-4): the CLI twin removes the local toml-layer override
+    /// through the landed removal port; the live re-merge fills the
+    /// key from the roaming home, the row re-derives roaming-only,
+    /// and nothing publishes (a removal carries no new value — the
+    /// home row keeps its clock).
+    #[tokio::test]
+    async fn us5_s3_cli_adopt_removes_the_local_override() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("taskboard-adopt.toml");
+        std::fs::write(&path, "[ui]\ndue_soon_days = 3\n").expect("seed config");
+        let (_fixture_dir, _fixture_path, mut config) = crate::test_support::roam_boot_fixture(
+            "adopt",
+            "[ui]\ndue_soon_days = 3\n",
+            Some(taskboard_domain::RoamingSettingRow {
+                value: taskboard_domain::RoamingSettingValue::DueSoonDays(
+                    taskboard_domain::DueSoonDays::new(7).expect("in range"),
+                ),
+                clock: crate::test_support::roam_ts(1_000),
+            }),
+        )
+        .await;
+        config.source_path = Some(path.clone());
+        let app = crate::bootstrap::bootstrap_in(
+            config,
+            crate::test_support::refusing_store(),
+            std::sync::Arc::new(crate::notifications::LogSink),
+            crate::bootstrap::BootIdentity::At(dir.path().to_path_buf()),
+            crate::ui::FrontendPosture::Headless,
+        )
+        .await
+        .expect("the adopt boot");
+
+        // The pre-shape: the explicit key wins, the fleet row differs
+        // (US-3's both-present posture) — there is something to adopt.
+        let published = app.engine.shared_state().load();
+        assert_eq!(published.settings.due_soon_days.get(), 3);
+        assert_eq!(
+            published.settings.roaming_postures.get("due_soon_days"),
+            Some(&taskboard_domain::RoamingPosture::BothPresent { differs: true })
+        );
+
+        let locked = std::collections::BTreeSet::new();
+        let view = adopt_with_locked(&path, "ui.due_soon_days", &locked, Some(&app.engine))
+            .await
+            .expect("the adopt lands");
+        assert!(view.applied_live, "the live lane re-merged");
+
+        // The local override left the file (the decode drops the key).
+        let file_only = AppConfig::extract_file_only(Some(path.as_path()))
+            .expect("the post-adopt file decodes");
+        assert_eq!(
+            file_only.ui.due_soon_days,
+            crate::config::AppConfig::default().ui.due_soon_days,
+            "the toml-layer override is gone"
+        );
+
+        // The roaming value fills the key; the posture re-derives to
+        // roaming-only (US-5/S3).
+        let published = app.engine.shared_state().load();
+        assert_eq!(
+            published.settings.due_soon_days.get(),
+            7,
+            "the roaming value fills the key"
+        );
+        assert_eq!(
+            published.settings.roaming_postures.get("due_soon_days"),
+            Some(&taskboard_domain::RoamingPosture::RoamingOnly)
+        );
+
+        // Nothing published: a removal carries no new value, the home
+        // row keeps its seed clock.
+        assert_eq!(
+            published.roaming.0["due_soon_days"].clock,
+            crate::test_support::roam_ts(1_000),
+            "the adopt stamps nothing"
+        );
+        app.shutdown().await;
+    }
+
+    /// The adopt's typed refusals (US-5's escapes): a key outside the
+    /// roam-set and a vanished roaming row refuse typed and write
+    /// nothing.
+    #[tokio::test]
+    async fn adopt_refuses_outside_the_roam_set_and_without_a_row() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("taskboard-adopt-refusal.toml");
+        std::fs::write(&path, "[sync]\npoll_interval_secs = 30\n").expect("seed config");
+        let (_fixture_dir, _fixture_path, config) =
+            crate::test_support::roam_boot_fixture("adopt-refusal", "", None).await;
+        let app = crate::bootstrap::bootstrap_in(
+            config,
+            crate::test_support::refusing_store(),
+            std::sync::Arc::new(crate::notifications::LogSink),
+            crate::bootstrap::BootIdentity::At(dir.path().to_path_buf()),
+            crate::ui::FrontendPosture::Headless,
+        )
+        .await
+        .expect("the refusal boot");
+        let locked = std::collections::BTreeSet::new();
+
+        // A valid knob outside the roam-set: nothing to adopt.
+        let err = adopt_with_locked(&path, "sync.poll_interval_secs", &locked, Some(&app.engine))
+            .await
+            .expect_err("the non-roam key refuses");
+        assert!(
+            matches!(err, ConfigBatchEditError::NotRoaming { ref key } if key == "sync.poll_interval_secs"),
+            "the typed refusal: {err:?}"
+        );
+
+        // A roam-set key with no home row: nothing to adopt.
+        let err = adopt_with_locked(&path, "ui.due_soon_days", &locked, Some(&app.engine))
+            .await
+            .expect_err("the row-less key refuses");
+        assert!(
+            matches!(err, ConfigBatchEditError::NoRoamingRow { ref key } if key == "ui.due_soon_days"),
+            "the typed refusal: {err:?}"
+        );
+        let text = std::fs::read_to_string(&path).expect("the file survives");
+        assert!(
+            !text.contains("due_soon_days"),
+            "nothing wrote on either refusal: {text}"
+        );
+        app.shutdown().await;
     }
 
     fn temp_config(tag: &str) -> std::path::PathBuf {

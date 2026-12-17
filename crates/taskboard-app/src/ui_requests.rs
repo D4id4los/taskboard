@@ -178,6 +178,10 @@ pub fn status_snapshot(
 pub struct ConnectionWorkspace {
     /// The resolved config write path (the overlay target).
     pub config_write_path: PathBuf,
+    /// The clock the write port's publish stamp reads (the #701
+    /// publish path: the app lane stamps at the settings write port
+    /// via its injected seam — tests inject a deterministic double).
+    pub clock: std::sync::Arc<dyn taskboard_domain::Clock>,
     /// The process's resolved credential store.
     pub store: Arc<dyn CredentialStore>,
     /// The connector lifecycle capability (round-1 DEV-1).
@@ -964,6 +968,96 @@ pub async fn handle_settings(request: UiRequest, workspace: &ConnectionWorkspace
                 .await,
             );
         }
+        UiRequest::AdoptRoamingSetting { key, reply } => {
+            let _ = reply.send(adopt_roaming_setting(workspace, &key).await);
+        }
+    }
+}
+
+/// The adopt request's app-side lane (the #701 US-5 journey, W-4's
+/// twin): the same remove+re-merge choreography `config adopt` runs
+/// through the shared write port, replying the post-adopt snapshot —
+/// the row re-derives to roaming-only (US-5/S4's render source). The
+/// typed refusals are the authority: a key outside the roam-set, an
+/// env-pinned key, or a vanished roaming row (US-5/AC-3's "somehow
+/// dispatched") refuses before anything writes.
+async fn adopt_roaming_setting(
+    workspace: &ConnectionWorkspace,
+    key: &str,
+) -> Result<SettingsSnapshot, SettingsError> {
+    let Some(roam) = crate::ui::roam_key_of_dotted(key) else {
+        return Err(SettingsError::NotRoaming {
+            key: key.to_owned(),
+        });
+    };
+    let path = workspace.config_write_path.as_path();
+    let locked =
+        AppConfig::env_overridden_keys(Some(path)).map_err(|err| map_config_error(&err))?;
+    for dotted in crate::ui::roam_dotted_keys(roam) {
+        if locked.contains(*dotted) {
+            return Err(SettingsError::EnvLockedKey {
+                key: (*dotted).to_owned(),
+            });
+        }
+    }
+    if !workspace
+        .engine
+        .shared_state()
+        .load()
+        .roaming
+        .0
+        .contains_key(roam)
+    {
+        return Err(SettingsError::NoRoamingRow {
+            key: key.to_owned(),
+        });
+    }
+    let removals: Vec<(String, String)> = crate::ui::roam_dotted_keys(roam)
+        .iter()
+        .map(|dotted| {
+            dotted
+                .split_once('.')
+                .map(|(section, key)| (section.to_owned(), key.to_owned()))
+                .expect("the roam vocabulary's dotted keys are section.key pairs")
+        })
+        .collect();
+    let guard_keys: Vec<&str> = crate::ui::roam_dotted_keys(roam).to_vec();
+    // The shared live-write port — the removal carries no new value,
+    // so the port's publish pass publishes nothing (US-7/S1's escape).
+    let outcome = run_settings_write(
+        path,
+        &locked,
+        &guard_keys,
+        |path| crate::settings_overlay::prove_and_remove_doc(path, &removals),
+        Some(&workspace.engine),
+        workspace.clock.as_ref(),
+    )
+    .await;
+    match outcome {
+        Ok(out) => {
+            if out.apply == LiveApply::EngineGone {
+                // A stopped engine: the file *is* written (the next
+                // boot picks it up) — the editor's Gone precedent.
+                return Err(SettingsError::Gone);
+            }
+            let published = workspace.engine.shared_state().load();
+            Ok(crate::ui::settings_snapshot_from_domain(
+                &out.effective,
+                &published.settings,
+            ))
+        }
+        Err(SettingsWriteError::EnvLocked) => Err(SettingsError::EnvLockedKey {
+            key: key.to_owned(),
+        }),
+        Err(SettingsWriteError::Overlay(err)) => Err(match err {
+            // The removal's prove refusal blames the resulting
+            // document, not an editor field — the coarse persist class
+            // is the honest mapping (the adopt names a roam-set key,
+            // never an editor Field).
+            crate::settings_overlay::OverlayError::Io(io) => map_io_error(&io),
+            crate::settings_overlay::OverlayError::Rejected(_) => SettingsError::PersistRejected,
+        }),
+        Err(SettingsWriteError::Config(err)) => Err(map_config_error(&err)),
     }
 }
 
@@ -1020,12 +1114,23 @@ pub enum SettingsWriteError {
 ///    command is sent**, engine and file untouched;
 /// 3. the *effective* config re-decodes and validates (the gate just
 ///    proved this document boots; the typed arm stays — never an
-///    `expect` on a file another process may have raced) and mints
-///    the domain snapshot;
-/// 4. when an engine is handed, `UpdateSettings` carries the whole
-///    snapshot; a failed apply is the typed `EngineGone` next-start
-///    outcome, not an error — the file is written and the boot is
-///    its authority.
+///    `expect` on a file another process may have raced);
+/// 4. the publish stamp (US-7/S1–S2): when an engine is handed, every
+///    guarded roam-set key that still carries an explicit post-write
+///    value is stamped `clock = clock.now()` at this port — the clock
+///    seam is the caller's injection — and dispatched as
+///    `PublishRoamingSetting` BEFORE the apply, so the merged mint
+///    below folds over the post-publish home; the engine's per-key
+///    LWW fold makes an equal-value or clock-stale publish the silent
+///    no-op. An engine-less lane (the one-shot CLI) publishes nothing
+///    here: the boot merge reads the edit and the divergence surfaces
+///    carry it forward;
+/// 5. the #701 re-merge folds the post-publish roaming home over the
+///    effective base (the merge inputs' read failure is the US-1/S2
+///    escape: the config-only snapshot stands) and `UpdateSettings`
+///    carries the whole merged snapshot; a failed apply is the typed
+///    `EngineGone` next-start outcome, not an error — the file is
+///    written and the boot is its authority.
 /// # Errors
 ///
 /// Typed refusals: `EnvLocked` (a guarded key pinned by a
@@ -1037,6 +1142,7 @@ pub async fn run_settings_write(
     guard_keys: &[&str],
     write: impl FnOnce(&std::path::Path) -> Result<(), crate::settings_overlay::OverlayError>,
     engine: Option<&EngineHandle>,
+    clock: &dyn taskboard_domain::Clock,
 ) -> Result<SettingsWriteOutcome, SettingsWriteError> {
     if guard_keys.iter().any(|key| locked.contains(*key)) {
         return Err(SettingsWriteError::EnvLocked);
@@ -1047,8 +1153,28 @@ pub async fn run_settings_write(
     effective
         .validate()
         .map_err(|err| SettingsWriteError::Config(Box::new(err)))?;
-    let settings = effective.settings_snapshot();
+    let base = effective.settings_snapshot();
     if let Some(engine) = engine {
+        // The publish stamp rides the apply (US-7/S1–S2): every guarded
+        // roam-set key still explicit post-write is stamped and
+        // dispatched FIRST, so the merged mint below folds over the
+        // post-publish home — the freshly stamped write is by
+        // construction the fold's newest, and the applied snapshot's
+        // postures are the converged shape.
+        publish_guard_roam_keys(path, guard_keys, engine, clock).await;
+        let home = engine.shared_state().load().roaming.clone();
+        let settings = match crate::ui::roaming_merge_inputs(Some(path)) {
+            Some(inputs) => taskboard_domain::merge_roaming_settings(
+                &base,
+                &inputs.explicit,
+                &home,
+                &inputs.env_locked,
+            ),
+            // The merge inputs' read failed (the US-1/S2 escape): the
+            // config-only snapshot stands — the publish already carried
+            // the write itself.
+            None => base,
+        };
         match engine
             .execute(StateCommand::UpdateSettings {
                 settings: Box::new(settings),
@@ -1074,6 +1200,54 @@ pub async fn run_settings_write(
         },
         effective,
     })
+}
+
+/// The publish stamp at the settings write port (US-7/S1): every
+/// guarded roam-set key that still carries an explicit post-write
+/// toml-layer value is stamped fresh and dispatched; a key whose
+/// override the write removed (`unset`, adopt) publishes nothing —
+/// a removal carries no new value, and minting the defaulted field
+/// here would clobber the fleet's row with the default. The explicit
+/// map is the value source (the file layer's own typed mints; the env
+/// guard refused locked keys before the write). The engine's per-key
+/// LWW fold owns the equal-value and clock-stale silence (US-7/S4) —
+/// this site stamps and dispatches, it never pre-judges the fold.
+/// A merge-inputs read failure publishes nothing (the US-1/S2 escape:
+/// the boot merge and the reload pass carry the edit forward).
+async fn publish_guard_roam_keys(
+    path: &std::path::Path,
+    guard_keys: &[&str],
+    engine: &EngineHandle,
+    clock: &dyn taskboard_domain::Clock,
+) {
+    let Some(explicit) = crate::ui::roaming_merge_inputs(Some(path)).map(|inputs| inputs.explicit)
+    else {
+        tracing::warn!("the write port's publish pass could not read the file; nothing published");
+        return;
+    };
+    for key in guard_keys
+        .iter()
+        .filter_map(|key| crate::ui::roam_key_of_dotted(key))
+    {
+        let Some(value) = explicit.get(key) else {
+            continue;
+        };
+        let stamped = clock.now();
+        if let Err(err) = engine
+            .execute(StateCommand::PublishRoamingSetting {
+                value: value.clone(),
+                clock: stamped,
+            })
+            .await
+        {
+            // The file write stands and the settings applied; the
+            // publish's failure is the typed `Storage`/`EngineGone`
+            // class — logged, never a silent retry loop (the boot
+            // merge and the divergence surfaces carry the state
+            // forward).
+            tracing::warn!(key, %err, "the roaming publish did not land");
+        }
+    }
 }
 
 /// One editor write's persist-then-command choreography (the GUI
@@ -1114,6 +1288,7 @@ async fn run_editor_write(
         editor_guard_keys(field),
         write,
         Some(&workspace.engine),
+        workspace.clock.as_ref(),
     )
     .await;
     match outcome {
@@ -2854,6 +3029,7 @@ mod tests {
         .expect("standalone boot");
         let workspace = ConnectionWorkspace {
             config_write_path: path,
+            clock: Arc::new(taskboard_domain::SystemClock),
             store: refusing_store(),
             control: app.connector_control(),
             engine: app.engine.clone(),
@@ -4546,6 +4722,7 @@ mod tests {
                 noop_write(path)
             },
             Some(&workspace.engine),
+            workspace.clock.as_ref(),
         )
         .await;
         assert!(
@@ -4649,6 +4826,7 @@ mod tests {
             &["sync.backoff_initial_secs"],
             |path| crate::settings_overlay::set_backoff_initial(path, 400),
             Some(&workspace.engine),
+            workspace.clock.as_ref(),
         )
         .await;
         assert!(

@@ -1064,6 +1064,13 @@ pub struct ConfigFactsView {
     /// One row per read-only config key (the settings inventory's
     /// exact same rows).
     pub facts: Vec<ConfigFactRow>,
+    /// The roam-set's divergence rows (the #701 posture column,
+    /// US-4/S2): one row per roam-set dotted key, each carrying the
+    /// typed merge posture — the one producer's second frontend (the
+    /// settings view is the first). Empty when the roaming home could
+    /// not be read (the display-surface degrade, never a boot gate).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roaming: Vec<ConfigFactRow>,
 }
 
 /// One read-only fact row: the dotted key, its secret-free display
@@ -1081,6 +1088,11 @@ pub struct ConfigFactRow {
     /// `true` when a `TASKBOARD_*` environment override pins the
     /// key's effective value away from the file layer.
     pub env_locked: bool,
+    /// The typed roaming merge posture (the #701 posture column) —
+    /// `None` on a key outside the roam-set (absence is the dash,
+    /// US-4/S2's escape).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roaming: Option<taskboard_domain::RoamingPosture>,
 }
 
 /// When a fact's value applies (the settings inventory's two verdicts;

@@ -39,6 +39,7 @@ async fn forwarder(
     .await
     .expect("standalone boot");
     let workspace = ConnectionWorkspace {
+        clock: std::sync::Arc::new(taskboard_domain::SystemClock),
         config_write_path: config_path,
         store: forbidden_store(),
         control: app.connector_control(),

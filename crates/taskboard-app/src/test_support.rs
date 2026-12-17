@@ -251,6 +251,10 @@ pub(crate) async fn standalone_boot_fixture(tag: &str) -> StandaloneFixture {
     let mut config = AppConfig::default();
     config.storage.db_path = Some(dir.path().join("taskboard.db"));
     config.sync.backend = Some(SyncBackend::Standalone);
+    // The config came from this file: the boot merge reads the roam
+    // set's explicit keys from the decode's own provenance (the file's
+    // content is roam-less, so the merge is a no-op for every fixture).
+    config.source_path = Some(config_path.clone());
     config.validate().expect("config valid");
     let app = crate::bootstrap::bootstrap_in(
         config,
@@ -266,4 +270,62 @@ pub(crate) async fn standalone_boot_fixture(tag: &str) -> StandaloneFixture {
         config_path,
         app,
     }
+}
+
+/// Whole-second stamp helper (the domain roaming tests' `ts` shape):
+/// fixtures stamp fixed, distinct clocks — never the wall clock.
+#[must_use]
+pub(crate) fn roam_ts(secs: i64) -> chrono::DateTime<chrono::Utc> {
+    use chrono::TimeZone as _;
+    chrono::Utc
+        .timestamp_opt(secs, 0)
+        .single()
+        .expect("in-range stamp")
+}
+
+/// The roaming merge's seeded-home fixture (the #701 boot-merge
+/// tests): a tempdir with a config file whose text `body` the test
+/// controls, and a roaming home pre-seeded through the real sqlite
+/// open path (the boot merge's pre-read source). The built config
+/// carries `source_path` (the decode's provenance) so the boot merge
+/// reads the same file it was "loaded" from.
+pub(crate) async fn roam_boot_fixture(
+    tag: &str,
+    body: &str,
+    seed: Option<taskboard_domain::RoamingSettingRow>,
+) -> (
+    tempfile::TempDir,
+    std::path::PathBuf,
+    crate::config::AppConfig,
+) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let config_path = dir.path().join(format!("taskboard-{tag}.toml"));
+    std::fs::write(&config_path, body).expect("seed config");
+    let db_path = dir.path().join("taskboard.db");
+    if let Some(row) = seed {
+        use taskboard_domain::StateRepository as _;
+        let repo = taskboard_storage_sqlite::open(
+            &db_path,
+            taskboard_domain::ConnectorId::from_kebab(crate::connectors::DEFAULT_CONNECTOR_NAME)
+                .expect("the default connector name is kebab"),
+        )
+        .await
+        .expect("the seed store opens");
+        repo.apply(vec![
+            taskboard_domain::PersistenceAction::UpsertRoamingSetting(
+                row.value.key_name().to_owned(),
+                row,
+            ),
+        ])
+        .await
+        .expect("the home row seeds");
+    }
+    let mut config = AppConfig::default();
+    config.storage.db_path = Some(db_path);
+    config.sync.backend = Some(SyncBackend::Standalone);
+    config.source_path = Some(config_path.clone());
+    config
+        .validate()
+        .expect("the roam fixture config validates");
+    (dir, config_path, config)
 }

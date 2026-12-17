@@ -147,6 +147,22 @@ and the peers keep their tombstones until recreate-and-push (#1618).
   `--confirm` consent flag; the `tasks undo` receipt carries the
   typed restore facts (`restored_board` / `restored_bound`).
 
+### Added
+
+- Roaming settings consumption (#701): the app lane now consumes the
+  fleet-synced settings home. A device without a local override adopts
+  the fleet's value at boot and live on ingest (no restart), a locally
+  set key stays device-authoritative with the fleet divergence folded
+  as a typed per-key posture, and every local roam-set edit — a
+  settings-editor commit, `config set`, or an external config-file
+  edit folded by the live reload — publishes back into the roaming
+  home with a fresh clock and propagates to the fleet (per-key LWW
+  with ties-to-import; offline is the landed store-and-forward
+  posture). New CLI verb `config adopt <key>` takes a fleet value per
+  setting by dropping the local override, and `config facts` grows the
+  roam-set's typed posture rows. Schema and wire format unchanged; the
+  divergence badge/banner UI follows in the UI chunk.
+
 ### Changed
 
 - The `boards move` grammar collapses to one direction flag (#874):

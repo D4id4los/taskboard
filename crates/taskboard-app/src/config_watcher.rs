@@ -78,9 +78,22 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// one engine round trip on difference. The read rides the async FS
 /// API (`tokio::fs` — `spawn_blocking` underneath) so the debouncer's
 /// actor task never parks the runtime on a blocking syscall.
+///
+/// The #701 re-merge pass: the mint folds the roaming home over the
+/// effective base (the merge inputs' read failure is the US-1/S2
+/// escape — the config-only snapshot stands, the pass publishes
+/// nothing), and the foreign-edit publish rides the same pass: a
+/// roam-set key whose *file delta* changed against `last_explicit`
+/// and whose value the home does not already hold publishes with a
+/// fresh stamp — the write port's own publishes land before the
+/// quiet window closes, so a self-write never re-publishes here.
 pub(crate) async fn reload_once(
     path: &Path,
     engine: &taskboard_state::EngineHandle,
+    last_explicit: &mut Option<
+        std::collections::BTreeMap<String, taskboard_domain::RoamingSettingValue>,
+    >,
+    clock: &dyn taskboard_domain::Clock,
 ) -> ConfigReloadOutcome {
     // Transient absence (a rename storm's mid-rename instant) or any
     // unreadable instant: skip — retried on the next trailing edge,
@@ -97,26 +110,87 @@ pub(crate) async fn reload_once(
     if config.validate().is_err() {
         return ConfigReloadOutcome::RefusedValidate;
     }
-    let settings = config.settings_snapshot();
-    // Self-write / no-op convergence by snapshot comparison (plan
-    // D-SELFWRITE): an unchanged decode costs one decode, not an
-    // engine round trip (US-1 AC-4).
-    let published = engine.shared_state().load().settings.clone();
-    if settings == published {
-        return ConfigReloadOutcome::Unchanged;
-    }
-    match engine
-        .execute(StateCommand::UpdateSettings {
-            settings: Box::new(settings),
-        })
-        .await
-    {
-        Ok(_) => ConfigReloadOutcome::Applied,
-        Err(err) => {
-            tracing::warn!(%err, "config reloaded but the engine did not apply it");
-            ConfigReloadOutcome::EngineGone
+    // The effective chain (defaults → toml → env): the merged snapshot
+    // must carry the boot provider's layering — an env-pinned knob
+    // never gets clobbered by the file layer beneath it (the C10
+    // write lane mints the same chain, so the two lanes converge).
+    let base = match AppConfig::extract_raw(Some(path)) {
+        Ok(effective) if effective.validate().is_ok() => effective.settings_snapshot(),
+        Ok(_) => return ConfigReloadOutcome::RefusedValidate,
+        Err(_) => return ConfigReloadOutcome::RefusedDecode,
+    };
+    let published = engine.shared_state().load();
+    let home = published.roaming.clone();
+    let inputs = crate::ui::roaming_merge_inputs(Some(path));
+    // The foreign-edit publish pass (US-7/S1's config-file leg): the
+    // file delta against the last-seen explicit map, published with a
+    // fresh stamp BEFORE the apply — the merged mint below then folds
+    // over the post-publish home, so the applied snapshot's postures
+    // are the converged shape. The write port's own publishes land
+    // before the quiet window closes, so a self-write never
+    // re-publishes here. First pass (`None`) seeds the memory — the
+    // boot decode published nothing new, and a pass whose delta is
+    // unknown publishes nothing rather than guessing.
+    if let (Some(inputs), Some(last)) = (inputs.as_ref(), last_explicit.as_ref()) {
+        for (name, value) in &inputs.explicit {
+            let changed = last.get(name).is_none_or(|old| old != value);
+            if !changed
+                || inputs.env_locked.contains(name)
+                || home.0.get(name).is_some_and(|row| row.value == *value)
+            {
+                continue;
+            }
+            let stamped = clock.now();
+            if let Err(err) = engine
+                .execute(StateCommand::PublishRoamingSetting {
+                    value: value.clone(),
+                    clock: stamped,
+                })
+                .await
+            {
+                tracing::warn!(name, %err, "the foreign edit's publish did not land");
+            }
         }
     }
+    // Self-write / no-op convergence by snapshot comparison (plan
+    // D-SELFWRITE): an unchanged decode costs one decode, not an
+    // engine round trip (US-1 AC-4). The mint folds the *current*
+    // home (post-publish, when this pass published).
+    let settings = match inputs.as_ref() {
+        Some(inputs) => {
+            let home = engine.shared_state().load().roaming.clone();
+            taskboard_domain::merge_roaming_settings(
+                &base,
+                &inputs.explicit,
+                &home,
+                &inputs.env_locked,
+            )
+        }
+        None => base,
+    };
+    let outcome = if settings == published.settings {
+        ConfigReloadOutcome::Unchanged
+    } else {
+        match engine
+            .execute(StateCommand::UpdateSettings {
+                settings: Box::new(settings),
+            })
+            .await
+        {
+            Ok(_) => ConfigReloadOutcome::Applied,
+            Err(err) => {
+                tracing::warn!(%err, "config reloaded but the engine did not apply it");
+                ConfigReloadOutcome::EngineGone
+            }
+        }
+    };
+    // The memory advances on every decode success (never on a
+    // refusal): the next good pass diffs against the last *good*
+    // decode, so a mid-save race re-detects on the retry.
+    if inputs.is_some() {
+        *last_explicit = inputs.map(|inputs| inputs.explicit);
+    }
+    outcome
 }
 
 /// Drive the broadcast-side shutdown wait: resolves on the graceful
@@ -149,7 +223,13 @@ pub(crate) async fn run(
     engine: taskboard_state::EngineHandle,
     system: broadcast::Sender<SystemEvent>,
     mut shutdown: broadcast::Receiver<SystemEvent>,
+    clock: std::sync::Arc<dyn taskboard_domain::Clock>,
 ) {
+    // The foreign-edit detection's memory, seeded from the boot decode:
+    // the first reload pass diffs against the file as the boot read it,
+    // so a foreign edit that predates the first event still publishes.
+    let mut last_explicit =
+        crate::ui::roaming_merge_inputs(Some(&watched)).map(|inputs| inputs.explicit);
     loop {
         // Arm: the first matching event starts the quiet window.
         let mut deadline = tokio::time::Instant::now() + QUIET_WINDOW;
@@ -180,7 +260,7 @@ pub(crate) async fn run(
                 () = tokio::time::sleep_until(deadline) => break,
             }
         }
-        let outcome = reload_once(&watched, &engine).await;
+        let outcome = reload_once(&watched, &engine, &mut last_explicit, clock.as_ref()).await;
         tracing::info!(?outcome, "config reload attempt finished");
         // The bus may already be gone mid-shutdown — the outcome is
         // still applied to the engine; the report is best-effort.
@@ -258,6 +338,11 @@ pub(crate) fn spawn(
             engine_clone,
             system_clone,
             shutdown_rx,
+            // The publish stamp's wall source: a fresh arc of the
+            // zero-sized clock is the same source the engine reads
+            // (the sync_actor_config convention). Tests drive `run`
+            // directly with their own seam.
+            std::sync::Arc::new(taskboard_domain::SystemClock),
         )
         .await;
     }))
@@ -372,6 +457,7 @@ mod tests {
             app.engine.clone(),
             app.system.clone(),
             app.system.subscribe(),
+            std::sync::Arc::new(taskboard_domain::SystemClock),
         ));
 
         // The storm: six raw events within the window.
@@ -479,11 +565,18 @@ mod tests {
         }
         let fixture = crate::test_support::standalone_boot_fixture("prove").await;
         let (path, app) = (fixture.config_path.clone(), fixture.app);
+        let mut seen = None;
         let before = app.engine.shared_state().load().settings.clone();
 
         // Garbage: the decode refuses.
         std::fs::write(&path, "not toml at all ]]=").expect("garbage seed");
-        let outcome = reload_once(&path, &app.engine).await;
+        let outcome = reload_once(
+            &path,
+            &app.engine,
+            &mut seen,
+            &taskboard_domain::SystemClock,
+        )
+        .await;
         assert_eq!(outcome, ConfigReloadOutcome::RefusedDecode, "{outcome:?}");
         assert_eq!(
             app.engine.shared_state().load().settings,
@@ -493,7 +586,13 @@ mod tests {
 
         // Decodes but invalid: the validate arm refuses.
         std::fs::write(&path, "[reminders]\ntick_secs = 0\n").expect("invalid seed");
-        let outcome = reload_once(&path, &app.engine).await;
+        let outcome = reload_once(
+            &path,
+            &app.engine,
+            &mut seen,
+            &taskboard_domain::SystemClock,
+        )
+        .await;
         assert_eq!(outcome, ConfigReloadOutcome::RefusedValidate, "{outcome:?}");
         assert_eq!(
             app.engine.shared_state().load().settings,
@@ -515,11 +614,18 @@ mod tests {
         }
         let fixture = crate::test_support::standalone_boot_fixture("partial").await;
         let (path, app) = (fixture.config_path.clone(), fixture.app);
+        let mut seen = None;
         let before = app.engine.shared_state().load().settings.clone();
 
         // The mid-rename instant: the watched path is absent.
         std::fs::remove_file(&path).expect("removed");
-        let outcome = reload_once(&path, &app.engine).await;
+        let outcome = reload_once(
+            &path,
+            &app.engine,
+            &mut seen,
+            &taskboard_domain::SystemClock,
+        )
+        .await;
         assert_eq!(
             outcome,
             ConfigReloadOutcome::SkippedTransient,
@@ -533,7 +639,13 @@ mod tests {
 
         // The retried trailing edge finds a good write: converges.
         std::fs::write(&path, "[focus]\nwork_mins = 50\n").expect("the good write");
-        let outcome = reload_once(&path, &app.engine).await;
+        let outcome = reload_once(
+            &path,
+            &app.engine,
+            &mut seen,
+            &taskboard_domain::SystemClock,
+        )
+        .await;
         assert_eq!(outcome, ConfigReloadOutcome::Applied, "{outcome:?}");
         assert_eq!(
             app.engine
@@ -562,6 +674,7 @@ mod tests {
         }
         let fixture = crate::test_support::standalone_boot_fixture("selfwrite").await;
         let (path, app) = (fixture.config_path.clone(), fixture.app);
+        let mut seen = None;
         // The app's own write-through lane (the C10 set, live arm):
         // file and engine converge to the same snapshot.
         let locked = std::collections::BTreeSet::new();
@@ -574,7 +687,13 @@ mod tests {
         )
         .await
         .expect("the self-write converges");
-        let outcome = reload_once(&path, &app.engine).await;
+        let outcome = reload_once(
+            &path,
+            &app.engine,
+            &mut seen,
+            &taskboard_domain::SystemClock,
+        )
+        .await;
         assert_eq!(outcome, ConfigReloadOutcome::Unchanged, "{outcome:?}");
         assert_eq!(
             app.engine
@@ -616,12 +735,24 @@ mod tests {
 
         // Lane B: the same file delta via an external write + reload.
         let fixture_b = crate::test_support::standalone_boot_fixture("parity-reload").await;
+        // The memory `run` seeds at spawn: the boot decode of the same
+        // file (roam-less at boot), captured BEFORE the write so the
+        // first pass diffs against it exactly like the live watcher
+        // would.
+        let mut seen = crate::ui::roaming_merge_inputs(Some(&fixture_b.config_path))
+            .map(|inputs| inputs.explicit);
         std::fs::write(
             &fixture_b.config_path,
             "[focus]\nwork_mins = 80\n[reminders]\ntick_secs = 30\n",
         )
         .expect("the external write");
-        let outcome = reload_once(&fixture_b.config_path, &fixture_b.app.engine).await;
+        let outcome = reload_once(
+            &fixture_b.config_path,
+            &fixture_b.app.engine,
+            &mut seen,
+            &taskboard_domain::SystemClock,
+        )
+        .await;
         assert_eq!(outcome, ConfigReloadOutcome::Applied, "{outcome:?}");
 
         let published_a = fixture_a.app.engine.shared_state().load().settings.clone();
@@ -632,5 +763,52 @@ mod tests {
         );
         fixture_a.app.shutdown().await;
         fixture_b.app.shutdown().await;
+    }
+
+    /// `us7_s1_foreign_config_edit_publishes_on_the_reload_pass`
+    /// (US-7/S1's config-file leg): a foreign edit of a roam-set key
+    /// reloads through the landed path, merges, and publishes with a
+    /// fresh stamp on that pass — the home gains the row and the
+    /// merged effective snapshot applies, live.
+    #[tokio::test]
+    async fn us7_s1_foreign_config_edit_publishes_on_the_reload_pass() {
+        // Dated pin: the ambient gate, `clean_ambient`'s doc (#1113).
+        if !clean_ambient() {
+            return;
+        }
+        let fixture = crate::test_support::standalone_boot_fixture("foreign").await;
+        let (path, app) = (fixture.config_path.clone(), fixture.app);
+        // The memory `run` holds at spawn: the boot decode of the
+        // roam-less seed file.
+        let mut seen = crate::ui::roaming_merge_inputs(Some(&path)).map(|inputs| inputs.explicit);
+        let clock = taskboard_domain::test_support::FrozenClock::from_secs(5_000);
+
+        // The foreign edit: a roam-set key appears in the file.
+        std::fs::write(&path, "[ui]\ndue_soon_days = 7\n").expect("the foreign edit");
+        let outcome = reload_once(&path, &app.engine, &mut seen, &clock).await;
+        assert_eq!(outcome, ConfigReloadOutcome::Applied, "{outcome:?}");
+        let published = app.engine.shared_state().load();
+        assert_eq!(
+            published.settings.due_soon_days.get(),
+            7,
+            "the merged effective snapshot applied"
+        );
+        let row = published
+            .roaming
+            .0
+            .get("due_soon_days")
+            .expect("the foreign edit published");
+        assert_eq!(
+            row.value,
+            taskboard_domain::RoamingSettingValue::DueSoonDays(
+                taskboard_domain::DueSoonDays::new(7).expect("in range")
+            )
+        );
+        assert_eq!(
+            row.clock,
+            clock.instant(),
+            "the publish stamped the pass's fresh clock"
+        );
+        app.shutdown().await;
     }
 }

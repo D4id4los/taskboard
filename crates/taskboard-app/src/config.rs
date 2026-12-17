@@ -123,6 +123,15 @@ pub const DEFAULT_DAY_START_TIME: &str = "00:00";
 /// construction; `Debug` is safe to log.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AppConfig {
+    /// The file the decode's toml layer came from (the decode's own
+    /// provenance, set by [`Self::extract_raw`] / [`Self::
+    /// extract_file_only`]); `None` — a decode with no file layer (the
+    /// prove gate's mutated-document decode, a hand-built default).
+    /// The boot merge reads the roam-set's explicit keys from it; the
+    /// write port resolves its own path. Never serialized (serde-skip
+    /// — the wire/config forms carry no path).
+    #[serde(skip)]
+    pub source_path: Option<PathBuf>,
     /// Frontend selection and daemon knobs.
     #[serde(default)]
     pub app: AppSection,
@@ -1579,6 +1588,7 @@ impl AppConfig {
         let mut config: Self = figment(path.map(PathBuf::from))
             .extract()
             .map_err(ConfigError::Decode)?;
+        config.source_path = Some(probe_path.clone());
         if config.storage.db_path.is_none() {
             config.storage.db_path = default_db_path();
         }
@@ -1613,12 +1623,14 @@ impl AppConfig {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(source) => {
                 return Err(ConfigError::UnreadableFile {
-                    path: probe_path,
+                    path: probe_path.clone(),
                     source,
                 });
             }
         };
-        Self::decode_file_only_str(&text)
+        let mut config = Self::decode_file_only_str(&text)?;
+        config.source_path = Some(probe_path);
+        Ok(config)
     }
 
     /// Decodes a config *document string* over the file layer only
@@ -2224,8 +2236,9 @@ impl AppConfig {
 
     /// The `[focus]` numbers through the domain mint, flag-blind (the
     /// shared body of [`Self::focus_config`] and
-    /// [`Self::settings_snapshot`]).
-    fn focus_timing(
+    /// [`Self::settings_snapshot`]). Crate-shared: the roam-set's
+    /// explicit-map mint (the merge's one focus arm) reuses it.
+    pub(crate) fn focus_timing(
         &self,
     ) -> Result<taskboard_domain::focus::FocusTiming, taskboard_domain::focus::InvalidFocusTiming>
     {
