@@ -735,6 +735,80 @@ fn derive_for_board_filters_can_undo_can_redo_and_the_recent_window() {
     );
 }
 
+// ---- root-entry redo visibility (#1952): the emptied line --------------
+
+/// #1952 (Decision 26.2): when the head is `None` — the undo of a
+/// journal-root entry emptied the line — the root entries are the redo
+/// candidates: `can_redo` lights, `branch_children` lists them
+/// newest-first by the same `(created_at, id)` tie-break, and the OD-3
+/// re-arm fact names the greatest root child when it is a stored
+/// delete. A root tip (head on the root entry) still shows no redo.
+#[test]
+fn undo_view_derives_root_redo_visibility_from_the_emptied_line() {
+    let ids = CountingIds::new();
+    let board = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(31));
+    let mut journal = JournalState::default();
+    let older_root = entry_at(&ids, None, 100);
+    let mut delete_root = entry_at(&ids, None, 200);
+    delete_root.command = crate::messages::StateCommand::DeleteBoard { board };
+    delete_root.board = Some(board);
+    journal.entries = vec![older_root, delete_root.clone()];
+    journal.head = None;
+
+    let view = UndoView::derive(&journal);
+    assert!(!view.can_undo, "no head to undo");
+    assert!(view.can_redo, "a root entry is a redo candidate");
+    assert_eq!(view.branch_children.len(), 2);
+    assert_eq!(
+        view.branch_children.first().map(|row| row.id),
+        Some(delete_root.id),
+        "newest-first by the tie-break: the greatest root child leads"
+    );
+    assert_eq!(
+        view.redo_delete,
+        Some(RedoDeleteTarget {
+            entry: delete_root.id,
+            board,
+        }),
+        "the re-arm fact follows the same greatest-root-child selection"
+    );
+
+    journal.head = Some(delete_root.id);
+    let tip = UndoView::derive(&journal);
+    assert!(tip.can_undo);
+    assert!(!tip.can_redo, "the root tip has no children");
+    assert_eq!(tip.branch_children, Vec::new());
+    assert_eq!(tip.redo_delete, None);
+}
+
+/// #1952's scope face: from the emptied line, a board-scoped view
+/// lights `can_redo` for its own tagged root child and stays dark for
+/// a board whose root children are absent — the same sibling rule as
+/// the head-`Some` case (D-3/D-6).
+#[test]
+fn scoped_undo_view_sees_in_scope_root_children_from_the_emptied_line() {
+    let ids = CountingIds::new();
+    let board_a = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(41));
+    let board_b = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(42));
+    let tagged = |board: Option<crate::ids::BoardId>, parent, stamp: i64| JournalEntry {
+        board,
+        ..entry_at(&ids, parent, stamp)
+    };
+    let mut journal = JournalState::default();
+    let a_root = tagged(Some(board_a), None, 100);
+    let b_root = tagged(Some(board_b), None, 200);
+    journal.entries = vec![a_root, b_root];
+    journal.head = None;
+
+    let a_view = UndoView::derive_for_board(&journal, board_a);
+    assert!(!a_view.can_undo);
+    assert!(a_view.can_redo, "A's root child is in scope");
+    let b_view = UndoView::derive_for_board(&journal, board_b);
+    assert!(b_view.can_redo, "B's newer root child is in scope too");
+    let board_c = crate::ids::BoardId::from_uuid(uuid::Uuid::from_u128(43));
+    assert!(!UndoView::derive_for_board(&journal, board_c).can_redo);
+}
+
 /// D-2's cheap insurance: the two appended arms' serde representation
 /// pins (externally tagged, field-named) — appended, never inserted, so
 /// the existing representations stay byte-stable.

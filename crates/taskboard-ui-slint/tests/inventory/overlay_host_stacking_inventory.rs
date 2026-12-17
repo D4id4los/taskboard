@@ -324,13 +324,13 @@ fn every_window_level_host_mounts_in_the_swept_source_order() {
 ///   resolves while it is armed, and the pointer route is
 ///   underlay-exclusive the same way: no co-open route exists at
 ///   all.
-/// - `StackedAccepted`: a co-open route exists — a Global-bound
-///   chord resolving over the older host's chain (the host arms NO
-///   mask, so the chain keeps `Global`) — and the later host's
-///   underlay/scrim consumes clicks aimed at the older host's panel
-///   (two-click path) — today's grammar, the R-1 evidence. The route
-///   may also run INTERPOSED through the chord-opened host: the menu
-///   over the armed setter lists the quota row, whose arm re-arms
+/// - `StackedAccepted`: a co-open route exists — a chord (Global- or
+///   view-bound) resolving over the older host's chain (the host arms
+///   NO mask, so the chain keeps its tail contexts) — and the later
+///   host's underlay/scrim consumes clicks aimed at the older host's
+///   panel (two-click path) — today's grammar, the R-1 evidence. The
+///   route may also run INTERPOSED through the chord-opened host: the
+///   menu over the armed setter lists the quota row, whose arm re-arms
 ///   the row subject for the one dispatch, so the quota arms while
 ///   the setter stays.
 ///
@@ -531,6 +531,49 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
         "the same total-mask truncation blocks AppUndoBranches; the \
          picker's only opener is the chord, so no route exists",
     ),
+    // The export and habit-history dialogs (Decision 27, #1825): the
+    // two modal outsiders STAY OUTSIDE the independent-overlay
+    // family — each arming head is a total mask (the presets' masks
+    // list; keyscope's walk returns the mask head + ViInsert + Global
+    // over the armed dialog), so a settle over them would be
+    // unreachable-by-construction code. The rows mirror the
+    // cascade-confirm shape.
+    (
+        "export-dialog",
+        "menu-host",
+        "ExclusiveByMask",
+        "the dialog's arming head ExportDialog is a total mask \
+         (presets' masks list; visible_chain truncates to \
+         [ExportDialog]) — AppMenu's Global chord never resolves, and \
+         the pointer route eats the hamburger click (the dialog's \
+         scrim)",
+    ),
+    (
+        "export-dialog",
+        "undo-picker",
+        "ExclusiveByMask",
+        "the same total-mask truncation blocks AppUndoBranches (and \
+         AppMenu, so the menu row that lists the picker never arms \
+         over the dialog); no route exists",
+    ),
+    (
+        "habit-history",
+        "menu-host",
+        "ExclusiveByMask",
+        "the dialog's arming head HabitHistory is a total mask \
+         (presets' masks list; visible_chain truncates to \
+         [HabitHistory]) — AppMenu's Global chord never resolves, and \
+         the pointer route eats the hamburger click (the dialog's \
+         scrim)",
+    ),
+    (
+        "habit-history",
+        "undo-picker",
+        "ExclusiveByMask",
+        "the same total-mask truncation blocks AppUndoBranches (and \
+         AppMenu, so the menu row that lists the picker never arms \
+         over the dialog); no route exists",
+    ),
     // The chord route over the SETTER (the stage-3 review's sweep
     // revision): the setter arms no masking key head at all, so the
     // same Global chords resolve over the plain view chain — and no
@@ -657,6 +700,49 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          the same five opener arms (palette, export dialog, capture, \
          focus overlay, review walk) settle it away before mounting \
          (the us4_s2 journey pins the legs)",
+    ),
+    // The untabulated popover × dialog pairs (Decision 27, #1825):
+    // the export dialog's opener settles (the B3b family above), the
+    // history dialog's opener does NOT — its Today-bound chord rides
+    // the plain chain the mask-less popovers keep, so the co-open
+    // route is live and the table records it, per option A's honest
+    // inventory.
+    (
+        "habits-pause",
+        "export-dialog",
+        "ExclusiveByAdapter",
+        "chunk B3b: the dialog's arming arm runs \
+         settle_sibling_popovers before the dialog mounts (the pause \
+         editor is mask-less like the setter; the menu route never \
+         gets there either — the OpenMenu settle has already closed \
+         the pause before the menu that carries the Export row can \
+         mount)",
+    ),
+    (
+        "timer-setter",
+        "habit-history",
+        "StackedAccepted",
+        "the history dialog's opener runs NO settle \
+         (open_habit_history_from_subject sits outside the B3b \
+         settle family), and its Today-bound Ctrl+Shift+i chord \
+         (presets' Today row) resolves over the mask-less setter's \
+         plain chain while the panel's open grab is the \
+         setter-scope FocusScope, not a text field — subject-gated \
+         (the walk cursor's habit row answers habit_edit_subject); \
+         the dialog's scrim then consumes the setter's clicks \
+         (two-click path)",
+    ),
+    (
+        "habits-pause",
+        "habit-history",
+        "StackedAccepted",
+        "the same settle-less opener over the mask-less pause \
+         editor: the armed through-field's autofocus holds the D20 \
+         insert phase (the chain tail drops Today, so the chord \
+         starves) until focus walks off the fields (the row's \
+         IconButtons are tab stops), and the pause's own arming seam \
+         seeds focused_habit, so the subject resolves; the dialog's \
+         scrim then consumes the pause's clicks (two-click path)",
     ),
     (
         "track-entries-host",
@@ -1945,6 +2031,125 @@ fn the_setter_arms_no_key_mask_so_the_global_chords_resolve() {
         presets.text[masks_body.0..masks_body.1].contains("ContextId::HabitQuota"),
         "the presets' masks list carries ContextId::HabitQuota (the \
          quota popover's arming head is a total mask)"
+    );
+}
+
+/// The Decision 27 dialog rows' basis (#1825): the export and
+/// habit-history dialogs' arming heads are TOTAL masks — the presets'
+/// masks list carries both contexts, and keyscope's scope walk
+/// returns the mask head + `ViInsert` + Global over each armed dialog.
+/// `visible_chain` truncates at the mask head (D11/D12, pinned at
+/// the keymap layer), so no Global-bound chord resolves while a
+/// dialog is armed — the shape the quota's rows established.
+#[test]
+fn the_dialog_arming_heads_are_total_masks_excluding_the_chord_hosts() {
+    let presets = blanked_rust("keymap/presets.rs");
+    let masks_at = presets
+        .text
+        .find("fn masks")
+        .expect("the presets' masks list exists");
+    let masks_body = block_after(&presets, masks_at);
+    for context in ["ContextId::ExportDialog", "ContextId::HabitHistory"] {
+        assert!(
+            presets.text[masks_body.0..masks_body.1].contains(context),
+            "the presets' masks list carries {context} (the dialog's \
+             arming head is a total mask)"
+        );
+    }
+    let keyscope = blanked_rust("keyscope.rs");
+    for (arm, head) in [
+        ("if shell.export_dialog", "ContextId::ExportDialog"),
+        ("if shell.habit_history", "ContextId::HabitHistory"),
+    ] {
+        let at = keyscope
+            .text
+            .find(arm)
+            .unwrap_or_else(|| panic!("keyscope declares `{arm}`"));
+        let block = block_after(&keyscope, at);
+        let body = &keyscope.text[block.0..block.1];
+        for context in [head, "ContextId::ViInsert", "ContextId::Global"] {
+            assert!(
+                body.contains(context),
+                "the keyscope walk returns `{context}` over the armed \
+                 dialog (the mask head + ViInsert + Global shape)"
+            );
+        }
+    }
+}
+
+/// The Decision 27 history-dialog rows' basis (#1825): the history
+/// dialog's opener runs NO settle (its funnel sits outside the B3b
+/// settle family), its chord is Today-bound (it rides the plain
+/// chain the mask-less popovers keep), and the pause editor arms no
+/// mask (the setter's shape — keyscope's walk carries no `HabitPause`
+/// token and the masks list names no `HabitPause` context). Together:
+/// the chord route over an armed setter or pause editor is LIVE
+/// (subject-gated) — the pair table's `StackedAccepted` verdict.
+#[test]
+fn the_history_dialog_chord_route_survives_over_the_mask_less_popovers() {
+    // The pause editor arms no key mask: no scope arm reads it, no
+    // mask context carries it (the setter's half is pinned by
+    // `the_setter_arms_no_key_mask_so_the_global_chords_resolve`).
+    let keyscope = blanked_rust("keyscope.rs");
+    assert_eq!(
+        count(&keyscope, "HabitPause"),
+        0,
+        "keyscope carries no HabitPause token (the pause editor arms \
+         no masking key head)"
+    );
+    let presets = blanked_rust("keymap/presets.rs");
+    let masks_at = presets
+        .text
+        .find("fn masks")
+        .expect("the presets' masks list exists");
+    let masks_body = block_after(&presets, masks_at);
+    assert!(
+        !presets.text[masks_body.0..masks_body.1].contains("HabitPause"),
+        "the presets' masks list names no HabitPause context"
+    );
+    // The history chord rides the plain chain: the binding row is
+    // Today-bound (the view context the mask-less popover's chain
+    // retains while no text field holds the insert phase).
+    assert!(
+        presets
+            .text
+            .contains("(ActionId::HabitHistory, ContextId::Today"),
+        "the presets bind the history opener at ContextId::Today (the \
+         chord resolves over a chain that retains Today)"
+    );
+    // The opener runs no settle: the dialog arms over the armed
+    // popover instead of disarming it (the B3b settle family covers
+    // palette/export/the flow chords and the two chord hosts only).
+    let effects = blanked_rust("adapter/effects.rs");
+    let open_at = effects
+        .text
+        .find("pub(in crate::adapter) fn open_habit_history_from_subject")
+        .expect("the history opener funnel exists");
+    let open_block = block_after(&effects, open_at);
+    let open_body = &effects.text[open_block.0..open_block.1];
+    assert!(
+        !open_body.contains("settle_sibling_popovers") && !open_body.contains("disarm_"),
+        "the history opener runs no sibling settle (the dialog arms \
+         over the armed popover)"
+    );
+    let interpret = blanked_rust("adapter/interpret.rs");
+    let arm_at = interpret
+        .text
+        .find("(Flow::None, UiEffect::HabitHistoryOpen) =>")
+        .expect("the history opener's interpret arm exists");
+    let arm_block = block_after(&interpret, arm_at);
+    assert!(
+        interpret.text[arm_block.0..arm_block.1].contains("open_habit_history_from_subject"),
+        "the desktop arm routes through the settle-less opener"
+    );
+    // The route's other half: the arm itself settles nothing ahead of
+    // the funnel call — a settle there would disarm the armed popover
+    // before the dialog mounts and flip the two StackedAccepted rows.
+    let arm_body = &interpret.text[arm_block.0..arm_block.1];
+    assert!(
+        !arm_body.contains("settle_sibling_popovers") && !arm_body.contains("disarm_"),
+        "the interpret arm settles nothing ahead of the opener (the \
+         chord route stays live over the armed popover)"
     );
 }
 
