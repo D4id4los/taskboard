@@ -223,6 +223,19 @@ jobs:
           # 62 files − 147 app-pdf window = 3359 mutants. apt=full
           # for the cpal/alsa + slint GL chain, same as app-pdf.)
           #   app-core          3359 × 65 s / 22 = ~190 min/job
+          #   (Re-slice 2026-12-17, #1993 item 2 — the first complete
+          #   dispatch's true measurement (run 49837802860,
+          #   ec7afbe24): 19 of 22 slices finished at 2h05–2h35 (≤
+          #   ~51 s/mutant incl. overhead) and the three source-order
+          #   tail slices were killed at ~2h30–2h40 without a report,
+          #   so the tail's true per-mutant cost is unbounded above
+          #   (> ~53 s/mutant at the kill point). The tail is planned
+          #   at an explicit 2× safety factor, 100 s/mutant, +25 min
+          #   overhead: 3359/32 ≈ 105 mutants × 100 s ≈ 175 min + 25 =
+          #   ~200 min vs the 204-min budget (240 − the 15 % sizing
+          #   bar). Total workflow shards 94 → 104. The next complete
+          #   dispatch re-measures; adjust ONLY here.)
+          #   app-core          3359 × 100 s / 32 = ~200 min/job
           # Slices use the tool's --shard k/n (--sharding slice, the
           # default: consecutive source-order ranges, disjoint and
           # complete by construction). The tool's k is ZERO-based
@@ -250,7 +263,7 @@ jobs:
             "storage-sqlite|2|minimal|measure|-p taskboard-storage-sqlite"
             "sync-files-nextcloud|3|minimal|measure|-p taskboard-sync-files-nextcloud"
             "sync-nextcloud|3|minimal|measure|-p taskboard-sync-nextcloud --exclude crates/taskboard-sync-nextcloud/src/verify.rs"
-            "app-core|22|full|measure|-p taskboard-app --features pdf-export --exclude crates/taskboard-app/src/commands/mod.rs --exclude crates/taskboard-app/src/commands/output.rs"
+            "app-core|32|full|measure|-p taskboard-app --features pdf-export --exclude crates/taskboard-app/src/commands/mod.rs --exclude crates/taskboard-app/src/commands/output.rs"
           )
 
           matrix='[]'
