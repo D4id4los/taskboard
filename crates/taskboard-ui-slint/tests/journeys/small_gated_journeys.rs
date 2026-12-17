@@ -387,6 +387,8 @@ fn snapshot_with_poll(poll_secs: Option<u64>) -> SettingsSnapshot {
         env_overridden: std::collections::BTreeSet::new(),
         facts: Vec::new(),
         applies,
+        // The quiet class: no divergence in this fixture.
+        roaming: std::collections::BTreeMap::new(),
     }
 }
 

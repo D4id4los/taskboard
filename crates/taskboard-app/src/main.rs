@@ -1020,11 +1020,14 @@ async fn run_kiosk(
             // The general snapshot before the workspace consumes the
             // write path (one read of the boot env, plan D1). The echo
             // follows the engine's published settings — the boot
-            // merge's merged snapshot.
+            // merge's merged snapshot; the divergence map mints from
+            // the same state load.
+            let published = app.engine.shared_state().load();
             ui_settings.general = taskboard_app::ui::resolve_settings_snapshot(
                 &app.config,
                 &config_write_path,
-                &app.engine.shared_state().load().settings,
+                &published.settings,
+                &published.roaming,
             );
             // The export dialog's defaults ride the hand-over (the
             // general snapshot's precedent); the kiosk never mounts

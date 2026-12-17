@@ -1044,6 +1044,7 @@ async fn adopt_roaming_setting(
             Ok(crate::ui::settings_snapshot_from_domain(
                 &out.effective,
                 &published.settings,
+                &published.roaming,
             ))
         }
         Err(SettingsWriteError::EnvLocked) => Err(SettingsError::EnvLockedKey {
@@ -1303,6 +1304,7 @@ async fn run_editor_write(
             Ok(crate::ui::settings_snapshot_from_domain(
                 &out.effective,
                 &published.settings,
+                &published.roaming,
             ))
         }
         Err(SettingsWriteError::EnvLocked) => Err(SettingsError::EnvLocked { field }),

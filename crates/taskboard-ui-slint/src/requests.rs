@@ -357,6 +357,30 @@ pub struct SettingsSnapshot {
     /// is the authority, round-5 chunk 5 D-5.6). Keys are the editable
     /// fields' dotted config keys.
     pub applies: std::collections::BTreeMap<String, ApplySemantics>,
+    /// The per-key roaming divergence facts (the #701 consumption
+    /// round's UI lane, D-c1): keyed by the roam-set name, total over
+    /// [`taskboard_domain::ROAMING_SETTING_NAMES`] on every post-merge
+    /// mint (the merge always mints the postures). The engine-less
+    /// boot mint carries the empty map — the quiet class everywhere.
+    /// The divergence UI re-renders through the write-reply snapshots
+    /// (the existing `PendingReply::Snapshot` drain), no new push.
+    pub roaming: std::collections::BTreeMap<String, RoamingDivergence>,
+}
+
+/// One roam-set key's divergence fact (the #701 UI chunk, D-c1): the
+/// posture rides the domain enum verbatim — an enum end to end, the
+/// adapter folds the badge from it and tests assert the variant, never
+/// label text. `fleet_value` is the display string minted app-side by
+/// reusing the one producer's display form (`roam_value_display`) —
+/// the CLI facts column and the UI caption are one producer's two
+/// frontends (W-5); the UI never re-implements display formatting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoamingDivergence {
+    /// The typed merge posture (the domain fold's outcome).
+    pub posture: taskboard_domain::RoamingPosture,
+    /// The roaming home row's value in its display form (empty when
+    /// no row exists — a `LocalOnly` key has no fleet value).
+    pub fleet_value: String,
 }
 
 /// When an edited setting takes effect for the running processes
