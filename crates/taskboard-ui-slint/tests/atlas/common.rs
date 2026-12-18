@@ -167,6 +167,34 @@ pub(super) fn per_cell_capture(
     verify_sidecar_against_capture(cell, &rows);
 }
 
+/// The custom-window snapshot head (the catalogue probe's shape,
+/// shared with the legacy remount's alarm window — a subject window
+/// that does not ride the `AppWindow` mount): snapshot the window off
+/// the settled frame, then the renderer-presence assert FIRST
+/// (§10/stress §3.5's silent-fallback warning: silence is not
+/// success). One definition instead of per-member copies — the
+/// chunk-2 lesson; the copied 18-line block failed the >3% new-code
+/// duplication gate on the legacy remount (#1879).
+pub(super) fn snapshot_with_presence_assert(
+    window: &impl slint::ComponentHandle,
+    name: &str,
+    width: u32,
+    height: u32,
+) -> Rgba8Image {
+    let buffer = window
+        .window()
+        .take_snapshot()
+        .expect("the software renderer captures the window (renderer-presence contract)");
+    let snapshot = Rgba8Image::new(buffer.width(), buffer.height(), buffer.as_bytes().to_vec());
+    assert_eq!(
+        (snapshot.width, snapshot.height),
+        (width, height),
+        "renderer-presence contract at {name}: the headless software renderer \
+         must capture the exact window size"
+    );
+    snapshot
+}
+
 /// The compare path's pixel half: the committed PNG decodes and
 /// matches the snapshot at the corpus's budgets (the comparator
 /// governs every atlas cell — dispatch plan §2.4). Shared by the

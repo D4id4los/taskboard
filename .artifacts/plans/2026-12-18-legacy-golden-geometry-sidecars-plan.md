@@ -302,3 +302,44 @@ Acceptance evidence after task 3 (report, nothing lands):
 - Stage-1 and stage-2 run as one session (the dispatch message's
   COMPRESSED instruction); prompt 11.3 (review/push/PR) is not this
   agent's — no push, no PR.
+
+## 9. Post-review deviation (2026-12-19): the staging unified (the
+SonarCloud gate)
+
+The required SonarCloud check failed on this chunk's PR (#2010):
+`new_duplicated_lines_density` = 19.0% (threshold 3%) — the member
+re-implemented the journey binary's capture staging nearly verbatim
+(flagged blocks: the action-menu walk-in 25/27 lines, the
+search-palette walk 20/20, the settings mint + `UiSettings` 27/27,
+the settings request dance 42/42 (all `legacy_remount.rs` ↔
+`golden_visuals.rs`), the alarm snapshot head 18/19
+(`legacy_remount.rs` ↔ `catalogue.rs`), and the moved
+`walk_golden_state`'s hand-built Task literal 25/17
+(`fixture.rs` ↔ the sqlite suite's and the journeys' Task-literal
+boilerplate)). Two plan statements are thereby superseded:
+
+- **D2's "the settings bound-Deck mint stays a small named fn in the
+  member"** — it does not: the mint, the connector `UiSettings`, both
+  walk-ins, and the request dance are now ONE definition in the new
+  shared module `tests/support/legacy_walks.rs`, consumed by BOTH
+  binaries (the journey binary's `golden_visuals` calls the same
+  functions; only the capture tails differ, per D3). The cascade
+  golden's inline copy of the same mint/settings/drain staging was
+  rewired onto the shared definitions for the same reason.
+- **§7's "the legacy capture bodies stay as they are (the walk-in
+  logic is re-declared in the member)"** — they do not stay: the
+  re-declared walk-ins failed the >3% new-code gate, so the walk-in
+  logic now lives once in `support::legacy_walks.rs` and the member
+  calls it. This mirrors the atlas' own chunk-2 precedent
+  (`common.rs`'s module doc).
+
+Also landed in the dedup commit: the custom-window snapshot head is
+now `common::snapshot_with_presence_assert` (one definition, the
+catalogue and the remount's alarm cell call it), and
+`fixture::walk_golden_state` composes through `fixture`'s own mint
+helpers (`board`/`stack`/`task`, the `triage_state` idiom) instead of
+hand-built struct literals. Goldens untouched: no `.png` and no
+`manifest.toml` byte changed (the PR diff still carries only the 21
+new `.geometry.toml` sidecars); the remount, catalogue, and
+golden-visuals suites re-verified green in normal mode after the
+refactor.

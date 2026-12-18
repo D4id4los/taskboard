@@ -23,7 +23,6 @@ use crate::common::{self, Cell};
 use crate::settle_hooks::SettleHook::Trivial;
 use crate::support;
 use crate::support::driver::SlintDriver;
-use crate::support::golden_compare::Rgba8Image;
 
 include!(concat!(env!("OUT_DIR"), "/widget_catalogue_probe.rs"));
 
@@ -100,18 +99,8 @@ fn run_catalogue_cell(cell: &Cell, capture_date: &str, regen: bool) {
     support::driver::advance_probe_clock(0);
     support::driver::advance_probe_clock(0);
 
-    let buffer = window.window().take_snapshot().expect(
-        "the software renderer captures the catalogue probe \
-                 (renderer-presence contract)",
-    );
-    let snapshot = Rgba8Image::new(buffer.width(), buffer.height(), buffer.as_bytes().to_vec());
-    assert_eq!(
-        (snapshot.width, snapshot.height),
-        (cell.width, cell.height),
-        "renderer-presence contract at {}: the headless software renderer \
-         must capture the exact staged window size",
-        cell.name
-    );
+    let snapshot =
+        common::snapshot_with_presence_assert(&window, cell.name, cell.width, cell.height);
 
     let rows = support::atlas_dump::dump_sorted(&window);
     assert!(

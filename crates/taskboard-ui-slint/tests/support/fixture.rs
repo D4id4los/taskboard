@@ -1080,92 +1080,29 @@ pub fn empty_board_state() -> AppState {
 /// frozen at the same instant. Moved here from the golden-visuals
 /// binary for the #1879 atlas remount (Decision 26.11) — one fixture
 /// definition, both binaries consume it (the chunk-11 plan D2: no
-/// duplicated fixture source).
+/// duplicated fixture source). Composed through this module's mint
+/// helpers (`board`/`stack`/`task`, the `triage_state` idiom) — the
+/// hand-built struct literals it arrived with duplicated the
+/// corpus's Task-literal boilerplate and failed the `SonarCloud`
+/// new-code duplication gate.
 #[must_use]
 pub fn walk_golden_state() -> AppState {
-    let (fixture, mut state) = golden_state_at(PINNED_NOW);
+    let (_fixture, mut state) = golden_state_at(PINNED_NOW);
     // The surfacing card cleared (the pin law's deliberate due shape).
     state.reflection.entries.clear();
     let inbox_board = BoardId::from_uuid(uuid::Uuid::from_u128(0x1900));
-    let mut inbox = Board {
-        id: inbox_board,
-        remote: None,
-        title: "Inbox".to_owned(),
-        color: Color::new(""),
-        archived: false,
-        deleted: false,
-        clocks: BoardClocks {
-            title: BoardClocks::epoch(),
-            color: BoardClocks::epoch(),
-            archived: BoardClocks::epoch(),
-            deleted: BoardClocks::epoch(),
-        },
-        authors: taskboard_domain::entities::BoardAuthors::default(),
-        remote_seen: None,
-    };
-    inbox.id = inbox_board;
-    state.boards.insert(inbox_board, inbox);
+    state.boards.insert(inbox_board, board(inbox_board));
+    title_board(&mut state, inbox_board, "Inbox");
     let inbox_stack = StackId::from_uuid(uuid::Uuid::from_u128(0x1901));
-    state.stacks.insert(
-        inbox_stack,
-        Stack {
-            id: inbox_stack,
-            remote: None,
-            board: inbox_board,
-            title: "Inbox".to_owned(),
-            order: 0,
-            archived: false,
-            deleted: false,
-            clocks: StackClocks {
-                title: BoardClocks::epoch(),
-                order: BoardClocks::epoch(),
-                deleted: BoardClocks::epoch(),
-            },
-            authors: taskboard_domain::entities::StackAuthors::default(),
-            remote_seen: None,
-        },
-    );
+    state
+        .stacks
+        .insert(inbox_stack, stack(inbox_stack, inbox_board, "Inbox", 0));
     for (i, title) in ["triage-me", "triage-me-too"].into_iter().enumerate() {
         let id = TaskId::from_uuid(uuid::Uuid::from_u128(
             u128::try_from(0x1902 + i).unwrap_or(0),
         ));
-        let mut triage = Task {
-            id,
-            remote: None,
-            title: title.to_owned(),
-            description: String::new(),
-            duedate: None,
-            scheduled: None,
-            done: None,
-            stack: inbox_stack,
-            order: 0,
-            label_memberships: std::collections::BTreeMap::new(),
-            effort: None,
-            importance: None,
-            urgency: None,
-            recur: None,
-            kind: taskboard_domain::entities::TaskKind::Standard,
-            archived: false,
-            deleted: false,
-            clocks: TaskClocks {
-                title: BoardClocks::epoch(),
-                description: BoardClocks::epoch(),
-                duedate: BoardClocks::epoch(),
-                scheduled: BoardClocks::epoch(),
-                done: BoardClocks::epoch(),
-                position: BoardClocks::epoch(),
-                effort: BoardClocks::epoch(),
-                importance: BoardClocks::epoch(),
-                urgency: BoardClocks::epoch(),
-                recur: BoardClocks::epoch(),
-                kind: BoardClocks::epoch(),
-                archived: BoardClocks::epoch(),
-                deleted: BoardClocks::epoch(),
-            },
-            authors: taskboard_domain::entities::TaskAuthors::default(),
-            remote_seen: None,
-            remote_baseline: None,
-        };
+        let mut triage = task(id, inbox_stack, 0);
+        title.clone_into(&mut triage.title);
         // The carry anchor: task0 scheduled inside yesterday's window
         // (the walk journeys' midnight-aligned convention).
         if i == 0 {
@@ -1178,6 +1115,5 @@ pub fn walk_golden_state() -> AppState {
         }
         state.tasks.insert(id, triage);
     }
-    let _ = fixture;
     state
 }

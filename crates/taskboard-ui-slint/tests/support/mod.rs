@@ -19,4 +19,5 @@ pub mod golden_manifest;
 pub mod guard;
 pub mod harness;
 pub mod health;
+pub mod legacy_walks;
 pub mod pixel_probe;
