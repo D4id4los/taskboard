@@ -135,7 +135,7 @@ crates/taskboard-ui-slint/src/presentation.rs:9556:38: replace < with <= in labe
 
 **`focus_today_row` left a stale roster cursor behind on task/habit
 landings** (`crates/taskboard-ui-slint/src/view_state.rs`, fix commit
-`91991be6d`). The Task and Habit arms cleared each other but never
+`b17699e10`). The Task and Habit arms cleared each other but never
 `break_rule_cursor`, so any landing on a task or habit row while a
 roster cursor was armed left BOTH families set — violating the
 documented exclusivity law twice over (`WalkFocus`'s "the fields are
@@ -231,7 +231,7 @@ argument, §3) and then killed by
 
 | stage-3 run (scope: `--file` + `--re`) | mutants | caught | missed |
 |---|---|---|---|
-| view_state.rs: `in ViewState::row_carries` (post-`eca83fed5`) | 12 | **12** | **0** — `2621:77 == → !=` now CAUGHT by the retarget kill test; the 11 siblings stay caught (run log: "12 mutants tested in 42m: 12 caught") |
+| view_state.rs: `in ViewState::row_carries` (post-`8ee774daf`) | 12 | **12** | **0** — `2621:77 == → !=` now CAUGHT by the retarget kill test; the 11 siblings stay caught (run log: "12 mutants tested in 42m: 12 caught") |
 | view_state.rs: `activate_today_row` scope (the §5b fix's added lines) | 6 | 5 (+1 unviable) | **0** — the demotion statements' mutants caught by `the_pointer_landings_demote_the_roster_cursor_too`; the function's FnValue replacement (`vec![Default::default()]`) unviable (the #1739 genre) |
 | view_state.rs: `activate_habit_row` scope (the §5b fix's added lines) | 6 | 5 (+1 unviable) | **0** — the same shape as the activate_today_row run: the demotion statements' mutants caught, the function's FnValue replacement unviable |
 
@@ -254,7 +254,7 @@ regression, no tautological kill.
 ## 7. The app-core re-slice (#1993 item 2)
 
 `.github/workflows/mutation-testing.yml` SPECS row: `app-core|22|…` →
-`app-core|32|…` (commit `a3a387f57`); selector args untouched; only the
+`app-core|32|…` (commit `6e2981345`); selector args untouched; only the
 sizing comment and the row changed.
 
 Justification from the sweep data (run 49837802860): 22 slices × ~153
@@ -359,15 +359,18 @@ above is NOT purely editorial:
   the file); view_state.rs's highest accepted line is 1952 (below the
   §5/§5b +2 region at ~2470).
 
-Commits (this branch, on top of `8c7e783bf`):
+Commits (this branch — SHAs are the POST-rebase spellings: the branch
+was cut at `8c7e783bf`, and the stage-3 rebase onto `origin/main`
+(`48cc1cb80` + `dac1a6ec1`, docs-only upstream) rewrote every hash;
+messages and diffs are unchanged):
 
-- `1caddebc5` docs(artifacts): the chunk plan
-- `ff6f4153f` test(domain): the 11 domain kills
-- `91991be6d` fix(ui): the walk-landing exclusivity fix (+ pins)
-- `5cc73256b` test(ui): the presentation kills
-- `a3a387f57` ci(mutation): the app-core re-slice
-- `8b385b3e0` / `9015774e8` docs(artifacts): the triage report
-- `eca83fed5` fix(ui): the pointer twins demote the roster cursor too —
+- `c852fa8a7` docs(artifacts): the chunk plan
+- `7cfc0b84f` test(domain): the 11 domain kills
+- `b17699e10` fix(ui): the walk-landing exclusivity fix (+ pins)
+- `be1afe9ab` test(ui): the presentation kills
+- `6e2981345` ci(mutation): the app-core re-slice
+- `3087f248c` / `902682f37` docs(artifacts): the triage report
+- `8ee774daf` fix(ui): the pointer twins demote the roster cursor too —
   the stage-3 §5b fix + the §3 `row_carries` kill test
 - (this report's stage-3 corrections: the commit this file lands in)
 
