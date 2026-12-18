@@ -27,34 +27,32 @@
 //! none of the seven runs an extent-report pipeline — and the settle
 //! table carries each capture fn (the §2.6 bijection law).
 //!
-//! Fixture sharing (the chunk-11 plan D2 — no duplicated fixture
-//! source): the review-walk state constructor is `fixture::
+//! Fixture and walk-in sharing (the chunk-11 plan D2 — no duplicated
+//! fixture source): the review-walk state constructor is `fixture::
 //! walk_golden_state` (moved to the shared fixture module; the journey
-//! binary consumes the same definition), and the alarm fixture is a
-//! composition of existing `fixture::` constructors. The settings
-//! bound-Deck mint below is the one named in-member copy — its source
-//! is inline in the legacy capture, and extracting it would churn the
-//! legacy binary for no behaviour gain. The capture frames themselves
-//! are re-declared here as the remount's own work (the walk-in IS the
-//! fixture staging, not a fixture constructor).
+//! binary consumes the same definition), the alarm fixture is a
+//! composition of existing `fixture::` constructors, and every
+//! walk-in, typed precondition set, fixture mint and the settings
+//! request dance live ONCE in `support::legacy_walks` — the `SonarCloud`
+//! new-code duplication gate flagged this member's verbatim copies of
+//! the journey binary's staging (19% > 3%), so both binaries now call
+//! the shared definitions and only the tails genuinely differ (the
+//! chunk-11 plan D3's pixel-ownership law: the compare-or-regen +
+//! sidecar byte-identity tail here, the gap compare-or-regen tail in
+//! the journey binary).
 
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
-use slint::ComponentHandle as _;
-use slint::Model as _;
 use taskboard_ui_slint::UiHandle;
-use taskboard_ui_slint::UiSettings;
 use taskboard_ui_slint::View;
 use taskboard_ui_slint::actions::ActionId;
-use taskboard_ui_slint::keymap::Stroke;
 
 use crate::common::{self, Cell, SurfaceMeta};
 use crate::settle_hooks::SettleHook::Trivial;
 use crate::support;
 use crate::support::driver::{JourneyDriver as _, SlintDriver};
 use crate::support::fixture;
-use crate::support::golden_compare::Rgba8Image;
 
 /// The manifest `state` strings — the committed rows' provenance,
 /// verbatim (`tests/goldens/manifest.toml`), so a regen of a remount
@@ -75,15 +73,9 @@ const REVIEW_WALK_FIXTURE: &str =
 const SETTINGS_FIXTURE: &str = "golden_state_enriched_at + bound Deck connection";
 const ALARM_WINDOW_FIXTURE: &str = "golden_state_enriched_at + add_alarm/deliver_alarm";
 
-/// The alarm window's content-sized stem width: the legacy capture's
-/// mid breakpoint (capture parameter 1000) leaves the window at its
-/// default realized width — 351 px, not the 1000 axis (the #1390 law,
-/// `golden_visuals.rs:2789-2793`). A cell at this width must NOT force
-/// the window size; the sibling breakpoint cells do.
-const ALARM_CONTENT_WIDTH: u32 = 351;
-/// The alarm window's forced height (the legacy capture's breakpoint
-/// staging; the committed PNGs and manifest rows record 64).
-const ALARM_FORCED_HEIGHT: f32 = 64.0;
+// The alarm window's content-sized width / forced height axes are
+// `support::legacy_walks::{ALARM_CONTENT_WIDTH, ALARM_FORCED_HEIGHT}`
+// — the shared staging's constants (the legacy capture's #1390 law).
 
 /// The remount cell rows mint through a macro (the atlas cell-table
 /// precedent: `task_view_cells!`/`tier_s_cells!`): one row per
@@ -321,67 +313,23 @@ fn the_alarm_window_remount_cells_hold() {
 }
 
 /// The action-menu surface's capture job: the two-tier walk-in (the
-/// journeys' idiom — the cursor walks to the FIRST submenu-parent row
-/// and invokes it; the parent index is runtime data, hence a custom
-/// head), then the shared tail.
+/// shared legacy staging's `open_action_menu_tier` — the parent index
+/// is runtime data, hence a custom head), then the shared tail.
 fn capture_action_menu_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
     for cell in ACTION_MENU_CELLS {
         let handle = mount_remount_board(driver);
-        handle.dispatch_action(ActionId::AppMenu);
-        driver.advance_time(0);
-        let entries = handle
-            .window()
-            .global::<taskboard_ui_slint::KeyboardState>()
-            .get_menu_entries();
-        let parent = (0..entries.row_count())
-            .find(|i| entries.row_data(*i).is_some_and(|row| row.submenu))
-            .expect("the root page carries a submenu parent");
-        for _ in 0..parent {
-            handle.dispatch_action(ActionId::MenuNext);
-        }
-        handle.dispatch_action(ActionId::MenuInvoke);
-        driver.advance_time(0);
-        let keyboard = handle
-            .window()
-            .global::<taskboard_ui_slint::KeyboardState>();
-        assert!(
-            keyboard.get_menu_open() && keyboard.get_menu_active_group() >= 0,
-            "typed precondition: the menu's second tier is open"
-        );
-        assert!(
-            keyboard.get_menu_submenu_entries().row_count() > 0,
-            "typed precondition: the submenu model is mounted"
-        );
+        support::legacy_walks::open_action_menu_tier(driver, &handle);
         finish_remount_cell(driver, &handle, cell, ENRICHED_FIXTURE, capture_date, regen);
     }
 }
 
 /// The search-palette surface's capture job: the palette opens and the
-/// query is typed through the `press_stroke` seam (the journeys'
-/// typing idiom), then the shared tail.
+/// query is typed through the `press_stroke` seam (the shared legacy
+/// staging's `open_search_palette`), then the shared tail.
 fn capture_search_palette_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
     for cell in SEARCH_PALETTE_CELLS {
         let handle = mount_remount_board(driver);
-        handle.dispatch_action(ActionId::PaletteSearch);
-        driver.advance_time(0);
-        assert!(
-            handle.window().get_palette_open(),
-            "typed precondition: the palette is open"
-        );
-        for ch in "task".chars() {
-            driver.press_stroke(Stroke {
-                key: ch,
-                ctrl: false,
-                alt: false,
-                shift: false,
-                meta: false,
-            });
-        }
-        driver.advance_time(0);
-        assert!(
-            handle.window().get_palette_model().row_count() > 0,
-            "typed precondition: the query hits the roster"
-        );
+        support::legacy_walks::open_search_palette(driver, &handle);
         finish_remount_cell(driver, &handle, cell, ENRICHED_FIXTURE, capture_date, regen);
     }
 }
@@ -389,103 +337,29 @@ fn capture_search_palette_cells(driver: &mut SlintDriver, capture_date: &str, re
 /// The settings surface's capture job: the bound-Deck fixture, the
 /// connector-carrying `UiSettings`, and the request-lane dance (the
 /// mount's auto-listings answered empty, the Deck refresh answered
-/// with one bound + one free row), then the shared tail. The dance is
-/// the legacy capture's staging verbatim (`golden_visuals.rs:2567-2674`).
-#[allow(clippy::too_many_lines)] // the request/reply dance is the capture's body
+/// with one bound + one free row) — all the shared legacy staging's
+/// definitions (`support::legacy_walks`) — then the shared tail.
 fn capture_settings_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
     for cell in SETTINGS_CELLS {
-        // The settings fixture mint (the chunk-11 plan D2's named
-        // in-member copy: the legacy mint is inline in its capture;
-        // the first live board binds to a Deck remote).
-        let mut state = common::mount_enriched_board();
-        let bound = state
-            .boards
-            .values_mut()
-            .find(|board| !board.deleted && !board.archived)
-            .expect("a live board");
-        bound.remote = Some(taskboard_domain::RemoteBoardBinding {
-            board: taskboard_domain::RemoteBoardId::deck(900),
-            connector: taskboard_domain::ConnectorId::from("nextcloud"),
-        });
-        let state = Arc::new(ArcSwap::from_pointee(state));
+        let state = Arc::new(ArcSwap::from_pointee(
+            support::legacy_walks::bound_deck_enriched_state(),
+        ));
         let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&state));
         let (requests_tx, mut requests_rx) = tokio::sync::mpsc::channel(16);
-        let settings = UiSettings {
-            clock: Some(fixture::PINNED_NOW),
-            connectors: ["nextcloud", "legacy"]
-                .into_iter()
-                .map(|name| taskboard_ui_slint::requests::ConnectorInfo {
-                    name: name.into(),
-                    server_url: format!("https://{name}.example"),
-                    username: "alice".into(),
-                    backend: taskboard_ui_slint::requests::ConnectorBackend::Nextcloud,
-                })
-                .collect(),
-            ..UiSettings::default()
-        };
         let handle = taskboard_ui_slint::mount(
             Arc::clone(&state),
             common::dummy_signals(),
             common::dummy_system(),
             commands,
             requests_tx,
-            settings,
+            support::legacy_walks::connector_settings(),
             support::health::detached_health(),
             support::health::detached_audio(),
             None,
         )
         .expect("mount succeeds on the testing backend");
         driver.bind(&handle);
-        // The mount's auto-listings: answered empty, lane drained.
-        while let Ok(request) = requests_rx.try_recv() {
-            let taskboard_ui_slint::requests::UiRequest::ListRemoteBoards { reply, .. } = request
-            else {
-                panic!("the mount routed only auto-lists");
-            };
-            reply.send(Ok(Vec::new())).expect("the reply lane is alive");
-        }
-        handle.drain_auto_listings();
-        handle.dispatch_action(ActionId::AppSettings);
-        driver.advance_time(0);
-        assert_eq!(
-            handle.window().get_current_view(),
-            View::Settings,
-            "typed precondition: the settings view is mounted"
-        );
-        // The Deck connector's refresh, answered with one bound and one
-        // free remote row (the connection card's populated state).
-        let items = handle
-            .window()
-            .global::<taskboard_ui_slint::SettingsModel>()
-            .get_connection_items();
-        let deck = (0..items.row_count())
-            .find(|&i| {
-                items.row_data(i).is_some_and(|item| {
-                    item.kind == taskboard_ui_slint::ConnectionItemKind::Deck
-                        && item.title == "nextcloud"
-                })
-            })
-            .expect("the connector's Deck row renders");
-        handle
-            .window()
-            .invoke_settings_refresh_clicked(i32::try_from(deck).expect("the row index fits"));
-        let Ok(taskboard_ui_slint::requests::UiRequest::ListRemoteBoards { reply, .. }) =
-            requests_rx.try_recv()
-        else {
-            panic!("the refresh routed a listing");
-        };
-        let remote_rows = [("server board", 900_u64)]
-            .into_iter()
-            .map(|(title, id)| taskboard_ui_slint::requests::RemoteBoardRow {
-                remote_id: taskboard_domain::RemoteBoardId::deck(id),
-                title: title.to_owned(),
-            })
-            .collect();
-        reply
-            .send(Ok(remote_rows))
-            .expect("the reply lane is alive");
-        handle.drain_setting_replies();
-        driver.advance_time(0);
+        support::legacy_walks::settings_request_dance(driver, &handle, &mut requests_rx);
         finish_remount_cell(driver, &handle, cell, SETTINGS_FIXTURE, capture_date, regen);
     }
 }
@@ -502,20 +376,13 @@ fn capture_alarm_window_cells(driver: &mut SlintDriver, capture_date: &str, rege
 }
 
 /// One alarm cell's job (deliberately not a `capture_*` fn — the
-/// settle guard's bijection keys the per-surface jobs).
+/// settle guard's bijection keys the per-surface jobs). The alarm
+/// fixture mint and the window staging are the shared legacy
+/// staging's definitions (`support::legacy_walks`); the snapshot head
+/// is the atlas' shared custom-window helper (`common`), and the tail
+/// is this member's own (the cell write / sidecar byte-identity).
 fn run_alarm_window_cell(driver: &mut SlintDriver, cell: &Cell, capture_date: &str, regen: bool) {
-    // The alarm fixture: the enriched state plus one Alarm-rung alarm
-    // delivered 30 minutes before the pin (the presentation filter's
-    // awaiting set) — a composition of existing fixture constructors.
-    let mut state = common::mount_enriched_board();
-    let fired = fixture::PINNED_NOW - chrono::TimeDelta::try_minutes(30).expect("30 minutes");
-    let alarm = fixture::add_alarm_with_rung(
-        &mut state,
-        "tea is ready",
-        fired,
-        taskboard_domain::Insistence::Alarm,
-    );
-    fixture::deliver_alarm(&mut state, alarm, fired);
+    let state = support::legacy_walks::alarm_board_state();
     // The font registration rides the app window's mount.
     let app_state = Arc::new(ArcSwap::from_pointee(common::mount_enriched_board()));
     let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&app_state));
@@ -532,59 +399,17 @@ fn run_alarm_window_cell(driver: &mut SlintDriver, cell: &Cell, capture_date: &s
         None,
     )
     .expect("mount succeeds on the testing backend");
-    let defaults = state.settings.reminder_defaults();
-    let calendar = state
-        .settings
-        .day_calendar(taskboard_ui_slint::UiSettings::default().boot_offset);
-    let alarm_rows = taskboard_ui_slint::presentation::alarm_window_rows(
-        &state,
-        &defaults,
-        calendar,
-        fixture::PINNED_NOW,
-    );
-    assert!(
-        !alarm_rows.is_empty(),
-        "typed precondition: the alarm has an awaiting row"
-    );
-    let window = taskboard_ui_slint::AlarmWindow::new()
-        .expect("the alarm window instantiates on the testing backend");
-    let model: Vec<taskboard_ui_slint::AlarmRowModel> = alarm_rows
-        .iter()
-        .map(|row| taskboard_ui_slint::AlarmRowModel {
-            title: row.title.clone().into(),
-            phrase: taskboard_ui_slint::presentation::notification_phrase(
-                row.occurrence,
-                fixture::PINNED_NOW,
-            )
-            .into(),
-        })
-        .collect();
-    window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
-    window.show().expect("show on the testing platform");
+    let window = support::legacy_walks::stage_alarm_window(&state);
     // The breakpoint cells widen the content-sized window with the
     // same rows (the forced height is the legacy capture's staging);
     // the content-sized cell opens at the window's default (the #1390
     // law — its stem records the realized 351).
-    if cell.width != ALARM_CONTENT_WIDTH {
-        #[allow(clippy::cast_precision_loss)] // UI-scale px values
-        let width = cell.width as f32;
-        window
-            .window()
-            .set_size(slint::LogicalSize::new(width, ALARM_FORCED_HEIGHT));
+    if cell.width != support::legacy_walks::ALARM_CONTENT_WIDTH {
+        support::legacy_walks::force_alarm_window_size(&window, cell.width);
     }
     driver.advance_time(0);
-    let buffer = window.window().take_snapshot().expect(
-        "the software renderer captures the alarm window \
-         (renderer-presence contract)",
-    );
-    let snapshot = Rgba8Image::new(buffer.width(), buffer.height(), buffer.as_bytes().to_vec());
-    assert_eq!(
-        (snapshot.width, snapshot.height),
-        (cell.width, cell.height),
-        "renderer-presence contract at {}: the alarm window realizes the \
-         committed axes",
-        cell.name
-    );
+    let snapshot =
+        common::snapshot_with_presence_assert(&window, cell.name, cell.width, cell.height);
     let rows = support::atlas_dump::dump_sorted(&window);
     assert!(
         !rows.is_empty(),
