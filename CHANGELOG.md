@@ -174,8 +174,17 @@ the engine loop (#2011).**
   with ties-to-import; offline is the landed store-and-forward
   posture). New CLI verb `config adopt <key>` takes a fleet value per
   setting by dropping the local override, and `config facts` grows the
-  roam-set's typed posture rows. Schema and wire format unchanged; the
-  divergence badge/banner UI follows in the UI chunk.
+  roam-set's typed posture rows. Schema and wire format unchanged. The
+  desktop settings view now surfaces the divergence: each roam-set row
+  folds its typed posture into a badge (quiet when local-only or
+  converged; "fleet" when the fleet's value runs; "local: <value>"
+  with the fleet value and a per-key Adopt pick where the values
+  differ, disabled on env-locked rows), a pinned banner counts the
+  differing keys with one "Next differing" button that scrolls to and
+  focuses the next differing setting in a wrapping ring, and adopting
+  re-renders the row to the fleet posture through the existing
+  request lane (the kiosk renders none of it — the merge still
+  applies there).
 
 ### Changed
 
