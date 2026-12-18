@@ -1,0 +1,590 @@
+# harness-generated; do not edit (the regen pass owns this file)
+name = "settings-1.0-1500"
+axes = { scale = 1.0, width = 1500, height = 900 }
+window = { logical-width = 1500.0, logical-height = 900.0 }
+reachable = true
+capture = "2026-12-18"
+
+[[element]]
+id = ""
+label = "App password"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 345.000, w = 96.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "App password"
+role = "TextInput"
+type = "TextField"
+rect = { x = 140.000, y = 345.000, w = 1344.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Backend"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 16.000, y = 206.000, w = 1468.000, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Connections"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 169.000, w = 1468.000, h = 25.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Deck"
+role = "Text"
+type = "RoleText"
+rect = { x = 48.000, y = 687.000, w = 64.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Files"
+role = "Text"
+type = "RoleText"
+rect = { x = 48.000, y = 500.000, w = 64.000, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Files"
+role = "Text"
+type = "RoleText"
+rect = { x = 980.000, y = 565.000, w = 64.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Files"
+role = "Text"
+type = "RoleText"
+rect = { x = 1008.000, y = 626.000, w = 64.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Files sync"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 120.000, y = 500.000, w = 406.667, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Idle"
+role = "Text"
+type = "RoleText"
+rect = { x = 39.000, y = 881.000, w = 21.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "No Sync · Local Only"
+role = "Text"
+type = "Badge"
+rect = { x = 1127.000, y = 626.000, w = 118.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "No Sync · Local Only"
+role = "Text"
+type = "RoleText"
+rect = { x = 1131.000, y = 626.000, w = 110.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Poll cadence (seconds)"
+role = "Text"
+type = "RoleText"
+rect = { x = 534.667, y = 500.000, w = 156.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Poll cadence (seconds)"
+role = "TextInput"
+type = "TextField"
+rect = { x = 718.667, y = 500.000, w = 757.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Refresh to list the boards on this server."
+role = "Text"
+type = "RoleText"
+rect = { x = 48.000, y = 724.000, w = 1428.000, h = 23.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Server"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 255.000, w = 64.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Server"
+role = "TextInput"
+type = "TextField"
+rect = { x = 108.000, y = 255.000, w = 1376.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Settings"
+role = "Region"
+type = "SettingsView"
+rect = { x = 0.000, y = 64.000, w = 1500.000, h = 813.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Settings"
+role = "Text"
+type = "RoleText"
+rect = { x = 56.000, y = 80.000, w = 1428.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Synced via this Connection"
+role = "Text"
+type = "Badge"
+rect = { x = 1085.000, y = 565.000, w = 154.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Synced via this Connection"
+role = "Text"
+type = "RoleText"
+rect = { x = 1089.000, y = 565.000, w = 146.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Username"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 300.000, w = 69.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Username"
+role = "TextInput"
+type = "TextField"
+rect = { x = 113.000, y = 300.000, w = 1371.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "alice @ https://legacy.example"
+role = "Text"
+type = "RoleText"
+rect = { x = 40.000, y = 828.000, w = 1354.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "alice @ https://nextcloud.example"
+role = "Text"
+type = "RoleText"
+rect = { x = 40.000, y = 439.000, w = 1354.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "board"
+role = "Text"
+type = "RoleText"
+rect = { x = 1080.000, y = 626.000, w = 39.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "dev"
+role = "Text"
+type = "RoleText"
+rect = { x = 1052.000, y = 565.000, w = 25.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "dev"
+role = "Text"
+type = "RoleText"
+rect = { x = 1317.000, y = 767.000, w = 64.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 466.750, y = 8.000, w = 12.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 783.500, y = 8.000, w = 12.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 466.750, y = 9.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 783.500, y = 9.500, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "0"
+role = "Text"
+type = "RoleText"
+rect = { x = 482.750, y = 8.000, w = 276.750, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "task-1 · 12m"
+role = "Text"
+type = "RoleText"
+rect = { x = 799.500, y = 8.000, w = 335.750, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::status"
+label = ""
+role = "None"
+type = "StatusBar"
+rect = { x = 0.000, y = 877.000, w = 1500.000, h = 23.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::toolbar"
+label = ""
+role = "None"
+type = "Toolbar"
+rect = { x = 0.000, y = 0.000, w = 1500.000, h = 64.000 }
+opacity = 1.000
+
+[[element]]
+id = "Dropdown::field-text"
+label = "Publish a local board…"
+role = "Text"
+type = "RoleText"
+rect = { x = 761.000, y = 687.000, w = 695.000, h = 25.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledField::help-tip"
+label = ""
+role = "None"
+type = "InfoTip"
+rect = { x = 88.000, y = 255.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledField::help-tip"
+label = ""
+role = "None"
+type = "InfoTip"
+rect = { x = 93.000, y = 300.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledField::help-tip"
+label = ""
+role = "None"
+type = "InfoTip"
+rect = { x = 120.000, y = 345.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledField::help-tip"
+label = ""
+role = "None"
+type = "InfoTip"
+rect = { x = 698.667, y = 500.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 18.000, y = 208.000, w = 1464.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 122.000, y = 502.000, w = 402.667, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 335.750, y = 10.000, w = 113.000, h = 44.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Board"
+role = "Text"
+type = "RoleText"
+rect = { x = 343.750, y = 18.000, w = 40.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Nextcloud"
+role = "Text"
+type = "RoleText"
+rect = { x = 26.000, y = 216.000, w = 712.500, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Off"
+role = "Text"
+type = "RoleText"
+rect = { x = 330.333, y = 510.000, w = 186.333, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "On"
+role = "Text"
+type = "RoleText"
+rect = { x = 130.000, y = 510.000, w = 184.333, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Standalone"
+role = "Text"
+type = "RoleText"
+rect = { x = 754.500, y = 216.000, w = 719.500, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Today"
+role = "Text"
+type = "RoleText"
+rect = { x = 399.750, y = 18.000, w = 41.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "SettingsView::back"
+label = ""
+role = "None"
+type = "IconButton"
+rect = { x = 16.000, y = 80.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SettingsView::deck-publish-picker"
+label = ""
+role = "None"
+type = "SettingsPicker"
+rect = { x = 749.000, y = 687.000, w = 727.000, h = 25.000 }
+opacity = 1.000
+
+[[element]]
+id = "SettingsView::flick"
+label = ""
+role = "None"
+type = "Flickable"
+rect = { x = 16.000, y = 169.000, w = 1468.000, h = 692.000 }
+opacity = 1.000
+
+[[element]]
+id = "SettingsView::help-rows"
+label = ""
+role = "None"
+type = "InfoTip"
+rect = { x = 1464.000, y = 439.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "SettingsView::help-rows"
+label = ""
+role = "None"
+type = "InfoTip"
+rect = { x = 1464.000, y = 828.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "SettingsView::password-field"
+label = ""
+role = "None"
+type = "LabeledField"
+rect = { x = 16.000, y = 345.000, w = 1468.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "SettingsView::status-line"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 16.000, y = 124.000, w = 1468.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "SettingsView::status-text"
+label = "Working…"
+role = "Text"
+type = "RoleText"
+rect = { x = 32.000, y = 124.000, w = 1452.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::eye-button"
+label = "Reveal"
+role = "Button"
+type = "Rectangle"
+rect = { x = 1448.000, y = 345.500, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 116.000, y = 255.000, w = 1360.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 121.000, y = 300.000, w = 1355.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 148.000, y = 345.000, w = 1328.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 726.667, y = 500.000, w = 741.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "90"
+role = "Text"
+type = "RoleText"
+rect = { x = 726.667, y = 508.000, w = 18.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "alice"
+role = "Text"
+type = "RoleText"
+rect = { x = 121.000, y = 308.000, w = 31.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "https://cloud.example.com"
+role = "Text"
+type = "RoleText"
+rect = { x = 116.000, y = 263.000, w = 177.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "paste the app password"
+role = "Text"
+type = "RoleText"
+rect = { x = 148.000, y = 353.000, w = 159.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::inbox-chip"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 462.750, y = 8.000, w = 300.750, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::menu-button"
+label = ""
+role = "None"
+type = "IconButton"
+rect = { x = 1452.000, y = 8.000, w = 32.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::pill-stop"
+label = "Stop tracking"
+role = "Button"
+type = "TouchArea"
+rect = { x = 1139.250, y = 8.000, w = 300.750, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::title-text"
+label = "dev"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 8.000, w = 305.750, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::tracking-pill"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 775.500, y = 8.000, w = 363.750, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::view-switcher"
+label = "View"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 333.750, y = 8.000, w = 117.000, h = 48.000 }
+opacity = 1.000
