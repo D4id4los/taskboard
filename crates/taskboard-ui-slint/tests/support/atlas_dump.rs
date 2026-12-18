@@ -19,8 +19,10 @@ use std::path::Path;
 /// The #1462 interactive minimum in design-logical px: the app
 /// window's `min-width: 480px * base-scale` / `min-height: 400px *
 /// base-scale` law, read as width/scale ≥ 480 and height/scale ≥ 400.
-const MIN_LOGICAL_WIDTH: f32 = 480.0;
-const MIN_LOGICAL_HEIGHT: f32 = 400.0;
+/// `pub` so the corpus assertions re-prove the reachability law from
+/// the same constants the writer used, never a copied literal.
+pub const MIN_LOGICAL_WIDTH: f32 = 480.0;
+pub const MIN_LOGICAL_HEIGHT: f32 = 400.0;
 
 /// A capture cell's axis triple (the manifest header's #1462
 /// semantics): the app's own base-scale multiplier and the window's

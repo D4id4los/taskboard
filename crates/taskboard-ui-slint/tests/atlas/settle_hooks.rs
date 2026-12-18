@@ -45,6 +45,15 @@ pub const SETTLE_HOOKS: &[(&str, SettleHook)] = &[
     ("capture_habit_history_cell", SettleHook::Trivial),
     ("capture_stack_view_cell", SettleHook::Trivial),
     ("capture_catalogue_cells", SettleHook::Trivial),
+    // The wave-1 legacy remount (#1879, chunk 11): all seven surfaces
+    // settle trivially — none runs an extent-report pipeline.
+    ("capture_capture_overlay_cells", SettleHook::Trivial),
+    ("capture_plan_next_day_cells", SettleHook::Trivial),
+    ("capture_review_walk_cells", SettleHook::Trivial),
+    ("capture_action_menu_cells", SettleHook::Trivial),
+    ("capture_search_palette_cells", SettleHook::Trivial),
+    ("capture_settings_cells", SettleHook::Trivial),
+    ("capture_alarm_window_cells", SettleHook::Trivial),
 ];
 
 /// The settle dispatcher (the table's law in execution): a

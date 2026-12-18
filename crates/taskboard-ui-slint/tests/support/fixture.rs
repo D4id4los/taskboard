@@ -1071,3 +1071,113 @@ pub fn empty_board_state() -> AppState {
     );
     state
 }
+
+/// D8 — the review-walk overlay fixture: the deliberate-due variant
+/// the walk journeys use (the reflection pin cleared, an Inbox board
+/// with triage rows, `task0` scheduled inside yesterday's window so
+/// the Day walk carries a row). Phrase stability: the carry stamp is
+/// midnight/calendar-aligned off [`PINNED_NOW`], the pass's clock
+/// frozen at the same instant. Moved here from the golden-visuals
+/// binary for the #1879 atlas remount (Decision 26.11) — one fixture
+/// definition, both binaries consume it (the chunk-11 plan D2: no
+/// duplicated fixture source).
+#[must_use]
+pub fn walk_golden_state() -> AppState {
+    let (fixture, mut state) = golden_state_at(PINNED_NOW);
+    // The surfacing card cleared (the pin law's deliberate due shape).
+    state.reflection.entries.clear();
+    let inbox_board = BoardId::from_uuid(uuid::Uuid::from_u128(0x1900));
+    let mut inbox = Board {
+        id: inbox_board,
+        remote: None,
+        title: "Inbox".to_owned(),
+        color: Color::new(""),
+        archived: false,
+        deleted: false,
+        clocks: BoardClocks {
+            title: BoardClocks::epoch(),
+            color: BoardClocks::epoch(),
+            archived: BoardClocks::epoch(),
+            deleted: BoardClocks::epoch(),
+        },
+        authors: taskboard_domain::entities::BoardAuthors::default(),
+        remote_seen: None,
+    };
+    inbox.id = inbox_board;
+    state.boards.insert(inbox_board, inbox);
+    let inbox_stack = StackId::from_uuid(uuid::Uuid::from_u128(0x1901));
+    state.stacks.insert(
+        inbox_stack,
+        Stack {
+            id: inbox_stack,
+            remote: None,
+            board: inbox_board,
+            title: "Inbox".to_owned(),
+            order: 0,
+            archived: false,
+            deleted: false,
+            clocks: StackClocks {
+                title: BoardClocks::epoch(),
+                order: BoardClocks::epoch(),
+                deleted: BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::StackAuthors::default(),
+            remote_seen: None,
+        },
+    );
+    for (i, title) in ["triage-me", "triage-me-too"].into_iter().enumerate() {
+        let id = TaskId::from_uuid(uuid::Uuid::from_u128(
+            u128::try_from(0x1902 + i).unwrap_or(0),
+        ));
+        let mut triage = Task {
+            id,
+            remote: None,
+            title: title.to_owned(),
+            description: String::new(),
+            duedate: None,
+            scheduled: None,
+            done: None,
+            stack: inbox_stack,
+            order: 0,
+            label_memberships: std::collections::BTreeMap::new(),
+            effort: None,
+            importance: None,
+            urgency: None,
+            recur: None,
+            kind: taskboard_domain::entities::TaskKind::Standard,
+            archived: false,
+            deleted: false,
+            clocks: TaskClocks {
+                title: BoardClocks::epoch(),
+                description: BoardClocks::epoch(),
+                duedate: BoardClocks::epoch(),
+                scheduled: BoardClocks::epoch(),
+                done: BoardClocks::epoch(),
+                position: BoardClocks::epoch(),
+                effort: BoardClocks::epoch(),
+                importance: BoardClocks::epoch(),
+                urgency: BoardClocks::epoch(),
+                recur: BoardClocks::epoch(),
+                kind: BoardClocks::epoch(),
+                archived: BoardClocks::epoch(),
+                deleted: BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::TaskAuthors::default(),
+            remote_seen: None,
+            remote_baseline: None,
+        };
+        // The carry anchor: task0 scheduled inside yesterday's window
+        // (the walk journeys' midnight-aligned convention).
+        if i == 0 {
+            let calendar = harness_calendar();
+            let yesterday = calendar.today(PINNED_NOW).pred_opt().expect("yesterday");
+            triage.scheduled = Some(calendar.instant(
+                yesterday,
+                chrono::NaiveTime::from_hms_opt(9, 0, 0).expect("9:00"),
+            ));
+        }
+        state.tasks.insert(id, triage);
+    }
+    let _ = fixture;
+    state
+}

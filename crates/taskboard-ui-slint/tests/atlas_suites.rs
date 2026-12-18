@@ -34,6 +34,8 @@ mod catalogue;
 mod common;
 #[path = "atlas/harness_selftest.rs"]
 mod harness_selftest;
+#[path = "atlas/legacy_remount.rs"]
+mod legacy_remount;
 #[path = "atlas/primary.rs"]
 mod primary;
 #[path = "atlas/settle_hooks.rs"]
