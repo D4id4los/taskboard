@@ -1659,7 +1659,7 @@ mod tests {
             for key in dotted {
                 assert!(
                     editor_keys.contains(key),
-                    "{name}'s dotted key {key} has no editor seam — a                      roamer cannot land read-only (Decision 24)"
+                    "{name}'s dotted key {key} has no editor seam — a roamer cannot land read-only (Decision 24)"
                 );
             }
         }
