@@ -246,11 +246,77 @@ fn every_atlas_surface_cell_commits_a_reachable_sidecar_pair() {
     ]);
 }
 
-/// The shared corpus-assertion body (one definition — the two named
+/// T-5 (the chunk-11 sibling, Decision 26.11 #1879): every wave-1
+/// legacy remount cell commits BOTH halves of its pair, with the
+/// reachability law AS COMPUTED (the chunk-11 plan D5): the alarm
+/// window's content-sized stems (351×64, and the forced 600×64 /
+/// 1500×64 breakpoint staging) sit below the #1462 interactive
+/// minimum and record `reachable = false` honestly — the writer's own
+/// arithmetic, re-proven per cell from the same constants. Everything
+/// else under the shared law: PNG present, sidecar parses, name, axes,
+/// the design-logical window computed here, byte-identity, hook
+/// agreement.
+#[test]
+fn every_atlas_remount_cell_commits_a_sidecar_pair() {
+    every_cell_pair_table_commits_under(
+        [
+            (
+                "capture_capture_overlay_cells",
+                crate::legacy_remount::CAPTURE_OVERLAY_CELLS,
+            ),
+            (
+                "capture_plan_next_day_cells",
+                crate::legacy_remount::PLAN_NEXT_DAY_CELLS,
+            ),
+            (
+                "capture_review_walk_cells",
+                crate::legacy_remount::REVIEW_WALK_CELLS,
+            ),
+            (
+                "capture_action_menu_cells",
+                crate::legacy_remount::ACTION_MENU_CELLS,
+            ),
+            (
+                "capture_search_palette_cells",
+                crate::legacy_remount::SEARCH_PALETTE_CELLS,
+            ),
+            (
+                "capture_settings_cells",
+                crate::legacy_remount::SETTINGS_CELLS,
+            ),
+            (
+                "capture_alarm_window_cells",
+                crate::legacy_remount::ALARM_WINDOW_CELLS,
+            ),
+        ],
+        ReachableLaw::AsComputed,
+    );
+}
+
+/// The reachability law a corpus assertion pins (the chunk-11 plan
+/// D5): `PinnedTrue` keeps the primary/Tier-S sub-grid law — those
+/// cells are reachable by construction (the absent unreachable cells
+/// ARE the enforcement). `AsComputed` pins the #1462 arithmetic
+/// itself, so a sub-minimum window records `reachable = false`
+/// honestly instead of failing the pair assertion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReachableLaw {
+    PinnedTrue,
+    AsComputed,
+}
+
+/// The shared corpus-assertion body (one definition — the three named
 /// tests above are its entry points, the duplication-gate law): the
 /// per-cell half-pair verification of the `(capture fn, cell table)`
 /// pairs.
 fn every_cell_pair_table_commits<const N: usize>(pairs: [(&str, &'static [Cell]); N]) {
+    every_cell_pair_table_commits_under(pairs, ReachableLaw::PinnedTrue);
+}
+
+fn every_cell_pair_table_commits_under<const N: usize>(
+    pairs: [(&str, &'static [Cell]); N],
+    law: ReachableLaw,
+) {
     let goldens = goldens_dir();
     for (capture_fn, cells) in pairs {
         let table_hook = settle_hook_of(capture_fn);
@@ -266,17 +332,7 @@ fn every_cell_pair_table_commits<const N: usize>(pairs: [(&str, &'static [Cell])
             let sidecar = support::atlas_dump::read_sidecar(&sidecar_path)
                 .unwrap_or_else(|error| panic!("sidecar {} parses: {error:?}", cell.name));
             assert_eq!(sidecar.name, cell.name, "the sidecar names its cell");
-            assert!(
-                sidecar.reachable,
-                "atlas cell {} records reachable = true",
-                cell.name
-            );
             let expected_axes = cell_axes(cell);
-            assert_eq!(
-                sidecar.axes, expected_axes,
-                "sidecar {} axes equal the cell's (scale, width, height)",
-                cell.name
-            );
             // The design-logical window, computed here from the cell —
             // never copied from the sidecar's own header. The header
             // records it at the renderer's one-place contract
@@ -290,6 +346,27 @@ fn every_cell_pair_table_commits<const N: usize>(pairs: [(&str, &'static [Cell])
             let (logical_width, logical_height) = (
                 cell.width as f32 / expected_axes.scale,
                 cell.height as f32 / expected_axes.scale,
+            );
+            match law {
+                ReachableLaw::PinnedTrue => assert!(
+                    sidecar.reachable,
+                    "atlas cell {} records reachable = true",
+                    cell.name
+                ),
+                ReachableLaw::AsComputed => {
+                    let computed = logical_width >= support::atlas_dump::MIN_LOGICAL_WIDTH
+                        && logical_height >= support::atlas_dump::MIN_LOGICAL_HEIGHT;
+                    assert_eq!(
+                        sidecar.reachable, computed,
+                        "atlas cell {} records the #1462 reachability arithmetic as computed",
+                        cell.name
+                    );
+                }
+            }
+            assert_eq!(
+                sidecar.axes, expected_axes,
+                "sidecar {} axes equal the cell's (scale, width, height)",
+                cell.name
             );
             #[allow(clippy::float_cmp)] // exact: the same 1-place round trip the writer ran
             {

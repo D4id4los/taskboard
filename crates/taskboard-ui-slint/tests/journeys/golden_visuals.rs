@@ -1957,7 +1957,6 @@ fn the_review_ledger_golden_holds() {
 
 use slint::ComponentHandle as _;
 use slint::Model as _;
-use taskboard_domain::Color;
 use taskboard_ui_slint::View;
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::keymap::Stroke;
@@ -2296,119 +2295,13 @@ fn the_plan_next_day_goldens_hold_across_the_breakpoints() {
     assert_regen_marker();
 }
 
-/// D8 — the review-walk overlay: the deliberate-due variant the walk
-/// journeys use (the reflection pin cleared, an Inbox board with
-/// triage rows, `task0` scheduled inside yesterday's window so the
-/// Day walk carries a row), walk open over the board. Phrase
-/// stability: the carry stamp is midnight/calendar-aligned off
-/// `fixture::PINNED_NOW`, the pass's clock frozen at the same instant.
-fn walk_golden_state() -> taskboard_domain::AppState {
-    let (fixture, mut state) = fixture::golden_state_at(fixture::PINNED_NOW);
-    // The surfacing card cleared (the pin law's deliberate due shape).
-    state.reflection.entries.clear();
-    let inbox_board = taskboard_domain::BoardId::from_uuid(uuid::Uuid::from_u128(0x1900));
-    let mut inbox = taskboard_domain::Board {
-        id: inbox_board,
-        remote: None,
-        title: "Inbox".to_owned(),
-        color: Color::new(""),
-        archived: false,
-        deleted: false,
-        clocks: taskboard_domain::BoardClocks {
-            title: taskboard_domain::BoardClocks::epoch(),
-            color: taskboard_domain::BoardClocks::epoch(),
-            archived: taskboard_domain::BoardClocks::epoch(),
-            deleted: taskboard_domain::BoardClocks::epoch(),
-        },
-        authors: taskboard_domain::entities::BoardAuthors::default(),
-        remote_seen: None,
-    };
-    inbox.id = inbox_board;
-    state.boards.insert(inbox_board, inbox);
-    let inbox_stack = taskboard_domain::StackId::from_uuid(uuid::Uuid::from_u128(0x1901));
-    state.stacks.insert(
-        inbox_stack,
-        taskboard_domain::Stack {
-            id: inbox_stack,
-            remote: None,
-            board: inbox_board,
-            title: "Inbox".to_owned(),
-            order: 0,
-            archived: false,
-            deleted: false,
-            clocks: taskboard_domain::StackClocks {
-                title: taskboard_domain::BoardClocks::epoch(),
-                order: taskboard_domain::BoardClocks::epoch(),
-                deleted: taskboard_domain::BoardClocks::epoch(),
-            },
-            authors: taskboard_domain::entities::StackAuthors::default(),
-            remote_seen: None,
-        },
-    );
-    for (i, title) in ["triage-me", "triage-me-too"].into_iter().enumerate() {
-        let id = taskboard_domain::TaskId::from_uuid(uuid::Uuid::from_u128(
-            u128::try_from(0x1902 + i).unwrap_or(0),
-        ));
-        let mut triage = taskboard_domain::Task {
-            id,
-            remote: None,
-            title: title.to_owned(),
-            description: String::new(),
-            duedate: None,
-            scheduled: None,
-            done: None,
-            stack: inbox_stack,
-            order: 0,
-            label_memberships: std::collections::BTreeMap::new(),
-            effort: None,
-            importance: None,
-            urgency: None,
-            recur: None,
-            kind: taskboard_domain::entities::TaskKind::Standard,
-            archived: false,
-            deleted: false,
-            clocks: taskboard_domain::TaskClocks {
-                title: taskboard_domain::BoardClocks::epoch(),
-                description: taskboard_domain::BoardClocks::epoch(),
-                duedate: taskboard_domain::BoardClocks::epoch(),
-                scheduled: taskboard_domain::BoardClocks::epoch(),
-                done: taskboard_domain::BoardClocks::epoch(),
-                position: taskboard_domain::BoardClocks::epoch(),
-                effort: taskboard_domain::BoardClocks::epoch(),
-                importance: taskboard_domain::BoardClocks::epoch(),
-                urgency: taskboard_domain::BoardClocks::epoch(),
-                recur: taskboard_domain::BoardClocks::epoch(),
-                kind: taskboard_domain::BoardClocks::epoch(),
-                archived: taskboard_domain::BoardClocks::epoch(),
-                deleted: taskboard_domain::BoardClocks::epoch(),
-            },
-            authors: taskboard_domain::entities::TaskAuthors::default(),
-            remote_seen: None,
-            remote_baseline: None,
-        };
-        // The carry anchor: task0 scheduled inside yesterday's window
-        // (the walk journeys' midnight-aligned convention).
-        if i == 0 {
-            let calendar = fixture::harness_calendar();
-            let yesterday = calendar
-                .today(fixture::PINNED_NOW)
-                .pred_opt()
-                .expect("yesterday");
-            triage.scheduled = Some(calendar.instant(
-                yesterday,
-                chrono::NaiveTime::from_hms_opt(9, 0, 0).expect("9:00"),
-            ));
-        }
-        state.tasks.insert(id, triage);
-    }
-    let _ = fixture;
-    state
-}
-
 /// D8's capture: the walk overlay (guidance + inbox stage) over the
 /// deliberate-due fixture.
 fn capture_review_walk(driver: &mut SlintDriver, width: u32, regen: bool) {
-    let state = Arc::new(ArcSwap::from_pointee(walk_golden_state()));
+    // The walk fixture lives in the shared fixture module (the #1879
+    // atlas remount consumes the same definition — one fixture source,
+    // both binaries).
+    let state = Arc::new(ArcSwap::from_pointee(fixture::walk_golden_state()));
     capture_golden(
         driver,
         state,
