@@ -1,0 +1,62 @@
+# harness-generated; do not edit (the regen pass owns this file)
+name = "alarm-window-1.0-351"
+axes = { scale = 1.0, width = 351, height = 64 }
+window = { logical-width = 351.0, logical-height = 64.0 }
+reachable = false
+capture = "2026-12-18"
+
+[[element]]
+id = ""
+label = "fired 30m ago"
+role = "Text"
+type = "RoleText"
+rect = { x = 109.000, y = 28.000, w = 98.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "tea is ready"
+role = "Text"
+type = "RoleText"
+rect = { x = 24.000, y = 28.000, w = 77.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = "AlarmWindow::drag-strip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 16.000, y = 8.000, w = 319.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
+id = "AlarmWindow::grip-dot"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 168.500, y = 8.000, w = 2.000, h = 2.000 }
+opacity = 1.000
+
+[[element]]
+id = "AlarmWindow::grip-dot"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 174.500, y = 8.000, w = 2.000, h = 2.000 }
+opacity = 1.000
+
+[[element]]
+id = "AlarmWindow::grip-dot"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 180.500, y = 8.000, w = 2.000, h = 2.000 }
+opacity = 1.000
+
+[[element]]
+id = "AlarmWindow::row-info"
+label = ""
+role = "None"
+type = "ListRow"
+rect = { x = 16.000, y = 24.000, w = 199.000, h = 32.000 }
+opacity = 1.000
