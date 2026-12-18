@@ -948,6 +948,14 @@ impl Adapter {
                 offset: self.day_start.1,
             };
             let today = day.today(now);
+            // B3b (the modality rule, #1254; Decision 28, #1990): an
+            // armed independent popover closes before the dialog
+            // mounts — the export dialog's shape (the mask-less
+            // setter/pause are the live victims; the quota arm is
+            // defensive — its own total mask already blocks every
+            // chord). The refusal branch settles nothing: with no
+            // dialog mounting, nothing becomes exclusive.
+            self.settle_sibling_popovers(window, None);
             let outcomes = self.view_state.open_habit_history(habit, today);
             self.apply_outcomes(window, &outcomes);
             self.finish_mutation(window);

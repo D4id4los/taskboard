@@ -701,12 +701,12 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          focus overlay, review walk) settle it away before mounting \
          (the us4_s2 journey pins the legs)",
     ),
-    // The untabulated popover × dialog pairs (Decision 27, #1825):
-    // the export dialog's opener settles (the B3b family above), the
-    // history dialog's opener does NOT — its Today-bound chord rides
-    // the plain chain the mask-less popovers keep, so the co-open
-    // route is live and the table records it, per option A's honest
-    // inventory.
+    // The popover × dialog pairs: Decision 27 (#1825) tabulated the
+    // export dialog's settled pair (the B3b family above) and, per
+    // option A's honest inventory, recorded the history dialog's
+    // settle-less opener as `StackedAccepted`; Decision 28 (#1990)
+    // joined the history opener to the settle family and flipped
+    // those two rows below.
     (
         "habits-pause",
         "export-dialog",
@@ -721,28 +721,30 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     (
         "timer-setter",
         "habit-history",
-        "StackedAccepted",
-        "the history dialog's opener runs NO settle \
-         (open_habit_history_from_subject sits outside the B3b \
-         settle family), and its Today-bound Ctrl+Shift+i chord \
-         (presets' Today row) resolves over the mask-less setter's \
-         plain chain while the panel's open grab is the \
-         setter-scope FocusScope, not a text field — subject-gated \
-         (the walk cursor's habit row answers habit_edit_subject); \
-         the dialog's scrim then consumes the setter's clicks \
-         (two-click path)",
+        "ExclusiveByAdapter",
+        "Decision 28 (#1990): the history opener \
+         (open_habit_history_from_subject) runs \
+         settle_sibling_popovers before the dialog mounts — its \
+         Today-bound Ctrl+Shift+i chord (presets' Today row) still \
+         resolves over the mask-less setter's plain chain (the \
+         panel's open grab is the setter-scope FocusScope, not a \
+         text field; subject-gated — the walk cursor's habit row \
+         answers habit_edit_subject), so the settle — not a mask — \
+         is what forecloses the co-open (the us4_s3 journey pins \
+         the leg)",
     ),
     (
         "habits-pause",
         "habit-history",
-        "StackedAccepted",
-        "the same settle-less opener over the mask-less pause \
-         editor: the armed through-field's autofocus holds the D20 \
-         insert phase (the chain tail drops Today, so the chord \
-         starves) until focus walks off the fields (the row's \
-         IconButtons are tab stops), and the pause's own arming seam \
-         seeds focused_habit, so the subject resolves; the dialog's \
-         scrim then consumes the pause's clicks (two-click path)",
+        "ExclusiveByAdapter",
+        "Decision 28 (#1990): the same settle over the mask-less \
+         pause editor — the armed through-field's autofocus holds \
+         the D20 insert phase (the chain tail drops Today, so the \
+         chord starves there) until focus walks off the fields (the \
+         row's IconButtons are tab stops), the pause's own arming \
+         seam seeds focused_habit so the subject resolves, and the \
+         opener's settle closes the editor before the dialog mounts \
+         (the us4_s3 journey pins the leg)",
     ),
     (
         "track-entries-host",
@@ -1850,16 +1852,18 @@ fn the_adapter_takeovers_close_the_named_hosts() {
 
 /// The modality rule's structural record (#1254 stage B, chunk B3 —
 /// the operator's 2026-12-04 ruling: one independent overlay at a
-/// time, CLOSES-THE-OTHER everywhere, never refuse). Every opener of
-/// the independent popover family settles its armed siblings through
-/// the one funnel (`settle_sibling_popovers`, `sync.rs`), and the
-/// funnel disarms each of the three popovers through its existing
-/// dismissal funnel. This is the flipped stage-A absence scan: the
-/// behaviour halves are the sibling journeys' pins (`us4_s1`,
-/// `us4_s2`); this scan asserts the arms exist at each opener site
-/// (the `HabitPauseOpen` effect arm over the armed setter is the one
-/// arm with no journey leg of its own — the seam arm of the same
-/// opener is pinned, and both arms run the one funnel).
+/// time, CLOSES-THE-OTHER everywhere, never refuse; the family's
+/// modal member extended by Decision 28, #1990 — the habit-history
+/// dialog's opener). Every opener of the independent popover family
+/// settles its armed siblings through the one funnel
+/// (`settle_sibling_popovers`, `sync.rs`), and the funnel disarms
+/// each of the three popovers through its existing dismissal funnel.
+/// This is the flipped stage-A absence scan: the behaviour halves are
+/// the sibling journeys' pins (`us4_s1`, `us4_s2`, `us4_s3`); this
+/// scan asserts the arms exist at each opener site (the
+/// `HabitPauseOpen` effect arm over the armed setter is the one arm
+/// with no journey leg of its own — the seam arm of the same opener
+/// is pinned, and both arms run the one funnel).
 #[test]
 #[allow(clippy::too_many_lines)]
 fn the_independent_popover_openers_cross_close_their_siblings() {
@@ -1973,6 +1977,26 @@ fn the_independent_popover_openers_cross_close_their_siblings() {
             "the {opener} arm's takeover settles the armed popovers"
         );
     }
+
+    // Decision 28 (#1990): the habit-history dialog joins the family —
+    // its ONE opener (the interpret arm's and the editor History-row
+    // seam's shared funnel) runs the settle before the dialog mounts,
+    // the export dialog's shape.
+    let open_at = effects
+        .text
+        .find("pub(in crate::adapter) fn open_habit_history_from_subject")
+        .expect("the history opener funnel exists");
+    let open_block = block_after(&effects, open_at);
+    let open_body = &effects.text[open_block.0..open_block.1];
+    assert!(
+        open_body.contains("settle_sibling_popovers"),
+        "the history opener settles the armed popovers (setter, \
+         quota, pause) before the dialog mounts"
+    );
+    assert!(
+        open_body.find("settle_sibling_popovers") < open_body.find("open_habit_history("),
+        "the settle runs before the history dialog mounts"
+    );
 }
 
 /// The chord-route rows' settled basis (the stage-3 review's sweep
@@ -2077,16 +2101,19 @@ fn the_dialog_arming_heads_are_total_masks_excluding_the_chord_hosts() {
     }
 }
 
-/// The Decision 27 history-dialog rows' basis (#1825): the history
-/// dialog's opener runs NO settle (its funnel sits outside the B3b
-/// settle family), its chord is Today-bound (it rides the plain
-/// chain the mask-less popovers keep), and the pause editor arms no
-/// mask (the setter's shape — keyscope's walk carries no `HabitPause`
-/// token and the masks list names no `HabitPause` context). Together:
-/// the chord route over an armed setter or pause editor is LIVE
-/// (subject-gated) — the pair table's `StackedAccepted` verdict.
+/// The Decision 28 history-dialog rows' basis (#1990, superseding
+/// Decision 27's honest `StackedAccepted` tabulation): the chord route
+/// is live by CHAIN MECHANICS — the pause editor arms no mask (the
+/// setter's shape: keyscope's walk carries no `HabitPause` token and
+/// the masks list names no `HabitPause` context) and the binding is
+/// Today-bound (it rides the plain chain the mask-less popovers
+/// keep). The route resolves; the class is `ExclusiveByAdapter` and
+/// NOT `ExclusiveByMask` because it is the OPENER's settle
+/// (`settle_sibling_popovers` inside `open_habit_history_from_subject`,
+/// whose membership and before-the-mount order the family scan pins)
+/// that forecloses the co-open.
 #[test]
-fn the_history_dialog_chord_route_survives_over_the_mask_less_popovers() {
+fn the_history_chord_route_is_chain_live_and_settled_by_the_opener() {
     // The pause editor arms no key mask: no scope arm reads it, no
     // mask context carries it (the setter's half is pinned by
     // `the_setter_arms_no_key_mask_so_the_global_chords_resolve`).
@@ -2117,21 +2144,10 @@ fn the_history_dialog_chord_route_survives_over_the_mask_less_popovers() {
         "the presets bind the history opener at ContextId::Today (the \
          chord resolves over a chain that retains Today)"
     );
-    // The opener runs no settle: the dialog arms over the armed
-    // popover instead of disarming it (the B3b settle family covers
-    // palette/export/the flow chords and the two chord hosts only).
-    let effects = blanked_rust("adapter/effects.rs");
-    let open_at = effects
-        .text
-        .find("pub(in crate::adapter) fn open_habit_history_from_subject")
-        .expect("the history opener funnel exists");
-    let open_block = block_after(&effects, open_at);
-    let open_body = &effects.text[open_block.0..open_block.1];
-    assert!(
-        !open_body.contains("settle_sibling_popovers") && !open_body.contains("disarm_"),
-        "the history opener runs no sibling settle (the dialog arms \
-         over the armed popover)"
-    );
+    // The arm routes through the settle-carrying ONE opener (the arm
+    // convention: no settle duplicated in the arm — both routes, the
+    // chord arm and the editor's History-row seam, converge on the
+    // funnel that owns the settle).
     let interpret = blanked_rust("adapter/interpret.rs");
     let arm_at = interpret
         .text
@@ -2140,16 +2156,8 @@ fn the_history_dialog_chord_route_survives_over_the_mask_less_popovers() {
     let arm_block = block_after(&interpret, arm_at);
     assert!(
         interpret.text[arm_block.0..arm_block.1].contains("open_habit_history_from_subject"),
-        "the desktop arm routes through the settle-less opener"
-    );
-    // The route's other half: the arm itself settles nothing ahead of
-    // the funnel call — a settle there would disarm the armed popover
-    // before the dialog mounts and flip the two StackedAccepted rows.
-    let arm_body = &interpret.text[arm_block.0..arm_block.1];
-    assert!(
-        !arm_body.contains("settle_sibling_popovers") && !arm_body.contains("disarm_"),
-        "the interpret arm settles nothing ahead of the opener (the \
-         chord route stays live over the armed popover)"
+        "the desktop arm routes through the one opener that carries \
+         the settle"
     );
 }
 
