@@ -1069,6 +1069,87 @@ fn us4_s2_chord_takeover_closes_armed_vm_modal() {
     });
 }
 
+/// `us4_s3` (Decision 28, #1990 — the history dialog joins the B3b
+/// settle family): the habit-history dialog's opener settles the armed
+/// independent popovers before it mounts, the export dialog's
+/// treatment. The chord route itself is live by chain mechanics — the
+/// setter and the pause editor arm no key mask, so the Today-bound
+/// `Ctrl+Shift+i` resolves over each (the pair table's swept route,
+/// subject-gated) — and the settle forecloses the co-open it used to
+/// leave stacked (`ExclusiveByAdapter`, the two flipped rows). Each
+/// leg asserts the dialog mounted AND the popover closed.
+#[test]
+fn us4_s3_habit_history_takeover_closes_armed_popovers() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // The setter leg: arm the subject (the habit row's log click —
+        // the #1711 shape), then open the setter over it (its open
+        // seam clears no subject).
+        harness.handle.window().invoke_habits_log_clicked(0);
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+i").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habit_history_open(),
+            "the history chord resolves over the mask-less setter and \
+             the subject arms the dialog"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the history opener settles the armed setter before the \
+             dialog mounts (ExclusiveByAdapter — no stack)"
+        );
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habit_history_open(),
+            "bare Escape reaches the dialog's own scope and closes it"
+        );
+
+        // The pause leg: the pause opener arms the subject itself
+        // (the seam seeds focused_habit); the through-field's
+        // autofocus holds the D20 insert phase, so one raw Tab walks
+        // focus off the fields (the row's IconButtons are tab stops —
+        // the swept route's own basis) before the chord resolves.
+        harness.handle.window().invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habits_pause_open(),
+            "the pause editor armed"
+        );
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+i").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habit_history_open(),
+            "the history chord resolves over the mask-less pause \
+             editor once focus leaves its insert phase"
+        );
+        assert!(
+            !harness.handle.window().get_habits_pause_open(),
+            "the history opener settles the armed pause editor before \
+             the dialog mounts (ExclusiveByAdapter — no stack)"
+        );
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habit_history_open(),
+            "bare Escape reaches the dialog's own scope and closes it"
+        );
+        assert!(!harness.handle.window().get_habits_pause_open());
+    });
+}
+
 /// The "Calendar grid" scope's realized window-space origin and size
 /// (the picker panel's rect: the grid scope is the picker's root).
 fn picker_grid_origin(harness: &Harness) -> (f32, f32) {

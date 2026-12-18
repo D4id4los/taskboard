@@ -647,6 +647,7 @@ itself. The per-surface table (the B3 table, landed):
 | Habit-quota (the =(Flow::None, UiEffect::HabitQuotaEdit)= arm) | =src/adapter/interpret.rs= | timer-setter + habit-pause |
 | Habit-pause (the =(_, UiEffect::HabitPauseOpen)= arm + the =on_habits_pause_asked= seam) | =src/adapter/interpret.rs=, =src/adapter/seams/habit.rs= | timer-setter + habit-quota |
 | Command palette, export dialog, and the flow chords (capture, focus overlay, review walk) — B3b | the =OpenPalette= / =ExportDialogOpen= / =BeginCapture= / =ToggleFocusMode= / =OpenReviewWalk= arms in =src/adapter/interpret.rs= | the three popovers (the mask-less setter and pause editor are the live victims; the quota arm is defensive — its own total mask already blocks every chord) |
+| Habit history (=open_habit_history_from_subject= — the =(Flow::None, UiEffect::HabitHistoryOpen)= arm and the =on_habit_editor_history_clicked= seam; Decision 28, #1990) | =src/adapter/effects.rs= | the three popovers (the export dialog's shape: the mask-less setter and pause editor are the live victims — its Today-bound chord rides the plain chain they keep; the quota arm is defensive) |
 
 Pointer-grammar note: the twins' DIRECT openers are pointer clicks
 outside the other popover's panel, so the first underlay eats the
@@ -760,8 +761,8 @@ with B3); unchanged: =OrderSanctioned=, =SharedUnderlay=,
 | menu-host | fly-out ActionMenu | SharedUnderlay (+ the C-4(a) routed dead space, clause 3) | root-panel dead space: level-back only while the non-compact fly-out is open; outside the host: the whole menu dismisses |
 | habits-quota | menu-host / undo-picker | ExclusiveByMask (the quota's arming head is a TOTAL mask — no chord resolves; the pointer route is underlay-exclusive the same way) | no co-open exists |
 | cascade-confirm | menu-host / undo-picker | ExclusiveByMask (the same total-mask shape) | no co-open exists |
-| timer-setter | menu-host / undo-picker / palette / export / flow chords | ExclusiveByAdapter (B3/B3b: the settle disarms the setter before the opener mounts) | no co-open exists (the former StackedAccepted rows) |
-| habits-pause | menu-host / undo-picker / palette / export / flow chords | ExclusiveByAdapter (B3/B3b: the same settle; the pause editor is mask-less like the setter) | no co-open exists |
+| timer-setter | menu-host / undo-picker / palette / export / habit-history / flow chords | ExclusiveByAdapter (B3/B3b: the settle disarms the setter before the opener mounts; habit-history joined the family per Decision 28, #1990) | no co-open exists (the former StackedAccepted rows) |
+| habits-pause | menu-host / undo-picker / palette / export / habit-history / flow chords | ExclusiveByAdapter (B3/B3b: the same settle; the pause editor is mask-less like the setter; habit-history joined per Decision 28, #1990) | no co-open exists |
 | habits-quota | timer-setter / habits-pause | ExclusiveByAdapter (the pairwise cross-close) | no co-open exists |
 | timer-setter | habits-pause | ExclusiveByAdapter (the pairwise cross-close) | no co-open exists |
 | track-entries-host | track-entries-modal-host | ExclusiveByMountCondition (complementary view gates) | cannot co-open |
