@@ -84,7 +84,7 @@ const PATTERNS: &[&str] = &["key-pressed", "TouchArea {", "FocusScope {", "visib
 ///   `views/review-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
 ///   `views/review-view.slint` × `visible:` × 1 — section echo; state echo, not section gating
 ///   `views/review-walk-overlay.slint` × `visible:` × 1 — walk-card echo; state echo, not section gating
-///   `views/settings-view.slint` × `visible:` × 2 — the audio caption's property-name substrings only (`audio-gated-visible`, #1322): the caption row itself mounts via an `if` conditional, no `visible:` binding exists — the mount-not-visible law holds
+///   `views/settings-view.slint` × `visible:` × 5 — the audio caption's property-name substrings only (`audio-gated-visible`, #1322) plus the roaming divergence lane's three property-name substrings (#701: the `RoamingRowFacts.adopt-visible` field declaration, the `roaming-banner-visible` model property, and the `RoamingFactsLine`'s `if … adopt-visible:` Adopt-pick mount — a mount condition, not a `visible:` binding): every row mounts via `if` conditionals, no `visible:` binding exists — the mount-not-visible law holds
 ///   `views/settings-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
 ///   `views/stack-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
 ///   `views/task-view.slint` × `FocusScope {` × 1 — the view's focus-target scope (no key handler)
@@ -134,7 +134,7 @@ const EXEMPTIONS: &[ExemptionRow] = &[
     ("views/review-view.slint", "FocusScope {", 1),
     ("views/review-view.slint", "visible:", 1),
     ("views/review-walk-overlay.slint", "visible:", 1),
-    ("views/settings-view.slint", "visible:", 2),
+    ("views/settings-view.slint", "visible:", 5),
     ("views/settings-view.slint", "FocusScope {", 1),
     ("views/stack-view.slint", "FocusScope {", 1),
     ("views/task-view.slint", "FocusScope {", 1),
