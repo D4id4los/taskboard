@@ -536,17 +536,29 @@ component LabeledField inherits VerticalLayout {
 // The roam rows' divergence furniture line (the #701 UI chunk,
 // D-c4/D-c6): the posture badge + the fleet caption + the per-key
 // Adopt pick, one line under the row's control (the env-locked
-// caption's slot grammar). The CALLER gates the line's presence —
-// quiet rows mount nothing (true absence, the recorded conditional
-// fact) — and composes `adopt-enabled` from the row's env-lock facts
-// (D-c6: an env-pinned row's pick renders disabled; the app's typed
-// refusal stays defence-in-depth for the "somehow dispatched" arm).
+// caption's slot grammar) — or, for the focus-timing summary line
+// (ruling 2026-12-19, Decision 41), directly under the Focus section
+// header. The CALLER gates the line's presence — quiet rows mount
+// nothing (true absence, the recorded conditional fact) — and
+// composes `adopt-enabled` from the row's env-lock facts (D-c6: an
+// env-pinned row's pick renders disabled; the app's typed refusal
+// stays defence-in-depth for the "somehow dispatched" arm).
 // `roam-index` addresses `SettingsModel.roaming-rows`; the pick's
 // callback rides the view root's seam (the adapter mounts it).
+// `focused-mirror` (-1: mirror nothing) opts the site's pick into the
+// focused-key fact (D-c8) — the summary-line mount owns the
+// focus-timing index (12) because the ring's focus lands HERE, not on
+// the four clean fields below. `ring-focus-key` (-1: dispatch nothing)
+// opts the site's pick into the ring's focus dispatch the same way:
+// the pick grabs itself on its key's nonce edge (the habit anchor's
+// self-dispatch grammar — a conditional mount cannot be addressed by
+// id from the view root, so the dispatch rides the line).
 component RoamingFactsLine inherits HorizontalLayout {
     spacing: Theme.space-2;
     in property <int> roam-index;
     in property <bool> adopt-enabled: true;
+    in property <int> focused-mirror: -1;
+    in property <int> ring-focus-key: -1;
     callback adopt-picked(int);
     if SettingsModel.roaming-rows[root.roam-index].badge-text != "": Badge {
         tone: SettingsModel.roaming-rows[root.roam-index].badge-tone;
@@ -566,10 +578,38 @@ component RoamingFactsLine inherits HorizontalLayout {
             vertical-alignment: center;
         }
     }
-    if SettingsModel.roaming-rows[root.roam-index].adopt-visible: TextButton {
+    if SettingsModel.roaming-rows[root.roam-index].adopt-visible: adopt-pick := TextButton {
         label: "Adopt";
         size: TextButtonSize.compact;
         enabled: root.adopt-enabled;
+        // The focused-key fact's mirror (D-c8, the watch-property
+        // idiom — the TippedField precedent), gated by the site's
+        // mirror index. Known edge: the pick unmounting while focused
+        // (an adopt settled from a focused pick) falls back to the
+        // view root without a mirror write; the fact's next genuine
+        // focus event corrects it — the mirror is the journeys'
+        // observation seam, never read by logic.
+        property <bool> watch-pick-focused: self.focused;
+        changed watch-pick-focused => {
+            if (root.focused-mirror < 0) {
+                return;
+            }
+            if (self.watch-pick-focused) {
+                SettingsRoamingFacts.focused-key = root.focused-mirror;
+            } else if (SettingsRoamingFacts.focused-key == root.focused-mirror) {
+                SettingsRoamingFacts.focused-key = -1;
+            }
+        }
+        // The ring's self-dispatch (D-c8's focus call, Decision 41's
+        // mount): one one-shot nonce edge per pick, taken only when
+        // the walk addressed this line's key.
+        property <int> watch-ring-nonce: SettingsRoamingFacts.ring-focus-nonce;
+        changed watch-ring-nonce => {
+            if (root.ring-focus-key >= 0
+                    && SettingsRoamingFacts.ring-target-key == root.ring-focus-key) {
+                self.request-focus();
+            }
+        }
         clicked => {
             root.adopt-picked(root.roam-index);
         }
@@ -844,7 +884,11 @@ export component SettingsView inherits FocusScope {
     // The ring's focus dispatch (D-c8): the targeted row's control
     // takes focus — the clip-focus law's user promise realized for
     // the settings flick. Compile-checked name addressing: a renamed
-    // or removed row fails the build.
+    // or removed row fails the build. Key 12 (the focus-timing
+    // summary line, Decision 41) is NOT here: the line is a
+    // conditional mount that cannot be addressed by id from the view
+    // root, so its pick self-dispatches on the nonce edge (the
+    // `ring-focus-key` opt-in on the line).
     public function focus-roaming-row(key: int) {
         if (key == 0) { day-start-field.grab-focus(); }
         else if (key == 1) { reminders-segment.request-focus-at(0); }
@@ -858,7 +902,6 @@ export component SettingsView inherits FocusScope {
         else if (key == 9) { alarm-snooze-field.grab-focus(); }
         else if (key == 10) { timer-presets-field.grab-focus(); }
         else if (key == 11) { focus-enabled-segment.request-focus-at(0); }
-        else if (key == 12) { focus-work-field.grab-focus(); }
         else if (key == 13) { focus-chain-segment.request-focus-at(0); }
         else if (key == 14) { focus-notify-segment.request-focus-at(0); }
     }
@@ -1811,6 +1854,31 @@ export component SettingsView inherits FocusScope {
                 help: SettingsModel.help-focus-enabled;
             }
         }
+        // The focus-timing summary line (ruling 2026-12-19, Decision
+        // 41): the focus timing is ONE fleet-synced setting spread over
+        // the four minute fields below, so its divergence furniture
+        // mounts on its own summary line directly under the section
+        // header — the four fields stay clean. The same row-facts
+        // entry, posture fold, Adopt seam and env-locked composition
+        // (any of the four keys' locks) as every row's furniture line;
+        // only the mount point moved off the first field. The ring's
+        // measured term and the focused-key mirror ride the line.
+        if (SettingsModel.roaming-rows[12].badge-text != ""
+                || SettingsModel.roaming-rows[12].adopt-visible): focus-timing-summary := RoamingFactsLine {
+            changed y => {
+                SettingsRoamingFacts.y-focus-timing = self.y;
+            }
+            roam-index: 12;
+            focused-mirror: 12;
+            ring-focus-key: 12;
+            adopt-enabled: !(SettingsModel.focus-work-env-locked
+                || SettingsModel.focus-break-env-locked
+                || SettingsModel.focus-long-break-env-locked
+                || SettingsModel.focus-every-env-locked);
+            adopt-picked(i) => {
+                root.roaming-adopt-picked(i);
+            }
+        }
         focus-enabled-pick-row := VerticalLayout {
             // The ring's measured term (D-c8): the row's
             // content-space offset.
@@ -1862,20 +1930,11 @@ export component SettingsView inherits FocusScope {
                 }
             }
         }
-        focus-work-field := GeneralField {
-            // The ring's measured term (D-c8, the scale-row
-            // anchor's grammar): the row's content-space offset,
-            // and the focused-key fact's mirror.
-            changed y => {
-                SettingsRoamingFacts.y-focus-timing = self.y;
-            }
-            changed field-focused => {
-                if (focus-work-field.field-focused) {
-                    SettingsRoamingFacts.focused-key = 12;
-                } else if (SettingsRoamingFacts.focused-key == 12) {
-                    SettingsRoamingFacts.focused-key = -1;
-                }
-            }
+        GeneralField {
+            // One of the four focus-timing minute fields (Decision 41):
+            // the furniture's summary line above owns the row's ring
+            // seams (the y slot and the focused-key mirror) — this
+            // field stays a clean editor like its three siblings.
             label: "Focus block (minutes)";
             placeholder: "25";
             help: SettingsModel.help-focus-work;
@@ -1893,17 +1952,6 @@ export component SettingsView inherits FocusScope {
             }
             focus-lost(i) => {
                 root.general-focus-lost(i);
-            }
-        }
-        if (SettingsModel.roaming-rows[12].badge-text != ""
-                || SettingsModel.roaming-rows[12].adopt-visible): RoamingFactsLine {
-            roam-index: 12;
-            adopt-enabled: !(SettingsModel.focus-work-env-locked
-                || SettingsModel.focus-break-env-locked
-                || SettingsModel.focus-long-break-env-locked
-                || SettingsModel.focus-every-env-locked);
-            adopt-picked(i) => {
-                root.roaming-adopt-picked(i);
             }
         }
         GeneralField {
