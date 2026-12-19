@@ -2609,6 +2609,31 @@ fn synthesize_undo(
                 }
                 inverses.push(StateCommand::RestoreLabel { id: *id });
             }
+            // The habits leg (Decision 46, #2000): the cascade's habit
+            // pre-images restore through the ordinary `RestoreHabit`
+            // verb, the labels leg's shape verbatim (at-or-above floor,
+            // all-or-nothing — any divergence above refused before any
+            // inverse is returned).
+            for image in images {
+                let PreImage::Habit {
+                    id,
+                    before: Some(_),
+                } = image
+                else {
+                    continue;
+                };
+                let entity = JournalEntity::Habit(*id);
+                let Some(EntityStamps::Habit(habit_clocks)) = watermark.0.get(&entity) else {
+                    return Err(refuse(entity, UndoField::Deleted));
+                };
+                let Some(current) = app.habits.habits.get(id) else {
+                    return Err(refuse(entity, UndoField::Deleted));
+                };
+                if !current.deleted || current.clocks.deleted < habit_clocks.deleted {
+                    return Err(refuse(entity, UndoField::Deleted));
+                }
+                inverses.push(StateCommand::RestoreHabit { id: *id });
+            }
             Ok(inverses)
         }
         InverseClass::RestoredStack => {
