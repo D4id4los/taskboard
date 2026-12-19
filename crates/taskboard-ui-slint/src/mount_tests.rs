@@ -698,7 +698,7 @@ fn us6_s3_the_alarm_window_keys_snooze_and_cancel() {
         assert_eq!(
             drained.as_slice(),
             [taskboard_domain::StateCommand::CancelAdhocAlarm {
-                alarm: rows[0].alarm,
+                alarm: rows[0].alarm.expect("the alarm-anchored row's target"),
             }],
         );
     });

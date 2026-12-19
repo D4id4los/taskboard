@@ -584,12 +584,14 @@ pub fn install_alarm_callbacks_with_sink(
     requests: Option<&mpsc::Sender<UiRequest>>,
 ) {
     /// Resolves a button index to its row (a stray index degrades to a
-    /// no-op), then dispatches one command; a full inbox logs the drop.
+    /// no-op), then dispatches one command; a kind-refusing
+    /// constructor (Decision 26.5's R-1 guards — the typed `None`) and
+    /// a full inbox are the same logged-drop degradation family.
     fn on_row(
         rows: &std::rc::Rc<std::cell::RefCell<Vec<presentation::AlarmRow>>>,
         sender: &mpsc::Sender<StateCommand>,
         action: &'static str,
-        command: impl Fn(&presentation::AlarmRow) -> StateCommand + 'static,
+        command: impl Fn(&presentation::AlarmRow) -> Option<StateCommand> + 'static,
     ) -> impl Fn(i32) + 'static {
         let sink = std::rc::Rc::clone(rows);
         let sender = sender.clone();
@@ -600,7 +602,10 @@ pub fn install_alarm_callbacks_with_sink(
             let Some(row) = sink.borrow().get(index).cloned() else {
                 return;
             };
-            if let Err(err) = sender.try_send(command(&row)) {
+            let Some(command) = command(&row) else {
+                return;
+            };
+            if let Err(err) = sender.try_send(command) {
                 tracing::warn!(%err, "alarm window: {action} command dropped");
             }
         }
