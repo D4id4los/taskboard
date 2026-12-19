@@ -18,7 +18,7 @@ import { TooltipState } from "../ui/widgets/tooltip.slint";
 export { MaskWalkFacts }
 import { ModalDialogHost, DialogButtonModel, DialogButtonRole, DialogKind } from "../ui/widgets/modal-dialog-host.slint";
 import { AnchoredOverlayHost, OverlayPlacement } from "../ui/widgets/anchored-overlay.slint";
-import { TextButton, TextButtonEmphasis } from "../ui/widgets/text-button.slint";
+import { TextButton, TextButtonEmphasis, TextButtonSize } from "../ui/widgets/text-button.slint";
 import { CheckBox } from "../ui/widgets/check-box.slint";
 import { ToggleStrip } from "../ui/widgets/toggle-strip.slint";
 import { SegmentedControl } from "../ui/widgets/segmented-control.slint";
@@ -70,6 +70,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
     in-out property <TextButtonEmphasis> probe-button-emphasis: TextButtonEmphasis.normal;
     in-out property <bool> probe-button-enabled: true;
     in-out property <bool> probe-button-click-through: false;
+    in-out property <TextButtonSize> probe-button-size: TextButtonSize.regular;
 
     // The CheckBox proof mounts' controls (round-9 W3, plan §6): the
     // state-less model bit and the card variant's focusable flag.
@@ -155,6 +156,12 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <length> button-y: probe-button.y;
     out property <length> button-w: probe-button.width;
     out property <length> button-h: probe-button.height;
+    // The realized border paint (Decision 26.4 #1867 posture pins): the
+    // read-off-the-mounted-widget idiom of the `seg-border-*` seams —
+    // the `border-width`/`border-color` bindings evaluate on read, no
+    // renderer involved.
+    out property <length> button-border-width: probe-button.border-width;
+    out property <color> button-border-color: probe-button.border-color;
     out property <color> button-label-color: probe-button.label-color-out;
     // The CheckBox seams: the out properties (the view-side facts
     // mirroring consumes exactly these) plus the rendered check bit.
@@ -334,6 +341,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
         y: Theme.space-8 + Theme.space-7 + Theme.space-7;
         label: root.probe-button-label;
         emphasis: root.probe-button-emphasis;
+        size: root.probe-button-size;
         enabled: root.probe-button-enabled;
         click-through: root.probe-button-click-through;
         clicked => { root.button-clicked-count += 1; }
