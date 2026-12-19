@@ -559,6 +559,7 @@ fn mount_alarm_window(
         .map(|row| taskboard_ui_slint::AlarmRowModel {
             title: row.title.clone().into(),
             phrase: "now".into(),
+            task_anchored: row.task.is_some(),
         })
         .collect();
     let shared_rows = std::rc::Rc::new(std::cell::RefCell::new(rows));

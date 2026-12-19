@@ -65,3 +65,57 @@ fn us3_s1_alarm_window_mounts_its_own_tooltip_panel() {
         "the callback installer arms the alarm tooltip driver"
     );
 }
+
+/// Decision 26.5 (#1893, W-4): the row template carries BOTH kinds —
+/// the landed Dismiss / Snooze / Cancel triple conditioned on the
+/// row-model bit (the alarm-anchored branch; the committed goldens
+/// exercise it), and the task-anchored Done / Mute pair under the
+/// mirrored condition. The source fold the element API cannot read
+/// (the conditional's shape is markup) rides the module's
+/// source-assertion precedent.
+#[test]
+fn us1_s4_alarm_window_row_template_carries_both_kinds() {
+    assert!(
+        ALARM_WINDOW_SOURCE.contains("if (!row.task-anchored): VerticalLayout {"),
+        "the alarm-anchored triple is conditioned on the row kind's bit"
+    );
+    assert!(
+        ALARM_WINDOW_SOURCE.contains("if (row.task-anchored): VerticalLayout {"),
+        "the task-anchored pair is conditioned on the row kind's bit"
+    );
+    assert!(
+        ALARM_WINDOW_SOURCE.contains("clicked => root.alarm-row-done(row-index);"),
+        "Done addresses the row index (the window's command-target convention)"
+    );
+    assert!(
+        ALARM_WINDOW_SOURCE.contains("clicked => root.alarm-row-mute(row-index);"),
+        "Mute addresses the row index (the window's command-target convention)"
+    );
+    // R-1's structural half: the pair's callbacks exist exactly once
+    // each — no Done/Mute leak onto the alarm-anchored branch, which
+    // routes only the three timer callbacks.
+    assert_eq!(
+        ALARM_WINDOW_SOURCE.matches("root.alarm-row-done(").count(),
+        1,
+        "Done is wired exactly once (the task-anchored branch)"
+    );
+    assert_eq!(
+        ALARM_WINDOW_SOURCE.matches("root.alarm-row-mute(").count(),
+        1,
+        "Mute is wired exactly once (the task-anchored branch)"
+    );
+    assert_eq!(
+        ALARM_WINDOW_SOURCE
+            .matches("root.dismiss(row-index);")
+            .count(),
+        1,
+        "Dismiss is wired exactly once (the alarm-anchored branch)"
+    );
+    assert_eq!(
+        ALARM_WINDOW_SOURCE
+            .matches("root.cancel(row-index);")
+            .count(),
+        1,
+        "Cancel is wired exactly once (the alarm-anchored branch)"
+    );
+}
