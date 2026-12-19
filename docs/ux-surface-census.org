@@ -1710,7 +1710,20 @@ law"); the structural pins:
 =tests/journeys/m3b_overlay_stacking_journeys.rs=. No command changed
 (presentation flows only — the UX plan §7). Platform scope: desktop
 pointer; the kiosk renders read-only (the UX plan's platform scope)
-and the CLI has no pointer surface.
+and the CLI has no pointer surface. AMENDED 2026-12-19 (Decisions 26.6
++ 54, #1902/#2021): the dead-space half of the C-4(a) law answers BOTH
+hands — the left click's release and the right button's DOWN, each
+under the same =child-open= guard — on both host families: the
+anchored dead spaces (=us1_s1=/=us1_s4=) and the modal dialog's
+panel-root dead space (the two mounts that bind the knob:
+=capture-host='s target dropdown and the =track-entries-modal-host='s
+grid face; evidence =tests/journeys/m3b_overlay_stacking_journeys.rs::us1_s5_right_press_on_modal_dead_band_closes_only_child=,
+=::us1_s6_right_press_on_modal_dead_band_with_no_child_is_inert=,
+=::us1_s7_modal_dead_band_answers_both_hands=); the childless band
+keeps absorbing both hands and the scrim keeps resolving the parent
+(child-first; the modal's by kind). UX plan:
+=.artifacts/plans/2026-12-19-dead-band-right-press-dialog-twin-ux-plan.md=
+(Decision 54, the wave-1 plan's US-1 ladder steps S5–S7).
 
 | Capability | Board | TaskDetail | Today | Review | Settings | Capture | CLI |
 |---|---|---|---|---|---|---|---|
