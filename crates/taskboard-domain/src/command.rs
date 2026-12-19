@@ -276,6 +276,9 @@ pub enum CommandError {
         tasks: usize,
         /// Live labels the re-delete would tombstone.
         labels: usize,
+        /// Live habits the re-delete would tombstone (Decision 46,
+        /// #2000 — the cascade's habits leg).
+        habits: usize,
         /// Queued ops the re-delete would cancel.
         pending_ops: usize,
         /// Whether the board is bound (the re-delete's wire intent
@@ -2395,6 +2398,26 @@ pub fn plan_command(
                 tombstoned.clocks.deleted = now;
                 tombstoned.authors.deleted = author;
                 actions.push(PersistenceAction::UpsertLabel(tombstoned));
+            }
+            // Decision 46 (#2000): the board's live habits follow the
+            // cascade — the DeleteHabit grammar verbatim per row
+            // (deleted + the clock; no author slot, and the log/event
+            // maps are never touched — history outlives the tracker).
+            // The tombstones roam the wire through the board flush
+            // (D-H9), whose queued ops the sweep below already cancels;
+            // the single DeleteBoard intent stays the one wire intent.
+            let doomed_habits: Vec<HabitId> = app
+                .habits
+                .habits
+                .values()
+                .filter(|h| h.board == board_id && h.is_live())
+                .map(|h| h.id)
+                .collect();
+            for habit_id in &doomed_habits {
+                let mut tombstoned = app.habits.habits[habit_id].clone();
+                tombstoned.deleted = true;
+                tombstoned.clocks.deleted = now;
+                actions.push(PersistenceAction::UpsertHabit(tombstoned));
             }
 
             // The board DELETE cascades server-side; pushing per-child
@@ -9536,6 +9559,61 @@ mod tests {
             enqueued,
             vec![&LocalOp::DeleteBoard(board_id)],
             "exactly one wire intent"
+        );
+    }
+
+    #[test]
+    fn delete_board_cascades_the_boards_live_habits() {
+        // Decision 46 (#2000): the board's live habits follow the delete
+        // cascade, the DeleteHabit grammar verbatim per row.
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        // A second, live habit on another board: outside the cascade.
+        let foreign_id = HabitId::from(uuid::Uuid::from_u128(u128::from(601_u32)));
+        let mut foreign = app.habits.habits[&habit_id()].clone();
+        foreign.id = foreign_id;
+        foreign.board = BoardId::from(uuid::Uuid::from_u128(u128::from(BOARD + 1)));
+        app.habits.habits.insert(foreign_id, foreign);
+        let doomed = app.habits.habits[&habit_id()].clone();
+
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::DeleteBoard { board: board_id() },
+        )
+        .unwrap();
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+
+        let habit_upserts: Vec<&Habit> = plan
+            .actions
+            .iter()
+            .filter_map(|a| match a {
+                PersistenceAction::UpsertHabit(h) => Some(h),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            habit_upserts.len(),
+            1,
+            "only the doomed board's live habit cascades"
+        );
+        let tombstoned = habit_upserts[0];
+        assert_eq!(tombstoned.id, habit_id());
+        assert!(tombstoned.deleted);
+        assert_eq!(tombstoned.clocks.deleted, now(), "the DeleteHabit stamp");
+        // Content untouched: values and content clocks ride verbatim (the
+        // row only gains its liveness stamp); no author-slot write; the
+        // log and event maps are never touched (history outlives the
+        // tracker).
+        assert_eq!(tombstoned.title, doomed.title);
+        assert_eq!(tombstoned.clocks.title, doomed.clocks.title);
+        assert_eq!(tombstoned.target, doomed.target);
+        assert!(tombstoned.by.is_none());
+        assert!(
+            plan.actions
+                .iter()
+                .all(|a| !matches!(a, PersistenceAction::UpsertHabitEvent(_))),
         );
     }
 

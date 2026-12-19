@@ -8256,6 +8256,24 @@ fn redo_of_delete_board_counts_scope_facts_from_its_own_live_subtree() {
     let _ = (live_task, live_label);
 }
 
+/// Decision 46 (#2000): the consent strip's scope facts count the
+/// board's live habits — the re-delete now tombstones them, so the
+/// informed-consent receipt names them. Lowest layer: the facts
+/// function itself (the engine-level refusal routing is the sibling
+/// scope-facts test above's shape).
+#[test]
+fn delete_redo_scope_facts_count_the_boards_live_habits() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = habit_fixture(&mut h, board);
+    // A live habit on a foreign board: outside the gate's scope.
+    let other = h.board();
+    let foreign = habit_fixture(&mut h, other);
+    let (.., habits, _pending, _bound) = delete_redo_scope_facts(&h.app(), &h.outbox, board);
+    assert_eq!(habits, 1, "only the doomed board's live habits count");
+    let _ = (habit, foreign);
+}
+
 /// The synthesis verbs' capture (#1519): a `TombstoneHabitEvent`
 /// command's journal entry carries the event row pre-image (`before:
 /// Some`) AND the post-write watermark stamp — and the honest undo

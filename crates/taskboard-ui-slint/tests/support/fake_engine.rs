@@ -116,8 +116,9 @@ enum BoardEditFace {
 }
 
 /// A deleted board's subtree, cloned verbatim at tombstone time (the
-/// D-3 no-fresh-id law's fake twin): board + live stacks + live tasks
-/// + live labels, restored as they were.
+/// D-3 no-fresh-id law's fake twin): the board row and the live
+/// stacks, tasks, labels and — Decision 46, #2000 — habits, restored
+/// as they were.
 struct BoardSubtreeFace {
     /// Synthetic journal entry id for this delete face (#1659).
     entry: taskboard_domain::JournalId,
@@ -125,6 +126,7 @@ struct BoardSubtreeFace {
     stacks: Vec<taskboard_domain::Stack>,
     tasks: Vec<taskboard_domain::Task>,
     labels: Vec<taskboard_domain::Label>,
+    habits: Vec<taskboard_domain::Habit>,
     /// The push-boundary fact (OD-1): a pushed delete's undo restores
     /// the board with its binding cleared (the R9c law) — unbound.
     pushed: bool,
@@ -174,6 +176,7 @@ impl FakeEngine {
                 stacks: Vec::new(),
                 tasks: Vec::new(),
                 labels: Vec::new(),
+                habits: Vec::new(),
                 pushed: false,
             })));
         entry
@@ -251,6 +254,11 @@ impl FakeEngine {
                     row.deleted = false;
                     state.labels.insert(row.id, row);
                 }
+                for habit in &face.habits {
+                    let mut row = habit.clone();
+                    row.deleted = false;
+                    state.habits.habits.insert(row.id, row);
+                }
                 Some(taskboard_domain::RedoDeleteTarget {
                     entry: face.entry,
                     board: face.board.id,
@@ -296,6 +304,11 @@ impl FakeEngine {
                 }
                 for label in &face.labels {
                     if let Some(row) = state.labels.get_mut(&label.id) {
+                        row.deleted = true;
+                    }
+                }
+                for habit in &face.habits {
+                    if let Some(row) = state.habits.habits.get_mut(&habit.id) {
                         row.deleted = true;
                     }
                 }
@@ -904,6 +917,13 @@ impl FakeEngine {
                                 .filter(|l| l.board == board && !l.deleted)
                                 .cloned()
                                 .collect(),
+                            habits: state
+                                .habits
+                                .habits
+                                .values()
+                                .filter(|h| h.board == board && h.is_live())
+                                .cloned()
+                                .collect(),
                             pushed: false,
                         };
                         if let Some(row) = state.boards.get_mut(&board) {
@@ -922,6 +942,15 @@ impl FakeEngine {
                         for label in state.labels.values_mut() {
                             if label.board == board && !label.deleted {
                                 label.deleted = true;
+                            }
+                        }
+                        // Decision 46 (#2000): the board's live habits
+                        // follow the cascade (the DeleteHabit grammar's
+                        // liveness half — the fake keeps the captured
+                        // rows verbatim in the face).
+                        for habit in state.habits.habits.values_mut() {
+                            if habit.board == board && habit.is_live() {
+                                habit.deleted = true;
                             }
                         }
                         self.ledger.push(UndoFace::BoardDeleted(Box::new(subtree)));
@@ -1092,6 +1121,7 @@ impl FakeEngine {
                                 stacks: face.stacks.len(),
                                 tasks: face.tasks.len(),
                                 labels: face.labels.len(),
+                                habits: face.habits.len(),
                                 pending_ops: 0,
                                 bound: face.board.remote.is_some(),
                             });
