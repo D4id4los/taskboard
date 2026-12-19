@@ -10370,8 +10370,9 @@ pub struct HabitEditBoardProjection {
     pub selected: Option<usize>,
     /// The field text: the staged pick's title if staged-and-live,
     /// else the current board's title read from `AppState.boards`
-    /// INCLUDING archived rows (R-4/US-3/S2), else `""` (a deleted
-    /// current board with no staged pick — no invented name).
+    /// INCLUDING archived and deleted-tombstone rows (R-4/US-3/S2),
+    /// else `""` (the current id absent from state — no invented
+    /// name).
     pub label: String,
     /// The field text's status fact: which status suffix (if any) the
     /// row composes onto the label — see [`CurrentBoardStatus`] for
