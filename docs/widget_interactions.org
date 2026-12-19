@@ -587,12 +587,16 @@ flags); =child-dismissed= routes to the child's EXISTING dismiss
 seam — no new seams.
 
 Both hands learn the lesson (Decision 26.6, #1902 — the anchored
-family): the dead space's route fires on the LEFT click's release
-=clicked= AND on the RIGHT button's DOWN (=pointer-event=, the
-underlay's two-button light-dismiss idiom), so a right press on the
-parent's dead band closes only the child exactly like the left
-click; the scrim keeps resolving the parent (child-first), and
-Escape stays the keyboard twin. At depth three the child panel that parents a
+family; Decision 54, #2021 — the modal twin): the dead space's route
+fires on the LEFT click's release =clicked= AND on the RIGHT button's
+DOWN (=pointer-event=, the underlay's two-button light-dismiss idiom),
+so a right press on the parent's dead band closes only the child
+exactly like the left click — on BOTH host families: the anchored
+dead spaces and, since Decision 54, the modal dialog's #1823
+panel-root dead space (=ModalDialogHost::deadspace=); the scrim keeps
+resolving the parent (child-first; the modal's scrim by kind,
+=accepted=/=dismissed=, child-first at the mount while a child
+holds), and Escape stays the keyboard twin. At depth three the child panel that parents a
 grandchild carries the same knob (#1822): while it holds, the panel
 mounts a dead-space TouchArea BELOW its own rows, so a click on the
 picker's empty space closes ONLY the quick list — the law's
