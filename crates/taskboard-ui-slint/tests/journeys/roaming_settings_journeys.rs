@@ -28,7 +28,9 @@ use taskboard_ui_slint::requests::{RoamingDivergence, SettingsSnapshot};
 
 /// Two differing keys (`day_start_time` + `reminders_enabled`), one
 /// converged key (`due_soon_days`); every other name stays MISSING
-/// from the map (the defensive quiet arm rides the fold).
+/// from the map (the defensive quiet arm rides the fold). The local
+/// literals are the echo forms the fixtures' default snapshot mints
+/// (Decision 56's faithful-literal rule).
 fn divergent_snapshot() -> SettingsSnapshot {
     SettingsSnapshot {
         roaming: [
@@ -36,25 +38,29 @@ fn divergent_snapshot() -> SettingsSnapshot {
                 "day_start_time",
                 RoamingPosture::BothPresent { differs: true },
                 "08:30",
+                "00:00",
             ),
             (
                 "reminders_enabled",
                 RoamingPosture::BothPresent { differs: true },
                 "true",
+                "false",
             ),
             (
                 "due_soon_days",
                 RoamingPosture::BothPresent { differs: false },
                 "1",
+                "1",
             ),
         ]
         .into_iter()
-        .map(|(name, posture, fleet)| {
+        .map(|(name, posture, fleet, local)| {
             (
                 name.to_owned(),
                 RoamingDivergence {
                     posture,
                     fleet_value: fleet.to_owned(),
+                    local_value: local.to_owned(),
                 },
             )
         })
@@ -70,14 +76,16 @@ fn single_differs_snapshot() -> SettingsSnapshot {
             "day_start_time",
             RoamingPosture::BothPresent { differs: true },
             "08:30",
+            "00:00",
         )]
         .into_iter()
-        .map(|(name, posture, fleet)| {
+        .map(|(name, posture, fleet, local)| {
             (
                 name.to_owned(),
                 RoamingDivergence {
                     posture,
                     fleet_value: fleet.to_owned(),
+                    local_value: local.to_owned(),
                 },
             )
         })
@@ -89,23 +97,34 @@ fn single_differs_snapshot() -> SettingsSnapshot {
 /// The focus-timing summary-line fixture (ruling 2026-12-19, Decision
 /// 41): the one many-to-one setting differs — its furniture mounts on
 /// the summary line under the Focus section header. The fleet literal
-/// carries the one producer's Decision-42 human form; fixtures mint
-/// the lane data directly, so the string is representative, never
+/// carries the one producer's Decision-42 human form; the echoed
+/// minute fields carry the device's DIFFERING local durations
+/// (25/5/15/4) so the Decision-56 pin exercises the badge's value
+/// half against a genuinely different fleet value (30). Fixtures mint
+/// the lane data directly, so the strings are representative, never
 /// asserted.
 fn focus_timing_differs_snapshot() -> SettingsSnapshot {
     SettingsSnapshot {
+        focus_work_mins: 25,
+        focus_break_mins: 5,
+        focus_long_break_mins: 15,
+        focus_long_break_every: 4,
         roaming: [(
             "focus_timing",
             RoamingPosture::BothPresent { differs: true },
+            "30 / 5 / 15 minutes every 4 blocks",
+            // The local half in the SAME one-producer form (Decision
+            // 56): the badge composes this string verbatim.
             "25 / 5 / 15 minutes every 4 blocks",
         )]
         .into_iter()
-        .map(|(name, posture, fleet)| {
+        .map(|(name, posture, fleet, local)| {
             (
                 name.to_owned(),
                 RoamingDivergence {
                     posture,
                     fleet_value: fleet.to_owned(),
+                    local_value: local.to_owned(),
                 },
             )
         })
@@ -123,6 +142,7 @@ fn adopted_snapshot() -> SettingsSnapshot {
         RoamingDivergence {
             posture: RoamingPosture::RoamingOnly,
             fleet_value: "08:30".to_owned(),
+            local_value: "00:00".to_owned(),
         },
     );
     snapshot
@@ -554,6 +574,7 @@ fn us4_s1_posture_badge_folds_the_typed_enum() {
             let divergence = |posture| RoamingDivergence {
                 posture,
                 fleet_value: "7".to_owned(),
+                local_value: "7".to_owned(),
             };
             snapshot.roaming.insert(
                 "day_start_time".to_owned(),
@@ -607,6 +628,74 @@ fn us4_s1_posture_badge_folds_the_typed_enum() {
             assert!(row.adopt_visible);
             // The missing entry: the quiet arm.
             assert!(quiet(&rows.row_data(5).expect("row 5")));
+        },
+    );
+}
+
+/// US-4/S1 (ruling 2026-12-19, Decision 56, issue #2036): the
+/// differing row's `local:` badge renders the LOCAL value in the SAME
+/// human form the fleet caption uses — one producer's display rules,
+/// never a UI-side re-format. Pinned structurally, never by wording:
+/// the badge's four digit runs in the view's field order, and the raw
+/// comma-joined token's absence (no digit-adjacent comma in the badge
+/// — the fleet caption's separator shape), against a fleet value that
+/// DIFFERS from the local one (the row exists because the values
+/// differ; the pin is form-sharing, never value-equality).
+#[test]
+fn us4_s1_local_badge_shares_the_fleet_captions_human_form() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let mut harness = roaming_harness(state, focus_timing_differs_snapshot());
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            let model = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::SettingsModel>();
+            let row = model
+                .get_roaming_rows()
+                .row_data(12)
+                .expect("the 15-entry model holds");
+            assert_eq!(
+                row.badge_tone,
+                taskboard_ui_slint::Tone::Warning,
+                "the differing focus_timing row carries the warning badge"
+            );
+            // The digit-run walk and the comma-adjacency probe: the
+            // structural shape facts (the Decision 42 pin's style).
+            let digit_runs = |text: &str| -> Vec<u64> {
+                text.split(|ch: char| !ch.is_ascii_digit())
+                    .filter_map(|run| run.parse::<u64>().ok())
+                    .collect()
+            };
+            let comma_joined = |text: &str| -> bool {
+                text.chars()
+                    .zip(text.chars().skip(1))
+                    .any(|(ch, next)| ch.is_ascii_digit() && next == ',')
+            };
+            assert_eq!(
+                digit_runs(&row.badge_text),
+                [25, 5, 15, 4],
+                "the badge carries the local durations in the view's field order"
+            );
+            assert!(
+                !comma_joined(&row.badge_text),
+                "the badge renders the fleet form's separator shape — \
+                 no raw comma-joined token (Decision 56)"
+            );
+            assert_eq!(
+                digit_runs(&row.fleet_text),
+                [30, 5, 15, 4],
+                "the fleet caption carries its own (differing) durations in field order"
+            );
+            assert!(
+                !comma_joined(&row.fleet_text),
+                "the fleet caption is the human form (the oracle anchor)"
+            );
         },
     );
 }
