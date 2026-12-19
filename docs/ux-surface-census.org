@@ -1358,7 +1358,12 @@ carry Dismiss/Snooze/Cancel only, no Done, no Mute
 D-8) is the recorded design; alarm anchors carry Dismiss/Snooze/
 Cancel, reminder anchors add Done/Mute (entity-honesty, not a
 defect; surfacing the difference as UI text would explain a design
-the shapes already express).
+the shapes already express). AMENDED 2026-12-19 (Decision 26.5,
+#1893 — see the ruling block below): the per-KIND shape is unchanged
+(an alarm anchor still carries no Done/Mute), but the window's rows
+are no longer alarm-anchored only — an alarm-insistent TASK rule's
+task-anchored row lists with the Done/Mute pair, the ruling this
+finding predates.
 
 *Column semantics*: the alarm window is an always-on-top second
 window; when it shows it is operable over every surface. Its rows
@@ -1378,8 +1383,10 @@ slice's baseline): *Sweep-CLI* = `crates/taskboard-app/src/cli.rs`
 | alarm.snooze | E — the window row's Snooze, callback → =SnoozeReminder= with =ALARM_WINDOW_SNOOZE= = 10 min; T-22 remediation (2026-11-15, #805): the same keyboard parity (see alarm.dismiss) | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | M (R-7, 2026-12-13: mutation-shaped, not a read-only twin — deferred to the mutation-twin backlog issue #1842) |
 | alarm.cancel | E — the window row's Cancel, callback → =CancelAdhocAlarm= (the timers section's engine twin); T-22 remediation (2026-11-15, #805): the same keyboard parity (see alarm.dismiss) | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E (pre-existing, =timers cancel= `cli.rs::RepeatArgs`) |
 | alarm.window_reposition | E (desktop-only; kiosk never mounts the window, R3.5.3) — the drag strip (W-2, #1308, round 6): the window-top grab handle `alarm-window.slint` dispatches `drag-start`/`drag-by` → the Rust-side `DragApplier` position applier (`lib.rs`, the typed `AlarmPlacementSink` seam) — delta accumulator (`set_position` read-modify-write) on X11/Windows; the compositor-driven interactive move (`xdg_toplevel.move` via winit `drag_window()`, R-2 as amended 2026-11-24) under Wayland; the fallback no-op arm when no placement channel exists (typed outcomes, `probe_composition.rs::alarm_window_drag_tests`); the dragged position survives a re-derivation pass (`journeys.rs::us2_s3_alarm_rederive_keeps_the_dragged_position`); BATCH 3b NOTES (2026-12-03, plan `2026-12-03-batch3b-alarm-wayland-focus-polish-ux-plan.md`): the Wayland grab teardown (US-55, #1767) — under a granting compositor the move never delivers `PointerUp`, so the compositor arm's press arms a deferred zero-duration `PointerExited` teardown (`alarms.rs`, the `#1751` `teardown_runtime_drag` precedent) that releases the strip's synthetic grab; pressed/hover clear and the verb buttons click through (evidence `tests/probes/alarm_window_drag_tests.rs::us55_s1_compositor_press_arms_the_teardown` / `::us55_s2_compositor_press_releases_the_strip_grab` / `::us55_s3_click_through_dispatches_dismiss`); placement persistence LANDED (US-56, #1321 — the deferred note retired): the drag's release and the pass's hide leg capture the sink's LIVE position → `AlarmWindowPlacementChanged` (`alarms.rs::AlarmPlacementSink`, latest-wins debounced) persisted to `[ui] alarm_window_placement`, restored at boot (the `#412` window-geometry hand-over's twin: `ui.rs::alarm_window_placement` `as f32` narrowing + `AlarmPlacement::try_new` mint; a hostile table degrades to the compositor default; evidence `tests/probes/alarm_window_placement_tests.rs::us56_s1..us56_s4`) | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | U |
-| alarm.button_hint | E (desktop-only; R-4) — the window-local tooltip host (W-3, #1308, round 6): the verb `IconButton`s raise the shared `TooltipState`; the window mounts its own `TooltipPanel` (`alarm-window.slint`, the `pending || visible` host condition) with the alarm tooltip delay driver (`lib.rs::install_alarm_tooltip`, the placement hand-off over the window's own geometry); fold test `structural.rs::us3_s1_alarm_window_mounts_its_own_tooltip_panel`; the three verb roles stay verbatim (check = Dismiss, snooze = Snooze, remove = Cancel, destructive) | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | U |
-| alarm.window_display | D — the awaiting-alarm rows (title snapshot + elapsed phrase), derived =alarm_window_rows= `presentation.rs::alarm_window_rows`, attention-gained edge `lib.rs::merge_testutil` | D — same alarm-window evidence | D — same alarm-window evidence (the timers *section* is the Today slice's =alarm.display= row — a different surface) | D — same alarm-window evidence | D — same alarm-window evidence | D — same alarm-window evidence | E (`timers occurrences` — the awaiting occurrence rows as a display-only read, chunk PR #1897, 2026-12-13) |
+| alarm.button_hint | E (desktop-only; R-4) — the window-local tooltip host (W-3, #1308, round 6): the verb `IconButton`s raise the shared `TooltipState`; the window mounts its own `TooltipPanel` (`alarm-window.slint`, the `pending || visible` host condition) with the alarm tooltip delay driver (`lib.rs::install_alarm_tooltip`, the placement hand-off over the window's own geometry); fold test `structural.rs::us3_s1_alarm_window_mounts_its_own_tooltip_panel`; the three verb roles stay verbatim (check = Dismiss, snooze = Snooze, remove = Cancel, destructive). AMENDED 2026-12-19 (Decision 26.5, #1893): the alarm-anchored row's three roles are unchanged and the task-anchored row's pair rides the same host — check = "Mark task done", mute = "Mute reminders" (the D-P11 labels verbatim, `alarm-window.slint` task-anchored branch) | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | U |
+| alarm.window_display | D — the awaiting-alarm rows (title snapshot + elapsed phrase), derived =alarm_window_rows= `presentation.rs::alarm_window_rows`, attention-gained edge `lib.rs::merge_testutil`. AMENDED 2026-12-19 (Decision 26.5, #1893): the fold keeps its =Insistence::Alarm= leg and DROPS the anchor leg — the roster is the mixed kind (alarm-anchored rows + alarm-insistent task-rule rows) in the canonical =(occurrence, reminder)= order; the committed alarm-window goldens stayed byte-identical (no committed fixture stages the task-rule kind; the new mixed-roster cell =alarm-window-task-rule-1.0-351= pins it) | D — same alarm-window evidence | D — same alarm-window evidence (the timers *section* is the Today slice's =alarm.display= row — a different surface) | D — same alarm-window evidence | D — same alarm-window evidence | D — same alarm-window evidence | E (`timers occurrences` — the awaiting occurrence rows as a display-only read, chunk PR #1897, 2026-12-13; AMENDED 2026-12-19, Decision 26.5: the twin reads the same fold, each row carrying exactly one of =alarm_id= (null on a rule firing) / =task_id= (null on an alarm row) — `output.rs::TimerOccurrenceRow`) |
+| reminder.done (alarm-insistent task rule firing) | E — the window's task-anchored row Done button (`alarm-window.slint` task-anchored branch, callback =alarm-row-done=) → =SetTaskDone { id, done: true }= through `adapter/seams/alarm_window.rs::install_alarm_task_rule_seams` over the kind-total constructor =presentation::alarm_row_done_command= (an alarm-anchored row refuses: typed None, R-1); the row drops under the domain's own open gate on completion; keyboard parity — =T-22='s d/s/c ladder rides the same constructors (a timer key on a task row reads =NoTarget=, never more than the row's buttons); journeys =tests/journeys/alarm_window_task_rule_journeys.rs::us1_s2_done_dispatches_set_task_done_and_drops_the_row= (AMENDED 2026-12-19, Decision 26.5, #1893 — the ruling this row records) | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | U (no occurrence-done verb; =tasks done= completes a task directly — the Task-detail slice's row) |
+| reminder.mute (alarm-insistent task rule firing) | E — the window's task-anchored row Mute button (callback =alarm-row-mute=) → =SetTaskRemindersMuted { task, muted: true }= through the same seams module over =presentation::alarm_row_mute_command= (an alarm-anchored row refuses: typed None, R-1); mute-only — the window offers no unmute (the escape lives on the task's own reminder surfaces); the row drops under =task_side_candidates=' muted gate; journey =alarm_window_task_rule_journeys.rs::us1_s3_mute_dispatches_set_task_reminders_muted_and_drops_the_row= (AMENDED 2026-12-19, Decision 26.5, #1893) | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E — same alarm-window evidence | E (pre-existing, =tasks remind= --mute `cli.rs::HabitsCmd` — the rule-level mute, not an occurrence verb) |
 | notification.dismiss | E (global overlay) — the notification row's dismiss seam `adapter.rs::apply` → =DismissReminder=; mounts over any view `app-window.slint:597` | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | M (R-7, 2026-12-13: mutation-shaped, not a read-only twin — deferred to the mutation-twin backlog issue #1842) |
 | notification.done | E (global overlay) — the notification row's done seam `adapter.rs::connection_items_model` → =SetTaskDone= (the done-seam's guard shape; a stale index degrades to a no-op) | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | E (pre-existing, =tasks done= `cli.rs::HabitsCmd`) |
 | notification.snooze | E (global overlay) — the notification row's snooze seam `adapter.rs::connection_items_model` routes =ReminderSnooze= `actions.rs::REGISTRY` (the Task-detail banner's engine twin) | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | E (global overlay) — same notification-surface evidence | M (R-7, 2026-12-13: mutation-shaped, not a read-only twin — deferred to the mutation-twin backlog issue #1842) |
@@ -1390,10 +1397,49 @@ slice's baseline): *Sweep-CLI* = `crates/taskboard-app/src/cli.rs`
 
 ** Rulings (Alarm window)
 
-None seeded — the alarm window and notification surface had no pilot
-ruling. The D-P11 anchor-aware shape (no Done/Mute on alarm rows) is
-recorded as a named finding above, not a ruling; unruled absences
-are registered below.
+The D-P11 anchor-aware shape (no Done/Mute on alarm rows) is recorded
+as a named finding above, not a ruling; unruled absences are
+registered below. One pilot ruling has since been seeded:
+
+* Alarm window lists alarm-insistent task rules (operator, 2026-12-16, Decision 26.5, #1893)
+
+The ruled posture for an alarm-insistent TASK reminder rule whose
+firing is awaiting: the alarm window LISTS it (option A as drawn) —
+the row fold =alarm_window_rows=
+(`presentation.rs::alarm_window_rows`) keeps its
+=Insistence::Alarm= leg and drops its anchor leg, so a task-anchored
+payload yields a row carrying =task: Some= / =alarm: None= beside
+the landed alarm-anchored rows (exactly one id Some per row — the
+anchor's own split), interleaved in the canonical
+=(occurrence, reminder)= order. The task-anchored row renders Done
+(=SetTaskDone { id, done: true }=) and Mute
+(=SetTaskRemindersMuted { task, muted: true }=) — the D-P11
+task-shaped pair; the alarm-anchored rows keep exactly their landed
+Dismiss / Snooze / Cancel (no Done/Mute leak, R-1), and the guards
+live in the kind-total constructors
+(=alarm_row_done_command= / =alarm_row_mute_command= / the
+Option-returning timer-verb constructors), so the d/s/c keyboard
+ladder can never exceed a row's visible buttons (click ≡ key). The
+row leaves the awaiting set under the domain's own gates (completion
+via =is_remindable='s open gate; mute via =task_side_candidates='
+muted set) — no UI-side drop law. No unmute in the window (the
+escape lives on the task's own reminder surfaces); no Board/Today/
+Review inline alarm affordance (R-2 — the window stays the single
+management surface). Cause: the ladder is anchor-blind
+(`taskboard-app/src/escalation.rs` =awaiting_alarms=) — these
+payloads were escalated with no management surface, the defect the
+ruling closes. Evidence: fold test
+=`presentation.rs::us1_s1_rows_list_task_anchored_alarm_insistent_payloads`=,
+journeys =tests/journeys/alarm_window_task_rule_journeys.rs=
+(US-1/S2–S4), the mixed-roster atlas cell
+=alarm-window-task-rule-1.0-351=, the CLI twin's id split
+(`output.rs::TimerOccurrenceRow` =alarm_id=/=task_id=). Authority:
+operator ruling 2026-12-16 (Decision 26.5, comment on #1893 —
+FINAL), origin Q-1893 in
+=.artifacts/reports/2026-12-16-design-batch-needs-design-rulings-report.md=,
+sheet =.artifacts/reports/2026-12-16-design-batch-needs-design-mockups.html=
+§2-2; the accepted UX journey plan
+=.artifacts/plans/2026-12-17-rulings-wave-1-alarm-task-rules-ux-plan.md=.
 
 ** Unruled register (Alarm window)
 
