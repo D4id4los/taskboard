@@ -1267,6 +1267,88 @@ fn us1_s3_blank_cell_click_closes_only_the_picker() {
     });
 }
 
+// -- US-1: the dead band's right-button half (Decision 26.6, #1902) ----
+//
+// The anchored-host legs run on the menu fixture: the US-5 harness
+// computes a dead-band point PROVEN strictly inside
+// `AnchoredOverlayHost::deadspace` (`us5_s2`'s absorb leg), while the
+// track form's row overflows its narrow entries panel — the strip
+// beside the Calendar toggle resolves the underlay, not the band (the
+// entries panel's width law floors at `menu-max-width` and the form
+// row spills past it). The child-panel legs run on the editor pair:
+// the picker's padding corner is the proven fall-through point
+// (`us1_s3_picker_padding_click`), and with the quick-list grandchild
+// open the same corner is the #1822 knob's dead space.
+
+/// `us1_s2` (US-1/S2, AC-2 — Decision 26.6's guard leg, #1902): with
+/// NO child open, a right-button DOWN on the parent's dead band is
+/// absorbed — the `child-open` guard keeps the route inert and nothing
+/// dismisses (the childless default stays byte-identical). The
+/// child-panel face of the same leg: the grandchild dead-space layer
+/// is structurally ABSENT without a grandchild (the knob's
+/// conditional), so the same right press on the picker's padding falls
+/// through to the parent's layers and closes ONLY the picker — the
+/// no-underlay law, unchanged under the right hand (the editor and its
+/// junk buffer stay armed).
+#[test]
+fn us1_s2_right_press_with_no_child_open_is_inert() {
+    // 1. The anchored host (the menu pair): the childless dead band
+    //    absorbs — the menu stays armed at root level.
+    run_us5_journey(|harness| {
+        open_board_card_context_menu(harness, 650.0, 200.0);
+        assert_eq!(
+            menu_active_group(harness),
+            -1,
+            "typed precondition: no child (fly-out) open"
+        );
+        let (dx, dy) = root_deadspace_point(harness);
+        harness.driver.right_press_at(dx, dy);
+        harness.driver.advance_time(0);
+        assert!(
+            menu_open(harness),
+            "the childless band's right press never dismisses the menu"
+        );
+        assert_eq!(
+            menu_active_group(harness),
+            -1,
+            "the guard kept the route inert at root level"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "an absorbed press dispatches nothing"
+        );
+    });
+
+    // 2. The child panel: no grandchild, no layer — the press falls
+    //    through and resolves child-first at the parent.
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        scheduled_editor_with_junk(&mut *harness);
+        let (x, y) = picker_grid_origin(harness);
+        harness.driver.right_press_at(x + 2.0, y + 2.0);
+        assert_child_only_closed(&mut *harness);
+    });
+}
+
+/// `us1_s3` (US-1/S3, R-1 — the contrast twin, Decision 26.6, #1902):
+/// a right-button DOWN on the scrim — outside the parent panel, on the
+/// host's dismissal underlay — keeps resolving the host's OWN
+/// dismissal seam: the whole menu closes (unchanged law; the band's
+/// child-only route must not blur the scrim's whole-overlay
+/// resolution).
+#[test]
+fn us1_s3_right_press_on_scrim_dismisses_the_whole_overlay() {
+    run_us5_journey(|harness| {
+        open_board_card_context_menu(harness, 650.0, 200.0);
+        harness.driver.right_press_at(10.0, 450.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "the scrim's right press resolves the whole overlay (R-1)"
+        );
+    });
+}
+
 /// The walk mask with the nested picker open (#1829, the operator's
 /// 2026-12-07 ruling — flipped from the stage-3 review's degenerate
 /// pin, #1254): the mask is armed by the `EditDate` flow alone (the
