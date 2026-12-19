@@ -578,7 +578,11 @@ dependency hierarchies.
    keymap-as-data with standard/emacs/vi presets and drop-and-warn
    merge validation, pure stroke resolver with chords/prefixes/vi
    modes/masking), =adapter= (the root-FocusScope capture
-   interception) + =menu= (the generated action menu), =router= /
+   interception — which, per the Decision 26.7 yield exception
+   (#1926, the law text in =docs/widget_interactions.org= §5.1),
+   defers bare Return/Space to a focused activation stop: the task
+   view's cell stops and, piloted, the toolbar view-switcher's
+   segments) + =menu= (the generated action menu), =router= /
    =view_state= (the Board → StackDetail → TaskDetail view machine,
    widened with the board dimension: =ViewState.board= (refresh-time
    normalization re-seeds it from =presentation::live_board= when
