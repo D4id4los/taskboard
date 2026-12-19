@@ -1185,10 +1185,11 @@ fn capture_light(
 ) {
     let mut settings = light_settings(scale);
     // The settings cells' divergence twin (D-c11): the light corpus
-    // shows the same furniture as the dark — other surfaces are
-    // unaffected (their `general` stays the default).
+    // shows the same furniture as the dark (the shared legacy
+    // staging's ONE definition) — other surfaces are unaffected
+    // (their `general` stays the default).
     if surface == "settings" {
-        settings.general = divergence_general();
+        settings.general = support::legacy_walks::divergence_general();
     }
     capture_golden(
         driver,
@@ -2393,60 +2394,11 @@ fn the_search_palette_goldens_hold_across_the_breakpoints() {
 /// auto-listings and the refresh are answered through it (the
 /// component journeys' `settings_fixture` shape).
 #[allow(clippy::too_many_lines)] // the request/reply dance is the capture's body
-/// The divergence general snapshot (the #701 UI chunk, D-c11): the
-/// mockup §3.1 composition mapped onto real keys — `reminders_enabled`
-/// both-present/differing (fleet "true" over the local "false"),
-/// `day_start_time` both-present/differing (fleet "08:30"),
-/// `due_soon_days` both-present converged (quiet), and `focus_timing`
-/// roaming-only → banner count 2, one sync-active badge, two warning
-/// badges + Adopt picks. The render clock is the capture's frozen pin
-/// (the clock discipline; the goldens embed clock-derived text).
-fn divergence_general() -> taskboard_ui_slint::requests::SettingsSnapshot {
-    use taskboard_domain::RoamingPosture;
-    use taskboard_ui_slint::requests::{RoamingDivergence, SettingsSnapshot};
-    let divergence = |posture, fleet: &str| RoamingDivergence {
-        posture,
-        fleet_value: fleet.to_owned(),
-    };
-    SettingsSnapshot {
-        roaming: [
-            (
-                "reminders_enabled",
-                RoamingPosture::BothPresent { differs: true },
-                "true",
-            ),
-            (
-                "day_start_time",
-                RoamingPosture::BothPresent { differs: true },
-                "08:30",
-            ),
-            (
-                "due_soon_days",
-                RoamingPosture::BothPresent { differs: false },
-                "1",
-            ),
-            // The fleet literal carries the one producer's Decision-42
-            // human form (roam_value_display); roaming-only renders the
-            // fleet badge only, so the literal itself is never painted.
-            (
-                "focus_timing",
-                RoamingPosture::RoamingOnly,
-                "25 / 5 / 15 minutes every 4 blocks",
-            ),
-        ]
-        .into_iter()
-        .map(|(name, posture, fleet)| (name.to_owned(), divergence(posture, fleet)))
-        .collect(),
-        ..SettingsSnapshot::default()
-    }
-}
-
-/// The bound-Deck mint, the connector `UiSettings`, and the dance are
+/// The bound-Deck mint, the divergence `UiSettings`, and the dance are
 /// the shared legacy staging (`support::legacy_walks` — the #1879
-/// atlas remount drives the same definitions); the divergence
-/// `general` overlay and the caller's scale axis (`base`) are this
+/// atlas remount drives the same definitions, divergence fixture
+/// included since #2017); the caller's scale axis (`base`) is this
 /// binary's own tail (the #701 render review's 0.5 cell).
-#[allow(clippy::too_many_lines)] // the request/reply dance is the capture body
 fn capture_settings(driver: &mut SlintDriver, width: u32, regen: bool, base: &UiSettings) {
     let state = Arc::new(ArcSwap::from_pointee(
         support::legacy_walks::bound_deck_enriched_state(),
@@ -2454,16 +2406,10 @@ fn capture_settings(driver: &mut SlintDriver, width: u32, regen: bool, base: &Ui
     let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&state));
     let (requests_tx, mut requests_rx) = tokio::sync::mpsc::channel(16);
     // The divergence fixture (D-c11): the roam rows gain the posture
-    // furniture + the banner mounts. The legacy staging's pinned clock
-    // + connector roster ride the shared mint (the #1879
-    // one-definition law); the caller's scale axis rides last.
-    let settings = UiSettings {
-        general: divergence_general(),
-        ..UiSettings {
-            scale: base.scale,
-            ..support::legacy_walks::connector_settings()
-        }
-    };
+    // furniture + the banner mounts. The legacy staging's ONE
+    // definition carries clock + connector roster + divergence; the
+    // caller's scale axis rides last (the #1879 one-definition law).
+    let settings = support::legacy_walks::settings_divergence_ui(base.scale);
     let handle = taskboard_ui_slint::mount(
         Arc::clone(&state),
         dummy_signals(),
