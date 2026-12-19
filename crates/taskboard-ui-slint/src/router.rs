@@ -1847,31 +1847,33 @@ impl ActionRouter {
                 Some(rule) => DispatchOutcome::Command(StateCommand::DeleteBreakRule { id: rule }),
                 None => DispatchOutcome::NoTarget,
             },
-            // The alarm window's verbs (T-22, #805): the routed
+            // The alarm window's timer verbs (T-22, #805): the routed
             // command is structurally the button's — both sides call
-            // the shared `presentation::alarm_command` constructor.
+            // the shared `presentation::alarm_command` constructor. A
+            // task-anchored row refuses the timer verbs (Decision
+            // 26.5's R-1 twin): the constructor's typed `None` reads
+            // `NoTarget`.
             ActionId::AlarmDismiss => match &ctx.alarm_row {
-                Some(row) => DispatchOutcome::Command(crate::presentation::alarm_command(
-                    row,
-                    crate::presentation::AlarmVerb::Dismiss,
-                )),
-                None => DispatchOutcome::NoTarget,
-            },
-            ActionId::AlarmSnooze => match &ctx.alarm_row {
                 Some(row) => {
-                    DispatchOutcome::Command(crate::presentation::alarm_command_with_snooze(
-                        row,
-                        crate::presentation::AlarmVerb::Snooze,
-                        ctx.alarm_window_snooze,
-                    ))
+                    crate::presentation::alarm_command(row, crate::presentation::AlarmVerb::Dismiss)
+                        .map_or(DispatchOutcome::NoTarget, DispatchOutcome::Command)
                 }
                 None => DispatchOutcome::NoTarget,
             },
-            ActionId::AlarmCancel => match &ctx.alarm_row {
-                Some(row) => DispatchOutcome::Command(crate::presentation::alarm_command(
+            ActionId::AlarmSnooze => match &ctx.alarm_row {
+                Some(row) => crate::presentation::alarm_command_with_snooze(
                     row,
-                    crate::presentation::AlarmVerb::Cancel,
-                )),
+                    crate::presentation::AlarmVerb::Snooze,
+                    ctx.alarm_window_snooze,
+                )
+                .map_or(DispatchOutcome::NoTarget, DispatchOutcome::Command),
+                None => DispatchOutcome::NoTarget,
+            },
+            ActionId::AlarmCancel => match &ctx.alarm_row {
+                Some(row) => {
+                    crate::presentation::alarm_command(row, crate::presentation::AlarmVerb::Cancel)
+                        .map_or(DispatchOutcome::NoTarget, DispatchOutcome::Command)
+                }
                 None => DispatchOutcome::NoTarget,
             },
             // The habit verbs (DR-6/6, D-P13): +1 from the row target;
@@ -3133,7 +3135,8 @@ mod tests {
             );
         }
         let row = crate::presentation::AlarmRow {
-            alarm: taskboard_domain::AdhocAlarmId::from_uuid(Uuid::now_v7()),
+            alarm: Some(taskboard_domain::AdhocAlarmId::from_uuid(Uuid::now_v7())),
+            task: None,
             reminder: taskboard_domain::ReminderRef::Adhoc(
                 taskboard_domain::AdhocAlarmId::from_uuid(Uuid::now_v7()),
             ),
@@ -3143,36 +3146,64 @@ mod tests {
         ctx.alarm_row = Some(row.clone());
         assert_eq!(
             ActionRouter::dispatch(ActionId::AlarmDismiss, &ctx),
-            DispatchOutcome::Command(crate::presentation::alarm_command(
-                &row,
-                crate::presentation::AlarmVerb::Dismiss
-            ))
+            DispatchOutcome::Command(
+                crate::presentation::alarm_command(&row, crate::presentation::AlarmVerb::Dismiss)
+                    .expect("the alarm-anchored row routes")
+            )
         );
         assert_eq!(
             ActionRouter::dispatch(ActionId::AlarmSnooze, &ctx),
-            DispatchOutcome::Command(crate::presentation::alarm_command(
-                &row,
-                crate::presentation::AlarmVerb::Snooze
-            ))
+            DispatchOutcome::Command(
+                crate::presentation::alarm_command(&row, crate::presentation::AlarmVerb::Snooze)
+                    .expect("the alarm-anchored row routes")
+            )
         );
         // Configured alarm-window snooze (#1698): overrides the default 10m.
         let custom_snooze = TimeDelta::try_minutes(15).expect("15m");
         ctx.alarm_window_snooze = custom_snooze;
         assert_eq!(
             ActionRouter::dispatch(ActionId::AlarmSnooze, &ctx),
-            DispatchOutcome::Command(crate::presentation::alarm_command_with_snooze(
-                &row,
-                crate::presentation::AlarmVerb::Snooze,
-                custom_snooze,
-            ))
+            DispatchOutcome::Command(
+                crate::presentation::alarm_command_with_snooze(
+                    &row,
+                    crate::presentation::AlarmVerb::Snooze,
+                    custom_snooze,
+                )
+                .expect("the alarm-anchored row routes")
+            )
         );
         assert_eq!(
             ActionRouter::dispatch(ActionId::AlarmCancel, &ctx),
-            DispatchOutcome::Command(crate::presentation::alarm_command(
-                &row,
-                crate::presentation::AlarmVerb::Cancel
-            ))
+            DispatchOutcome::Command(
+                crate::presentation::alarm_command(&row, crate::presentation::AlarmVerb::Cancel)
+                    .expect("the alarm-anchored row routes")
+            )
         );
+        // Decision 26.5's R-1 twin: a task-anchored row refuses the
+        // timer verbs — the constructors' typed `None` reads
+        // `NoTarget` (the keyboard ladder can never exceed a task
+        // row's buttons through this route either).
+        let task_row = crate::presentation::AlarmRow {
+            alarm: None,
+            task: Some(TaskId::from_uuid(Uuid::now_v7())),
+            reminder: taskboard_domain::ReminderRef::Rule(
+                taskboard_domain::ReminderRuleId::from_uuid(Uuid::now_v7()),
+            ),
+            occurrence: chrono::Utc::now(),
+            title: "rule firing".to_owned(),
+        };
+        ctx.alarm_row = Some(task_row);
+        for verb in [
+            ActionId::AlarmDismiss,
+            ActionId::AlarmSnooze,
+            ActionId::AlarmCancel,
+        ] {
+            assert_eq!(
+                ActionRouter::dispatch(verb, &ctx),
+                DispatchOutcome::NoTarget,
+                "the timer verbs refuse a task-anchored row"
+            );
+        }
     }
 
     /// DR-5/4 — the tracking verbs route exact typed commands: Start

@@ -65,6 +65,7 @@ const ACTION_MENU_STATE: &str = "action menu; root panel + invoked group page";
 const SEARCH_PALETTE_STATE: &str = "search palette open; typed query with roster hits";
 const SETTINGS_STATE: &str = "settings view; the roam rows' divergence furniture + the banner; connection cards + board roster rows";
 const ALARM_WINDOW_STATE: &str = "alarm window; awaiting rows with elapsed phrases";
+const ALARM_TASK_RULE_STATE: &str = "alarm window; mixed roster: one task-anchored rule row + one alarm-anchored row (Decision 26.5)";
 
 /// The manifest `fixture` strings, verbatim (the rows' provenance).
 const ENRICHED_FIXTURE: &str = "golden_state_enriched_at(PINNED_NOW)";
@@ -73,6 +74,7 @@ const REVIEW_WALK_FIXTURE: &str =
 const SETTINGS_FIXTURE: &str =
     "golden_state_enriched_at + bound Deck connection + the divergence general fixture";
 const ALARM_WINDOW_FIXTURE: &str = "golden_state_enriched_at + add_alarm/deliver_alarm";
+const ALARM_TASK_RULE_FIXTURE: &str = "golden_state_enriched_at + deliver_alarm_insistent_task_notification + add_alarm/deliver_alarm";
 
 // The alarm window's content-sized width / forced height axes are
 // `support::legacy_walks::{ALARM_CONTENT_WIDTH, ALARM_FORCED_HEIGHT}`
@@ -143,6 +145,17 @@ pub(super) const ALARM_WINDOW_CELLS: &[Cell] = remount_cells![
     ("alarm-window-1.0-600", 600, 64, ALARM_WINDOW_STATE),
     ("alarm-window-1.0-1500", 1500, 64, ALARM_WINDOW_STATE),
 ];
+
+/// alarm-window task-rule (Decision 26.5, #1893) — the mixed roster
+/// at ONE content-sized cell (the #1390 law: the realized default IS
+/// the stem; no breakpoint pair — the wave-1 audit's stems are
+/// unchanged).
+pub(super) const ALARM_TASK_RULE_CELLS: &[Cell] = remount_cells![(
+    "alarm-window-task-rule-1.0-351",
+    351,
+    100,
+    ALARM_TASK_RULE_STATE
+),];
 
 // ---- The three shared-pipeline surfaces -----------------------------
 
@@ -376,18 +389,60 @@ fn capture_settings_cells(driver: &mut SlintDriver, capture_date: &str, regen: b
 /// shared tail over the alarm window's own snapshot.
 fn capture_alarm_window_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
     for cell in ALARM_WINDOW_CELLS {
-        run_alarm_window_cell(driver, cell, capture_date, regen);
+        let state = support::legacy_walks::alarm_board_state();
+        run_alarm_window_cell(
+            driver,
+            cell,
+            capture_date,
+            regen,
+            &state,
+            ALARM_WINDOW_FIXTURE,
+        );
     }
+}
+
+/// The task-rule surface's capture job (Decision 26.5, #1893): the
+/// same alarm-window head and shared tail over the MIXED roster —
+/// the new row kind beside the landed one, the operator's merge-hold
+/// render's subject.
+fn capture_alarm_window_task_rule_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
+    for cell in ALARM_TASK_RULE_CELLS {
+        let state = support::legacy_walks::alarm_task_rule_board_state();
+        run_alarm_window_cell(
+            driver,
+            cell,
+            capture_date,
+            regen,
+            &state,
+            ALARM_TASK_RULE_FIXTURE,
+        );
+    }
+}
+
+/// The alarm-window task-rule remount cell holds (Decision 26.5,
+/// #1893: the new row kind's content-sized cell — the #1390 law).
+#[test]
+fn the_alarm_window_task_rule_remount_cell_holds() {
+    common::run_capture_job(capture_alarm_window_task_rule_cells);
 }
 
 /// One alarm cell's job (deliberately not a `capture_*` fn — the
 /// settle guard's bijection keys the per-surface jobs). The alarm
-/// fixture mint and the window staging are the shared legacy
+/// fixture mints and the window staging are the shared legacy
 /// staging's definitions (`support::legacy_walks`); the snapshot head
 /// is the atlas' shared custom-window helper (`common`), and the tail
 /// is this member's own (the cell write / sidecar byte-identity).
-fn run_alarm_window_cell(driver: &mut SlintDriver, cell: &Cell, capture_date: &str, regen: bool) {
-    let state = support::legacy_walks::alarm_board_state();
+/// `state` and `fixture` select the roster the cell stages (the tea
+/// roster vs Decision 26.5's mixed one).
+#[allow(clippy::too_many_arguments)]
+fn run_alarm_window_cell(
+    driver: &mut SlintDriver,
+    cell: &Cell,
+    capture_date: &str,
+    regen: bool,
+    state: &taskboard_domain::AppState,
+    fixture_note: &str,
+) {
     // The font registration rides the app window's mount.
     let app_state = Arc::new(ArcSwap::from_pointee(common::mount_enriched_board()));
     let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&app_state));
@@ -404,7 +459,7 @@ fn run_alarm_window_cell(driver: &mut SlintDriver, cell: &Cell, capture_date: &s
         None,
     )
     .expect("mount succeeds on the testing backend");
-    let window = support::legacy_walks::stage_alarm_window(&state);
+    let window = support::legacy_walks::stage_alarm_window(state);
     // The breakpoint cells widen the content-sized window with the
     // same rows (the forced height is the legacy capture's staging);
     // the content-sized cell opens at the window's default (the #1390
@@ -423,14 +478,7 @@ fn run_alarm_window_cell(driver: &mut SlintDriver, cell: &Cell, capture_date: &s
     );
     let png = common::goldens_dir().join(format!("{}.png", cell.name));
     if regen {
-        common::write_cell(
-            &png,
-            cell,
-            ALARM_WINDOW_FIXTURE,
-            &rows,
-            &snapshot,
-            capture_date,
-        );
+        common::write_cell(&png, cell, fixture_note, &rows, &snapshot, capture_date);
         return;
     }
     common::assert_cell_matches_committed(&png, &snapshot);

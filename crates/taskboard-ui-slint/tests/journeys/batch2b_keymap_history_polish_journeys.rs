@@ -529,13 +529,15 @@ fn alarm_test_rows() -> Vec<taskboard_ui_slint::presentation::AlarmRow> {
     let a1 = AdhocAlarmId::from_uuid(uuid::Uuid::from_u128(0x1360_0002));
     vec![
         AlarmRow {
-            alarm: a0,
+            alarm: Some(a0),
+            task: None,
             reminder: ReminderRef::Adhoc(a0),
             occurrence: fixture::PINNED_NOW,
             title: "first".into(),
         },
         AlarmRow {
-            alarm: a1,
+            alarm: Some(a1),
+            task: None,
             reminder: ReminderRef::Adhoc(a1),
             occurrence: fixture::PINNED_NOW,
             title: "second".into(),
@@ -557,6 +559,7 @@ fn mount_alarm_window(
         .map(|row| taskboard_ui_slint::AlarmRowModel {
             title: row.title.clone().into(),
             phrase: "now".into(),
+            task_anchored: row.task.is_some(),
         })
         .collect();
     let shared_rows = std::rc::Rc::new(std::cell::RefCell::new(rows));
@@ -574,8 +577,8 @@ fn run_alarm_window_default_leg() {
     use slint::platform::{Key, WindowEvent};
 
     let default_rows = alarm_test_rows();
-    let expected_a0 = default_rows[0].alarm;
-    let expected_a1 = default_rows[1].alarm;
+    let expected_a0 = default_rows[0].alarm.expect("the alarm-anchored row's id");
+    let expected_a1 = default_rows[1].alarm.expect("the alarm-anchored row's id");
     support::driver::run(
         support::driver::DriverOptions {
             headless_renderer: crate::HEADLESS_RENDERER,
@@ -669,7 +672,7 @@ fn run_alarm_window_custom_override_leg() {
     use slint::platform::WindowEvent;
 
     let custom_rows = alarm_test_rows();
-    let expected_a0 = custom_rows[0].alarm;
+    let expected_a0 = custom_rows[0].alarm.expect("the alarm-anchored row's id");
     let mut raw = RawKeymap {
         preset: Preset::Standard,
         overrides: std::collections::BTreeMap::new(),

@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 
 use taskboard_domain::{AppState, StateCommand};
 
+use crate::adapter::install_alarm_task_rule_seams;
 use crate::presentation;
 use crate::requests::UiRequest;
 use crate::timers::install_alarm_tooltip;
@@ -153,6 +154,7 @@ pub(crate) fn run_alarm_pass(
             .map(|row| AlarmRowModel {
                 title: row.title.clone().into(),
                 phrase: presentation::notification_phrase(row.occurrence, now).into(),
+                task_anchored: row.task.is_some(),
             })
             .collect();
         window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
@@ -584,12 +586,14 @@ pub fn install_alarm_callbacks_with_sink(
     requests: Option<&mpsc::Sender<UiRequest>>,
 ) {
     /// Resolves a button index to its row (a stray index degrades to a
-    /// no-op), then dispatches one command; a full inbox logs the drop.
+    /// no-op), then dispatches one command; a kind-refusing
+    /// constructor (Decision 26.5's R-1 guards — the typed `None`) and
+    /// a full inbox are the same logged-drop degradation family.
     fn on_row(
         rows: &std::rc::Rc<std::cell::RefCell<Vec<presentation::AlarmRow>>>,
         sender: &mpsc::Sender<StateCommand>,
         action: &'static str,
-        command: impl Fn(&presentation::AlarmRow) -> StateCommand + 'static,
+        command: impl Fn(&presentation::AlarmRow) -> Option<StateCommand> + 'static,
     ) -> impl Fn(i32) + 'static {
         let sink = std::rc::Rc::clone(rows);
         let sender = sender.clone();
@@ -600,7 +604,10 @@ pub fn install_alarm_callbacks_with_sink(
             let Some(row) = sink.borrow().get(index).cloned() else {
                 return;
             };
-            if let Err(err) = sender.try_send(command(&row)) {
+            let Some(command) = command(&row) else {
+                return;
+            };
+            if let Err(err) = sender.try_send(command) {
                 tracing::warn!(%err, "alarm window: {action} command dropped");
             }
         }
@@ -638,6 +645,10 @@ pub fn install_alarm_callbacks_with_sink(
             )
         }
     }));
+    // The task-anchored pair (Decision 26.5, #1893, W-1/W-2): the
+    // Done / Mute index-keyed appliers — the seam-family home, one
+    // call from the window's single wiring entry.
+    install_alarm_task_rule_seams(window, commands, rows);
     // The Escape arm (T-22): the window-local close — committing
     // nothing (the buttons and the d/s/c keys remain the only verbs
     // that mutate). The next pass re-shows if rows still wait.

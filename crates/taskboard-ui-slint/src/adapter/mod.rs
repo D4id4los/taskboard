@@ -52,6 +52,7 @@ mod notices;
 mod refresh;
 mod replies;
 mod seams;
+pub(crate) use seams::install_alarm_task_rule_seams;
 mod settings;
 mod settings_vm;
 mod sync;

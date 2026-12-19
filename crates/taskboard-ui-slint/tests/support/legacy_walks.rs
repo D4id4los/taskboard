@@ -315,6 +315,29 @@ pub fn alarm_board_state() -> taskboard_domain::AppState {
     state
 }
 
+/// The task-rule alarm-window capture's fixture mint (Decision 26.5,
+/// #1893): the tea-alarm roster plus one Alarm-insistent explicit
+/// rule on a fresh open task, delivered 45 minutes before the pin —
+/// the MIXED roster (one task-anchored row, one alarm-anchored row)
+/// the new cell stages. The fold's canonical `(occurrence, reminder)`
+/// order puts the task row (the older firing) first.
+#[must_use]
+pub fn alarm_task_rule_board_state() -> taskboard_domain::AppState {
+    let (fx, mut state) = fixture::golden_state_enriched_at(fixture::PINNED_NOW);
+    let watched = fixture::add_open_task(&mut state, fx.stack_a, "oil change", 2);
+    let due = fixture::PINNED_NOW - chrono::TimeDelta::try_minutes(45).expect("45 minutes");
+    fixture::deliver_alarm_insistent_task_notification(&mut state, watched, due);
+    let fired = fixture::PINNED_NOW - chrono::TimeDelta::try_minutes(30).expect("30 minutes");
+    let alarm = fixture::add_alarm_with_rung(
+        &mut state,
+        "tea is ready",
+        fired,
+        taskboard_domain::Insistence::Alarm,
+    );
+    fixture::deliver_alarm(&mut state, alarm, fired);
+    state
+}
+
 /// The alarm-window head (the lazily mounted second window): compute
 /// the awaiting rows from `state` (gated on the typed precondition —
 /// non-empty), instantiate the window, mount the row models with the
@@ -348,6 +371,7 @@ pub fn stage_alarm_window(state: &taskboard_domain::AppState) -> taskboard_ui_sl
                 fixture::PINNED_NOW,
             )
             .into(),
+            task_anchored: row.task.is_some(),
         })
         .collect();
     window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
