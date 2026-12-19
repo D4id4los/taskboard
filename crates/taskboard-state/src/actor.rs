@@ -826,8 +826,16 @@ async fn run_loop(
                 // guarantee — a permanently-unresolvable deadline, e.g. a
                 // delivery persist that keeps failing, degrades to this
                 // cadence instead of a spin), and only a deadline
-                // strictly ahead of `now` pulls it earlier.
-                next_wake = arm_next_wake(&core, clock.as_ref(), day_roll.offset, false);
+                // strictly ahead of `now` pulls it earlier. The re-arm
+                // guard is the second line of defence (issue #2011): a
+                // wake that does not advance past the instant this loop
+                // just woke for degrades to the tick cadence.
+                next_wake = resolve_rearm(
+                    next_wake,
+                    arm_next_wake(&core, clock.as_ref(), day_roll.offset, false),
+                    tokio::time::Instant::now(),
+                    core.settings().tick_secs.duration(),
+                );
             }
         }
     }
@@ -900,6 +908,44 @@ fn arm_next_wake(
         Err(_) => tokio::time::Instant::now(),
     };
     floor.min(due_instant)
+}
+
+/// The post-wake re-arm's progress guard (issue #2011, Decision 43):
+/// the loop's second line of defence against a past timer wake.
+/// `previous_wake` is the instant the timer just fired for,
+/// `candidate` the freshly computed wake, `now` the tokio instant at
+/// re-arm time, `tick` the live tick cadence.
+///
+/// A candidate **strictly later** than `previous_wake` progresses and
+/// passes through unchanged — in correct code the post-wake re-arm
+/// provably always does (`sleep_until(previous_wake)` completed, so
+/// tokio time has reached it; the floor leg is `now + tick` with
+/// `tick ≥ 1 s` by `TickSecs`'s mint; the deadline leg honors only a
+/// `due > clock_now` delta). A candidate at or before `previous_wake`
+/// is already reached — `sleep_until` of it is immediately Ready — so
+/// re-arming it re-polls a Ready timer with nothing new awaited: the
+/// busy-spin of the 2026-12-18 sweep's `arm_next_wake` `+` → `-`
+/// mutants (report §3.1). The guard does not trust the candidate's
+/// arithmetic (under those very mutants the floor itself is broken): it
+/// falls back to the raw `now + tick`, warning once per engagement —
+/// at most once per tick, since the fallback arms one full tick ahead.
+///
+/// The command and sync-report re-arms (`honor_due_now = true`) are
+/// deliberately not wrapped: a due-now re-arm legitimately targets the
+/// current instant and a mid-sleep command legitimately re-arms
+/// earlier than the pending wake — and neither can start the spin,
+/// because every timer fire flows through this guarded site.
+fn resolve_rearm(
+    previous_wake: tokio::time::Instant,
+    candidate: tokio::time::Instant,
+    now: tokio::time::Instant,
+    tick: std::time::Duration,
+) -> tokio::time::Instant {
+    // The pre-guard shape: the candidate passes through
+    // unconditionally (exactly the unguarded behavior the following
+    // tests pin against; the rule lands next).
+    let _ = (previous_wake, now, tick);
+    candidate
 }
 
 /// The command path's injected seams.
@@ -2644,6 +2690,58 @@ mod tests {
             wake,
             t0 + std::time::Duration::from_secs(5),
             "the due leg: the wake is the deadline's delta ahead of now"
+        );
+    }
+
+    /// The re-arm guard's fallback leg, behind shape (issue #2011,
+    /// Decision 43): a candidate wake lying BEHIND the instant the
+    /// timer just fired for (the sweep's `:899:50` `+` → `-` mutant's
+    /// shape — `now + delta` decaying to `now - delta`) is already
+    /// reached, so re-arming it would re-poll a Ready timer forever.
+    /// The guard replaces it with the tick cadence computed from the
+    /// raw re-arm instant, trusting none of the candidate's broken
+    /// arithmetic.
+    #[tokio::test(start_paused = true)]
+    async fn a_rearm_behind_the_fired_wake_falls_back_to_the_tick_cadence() {
+        let t0 = tokio::time::Instant::now();
+        let tick = std::time::Duration::from_secs(60);
+        let wake = resolve_rearm(t0, t0 - std::time::Duration::from_secs(5), t0, tick);
+        assert_eq!(
+            wake,
+            t0 + tick,
+            "a behind-the-fired-wake candidate falls back to now + tick"
+        );
+    }
+
+    /// The re-arm guard's fallback leg, equality edge (issue #2011):
+    /// a candidate exactly at the fired instant is no progress either —
+    /// `sleep_until` of an already-reached instant is immediately
+    /// Ready, the spin's first iteration. Same fallback.
+    #[tokio::test(start_paused = true)]
+    async fn a_rearm_repeating_the_fired_wake_falls_back_to_the_tick_cadence() {
+        let t0 = tokio::time::Instant::now();
+        let tick = std::time::Duration::from_secs(60);
+        let wake = resolve_rearm(t0, t0, t0, tick);
+        assert_eq!(
+            wake,
+            t0 + tick,
+            "a candidate repeating the fired instant falls back to now + tick"
+        );
+    }
+
+    /// The re-arm guard's pass-through leg (issue #2011): a candidate
+    /// strictly ahead of the fired instant is progress — a legitimately
+    /// earlier but future deadline is honored exactly, unclamped and
+    /// undelayed. The guard never touches the normal path.
+    #[tokio::test(start_paused = true)]
+    async fn an_advancing_rearm_is_honored_unchanged() {
+        let t0 = tokio::time::Instant::now();
+        let tick = std::time::Duration::from_secs(60);
+        let candidate = t0 + std::time::Duration::from_secs(5);
+        let wake = resolve_rearm(t0, candidate, t0, tick);
+        assert_eq!(
+            wake, candidate,
+            "an advancing candidate is honored exactly as computed"
         );
     }
 }
