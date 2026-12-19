@@ -877,6 +877,13 @@ pub struct TimerOccurrences {
 /// the insistence rung. Every field is published state truth — no
 /// now-derived field — so two reads of an unchanged state serialize
 /// byte-identically.
+///
+/// Wire compat (Decision 26.5/#1893): an alarm-anchored row
+/// serializes byte-identically to the pre-#1893 shape — `task_id` is
+/// skipped when absent (the `connector` field's `skip_serializing_if`
+/// precedent), so the new key exists only on the new task-anchored
+/// row kind a pre-#1893 consumer never saw; `alarm_id` stays present
+/// on every row (`null` on a rule firing).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct TimerOccurrenceRow {
     /// The adhoc alarm's local uuid (the window row's Cancel target);
@@ -884,7 +891,9 @@ pub struct TimerOccurrenceRow {
     /// split rides the projection verbatim.
     pub alarm_id: Option<String>,
     /// The watched task's local uuid (the window row's Done/Mute
-    /// target); `null` for an alarm-anchored row.
+    /// target); absent for an alarm-anchored row (the pre-#1893
+    /// consumers' byte-identity, the struct doc's wire-compat note).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub task_id: Option<String>,
     /// The reminder ref the window's Dismiss/Snooze commands carry
     /// (the domain's serde tag form — the `Insistence`-rides-verbatim

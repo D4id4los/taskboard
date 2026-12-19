@@ -635,4 +635,69 @@ mod occurrence_row_tests {
         );
         assert_eq!(rows[1].alarm_id, None, "a rule firing has no alarm");
     }
+
+    /// The wire-compat law (Decision 26.5, #1893): an alarm-anchored
+    /// row serializes byte-identically to the pre-#1893 shape — the
+    /// new `task_id` key exists only on the new task-anchored kind
+    /// (absent, not null, on the old kind), so a pre-#1893 JSON
+    /// consumer of `timers occurrences` sees its rows unchanged.
+    /// Field order is the declaration order, pinned verbatim.
+    #[test]
+    fn alarm_rows_serialize_the_pre_1893_wire_shape() {
+        use chrono::TimeZone as _;
+        use taskboard_ui_slint::presentation::AlarmRow;
+        let alarm_id =
+            taskboard_domain::AdhocAlarmId::from_uuid(uuid::Uuid::from_u128(0x1893_000a));
+        let alarm_row = AlarmRow {
+            alarm: Some(alarm_id),
+            task: None,
+            reminder: taskboard_domain::ReminderRef::Adhoc(alarm_id),
+            occurrence: chrono::Utc
+                .with_ymd_and_hms(2030, 4, 1, 10, 0, 0)
+                .single()
+                .expect("the pinned instant"),
+            title: "tea".to_owned(),
+        };
+        let rows = occurrence_rows(&[alarm_row]);
+        let json = serde_json::to_string(&rows[0]).expect("the row serializes");
+        assert_eq!(
+            json,
+            format!(
+                "{{\"alarm_id\":\"{}\",\"reminder\":{{\"Adhoc\":\"{}\"}},\
+                 \"occurrence\":\"2030-04-01T10:00:00Z\",\"title\":\"tea\",\
+                 \"insistence\":\"alarm\"}}",
+                alarm_id.as_uuid(),
+                alarm_id.as_uuid(),
+            ),
+            "the alarm-anchored row's wire shape is the pre-#1893 five fields, in order"
+        );
+        // The task-anchored kind names both ids: the new key present,
+        // the alarm id null (a shape no pre-#1893 consumer ever saw —
+        // the kind did not exist).
+        let task_row = AlarmRow {
+            alarm: None,
+            task: Some(taskboard_domain::TaskId::from_uuid(uuid::Uuid::from_u128(
+                0x1893_000b,
+            ))),
+            reminder: taskboard_domain::ReminderRef::Rule(
+                taskboard_domain::ReminderRuleId::from_uuid(uuid::Uuid::from_u128(0x1893_000c)),
+            ),
+            occurrence: chrono::Utc
+                .with_ymd_and_hms(2030, 4, 1, 10, 0, 0)
+                .single()
+                .expect("the pinned instant"),
+            title: "oil change".to_owned(),
+        };
+        let rows = occurrence_rows(&[task_row]);
+        let json = serde_json::to_string(&rows[0]).expect("the row serializes");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("the json parses");
+        assert_eq!(
+            value["task_id"],
+            taskboard_domain::TaskId::from_uuid(uuid::Uuid::from_u128(0x1893_000b))
+                .as_uuid()
+                .to_string(),
+            "the task-anchored row names the Done/Mute target"
+        );
+        assert!(value["alarm_id"].is_null(), "a rule firing has no alarm id");
+    }
 }
