@@ -469,6 +469,10 @@ export component AppWindow inherits Window {
     in-out property <[DropdownRow]> habit-board-rows: [];
     in-out property <int> habit-board-index: 0;
     in-out property <string> habit-board-label: "";
+    // The typed archived-status flag (Decision 26.1, #1968): the Board
+    // row composes the " (archived)" suffix from it — the fold sets it
+    // only while the field names the habit's archived current board.
+    in-out property <bool> habit-board-current-archived: false;
     // The pause editor's mount flag (HF1, W-3): adapter-owned, pushed
     // per pass (the create-open twin).
     in-out property <bool> habits-pause-open: false;
@@ -1068,6 +1072,7 @@ export component AppWindow inherits Window {
                 habit-board-rows: root.habit-board-rows;
                 habit-board-index: root.habit-board-index;
                 habit-board-label: root.habit-board-label;
+                habit-board-current-archived: root.habit-board-current-archived;
                 habit-edit-board-picked(i) => root.habit-edit-board-picked(i);
                 nav-back-hint: root.nav-back-hint;
                 task-done-hint: root.task-done-hint;
