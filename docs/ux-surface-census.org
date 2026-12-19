@@ -1621,6 +1621,63 @@ and the CLI has no pointer surface.
 | R-4 | Desktop pointer law: no CLI cell (the CLI has no pointer surface and no overlay host) and no kiosk cell (the kiosk renders read-only — the UX plan's platform scope); the CLI keeps its existing verbs, none of which open overlay stacks | 2026-12-04 UX plan (platform scope, structural) | this batch |
 | R-5 | The modality rule's B3b extension (ruling Q28(a): NO exceptions) — every independent overlay opener (palette, export dialog, capture, focus overlay, review walk, beyond B3's five) closes any armed VM modal through the one settle funnel before mounting; the stage-A StackedAccepted rows are all =ExclusiveByAdapter= now | 2026-12-07 operator ruling Q28(a) | #1254 |
 
+* Roaming settings consumption (2026-12-19) — fleet-synced settings: merge, divergence surfacing, publish-back
+
+Origin: =.artifacts/plans/2026-12-16-roaming-settings-consumption-ux-plan.md=
+(ACCEPTED 2026-12-16, Decision 25; operator rulings Decisions 23/24
+recorded on issue #701, 2026-12-16; Decisions 32–35 recorded
+2026-12-17 and Decisions 37–42 recorded 2026-12-19 in
+=.artifacts/reports/2026-12-16-design-batch-needs-design-rulings-report.md=).
+Chunks: PR #1999 (merge + publish + =config adopt= + the facts
+posture column, merged 2026-12-17) and PR #2009 (the divergence UI,
+merged 2026-12-19); this census slice is the round's chunk 3
+(=docs/roaming-settings-census=). Platform scope: the merge is
+platform-invariant — a kiosk consumes fleet-set values with no editor
+and no restart (US-6, =us6_s1_kiosk_merge_is_platform_invariant=) —
+and the divergence surfacing is desktop-only with the kiosk absence
+pinned (=us6_s2_kiosk_mounts_no_settings_affordance=, R-5). The
+round closes #701; the surviving recorded debt is listed after the
+rulings.
+
+| Capability | Board | TaskDetail | Today | Review | Settings | Capture | CLI |
+|---|---|---|---|---|---|---|---|
+| settings.roaming_merge | — (R-5) | — (R-5) | — (R-5) | — (R-5) | D+ (US-1/US-2/US-3) — the merge is invisible except through the effective values the editors echo: the pure per-key fold =settings.rs::merge_roaming_settings= over (toml-explicit map, roaming home, env lock set) mints the snapshot's =settings.rs::RoamingPosture= map (=LocalOnly / RoamingOnly / BothPresent{differs}=) onto =SettingsSnapshot.roaming_postures=; the device's explicitly set config value runs where both exist (Decision 33), roaming fills unset keys, env-locked keys keep the env value above the merge; re-merge triggers are boot, ingest, and every local roam-set write; tests =us1_s1_merge_fills_unset_keys_from_roaming_home=, =us3_s1_explicit_toml_key_wins_and_marks_both_present=, =us3_s2_env_layer_wins_above_the_merge=, =us6_s1_kiosk_merge_is_platform_invariant= | — (R-5) | U (=config get= shows the effective values) |
+| settings.roaming_divergence_display | — (R-5) | — (R-5) | — (R-5) | — (R-5) | D (US-4) — the per-row posture badge + the inline =fleet:= caption (=settings-view.slint::RoamingFactsLine=: the warning badge "local: <value>" + caption where values differ, the quiet class on local-only/converged rows — Decision 40, and the sync-active "fleet" badge where the fleet's value runs) AND the banner pinned above the scroll host counting the differing settings (=settings-view.slint:1013=, mounts iff ≥1 key differs, Decision 38); the fold is adapter-side and total over the enum (=adapter/settings.rs::roaming_row_facts=, kiosk-suppressed at its one call site =adapter/settings.rs:1017=); journeys =roaming_settings_journeys.rs::us4_s1_posture_badge_folds_the_typed_enum= / =::us4_s3_banner_mounts_iff_a_key_differs= | — (R-5) | E (=config facts= carries the typed roaming posture column — =ui.rs::settings_roaming_facts=, the one producer's second frontend; test =ui.rs::us4_s2_facts_carry_the_roaming_posture=) |
+| settings.divergence_ring_scroll | — (R-5) | — (R-5) | — (R-5) | — (R-5) | D (US-4/S4) — the banner's one "Next differing ›" button walks the differing rows: pure navigation, zero commands dispatch; the callback =settings-view.slint:869= (window-level mount =app-window.slint:396=, seam =adapter/settings.rs:3448=, inventory row =seam_inventory.rs:189=) re-derives the differing ring from the live fold at every pick, scrolls to and focuses the next differing row in roam-set order, wraps; journeys =roaming_settings_journeys.rs::us4_s4_ring_button_scrolls_and_focuses_the_next_differing_row= / =::us4_s4_ring_lands_on_the_focus_timing_summary_line= (the Decision 41 target) | — (R-5) | — (R-5) |
+| settings.roaming_adopt | — (R-5) | — (R-5) | — (R-5) | — (R-5) | E (US-5) — the per-key Adopt pick, one click per setting (R-3): =settings-view.slint:863= (mount =app-window.slint:391=, seam =adapter/settings.rs::settings_roaming_adopt_picked=) → =UiRequest::AdoptRoamingSetting= =requests.rs:1173=; removes the local toml override, the re-merge fills the key, the row re-renders to the fleet posture; an env-locked differing row renders the pick DISABLED (Decision 39 — the typed =EnvLockedKey= refusal stays defence-in-depth); busy-lane and no-row cases refuse typed; journeys =roaming_settings_journeys.rs::us5_s1_adopt_pick_dispatches_per_key_request= / =::us5_s2_adopt_refuses_while_request_pending= / =::us5_s3_adopt_without_a_roaming_row_refuses_typed= / =::us5_s4_adopt_rerenders_roaming_only_posture= | — (R-5) | E (the kiosk-surface twin =config adopt <key>=, =cli.rs:2153= → =commands/config.rs::adopt=; test =commands/config.rs::us5_s3_cli_adopt_removes_the_local_override=) |
+| settings.roaming_publish | — (R-5) | — (R-5) | — (R-5) | — (R-5) | E (US-7) — every roam-set editor commit publishes with a fresh clock (ruled Q1, Decision 23; every roamer editable per Decision 24): the app lane stamps =StateCommand::PublishRoamingSetting= =messages.rs:996= at the settings write port, the engine folds per-key LWW (ties-to-import) and persists via the landed =UpsertRoamingSetting= batch; equal-value publishes are silent no-ops; offline is the landed store-and-forward posture; a boot-read edit (file changed while off) applies locally as =BothPresent{differs}= and does NOT publish (Decision 35); tests =ui.rs::us7_s1_local_roam_set_write_stamps_and_publishes= / =::us7_s4_equal_value_publish_is_a_silent_no_op= / =settings.rs::us7_s3_concurrent_fleet_edit_fresher_clock_wins_stale_skipped= | — (R-5) | E (=config set= and external config-file edits of roam-set keys publish via the live-reload observation (the same one re-merge pass); =config get= shows the effective value) |
+| settings.editor_publish (guard) | — (R-5) | — (R-5) | — (R-5) | — (R-5) | E (pre-existing editors, Decision 24 — all 15 roam-set keys editable, none read-only): guarded by the invariant test =ui.rs::every_roaming_setting_has_an_editor_seam= — a future roamer added without an editor seam fails it first | — (R-5) | — (R-5) |
+
+** Rulings (Roaming settings consumption)
+
+| ID | Ruling | Authority | Home |
+|---|---|---|---|
+| R-1 | RULED YES: publish-back (full two-way) — every local roam-set edit publishes with a fresh clock; fleet settings come into existence only by a user changing them on one device | Decision 23, 2026-12-16 (issue #701) | the UX plan §1 + US-7 |
+| R-2 | Divergence surfacing is per-row badge + inline fleet value + Adopt AND the differing-count banner with the ring "next differing" button, together | Decision 23, 2026-12-16 (issue #701) | the UX plan US-4/S3-S4 |
+| R-3 | Adoption is per key, one click; no adopt-all | Decision 23, 2026-12-16 (issue #701) | the UX plan US-5 |
+| R-4 | The roam-set is the landed 15-key pin, confirmed as-is; membership changes are future domain changes that fail the pin first | Decision 23, 2026-12-16 (issue #701) | the UX plan §1 |
+| R-5 | Kiosk: the merge applies and kiosk-side edits (config file / CLI) publish silently; no kiosk divergence UI exists or is added — the absence is pinned structurally (=us6_s2_kiosk_mounts_no_settings_affordance=) | Decision 23, 2026-12-16 (issue #701) | the UX plan US-6 |
+| R-6 | Q6 MOOT: every roam-set key already has an editor in the settings view and every edit there publishes; the invariant guard test keeps a future roamer from landing read-only | Decision 24, 2026-12-16 (issue #701) | the UX plan §1 "The editors ruling" |
+| D-33 | Where the device's explicitly set config value and the fleet's roaming value differ, the DEVICE'S config value runs and the row shows the differs badge with Adopt (the clocks decide only the fleet-side propagation) | operator ruling 2026-12-17, Decision 33 | the rulings report; the UX plan §1/§3/§4 prose corrected to the ruled reading (commit =8c7e783bf=) |
+| D-34 | A field-level unset of a multi-key roam setting unsets the WHOLE setting: nothing publishes for the key and every field falls back to the fleet's values (=RoamingOnly=) | operator ruling 2026-12-17, Decision 34 (#1997) | =commands/config.rs:845=; closed #1997 at PR #1999's merge |
+| D-35 | A roam-set edit merely READ at boot does not publish; it applies locally as =BothPresent{differs}= and propagates on the next live edit — no boot-diff design | operator ruling 2026-12-17, Decision 35 | the rulings report |
+| D-37 | The chunk-2 render review accepts the golden corpus as rendered (both palettes at 1.0, dark at 0.5); no look changes | operator ruling 2026-12-19, Decision 37 | the rulings report |
+| D-38 | The divergence banner stays PINNED at the top of the settings screen (the ring button clickable through the whole walk) | operator ruling 2026-12-19, Decision 38 | the rulings report; =settings-view.slint:1013= |
+| D-39 | An env-locked differing row renders its Adopt pick DISABLED (the typed =EnvLockedKey= refusal stays defence-in-depth) | operator ruling 2026-12-19, Decision 39 | the rulings report; =settings-view.slint::RoamingFactsLine= |
+| D-40 | A same-value (converged) row renders no chip; quiet rows stay unmarked | operator ruling 2026-12-19, Decision 40 | the rulings report |
+| D-41 | The focus-timing divergence furniture (one fleet-synced setting over four minute fields) mounts on its own summary line directly under the "Focus" section header; the fields stay clean; the ring walk targets the summary line | operator ruling 2026-12-19, Decision 41 | the rulings report; =settings-view.slint:1857=; journey =roaming_settings_journeys.rs::us4_s1_focus_timing_furniture_mounts_on_the_summary_line= |
+| D-42 | The focus-timing fleet value renders the four durations in field order with the captions' unit wording (one producer: =ui.rs::roam_value_display=, so the UI caption and =config facts= both pick it up) | operator ruling 2026-12-19, Decision 42 (#2003) | the rulings report; closed #2003 at PR #2009's merge |
+
+Known recorded debt: #2002 — =scripts/ux-coverage.sh= emits no US-6
+gate rows, so the round's two kiosk-gate tests can never resolve
+FOUND in the gate's counts; the round's DoD exit-0 is measured over
+the 42 emitted rows, and the kiosk pins themselves pass
+(=us6_s1_kiosk_merge_is_platform_invariant=,
+=us6_s2_kiosk_mounts_no_settings_affordance=). The other open issues
+touched by the round's stages (#2006, #2013, #2014, #2015) are
+board-delete/habit-cascade debts triaged in the same sessions, not
+consumption-round findings.
+
 * Appendix: diff against the phase-2 seed
 
 The phase-2 seed (`docs/ux-surface-census.org` at =fb5863ed=, with
