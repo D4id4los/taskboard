@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 
 use taskboard_domain::{AppState, StateCommand};
 
+use crate::adapter::install_alarm_task_rule_seams;
 use crate::presentation;
 use crate::requests::UiRequest;
 use crate::timers::install_alarm_tooltip;
@@ -644,6 +645,10 @@ pub fn install_alarm_callbacks_with_sink(
             )
         }
     }));
+    // The task-anchored pair (Decision 26.5, #1893, W-1/W-2): the
+    // Done / Mute index-keyed appliers — the seam-family home, one
+    // call from the window's single wiring entry.
+    install_alarm_task_rule_seams(window, commands, rows);
     // The Escape arm (T-22): the window-local close — committing
     // nothing (the buttons and the d/s/c keys remain the only verbs
     // that mutate). The next pass re-shows if rows still wait.

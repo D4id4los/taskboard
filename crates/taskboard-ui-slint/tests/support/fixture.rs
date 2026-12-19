@@ -393,6 +393,47 @@ pub fn deliver_task_notification(
         });
 }
 
+/// A delivered ALARM-insistent task rule firing (Decision 26.5,
+/// #1893): [`deliver_task_notification`]'s shape with the rule's rung
+/// pinned `Alarm` — the payload the anchor-blind escalation ladder
+/// arms and the alarm window now lists. The task's due date is set
+/// to `due` (the at-due rule's effective occurrence), so the task
+/// stays remindable (live ∧ open ∧ due-dated) until the engine's own
+/// gates drop it.
+pub fn deliver_alarm_insistent_task_notification(
+    state: &mut AppState,
+    task: taskboard_domain::TaskId,
+    due: chrono::DateTime<chrono::Utc>,
+) {
+    if let Some(t) = state.tasks.get_mut(&task) {
+        t.duedate = Some(due);
+    }
+    let rule_id = taskboard_domain::ReminderRuleId::from_uuid(uuid::Uuid::now_v7());
+    let now = chrono::Utc::now();
+    state.reminders.rules.insert(
+        rule_id,
+        taskboard_domain::ReminderRule {
+            insistence: taskboard_domain::Insistence::Alarm,
+            id: rule_id,
+            task,
+            kind: taskboard_domain::ReminderKind::DueOffset(
+                taskboard_domain::ReminderOffset::at_due(),
+            ),
+            created_at: now,
+            updated_at: now,
+            by: None,
+        },
+    );
+    state
+        .reminders
+        .deliveries
+        .insert(taskboard_domain::ReminderDelivery {
+            reminder: taskboard_domain::ReminderRef::Rule(rule_id),
+            occurrence: due,
+            delivered_at: due,
+        });
+}
+
 /// The harness's day vocabulary (#884): *the* `DayCalendar` every
 /// fixture-side day derivation must use — derived from the same two
 /// sources the mounted adapter's calendar derives from, so fixture

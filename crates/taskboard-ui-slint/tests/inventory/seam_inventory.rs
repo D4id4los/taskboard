@@ -24,6 +24,7 @@
 // deliberately absent).
 const ADAPTER_MODULES: &[&str] = &[
     include_str!("../../src/adapter/mod.rs"),
+    include_str!("../../src/adapter/seams/alarm_window.rs"),
     include_str!("../../src/adapter/notices.rs"),
     include_str!("../../src/adapter/replies.rs"),
     include_str!("../../src/adapter/settings.rs"),
@@ -85,7 +86,9 @@ const SEAM_INVENTORY: &[&str] = &[
     // lazily mounted second window wires them in
     // lib.rs::install_alarm_callbacks ("drag-by", "drag-start",
     // "escape-requested"), outside the AppWindow install census this
-    // manifest counts. The quoted spellings above satisfy the
+    // manifest counts. (The window's TASK-RULE seams — Decision 26.5,
+    // #1893 — ARE adapter installs, `adapter/seams/alarm_window.rs`:
+    // they join the census below.) The quoted spellings above satisfy the
     // ux-coverage gate's #760 cross-check without lying about the
     // install site.
     // The priority pickers' seams (UX R-3 D-1, #788): the row
@@ -624,6 +627,16 @@ const SEAM_INVENTORY: &[&str] = &[
     "track_form_start_stepped",
     "tracking_chip_stop_clicked",
     "tracking_pill_clicked",
+    // The alarm window's task-rule seams (Decision 26.5, #1893):
+    // the Done / Mute pair's index-keyed appliers — adapter-side
+    // installs (unlike the window's OTHER window-local seams, which
+    // the block above deliberately unlists), homed in
+    // `adapter/seams/alarm_window.rs` and called from
+    // `lib.rs::install_alarm_callbacks_with_sink`; listed per the
+    // manifest's honesty rule (an added install joins in the same
+    // commit).
+    "alarm_row_done",
+    "alarm_row_mute",
     "window_width_changed",
 ];
 

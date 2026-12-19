@@ -10,6 +10,7 @@
 use super::{Adapter, FocusHandover, MenuAnchor, MenuKind, MenuSubject, parse_effort_row};
 use crate::adapter::settings::{install_settings_back_seam, install_settings_seams};
 
+mod alarm_window;
 mod banner;
 mod board;
 mod context;
@@ -33,6 +34,11 @@ mod tracking;
 mod undo;
 mod view;
 
+// The alarm window's task-rule seams (Decision 26.5, #1893) are
+// called from the window's own installer in `alarms.rs` — outside
+// this tree — so the visibility widens to `pub(crate)`, the one
+// member that escapes the adapter root.
+pub(crate) use alarm_window::install_alarm_task_rule_seams;
 pub(in crate::adapter) use banner::install_banner_seams;
 pub(in crate::adapter) use board::{
     commit_text, install_board_bar_archived_seam, install_board_bar_seam,
