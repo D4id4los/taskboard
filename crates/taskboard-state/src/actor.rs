@@ -889,11 +889,13 @@ fn publish<S: SignalSink>(
 /// roll keeps the tick coupling it has always had.
 ///
 /// The floor is load-bearing but not the last line of defence (issue
-/// #2011): the post-wake re-arm's caller wraps this function's result
-/// in [`resolve_rearm`], which degrades a wake that fails to advance
-/// past the instant just fired for to the tick cadence — so broken
+/// #2011): only the post-wake re-arm (`honor_due_now = false`) wraps
+/// this function's result in [`resolve_rearm`], and the guard's rule
+/// is precise — a re-arm whose wake did not advance the clock past the
+/// instant just fired (a candidate at or before the instant the timer
+/// just fired for) falls back to the tick cadence. So broken
 /// arithmetic (the 2026-12-18 sweep's `+` → `-` mutants) can arm a
-/// past wake at most once before the guard catches the spin. The
+/// past wake at most once before the guard catches the spin; the
 /// arithmetic itself stays pinned by `the_wake_never_lies_behind_now`.
 fn arm_next_wake(
     core: &EngineCore,
