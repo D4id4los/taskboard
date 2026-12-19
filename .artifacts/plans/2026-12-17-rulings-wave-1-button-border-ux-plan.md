@@ -101,9 +101,9 @@ state, not a dispatch chain.
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | ui/widgets/text-button.slint | TextButton `border-thickness()` normal-size arm (pure display — no affordance dispatches, the border is a render property only) | — | — (no adapter seam; widget-internal render) | — | — | n/a (single shared widget, no row list) | US-1/S1 | crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs::us1_s1_status_panel_resting_border_golden_rebaseline |
-| W-2 | ui/widgets/text-button.slint | the same arm over the settings/confirm surfaces (display only) | — | — | — | — | n/a | US-1/S2 | crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs::us1_s2_settings_confirm_resting_border_golden_rebaseline |
-| W-3 | ui/widgets/text-button.slint | the same arm pinned by the widget catalogue (display only) | — | — | — | — | n/a | US-1/S3 | crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs::us1_s3_widget_catalogue_resting_border_golden_rebaseline |
+| W-1 | ui/widgets/text-button.slint | TextButton `border-thickness()` normal-size arm (pure display — no affordance dispatches, the border is a render property only) | — | — (no adapter seam; widget-internal render) | — | — | n/a (single shared widget, no row list) | US-1/S1 | crates/taskboard-ui-slint/tests/atlas/surfaces.rs::us1_s1_status_panel_resting_border_golden_rebaseline |
+| W-2 | ui/widgets/text-button.slint | the same arm over the settings/confirm surfaces (display only) | — | — | — | — | n/a | US-1/S2 | crates/taskboard-ui-slint/tests/atlas/legacy_remount.rs::us1_s2_settings_confirm_resting_border_golden_rebaseline |
+| W-3 | ui/widgets/text-button.slint | the same arm pinned by the widget catalogue (display only) | — | — | — | — | n/a | US-1/S3 | crates/taskboard-ui-slint/tests/atlas/catalogue.rs::us1_s3_widget_catalogue_resting_border_golden_rebaseline |
 
 ## 7. Command-contract delta
 
@@ -127,7 +127,20 @@ state, not a dispatch chain.
 
 ## 9. Definition of done
 
+<!-- Implementation bindings (#1285): the §6 nominations name invented
+     evidence fns; the behavior-bearing captures live in the atlas
+     binary (the status panel, settings remount and catalogue cells are
+     atlas members, not golden_visuals members). Aliased per the gate's
+     #1285 law by chunk 10's stage-1 plan
+     (.artifacts/plans/2026-12-19-textbutton-resting-border-plan.md §4);
+     AC-1's structural half is the widget-probe pin
+     tests/probes/widget_framework_probe_tests.rs::
+     the_normal_regular_text_button_paints_its_border_at_rest. -->
 - [ ] `scripts/ux-coverage.sh <this file> --gate` exits 0
+
+test-alias: us1_s1_status_panel_resting_border_golden_rebaseline -> crates/taskboard-ui-slint/tests/atlas/surfaces.rs::the_status_panel_atlas_cell_holds
+test-alias: us1_s2_settings_confirm_resting_border_golden_rebaseline -> crates/taskboard-ui-slint/tests/atlas/legacy_remount.rs::the_settings_remount_cells_hold
+test-alias: us1_s3_widget_catalogue_resting_border_golden_rebaseline -> crates/taskboard-ui-slint/tests/atlas/catalogue.rs::the_widget_catalogue_cells_hold_across_the_three_scales
 - [ ] Every P1 story's journey completes end-to-end including escapes
 - [ ] Walkthrough protocol executed at stage 3; findings resolved or homed
 - [ ] All matrix absences carry rulings; census updated
