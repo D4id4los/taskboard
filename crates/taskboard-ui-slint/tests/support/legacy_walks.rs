@@ -348,6 +348,7 @@ pub fn stage_alarm_window(state: &taskboard_domain::AppState) -> taskboard_ui_sl
                 fixture::PINNED_NOW,
             )
             .into(),
+            task_anchored: row.task.is_some(),
         })
         .collect();
     window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));

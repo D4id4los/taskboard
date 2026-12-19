@@ -153,6 +153,7 @@ pub(crate) fn run_alarm_pass(
             .map(|row| AlarmRowModel {
                 title: row.title.clone().into(),
                 phrase: presentation::notification_phrase(row.occurrence, now).into(),
+                task_anchored: row.task.is_some(),
             })
             .collect();
         window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));

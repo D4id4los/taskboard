@@ -6,10 +6,14 @@
 // no-op by construction (no focus steal is a requirement there; the
 // re-toast + sound + this row list still escalate). One row per
 // awaiting alarm occurrence: the title snapshot and the elapsed
-// phrase, with Dismiss / Snooze / Cancel — the D-P11 anchor-aware
-// shape (an alarm anchor has no task: no Done, no Mute). The command
-// targets are Rust-side (index-keyed, the notification surface's
-// convention); the buttons dispatch the existing engine commands.
+// phrase, with Dismiss / Snooze / Cancel on an alarm-anchored row —
+// the D-P11 anchor-aware shape (an alarm anchor has no task: no
+// Done, no Mute) — and, since Decision 26.5 (#1893), Done / Mute on
+// a TASK-anchored row (an alarm-insistent rule firing the ladder
+// already escalates; the window is its management surface). The
+// command targets are Rust-side (index-keyed, the notification
+// surface's convention); the buttons dispatch the existing engine
+// commands.
 //
 // Geometry is content-sized (#1308 W-1): no fixed width, no height
 // formula — the VerticalLayout hugs its rows and the row's
@@ -36,6 +40,10 @@ import { ListRow } from "widgets/list-row.slint";
 export struct AlarmRowModel {
     title: string,
     phrase: string,
+    // The row-kind bit (the `TimerRowModel.alarm-rung` convention):
+    // true renders the task-anchored Done / Mute pair (Decision 26.5,
+    // #1893); false the landed Dismiss / Snooze / Cancel triple.
+    task-anchored: bool,
 }
 
 export component AlarmWindow inherits Window {
@@ -58,6 +66,16 @@ export component AlarmWindow inherits Window {
     callback dismiss(int);
     callback snooze(int);
     callback cancel(int);
+    // The task-anchored pair (Decision 26.5, #1893, W-1/W-2): the
+    // index-keyed appliers install in adapter/seams/alarm_window.rs
+    // (the seam family's home); the pure kind-total constructors
+    // (`alarm_row_done_command` / `alarm_row_mute_command`) own every
+    // refusal, so a keyboard route over the same callbacks degrades
+    // identically (click ≡ key).
+    // slint: alarm-row-done
+    callback alarm-row-done(int);
+    // slint: alarm-row-mute
+    callback alarm-row-mute(int);
     // The Escape arm: the window-local close, committing nothing.
     callback escape-requested();
     // Single-source-of-truth keyboard interception (#1360): delegates
@@ -214,7 +232,12 @@ export component AlarmWindow inherits Window {
                     }
                 }
             }
-            VerticalLayout {
+            // The alarm-anchored triple (R-1, unchanged): Dismiss /
+            // Snooze / Cancel. Conditioned on the row kind's bit so a
+            // task-anchored row renders only the pair below — the
+            // committed alarm-window goldens exercise this branch
+            // byte-identically.
+            if (!row.task-anchored): VerticalLayout {
                 dismiss-btn := IconButton {
                     icon: IconKind.check;
                     label: "Dismiss notification";
@@ -247,18 +270,38 @@ export component AlarmWindow inherits Window {
                     }
                 }
             }
-            VerticalLayout {
+            if (!row.task-anchored): VerticalLayout {
                 IconButton {
                     icon: IconKind.snooze;
                     label: "Snooze alarm";
                     clicked => root.snooze(row-index);
                 }
             }
-            VerticalLayout {
+            if (!row.task-anchored): VerticalLayout {
                 IconButton {
                     icon: IconKind.remove;
                     label: "Cancel alarm";
                     clicked => root.cancel(row-index);
+                }
+            }
+            // The task-anchored pair (Decision 26.5, #1893): Done /
+            // Mute — the D-P11 task-shaped affordances (icons and
+            // labels are the notification surface's, the one review
+            // that ruled this shape). No Dismiss/Snooze/Cancel here:
+            // the constructors' kind guards make the timer verbs and
+            // the keyboard ladder refuse a task row by construction.
+            if (row.task-anchored): VerticalLayout {
+                IconButton {
+                    icon: IconKind.check;
+                    label: "Mark task done";
+                    clicked => root.alarm-row-done(row-index);
+                }
+            }
+            if (row.task-anchored): VerticalLayout {
+                IconButton {
+                    icon: IconKind.mute;
+                    label: "Mute reminders";
+                    clicked => root.alarm-row-mute(row-index);
                 }
             }
         }
