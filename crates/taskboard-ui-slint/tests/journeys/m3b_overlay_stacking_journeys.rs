@@ -1644,6 +1644,135 @@ fn us1_s6_right_press_on_modal_dead_band_with_no_child_is_inert() {
     });
 }
 
+/// The modal face with the form and the grid child open (the typed
+/// preconditions), returning the dead-band corner recorded BEFORE the
+/// grid mounts (#1023) — the grid anchors below the date row and can
+/// never cover the top-right padding band.
+fn track_modal_with_grid_open(harness: &mut Harness) -> (f32, f32) {
+    harness.driver.click_by_label("Add time entry");
+    harness.driver.advance_time(0);
+    assert!(
+        harness.handle.window().get_track_form_open(),
+        "typed precondition: the form is open"
+    );
+    let (dx, dy) = modal_panel_deadspace_point(harness);
+    harness.driver.click_by_label("Calendar");
+    harness.driver.advance_time(0);
+    harness.driver.advance_time(0);
+    assert!(
+        harness.handle.window().get_track_form_grid_open(),
+        "typed precondition: the grid child is open"
+    );
+    (dx, dy)
+}
+
+/// `us1_s5` (US-1/S5, AC-1 — the ruled route, Decision 54, #2021): a
+/// right-button DOWN on the modal dialog's dead band fires the C-4(a)
+/// child-first route — ONLY the child closes, the dialog stays open
+/// and armed. One leg per modal mount (the acceptance's per-mount
+/// legs): the capture dialog's target dropdown and the track-entries
+/// centered modal's grid child.
+#[test]
+fn us1_s5_right_press_on_modal_dead_band_closes_only_child() {
+    // 1. The capture dialog: the dropdown open — the band's right
+    //    press closes ONLY the dropdown (the draft NOT committed).
+    let (state, _board_a, _board_b, _idx) = crate::journeys_support::two_board_state_pinned();
+    support::harness::run_journey(state, move |harness| {
+        let pts = open_capture_recording_points(harness);
+        harness.type_text("right band draft");
+        harness.driver.advance_time(0);
+        click_capture_target_toggle(harness, &pts);
+        assert!(
+            dropdown_open(harness),
+            "typed precondition: the dropdown is open"
+        );
+        harness
+            .driver
+            .right_press_at(pts.deadspace.0, pts.deadspace.1);
+        assert_only_capture_dropdown_closed(harness, "modal dead-band right press");
+    });
+
+    // 2. The track-entries modal face: the grid child open — the
+    //    band's right press closes ONLY the grid (form and overlay
+    //    stay armed).
+    run_modal_face_journey(|harness| {
+        let (dx, dy) = track_modal_with_grid_open(harness);
+        harness.driver.right_press_at(dx, dy);
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_track_form_grid_open(),
+                "the band's right press closes ONLY the grid child"
+            );
+            assert!(
+                window.get_track_form_open(),
+                "the form survives the grid's dismissal"
+            );
+            assert!(
+                window.get_task_model().track_entries_open,
+                "the dialog stays open and armed"
+            );
+        }
+        assert!(
+            harness.engine.drain().is_empty(),
+            "closing the child dispatches nothing"
+        );
+    });
+}
+
+/// `us1_s7` (US-1/S7, AC-3 — the pairing pin, Decision 54, #2021):
+/// the LEFT click on the modal dead band keeps its C-4(a) routing —
+/// closes only the child — and the same pixels answer the right press
+/// with the same outcome (both hands, one lesson). The track-modal
+/// face had no dead-band pin at all; this is its first.
+#[test]
+fn us1_s7_modal_dead_band_answers_both_hands() {
+    run_modal_face_journey(|harness| {
+        let (dx, dy) = track_modal_with_grid_open(harness);
+
+        // The LEFT click: the C-4(a) law, unchanged.
+        harness.driver.click_at(dx, dy);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_track_form_grid_open(),
+            "the left click keeps closing only the grid (R-2)"
+        );
+        assert!(
+            harness.handle.window().get_track_form_open(),
+            "the form stays armed under the left click"
+        );
+
+        // The grid re-opens; the right press answers with the left
+        // hand's outcome.
+        harness.driver.click_by_label("Calendar");
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_track_form_grid_open(),
+            "typed precondition: the grid is re-opened"
+        );
+        harness.driver.right_press_at(dx, dy);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_track_form_grid_open(),
+            "the right press answers with the left hand's outcome"
+        );
+        assert!(
+            harness.handle.window().get_track_form_open(),
+            "the form stays armed under both hands"
+        );
+        assert!(
+            harness.handle.window().get_task_model().track_entries_open,
+            "the dialog stays armed under both hands"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "either hand's child dismissal dispatches nothing"
+        );
+    });
+}
+
 /// The walk mask with the nested picker open (#1829, the operator's
 /// 2026-12-07 ruling — flipped from the stage-3 review's degenerate
 /// pin, #1254): the mask is armed by the `EditDate` flow alone (the
