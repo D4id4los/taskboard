@@ -328,7 +328,26 @@ at UX-plan level — never a chunk-local surprise.
   still announces the disabled state); (3) the card's done checkbox
   shows the hover surface in the done state too — CheckBox unifies on
   the view-side done-box grammar (hover regardless of =checked=); the
-  card's old =&& !done= suppression was the divergent copy. Previously:
+  card's old =&& !done= suppression was the divergent copy.
+  AMENDED 2026-12-19 (Decision 26.4, #1867, option A as drawn on the
+  2026-12-16 sheet): the always-on border extends to EVERY normal-size
+  TextButton — the normal+regular arm's hover-only rest law is retired
+  app-wide. The ruled rest treatment: =Theme.border= at
+  =Theme.focus-ring-width= (the sheet's =.tb.always= drawing — the
+  same rest hairline the cta family already shows), the hover/focus
+  lift to =Semantic.focus-ring= unchanged; disabled buttons keep the
+  borderless rest posture (not pressable; their hover/focus border
+  survives); the normal+compact arm keeps its pre-existing
+  focus-ring-coloured always-on border (frozen by the ruling's
+  unchanged-posture law). Widget:
+  =ui/widgets/text-button.slint= =border-thickness()= /
+  =border-colour()=; posture pins
+  =tests/probes/widget_framework_probe_tests.rs= (the border pin
+  block); corpus re-baseline with per-golden causes in the chunk-10
+  commits (plan
+  =.artifacts/plans/2026-12-19-textbutton-resting-border-plan.md=; UX
+  journey plan =2026-12-17-rulings-wave-1-button-border-ux-plan.md=).
+  Previously:
 - *Status*: =round 9 W1 in flight (2026-11-18)= — the widget
   framework base landed on its branch
   (=feat/ui-widget-framework-base=): =ui/widgets/modal-dialog-host.slint=
