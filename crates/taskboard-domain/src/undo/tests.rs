@@ -8898,7 +8898,69 @@ fn undo_of_a_deleted_stack_refuses_when_the_tombstone_does_not_stand() {
 
 /// The `DeletedBoard` composite is all-or-nothing over the children's
 /// `deleted` stamps: one resurrected child (clock untouched) refuses
-/// the whole restore — per child kind, three guards, three pins.
+/// the whole restore — per child kind, four guards, four pins
+/// (Decision 46, #2000: habits joined the cascade).
+#[test]
+fn undo_of_a_deleted_board_refuses_when_a_child_habits_tombstone_does_not_stand() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = habit_fixture(&mut h, board);
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    let mut resurrected = h.disk.habits.habits[&habit].clone();
+    resurrected.deleted = false;
+    h.disk.habits.habits.insert(habit, resurrected);
+    h.sync();
+    let err = h
+        .exec(&StateCommand::Undo)
+        .expect_err("the resurrected child habit refuses the undo");
+    assert!(matches!(
+        err,
+        CommandError::TargetNoLongerInvertible {
+            entity: JournalEntity::Habit(_),
+            field: UndoField::Deleted,
+        }
+    ));
+}
+
+/// Decision 46 (#2000): the composite restore's habits leg — the
+/// cascaded habit comes back with the board (values verbatim, the
+/// liveness stamp re-minted, the child-restore verbs' semantics) and
+/// the confirmed redo re-cascades it.
+#[test]
+fn delete_board_undo_restores_the_cascaded_habit_and_redo_re_deletes() {
+    let mut h = Harness::new();
+    let board = h.board();
+    let habit = habit_fixture(&mut h, board);
+    let pre = h.disk.habits.habits[&habit].clone();
+    h.exec(&StateCommand::DeleteBoard { board })
+        .expect("deleted");
+    assert!(
+        h.disk.habits.habits[&habit].deleted,
+        "the forward cascade tombstoned the habit"
+    );
+    h.exec(&StateCommand::Undo).expect("undone");
+    let restored = &h.disk.habits.habits[&habit];
+    assert!(!restored.deleted, "the habit rides the composite restore");
+    assert_eq!(restored.title, pre.title);
+    assert_eq!(restored.target, pre.target);
+    assert_eq!(restored.order, pre.order);
+    assert_eq!(restored.clocks.title, pre.clocks.title);
+    assert_eq!(
+        restored.clocks.deleted,
+        ts(h.now),
+        "the fresh liveness stamp"
+    );
+    h.exec(&StateCommand::Redo {
+        consent: RedoConsent::Confirmed,
+    })
+    .expect("the confirmed redo commits");
+    assert!(
+        h.disk.habits.habits[&habit].deleted,
+        "the redo re-cascades the habit"
+    );
+}
+
 #[test]
 fn undo_of_a_deleted_board_refuses_when_a_child_stacks_tombstone_does_not_stand() {
     let mut h = Harness::new();
