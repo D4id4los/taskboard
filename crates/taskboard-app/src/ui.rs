@@ -710,7 +710,22 @@ fn roam_value_display(value: &taskboard_domain::RoamingSettingValue) -> String {
         V::AlarmWindowSnoozeMins(mins) => mins.get().to_string(),
         V::TimerPresetMins(presets) => crate::commands::config::minutes_list_text(presets.get()),
         V::FocusEnabled(enabled) => enabled.to_string(),
-        V::FocusTiming(timing) => timing.map_or("absent".to_owned(), |_| "minted".to_owned()),
+        // The focus_timing human form (ruling 2026-12-19, Decision 42,
+        // #2003): the four durations in the settings view's field order
+        // (work / break / long break / every-N blocks) with the
+        // neighbouring captions' unit wording — one producer, so the
+        // divergence UI's fleet caption and the `config facts` value
+        // column both pick it up. The config layer mints whole minutes,
+        // so `num_minutes` is exact. The absent mint keeps the existing
+        // absent form.
+        V::FocusTiming(Some(timing)) => format!(
+            "{} / {} / {} minutes every {} blocks",
+            timing.work().num_minutes(),
+            timing.respite().num_minutes(),
+            timing.long_break().num_minutes(),
+            timing.long_break_every(),
+        ),
+        V::FocusTiming(None) => "absent".to_owned(),
         V::FocusChain(chain) => chain.to_string(),
         V::FocusNotify(notify) => notify.to_string(),
     }
@@ -2003,6 +2018,51 @@ mod tests {
             .flat_map(|name| roam_dotted_keys(name).iter().copied())
             .collect();
         assert_eq!(keys, expected, "one posture row per roam dotted key");
+    }
+
+    /// The focus-timing fleet value's display form (ruling 2026-12-19,
+    /// Decision 42, #2003): the one producer's `focus_timing` arm carries
+    /// all four durations in the settings view's field order (work /
+    /// break / long break / every-N blocks) — the old machine
+    /// placeholder form carries no digits at all, so the digit runs'
+    /// equality is the structural pin (never the wording).
+    #[test]
+    fn the_focus_timing_fleet_value_displays_the_four_durations() {
+        let runs = |display: &str| -> Vec<u64> {
+            let mut runs = Vec::new();
+            let mut current: Option<u64> = None;
+            for ch in display.chars() {
+                if let Some(digit) = ch.to_digit(10) {
+                    current = Some(current.unwrap_or(0) * 10 + u64::from(digit));
+                } else if let Some(run) = current.take() {
+                    runs.push(run);
+                }
+            }
+            if let Some(run) = current {
+                runs.push(run);
+            }
+            runs
+        };
+        let timing = taskboard_domain::focus::FocusTiming::try_new(
+            chrono::TimeDelta::try_minutes(25).expect("positive"),
+            chrono::TimeDelta::try_minutes(5).expect("positive"),
+            chrono::TimeDelta::try_minutes(15).expect("positive"),
+            4,
+        )
+        .expect("the valid timing");
+        let minted = roam_value_display(&taskboard_domain::RoamingSettingValue::FocusTiming(Some(
+            timing,
+        )));
+        assert_eq!(
+            runs(&minted),
+            [25, 5, 15, 4],
+            "the minted form carries the four durations in the view's field order"
+        );
+        let absent = roam_value_display(&taskboard_domain::RoamingSettingValue::FocusTiming(None));
+        assert!(
+            runs(&absent).is_empty(),
+            "the absent form carries no duration values"
+        );
     }
 
     /// `the_ui_snapshot_carries_the_roaming_divergence_map` (the #701

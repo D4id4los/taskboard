@@ -2425,7 +2425,14 @@ fn divergence_general() -> taskboard_ui_slint::requests::SettingsSnapshot {
                 RoamingPosture::BothPresent { differs: false },
                 "1",
             ),
-            ("focus_timing", RoamingPosture::RoamingOnly, "minted"),
+            // The fleet literal carries the one producer's Decision-42
+            // human form (roam_value_display); roaming-only renders the
+            // fleet badge only, so the literal itself is never painted.
+            (
+                "focus_timing",
+                RoamingPosture::RoamingOnly,
+                "25 / 5 / 15 minutes every 4 blocks",
+            ),
         ]
         .into_iter()
         .map(|(name, posture, fleet)| (name.to_owned(), divergence(posture, fleet)))
