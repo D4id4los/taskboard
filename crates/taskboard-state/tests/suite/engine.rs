@@ -1790,9 +1790,17 @@ async fn a16_move_stack_routes_applies_and_nudges_iff_changed() {
     let app = h.handle.shared_state().load_full();
     assert_eq!(app.stacks[&stack_id].order, 7);
     drop(app);
+    // Bounded receive (the a7 shape): under a paused clock the 60 s
+    // deadline is a real bound once the runtime goes idle, so a nudge
+    // that never lands fails this test instead of hanging the run —
+    // the 2026-12-18 sweep's three TIMEOUT mutants (execute_journaled's
+    // `&&` flip and forward_sync_now's two constant bodies) all starved
+    // this bare recv into a 20 s runner kill that outranked the typed
+    // kills the rest of the suite had already produced.
+    let nudge = tokio::time::timeout(Duration::from_secs(60), h.sync_in.recv()).await;
     assert!(
-        h.sync_in.recv().await.is_some(),
-        "an enqueued op forwards the sync nudge"
+        matches!(nudge, Ok(Some(SyncCommand::SyncNow))),
+        "an enqueued op forwards the sync nudge, got {nudge:?}"
     );
 
     // Unchanged order: NoOp, no nudge.
