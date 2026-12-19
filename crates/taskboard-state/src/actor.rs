@@ -887,6 +887,14 @@ fn publish<S: SignalSink>(
 /// Disarmed engines (`reminders_enabled` false) ride the floor alone:
 /// the deadline query serves the reminder families only, and the day
 /// roll keeps the tick coupling it has always had.
+///
+/// The floor is load-bearing but not the last line of defence (issue
+/// #2011): the post-wake re-arm's caller wraps this function's result
+/// in [`resolve_rearm`], which degrades a wake that fails to advance
+/// past the instant just fired for to the tick cadence — so broken
+/// arithmetic (the 2026-12-18 sweep's `+` → `-` mutants) can arm a
+/// past wake at most once before the guard catches the spin. The
+/// arithmetic itself stays pinned by `the_wake_never_lies_behind_now`.
 fn arm_next_wake(
     core: &EngineCore,
     clock: &dyn Clock,
@@ -941,11 +949,17 @@ fn resolve_rearm(
     now: tokio::time::Instant,
     tick: std::time::Duration,
 ) -> tokio::time::Instant {
-    // The pre-guard shape: the candidate passes through
-    // unconditionally (exactly the unguarded behavior the following
-    // tests pin against; the rule lands next).
-    let _ = (previous_wake, now, tick);
-    candidate
+    if candidate > previous_wake {
+        candidate
+    } else {
+        tracing::warn!(
+            ?previous_wake,
+            ?candidate,
+            "state engine wake re-arm did not advance past the fired instant; \
+             falling back to the tick cadence"
+        );
+        now + tick
+    }
 }
 
 /// The command path's injected seams.

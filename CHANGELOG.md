@@ -140,6 +140,10 @@ stands: a Deck board whose delete already pushed has no server copy to
 restore against — there the undo recovers the deleting device only,
 and the peers keep their tombstones until recreate-and-push (#1618).
 
+**A state-engine timer wake that fails to advance past the instant just
+fired for now falls back to the tick cadence instead of busy-spinning
+the engine loop (#2011).**
+
 ### Added
 
 - Board-verb undo, wave 1 (#357, #980): renaming, recoloring and
