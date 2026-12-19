@@ -722,7 +722,7 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
   per-shard cap (sizing arithmetic and the recipe:
   =.artifacts/plans/2026-11-28-mutation-lane-redesign-plan.md= §4). The
   shard families: =domain-behavioural=, =domain-data=, =state=,
-  =ui-pure=, =app-pdf=, =sync-files=, =storage-sqlite=,
+  =ui-pure=, =app-commands=, =sync-files=, =storage-sqlite=,
   =sync-files-nextcloud=, =sync-nextcloud=, and =app-core= (#1589,
   2026-12-14 ruling, extended 2026-12-16: the 2026-12-14 parking
   premise is stale — both Nextcloud transport crates have
@@ -731,9 +731,14 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
   codec/actor tests plus wiremock loopback servers only; counts
   measured via =cargo mutants --list= on =f1d61fa58=, with the
   =verify.rs= Kani harness excluded. #1338: =app-core= is the
-  exclude-complement of the =app-pdf= window, so =app-pdf= +
+  exclude-complement of the =app-commands= window, so =app-commands= +
   =app-core= sweep the full =taskboard-app= crate, including the
-  =src/pdf/= tree no window had ever covered). A newly added family
+  =src/pdf/= tree no window had ever covered. Decision 44 (2026-12-19)
+  renamed =app-pdf= to =app-commands=: that family's two =--file=
+  windows are the pdf-export command files; the =src/pdf/= tree itself
+  (271 mutants, ≈8 % of =app-core='s wall, measured 2026-12-18) rides
+  =app-core=, per the 2026-12-19 mutation sweep follow-up report §6).
+  A newly added family
   opens in a first-sweep *measurement window*: its survivors are
   reported
   (per-shard =mutants.out= artifacts + NEW-SURVIVOR annotations) without

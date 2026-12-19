@@ -157,7 +157,7 @@ jobs:
           #   domain-data        2052 × 90 s / 18 = ~196 min/job
           #   state               189 × 45 s /  1 = ~167 min/job
           #   ui-pure            1725 × 190 s / 31 = ~201 min/job
-          #   app-pdf             124 × 80 s /  1 = ~190 min (measured)
+          #   app-commands        124 × 80 s /  1 = ~190 min (measured)
           # (Stage-3 re-slice, 2026-11-28: 16→18 and 28→31 — the old
           # counts left 9.4 % and 8.3 % headroom against the 240-min
           # cap, under the 15 % sizing bar; see the plan record.)
@@ -209,19 +209,19 @@ jobs:
           #   sync-files-nextcloud 522 × 45 s / 3 = ~155 min/job
           #   sync-nextcloud       523 × 45 s / 3 = ~155 min/job
           # (app-core added 2026-12-16, #1338 operator Decision 19 —
-          # the full-crate COMPLEMENT of the app-pdf window (the
+          # the full-crate COMPLEMENT of the app-commands window (the
           # domain-behavioural/domain-data exclude-complement idiom),
           # chosen over more per-module windows: windows duplicate the
           # per-window bookkeeping AND still leave src/pdf/, ipc/ and
           # repl* unswept — #1338's exact gap; with the complement,
-          # app-pdf + app-core sweep the WHOLE crate, including the
+          # app-commands + app-core sweep the WHOLE crate, including the
           # never-before-swept src/pdf/ tree. --features pdf-export,
-          # same as app-pdf: pdf code is cfg-gated inside non-excluded
+          # same as app-commands: pdf code is cfg-gated inside non-excluded
           # files too (cli.rs, ui.rs, ui_requests.rs) — without the
           # flag the cfg(not(pdf-export)) variants get mutated
           # instead, the wrong half of the pair. 3506 listed across
-          # 62 files − 147 app-pdf window = 3359 mutants. apt=full
-          # for the cpal/alsa + slint GL chain, same as app-pdf.)
+          # 62 files − 147 app-commands window = 3359 mutants. apt=full
+          # for the cpal/alsa + slint GL chain, same as app-commands.)
           #   app-core          3359 × 65 s / 22 = ~190 min/job
           #   (Re-slice 2026-12-17, #1993 item 2 — the first complete
           #   dispatch's true measurement (run 49837802860,
@@ -236,6 +236,13 @@ jobs:
           #   bar). Total workflow shards 94 → 104. The next complete
           #   dispatch re-measures; adjust ONLY here.)
           #   app-core          3359 × 100 s / 32 = ~200 min/job
+          # (Decision 44, 2026-12-19: app-pdf is renamed app-commands
+          # — its two --file windows are the pdf-export command files;
+          # the src/pdf tree was never swept by that family. app-core
+          # carries the src/pdf tree: 271 mutants ≈ 8 % of its wall —
+          # measured 2026-12-18, see the follow-up report §6
+          # (.artifacts/reports/2026-12-19-mutation-sweep-followup-
+          # report.md).)
           # Slices use the tool's --shard k/n (--sharding slice, the
           # default: consecutive source-order ranges, disjoint and
           # complete by construction). The tool's k is ZERO-based
@@ -258,7 +265,7 @@ jobs:
             "domain-data|18|minimal|enforce|-p taskboard-domain --exclude crates/taskboard-domain/src/reminders.rs --exclude crates/taskboard-domain/src/recur.rs --exclude crates/taskboard-domain/src/habit.rs --exclude crates/taskboard-domain/src/habit_time.rs --exclude crates/taskboard-domain/src/days.rs --exclude crates/taskboard-domain/src/time.rs --exclude crates/taskboard-domain/src/tracking.rs --exclude crates/taskboard-domain/src/tracking_stats.rs --exclude crates/taskboard-domain/src/reflection.rs --exclude crates/taskboard-domain/src/reflection_stats.rs --exclude crates/taskboard-domain/src/focus.rs --exclude crates/taskboard-domain/src/roster.rs --exclude crates/taskboard-domain/src/settings.rs --exclude crates/taskboard-domain/src/calibration.rs --exclude crates/taskboard-domain/src/find.rs --exclude crates/taskboard-domain/src/order.rs --exclude crates/taskboard-domain/src/clock.rs --exclude crates/taskboard-domain/src/verify.rs"
             "state|1|minimal|enforce|-p taskboard-state"
             "ui-pure|31|full|enforce|-p taskboard-ui-slint --file crates/taskboard-ui-slint/src/resolver.rs --file crates/taskboard-ui-slint/src/view_state.rs --file crates/taskboard-ui-slint/src/presentation.rs"
-            "app-pdf|1|full|enforce|-p taskboard-app --file crates/taskboard-app/src/commands/mod.rs --file crates/taskboard-app/src/commands/output.rs --features pdf-export"
+            "app-commands|1|full|enforce|-p taskboard-app --file crates/taskboard-app/src/commands/mod.rs --file crates/taskboard-app/src/commands/output.rs --features pdf-export"
             "sync-files|1|minimal|measure|-p taskboard-sync-files"
             "storage-sqlite|2|minimal|measure|-p taskboard-storage-sqlite"
             "sync-files-nextcloud|3|minimal|measure|-p taskboard-sync-files-nextcloud"
