@@ -75,14 +75,15 @@ fn nothing_to_undo(scope: UndoScope) -> CommandError {
 /// The scoped redo's typed refusal (D-5), symmetric.
 /// The OD-3 consent strip's scope facts (typed): the same filters the
 /// forward delete's own pre-count sweep uses — live stacks of the
-/// board, their live tasks, the board's live labels, the queued ops
-/// the re-delete would cancel, and the binding posture.
-/// Returns `(stacks, tasks, labels, pending_ops, bound)`.
+/// board, their live tasks, the board's live labels, the board's live
+/// habits (Decision 46, #2000 — the cascade's habits leg), the queued
+/// ops the re-delete would cancel, and the binding posture.
+/// Returns `(stacks, tasks, labels, habits, pending_ops, bound)`.
 fn delete_redo_scope_facts(
     app: &AppState,
     outbox: &[PendingOp],
     board: crate::ids::BoardId,
-) -> (usize, usize, usize, usize, bool) {
+) -> (usize, usize, usize, usize, usize, bool) {
     let stacks: std::collections::BTreeSet<crate::ids::StackId> = app
         .stacks
         .values()
@@ -99,6 +100,12 @@ fn delete_redo_scope_facts(
         .labels
         .values()
         .filter(|label| label.board == board && !label.deleted)
+        .count();
+    let habits = app
+        .habits
+        .habits
+        .values()
+        .filter(|habit| habit.board == board && habit.is_live())
         .count();
     let pending_ops = outbox
         .iter()
@@ -130,7 +137,14 @@ fn delete_redo_scope_facts(
         .boards
         .get(&board)
         .is_some_and(|row| row.remote.is_some());
-    (stacks.len(), tasks.len(), labels, pending_ops, bound)
+    (
+        stacks.len(),
+        tasks.len(),
+        labels,
+        habits,
+        pending_ops,
+        bound,
+    )
 }
 
 fn nothing_to_redo(scope: UndoScope) -> CommandError {
@@ -1717,8 +1731,9 @@ fn plan_redo_of_entry(
             stacks: scope.0,
             tasks: scope.1,
             labels: scope.2,
-            pending_ops: scope.3,
-            bound: scope.4,
+            habits: scope.3,
+            pending_ops: scope.4,
+            bound: scope.5,
         });
     }
     // The wrapper is journal-addressed: redo re-plans the same journal
