@@ -201,10 +201,22 @@ export component ChildOverlayPanel inherits Rectangle {
         // false the layer never mounts — the no-underlay law's
         // byte-identical default. Named for the focus-coverage
         // scan's dismissal-class exemption.
+        // Decision 26.6 (#1902): the band answers BOTH hands — the
+        // left click's release AND the right button's DOWN (the
+        // underlay's two-button idiom). The knob gates the layer's
+        // mount itself, so the guard is structural; the DOWN-half
+        // guard means a press+release cannot double-fire with
+        // `clicked`.
         if (root.child-open): deadspace := TouchArea {
             width: 100%;
             height: 100%;
             clicked => { root.child-dismissed(); }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down
+                        && event.button == PointerEventButton.right) {
+                    root.child-dismissed();
+                }
+            }
         }
 
         // The geometry calculator (a zero-size element, not a layout
