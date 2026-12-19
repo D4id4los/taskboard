@@ -809,6 +809,26 @@ host. The scope's own capture arm
 (=capture-key-pressed => intercept-key ? accept : reject=) is the
 single keyboard entry; a host carries no key handlers of its own.
 
+*The capture-law yield exception (Decision 26.7, #1926 — recorded as
+law 2026-12-19):* the capture consults, ahead of the resolver's
+answer, whether an ACTIVATION STOP holds slint focus, and for exactly
+the bare (no modifier) Return and Space strokes it defers — the
+focused widget's own raw-key half activates. Two publisher sets carry
+the fact: the task view's closed-cell stops
+(=EditingFacts.activation-focus-count=, r4 D18's reservation) and —
+piloted per the ruling's phasing — the toolbar view-switcher's
+segments (=EditingFacts.switcher-focus-count=, published by the
+toolbar composition only; the shared =SegmentedControl= and every
+non-toolbar surface stay publisher-free, R-2). Everything else keeps
+today's behavior exactly: the resolver is still fed first (a pending
+prefix aborts on Return as before), modifier chords (Ctrl+Space's
+reopen et al.) route the chain, a menu or the palette being open keeps
+its scope arms ahead of the yield, and with NO activation stop focused
+every chain verb fires unchanged (R-1; the journeys
+=toolbar_activation_journeys.rs= pin the pick (us1_s2/us1_s3), the
+tab walk (us1_s1), and the no-focus verbs (us1_s4); the M2c
+=us91_s2= settings-picker journey stays the raw-key canary).
+
 The containment facts, pinned structurally by
 =tests/inventory/menu_key_scope_inventory.rs= (with the stacking
 inventory's mount-order list):
