@@ -281,6 +281,20 @@ export struct HabitDetailModel {
     nudge-preview: NudgePreviewModel,
 }
 
+// The habit edit Board row's current-board status fact (Decision 26.1,
+// #1968 archived; Decision 49, #2026 deleted — the closed field names
+// the current board WITH its status): the row composes the one ruled
+// suffix from it. Live names a live board (a staged live pick
+// included) and missing names an id absent from state (the empty-label
+// posture) — neither composes a suffix, so a suffix can never attach
+// to nothing.
+export enum HabitBoardCurrentStatus {
+    live,
+    archived,
+    deleted,
+    missing,
+}
+
 export component TaskView inherits FocusScope {
     // The layout-constraint severing cap (the R6-4 idiom): the view's
     // root merge must never bound the WINDOW's max width. A row with a
@@ -305,11 +319,11 @@ export component TaskView inherits FocusScope {
     in property <[DropdownRow]> habit-board-rows;
     in property <int> habit-board-index;
     in property <string> habit-board-label;
-    // The typed archived-status flag (Decision 26.1, #1968): the row
-    // composes the " (archived)" status suffix from it below — the
-    // exact copy is presentation formatting here, the fact is the
-    // fold's typed bool.
-    in property <bool> habit-board-current-archived;
+    // The typed current-board status (Decision 26.1, #1968; Decision
+    // 49, #2026): the row composes the ruled " (archived)" /
+    // " (deleted)" status suffix from it below — the exact copy is
+    // presentation formatting here, the fact is the fold's typed enum.
+    in property <HabitBoardCurrentStatus> habit-board-current-status;
     in property <bool> habit-board-picker-mounted;
     callback habit-edit-board-picked(int);
     // The nav.focus-board binding as display strings (round-1 D12; a
@@ -1014,10 +1028,11 @@ export component TaskView inherits FocusScope {
                 // a11y label holds constant across postures). A pick
                 // stages in the draft (`habit-edit-board-picked`); the
                 // commit is the save gate's. The closed field names the
-                // current board WITH its status (Decision 26.1, #1968):
-                // the fold's typed archived flag composes the
-                // " (archived)" suffix only while the field names the
-                // habit's archived current board.
+                // current board WITH its status (Decision 26.1, #1968;
+                // Decision 49, #2026 — deleted too): the fold's typed
+                // status composes the one ruled suffix only while the
+                // field names the habit's archived or deleted current
+                // board.
                 habit-board-row := HorizontalLayout {
                     spacing: Theme.space-2;
                     RoleText {
@@ -1031,7 +1046,8 @@ export component TaskView inherits FocusScope {
                         rows: root.habit-board-rows;
                         selected-index: root.habit-board-index;
                         field-text: root.habit-board-label
-                            + (root.habit-board-current-archived ? " (archived)" : "");
+                            + (root.habit-board-current-status == HabitBoardCurrentStatus.archived ? " (archived)" : "")
+                            + (root.habit-board-current-status == HabitBoardCurrentStatus.deleted ? " (deleted)" : "");
                         field-label: "Habit board";
                         field-description: "Board that owns the habit.";
                         field-enabled: root.habit-board-picker-mounted;
