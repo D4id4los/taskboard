@@ -134,12 +134,19 @@ instead).
 
 Notable not-expected results (byte-identical, with the render-proven
 cause): `settings-1.0-{600,1000,1500}` + `settings-light-1.0-1000` —
-the divergence staging's visible frame carries ZERO TextButton
-elements (the sidecar dumps none: the connection/roster rows with
-"Remove"/"Restore"/action buttons render below the 900-px fold; the
-roam rows' adopt-pick is compact) — the rulings report's "settings"
-mention was a prediction, not a measurement; the render oracle
-overrules it. The rest of the not-expected set (101 PNGs total) is
+the divergence staging's visible frame mounts several normal-regular
+TextButtons ("Sign in", "Remove", "Disconnect", the files-board row
+actions) but EVERY one of them is disabled in that staging
+(the `busy` machine + the invalid draft's `save-enabled: false` gate),
+so the disabled rest posture keeps them borderless and no pixel moves —
+CORRECTED at stage-3 review: the first cut of this paragraph claimed
+the visible frame carries zero TextButton elements / the rows sit
+below the fold, which the committed PNG disproves — "Sign in" and the
+roster row are visibly in-frame at y≈450/500; the sidecar's element
+dump was the wrong oracle, it does not track TextButtons). The rulings
+report's "settings" mention was a prediction, not a measurement; the
+render oracle overrules it. The rest of the not-expected set (101 PNGs
+total) is
 byte-identical by hash: board/today/task-view/kiosk/review/capture/
 action-menu/search-palette/plan-next-day/alarm/notification/focus/
 confirm-strip (compact)/recur/due-editor/track-entries/labels-form-open
