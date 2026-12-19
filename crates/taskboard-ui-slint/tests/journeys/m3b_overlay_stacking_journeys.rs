@@ -1271,14 +1271,21 @@ fn us1_s3_blank_cell_click_closes_only_the_picker() {
 //
 // The anchored-host legs run on the menu fixture: the US-5 harness
 // computes a dead-band point PROVEN strictly inside
-// `AnchoredOverlayHost::deadspace` (`us5_s2`'s absorb leg), while the
-// track form's row overflows its narrow entries panel — the strip
-// beside the Calendar toggle resolves the underlay, not the band (the
-// entries panel's width law floors at `menu-max-width` and the form
-// row spills past it). The child-panel legs run on the editor pair:
-// the picker's padding corner is the proven fall-through point
-// (`us1_s3_picker_padding_click`), and with the quick-list grandchild
-// open the same corner is the #1822 knob's dead space.
+// `AnchoredOverlayHost::deadspace` (`us5_s2`'s absorb leg). The track
+// fixture's candidate strip (beside the Calendar toggle) IS inside the
+// band on a fresh layout too — the stage-3 review measured the entries
+// host's width law lifting the panel to the form row's preferred
+// width (absorbed through toggle.right+10; the underlay starts at the
+// panel's right edge — #2022's overflow mechanism did not reproduce) —
+// but the track recipe carries a hazard the menu point does not: the
+// FIRST click at a band point right after a dead-band-driven grid
+// close resolves the underlay ladder once (the one-off stale route,
+// #2023), which is what failed the original track-fixture guard leg.
+// The menu fixture keeps the point derivable from realized facts and
+// the legs out of the quirk's window. The child-panel legs run on the
+// editor pair: the picker's padding corner is the proven fall-through
+// point (`us1_s3_picker_padding_click`), and with the quick-list
+// grandchild open the same corner is the #1822 knob's dead space.
 
 /// `us1_s2` (US-1/S2, AC-2 — Decision 26.6's guard leg, #1902): with
 /// NO child open, a right-button DOWN on the parent's dead band is
