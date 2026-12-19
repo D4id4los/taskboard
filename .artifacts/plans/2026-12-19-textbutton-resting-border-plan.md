@@ -54,26 +54,31 @@ sheet. The drawing is explicit twice:
 `Semantic.focus-ring`. The A card also states "hover/focus unchanged" —
 and production's normal-emphasis `border-colour()` returns
 `Semantic.focus-ring` unconditionally, so hover/focus render the
-focus-ring colour today and must keep doing so. Decision:
+focus-ring colour today and must keep doing so. Decision — per SIZE
+leg, because the normal-emphasis colour arm serves compact too and the
+compact posture is frozen by the amendment:
 
 ```slint
 pure function border-colour() -> color {
     if (root.emphasis == TextButtonEmphasis.cta) {
         scope.has-focus && root.enabled ? Semantic.focus-ring : Theme.border
+    } else if (root.size == TextButtonSize.compact) {
+        Semantic.focus-ring
     } else {
         touch.has-hover || scope.has-focus ? Semantic.focus-ring : Theme.border
     }
 }
 ```
 
-Rest = `Theme.border` (the drawn grey hairline); hover/focus lift to
-`Semantic.focus-ring` exactly as today. No token value changes (R-2:
-`Theme.focus-ring-width` reused as-is). Grammar note for the census:
-this makes the normal+regular rest border match the cta rest border
-(`Theme.border`, focus-ring lift) — one border colour grammar, two
-thickness ladders; the compact arm's rest colour stays
-`Semantic.focus-ring` as it is today (compact posture is frozen by the
-amendment — not re-ruled here).
+Regular rest = `Theme.border` (the drawn grey hairline); hover/focus
+lift to `Semantic.focus-ring` exactly as today. Compact keeps its
+pre-existing unconditional focus-ring rest colour — the first cut of
+this arm (no compact leg) changed compact's rest colour and was caught
+RED by the compact posture pin (§3 pin 6) before any golden was
+touched; the compact leg is the fix. No token value changes (R-2).
+Grammar note for the census: the normal+regular rest border now
+matches the cta rest border (`Theme.border`, focus-ring lift) — one
+border colour grammar, two thickness ladders.
 
 ### 1c. Comment law
 
@@ -95,60 +100,65 @@ border").
 
 Method (binding): hash every committed PNG (sha256, pre-change), make
 the widget change, re-render the whole corpus through the atlas
-re-render path — `TASKBOARD_REGEN_GOLDENS=1` over all three capture
+re-render path — `TASKBOARD_REGEN_GOLDENS=1` over the four capture
 binaries (`--test journey_suites --test atlas_suites
---test probe_composition`), never hand-edited pixels — then diff bytes
-against the pre-change hashes. The regen run is designed to fail (the
-regen markers); the evidence is the byte diff.
+--test probe_composition --test probe_pixel`, `--no-fail-fast` because
+the regen markers are designed failures and nextest's fail-fast would
+cancel the corpus) — then diff bytes against the pre-change hashes.
+The regen run is designed to fail (the regen markers); the evidence is
+the byte diff.
 
-Predicted changed set (from the call-site census below; the render diff
-is the oracle — any PNG changing outside this list is investigated as a
-defect, never re-baselined blindly):
+**Render-proven manifest (110 PNGs hashed; 9 changed; 101
+byte-identical).** Every changed frame's pixels localize to TextButton
+outlines (pixel-level bboxes verified):
 
-| Golden(s) | Surface staging a resting enabled normal regular TextButton |
+| Golden | Cause (the one widget-arm delta) |
 |---|---|
-| `status-panel-1.0-1000` (+sidecar) | status panel: "Restart daemon" (remediation-permitted true on desktop) + "Refresh" (always enabled) enabled; "Kill holder"/"Force unlock" render disabled in the same frame and must stay borderless |
-| `settings-1.0-600/1000/1500` (+sidecars) | settings view: "Sign in", "Remove", row action / "Restore" / "Refresh" buttons (busy=false in the divergence fixture) |
-| `settings-light-1.0-1000` | the light twin of the same surface |
-| `settings-account-cascade-overlay-1.0-1000` | the settings view under the armed cascade overlay (the overlay's own buttons are cta; the settings furniture around it carries the normal buttons) |
-| `export-dialog-1.0-1000` (+sidecar) | the dialog's two normal buttons over the host's cta row — the cta+normal side-by-side frame |
+| `status-panel-1.0-1000` (+sidecar) | "Restart daemon" + "Refresh" (enabled, at rest) gain the border; "Kill holder"/"Force unlock" render disabled in the same frame and stay borderless (bbox = the two full-width outlines, y 771–852) |
+| `export-dialog-1.0-1000` (+sidecar) | "Preview" + "Copy" (enabled, at rest) gain the border — the cta+normal side-by-side frame |
+| `labels-overlay-1.0-1000` | "Restore all deleted labels" (overlay open, no form) gains the border |
+| `today-habits-1.0-1000` | the two habit cards' phrase buttons (editing-enabled desktop posture) gain the border |
+| `habit-history-1.0-1000` (+sidecar) | the today view's habit phrase button visible BESIDE the history overlay panel gains the border (sidecar rect x 899, y 201.5, 17×33); the pager's `<`/`>` stay borderless (clamped-disabled, as predicted) |
+| `settings-account-cascade-overlay-1.0-1000` | the settings roster rows' TextButtons visible beside the armed cascade overlay gain the border |
 | `widget-catalogue-0.5-500 / 1.0-1000 / 3.0-3000` (+sidecars) | the "Catalogue button" row — the widget pinned in isolation (S3) |
-| `labels-overlay-1.0-1000` | "Restore all deleted labels" (overlay open, no form) |
-| `today-habits-1.0-1000` | the habit card's phrase button (editing-enabled on desktop) |
 
-Both palettes (dark + `settings-light`), both judged scales (0.5 via
-`widget-catalogue-0.5-500`, 1.0 elsewhere) represented.
+Scales: 0.5 via `widget-catalogue-0.5-500`, 1.0 elsewhere, 3.0 via the
+catalogue. Palettes: **dark only in the changed set; light is proven
+absent** — every light golden (`board-light-*`, `today-light`,
+`today-two-column-light`, `task-view-light`, `settings-light`,
+`review-empty-light`, `focus-overlay-light`) is byte-identical because
+no light frame carries a resting enabled normal-regular TextButton (the
+light staging shares the dark frames' content; the palette resolution
+of the new border is exercised in the merge-hold evidence cells
+instead).
 
-Predicted byte-identical (the not-expected set — proven by hash):
-`board-*`, `today-*` (incl. `today-two-column`, `today-empty`,
-`today-light*`), `task-view*` (the "History" button sits in the habit
-editor, not in the captured task detail), `kiosk-board`, `kiosk-today`,
-`today-habits-kiosk-0.5-1000` (phrase button gated disabled),
-`habit-history-1.0-1000` (both pager buttons clamped-disabled: the
-fixture's single month satisfies `can_page_back`/`can_page_forward`
-false), `stack-view-1.0-1000`, `review-*` (the walk overlay's buttons
-are compact), `capture-overlay-*`, `action-menu-*`, `search-palette-*`,
-`plan-next-day-*`, `alarm-window-*`, `notification-3.0-1000`,
-`focus-overlay*`, `confirm-strip-*` (compact), `recur-editor-*`,
-`due-editor-datepicker`, `track-entries-1.0-1000`, `board-empty`,
-`board-drag-indicator`, `board-overflow`, `labels-form-open` (bulk
-button hidden), `labels-submenu-*` (menu page, not the overlay),
-`icon-probe-1.0-392`, `task-view-focus-cell-1.0-900`, `review-ledger`,
-`review-empty*`. Every one of these carries only cta/compact/disabled
-buttons or none.
+Notable not-expected results (byte-identical, with the render-proven
+cause): `settings-1.0-{600,1000,1500}` + `settings-light-1.0-1000` —
+the divergence staging's visible frame carries ZERO TextButton
+elements (the sidecar dumps none: the connection/roster rows with
+"Remove"/"Restore"/action buttons render below the 900-px fold; the
+roam rows' adopt-pick is compact) — the rulings report's "settings"
+mention was a prediction, not a measurement; the render oracle
+overrules it. The rest of the not-expected set (101 PNGs total) is
+byte-identical by hash: board/today/task-view/kiosk/review/capture/
+action-menu/search-palette/plan-next-day/alarm/notification/focus/
+confirm-strip (compact)/recur/due-editor/track-entries/labels-form-open
+(button hidden)/labels-submenu (menu page)/stack-view/icon-probe/
+today-habits-kiosk (phrase button gated disabled), all carrying only
+cta/compact/disabled buttons or none.
 
-Sidecar law (#1879 remount cells, the dispatch amendment): every
-re-baselined golden covered by a remount/atlas cell (`settings-*`,
-`status-panel`, `export-dialog`, `widget-catalogue-*`) gets its
-`.geometry.toml` re-minted from the same shared fixture by the same
-regen pass (`write_cell` writes PNG + sidecar + manifest atomically);
-the remount tests (`the_settings_remount_cells_hold`,
-`the_status_panel_atlas_cell_holds`, `the_export_dialog_atlas_cell_holds`,
-`the_widget_catalogue_cells_hold_across_the_three_scales`) must pass on
-the compare run. Sidecars of cells whose PNG is byte-identical are
-restored post-regen (their re-mint would only bump the capture date —
-churn without a pixel cause); `manifest.toml` must come out unchanged
-(toml_edit upsert of identical values) — verified, restored if churn.
+Sidecar law (#1879 remount cells, the dispatch amendment): the six
+re-baselined atlas cells' `.geometry.toml` re-minted from the same
+shared fixtures by the same regen pass — each verified to differ from
+committed ONLY in the capture date (borders move no rects); the
+remount tests (`the_status_panel_atlas_cell_holds`,
+`the_export_dialog_atlas_cell_holds`, `the_habit_history_atlas_cell_holds`,
+`the_widget_catalogue_cells_hold_across_the_three_scales`,
+`the_settings_remount_cells_hold` — the last byte-identical) pass on
+the compare run. The other 53 sidecars the regen rewrote were
+capture-date-only churn on unchanged cells and were restored from git;
+`manifest.toml` came out unchanged (toml_edit upsert of identical
+values).
 
 ## 3. Posture pins (TDD: red before the arm change, green after)
 
