@@ -812,12 +812,20 @@ Authority: operator ruling 2026-12-19 (Decision 46, #2000; plan
 The one visible trace meanwhile is the habit editor's Board row
 (#1766): a deleted or unknown current board renders an EMPTY label
 with no selection — no invented name — while the dropdown lists the
-live boards and is offered when more than one is live
+live boards only and is offered when at least one ACTIVE board exists
+that the habit is not in — the ruled ONE rule (Decision 26.1, #1968,
+2026-12-19: a habit on a live board offers when another live board
+exists; a habit on an archived, deleted, or missing board offers when
+ANY live board exists, the rescue arm; zero live boards offer nothing)
 (=presentation.rs::habit_edit_board_projection=;
 =presentation.rs::habit_edit_board_projection_missing_current_board_renders_empty_label=,
 =presentation.rs::habit_edit_board_projection_lists_live_boards_only=);
-an archived current board shows its name read-only from full state
-(=presentation.rs::habit_edit_board_projection_labels_archived_current_without_selection=).
+an archived current board names itself from full state with the typed
+=current_board_archived= flag — the row composes the " (archived)"
+status suffix from it — and holds the read-only posture only when no
+live alternative exists
+(=presentation.rs::habit_edit_board_projection_labels_archived_current_without_selection=,
+=presentation.rs::us2_s1_archived_current_board_flag=).
 
 | task.due_today | — (R-9; authority: 2026-11-14-task-lifecycle-ux-plan.md §2, 2026-11-14) | — (R-9; authority: 2026-11-14-task-lifecycle-ux-plan.md §2, 2026-11-14) | E — =TaskDueToday= "Due today (re-commit)" `actions.rs`, Today-only context; preset keys in every preset (Standard T, emacs C-c t, vi t) and the today-row context-menu row (remediated 2026-11-15, T-13 #796; CLI cell stays U — T-24's family) | — (R-9; authority: 2026-11-14-task-lifecycle-ux-plan.md §2, 2026-11-14) | — (R-9; authority: 2026-11-14-task-lifecycle-ux-plan.md §2, 2026-11-14) | — (R-9; authority: 2026-11-14-task-lifecycle-ux-plan.md §2, 2026-11-14) | M (R-7, 2026-12-13: mutation-shaped, not a read-only twin — deferred to the mutation-twin backlog issue #1842) |
 | task.due_today | — (R-9; authority: 2026-11-14-task-lifecycle-ux-plan.md §2, 2026-11-14) | — (R-9; authority: 2026-11-14-task-lifecycle-ux-plan.md §2, 2026-11-14) | E — =TaskDueToday= "Due today (re-commit)" `actions.rs`, Today-only context; preset keys in every preset (Standard T, emacs C-c t, vi t) and the today-row context-menu row (remediated 2026-11-15, T-13 #796; CLI cell converted 2026-12-13 — deferred to the mutation-twin issue #1842 (R-7; T-24's family ruled out);
