@@ -277,7 +277,10 @@ pub fn timer_rows(state: &AppState, now: DateTime<Utc>) -> Vec<TimerRow> {
 pub fn occurrence_rows(rows: &[AlarmRow]) -> Vec<TimerOccurrenceRow> {
     rows.iter()
         .map(|row| TimerOccurrenceRow {
-            alarm_id: row.alarm.as_uuid().to_string(),
+            // The fold's option-carrying ids ride verbatim (Decision
+            // 26.5, #1893): exactly one is present per row.
+            alarm_id: row.alarm.map(|alarm| alarm.as_uuid().to_string()),
+            task_id: row.task.map(|task| task.as_uuid().to_string()),
             reminder: row.reminder,
             occurrence: row.occurrence,
             title: row.title.clone(),
@@ -327,11 +330,20 @@ pub fn render_text_occurrences(list: &TimerOccurrences) -> String {
     list.occurrences
         .iter()
         .map(|row| {
+            // The row's owning id (the fold's split): the alarm for a
+            // timer row, the task for a rule firing — a script can
+            // correlate either against `timers list` / the board.
+            let target = row
+                .alarm_id
+                .as_deref()
+                .map(|id| format!("(alarm {id})"))
+                .or_else(|| row.task_id.as_deref().map(|id| format!("(task {id})")))
+                .unwrap_or_default();
             let mut line = format!(
-                "{}  fired at {} (alarm {})",
+                "{}  fired at {} {}",
                 row.title,
                 row.occurrence.to_rfc3339(),
-                row.alarm_id
+                target
             );
             if row.insistence == taskboard_domain::Insistence::Alarm {
                 let _ = write!(line, " [alarm]");
@@ -575,5 +587,52 @@ mod timer_rows_tests {
         let now = crate::test_support::frozen_now();
         let state = state_with(&[alarm(1, now), alarm(2, now)]);
         assert_eq!(timer_rows(&state, now).len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod occurrence_row_tests {
+    //! The twin's wire ids mirror the fold's option-carrying split
+    //! (Decision 26.5, #1893): exactly one of `alarm_id`/`task_id` is
+    //! present per row — the alarm-anchored row keeps its Cancel
+    //! target, the task-anchored row names the Done/Mute target.
+    use super::*;
+
+    #[test]
+    fn occurrence_rows_split_the_row_kind_into_the_wire_ids() {
+        use taskboard_ui_slint::presentation::AlarmRow;
+        let alarm_id =
+            taskboard_domain::AdhocAlarmId::from_uuid(uuid::Uuid::from_u128(0x1893_000a));
+        let task_id = taskboard_domain::TaskId::from_uuid(uuid::Uuid::from_u128(0x1893_000b));
+        let alarm_row = AlarmRow {
+            alarm: Some(alarm_id),
+            task: None,
+            reminder: taskboard_domain::ReminderRef::Adhoc(alarm_id),
+            occurrence: chrono::Utc::now(),
+            title: "tea".to_owned(),
+        };
+        let task_row = AlarmRow {
+            alarm: None,
+            task: Some(task_id),
+            reminder: taskboard_domain::ReminderRef::Rule(
+                taskboard_domain::ReminderRuleId::from_uuid(uuid::Uuid::from_u128(0x1893_000c)),
+            ),
+            occurrence: chrono::Utc::now(),
+            title: "oil change".to_owned(),
+        };
+        let rows = occurrence_rows(&[alarm_row, task_row]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows[0].alarm_id,
+            Some(alarm_id.as_uuid().to_string()),
+            "the timer row keeps its Cancel target"
+        );
+        assert_eq!(rows[0].task_id, None, "an alarm row names no task");
+        assert_eq!(
+            rows[1].task_id,
+            Some(task_id.as_uuid().to_string()),
+            "the rule firing names the Done/Mute target"
+        );
+        assert_eq!(rows[1].alarm_id, None, "a rule firing has no alarm");
     }
 }
