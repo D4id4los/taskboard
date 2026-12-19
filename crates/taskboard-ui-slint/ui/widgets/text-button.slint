@@ -71,12 +71,22 @@ export component TextButton inherits Rectangle {
         root.enabled || root.click-through
     }
 
-    // -- the emphasis × size ladder (plan §3) --------------------------
+    // -- the emphasis × size ladder (plan §3, as amended by Decision
+    // 26.4, #1867) ------------------------------------------------------
     // normal+regular (SettingsButton): raised; disabled→surface; the
-    // hover-or-focus border. normal+compact (VerbButton): surface;
-    // hover/pressed→surface-hover; the always-on border. cta: raised;
-    // hover→surface-hover; disabled→surface; the always-on border
-    // whose focused lift is the focus-ring colour.
+    // ALWAYS-ON border — rest paints `Theme.border` at
+    // `Theme.focus-ring-width` (the sheet's `.tb.always` drawing: the
+    // same rest hairline the cta family shows), hover/focus lift the
+    // colour to the focus ring (unchanged), and a disabled button
+    // keeps the borderless rest posture (R-1: not pressable; its
+    // hover/focus border survives via the `enabled ||`). normal+
+    // compact (VerbButton): surface; hover/pressed→surface-hover; the
+    // always-on border in the focus-ring colour at every state (its
+    // pre-existing treatment, frozen by the ruling's unchanged-
+    // posture law — the rest-colour decision is the REGULAR leg's).
+    // cta: raised; hover→surface-hover;
+    // disabled→surface; the always-on border whose focused lift is the
+    // focus-ring colour.
     pure function background-colour() -> color {
         if (root.emphasis == TextButtonEmphasis.cta) {
             !root.enabled ? Theme.surface
@@ -90,8 +100,10 @@ export component TextButton inherits Rectangle {
     pure function border-colour() -> color {
         if (root.emphasis == TextButtonEmphasis.cta) {
             scope.has-focus && root.enabled ? Semantic.focus-ring : Theme.border
-        } else {
+        } else if (root.size == TextButtonSize.compact) {
             Semantic.focus-ring
+        } else {
+            touch.has-hover || scope.has-focus ? Semantic.focus-ring : Theme.border
         }
     }
     pure function border-thickness() -> length {
@@ -100,7 +112,8 @@ export component TextButton inherits Rectangle {
         } else if (root.size == TextButtonSize.compact) {
             Theme.focus-ring-width
         } else {
-            touch.has-hover || scope.has-focus ? Theme.focus-ring-width : 0
+            root.enabled || touch.has-hover || scope.has-focus
+                ? Theme.focus-ring-width : 0
         }
     }
     // The disabled label law (#1674, 2026-12-13 Option 1 ruling): every
