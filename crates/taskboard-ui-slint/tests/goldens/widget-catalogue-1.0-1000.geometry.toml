@@ -3,7 +3,7 @@ name = "widget-catalogue-1.0-1000"
 axes = { scale = 1.0, width = 1000, height = 1400 }
 window = { logical-width = 1000.0, logical-height = 1400.0 }
 reachable = true
-capture = "2026-12-14"
+capture = "2026-12-19"
 
 [[element]]
 id = ""
