@@ -782,11 +782,13 @@ pub(crate) fn settings_roaming_facts(
 /// apply semantics still render from the config (the domain snapshot
 /// carries neither). The env-override set stays empty (the hand-over
 /// contract). `roaming` is the published roaming home (the #701
-/// divergence map's fleet-value source): the posture map copies the
+/// divergence map's display source): the posture map copies the
 /// published snapshot's `roaming_postures` verbatim (total over the
-/// roam set whenever a merge minted it), each `fleet_value` mints from
-/// the home row by the one display producer's rules (W-5 — no display
-/// formatting re-implemented here).
+/// roam set whenever a merge minted it), and BOTH caption halves mint
+/// by the one display producer's rules at this one site (W-5 — no
+/// display formatting re-implemented anywhere): `fleet_value` from the
+/// home row, `local_value` from the decoded config (ruling 2026-12-19,
+/// Decision 56, #2036 — the badge and the caption share one producer).
 #[must_use]
 pub fn settings_snapshot_from_domain(
     config: &crate::config::AppConfig,
@@ -813,6 +815,15 @@ pub fn settings_snapshot_from_domain(
                 taskboard_ui_slint::requests::RoamingDivergence {
                     posture: posture.clone(),
                     fleet_value,
+                    // The local badge's value half (ruling 2026-12-19,
+                    // Decision 56, #2036): the device's own value,
+                    // minted by the SAME producer at the SAME site —
+                    // the caption and the badge can never drift. The
+                    // empty default is the mint's documented leniency,
+                    // the fleet half's own rule.
+                    local_value: mint_roam_value(config, name)
+                        .map(|value| roam_value_display(&value))
+                        .unwrap_or_default(),
                 },
             )
         })
@@ -2146,6 +2157,61 @@ mod tests {
             boot.roaming.is_empty(),
             "the engine-less mint carries no divergence map"
         );
+    }
+
+    /// The divergence entry's local half (ruling 2026-12-19, Decision
+    /// 56, #2036): both caption halves mint at the one site by the one
+    /// producer — for every roam-set key, a config value equal to the
+    /// home row's value renders the two halves byte-identical (the
+    /// never-drift wiring pin; the forms' shapes are pinned at the UI
+    /// fold and by Decision 42's test, never here by wording).
+    #[test]
+    fn the_divergence_local_half_mints_by_the_one_producer() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut config = crate::config::AppConfig::default();
+        config.storage.db_path = Some(dir.path().join("taskboard.db"));
+        config.validate().expect("valid");
+        let mut home = taskboard_domain::RoamingSettings::default();
+        let clock = crate::test_support::roam_ts(1_000);
+        for name in taskboard_domain::ROAMING_SETTING_NAMES {
+            let value = mint_roam_value(&config, name).expect("the default config mints every key");
+            home.0.insert(
+                (*name).to_owned(),
+                taskboard_domain::RoamingSettingRow { value, clock },
+            );
+        }
+        let mut published = config.settings_snapshot();
+        for name in taskboard_domain::ROAMING_SETTING_NAMES {
+            published.roaming_postures.insert(
+                (*name).to_owned(),
+                taskboard_domain::RoamingPosture::BothPresent { differs: false },
+            );
+        }
+        let snapshot = settings_snapshot_from_domain(&config, &published, &home);
+        assert_eq!(
+            snapshot.roaming.len(),
+            taskboard_domain::ROAMING_SETTING_NAMES.len(),
+            "the divergence map is total over the roam set"
+        );
+        for name in taskboard_domain::ROAMING_SETTING_NAMES {
+            let entry = snapshot
+                .roaming
+                .get(*name)
+                .expect("total over the roam set");
+            assert_eq!(
+                entry.posture,
+                taskboard_domain::RoamingPosture::BothPresent { differs: false },
+                "{name}: the equal-value fixture folds converged"
+            );
+            assert_eq!(
+                entry.local_value, entry.fleet_value,
+                "{name}: both caption halves mint by the one producer"
+            );
+            assert!(
+                !entry.local_value.is_empty(),
+                "{name}: the display halves are non-empty over a mintable config"
+            );
+        }
     }
 
     // ---- the #701 publish path (US-7) ------------------------------

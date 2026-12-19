@@ -370,10 +370,10 @@ pub struct SettingsSnapshot {
 /// One roam-set key's divergence fact (the #701 UI chunk, D-c1): the
 /// posture rides the domain enum verbatim — an enum end to end, the
 /// adapter folds the badge from it and tests assert the variant, never
-/// label text. `fleet_value` is the display string minted app-side by
-/// reusing the one producer's display form (`roam_value_display`) —
-/// the CLI facts column and the UI caption are one producer's two
-/// frontends (W-5); the UI never re-implements display formatting.
+/// label text. Both caption halves are display strings minted app-side
+/// by the one producer (`roam_value_display`) — the CLI facts column
+/// and the UI captions are one producer's frontends (W-5); the UI
+/// never re-implements display formatting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoamingDivergence {
     /// The typed merge posture (the domain fold's outcome).
@@ -381,6 +381,13 @@ pub struct RoamingDivergence {
     /// The roaming home row's value in its display form (empty when
     /// no row exists — a `LocalOnly` key has no fleet value).
     pub fleet_value: String,
+    /// The device's own value in the SAME display form (ruling
+    /// 2026-12-19, Decision 56, issue #2036): minted at the same
+    /// single site as `fleet_value`, so the differing row's badge and
+    /// caption can never drift apart. Empty when the config mint
+    /// yields nothing (the merge's documented leniency; unreachable
+    /// over a validated config).
+    pub local_value: String,
 }
 
 /// When an edited setting takes effect for the running processes

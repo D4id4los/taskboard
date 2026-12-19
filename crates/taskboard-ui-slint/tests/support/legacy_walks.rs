@@ -156,18 +156,22 @@ fn connector_rows() -> Vec<taskboard_ui_slint::requests::ConnectorInfo> {
 /// chunk, D-c11): the mockup §3.1 composition mapped onto real keys —
 /// `reminders_enabled` both-present/differing (fleet "true" over the
 /// local "false"), `day_start_time` both-present/differing (fleet
-/// "08:30"), `due_soon_days` both-present converged (quiet), and
-/// `focus_timing` roaming-only → banner count 2, one sync-active
-/// badge, two warning badges + Adopt picks. The render clock stays
-/// the caller's frozen pin (the clock discipline; the goldens embed
-/// clock-derived text).
+/// "08:30" over the local "00:00"), `due_soon_days` both-present
+/// converged (quiet), and `focus_timing` roaming-only → banner count
+/// 2, one sync-active badge, two warning badges + Adopt picks. Both
+/// caption halves carry the one producer's Decision-56 display forms;
+/// the local literals are exactly what the snapshot's echoed defaults
+/// minted pre-#2036, so the corpus renders pixel-identically. The
+/// render clock stays the caller's frozen pin (the clock discipline;
+/// the goldens embed clock-derived text).
 #[must_use]
 pub fn divergence_general() -> taskboard_ui_slint::requests::SettingsSnapshot {
     use taskboard_domain::RoamingPosture;
     use taskboard_ui_slint::requests::{RoamingDivergence, SettingsSnapshot};
-    let divergence = |posture, fleet: &str| RoamingDivergence {
+    let divergence = |posture, fleet: &str, local: &str| RoamingDivergence {
         posture,
         fleet_value: fleet.to_owned(),
+        local_value: local.to_owned(),
     };
     SettingsSnapshot {
         roaming: [
@@ -175,28 +179,32 @@ pub fn divergence_general() -> taskboard_ui_slint::requests::SettingsSnapshot {
                 "reminders_enabled",
                 RoamingPosture::BothPresent { differs: true },
                 "true",
+                "false",
             ),
             (
                 "day_start_time",
                 RoamingPosture::BothPresent { differs: true },
                 "08:30",
+                "00:00",
             ),
             (
                 "due_soon_days",
                 RoamingPosture::BothPresent { differs: false },
                 "1",
+                "1",
             ),
             // The fleet literal carries the one producer's Decision-42
             // human form (roam_value_display); roaming-only renders the
-            // fleet badge only, so the literal itself is never painted.
+            // fleet badge only, so neither literal is ever painted.
             (
                 "focus_timing",
                 RoamingPosture::RoamingOnly,
                 "25 / 5 / 15 minutes every 4 blocks",
+                "25 / 5 / 15 minutes every 4 blocks",
             ),
         ]
         .into_iter()
-        .map(|(name, posture, fleet)| (name.to_owned(), divergence(posture, fleet)))
+        .map(|(name, posture, fleet, local)| (name.to_owned(), divergence(posture, fleet, local)))
         .collect(),
         ..SettingsSnapshot::default()
     }

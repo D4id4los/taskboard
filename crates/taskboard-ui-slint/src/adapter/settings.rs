@@ -3201,51 +3201,6 @@ pub(in crate::adapter) fn install_settings_back_seam(
     });
 }
 
-/// One roam-set key's local-value display form (the #701 UI chunk,
-/// D-c2): the differing badge's "local:" half, minted from the VM
-/// snapshot's own echoed values by the one producer's display rules
-/// re-expressed presentation-side (the badge text is copy over
-/// UI-lane state; the FLEET caption stays the app-minted
-/// `fleet_value` verbatim — W-5's one-producer law for the fleet
-/// lane, no second fleet producer). Presentation copy: never
-/// asserted by tests.
-fn roam_local_display(name: &str, vm: &SettingsVm) -> String {
-    let snapshot = &vm.snapshot;
-    let minutes = |list: &[u32]| {
-        list.iter()
-            .map(u32::to_string)
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    match name {
-        "day_start_time" => snapshot.day_start_time.format("%H:%M").to_string(),
-        "reminders_enabled" => snapshot.reminders_enabled.to_string(),
-        "reminder_before" => snapshot.reminder_before.clone(),
-        "due_soon_days" => snapshot.due_soon_days.to_string(),
-        "upcoming_days" => snapshot.upcoming_days.to_string(),
-        "review_window_short_days" => snapshot.review_window_short_days.to_string(),
-        "review_window_long_days" => snapshot.review_window_long_days.to_string(),
-        "snooze_postpone_mins" => snapshot.snooze_postpone_mins.to_string(),
-        "snooze_spans_mins" => minutes(&snapshot.snooze_spans_mins),
-        "alarm_window_snooze_mins" => snapshot.alarm_window_snooze_mins.to_string(),
-        "timer_preset_mins" => minutes(&snapshot.timer_preset_mins),
-        // The one many-to-one arm: the four echoed minute fields in
-        // the roam-set's work/break/long/every order (the fleet side's
-        // display form rides the app producer, never this table).
-        "focus_timing" => format!(
-            "{}, {}, {}, {}",
-            snapshot.focus_work_mins,
-            snapshot.focus_break_mins,
-            snapshot.focus_long_break_mins,
-            snapshot.focus_long_break_every,
-        ),
-        "focus_enabled" => snapshot.focus_enabled.to_string(),
-        "focus_chain" => snapshot.focus_chain.to_string(),
-        "focus_notify" => snapshot.focus_notify.to_string(),
-        _ => String::new(),
-    }
-}
-
 /// The quiet-class facts (the files-roster badge grammar: empty text
 /// = absent).
 fn quiet_roaming_facts() -> crate::RoamingRowFacts {
@@ -3300,7 +3255,13 @@ pub(in crate::adapter) fn roaming_row_facts(
                 taskboard_domain::RoamingPosture::BothPresent { differs: true } => {
                     crate::RoamingRowFacts {
                         badge_tone: crate::Tone::Warning,
-                        badge_text: format!("local: {}", roam_local_display(name, vm)).into(),
+                        // Both caption halves ride the divergence
+                        // entry's app-minted display strings (ruling
+                        // 2026-12-19, Decision 56, #2036): the fold
+                        // composes, never re-formats — the "one
+                        // producer" law is the whole point of the
+                        // retirement of the UI-side mint.
+                        badge_text: format!("local: {}", divergence.local_value).into(),
                         fleet_text: divergence.fleet_value.clone().into(),
                         adopt_visible: true,
                     }

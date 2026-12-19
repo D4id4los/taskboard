@@ -970,6 +970,7 @@ mod ui_small_inventory_tests {
         let divergence = |posture| RoamingDivergence {
             posture,
             fleet_value: "7".to_owned(),
+            local_value: "7".to_owned(),
         };
         vm.snapshot.roaming.insert(
             "day_start_time".to_owned(),
