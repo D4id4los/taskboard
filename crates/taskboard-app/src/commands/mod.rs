@@ -4023,3 +4023,145 @@ mod target_not_in_line_detail_tests {
         );
     }
 }
+
+/// The placement refusal's own law (#1766 chunk 5 D2; the 2026-12-18
+/// sweep's three app-pdf survivors): the pre-dispatch read answers
+/// `Ok(())` for a live board and the typed `HabitBoardNotLive` refusal
+/// for each of absent, tombstoned, and archived — at the function's own
+/// layer. The CLI journeys cannot see these mutants: the engine's
+/// planner carries the identical guard (the domain's placement leg),
+/// so under every mutant the dispatch proceeds and the ENGINE rejects
+/// with the same wrapped error the app guard would have produced.
+/// Here the read runs against a booted engine whose repository holds
+/// all three board postures, and the guard's own verdict is the assert.
+#[cfg(test)]
+mod placement_refusal_tests {
+    use super::refuse_not_live_for_placement;
+    use crate::commands::CommandError;
+    use std::sync::Arc;
+    use taskboard_domain::persistence::PersistedState;
+    use taskboard_domain::test_support::{CountingIds, InMemoryRepository, ManualClock};
+    use taskboard_domain::{Board, BoardClocks, BoardId, Color, IdGenerator, SettingsSnapshot};
+
+    fn board(id: BoardId, title: &str, deleted: bool, archived: bool) -> Board {
+        Board {
+            id,
+            remote: None,
+            title: title.to_owned(),
+            color: Color::new("0000ff"),
+            archived,
+            deleted,
+            clocks: BoardClocks {
+                title: BoardClocks::epoch(),
+                color: BoardClocks::epoch(),
+                archived: BoardClocks::epoch(),
+                deleted: BoardClocks::epoch(),
+            },
+            authors: taskboard_domain::entities::BoardAuthors::default(),
+            remote_seen: None,
+        }
+    }
+
+    /// Boots a real engine over a repository holding the three board
+    /// postures the refusal must distinguish (live, tombstoned,
+    /// archived) — the engine's published state is the read's only
+    /// input.
+    async fn booted() -> taskboard_state::EngineHandle {
+        let ids = Arc::new(CountingIds::new());
+        let (live, ghost, shelved) = (ids.new_board_id(), ids.new_board_id(), ids.new_board_id());
+        let mut persisted = PersistedState::default();
+        persisted
+            .boards
+            .insert(live, board(live, "live", false, false));
+        persisted
+            .boards
+            .insert(ghost, board(ghost, "ghost", true, false));
+        persisted
+            .boards
+            .insert(shelved, board(shelved, "shelved", false, true));
+        let (sync_out, _sync_in) = tokio::sync::mpsc::channel::<taskboard_domain::SyncCommand>(4);
+        let (_report_tx, report_rx) = tokio::sync::mpsc::channel::<taskboard_domain::SyncReport>(4);
+        let (system_tx, system_rx) =
+            tokio::sync::broadcast::channel::<taskboard_domain::SystemEvent>(4);
+        let (notifier, _notifications) =
+            tokio::sync::mpsc::channel::<taskboard_domain::NotifierMessage>(4);
+        let (handle, _join) = taskboard_state::spawn_state_engine(
+            Arc::new(InMemoryRepository::with_state(persisted)),
+            ids,
+            Arc::new(ManualClock::from_secs(9_000)),
+            sync_out,
+            report_rx,
+            system_tx.clone(),
+            system_rx,
+            notifier,
+            SettingsSnapshot::default(),
+            taskboard_state::DayRollConfig::disabled(),
+            None,
+        )
+        .await
+        .expect("the engine boots");
+        handle
+    }
+
+    fn assert_not_live(err: &CommandError, expected: BoardId) {
+        assert!(
+            matches!(
+                err,
+                CommandError::Engine(boxed)
+                    if matches!(
+                        &**boxed,
+                        taskboard_state::ExecuteError::Rejected(
+                            taskboard_domain::CommandError::HabitBoardNotLive { board, .. },
+                        ) if *board == expected,
+                    )
+            ),
+            "{err:?}"
+        );
+    }
+
+    /// The three-way posture law, at the guard itself: live is `Ok(())`
+    /// while every not-live posture — including a well-formed uuid that
+    /// names no row at all — refuses typed, naming the flag's board.
+    /// The body-removal mutant dies on every refusal leg; the guard's
+    /// `true` mutant and its `&&`-flopped twin die on the deleted and
+    /// archived legs (both satisfy the flopped disjunct).
+    #[tokio::test]
+    async fn the_placement_refusal_distinguishes_all_three_not_live_postures() {
+        let handle = booted().await;
+        let habit = taskboard_domain::HabitId::from_uuid(uuid::Uuid::new_v4());
+        let live = handle
+            .shared_state()
+            .load()
+            .boards
+            .values()
+            .find(|b| !b.deleted && !b.archived)
+            .map(|b| b.id)
+            .expect("the fixture holds a live board");
+
+        assert!(
+            matches!(refuse_not_live_for_placement(&handle, habit, live), Ok(())),
+            "a live board is placeable"
+        );
+
+        for board in handle
+            .shared_state()
+            .load()
+            .boards
+            .values()
+            .filter(|b| b.deleted || b.archived)
+            .map(|b| b.id)
+            .collect::<Vec<_>>()
+        {
+            let err = refuse_not_live_for_placement(&handle, habit, board)
+                .expect_err("a not-live posture refuses");
+            assert_not_live(&err, board);
+        }
+
+        // The absent leg: a uuid naming no row is `None` in the match —
+        // the refusal must not depend on the row existing.
+        let absent = BoardId::from_uuid(uuid::Uuid::new_v4());
+        let err = refuse_not_live_for_placement(&handle, habit, absent)
+            .expect_err("an absent board refuses");
+        assert_not_live(&err, absent);
+    }
+}

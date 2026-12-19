@@ -2368,4 +2368,282 @@ mod tests {
             assert_eq!(shared.load().sync.aggregate().phase, expected, "{why}");
         }
     }
+
+    /// An apply-counting [`StateRepository`] over the in-memory fake —
+    /// the persist-leg observation the publish-arm tests need (a
+    /// silent no-op writes nothing; an applied row writes its batch).
+    #[derive(Debug)]
+    struct CountingRepository {
+        inner: taskboard_domain::test_support::InMemoryRepository,
+        applies: std::sync::atomic::AtomicU32,
+    }
+
+    impl CountingRepository {
+        fn new(state: PersistedState) -> Self {
+            Self {
+                inner: taskboard_domain::test_support::InMemoryRepository::with_state(state),
+                applies: std::sync::atomic::AtomicU32::new(0),
+            }
+        }
+
+        fn applies(&self) -> u32 {
+            self.applies.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl taskboard_domain::persistence::StateRepository for CountingRepository {
+        fn load(
+            &self,
+        ) -> taskboard_domain::persistence::BoxFuture<
+            '_,
+            Result<PersistedState, taskboard_domain::persistence::RepositoryError>,
+        > {
+            self.inner.load()
+        }
+
+        fn apply(
+            &self,
+            actions: Vec<taskboard_domain::persistence::PersistenceAction>,
+        ) -> taskboard_domain::persistence::BoxFuture<
+            '_,
+            Result<(), taskboard_domain::persistence::RepositoryError>,
+        > {
+            self.applies
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.inner.apply(actions)
+        }
+    }
+
+    /// A fresh roaming key adopts (US-7's applied leg): the arm
+    /// persists the batch first, interprets it into the home, publishes,
+    /// and answers `Applied`. The 2026-12-18 sweep's two survivors live
+    /// exactly here — the arm had NO state-layer test (no state test
+    /// sends `PublishRoamingSetting`), so both the body-removal and the
+    /// LWW-guard flip survived. Body removal never replies (the dropped
+    /// oneshot errors the await); the `==` flip takes the no-op branch
+    /// for an applied row and answers `NoOp` without a write.
+    #[tokio::test]
+    async fn publishing_a_fresh_roaming_key_applies_persists_and_answers_applied() {
+        use taskboard_domain::test_support::ManualClock;
+        use taskboard_domain::{DueSoonDays, RoamingSettingValue};
+
+        let persisted = PersistedState::default();
+        let mut core = EngineCore::from_persisted(persisted.clone());
+        let shared = Arc::new(ArcSwap::from_pointee(AppState::from(persisted.clone())));
+        let (signals, mut signal_rx) = broadcast::channel::<EngineSignal>(4);
+        let repo = Arc::new(CountingRepository::new(persisted.clone()));
+        let repo_dyn: Arc<dyn StateRepository> = repo.clone();
+        let clock = ManualClock::from_secs(9_000);
+        let metrics = EngineMetrics::default();
+        let (system_tx, _system_rx) = broadcast::channel::<SystemEvent>(4);
+        let system_out = system_tx.downgrade();
+        let mut storage_failing = false;
+
+        let (reply_tx, reply_rx) = oneshot::channel();
+        execute_roaming_publish(
+            &mut core,
+            &shared,
+            &repo_dyn,
+            &clock,
+            &signals,
+            &metrics,
+            &system_out,
+            &mut storage_failing,
+            RoamingSettingValue::DueSoonDays(DueSoonDays::new(5).expect("in range")),
+            ts(4_000),
+            Some(reply_tx),
+        )
+        .await;
+        assert!(
+            matches!(
+                reply_rx.await.expect("the arm replies"),
+                Ok(CommandOutcome::Applied)
+            ),
+            "an applied row answers Applied"
+        );
+        assert_eq!(
+            repo.applies(),
+            1,
+            "the applied row's batch reaches the repository"
+        );
+        assert_eq!(
+            core.app().roaming.0["due_soon_days"].value,
+            RoamingSettingValue::DueSoonDays(DueSoonDays::new(5).expect("in range")),
+            "the interpret lands the row in the home"
+        );
+        assert_eq!(
+            signal_rx.try_recv().expect("the applied home publishes"),
+            EngineSignal::StateUpdated
+        );
+        let stored = taskboard_domain::StateRepository::load(repo_dyn.as_ref())
+            .await
+            .expect("the fake loads");
+        assert_eq!(
+            stored.roaming.0["due_soon_days"].clock,
+            ts(4_000),
+            "the batch persists the row at its own clock"
+        );
+    }
+
+    /// The publish arm's silent no-op (the arm doc's law): an identical
+    /// republish — same value AND same clock — loses the fold's adopt
+    /// gate (`applied == 0`) and answers `NoOp` with no batch, no
+    /// write, no publish, no stamp. The `==` flip takes the OTHER side
+    /// here: it persists the identical row and answers `Applied`.
+    #[tokio::test]
+    async fn republishing_an_identical_roaming_row_answers_noop_without_persisting() {
+        use taskboard_domain::test_support::ManualClock;
+        use taskboard_domain::{DueSoonDays, RoamingSettingRow, RoamingSettingValue};
+
+        let mut persisted = PersistedState::default();
+        persisted.roaming.0.insert(
+            "due_soon_days".to_owned(),
+            RoamingSettingRow {
+                value: RoamingSettingValue::DueSoonDays(DueSoonDays::new(5).expect("in range")),
+                clock: ts(4_000),
+            },
+        );
+        let mut core = EngineCore::from_persisted(persisted.clone());
+        let shared = Arc::new(ArcSwap::from_pointee(AppState::from(persisted.clone())));
+        let (signals, mut signal_rx) = broadcast::channel::<EngineSignal>(4);
+        let repo = Arc::new(CountingRepository::new(persisted.clone()));
+        let repo_dyn: Arc<dyn StateRepository> = repo.clone();
+        let clock = ManualClock::from_secs(9_000);
+        let metrics = EngineMetrics::default();
+        let (system_tx, _system_rx) = broadcast::channel::<SystemEvent>(4);
+        let system_out = system_tx.downgrade();
+        let mut storage_failing = false;
+
+        let (reply_tx, reply_rx) = oneshot::channel();
+        execute_roaming_publish(
+            &mut core,
+            &shared,
+            &repo_dyn,
+            &clock,
+            &signals,
+            &metrics,
+            &system_out,
+            &mut storage_failing,
+            RoamingSettingValue::DueSoonDays(DueSoonDays::new(5).expect("in range")),
+            ts(4_000),
+            Some(reply_tx),
+        )
+        .await;
+        assert!(
+            matches!(
+                reply_rx.await.expect("the arm replies"),
+                Ok(CommandOutcome::NoOp)
+            ),
+            "an identical row is the idempotence skip"
+        );
+        assert_eq!(
+            repo.applies(),
+            0,
+            "the no-op arm never reaches the repository"
+        );
+        assert!(
+            signal_rx.try_recv().is_err(),
+            "the no-op arm publishes nothing"
+        );
+    }
+
+    /// The wake's floor law (the function doc's anti-busy-loop clamp,
+    /// actor.rs `arm_next_wake`): the returned wake NEVER lies behind
+    /// now — the tick floor is `now + tick`, and a deadline strictly
+    /// ahead contributes `now + delta`. The 2026-12-18 sweep's two
+    /// `+` → `-` timeouts (lines 888/899) put the wake in the past,
+    /// where `sleep_until` fires immediately and the post-wake re-arm
+    /// recomputes the same past instant — the loop spins without a
+    /// yield point (the production hazard the chunk report carries;
+    /// every timer-armed suite test starves, which is why the mutants
+    /// read as TIMEOUTs). This pin catches the flip at the function's
+    /// own layer, on a frozen clock, in milliseconds.
+    #[tokio::test(start_paused = true)]
+    async fn the_wake_never_lies_behind_now() {
+        use taskboard_domain::test_support::ManualClock;
+        use taskboard_domain::{ReminderOffset, TickSecs};
+
+        let t0 = tokio::time::Instant::now();
+        let day = taskboard_domain::DayCalendar {
+            day_start_time: chrono::NaiveTime::MIN,
+            offset: chrono::FixedOffset::east_opt(0).expect("UTC offset"),
+        };
+        let clock = ManualClock::from_secs(9_000);
+
+        // Leg 1 — the floor alone (reminders off): the wake is exactly
+        // one tick ahead of now, never behind.
+        let mut core = EngineCore::from_persisted(PersistedState::default());
+        core.set_settings(taskboard_domain::SettingsSnapshot {
+            reminders_enabled: false,
+            tick_secs: TickSecs::new(60).expect("nonzero"),
+            ..taskboard_domain::SettingsSnapshot::default()
+        });
+        let wake = arm_next_wake(&core, &clock, day.offset, false);
+        assert_eq!(
+            wake,
+            t0 + std::time::Duration::from_secs(60),
+            "the floor leg: the wake is the tick floor ahead of now"
+        );
+
+        // Leg 2 — a deadline strictly ahead, honored on the post-wake
+        // flavor: the wake is `now + delta` (5 s), the nearer of the
+        // two, never behind.
+        let due = ts(9_005);
+        let mut persisted = PersistedState::default();
+        let ids = CountingIds::new();
+        let (task_id, stack_id) = (ids.new_task_id(), ids.new_stack_id());
+        persisted.tasks.insert(
+            task_id,
+            taskboard_domain::Task {
+                id: task_id,
+                remote: None,
+                title: "wake-pin".into(),
+                description: String::new(),
+                duedate: Some(due),
+                scheduled: None,
+                done: None,
+                stack: stack_id,
+                order: 1,
+                label_memberships: std::collections::BTreeMap::new(),
+                effort: None,
+                importance: None,
+                urgency: None,
+                recur: None,
+                kind: taskboard_domain::entities::TaskKind::Standard,
+                archived: false,
+                deleted: false,
+                clocks: taskboard_domain::TaskClocks {
+                    title: ts(8_000),
+                    description: ts(8_000),
+                    duedate: ts(8_000),
+                    scheduled: ts(8_000),
+                    done: ts(8_000),
+                    position: ts(8_000),
+                    effort: ts(8_000),
+                    importance: ts(8_000),
+                    urgency: ts(8_000),
+                    recur: ts(8_000),
+                    kind: ts(8_000),
+                    archived: ts(8_000),
+                    deleted: ts(8_000),
+                },
+                authors: taskboard_domain::entities::TaskAuthors::default(),
+                remote_seen: None,
+                remote_baseline: None,
+            },
+        );
+        let mut core = EngineCore::from_persisted(persisted);
+        core.set_settings(taskboard_domain::SettingsSnapshot {
+            reminders_enabled: true,
+            tick_secs: TickSecs::new(60).expect("nonzero"),
+            reminder_before: ReminderOffset::at_due(),
+            ..taskboard_domain::SettingsSnapshot::default()
+        });
+        let wake = arm_next_wake(&core, &clock, day.offset, false);
+        assert_eq!(
+            wake,
+            t0 + std::time::Duration::from_secs(5),
+            "the due leg: the wake is the deadline's delta ahead of now"
+        );
+    }
 }

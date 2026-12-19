@@ -11477,6 +11477,70 @@ mod edit_recur_tests {
         assert_eq!(vs.walk_focus().task, None);
     }
 
+    /// The all-collapsed escape (US-3/S2's `None` landing, the clear
+    /// branch's own law): collapsing the LAST remaining section while
+    /// the walk sits on its roster row leaves zero visible rows — the
+    /// retarget's `get` answers `None` and `clear_today_walk` must
+    /// disarm all three cursors. (The 2026-12-18 sweep caught the
+    /// `clear_today_walk` no-op mutant alive: every neighbouring test
+    /// lands on the retarget arm — rows remain — so the clear branch
+    /// itself had no test driving it.)
+    #[test]
+    fn the_all_collapsed_toggle_lands_the_walks_clear() {
+        let (mut state, board, _, _) = today_fixture();
+        let rule_raw = taskboard_domain::BreakRuleId::from_uuid(uuid::Uuid::now_v7());
+        state.reminders.break_rules.insert(
+            rule_raw,
+            taskboard_domain::BreakRule {
+                id: rule_raw,
+                board,
+                label: "stretch".to_owned(),
+                threshold: taskboard_domain::WorkThreshold::try_new(
+                    chrono::TimeDelta::try_minutes(5).expect("positive"),
+                )
+                .expect("the test threshold is strictly positive"),
+                insistence: taskboard_domain::Insistence::Normal,
+                created_at: DateTime::<Utc>::UNIX_EPOCH,
+                by: None,
+            },
+        );
+        let mut vs = today_walk(&state, board);
+        vs.select_break_rule_cursor(rule_raw);
+        assert_eq!(
+            vs.walk_focus().roster,
+            Some(rule_raw),
+            "precondition: the roster row carries the walk"
+        );
+        // Collapse the five task sections and Habits first: the roster
+        // row stays visible through every one of those toggles, so the
+        // cursor never strands early (the law's precondition leg).
+        for key in [
+            TodaySectionKey::Overdue,
+            TodaySectionKey::Scheduled,
+            TodaySectionKey::DueToday,
+            TodaySectionKey::Upcoming,
+            TodaySectionKey::Done,
+            TodaySectionKey::Habits,
+        ] {
+            vs.toggle_today_section(key, &state, false, &day());
+            assert_eq!(
+                vs.walk_focus().roster,
+                Some(rule_raw),
+                "the cursor survives while its row is still visible"
+            );
+        }
+        // The Timers collapse strands the cursor over an empty row
+        // set: the clear branch disarms all three cursors.
+        vs.toggle_today_section(TodaySectionKey::Timers, &state, false, &day());
+        assert_eq!(
+            vs.walk_focus().roster,
+            None,
+            "the clear branch disarms the roster cursor"
+        );
+        assert_eq!(vs.walk_focus().task, None);
+        assert_eq!(vs.walk_focus().habit, None);
+    }
+
     /// The stranded retarget lands the NEAREST remaining visible row
     /// at the captured position, not the cursor's family neighbour:
     /// with roster rows behind the collapsed Habits section, the
