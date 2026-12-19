@@ -2186,3 +2186,142 @@ fn us93_s5_short_labels_render_in_front_and_keep_long_a11y_names() {
         );
     });
 }
+
+// -- The border posture pins (Decision 26.4, #1867; UX plan US-1 AC-1)
+//
+// Typed reads of the realized `border-width`/`border-color` off the
+// mounted `TextButton` (the `seg-border-*` seam idiom — the bindings
+// evaluate on read, no renderer) against the `theme-border` /
+// `semantic-focus-ring` / `theme-focus-ring-width` seams: the
+// widget-state law, no pixel or text assertions. The normal+regular
+// rest pin is the ruling's evidence (RED before the arm change: width
+// 0, focus-ring colour); the others pin the postures the ruling
+// freezes — cta/compact always-on, disabled borderless at rest, the
+// hover/focus lift unchanged.
+
+fn assert_rest_ring(window: &WidgetFrameworkProbeWindow, context: &str) {
+    assert_eq!(
+        window.get_button_border_width(),
+        window.get_theme_focus_ring_width(),
+        "{context}: the border width is the always-on focus-ring-width token"
+    );
+    assert_eq!(
+        window.get_button_border_color(),
+        window.get_theme_border(),
+        "{context}: the at-rest border colour is Theme.border (the sheet's drawing)"
+    );
+}
+
+fn assert_borderless(window: &WidgetFrameworkProbeWindow, context: &str) {
+    assert_eq!(
+        window.get_button_border_width(),
+        0.0,
+        "{context}: no border paints"
+    );
+}
+
+fn assert_lift_colour(window: &WidgetFrameworkProbeWindow, context: &str) {
+    assert_eq!(
+        window.get_button_border_color(),
+        window.get_semantic_focus_ring(),
+        "{context}: the hover/focus lift keeps the focus-ring colour"
+    );
+}
+
+#[test]
+fn the_normal_regular_text_button_paints_its_border_at_rest() {
+    run_probe(|window| {
+        advance_probe_clock(0);
+        assert!(
+            !window.get_button_focused(),
+            "precondition: the rest state holds no focus"
+        );
+        assert_rest_ring(window, "normal regular at rest");
+    });
+}
+
+#[test]
+fn the_disabled_normal_button_keeps_the_borderless_rest_posture() {
+    run_probe(|window| {
+        window.set_probe_button_enabled(false);
+        advance_probe_clock(0);
+        assert_borderless(window, "disabled normal at rest (R-1: not pressable)");
+    });
+}
+
+#[test]
+fn the_normal_hover_lift_stays_the_focus_ring_colour() {
+    run_probe(|window| {
+        advance_probe_clock(0);
+        let (x, y) = button_center(window);
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x, y),
+            });
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_button_border_width(),
+            window.get_theme_focus_ring_width(),
+            "normal hovered: the border width is the focus-ring-width token"
+        );
+        assert_lift_colour(window, "normal hovered");
+    });
+}
+
+#[test]
+fn the_normal_focus_lift_stays_the_focus_ring_colour() {
+    run_probe(|window| {
+        window.invoke_probe_request_button_focus();
+        advance_probe_clock(0);
+        assert!(
+            window.get_button_focused(),
+            "precondition: the button holds focus"
+        );
+        assert_eq!(
+            window.get_button_border_width(),
+            window.get_theme_focus_ring_width(),
+            "normal focused: the border width is the focus-ring-width token"
+        );
+        assert_lift_colour(window, "normal focused");
+    });
+}
+
+#[test]
+fn the_cta_posture_is_unchanged() {
+    run_probe(|window| {
+        window.set_probe_button_emphasis(TextButtonEmphasis::Cta);
+        advance_probe_clock(0);
+        assert_rest_ring(window, "cta at rest");
+
+        window.set_probe_button_enabled(false);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_button_border_width(),
+            window.get_theme_focus_ring_width(),
+            "cta disabled: the always-on border width survives (existing law)"
+        );
+        assert_eq!(
+            window.get_button_border_color(),
+            window.get_theme_border(),
+            "cta disabled: the border stays Theme.border (existing law)"
+        );
+    });
+}
+
+#[test]
+fn the_compact_posture_is_unchanged() {
+    run_probe(|window| {
+        window.set_probe_button_size(TextButtonSize::Compact);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_button_border_width(),
+            window.get_theme_focus_ring_width(),
+            "compact at rest: the always-on border width (existing law)"
+        );
+        assert_lift_colour(
+            window,
+            "compact at rest (the existing focus-ring rest colour)",
+        );
+    });
+}
