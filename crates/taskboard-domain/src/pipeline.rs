@@ -1048,6 +1048,17 @@ pub fn apply_sync_report_with_index(
         );
     }
 
+    // ---- 5b+. The dead-board habits sweep (R6's habits leg) ---------
+    // Decision 46 (#2000): the resolved-dead board's live habits follow
+    // the fold-time cascade. Position: after §5b's habit folds — a
+    // same-apply W-4 adoption onto the dead board is cleaned by the
+    // same apply. (Today a dead board's sidecar ceremony answers
+    // `Absent`, so §5b folds nothing here; the placement keeps the
+    // sweep correct should evidence ever ride a dead board's report.)
+    if board_deleted {
+        folds.cascade_dead_board_habits(board_id, now);
+    }
+
     // ---- 5c. Series fold dedup (§3.6, D-C7, rule R-recur-dup) --------
     // Position: after §5b (a twin adopted this cycle learns its rule
     // through the fold — detecting earlier misses the canonical
@@ -1612,6 +1623,37 @@ impl<'a> SectionFolds<'a> {
         }
     }
 
+    /// The R6 board-cascade's habits leg (Decision 46, #2000): every
+    /// live habit stored under the resolved-dead board tombstones at
+    /// `now` — the `DeleteHabit` grammar verbatim (`deleted` + the one
+    /// clock; no author slot; the log and event maps are never
+    /// touched — history outlives the tracker). Runs AFTER the apply's
+    /// habit folds, so a same-apply W-4 adoption onto the dead board
+    /// is cleaned by the same apply: a next-report dependency would
+    /// strand it (a deleted board's Deck document is `Absent`, and the
+    /// files lane's late chunks meet the sweep at their own fold).
+    fn cascade_dead_board_habits(&mut self, board: crate::ids::BoardId, now: DateTime<Utc>) {
+        let habits = self
+            .folded_habits
+            .get_or_insert_with(|| self.current.habits.clone());
+        let doomed: Vec<crate::ids::HabitId> = habits
+            .habits
+            .iter()
+            .filter(|(_, h)| h.board == board && h.is_live())
+            .map(|(id, _)| *id)
+            .collect();
+        for id in doomed {
+            let tombstoned = {
+                let habit = habits.habits.get_mut(&id).expect("collected from this map");
+                habit.deleted = true;
+                habit.clocks.deleted = now;
+                habit.clone()
+            };
+            self.habit_actions
+                .push(PersistenceAction::UpsertHabit(tombstoned));
+        }
+    }
+
     /// The board-level break-rules fold (LWW against the local rows).
     fn fold_break_rules(
         &mut self,
@@ -2052,6 +2094,17 @@ pub fn apply_files_board_snapshot_with_index(
                 .as_ref()
                 .and_then(|entries| entries.get(crate::appdata::BREAK_DISMISSALS_ENTRY_KEY)),
         );
+    }
+
+    // ---- 4b. The dead-board habits sweep (R6's habits leg) ----------
+    // Decision 46 (#2000): the resolved-dead board's live habits follow
+    // the fold-time cascade. Position: after §4's habit folds — a
+    // same-apply W-4 adoption onto the dead board is cleaned by the
+    // same apply (the files payload carries the board row and the
+    // sections in one snapshot, so the adoption and the deletion can
+    // genuinely land together).
+    if boards[&board_id].deleted {
+        folds.cascade_dead_board_habits(board_id, now);
     }
 
     // ---- 5. Persistence batch + status transition --------------------
@@ -2584,6 +2637,12 @@ fn dead_letters_localdata(
     }
 }
 
+/// The Deck lane's R6 board-deletion cascade: the board's stacks,
+/// tasks and labels finalize at `now`, and every queued op attributed
+/// to the dead board drains. The habits leg runs beside it at the same
+/// call-site apply — [`SectionFolds::cascade_dead_board_habits`],
+/// after the section folds (Decision 46, #2000; the files arm carries
+/// the same sweep at its own fold site).
 fn cascade_board(
     board_id: &crate::ids::BoardId,
     stacks: &mut BTreeMap<StackId, Stack>,
@@ -6771,6 +6830,79 @@ mod tests {
         );
     }
 
+    /// Decision 46 (#2000): the fold-time cascade's habits leg — a
+    /// live habit stored under the board whose row resolves deleted
+    /// tombstones at the apply's `now`, the `DeleteHabit` grammar.
+    #[test]
+    fn board_tombstone_cascades_habits() {
+        let mut state = base_state(bound_task(1));
+        let board_id = BoardId::from(uuid::Uuid::from_u128(800));
+        let habit_id = crate::ids::HabitId::from(uuid::Uuid::from_u128(0x60A));
+        state.habits.habits.insert(
+            habit_id,
+            crate::habit::Habit {
+                id: habit_id,
+                board: board_id,
+                title: "meditate".into(),
+                description: String::new(),
+                target: crate::habit::HabitTarget::PerDay(
+                    crate::habit::NonZeroCount::new(1).unwrap(),
+                ),
+                order: 0,
+                anchor_time: None,
+                anchor_day: None,
+                paused_until: None,
+                pause_span: None,
+                scheduled_days: None,
+                reminder: None,
+                clocks: crate::habit::HabitClocks::all(ts(BASE)),
+                continued_from: None,
+                deleted: false,
+                by: None,
+            },
+        );
+
+        let mut board = remote_board(REMOTE_BOARD_NUM, BASE + 60);
+        board.deleted_at = Some(ts(BASE + 60));
+        // Completeness contract: a gone board lists nothing.
+        let snap = DeckBoardSnapshot {
+            board,
+            stacks: vec![],
+            tasks: vec![],
+            labels: vec![],
+        };
+
+        let (app, actions, _events) = apply_sync_report(
+            &state,
+            &[],
+            &snap,
+            &[],
+            DateTime::<chrono::Utc>::MAX_UTC,
+            &CountingIds::default(),
+            ts(BASE + 120),
+            &crate::test_support::test_connector(),
+            &crate::messages::AppDataEvidence::Absent,
+            crate::capabilities::DeckFeatures::CONSERVATIVE,
+            test_day(),
+        );
+
+        let folded = &app.habits.habits[&habit_id];
+        assert!(folded.deleted, "the habit follows the board cascade");
+        assert_eq!(
+            folded.clocks.deleted,
+            ts(BASE + 120),
+            "stamped at the apply's now (the receiver's R6 floor)"
+        );
+        assert_eq!(folded.title, "meditate", "content rides verbatim");
+        assert!(
+            actions.iter().any(|a| matches!(
+                &a,
+                PersistenceAction::UpsertHabit(h) if h.id == habit_id && h.deleted
+            )),
+            "the tombstone rides the persistence batch"
+        );
+    }
+
     #[test]
     fn stack_delete_cascade_cancels_cascaded_tasks_ops() {
         let task = bound_task(1);
@@ -9255,6 +9387,105 @@ mod tests {
         let (app, actions) = run_files(&state, &[], &snap);
         assert_eq!(app, state, "nothing folds from a mis-tagged identity");
         assert_eq!(actions, Vec::new());
+    }
+
+    /// Decision 46 (#2000), the ordering fact: a files snapshot that
+    /// resolves the board row deleted AND carries a `Moved` row
+    /// re-homing a live local habit onto that dead board leaves the
+    /// habit tombstoned at the end of the SAME apply — the W-4
+    /// adoption fires unconditionally (unchanged law, asserted here),
+    /// and the post-fold sweep cleans it in the same apply instead of
+    /// stranding it until a next report that may never come.
+    #[test]
+    fn a_files_snapshot_with_a_deleted_board_row_cleans_adopted_habits() {
+        let uuid = Uuid::from_u128(0xF5);
+        let board_row = files_bound_board(uuid);
+        let board_id = board_row.id;
+        let habit_id = crate::ids::HabitId::from(uuid::Uuid::from_u128(0x60B));
+        let mut state = base_state(bound_task(1));
+        state.boards.insert(board_id, board_row.clone());
+        state.habits.habits.insert(
+            habit_id,
+            crate::habit::Habit {
+                id: habit_id,
+                board: board_id,
+                title: "re-homed".into(),
+                description: String::new(),
+                target: crate::habit::HabitTarget::PerDay(
+                    crate::habit::NonZeroCount::new(1).unwrap(),
+                ),
+                order: 0,
+                anchor_time: None,
+                anchor_day: None,
+                paused_until: None,
+                pause_span: None,
+                scheduled_days: None,
+                reminder: None,
+                clocks: crate::habit::HabitClocks::all(ts(BASE)),
+                continued_from: None,
+                deleted: false,
+                by: None,
+            },
+        );
+
+        // The deleting device's newer tombstone row for the board.
+        let mut deleted_row = board_row;
+        deleted_row.deleted = true;
+        deleted_row.clocks.deleted = ts(BASE + 600);
+
+        // The same snapshot's sections carry the mover's `Moved` fact:
+        // the habit re-homes onto the (locally dead) board.
+        let mut habits_map = std::collections::BTreeMap::new();
+        habits_map.insert(
+            habit_id.as_uuid().to_string(),
+            crate::appdata::HabitRecord::Moved {
+                to: board_id,
+                clock: ts(BASE + 300),
+                by: None,
+            },
+        );
+        let doc = crate::appdata::AppDataDocument {
+            format: crate::appdata::APPDATA_FORMAT,
+            board: crate::ids::RemoteBoardId::files(uuid),
+            sections: crate::appdata::AppDataSections {
+                tasks: None,
+                reminder_rules: None,
+                dismissals: None,
+                time_entries: None,
+                habits: Some(habits_map),
+                habit_log: None,
+                habit_events: None,
+                habit_time_entries: None,
+                break_rules: None,
+                unknown: std::collections::BTreeMap::new(),
+            },
+            unknown: std::collections::BTreeMap::new(),
+        };
+        let snap = files_snapshot(uuid, Some(deleted_row), vec![], vec![], vec![], Some(doc));
+
+        let (app, actions) = run_files(&state, &[], &snap);
+
+        let folded = &app.habits.habits[&habit_id];
+        assert_eq!(
+            folded.board, board_id,
+            "the W-4 adoption fired (the fold law is unchanged)"
+        );
+        assert!(
+            folded.deleted,
+            "the same apply's cascade cleans the adoption"
+        );
+        assert_eq!(
+            folded.clocks.deleted,
+            ts(BASE + 3_600),
+            "stamped at the apply's now (the receiver's R6 floor)"
+        );
+        assert!(
+            actions.iter().any(|a| matches!(
+                &a,
+                PersistenceAction::UpsertHabit(h) if h.id == habit_id && h.deleted
+            )),
+            "the tombstone rides the persistence batch"
+        );
     }
 
     #[test]
