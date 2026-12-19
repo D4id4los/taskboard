@@ -242,6 +242,7 @@ fn mount_with_sink(
     let model = vec![taskboard_ui_slint::AlarmRowModel {
         title: "tea is ready".into(),
         phrase: "now".into(),
+        task_anchored: false,
     }];
     window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
     window.show().expect("show on the testing platform");

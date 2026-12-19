@@ -2112,10 +2112,12 @@ fn us2_s3_alarm_rederive_keeps_the_dragged_position() {
                     taskboard_ui_slint::AlarmRowModel {
                         title: "tea is ready".into(),
                         phrase: "14:05 · overdue".into(),
+                        task_anchored: false,
                     },
                     taskboard_ui_slint::AlarmRowModel {
                         title: "standup in five".into(),
                         phrase: "in 4 min".into(),
+                        task_anchored: false,
                     },
                 ];
                 window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
@@ -2235,6 +2237,7 @@ fn us4_s2_alarm_escape_hides_committing_nothing() {
                 vec![taskboard_ui_slint::AlarmRowModel {
                     title: "tea is ready".into(),
                     phrase: "14:05 · overdue".into(),
+                    task_anchored: false,
                 }];
             window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
             window.show().expect("show on the testing platform");

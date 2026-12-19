@@ -43,10 +43,12 @@ fn us4_s1_selection_ring_is_row_local() {
             taskboard_ui_slint::AlarmRowModel {
                 title: "tea is ready".into(),
                 phrase: "14:05 · overdue".into(),
+                task_anchored: false,
             },
             taskboard_ui_slint::AlarmRowModel {
                 title: "standup in five".into(),
                 phrase: "in 4 min".into(),
+                task_anchored: false,
             },
         ];
         window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
