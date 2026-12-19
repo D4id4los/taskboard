@@ -446,7 +446,7 @@ being added read-only:
 
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
-| US-4/S1 | Settings view, the roam-set rows | — (display only) | — display only | each row folds its typed `RoamingPosture` (the badge + inline fleet value) | an unknown/total fold gap renders the quiet class (no marker) — the fold is total over the enum, a gap is a fold-test failure |
+| US-4/S1 | Settings view, the roam-set rows | — (display only) | — display only | each row folds its typed `RoamingPosture` (the badge + inline fleet value; both caption halves mint by the one producer's human form — Decision 56, #2036) | an unknown/total fold gap renders the quiet class (no marker) — the fold is total over the enum, a gap is a fold-test failure |
 | US-4/S2 | CLI `config facts` | — (display only) | — display only | the facts rows carry the same posture column (the one producer's second frontend) | a posture-less key (not in the roam-set) renders no posture cell — absence is the dash |
 | US-4/S3 | Settings view top banner | — (display only) | — display only | the banner mounts iff ≥1 key differs and carries the differing count | 0 differing keys: the banner does not mount (absence is the ruled quiet class) |
 | US-4/S4 | the banner's one ring button | Pick "next differing setting" | — display only (pure navigation; no command dispatches) | the view scrolls to the next differing setting in roam-set order and focuses it, wrapping after the last | 1 differing key: every pick lands on the same key (a ring of one); the differing set shrinks mid-walk (an Adopt or a publish lands): the ring re-derives from the live fold, never scrolls to a stale key |
