@@ -27,6 +27,18 @@ export global EditingFacts {
     // > 0 arms the `Editor` context at the stack head; the editor
     // command tables key on it.
     in-out property <int> editor-focus-count: 0;
+    // The toolbar view-switcher's segment stops (Decision 26.7,
+    // #1926): the same count discipline over the two segments' radio
+    // stops. > 0 reserves bare Return/Space for the focused segment's
+    // raw-key half ahead of the preset bindings — the activation-key
+    // yield's toolbar pilot (the shared `SegmentedControl` stays
+    // publisher-free; the toolbar composition owns the publication).
+    // Deliberately NOT reset by the adapter's reset seams: the
+    // toolbar never unmounts, so zeroing at a view swap would strand
+    // an engaged segment — the pick itself swaps the view while the
+    // segment keeps focus, and the next stroke would route the chain
+    // verb again.
+    in-out property <int> switcher-focus-count: 0;
     // The adapter's reset seams (unmounts that fire no loss event)
     // zero the counts and bump this generation; a publishing widget
     // that sees a newer generation re-baselines its latch instead of
