@@ -50,7 +50,7 @@ import { BoardBarModel, BoardSegmentModel, BoardBarFacts } from "compositions/bo
 import { StackView, StackDetailModel } from "views/stack-view.slint";
 import { TodayView, TodayModel, TodayViewport, TodayClipFacts, TodayLayoutFacts } from "views/today-view.slint";
 import { PlanNextDayView, PlanModel } from "views/plan-next-day-view.slint";
-import { TaskView, TaskDetailModel, HabitDetailModel, HabitAnchorFacts } from "views/task-view.slint";
+import { TaskView, TaskDetailModel, HabitDetailModel, HabitAnchorFacts, HabitBoardCurrentStatus } from "views/task-view.slint";
 import { ReviewView, ReviewModel, ReflectionFlagChip } from "views/review-view.slint";
 export { ReviewModel }
 export { TimerRowModel, BreakRuleRowModel }
@@ -469,10 +469,11 @@ export component AppWindow inherits Window {
     in-out property <[DropdownRow]> habit-board-rows: [];
     in-out property <int> habit-board-index: 0;
     in-out property <string> habit-board-label: "";
-    // The typed archived-status flag (Decision 26.1, #1968): the Board
-    // row composes the " (archived)" suffix from it — the fold sets it
-    // only while the field names the habit's archived current board.
-    in-out property <bool> habit-board-current-archived: false;
+    // The typed current-board status (Decision 26.1, #1968; Decision
+    // 49, #2026): the Board row composes the ruled status suffix from
+    // it — the fold sets it while the field names the habit's current
+    // board (an archived row or a deleted tombstone).
+    in-out property <HabitBoardCurrentStatus> habit-board-current-status: HabitBoardCurrentStatus.live;
     // The pause editor's mount flag (HF1, W-3): adapter-owned, pushed
     // per pass (the create-open twin).
     in-out property <bool> habits-pause-open: false;
@@ -1072,7 +1073,7 @@ export component AppWindow inherits Window {
                 habit-board-rows: root.habit-board-rows;
                 habit-board-index: root.habit-board-index;
                 habit-board-label: root.habit-board-label;
-                habit-board-current-archived: root.habit-board-current-archived;
+                habit-board-current-status: root.habit-board-current-status;
                 habit-edit-board-picked(i) => root.habit-edit-board-picked(i);
                 nav-back-hint: root.nav-back-hint;
                 task-done-hint: root.task-done-hint;

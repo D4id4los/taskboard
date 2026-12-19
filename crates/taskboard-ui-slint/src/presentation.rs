@@ -10319,9 +10319,36 @@ pub fn target_board_options(
     (options, selected_index, active_label)
 }
 
+/// The habit edit form's closed Board field's current-board status
+/// (Decision 26.1, #1968 — the field names the current board WITH its
+/// status; Decision 49, #2026 — the deleted tombstone's status is
+/// ruled too): the row composes the ONE status suffix from this fact.
+/// Deleted outranks Archived (a tombstone keeps its stale `archived`
+/// bit — `DeleteBoard` clones the row — and a deleted board is
+/// deleted, not archived); a live staged pick displaying names the
+/// field instead, so the status is `Live` while one shows (a suffix
+/// never attaches to a live staged board's title); an id absent from
+/// state is `Missing` (the empty-label posture — a suffix can never
+/// attach to nothing).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CurrentBoardStatus {
+    /// The field names a live board (the current one, or a staged
+    /// live pick) — no status suffix.
+    Live,
+    /// The current board row is archived — " (archived)".
+    Archived,
+    /// The current board row is a deleted tombstone — " (deleted)"
+    /// (outranks the tombstone's stale archived bit).
+    Deleted,
+    /// The current id is absent from state — the empty-label
+    /// posture, no suffix.
+    Missing,
+}
+
 /// The habit edit form's target-board row projection (#1766, W-3a):
-/// the option list, the selected row, the field text, and the offer
-/// bit in one pure fold over `live_boards(state)`. Deliberately NOT a
+/// the option list, the selected row, the field text, the current
+/// board's status fact, and the offer bit in one pure fold over
+/// `live_boards(state)`. Deliberately NOT a
 /// `target_board_options` reuse: that function's contract falls
 /// `selected` back to index 0 when it is not among the live options
 /// (the #813/#1314 D-4 law) — exactly wrong here, where an archived
@@ -10346,16 +10373,11 @@ pub struct HabitEditBoardProjection {
     /// INCLUDING archived rows (R-4/US-3/S2), else `""` (a deleted
     /// current board with no staged pick — no invented name).
     pub label: String,
-    /// True when the field text names the habit's ARCHIVED current
-    /// board: the row composes the " (archived)" status suffix from
-    /// this flag (Decision 26.1, #1968 — the closed field shows the
-    /// current board including its status). A live staged pick names
-    /// the field instead, so the flag clears while one displays (the
-    /// suffix never attaches to a live staged board's title). A
-    /// deleted or absent current board carries no flag: deletion's
-    /// suffix copy is unruled (the operator question raised with
-    /// #1968's chunk) and absence renders the empty label.
-    pub current_board_archived: bool,
+    /// The field text's status fact: which status suffix (if any) the
+    /// row composes onto the label — see [`CurrentBoardStatus`] for
+    /// the composition contract (Decision 26.1, #1968; Decision 49,
+    /// #2026 added the deleted arm).
+    pub current_board_status: CurrentBoardStatus,
     /// The dropdown is offered when at least one ACTIVE board exists
     /// that the habit is NOT in (Decision 26.1, #1968 — ONE rule, no
     /// extra exception): a habit on a live board offers when another
@@ -10413,18 +10435,28 @@ pub fn habit_edit_board_projection(
     // deleted, or missing current board ANY live board offers (the
     // rescue arm), and zero live boards offer nothing (R-1).
     let picker_offered = options.iter().any(|opt| opt.board != current);
-    // The flag: the field names the habit's current board unless a
+    // The status: the field names the habit's current board unless a
     // live staged pick replaced it (the staged-first selection arm —
     // a staged pick that died resolves to no selection, so the field
-    // re-derives to the current board's display and the flag with it).
+    // re-derives to the current board's display and the status with
+    // it). Deleted outranks the tombstone's stale archived bit
+    // (Decision 49, #2026).
     let staged_live_displayed = matches!((staged, selected), (Some(_), Some(_)));
-    let current_board_archived = !staged_live_displayed
-        && current.is_some_and(|id| state.boards.get(&id).is_some_and(|b| b.archived));
+    let current_board_status = if staged_live_displayed {
+        CurrentBoardStatus::Live
+    } else {
+        match current.and_then(|id| state.boards.get(&id)) {
+            None => CurrentBoardStatus::Missing,
+            Some(board) if board.deleted => CurrentBoardStatus::Deleted,
+            Some(board) if board.archived => CurrentBoardStatus::Archived,
+            Some(_) => CurrentBoardStatus::Live,
+        }
+    };
     HabitEditBoardProjection {
         options,
         selected,
         label,
-        current_board_archived,
+        current_board_status,
         picker_offered,
     }
 }
@@ -14357,6 +14389,11 @@ mod habit_edit_board_projection_tests {
         let p = habit_edit_board_projection(&state, Some(missing), None);
         assert_eq!(p.selected, None);
         assert_eq!(p.label, "");
+        assert_eq!(
+            p.current_board_status,
+            CurrentBoardStatus::Missing,
+            "the absent id's typed posture — no suffix attaches to the empty label"
+        );
     }
 
     /// The projection's stale-pick half: a staged board archived
@@ -14444,9 +14481,10 @@ mod habit_edit_board_projection_tests {
             "the sole active board is the habit's own — no alternative, no picker"
         );
         assert_eq!(p.selected, Some(0));
-        assert!(
-            !p.current_board_archived,
-            "a live current board carries no flag"
+        assert_eq!(
+            p.current_board_status,
+            CurrentBoardStatus::Live,
+            "a live current board carries no status suffix"
         );
     }
 
@@ -14462,9 +14500,10 @@ mod habit_edit_board_projection_tests {
         let current = BoardId::from_uuid(uuid::Uuid::from_u128(3));
 
         let p = habit_edit_board_projection(&state, Some(current), None);
-        assert!(
-            p.current_board_archived,
-            "the archived current board flags the field's suffix"
+        assert_eq!(
+            p.current_board_status,
+            CurrentBoardStatus::Archived,
+            "the archived current board carries the archived status"
         );
         assert_eq!(p.label, "Home renos", "the label stays the title (data)");
     }
@@ -14479,7 +14518,7 @@ mod habit_edit_board_projection_tests {
         let current = BoardId::from_uuid(uuid::Uuid::from_u128(1));
 
         let p = habit_edit_board_projection(&state, Some(current), None);
-        assert!(!p.current_board_archived);
+        assert_eq!(p.current_board_status, CurrentBoardStatus::Live);
         assert_eq!(p.label, "Alpha");
         assert_eq!(p.selected, Some(0));
     }
@@ -14498,18 +14537,21 @@ mod habit_edit_board_projection_tests {
         let p = habit_edit_board_projection(&state, Some(current), Some(staged));
         assert_eq!(p.selected, Some(0), "the staged live pick selects");
         assert_eq!(p.label, "Beta", "the staged pick names the field");
-        assert!(
-            !p.current_board_archived,
-            "no archived suffix on a live staged pick"
+        assert_eq!(
+            p.current_board_status,
+            CurrentBoardStatus::Live,
+            "no status suffix on a live staged pick"
         );
     }
 
-    /// The deleted-current twin (#2000's transient: a live habit whose
-    /// board is a tombstoned row): the bare-title posture currently
-    /// pins — the ruled suffix copy is "(archived)" only; a "(deleted)"
-    /// suffix is the operator question raised with this chunk.
+    /// `us2_s1` (W-5 family, Decision 49, #2026): the DELETED-current
+    /// closed field — the tombstone names itself as DATA and the typed
+    /// status is `Deleted`; the row composes the " (deleted)" suffix
+    /// from it (never asserted by text). Replaces the retired
+    /// `..._currently_pins_bare_title` tolerance: the ruled copy is no
+    /// longer bare.
     #[test]
-    fn habit_edit_board_projection_deleted_current_currently_pins_bare_title() {
+    fn us2_s1_deleted_current_board_status() {
         let live = board(1, "Alpha", false, false);
         let deleted_current = board(3, "Gone", false, true);
         let state = seeded(&[live, deleted_current]);
@@ -14517,9 +14559,35 @@ mod habit_edit_board_projection_tests {
 
         let p = habit_edit_board_projection(&state, Some(current), None);
         assert!(p.picker_offered, "the live board is an alternative");
-        assert!(!p.current_board_archived);
-        assert_eq!(p.label, "Gone");
+        assert_eq!(
+            p.current_board_status,
+            CurrentBoardStatus::Deleted,
+            "the deleted current board carries the deleted status"
+        );
+        assert_eq!(
+            p.label, "Gone",
+            "the label stays the tombstone's title (data)"
+        );
         assert_eq!(p.selected, None);
+    }
+
+    /// Decision 49's precedence arm: `DeleteBoard` tombstones by clone
+    /// and keeps the `archived` bit, so an archived-then-deleted board
+    /// carries both — the DELETED status wins (the board is deleted,
+    /// not merely archived; the old bool composed " (archived)" here).
+    #[test]
+    fn us2_s1_deleted_status_precedence_over_archived() {
+        let live = board(1, "Alpha", false, false);
+        let deleted_archived_current = board(3, "Gone", true, true);
+        let state = seeded(&[live, deleted_archived_current]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(3));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        assert_eq!(
+            p.current_board_status,
+            CurrentBoardStatus::Deleted,
+            "deleted wins over the tombstone's stale archived bit"
+        );
     }
 }
 

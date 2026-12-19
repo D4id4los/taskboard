@@ -19,7 +19,9 @@ use support::fixture;
 use crate::journeys_support::weekly_habit_on;
 use taskboard_domain::{AppState, BoardId, StateCommand};
 use taskboard_ui_slint::actions::ActionId;
-use taskboard_ui_slint::{DropdownConsumer, DropdownFacts, UiSettings, View};
+use taskboard_ui_slint::{
+    DropdownConsumer, DropdownFacts, HabitBoardCurrentStatus, UiSettings, View,
+};
 
 fn pinned_settings() -> UiSettings {
     UiSettings {
@@ -498,9 +500,10 @@ fn us1_s3_pick_stages_the_draft() {
             !rows.row_data(0).expect("row").selected,
             "the archived current board holds no row"
         );
-        assert!(
-            window.get_habit_board_current_archived(),
-            "the closed field carries the archived flag (the suffix's typed half)"
+        assert_eq!(
+            window.get_habit_board_current_status(),
+            HabitBoardCurrentStatus::Archived,
+            "the closed field carries the archived status (the suffix's typed half)"
         );
         assert!(
             !window.get_habit_board_label().is_empty(),
@@ -514,9 +517,10 @@ fn us1_s3_pick_stages_the_draft() {
             0,
             "the staged pick selects the live alternative"
         );
-        assert!(
-            !window.get_habit_board_current_archived(),
-            "the staged live pick names the field — the suffix drops"
+        assert_eq!(
+            window.get_habit_board_current_status(),
+            HabitBoardCurrentStatus::Live,
+            "the staged live pick names the field — the status suffix drops"
         );
         assert!(
             h.engine.drain().is_empty(),

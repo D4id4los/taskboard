@@ -1307,6 +1307,31 @@ impl Adapter {
     /// cleared it earlier in the pass) renders the ONE anatomy's
     /// empty shape and closes the flyout if it was open for this
     /// consumer (the create twin's guard).
+    /// The projection's typed status rides the row as the window's
+    /// slint enum (the bool's Decision-49 widening, #2026): a total
+    /// four-arm mapping, no default arm to hide a future variant.
+    fn map_current_board_status(
+        status: crate::presentation::CurrentBoardStatus,
+    ) -> crate::HabitBoardCurrentStatus {
+        match status {
+            crate::presentation::CurrentBoardStatus::Live => crate::HabitBoardCurrentStatus::Live,
+            crate::presentation::CurrentBoardStatus::Archived => {
+                crate::HabitBoardCurrentStatus::Archived
+            }
+            crate::presentation::CurrentBoardStatus::Deleted => {
+                crate::HabitBoardCurrentStatus::Deleted
+            }
+            crate::presentation::CurrentBoardStatus::Missing => {
+                crate::HabitBoardCurrentStatus::Missing
+            }
+        }
+    }
+
+    /// The read-only row's reset half (#1766, W-3b): no draft (or a
+    /// dead subject's — the buffer-never-outlives rule already
+    /// cleared it earlier in the pass) renders the ONE anatomy's
+    /// empty shape and closes the flyout if it was open for this
+    /// consumer (the create twin's guard).
     fn reset_habit_edit_board(&mut self, window: &AppWindow) {
         let facts = window.global::<crate::DropdownFacts>();
         if facts.get_open() && facts.get_consumer() == crate::DropdownConsumer::HabitEditBoard {
@@ -1317,7 +1342,7 @@ impl Adapter {
         window.set_habit_board_rows(ModelRc::new(slint::VecModel::from(Vec::new())));
         window.set_habit_board_index(0);
         window.set_habit_board_label(SharedString::from(""));
-        window.set_habit_board_current_archived(false);
+        window.set_habit_board_current_status(crate::HabitBoardCurrentStatus::Live);
     }
 
     /// Projects and pushes the habit edit form's Board row (#1766,
@@ -1328,9 +1353,10 @@ impl Adapter {
     /// rows). The staged pick revalidates against fresh live boards
     /// (the #1314 law): a pick whose board died since staging resets
     /// the draft leg and re-runs the projection, so a stale pick can
-    /// never render as selected. The typed archived flag (Decision
-    /// 26.1, #1968) rides both postures — the row composes the
-    /// " (archived)" status suffix from it.
+    /// never render as selected. The typed current-board status
+    /// (Decision 26.1, #1968; Decision 49, #2026 — archived or deleted
+    /// tombstone) rides both postures — the row composes the ONE ruled
+    /// status suffix from it.
     fn push_habit_edit_board(&mut self, window: &AppWindow, state: &taskboard_domain::AppState) {
         let Some(draft) = self.habit_edit_draft.as_ref() else {
             self.reset_habit_edit_board(window);
@@ -1370,7 +1396,9 @@ impl Adapter {
             window.set_habit_board_rows(ModelRc::new(slint::VecModel::from(Vec::new())));
             window.set_habit_board_index(0);
             window.set_habit_board_label(SharedString::from(projection.label));
-            window.set_habit_board_current_archived(projection.current_board_archived);
+            window.set_habit_board_current_status(Self::map_current_board_status(
+                projection.current_board_status,
+            ));
             return;
         }
         let rows: Vec<crate::DropdownRow> = projection
@@ -1393,7 +1421,9 @@ impl Adapter {
         window.set_habit_board_rows(ModelRc::new(slint::VecModel::from(rows)));
         window.set_habit_board_index(i32::try_from(projection.selected.unwrap_or(0)).unwrap_or(0));
         window.set_habit_board_label(SharedString::from(projection.label));
-        window.set_habit_board_current_archived(projection.current_board_archived);
+        window.set_habit_board_current_status(Self::map_current_board_status(
+            projection.current_board_status,
+        ));
     }
 
     /// Commits the capture overlay's buffer to the active target board (#813),
