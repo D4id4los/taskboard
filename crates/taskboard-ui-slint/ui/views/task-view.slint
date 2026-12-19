@@ -305,6 +305,11 @@ export component TaskView inherits FocusScope {
     in property <[DropdownRow]> habit-board-rows;
     in property <int> habit-board-index;
     in property <string> habit-board-label;
+    // The typed archived-status flag (Decision 26.1, #1968): the row
+    // composes the " (archived)" status suffix from it below — the
+    // exact copy is presentation formatting here, the fact is the
+    // fold's typed bool.
+    in property <bool> habit-board-current-archived;
     in property <bool> habit-board-picker-mounted;
     callback habit-edit-board-picked(int);
     // The nav.focus-board binding as display strings (round-1 D12; a
@@ -1008,7 +1013,11 @@ export component TaskView inherits FocusScope {
                 // kiosk inherits it should the editor ever mount — the
                 // a11y label holds constant across postures). A pick
                 // stages in the draft (`habit-edit-board-picked`); the
-                // commit is the save gate's.
+                // commit is the save gate's. The closed field names the
+                // current board WITH its status (Decision 26.1, #1968):
+                // the fold's typed archived flag composes the
+                // " (archived)" suffix only while the field names the
+                // habit's archived current board.
                 habit-board-row := HorizontalLayout {
                     spacing: Theme.space-2;
                     RoleText {
@@ -1021,7 +1030,8 @@ export component TaskView inherits FocusScope {
                         horizontal-stretch: 1;
                         rows: root.habit-board-rows;
                         selected-index: root.habit-board-index;
-                        field-text: root.habit-board-label;
+                        field-text: root.habit-board-label
+                            + (root.habit-board-current-archived ? " (archived)" : "");
                         field-label: "Habit board";
                         field-description: "Board that owns the habit.";
                         field-enabled: root.habit-board-picker-mounted;

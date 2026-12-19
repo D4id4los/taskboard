@@ -1317,6 +1317,7 @@ impl Adapter {
         window.set_habit_board_rows(ModelRc::new(slint::VecModel::from(Vec::new())));
         window.set_habit_board_index(0);
         window.set_habit_board_label(SharedString::from(""));
+        window.set_habit_board_current_archived(false);
     }
 
     /// Projects and pushes the habit edit form's Board row (#1766,
@@ -1327,7 +1328,9 @@ impl Adapter {
     /// rows). The staged pick revalidates against fresh live boards
     /// (the #1314 law): a pick whose board died since staging resets
     /// the draft leg and re-runs the projection, so a stale pick can
-    /// never render as selected.
+    /// never render as selected. The typed archived flag (Decision
+    /// 26.1, #1968) rides both postures — the row composes the
+    /// " (archived)" status suffix from it.
     fn push_habit_edit_board(&mut self, window: &AppWindow, state: &taskboard_domain::AppState) {
         let Some(draft) = self.habit_edit_draft.as_ref() else {
             self.reset_habit_edit_board(window);
@@ -1367,6 +1370,7 @@ impl Adapter {
             window.set_habit_board_rows(ModelRc::new(slint::VecModel::from(Vec::new())));
             window.set_habit_board_index(0);
             window.set_habit_board_label(SharedString::from(projection.label));
+            window.set_habit_board_current_archived(projection.current_board_archived);
             return;
         }
         let rows: Vec<crate::DropdownRow> = projection
@@ -1389,6 +1393,7 @@ impl Adapter {
         window.set_habit_board_rows(ModelRc::new(slint::VecModel::from(rows)));
         window.set_habit_board_index(i32::try_from(projection.selected.unwrap_or(0)).unwrap_or(0));
         window.set_habit_board_label(SharedString::from(projection.label));
+        window.set_habit_board_current_archived(projection.current_board_archived);
     }
 
     /// Commits the capture overlay's buffer to the active target board (#813),

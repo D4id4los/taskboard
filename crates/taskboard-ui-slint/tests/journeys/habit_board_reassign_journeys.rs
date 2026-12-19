@@ -456,3 +456,115 @@ fn us4_s2_undo_restores_board_and_order() {
         assert!(matches!(cmds[0], StateCommand::Undo));
     });
 }
+
+/// The Decision 26.1 rescue seed (#1968): the habit's board A archived
+/// with exactly ONE live board (B) left — the exact state the old
+/// `options.len() > 1` law refused to offer a move from.
+fn rescue_state(board_a: BoardId, state: AppState) -> AppState {
+    with_board_archived(state, board_a)
+}
+
+/// `us1_s3` (W-1, the wave UX plan's US-1/S3 — Decision 26.1, #1968):
+/// the rescue posture offers the dropdown and a pick stages — the row
+/// lists ONLY the live alternative (R-2; the archived current board is
+/// no option and holds no row), the typed archived flag rides the
+/// closed field and clears once the staged live pick names it, and
+/// the pick dispatches nothing.
+#[test]
+fn us1_s3_pick_stages_the_draft() {
+    let (state, board_a, _b, _b_idx) = two_board_with_habit();
+    let replaced = rescue_state(board_a, state.clone());
+    support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
+        open_habit_editor(h);
+        let window = h.handle.window();
+
+        // Board A archives under the open editor; board B stays live
+        // (the us52_s3 replace channel — the habit renders nowhere on
+        // an archived board, so the editor opens over the live state).
+        h.engine.replace_state(replaced, &h.handle);
+        h.driver.advance_time(0);
+
+        assert!(
+            window.get_habit_board_picker_mounted(),
+            "one live board the habit is not in — the dropdown offers (the ruled rule)"
+        );
+        let rows = window.get_habit_board_rows();
+        assert_eq!(
+            rows.row_count(),
+            1,
+            "only the live alternative lists (R-2 — the archived current board is no option)"
+        );
+        assert!(
+            !rows.row_data(0).expect("row").selected,
+            "the archived current board holds no row"
+        );
+        assert!(
+            window.get_habit_board_current_archived(),
+            "the closed field carries the archived flag (the suffix's typed half)"
+        );
+        assert!(
+            !window.get_habit_board_label().is_empty(),
+            "the field names the current board (structural; the mapping is Tier 1's)"
+        );
+
+        window.invoke_habit_edit_board_picked(0);
+        h.driver.advance_time(0);
+        assert_eq!(
+            window.get_habit_board_index(),
+            0,
+            "the staged pick selects the live alternative"
+        );
+        assert!(
+            !window.get_habit_board_current_archived(),
+            "the staged live pick names the field — the suffix drops"
+        );
+        assert!(
+            h.engine.drain().is_empty(),
+            "a pick stages — it never dispatches"
+        );
+    });
+}
+
+/// `us1_s4` (W-2's journey row, the wave UX plan's US-1/S4 — Decision
+/// 26.1, #1968): picking the single live alternative and saving routes
+/// ONE sparse `UpdateHabit` carrying the board leg — the habit is
+/// re-homed off the dead board and the editor closes.
+#[test]
+fn us1_s4_save_re_homes_via_update_habit() {
+    let (state, board_a, board_b, _b_idx) = two_board_with_habit();
+    let replaced = rescue_state(board_a, state.clone());
+    support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
+        open_habit_editor(h);
+        let window = h.handle.window();
+
+        h.engine.replace_state(replaced, &h.handle);
+        h.driver.advance_time(0);
+
+        window.invoke_habit_edit_board_picked(0);
+        window.invoke_habit_save_clicked();
+        h.driver.advance_time(0);
+
+        match h.engine.drain().as_slice() {
+            [StateCommand::UpdateHabit { changes, .. }] => {
+                assert_eq!(
+                    changes.board,
+                    Some(board_b),
+                    "the save re-homes onto the picked live board"
+                );
+                assert_eq!(changes.title, None, "the other legs stay untouched");
+                assert_eq!(changes.anchor_time, None);
+                assert_eq!(changes.description, None);
+                assert_eq!(changes.target, None);
+                assert_eq!(changes.anchor_day, None);
+                assert_eq!(changes.scheduled_days, None);
+                assert_eq!(changes.reminder, None);
+            }
+            other => panic!("the save routes one sparse UpdateHabit, got {other:?}"),
+        }
+        assert_eq!(
+            window.get_current_view(),
+            View::Today,
+            "the editor closes on save (the origin-return grammar)"
+        );
+    });
+}
