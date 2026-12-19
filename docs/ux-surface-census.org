@@ -773,9 +773,15 @@ therefore no longer PERSISTS for a habit under a deleted board: what
 remains of the window is the ordinary W-4 transient — a habit adopted
 onto a board still locally live renders normally once the board row
 is present, and the unknown-board adoption case keeps its recorded
-editor trace. The W-4 fold law itself is untouched (no target-liveness
-validation enters =fold_habits=; pinned by
-=merge.rs::fold_moved_to_locally_dead_board_adopts_unconditionally=).
+editor trace. The exit path above is narrowed with the delete leg
+(2026-12-19, Decision 46): a newer live board row still resurrects the
+board, but a habit the cascade already swept reappears only when its
+own record resolves live-newer at the fold (=merge.rs::fold_habits='s
+Live arm) — the same LWW posture as the board's tasks, which the same
+apply tombstoned the same way; a board-row-only resurrection
+auto-revives neither content kind. The W-4 fold law itself is
+untouched (no target-liveness validation enters =fold_habits=; pinned
+by =merge.rs::fold_moved_to_locally_dead_board_adopts_unconditionally=).
 Authority: operator ruling 2026-12-19 (Decision 46, #2000; plan
 =.artifacts/plans/2026-12-19-board-delete-cascades-habits-plan.md=).
 
