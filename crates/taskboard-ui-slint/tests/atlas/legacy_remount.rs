@@ -63,14 +63,15 @@ const PLAN_NEXT_DAY_STATE: &str = "plan-next-day view; pool + placement boxes";
 const REVIEW_WALK_STATE: &str = "review walk overlay; guidance + inbox stage rows";
 const ACTION_MENU_STATE: &str = "action menu; root panel + invoked group page";
 const SEARCH_PALETTE_STATE: &str = "search palette open; typed query with roster hits";
-const SETTINGS_STATE: &str = "settings view; connection cards + board roster rows";
+const SETTINGS_STATE: &str = "settings view; the roam rows' divergence furniture + the banner; connection cards + board roster rows";
 const ALARM_WINDOW_STATE: &str = "alarm window; awaiting rows with elapsed phrases";
 
 /// The manifest `fixture` strings, verbatim (the rows' provenance).
 const ENRICHED_FIXTURE: &str = "golden_state_enriched_at(PINNED_NOW)";
 const REVIEW_WALK_FIXTURE: &str =
     "golden_state_at + cleared pin + Inbox board + carry-scheduled task0";
-const SETTINGS_FIXTURE: &str = "golden_state_enriched_at + bound Deck connection";
+const SETTINGS_FIXTURE: &str =
+    "golden_state_enriched_at + bound Deck connection + the divergence general fixture";
 const ALARM_WINDOW_FIXTURE: &str = "golden_state_enriched_at + add_alarm/deliver_alarm";
 
 // The alarm window's content-sized width / forced height axes are
@@ -335,10 +336,12 @@ fn capture_search_palette_cells(driver: &mut SlintDriver, capture_date: &str, re
 }
 
 /// The settings surface's capture job: the bound-Deck fixture, the
-/// connector-carrying `UiSettings`, and the request-lane dance (the
-/// mount's auto-listings answered empty, the Deck refresh answered
-/// with one bound + one free row) — all the shared legacy staging's
-/// definitions (`support::legacy_walks`) — then the shared tail.
+/// divergence `UiSettings` (the shared legacy staging's ONE
+/// definition — the same composition the journeys' pixel capture
+/// mounts, so the remount reproduces the committed corpus as
+/// re-baselined, #2017), and the request-lane dance (the mount's
+/// auto-listings answered empty, the Deck refresh answered with one
+/// bound + one free row) — then the shared tail.
 fn capture_settings_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
     for cell in SETTINGS_CELLS {
         let state = Arc::new(ArcSwap::from_pointee(
@@ -352,7 +355,9 @@ fn capture_settings_cells(driver: &mut SlintDriver, capture_date: &str, regen: b
             common::dummy_system(),
             commands,
             requests_tx,
-            support::legacy_walks::connector_settings(),
+            support::legacy_walks::settings_divergence_ui(
+                taskboard_ui_slint::UiScale::new(cell.scale).expect("valid"),
+            ),
             support::health::detached_health(),
             support::health::detached_audio(),
             None,

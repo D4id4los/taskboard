@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! The wave-1 legacy surfaces' shared capture staging (Decision 26.11,
-//! #1879): the walk-ins, the settings request-lane dance, and the
-//! alarm-window head as ONE definition consumed by both golden
-//! binaries — the journeys' `golden_visuals` (the pixel half, gap
-//! compare-or-regen tail) and the atlas' `legacy_remount` (the
-//! geometry half, `verify_sidecar_against_capture` tail). Extracted
-//! from the near-verbatim member copies after the `SonarCloud`
-//! new-code duplication gate flagged them (19% > 3%): the walk-ins,
-//! typed preconditions, fixture mints and dance were byte-equal
-//! between the two tiers, and only the tails genuinely differ (the
-//! chunk-11 plan D3's pixel-ownership law).
+//! #1879): the walk-ins, the settings `UiSettings` fixtures (the
+//! quiet connector mint and the #2017 divergence composition), the
+//! settings request-lane dance, and the alarm-window head as ONE
+//! definition consumed by both golden binaries — the journeys'
+//! `golden_visuals` (the pixel half, gap compare-or-regen tail) and
+//! the atlas' `legacy_remount` (the geometry half,
+//! `verify_sidecar_against_capture` tail). Extracted from the
+//! near-verbatim member copies after the `SonarCloud` new-code
+//! duplication gate flagged them (19% > 3%): the walk-ins, typed
+//! preconditions, fixture mints and dance were byte-equal between the
+//! two tiers, and only the tails genuinely differ (the chunk-11 plan
+//! D3's pixel-ownership law).
 //!
 //! Naming law: no fn here starts with `capture_` — that prefix is
 //! the atlas settle table's bijective subject
@@ -148,6 +150,74 @@ fn connector_rows() -> Vec<taskboard_ui_slint::requests::ConnectorInfo> {
             backend: taskboard_ui_slint::requests::ConnectorBackend::Nextcloud,
         })
         .collect()
+}
+
+/// The settings captures' divergence `general` snapshot (the #701 UI
+/// chunk, D-c11): the mockup §3.1 composition mapped onto real keys —
+/// `reminders_enabled` both-present/differing (fleet "true" over the
+/// local "false"), `day_start_time` both-present/differing (fleet
+/// "08:30"), `due_soon_days` both-present converged (quiet), and
+/// `focus_timing` roaming-only → banner count 2, one sync-active
+/// badge, two warning badges + Adopt picks. The render clock stays
+/// the caller's frozen pin (the clock discipline; the goldens embed
+/// clock-derived text).
+#[must_use]
+pub fn divergence_general() -> taskboard_ui_slint::requests::SettingsSnapshot {
+    use taskboard_domain::RoamingPosture;
+    use taskboard_ui_slint::requests::{RoamingDivergence, SettingsSnapshot};
+    let divergence = |posture, fleet: &str| RoamingDivergence {
+        posture,
+        fleet_value: fleet.to_owned(),
+    };
+    SettingsSnapshot {
+        roaming: [
+            (
+                "reminders_enabled",
+                RoamingPosture::BothPresent { differs: true },
+                "true",
+            ),
+            (
+                "day_start_time",
+                RoamingPosture::BothPresent { differs: true },
+                "08:30",
+            ),
+            (
+                "due_soon_days",
+                RoamingPosture::BothPresent { differs: false },
+                "1",
+            ),
+            // The fleet literal carries the one producer's Decision-42
+            // human form (roam_value_display); roaming-only renders the
+            // fleet badge only, so the literal itself is never painted.
+            (
+                "focus_timing",
+                RoamingPosture::RoamingOnly,
+                "25 / 5 / 15 minutes every 4 blocks",
+            ),
+        ]
+        .into_iter()
+        .map(|(name, posture, fleet)| (name.to_owned(), divergence(posture, fleet)))
+        .collect(),
+        ..SettingsSnapshot::default()
+    }
+}
+
+/// The settings captures' divergence `UiSettings` (the D-c11 fixture):
+/// the connector staging's pinned render clock + roster with the roam
+/// rows' posture furniture + the banner mounted, at the caller's
+/// scale axis. The ONE definition both golden binaries compose — the
+/// journeys' pixel capture and the atlas remount's settings cells
+/// (#2017): a settings frame mounted without it reproduces the
+/// pre-divergence view and drifts from the committed corpus.
+#[must_use]
+pub fn settings_divergence_ui(scale: taskboard_ui_slint::UiScale) -> UiSettings {
+    UiSettings {
+        general: divergence_general(),
+        ..UiSettings {
+            scale,
+            ..connector_settings()
+        }
+    }
 }
 
 /// The mount's auto-listing drain: every queued auto-list answered

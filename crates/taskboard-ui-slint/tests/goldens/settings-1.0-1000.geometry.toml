@@ -3,22 +3,22 @@ name = "settings-1.0-1000"
 axes = { scale = 1.0, width = 1000, height = 900 }
 window = { logical-width = 1000.0, logical-height = 900.0 }
 reachable = true
-capture = "2026-12-18"
+capture = "2026-12-19"
+
+[[element]]
+id = ""
+label = "2 preferences differ from the fleet settings."
+role = "Text"
+type = "RoleText"
+rect = { x = 34.000, y = 169.000, w = 832.000, h = 40.000 }
+opacity = 1.000
 
 [[element]]
 id = ""
 label = "App password"
 role = "Text"
 type = "RoleText"
-rect = { x = 16.000, y = 345.000, w = 96.000, h = 33.000 }
-opacity = 1.000
-
-[[element]]
-id = ""
-label = "App password"
-role = "TextInput"
-type = "TextField"
-rect = { x = 140.000, y = 345.000, w = 844.000, h = 33.000 }
+rect = { x = 16.000, y = 397.000, w = 96.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -26,7 +26,7 @@ id = ""
 label = "Backend"
 role = "RadioGroup"
 type = "SegmentedControl"
-rect = { x = 16.000, y = 206.000, w = 968.000, h = 37.000 }
+rect = { x = 16.000, y = 258.000, w = 968.000, h = 37.000 }
 opacity = 1.000
 
 [[element]]
@@ -34,7 +34,7 @@ id = ""
 label = "Connections"
 role = "Text"
 type = "RoleText"
-rect = { x = 16.000, y = 169.000, w = 968.000, h = 25.000 }
+rect = { x = 16.000, y = 221.000, w = 968.000, h = 25.000 }
 opacity = 1.000
 
 [[element]]
@@ -42,7 +42,7 @@ id = ""
 label = "Deck"
 role = "Text"
 type = "RoleText"
-rect = { x = 48.000, y = 687.000, w = 64.000, h = 33.000 }
+rect = { x = 48.000, y = 739.000, w = 64.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -50,7 +50,7 @@ id = ""
 label = "Files"
 role = "Text"
 type = "RoleText"
-rect = { x = 48.000, y = 500.000, w = 64.000, h = 37.000 }
+rect = { x = 48.000, y = 552.000, w = 64.000, h = 37.000 }
 opacity = 1.000
 
 [[element]]
@@ -58,7 +58,7 @@ id = ""
 label = "Files"
 role = "Text"
 type = "RoleText"
-rect = { x = 480.000, y = 565.000, w = 64.000, h = 33.000 }
+rect = { x = 480.000, y = 617.000, w = 64.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -66,7 +66,7 @@ id = ""
 label = "Files"
 role = "Text"
 type = "RoleText"
-rect = { x = 508.000, y = 626.000, w = 64.000, h = 33.000 }
+rect = { x = 508.000, y = 678.000, w = 64.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -74,7 +74,7 @@ id = ""
 label = "Files sync"
 role = "RadioGroup"
 type = "SegmentedControl"
-rect = { x = 120.000, y = 500.000, w = 240.000, h = 37.000 }
+rect = { x = 120.000, y = 552.000, w = 240.000, h = 37.000 }
 opacity = 1.000
 
 [[element]]
@@ -90,7 +90,7 @@ id = ""
 label = "No Sync · Local Only"
 role = "Text"
 type = "Badge"
-rect = { x = 627.000, y = 626.000, w = 118.000, h = 33.000 }
+rect = { x = 627.000, y = 678.000, w = 118.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -98,7 +98,7 @@ id = ""
 label = "No Sync · Local Only"
 role = "Text"
 type = "RoleText"
-rect = { x = 631.000, y = 626.000, w = 110.000, h = 33.000 }
+rect = { x = 631.000, y = 678.000, w = 110.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -106,15 +106,7 @@ id = ""
 label = "Poll cadence (seconds)"
 role = "Text"
 type = "RoleText"
-rect = { x = 368.000, y = 500.000, w = 156.000, h = 33.000 }
-opacity = 1.000
-
-[[element]]
-id = ""
-label = "Poll cadence (seconds)"
-role = "TextInput"
-type = "TextField"
-rect = { x = 552.000, y = 500.000, w = 424.000, h = 33.000 }
+rect = { x = 368.000, y = 552.000, w = 156.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -122,7 +114,7 @@ id = ""
 label = "Refresh to list the boards on this server."
 role = "Text"
 type = "RoleText"
-rect = { x = 48.000, y = 724.000, w = 928.000, h = 23.000 }
+rect = { x = 48.000, y = 776.000, w = 928.000, h = 23.000 }
 opacity = 1.000
 
 [[element]]
@@ -130,15 +122,7 @@ id = ""
 label = "Server"
 role = "Text"
 type = "RoleText"
-rect = { x = 16.000, y = 255.000, w = 64.000, h = 33.000 }
-opacity = 1.000
-
-[[element]]
-id = ""
-label = "Server"
-role = "TextInput"
-type = "TextField"
-rect = { x = 108.000, y = 255.000, w = 876.000, h = 33.000 }
+rect = { x = 16.000, y = 307.000, w = 64.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -162,7 +146,7 @@ id = ""
 label = "Synced via this Connection"
 role = "Text"
 type = "Badge"
-rect = { x = 585.000, y = 565.000, w = 154.000, h = 33.000 }
+rect = { x = 585.000, y = 617.000, w = 154.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -170,7 +154,7 @@ id = ""
 label = "Synced via this Connection"
 role = "Text"
 type = "RoleText"
-rect = { x = 589.000, y = 565.000, w = 146.000, h = 33.000 }
+rect = { x = 589.000, y = 617.000, w = 146.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -178,23 +162,7 @@ id = ""
 label = "Username"
 role = "Text"
 type = "RoleText"
-rect = { x = 16.000, y = 300.000, w = 69.000, h = 33.000 }
-opacity = 1.000
-
-[[element]]
-id = ""
-label = "Username"
-role = "TextInput"
-type = "TextField"
-rect = { x = 113.000, y = 300.000, w = 871.000, h = 33.000 }
-opacity = 1.000
-
-[[element]]
-id = ""
-label = "alice @ https://legacy.example"
-role = "Text"
-type = "RoleText"
-rect = { x = 40.000, y = 828.000, w = 854.000, h = 33.000 }
+rect = { x = 16.000, y = 352.000, w = 69.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -202,7 +170,7 @@ id = ""
 label = "alice @ https://nextcloud.example"
 role = "Text"
 type = "RoleText"
-rect = { x = 40.000, y = 439.000, w = 854.000, h = 33.000 }
+rect = { x = 40.000, y = 491.000, w = 854.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -210,7 +178,7 @@ id = ""
 label = "board"
 role = "Text"
 type = "RoleText"
-rect = { x = 580.000, y = 626.000, w = 39.000, h = 33.000 }
+rect = { x = 580.000, y = 678.000, w = 39.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -218,7 +186,7 @@ id = ""
 label = "dev"
 role = "Text"
 type = "RoleText"
-rect = { x = 552.000, y = 565.000, w = 25.000, h = 33.000 }
+rect = { x = 552.000, y = 617.000, w = 25.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -226,7 +194,7 @@ id = ""
 label = "dev"
 role = "Text"
 type = "RoleText"
-rect = { x = 817.000, y = 767.000, w = 64.000, h = 33.000 }
+rect = { x = 817.000, y = 819.000, w = 64.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -298,7 +266,47 @@ id = "Dropdown::field-text"
 label = "Publish a local board…"
 role = "Text"
 type = "RoleText"
-rect = { x = 511.000, y = 687.000, w = 445.000, h = 25.000 }
+rect = { x = 511.000, y = 739.000, w = 445.000, h = 25.000 }
+opacity = 1.000
+
+[[element]]
+id = "GeneralField::field"
+label = ""
+role = "None"
+type = "LabeledField"
+rect = { x = 368.000, y = 552.000, w = 608.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledField::field-input"
+label = "App password"
+role = "TextInput"
+type = "TextField"
+rect = { x = 140.000, y = 397.000, w = 844.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledField::field-input"
+label = "Poll cadence (seconds)"
+role = "TextInput"
+type = "TextField"
+rect = { x = 552.000, y = 552.000, w = 424.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledField::field-input"
+label = "Server"
+role = "TextInput"
+type = "TextField"
+rect = { x = 108.000, y = 307.000, w = 876.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "LabeledField::field-input"
+label = "Username"
+role = "TextInput"
+type = "TextField"
+rect = { x = 113.000, y = 352.000, w = 871.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -306,7 +314,7 @@ id = "LabeledField::help-tip"
 label = ""
 role = "None"
 type = "InfoTip"
-rect = { x = 88.000, y = 255.000, w = 12.000, h = 12.000 }
+rect = { x = 88.000, y = 307.000, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -314,7 +322,7 @@ id = "LabeledField::help-tip"
 label = ""
 role = "None"
 type = "InfoTip"
-rect = { x = 93.000, y = 300.000, w = 12.000, h = 12.000 }
+rect = { x = 93.000, y = 352.000, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -322,7 +330,7 @@ id = "LabeledField::help-tip"
 label = ""
 role = "None"
 type = "InfoTip"
-rect = { x = 120.000, y = 345.000, w = 12.000, h = 12.000 }
+rect = { x = 120.000, y = 397.000, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -330,7 +338,7 @@ id = "LabeledField::help-tip"
 label = ""
 role = "None"
 type = "InfoTip"
-rect = { x = 532.000, y = 500.000, w = 12.000, h = 12.000 }
+rect = { x = 532.000, y = 552.000, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -338,7 +346,7 @@ id = "SegmentedControl::seg-inset"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 18.000, y = 208.000, w = 964.000, h = 33.000 }
+rect = { x = 18.000, y = 260.000, w = 964.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -346,7 +354,7 @@ id = "SegmentedControl::seg-inset"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 122.000, y = 502.000, w = 236.000, h = 33.000 }
+rect = { x = 122.000, y = 554.000, w = 236.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -370,7 +378,7 @@ id = "SegmentedControl::seg-label"
 label = "Nextcloud"
 role = "Text"
 type = "RoleText"
-rect = { x = 26.000, y = 216.000, w = 462.500, h = 17.000 }
+rect = { x = 26.000, y = 268.000, w = 462.500, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -378,7 +386,7 @@ id = "SegmentedControl::seg-label"
 label = "Off"
 role = "Text"
 type = "RoleText"
-rect = { x = 247.000, y = 510.000, w = 103.000, h = 17.000 }
+rect = { x = 247.000, y = 562.000, w = 103.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -386,7 +394,7 @@ id = "SegmentedControl::seg-label"
 label = "On"
 role = "Text"
 type = "RoleText"
-rect = { x = 130.000, y = 510.000, w = 101.000, h = 17.000 }
+rect = { x = 130.000, y = 562.000, w = 101.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -394,7 +402,7 @@ id = "SegmentedControl::seg-label"
 label = "Standalone"
 role = "Text"
 type = "RoleText"
-rect = { x = 504.500, y = 216.000, w = 469.500, h = 17.000 }
+rect = { x = 504.500, y = 268.000, w = 469.500, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -418,7 +426,7 @@ id = "SettingsView::deck-publish-picker"
 label = ""
 role = "None"
 type = "SettingsPicker"
-rect = { x = 499.000, y = 687.000, w = 477.000, h = 25.000 }
+rect = { x = 499.000, y = 739.000, w = 477.000, h = 25.000 }
 opacity = 1.000
 
 [[element]]
@@ -426,7 +434,7 @@ id = "SettingsView::flick"
 label = ""
 role = "None"
 type = "Flickable"
-rect = { x = 16.000, y = 169.000, w = 968.000, h = 692.000 }
+rect = { x = 16.000, y = 221.000, w = 968.000, h = 640.000 }
 opacity = 1.000
 
 [[element]]
@@ -434,15 +442,7 @@ id = "SettingsView::help-rows"
 label = ""
 role = "None"
 type = "InfoTip"
-rect = { x = 964.000, y = 439.000, w = 12.000, h = 12.000 }
-opacity = 1.000
-
-[[element]]
-id = "SettingsView::help-rows"
-label = ""
-role = "None"
-type = "InfoTip"
-rect = { x = 964.000, y = 828.000, w = 12.000, h = 12.000 }
+rect = { x = 964.000, y = 491.000, w = 12.000, h = 12.000 }
 opacity = 1.000
 
 [[element]]
@@ -450,7 +450,15 @@ id = "SettingsView::password-field"
 label = ""
 role = "None"
 type = "LabeledField"
-rect = { x = 16.000, y = 345.000, w = 968.000, h = 33.000 }
+rect = { x = 16.000, y = 397.000, w = 968.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "SettingsView::roaming-banner"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 16.000, y = 169.000, w = 968.000, h = 40.000 }
 opacity = 1.000
 
 [[element]]
@@ -474,7 +482,7 @@ id = "TextField::eye-button"
 label = "Reveal"
 role = "Button"
 type = "Rectangle"
-rect = { x = 948.000, y = 345.500, w = 32.000, h = 32.000 }
+rect = { x = 948.000, y = 397.500, w = 32.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -482,7 +490,7 @@ id = "TextField::input"
 label = ""
 role = "TextInput"
 type = "TextInput"
-rect = { x = 116.000, y = 255.000, w = 860.000, h = 33.000 }
+rect = { x = 116.000, y = 307.000, w = 860.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -490,7 +498,7 @@ id = "TextField::input"
 label = ""
 role = "TextInput"
 type = "TextInput"
-rect = { x = 121.000, y = 300.000, w = 855.000, h = 33.000 }
+rect = { x = 121.000, y = 352.000, w = 855.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -498,7 +506,7 @@ id = "TextField::input"
 label = ""
 role = "TextInput"
 type = "TextInput"
-rect = { x = 148.000, y = 345.000, w = 828.000, h = 33.000 }
+rect = { x = 148.000, y = 397.000, w = 828.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -506,7 +514,7 @@ id = "TextField::input"
 label = ""
 role = "TextInput"
 type = "TextInput"
-rect = { x = 560.000, y = 500.000, w = 408.000, h = 33.000 }
+rect = { x = 560.000, y = 552.000, w = 408.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -514,7 +522,7 @@ id = "TextField::placeholder-text"
 label = "90"
 role = "Text"
 type = "RoleText"
-rect = { x = 560.000, y = 508.000, w = 18.000, h = 17.000 }
+rect = { x = 560.000, y = 560.000, w = 18.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -522,7 +530,7 @@ id = "TextField::placeholder-text"
 label = "alice"
 role = "Text"
 type = "RoleText"
-rect = { x = 121.000, y = 308.000, w = 31.000, h = 17.000 }
+rect = { x = 121.000, y = 360.000, w = 31.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -530,7 +538,7 @@ id = "TextField::placeholder-text"
 label = "https://cloud.example.com"
 role = "Text"
 type = "RoleText"
-rect = { x = 116.000, y = 263.000, w = 177.000, h = 17.000 }
+rect = { x = 116.000, y = 315.000, w = 177.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
@@ -538,7 +546,7 @@ id = "TextField::placeholder-text"
 label = "paste the app password"
 role = "Text"
 type = "RoleText"
-rect = { x = 148.000, y = 353.000, w = 159.000, h = 17.000 }
+rect = { x = 148.000, y = 405.000, w = 159.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]
