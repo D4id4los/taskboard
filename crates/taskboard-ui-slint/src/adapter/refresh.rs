@@ -1302,11 +1302,6 @@ impl Adapter {
         window.set_habits_create_board_label(SharedString::from(active_label));
     }
 
-    /// The read-only row's reset half (#1766, W-3b): no draft (or a
-    /// dead subject's — the buffer-never-outlives rule already
-    /// cleared it earlier in the pass) renders the ONE anatomy's
-    /// empty shape and closes the flyout if it was open for this
-    /// consumer (the create twin's guard).
     /// The projection's typed status rides the row as the window's
     /// slint enum (the bool's Decision-49 widening, #2026): a total
     /// four-arm mapping, no default arm to hide a future variant.
