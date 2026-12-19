@@ -29,8 +29,16 @@ use std::path::{Path, PathBuf};
 ///   field handlers (`start`/`end` × `stepped`/`picked`).
 /// - `seams/today.rs`: `TodayClipFacts::on_section_height` — pure
 ///   witness function with no `Adapter` borrow.
+/// - `seams/alarm_window.rs` (Decision 26.5, #1893): the alarm
+///   window's Done/Mute appliers — the lazily mounted SECOND window's
+///   callbacks over the shared rows cell; they dispatch exactly one
+///   engine command and touch no UI state (the window-local seam
+///   precedent: `lib.rs::install_alarm_callbacks`' own installs are
+///   outside this tree entirely).
 const UNBATCHED_CALLBACK_ALLOWLIST: &[(&str, &str)] = &[
     ("mod.rs", "window.on_intercept_key("),
+    ("seams/alarm_window.rs", "window.on_alarm_row_done("),
+    ("seams/alarm_window.rs", "window.on_alarm_row_mute("),
     ("seams/timer.rs", "window.on_timer_setter_commit_requested("),
     ("seams/tracking.rs", "window.on_track_form_start_stepped("),
     ("seams/tracking.rs", "window.on_track_form_start_picked("),
