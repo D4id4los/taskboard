@@ -86,6 +86,34 @@ fn single_differs_snapshot() -> SettingsSnapshot {
     }
 }
 
+/// The focus-timing summary-line fixture (ruling 2026-12-19, Decision
+/// 41): the one many-to-one setting differs — its furniture mounts on
+/// the summary line under the Focus section header. The fleet literal
+/// carries the one producer's Decision-42 human form; fixtures mint
+/// the lane data directly, so the string is representative, never
+/// asserted.
+fn focus_timing_differs_snapshot() -> SettingsSnapshot {
+    SettingsSnapshot {
+        roaming: [(
+            "focus_timing",
+            RoamingPosture::BothPresent { differs: true },
+            "25 / 5 / 15 minutes every 4 blocks",
+        )]
+        .into_iter()
+        .map(|(name, posture, fleet)| {
+            (
+                name.to_owned(),
+                RoamingDivergence {
+                    posture,
+                    fleet_value: fleet.to_owned(),
+                },
+            )
+        })
+        .collect(),
+        ..SettingsSnapshot::default()
+    }
+}
+
 /// The adopt settle's reply shape (US-5/S4): the adopted key lands
 /// roaming-only — the post-adopt fold.
 fn adopted_snapshot() -> SettingsSnapshot {
@@ -279,6 +307,76 @@ fn us5_s4_adopt_rerenders_roaming_only_posture() {
     );
 }
 
+/// US-4/S1 (the focus-timing mount, ruling 2026-12-19, Decision 41):
+/// the focus timing is ONE fleet-synced setting spread over the four
+/// minute fields, so its divergence furniture mounts on its own
+/// summary line DIRECTLY under the Focus section header — above the
+/// focus-mode pick row, the section's next member — and the four
+/// fields stay clean. The y slots are the mount's typed oracle: the
+/// old first-field mount mirrored BELOW the focus-mode row, so the
+/// ordering pin fails on the retired mount. The summary line's Adopt
+/// pick dispatches the same typed request as any row's pick (index 12
+/// → the setting's first dotted key).
+#[test]
+fn us4_s1_focus_timing_furniture_mounts_on_the_summary_line() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |driver| {
+            let mut harness = roaming_harness(state, focus_timing_differs_snapshot());
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            driver.advance_time(0);
+            let window = harness.handle.window();
+            let facts = || window.global::<taskboard_ui_slint::SettingsRoamingFacts>();
+
+            let summary_y = facts().get_y_focus_timing();
+            assert!(
+                summary_y > 0.0,
+                "the summary line mounts and mirrors its content-space y"
+            );
+            assert!(
+                summary_y < facts().get_y_focus_enabled(),
+                "the summary line sits directly under the Focus section header, \
+                 above the focus-mode pick row"
+            );
+
+            // The summary line's Adopt pick (roam index 12) stages the
+            // same typed adopt request as every row's pick.
+            window.invoke_settings_roaming_adopt_picked(12);
+            let mut requests = harness.drain_requests();
+            assert_eq!(
+                requests.len(),
+                1,
+                "the summary line's pick stages one adopt"
+            );
+            match requests.remove(0) {
+                taskboard_ui_slint::requests::UiRequest::AdoptRoamingSetting { key, reply } => {
+                    assert_eq!(
+                        key, "focus.work_mins",
+                        "the request addresses the focus_timing setting's first dotted key"
+                    );
+                    // Settle the lane cleanly (the reply's re-render is
+                    // S4's subject; here it parks and drains).
+                    let _ = reply.send(Ok(focus_timing_differs_snapshot()));
+                }
+                other => {
+                    panic!("the adopt pick routes the adopt request, got {other:?}")
+                }
+            }
+            assert_eq!(
+                window
+                    .global::<taskboard_ui_slint::SettingsModel>()
+                    .get_last_outcome(),
+                taskboard_ui_slint::SettingsOutcome::Busy,
+                "the lane arms busy on the staged adopt"
+            );
+        },
+    );
+}
+
 /// US-4/S3: the banner mounts iff ≥1 key differs — the flag rides the
 /// structural count (0/1/2 differing fixtures); zero differences
 /// leave the mount absent (the true-absence conditional).
@@ -395,6 +493,51 @@ fn us4_s4_ring_button_scrolls_and_focuses_the_next_differing_row() {
     );
 }
 
+/// US-4/S4 (the focus-timing mount, ruling 2026-12-19, Decision 41):
+/// the ring lands on the summary line — the walk's target key is 12
+/// and the line's Adopt pick holds focus (the line's focused-key
+/// mirror, not the first minute field's: the four fields stay clean).
+/// Pure navigation, as for every key: no request dispatches.
+#[test]
+fn us4_s4_ring_lands_on_the_focus_timing_summary_line() {
+    let (_fixture, state) = fixture::golden_state();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |driver| {
+            let mut harness = roaming_harness(state, focus_timing_differs_snapshot());
+            harness.press(ActionId::AppSettings);
+            settle_auto_lists(&harness, no_rows);
+            let window = harness.handle.window();
+            let facts = || window.global::<taskboard_ui_slint::SettingsRoamingFacts>();
+            let scroll = || window.global::<taskboard_ui_slint::SettingsScrollFacts>();
+
+            window.invoke_settings_roaming_differs_next_picked();
+            assert_eq!(
+                facts().get_ring_target_key(),
+                12,
+                "the ring targets the focus-timing summary line"
+            );
+            driver.advance_time(0);
+            assert_eq!(
+                facts().get_focused_key(),
+                12,
+                "the walk's focus lands on the summary line's pick"
+            );
+            assert_eq!(
+                scroll().get_viewport_y(),
+                -facts().get_ring_target_y(),
+                "the viewport sits at the summary line (in range: the exact top-of-row scroll)"
+            );
+            assert!(
+                harness.drain_requests().is_empty(),
+                "the ring is pure navigation: no request dispatches"
+            );
+        },
+    );
+}
+
 /// US-4/S1: the row furniture folds the typed enum — all four
 /// postures across four keys through a real mount, plus the
 /// missing-entry quiet arm; per-row tone/presence/adopt-visible
@@ -481,7 +624,7 @@ fn us6_s2_kiosk_mounts_no_settings_affordance() {
         DriverOptions {
             headless_renderer: crate::HEADLESS_RENDERER,
         },
-        move |_driver| {
+        move |driver| {
             let settings = UiSettings {
                 kiosk: true,
                 general: divergent_snapshot(),
@@ -491,6 +634,7 @@ fn us6_s2_kiosk_mounts_no_settings_affordance() {
             let mut harness = harness;
             harness.press(ActionId::AppSettings);
             settle_auto_lists(&harness, no_rows);
+            driver.advance_time(0);
             let window = harness.handle.window();
             let model = || window.global::<taskboard_ui_slint::SettingsModel>();
 
@@ -505,6 +649,20 @@ fn us6_s2_kiosk_mounts_no_settings_affordance() {
                     "row {i} folds quiet on the appliance"
                 );
             }
+            // The focus-timing summary line never mounts on the
+            // appliance (ruling 2026-12-19, Decision 41): its y mirror
+            // never fires, while the always-mounted editor rows'
+            // mirrors prove the fact machinery still runs on kiosk.
+            let facts = window.global::<taskboard_ui_slint::SettingsRoamingFacts>();
+            assert_eq!(
+                facts.get_y_focus_timing(),
+                0.0,
+                "no focus-timing summary line mounts on kiosk"
+            );
+            assert!(
+                facts.get_y_focus_enabled() > 0.0,
+                "the editor rows still mirror their content-space y"
+            );
             // The editors still render and publish (Decision 24): the
             // row's echo is live.
             assert!(
