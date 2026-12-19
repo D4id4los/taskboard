@@ -1501,6 +1501,149 @@ fn us1_s4_left_click_on_dead_band_unchanged() {
     });
 }
 
+// -- US-1/S5-S7: the modal dialog's dead-band right press (Decision
+// 54, #2021 — the #1823 knob's two-handed twin) -----------------------
+
+/// The track-entries modal face over Today (#1711's centered mount,
+/// the batch2b typed recipe): ensure Today, walk onto the first task
+/// row, dispatch `HabitHistory` — the #1638 subject-aware flip routes
+/// it as `TaskTrackEntries` and the centered `ModalDialogHost` mounts
+/// (the host gate excludes task-detail, so the face is this one).
+fn run_modal_face_journey(job: impl FnOnce(&mut Harness) + Send + 'static) {
+    let (_fx, state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    let settings = taskboard_ui_slint::UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        ..taskboard_ui_slint::UiSettings::default()
+    };
+    support::harness::run_journey_with_settings(state, settings, move |harness| {
+        harness.driver.set_window_size(1000, 900);
+        harness.driver.advance_time(0);
+        if harness.handle.window().get_current_view() != taskboard_ui_slint::View::Today {
+            harness.handle.dispatch_action(ActionId::ViewToday);
+            harness.driver.advance_time(0);
+        }
+        harness.handle.dispatch_action(ActionId::NavFirstItem);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::HabitHistory);
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_current_view() == taskboard_ui_slint::View::Today,
+                "typed precondition: the modal face mounts over Today"
+            );
+            assert!(
+                window.get_task_model().track_entries_open,
+                "typed precondition: the entries overlay mounted over Today"
+            );
+        }
+        job(harness);
+    });
+}
+
+/// Top-right padding corner of the mounted modal host's realized
+/// panel, recorded after the settle pass (the fresh-mount layout
+/// delivery: a clock tick plus a parked hover — the menu fixture's
+/// recorded idiom): strictly inside `ModalDialogHost::deadspace`, in
+/// the padding band above the title row, covered by no interactive
+/// child.
+fn modal_panel_deadspace_point(harness: &mut Harness) -> (f32, f32) {
+    harness.driver.advance_time(0);
+    harness.driver.hover_at(1.0, 99_999.0);
+    harness.driver.advance_time(0);
+    let panels = harness.driver.find_all_by_id("ModalDialogHost::panel");
+    assert_eq!(
+        panels.len(),
+        1,
+        "typed precondition: exactly one modal host is mounted"
+    );
+    let panel = panels.first().expect("the modal panel is mounted");
+    let pos = panel.absolute_position();
+    let size = panel.size();
+    assert!(
+        size.width > 0.0 && size.height > 0.0,
+        "the modal panel's rect is realized"
+    );
+    (pos.x + size.width - 4.0, pos.y + 4.0)
+}
+
+/// `us1_s6` (US-1/S6, AC-2 — Decision 54's guard leg, #2021): with NO
+/// child open, a right-button DOWN on the modal dialog's dead space is
+/// absorbed — the `child-open` guard keeps the route inert and nothing
+/// dismisses (the childless default stays byte-identical). The
+/// positive control on the same journey: the SCRIM's right press
+/// still resolves the whole dialog (R-1's modal edition) — the host
+/// was live, so the band's inertness is the guard, not a dead band.
+#[test]
+fn us1_s6_right_press_on_modal_dead_band_with_no_child_is_inert() {
+    // 1. The capture dialog: a draft armed, dropdown closed — the
+    //    band's right press closes nothing and dispatches nothing (a
+    //    wrong accept-route would dispatch CaptureTask).
+    let (state, _board_a, _board_b, _idx) = crate::journeys_support::two_board_state_pinned();
+    support::harness::run_journey(state, move |harness| {
+        let pts = open_capture_recording_points(harness);
+        harness.type_text("inert draft");
+        harness.driver.advance_time(0);
+        assert!(
+            !dropdown_open(harness),
+            "typed precondition: no child (dropdown) open"
+        );
+        harness
+            .driver
+            .right_press_at(pts.deadspace.0, pts.deadspace.1);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "the childless band's right press never dismisses the dialog"
+        );
+        assert!(
+            !dropdown_open(harness),
+            "nothing opened and nothing closed under the guard"
+        );
+        harness.assert_commands(&[]);
+    });
+
+    // 2. The track-entries modal face: the childless band absorbs,
+    //    then the scrim's right press resolves the whole dialog. The
+    //    band leg is a FULL right click (press+release): the bare
+    //    press would leave the pointer grabbed by the band's
+    //    TouchArea and starve the scrim control's own press (the M3b
+    //    B2d grab mechanic).
+    run_modal_face_journey(|harness| {
+        let (dx, dy) = modal_panel_deadspace_point(harness);
+        harness.driver.right_click_at(dx, dy);
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().track_entries_open,
+                "the childless band's right press never dismisses the dialog"
+            );
+            assert!(
+                !window.get_track_form_open(),
+                "nothing opened and nothing closed under the guard"
+            );
+            assert!(
+                !window.get_track_form_grid_open(),
+                "the guard kept the route inert"
+            );
+        }
+        assert!(
+            harness.engine.drain().is_empty(),
+            "an absorbed press dispatches nothing"
+        );
+
+        // The positive control: the scrim's right press resolves the
+        // dialog (the confirm-kind `dismissed` → the adapter funnel).
+        harness.driver.right_click_at(6.0, 6.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().track_entries_open,
+            "the scrim's right press resolves the whole dialog (R-1)"
+        );
+    });
+}
+
 /// The walk mask with the nested picker open (#1829, the operator's
 /// 2026-12-07 ruling — flipped from the stage-3 review's degenerate
 /// pin, #1254): the mask is armed by the `EditDate` flow alone (the
