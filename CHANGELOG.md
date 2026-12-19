@@ -118,6 +118,16 @@ additive). Per preset, old → new:
 
 ### Fixed
 
+**Habits are now deleted with their board, and a board delete
+restored by undo brings them back (#2000).** Deleting a board used to
+leave any habit stored under it (for example one re-homed there from
+another board) behind as an invisible, unreachable row; the board's
+stacks, tasks and labels were deleted, but the habit lingered. Now
+the delete removes the board's habits exactly like its other content,
+the deletion reaches the other devices through the same sync flow,
+and undoing the delete restores the habits together with the board's
+stacks, tasks and labels.
+
 **Undoing a board delete no longer silently reverts at the next sync
 (#1617, #1645).** The restored board and its content now carry a fresh
 liveness stamp that wins against the tombstone the delete left behind,
