@@ -202,7 +202,8 @@ fn sample_alarm_row() -> taskboard_ui_slint::presentation::AlarmRow {
     use taskboard_domain::{AdhocAlarmId, ReminderRef};
     let id = AdhocAlarmId::from_uuid(uuid::Uuid::from_u128(0x1767_0001));
     taskboard_ui_slint::presentation::AlarmRow {
-        alarm: id,
+        alarm: Some(id),
+        task: None,
         reminder: ReminderRef::Adhoc(id),
         occurrence: crate::support::fixture::PINNED_NOW,
         title: "tea is ready".into(),

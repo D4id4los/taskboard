@@ -3439,32 +3439,35 @@ pub enum AlarmVerb {
     Cancel,
 }
 
-/// The verb's exact engine command over one awaiting row (D-I8's
-/// reuse ruling — the commands exist; only the modality grew): the
-/// DEFAULT-snooze delegate; the adapter routes the configured
-/// `alarm_window_snooze_mins` through it directly (#1698).
+/// The timer verbs' exact engine command over one awaiting row
+/// (D-I8's reuse ruling — the commands exist; only the modality
+/// grew): the DEFAULT-snooze delegate; the adapter routes the
+/// configured `alarm_window_snooze_mins` through it directly (#1698).
+/// `None` for a task-anchored row — the timer verbs are the
+/// alarm-anchored row's alone (Decision 26.5's R-1 twin; the guard
+/// lives in the one constructor, so click ≡ key by construction).
 #[must_use]
-pub fn alarm_command(row: &AlarmRow, verb: AlarmVerb) -> taskboard_domain::StateCommand {
-    match verb {
-        AlarmVerb::Dismiss => taskboard_domain::StateCommand::DismissReminder {
-            reminder: row.reminder,
-            occurrence: row.occurrence,
-        },
-        AlarmVerb::Snooze => alarm_command_with_snooze(row, verb, ALARM_WINDOW_SNOOZE),
-        AlarmVerb::Cancel => taskboard_domain::StateCommand::CancelAdhocAlarm { alarm: row.alarm },
-    }
+pub fn alarm_command(row: &AlarmRow, verb: AlarmVerb) -> Option<taskboard_domain::StateCommand> {
+    alarm_command_with_snooze(row, verb, ALARM_WINDOW_SNOOZE)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlarmRow {
-    /// The adhoc alarm (the Cancel command's target).
-    pub alarm: AdhocAlarmId,
+    /// The adhoc alarm (the Cancel command's target); `None` marks a
+    /// task-anchored row — a rule firing has no alarm. Exactly one
+    /// of `alarm`/`task` is `Some` by fold construction (the
+    /// anchor's split); the pair is the row-kind discriminator.
+    pub alarm: Option<AdhocAlarmId>,
+    /// The watched task (the Done/Mute commands' target); `None`
+    /// marks an alarm-anchored row (the `NotificationRow` precedent
+    /// — an anchor-less alarm has no task-shaped verb).
+    pub task: Option<TaskId>,
     /// The reminder ref the dismiss and snooze commands carry.
     pub reminder: ReminderRef,
     /// The effective occurrence that fired.
     pub occurrence: DateTime<Utc>,
-    /// The title snapshot the domain view assembled (the alarm label)
-    /// — carried, never re-derived.
+    /// The title snapshot the domain view assembled (the alarm label
+    /// or the task title) — carried, never re-derived.
     pub title: String,
 }
 
@@ -3472,6 +3475,11 @@ pub struct AlarmRow {
 /// `active_notifications` filtered one step to the alarm-insistent
 /// payloads — the escalation driver's awaiting set,
 /// presentation-shaped. Canonical `(occurrence, reminder)` order.
+/// The anchor splits into the row's option-carrying ids: an
+/// alarm-anchored payload rides its alarm (the timer verbs), a
+/// task-anchored payload its task (Done / Mute — Decision 26.5,
+/// #1893: the ladder is anchor-blind, so the window lists the rule
+/// firings it already escalates).
 #[must_use]
 pub fn alarm_window_rows(
     state: &AppState,
@@ -3493,14 +3501,23 @@ pub fn alarm_window_rows(
         if note.insistence != taskboard_domain::Insistence::Alarm {
             return None;
         }
-        // An alarm-insistent payload is always alarm-anchored (the
-        // implicit default reminder is always `Normal`, D-I3) —
-        // unreachable by derivation, total by the filter_map.
-        let taskboard_domain::ReminderAnchor::Alarm(alarm) = note.anchor else {
-            return None;
+        // Decision 26.5 (#1893): the anchor FILTER LEG is gone — an
+        // explicit rule may carry `Insistence::Alarm`
+        // (`notifications_for` reads `rule.insistence`), and its
+        // task-anchored payload is escalated without ever being
+        // listed (the defect this closes). Break and tracker anchors
+        // cannot reach here (their rungs are pinned `Normal`, #504
+        // D-6) — unreachable past the insistence filter, kept total
+        // by the match.
+        let (alarm, task) = match note.anchor {
+            taskboard_domain::ReminderAnchor::Task(task) => (None, Some(task)),
+            taskboard_domain::ReminderAnchor::Alarm(alarm) => (Some(alarm), None),
+            taskboard_domain::ReminderAnchor::Break(_)
+            | taskboard_domain::ReminderAnchor::Tracker(_) => return None,
         };
         Some(AlarmRow {
             alarm,
+            task,
             reminder: note.reminder,
             occurrence: note.occurrence,
             title: note.title,
@@ -6150,7 +6167,8 @@ mod tests {
 
         let rows = alarm_window_rows(&state, &defaults(), calendar(), now);
         assert_eq!(rows.len(), 1, "only the alarm-insistent row survives");
-        assert_eq!(rows[0].alarm, id);
+        assert_eq!(rows[0].alarm, Some(id));
+        assert_eq!(rows[0].task, None, "an alarm row carries no task target");
         assert_eq!(rows[0].title, "tea");
         assert_eq!(
             rows[0].reminder,
@@ -6176,13 +6194,18 @@ mod tests {
     #[test]
     fn attention_is_the_gained_edge() {
         let a = AlarmRow {
-            alarm: taskboard_domain::AdhocAlarmId::from_uuid(uuid::Uuid::now_v7()),
+            alarm: Some(taskboard_domain::AdhocAlarmId::from_uuid(
+                uuid::Uuid::now_v7(),
+            )),
+            task: None,
             reminder: ReminderRef::Default(TaskId::from_uuid(uuid::Uuid::now_v7())),
             occurrence: Utc::now(),
             title: "a".into(),
         };
         let mut b = a.clone();
-        b.alarm = taskboard_domain::AdhocAlarmId::from_uuid(uuid::Uuid::now_v7());
+        b.alarm = Some(taskboard_domain::AdhocAlarmId::from_uuid(
+            uuid::Uuid::now_v7(),
+        ));
         b.occurrence = Utc::now();
 
         let a_slice = std::slice::from_ref(&a);
@@ -6193,6 +6216,176 @@ mod tests {
             !attention_due(&[], a_slice),
             "drained: the window closes, no attention"
         );
+    }
+
+    /// The Decision 26.5 fixture: an Alarm-insistent explicit rule on
+    /// an open task (delivered — the awaiting task payload), a
+    /// Normal-insistence rule on a second task (the insistence-leg
+    /// control, never listed), and the Alarm-rung tea alarm (the
+    /// alarm-anchored twin). Returns the ids the assertions name.
+    fn alarm_insistent_rule_state() -> (
+        AppState,
+        TaskId,
+        taskboard_domain::ReminderRuleId,
+        chrono::DateTime<Utc>,
+        taskboard_domain::AdhocAlarmId,
+        chrono::DateTime<Utc>,
+    ) {
+        let now = Utc::now();
+        let stack = StackId::from_uuid(uuid::Uuid::now_v7());
+        let watched = TaskId::from_uuid(uuid::Uuid::now_v7());
+        let rule_id = taskboard_domain::ReminderRuleId::from_uuid(uuid::Uuid::now_v7());
+        let occurrence = now - TimeDelta::hours(1);
+        let mut state = AppState::default();
+        let mut t = task(watched, stack, 0);
+        t.duedate = Some(occurrence);
+        state.tasks.insert(watched, t);
+        state.reminders.rules.insert(
+            rule_id,
+            taskboard_domain::ReminderRule {
+                insistence: taskboard_domain::Insistence::Alarm,
+                id: rule_id,
+                task: watched,
+                kind: taskboard_domain::ReminderKind::DueOffset(ReminderOffset::at_due()),
+                created_at: now,
+                updated_at: now,
+                by: None,
+            },
+        );
+        state
+            .reminders
+            .deliveries
+            .insert(taskboard_domain::ReminderDelivery {
+                reminder: ReminderRef::Rule(rule_id),
+                occurrence,
+                delivered_at: occurrence,
+            });
+        // A Normal-insistence rule on a second task: never listed
+        // (the insistence leg stays).
+        let quiet = TaskId::from_uuid(uuid::Uuid::now_v7());
+        let quiet_rule = taskboard_domain::ReminderRuleId::from_uuid(uuid::Uuid::now_v7());
+        let quiet_occurrence = now - TimeDelta::minutes(50);
+        let mut quiet_task = task(quiet, stack, 1);
+        quiet_task.duedate = Some(quiet_occurrence);
+        state.tasks.insert(quiet, quiet_task);
+        state.reminders.rules.insert(
+            quiet_rule,
+            taskboard_domain::ReminderRule {
+                insistence: taskboard_domain::Insistence::Normal,
+                id: quiet_rule,
+                task: quiet,
+                kind: taskboard_domain::ReminderKind::DueOffset(ReminderOffset::at_due()),
+                created_at: now,
+                updated_at: now,
+                by: None,
+            },
+        );
+        state
+            .reminders
+            .deliveries
+            .insert(taskboard_domain::ReminderDelivery {
+                reminder: ReminderRef::Rule(quiet_rule),
+                occurrence: quiet_occurrence,
+                delivered_at: quiet_occurrence,
+            });
+        // The alarm-anchored twin alongside (the tea alarm).
+        let tea = taskboard_domain::AdhocAlarmId::from_uuid(uuid::Uuid::now_v7());
+        let mut tea_alarm = alarm(tea, "tea", now - TimeDelta::minutes(30));
+        tea_alarm.insistence = taskboard_domain::Insistence::Alarm;
+        state.reminders.alarms.insert(tea, tea_alarm);
+        deliver_alarm(&mut state, tea, now - TimeDelta::minutes(30));
+        (state, watched, rule_id, occurrence, tea, now)
+    }
+
+    #[test]
+    fn us1_s1_rows_list_task_anchored_alarm_insistent_payloads() {
+        // Decision 26.5 (#1893): an explicit rule with
+        // `insistence: alarm` fires a task-anchored payload the
+        // anchor-blind escalation ladder arms; the window's fold —
+        // its management surface — lists it with the Done/Mute
+        // target carried.
+        let (state, watched, rule_id, occurrence, tea, now) = alarm_insistent_rule_state();
+
+        // Canonical (occurrence, reminder) order, mixed kinds
+        // interleaved: the task rule fired an hour ago — first.
+        let rows = alarm_window_rows(&state, &defaults(), calendar(), now);
+        assert_eq!(
+            rows.len(),
+            2,
+            "the alarm-insistent pair lists; the Normal rule never"
+        );
+        assert_eq!(
+            rows[0].task,
+            Some(watched),
+            "the task-anchored row carries the Done/Mute target"
+        );
+        assert_eq!(rows[0].alarm, None, "a rule firing has no alarm target");
+        assert_eq!(rows[0].reminder, ReminderRef::Rule(rule_id));
+        assert_eq!(
+            rows[0].occurrence, occurrence,
+            "the canonical order keeps the older firing first"
+        );
+        assert_eq!(
+            rows[1].alarm,
+            Some(tea),
+            "the alarm-anchored twin keeps its Cancel target"
+        );
+        assert_eq!(
+            rows[1].task, None,
+            "R-1: the timer row carries no task target"
+        );
+        assert!(alarm_window_open(&rows));
+
+        // The constructors are kind-total: the new verbs refuse the
+        // timer row, the timer verbs refuse the task row (R-1's two
+        // halves, click ≡ key by construction).
+        let done = alarm_row_done_command(&rows[0]).expect("Done routes on the task row");
+        assert_eq!(
+            done,
+            taskboard_domain::StateCommand::SetTaskDone {
+                id: watched,
+                done: true
+            }
+        );
+        let mute = alarm_row_mute_command(&rows[0]).expect("Mute routes on the task row");
+        assert_eq!(
+            mute,
+            taskboard_domain::StateCommand::SetTaskRemindersMuted {
+                task: watched,
+                muted: true
+            }
+        );
+        assert_eq!(alarm_row_done_command(&rows[1]), None, "R-1: no Done");
+        assert_eq!(alarm_row_mute_command(&rows[1]), None, "R-1: no Mute");
+        assert_eq!(
+            alarm_command(&rows[0], AlarmVerb::Dismiss),
+            None,
+            "no timer verb on a task row"
+        );
+        assert_eq!(alarm_command(&rows[0], AlarmVerb::Snooze), None);
+        assert_eq!(alarm_command(&rows[0], AlarmVerb::Cancel), None);
+        assert!(alarm_command(&rows[1], AlarmVerb::Dismiss).is_some());
+        assert!(alarm_command(&rows[1], AlarmVerb::Snooze).is_some());
+        assert!(alarm_command(&rows[1], AlarmVerb::Cancel).is_some());
+
+        // The rows leave the awaiting set under the domain's own
+        // gates (the engine's SetTaskDone / SetTaskRemindersMuted
+        // effects): completion via the remindable open gate,
+        let mut done_state = state.clone();
+        done_state
+            .tasks
+            .get_mut(&watched)
+            .expect("the watched task")
+            .done = Some(now);
+        let rows = alarm_window_rows(&done_state, &defaults(), calendar(), now);
+        assert_eq!(rows.len(), 1, "the completed firing drops");
+        assert_eq!(rows[0].alarm, Some(tea));
+        // mute via the muted set (task-shaped; the timer row stays).
+        let mut muted_state = state.clone();
+        muted_state.reminders.muted.insert(watched);
+        let rows = alarm_window_rows(&muted_state, &defaults(), calendar(), now);
+        assert_eq!(rows.len(), 1, "the muted firing drops");
+        assert_eq!(rows[0].alarm, Some(tea));
     }
 
     fn defaults() -> taskboard_domain::ReminderDefaults {
@@ -9462,19 +9655,24 @@ pub fn habit_month_flipped(month: chrono::NaiveDate, delta: i32) -> chrono::Naiv
     }
 }
 
-/// The verb's exact engine command over one awaiting row, the
+/// The timer verbs' exact engine command over one awaiting row, the
 /// CONFIGURED-snooze form (#1698): [`alarm_command`]'s body with the
 /// postpone an argument — the adapter routes the live
 /// `settings.alarm_window_snooze_mins` through this constructor so a
 /// committed setting is visible at the next alarm verb (click ≡ key:
-/// both route through it, structural equality preserved).
+/// both route through it, structural equality preserved). `None` for
+/// a task-anchored row: the timer verbs are the alarm-anchored row's
+/// alone (Decision 26.5's R-1 twin) — the guard lives in this one
+/// constructor, so the buttons and the keyboard ladder degrade
+/// together.
 #[must_use]
 pub fn alarm_command_with_snooze(
     row: &AlarmRow,
     verb: AlarmVerb,
     snooze: TimeDelta,
-) -> taskboard_domain::StateCommand {
-    match verb {
+) -> Option<taskboard_domain::StateCommand> {
+    let alarm = row.alarm?;
+    Some(match verb {
         AlarmVerb::Dismiss => taskboard_domain::StateCommand::DismissReminder {
             reminder: row.reminder,
             occurrence: row.occurrence,
@@ -9484,8 +9682,33 @@ pub fn alarm_command_with_snooze(
             occurrence: row.occurrence,
             postpone: snooze,
         },
-        AlarmVerb::Cancel => taskboard_domain::StateCommand::CancelAdhocAlarm { alarm: row.alarm },
-    }
+        AlarmVerb::Cancel => taskboard_domain::StateCommand::CancelAdhocAlarm { alarm },
+    })
+}
+
+/// The task-anchored row's Done verb's exact engine command
+/// (Decision 26.5, #1893): the D-P11 toast-row Done seam — the
+/// completion payload (`done: true`, never a toggle). `None` for an
+/// alarm-anchored row (R-1: no Done/Mute on the timer rows; the
+/// guard lives in the one constructor, so click ≡ key by
+/// construction).
+#[must_use]
+pub fn alarm_row_done_command(row: &AlarmRow) -> Option<taskboard_domain::StateCommand> {
+    let task = row.task?;
+    Some(taskboard_domain::StateCommand::SetTaskDone {
+        id: task,
+        done: true,
+    })
+}
+
+/// The task-anchored row's Mute verb (Decision 26.5, #1893): the
+/// domain's mute command, `muted: true` — mute-only, the window
+/// offers no unmute (the UX journey plan's US-1/S3 escape note).
+/// `None` for an alarm-anchored row (R-1).
+#[must_use]
+pub fn alarm_row_mute_command(row: &AlarmRow) -> Option<taskboard_domain::StateCommand> {
+    let task = row.task?;
+    Some(taskboard_domain::StateCommand::SetTaskRemindersMuted { task, muted: true })
 }
 
 /// The snooze flyout's span label (#1698): the configured ladder's
@@ -13800,7 +14023,8 @@ mod chip_ink_tests {
     #[test]
     fn the_configured_alarm_snooze_routes_the_typed_postpone() {
         let row = AlarmRow {
-            alarm: AdhocAlarmId::from_uuid(uuid::Uuid::now_v7()),
+            alarm: Some(AdhocAlarmId::from_uuid(uuid::Uuid::now_v7())),
+            task: None,
             reminder: ReminderRef::Default(TaskId::from_uuid(uuid::Uuid::now_v7())),
             occurrence: Utc
                 .with_ymd_and_hms(2030, 4, 1, 10, 0, 0)
@@ -13812,7 +14036,7 @@ mod chip_ink_tests {
         // the other verbs stay byte-identical shapes.
         let configured = chrono::TimeDelta::try_minutes(15).unwrap();
         match alarm_command_with_snooze(&row, AlarmVerb::Snooze, configured) {
-            taskboard_domain::StateCommand::SnoozeReminder { postpone, .. } => {
+            Some(taskboard_domain::StateCommand::SnoozeReminder { postpone, .. }) => {
                 assert_eq!(postpone, configured);
             }
             other => panic!("the snooze verb routes SnoozeReminder, got {other:?}"),
@@ -13824,11 +14048,11 @@ mod chip_ink_tests {
             alarm_command_with_snooze(&row, AlarmVerb::Snooze, ALARM_WINDOW_SNOOZE)
         );
         match alarm_command_with_snooze(&row, AlarmVerb::Dismiss, configured) {
-            taskboard_domain::StateCommand::DismissReminder { .. } => {}
+            Some(taskboard_domain::StateCommand::DismissReminder { .. }) => {}
             other => panic!("the dismiss verb is unchanged, got {other:?}"),
         }
         match alarm_command_with_snooze(&row, AlarmVerb::Cancel, configured) {
-            taskboard_domain::StateCommand::CancelAdhocAlarm { .. } => {}
+            Some(taskboard_domain::StateCommand::CancelAdhocAlarm { .. }) => {}
             other => panic!("the cancel verb is unchanged, got {other:?}"),
         }
     }

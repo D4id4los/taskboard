@@ -869,15 +869,23 @@ pub struct TimerOccurrences {
     pub occurrences: Vec<TimerOccurrenceRow>,
 }
 
-/// One awaiting alarm occurrence: the alarm it belongs to, the reminder
-/// ref the window's ack commands carry, the fire instant, the carried
-/// title snapshot, and the insistence rung. Every field is published
-/// state truth — no now-derived field — so two reads of an unchanged
-/// state serialize byte-identically.
+/// One awaiting alarm occurrence: the alarm it belongs to (or, since
+/// Decision 26.5/#1893, the task whose alarm-insistent rule fired —
+/// exactly one of the two ids is present, mirroring the window row's
+/// own option-carrying ids), the reminder ref the window's ack
+/// commands carry, the fire instant, the carried title snapshot, and
+/// the insistence rung. Every field is published state truth — no
+/// now-derived field — so two reads of an unchanged state serialize
+/// byte-identically.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct TimerOccurrenceRow {
-    /// The adhoc alarm's local uuid (the window row's Cancel target).
-    pub alarm_id: String,
+    /// The adhoc alarm's local uuid (the window row's Cancel target);
+    /// `null` for a task-anchored rule firing — the fold's own id
+    /// split rides the projection verbatim.
+    pub alarm_id: Option<String>,
+    /// The watched task's local uuid (the window row's Done/Mute
+    /// target); `null` for an alarm-anchored row.
+    pub task_id: Option<String>,
     /// The reminder ref the window's Dismiss/Snooze commands carry
     /// (the domain's serde tag form — the `Insistence`-rides-verbatim
     /// precedent, `TimerRow.insistence`).
