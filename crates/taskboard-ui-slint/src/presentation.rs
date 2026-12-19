@@ -10123,9 +10123,24 @@ pub struct HabitEditBoardProjection {
     /// INCLUDING archived rows (R-4/US-3/S2), else `""` (a deleted
     /// current board with no staged pick — no invented name).
     pub label: String,
-    /// The dropdown is offered only when more than one live board
-    /// exists (US-3/S1); the adapter ANDs its kiosk bit in (the twin's
-    /// `picker_visible` law, `refresh.rs::push_habit_create_board`).
+    /// True when the field text names the habit's ARCHIVED current
+    /// board: the row composes the " (archived)" status suffix from
+    /// this flag (Decision 26.1, #1968 — the closed field shows the
+    /// current board including its status). A live staged pick names
+    /// the field instead, so the flag clears while one displays (the
+    /// suffix never attaches to a live staged board's title). A
+    /// deleted or absent current board carries no flag: deletion's
+    /// suffix copy is unruled (the operator question raised with
+    /// #1968's chunk) and absence renders the empty label.
+    pub current_board_archived: bool,
+    /// The dropdown is offered when at least one ACTIVE board exists
+    /// that the habit is NOT in (Decision 26.1, #1968 — ONE rule, no
+    /// extra exception): a habit on a live board offers when another
+    /// live board exists (the old `options.len() > 1` law's exact
+    /// preserve), and a habit on an archived, deleted, or missing
+    /// board offers when ANY live board exists (the rescue arm). The
+    /// adapter ANDs its kiosk bit in (the twin's `picker_visible` law,
+    /// `refresh.rs::push_habit_create_board`).
     pub picker_offered: bool,
 }
 
@@ -10168,11 +10183,25 @@ pub fn habit_edit_board_projection(
             .and_then(|id| state.boards.get(&id))
             .map_or(String::new(), |board| board.title.clone()),
     };
-    let picker_offered = options.len() > 1;
+    // Decision 26.1 (#1968), ONE rule: offer the move when at least
+    // one ACTIVE board exists that the habit is not in. For a live
+    // current board exactly one option equals it, so this preserves
+    // the old `options.len() > 1` law arm-for-arm; for an archived,
+    // deleted, or missing current board ANY live board offers (the
+    // rescue arm), and zero live boards offer nothing (R-1).
+    let picker_offered = options.iter().any(|opt| opt.board != current);
+    // The flag: the field names the habit's current board unless a
+    // live staged pick replaced it (the staged-first selection arm —
+    // a staged pick that died resolves to no selection, so the field
+    // re-derives to the current board's display and the flag with it).
+    let staged_live_displayed = matches!((staged, selected), (Some(_), Some(_)));
+    let current_board_archived = !staged_live_displayed
+        && current.is_some_and(|id| state.boards.get(&id).is_some_and(|b| b.archived));
     HabitEditBoardProjection {
         options,
         selected,
         label,
+        current_board_archived,
         picker_offered,
     }
 }
@@ -14130,6 +14159,143 @@ mod habit_edit_board_projection_tests {
             p.label, "Alpha",
             "the label re-derives to the current board"
         );
+    }
+
+    /// `us1_s1` (W-2's fold row, Decision 26.1 #1968): the ruled offer
+    /// rule's rescue arm — an archived current board and exactly ONE
+    /// live alternative offers the picker (the old
+    /// `options.len() > 1` law refused this exact state).
+    #[test]
+    fn us1_s1_picker_offered_for_single_live_alternative() {
+        let live = board(1, "Alpha", false, false);
+        let archived_current = board(3, "Home renos", true, false);
+        let state = seeded(&[live, archived_current]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(3));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        assert!(
+            p.picker_offered,
+            "one live board the habit is not in offers the move"
+        );
+        assert_eq!(p.options.len(), 1);
+        assert_eq!(p.selected, None);
+    }
+
+    /// `us1_s2` (W-3, R-2): the rescue posture's open list — exactly
+    /// the live alternative(s) in canonical order; the archived
+    /// current board and any other dead row are never options.
+    #[test]
+    fn us1_s2_open_list_active_boards_only() {
+        let live = board(1, "Alpha", false, false);
+        let other_archived = board(2, "Beta", true, false);
+        let archived_current = board(3, "Home renos", true, false);
+        let state = seeded(&[live, other_archived, archived_current]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(3));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        let ids: Vec<Option<BoardId>> = p.options.iter().map(|o| o.board).collect();
+        assert_eq!(
+            ids,
+            vec![Some(BoardId::from_uuid(uuid::Uuid::from_u128(1)))],
+            "only the live board lists; the archived rows (current included) do not"
+        );
+        assert!(p.picker_offered);
+        assert_eq!(p.selected, None, "no live option matches — no row selected");
+    }
+
+    /// `us1_s1` (W-7, R-1): the ruling's own boundary — a habit on the
+    /// sole ACTIVE board is in every active board, so none is an
+    /// alternative: the picker stays hidden (the read-only row; dead
+    /// boards are not alternatives either).
+    #[test]
+    fn us1_s1_hides_picker_when_no_alternative_exists() {
+        let only = board(1, "Alpha", false, false);
+        let archived_other = board(2, "Beta", true, false);
+        let state = seeded(&[only, archived_other]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(1));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        assert!(
+            !p.picker_offered,
+            "the sole active board is the habit's own — no alternative, no picker"
+        );
+        assert_eq!(p.selected, Some(0));
+        assert!(
+            !p.current_board_archived,
+            "a live current board carries no flag"
+        );
+    }
+
+    /// `us2_s1` (W-5): the archived-current closed field — the label
+    /// stays the board title as DATA and the typed flag rides the
+    /// projection; the row composes the " (archived)" status suffix
+    /// from it (never asserted by text).
+    #[test]
+    fn us2_s1_archived_current_board_flag() {
+        let live = board(1, "Alpha", false, false);
+        let archived_current = board(3, "Home renos", true, false);
+        let state = seeded(&[live, archived_current]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(3));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        assert!(
+            p.current_board_archived,
+            "the archived current board flags the field's suffix"
+        );
+        assert_eq!(p.label, "Home renos", "the label stays the title (data)");
+    }
+
+    /// `us2_s2` (W-6): the live-current twin — bare title data, no
+    /// status flag (the existing pins' ruled twin).
+    #[test]
+    fn us2_s2_live_current_board_no_flag() {
+        let a = board(1, "Alpha", false, false);
+        let b = board(2, "Beta", false, false);
+        let state = seeded(&[a, b]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(1));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        assert!(!p.current_board_archived);
+        assert_eq!(p.label, "Alpha");
+        assert_eq!(p.selected, Some(0));
+    }
+
+    /// The composition gate: a staged LIVE pick names the field, so
+    /// the archived-current flag clears — the suffix never attaches to
+    /// a live staged board's title.
+    #[test]
+    fn habit_edit_board_projection_staged_live_pick_clears_the_archived_flag() {
+        let live_b = board(2, "Beta", false, false);
+        let archived_current = board(3, "Home renos", true, false);
+        let state = seeded(&[live_b, archived_current]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(3));
+        let staged = BoardId::from_uuid(uuid::Uuid::from_u128(2));
+
+        let p = habit_edit_board_projection(&state, Some(current), Some(staged));
+        assert_eq!(p.selected, Some(0), "the staged live pick selects");
+        assert_eq!(p.label, "Beta", "the staged pick names the field");
+        assert!(
+            !p.current_board_archived,
+            "no archived suffix on a live staged pick"
+        );
+    }
+
+    /// The deleted-current twin (#2000's transient: a live habit whose
+    /// board is a tombstoned row): the bare-title posture currently
+    /// pins — the ruled suffix copy is "(archived)" only; a "(deleted)"
+    /// suffix is the operator question raised with this chunk.
+    #[test]
+    fn habit_edit_board_projection_deleted_current_currently_pins_bare_title() {
+        let live = board(1, "Alpha", false, false);
+        let deleted_current = board(3, "Gone", false, true);
+        let state = seeded(&[live, deleted_current]);
+        let current = BoardId::from_uuid(uuid::Uuid::from_u128(3));
+
+        let p = habit_edit_board_projection(&state, Some(current), None);
+        assert!(p.picker_offered, "the live board is an alternative");
+        assert!(!p.current_board_archived);
+        assert_eq!(p.label, "Gone");
+        assert_eq!(p.selected, None);
     }
 }
 
