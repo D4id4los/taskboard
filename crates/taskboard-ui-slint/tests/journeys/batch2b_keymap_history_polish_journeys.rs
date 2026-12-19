@@ -4,6 +4,7 @@
 //! `#1712`, `#1724`, `#1360`): step-ID-nominated evidence for
 //! `.artifacts/plans/2026-12-02-batch2b-keymap-history-polish-ux-plan.md`.
 
+use crate::journeys_support::mount_alarm_window;
 use crate::support;
 
 use slint::{ComponentHandle as _, Model as _};
@@ -543,34 +544,6 @@ fn alarm_test_rows() -> Vec<taskboard_ui_slint::presentation::AlarmRow> {
             title: "second".into(),
         },
     ]
-}
-
-fn mount_alarm_window(
-    rows: Vec<taskboard_ui_slint::presentation::AlarmRow>,
-    keymap: &Keymap,
-) -> (
-    taskboard_ui_slint::AlarmWindow,
-    tokio::sync::mpsc::Receiver<taskboard_domain::StateCommand>,
-) {
-    let window = taskboard_ui_slint::AlarmWindow::new().expect("AlarmWindow instantiates");
-    let (tx, rx) = tokio::sync::mpsc::channel::<taskboard_domain::StateCommand>(16);
-    let model: Vec<taskboard_ui_slint::AlarmRowModel> = rows
-        .iter()
-        .map(|row| taskboard_ui_slint::AlarmRowModel {
-            title: row.title.clone().into(),
-            phrase: "now".into(),
-            task_anchored: row.task.is_some(),
-        })
-        .collect();
-    let shared_rows = std::rc::Rc::new(std::cell::RefCell::new(rows));
-    let snooze_lane = std::rc::Rc::new(std::cell::Cell::new(
-        taskboard_ui_slint::presentation::ALARM_WINDOW_SNOOZE,
-    ));
-    taskboard_ui_slint::install_alarm_callbacks(&window, &tx, &shared_rows, keymap, &snooze_lane);
-    window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
-    window.show().expect("show");
-    support::driver::advance_probe_clock(0);
-    (window, rx)
 }
 
 fn run_alarm_window_default_leg() {
