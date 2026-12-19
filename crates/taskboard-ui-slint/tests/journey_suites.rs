@@ -25,6 +25,8 @@ pub(crate) const HEADLESS_RENDERER: bool = true;
 mod action_menu_arrow_nav_journeys;
 #[path = "journeys/action_roundup_and_walk_journeys.rs"]
 mod action_roundup_and_walk_journeys;
+#[path = "journeys/alarm_window_task_rule_journeys.rs"]
+mod alarm_window_task_rule_journeys;
 #[path = "journeys/batch2a_undo_tracking_journeys.rs"]
 mod batch2a_undo_tracking_journeys;
 #[path = "journeys/batch2b_keymap_history_polish_journeys.rs"]
