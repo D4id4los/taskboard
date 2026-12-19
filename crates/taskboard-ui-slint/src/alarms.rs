@@ -563,6 +563,38 @@ pub fn install_alarm_callbacks(
     );
 }
 
+/// Builds the alarm window's index-keyed row applier — ONE definition
+/// for the wiring entry's timer verbs and the task-rule seam family's
+/// Done / Mute pair (hoisted from the two verbatim nested copies
+/// after the `SonarCloud` new-code duplication gate flagged them):
+/// resolves the button index to its row (a stray index degrades to a
+/// no-op), then dispatches one command; a kind-refusing constructor
+/// (Decision 26.5's R-1 guards — the typed `None`) and a full inbox
+/// are the same logged-drop degradation family.
+pub(crate) fn alarm_row_applier(
+    rows: &std::rc::Rc<std::cell::RefCell<Vec<presentation::AlarmRow>>>,
+    sender: &mpsc::Sender<StateCommand>,
+    action: &'static str,
+    command: impl Fn(&presentation::AlarmRow) -> Option<StateCommand> + 'static,
+) -> impl Fn(i32) + 'static {
+    let sink = std::rc::Rc::clone(rows);
+    let sender = sender.clone();
+    move |index| {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let Some(row) = sink.borrow().get(index).cloned() else {
+            return;
+        };
+        let Some(command) = command(&row) else {
+            return;
+        };
+        if let Err(err) = sender.try_send(command) {
+            tracing::warn!(%err, "alarm window: {action} command dropped");
+        }
+    }
+}
+
 /// The same wiring over an injected placement sink + session posture:
 /// the probe suites' seam (#1767 — the compositor arm is unreachable
 /// on the testing backend, where the real sink has no winit window
@@ -585,37 +617,10 @@ pub fn install_alarm_callbacks_with_sink(
     wayland_session: bool,
     requests: Option<&mpsc::Sender<UiRequest>>,
 ) {
-    /// Resolves a button index to its row (a stray index degrades to a
-    /// no-op), then dispatches one command; a kind-refusing
-    /// constructor (Decision 26.5's R-1 guards — the typed `None`) and
-    /// a full inbox are the same logged-drop degradation family.
-    fn on_row(
-        rows: &std::rc::Rc<std::cell::RefCell<Vec<presentation::AlarmRow>>>,
-        sender: &mpsc::Sender<StateCommand>,
-        action: &'static str,
-        command: impl Fn(&presentation::AlarmRow) -> Option<StateCommand> + 'static,
-    ) -> impl Fn(i32) + 'static {
-        let sink = std::rc::Rc::clone(rows);
-        let sender = sender.clone();
-        move |index| {
-            let Ok(index) = usize::try_from(index) else {
-                return;
-            };
-            let Some(row) = sink.borrow().get(index).cloned() else {
-                return;
-            };
-            let Some(command) = command(&row) else {
-                return;
-            };
-            if let Err(err) = sender.try_send(command) {
-                tracing::warn!(%err, "alarm window: {action} command dropped");
-            }
-        }
-    }
     // The click-time lane read (#1698): each closure clones the lane
     // Rc (the 'static capture), so a pass-mirrored setting lands at
     // the NEXT click without re-wiring.
-    window.on_dismiss(on_row(rows, commands, "dismiss", {
+    window.on_dismiss(alarm_row_applier(rows, commands, "dismiss", {
         let snooze = std::rc::Rc::clone(snooze);
         move |row| {
             presentation::alarm_command_with_snooze(
@@ -625,7 +630,7 @@ pub fn install_alarm_callbacks_with_sink(
             )
         }
     }));
-    window.on_snooze(on_row(rows, commands, "snooze", {
+    window.on_snooze(alarm_row_applier(rows, commands, "snooze", {
         let snooze = std::rc::Rc::clone(snooze);
         move |row| {
             presentation::alarm_command_with_snooze(
@@ -635,7 +640,7 @@ pub fn install_alarm_callbacks_with_sink(
             )
         }
     }));
-    window.on_cancel(on_row(rows, commands, "cancel", {
+    window.on_cancel(alarm_row_applier(rows, commands, "cancel", {
         let snooze = std::rc::Rc::clone(snooze);
         move |row| {
             presentation::alarm_command_with_snooze(

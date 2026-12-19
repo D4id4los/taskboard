@@ -25,10 +25,9 @@
 //! the command's effect is the engine's law, the drop is the
 //! domain's derivation.
 
-use std::rc::Rc;
-
 use slint::ComponentHandle as _;
 
+use crate::journeys_support::mount_alarm_window;
 use crate::support;
 use support::driver::DriverOptions;
 use support::fixture;
@@ -68,42 +67,6 @@ fn mixed_roster() -> (
     (state, rows, watched, tea)
 }
 
-/// The detached alarm-window mount (the batch-2b shape): the fold's
-/// rows projected into the widened model, the callbacks installed
-/// over the shared rows cell, the engine faked as the journey rx.
-fn mount_alarm_window(
-    rows: Vec<AlarmRow>,
-) -> (
-    taskboard_ui_slint::AlarmWindow,
-    tokio::sync::mpsc::Receiver<taskboard_domain::StateCommand>,
-) {
-    let window = taskboard_ui_slint::AlarmWindow::new().expect("AlarmWindow instantiates");
-    let (tx, rx) = tokio::sync::mpsc::channel::<taskboard_domain::StateCommand>(16);
-    let model: Vec<taskboard_ui_slint::AlarmRowModel> = rows
-        .iter()
-        .map(|row| taskboard_ui_slint::AlarmRowModel {
-            title: row.title.clone().into(),
-            phrase: "now".into(),
-            task_anchored: row.task.is_some(),
-        })
-        .collect();
-    let shared_rows = Rc::new(std::cell::RefCell::new(rows));
-    let snooze_lane = Rc::new(std::cell::Cell::new(
-        taskboard_ui_slint::presentation::ALARM_WINDOW_SNOOZE,
-    ));
-    taskboard_ui_slint::install_alarm_callbacks(
-        &window,
-        &tx,
-        &shared_rows,
-        &Keymap::from_preset(Preset::Standard),
-        &snooze_lane,
-    );
-    window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
-    window.show().expect("show");
-    support::driver::advance_probe_clock(0);
-    (window, rx)
-}
-
 /// US-1/S2 (W-1, #1893): Done on the task-anchored row lands the
 /// completion command — exactly `SetTaskDone { id, done: true }`, the
 /// D-P11 toast-row Done seam — and nothing else; the row leaves the
@@ -122,7 +85,8 @@ fn us1_s2_done_dispatches_set_task_done_and_drops_the_row() {
             headless_renderer: crate::HEADLESS_RENDERER,
         },
         move |_driver| {
-            let (window, mut rx) = mount_alarm_window(rows.clone());
+            let (window, mut rx) =
+                mount_alarm_window(rows.clone(), &Keymap::from_preset(Preset::Standard));
             window.invoke_alarm_row_done(i32::try_from(task_index).expect("index fits"));
             assert_eq!(
                 rx.try_recv(),
@@ -177,7 +141,8 @@ fn us1_s3_mute_dispatches_set_task_reminders_muted_and_drops_the_row() {
             headless_renderer: crate::HEADLESS_RENDERER,
         },
         move |_driver| {
-            let (window, mut rx) = mount_alarm_window(rows.clone());
+            let (window, mut rx) =
+                mount_alarm_window(rows.clone(), &Keymap::from_preset(Preset::Standard));
             window.invoke_alarm_row_mute(i32::try_from(task_index).expect("index fits"));
             assert_eq!(
                 rx.try_recv(),
@@ -238,7 +203,8 @@ fn us1_s4_alarm_anchored_rows_keep_dismiss_snooze_cancel() {
             headless_renderer: crate::HEADLESS_RENDERER,
         },
         move |_driver| {
-            let (window, mut rx) = mount_alarm_window(rows.clone());
+            let (window, mut rx) =
+                mount_alarm_window(rows.clone(), &Keymap::from_preset(Preset::Standard));
 
             // Done/Mute refuse the alarm-anchored row (R-1's typed
             // half): the constructors return None, no command lands.

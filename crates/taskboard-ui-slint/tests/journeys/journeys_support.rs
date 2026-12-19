@@ -828,3 +828,39 @@ pub(crate) fn weekly_habit_on(state: &mut AppState, board: BoardId) -> HabitId {
     state.habits.habits.insert(habit.id, habit);
     id
 }
+
+/// The detached alarm-window mount (the batch-2b shape): the fold's
+/// rows projected into the widened model (the pinned "now" phrase),
+/// the callbacks installed over the shared rows cell with the
+/// caller's keymap, and the engine faked as the returned journey rx.
+/// ONE definition for every detached `AlarmWindow` journey mount —
+/// the batch-2b keyboard legs and the task-rule journeys (Decision
+/// 26.5, #1893) — hoisted from the two verbatim member copies after
+/// the `SonarCloud` new-code duplication gate flagged them.
+pub(crate) fn mount_alarm_window(
+    rows: Vec<taskboard_ui_slint::presentation::AlarmRow>,
+    keymap: &taskboard_ui_slint::keymap::Keymap,
+) -> (
+    taskboard_ui_slint::AlarmWindow,
+    tokio::sync::mpsc::Receiver<taskboard_domain::StateCommand>,
+) {
+    let window = taskboard_ui_slint::AlarmWindow::new().expect("AlarmWindow instantiates");
+    let (tx, rx) = tokio::sync::mpsc::channel::<taskboard_domain::StateCommand>(16);
+    let model: Vec<taskboard_ui_slint::AlarmRowModel> = rows
+        .iter()
+        .map(|row| taskboard_ui_slint::AlarmRowModel {
+            title: row.title.clone().into(),
+            phrase: "now".into(),
+            task_anchored: row.task.is_some(),
+        })
+        .collect();
+    let shared_rows = std::rc::Rc::new(std::cell::RefCell::new(rows));
+    let snooze_lane = std::rc::Rc::new(std::cell::Cell::new(
+        taskboard_ui_slint::presentation::ALARM_WINDOW_SNOOZE,
+    ));
+    taskboard_ui_slint::install_alarm_callbacks(&window, &tx, &shared_rows, keymap, &snooze_lane);
+    window.set_rows(slint::ModelRc::new(slint::VecModel::from(model)));
+    window.show().expect("show");
+    support::driver::advance_probe_clock(0);
+    (window, rx)
+}
