@@ -10,6 +10,7 @@ import { Icon } from "../widgets/icon.slint";
 import { SegmentedControl } from "../widgets/segmented-control.slint";
 import { Badge } from "../widgets/badge.slint";
 import { ActionChip } from "../widgets/action-chip.slint";
+import { EditingFacts } from "../editing-facts.slint";
 
 export component Toolbar inherits Rectangle {
     in property <string> title;
@@ -48,6 +49,25 @@ export component Toolbar inherits Rectangle {
     // slint: tracking-pill-stop-clicked — aliases the existing
     // chip-stop callback at the host (one StopTracking route).
     callback tracking-pill-stop-clicked();
+
+    // The activation-key yield's publication (Decision 26.7, #1926):
+    // a switcher segment holding slint focus publishes into
+    // `EditingFacts.switcher-focus-count` (+1 on gain, −1 on loss;
+    // the derived-property wrap idiom, P2 — `changed` delivers on the
+    // wrapper). The adapter's capture consult reads the count to
+    // reserve bare Return/Space for the focused segment's raw-key
+    // half. The shared `SegmentedControl` stays publisher-free: the
+    // pilot is THIS switcher only (the settings, timers, export,
+    // recur-editor and task-view pickers need no yield — their chains
+    // leave the strokes unbound).
+    property <bool> switcher-stop-focused: view-switcher.focused-slot >= 0;
+    changed switcher-stop-focused => {
+        if (self.switcher-stop-focused) {
+            EditingFacts.switcher-focus-count += 1;
+        } else {
+            EditingFacts.switcher-focus-count -= 1;
+        }
+    }
 
     background: Theme.surface;
     height: Theme.space-8;

@@ -488,18 +488,22 @@ impl Adapter {
         // Return/Escape exemption; D-δ2 comes with the editor scope).
         self.sync_view_context(window);
         let chain = self.chain_with(window, Some(stroke), true);
-        // The activation reservation (special case C, r4 §2 D18):
-        // while a task-view activation stop holds focus, bare
-        // Return/Space belong to the focused cell — the resolver is
-        // still fed first (prefix semantics preserved: a pending
-        // prefix aborts on Return exactly as now), but an `Action`
-        // answer or `Unhandled` yields, and the focused cell's
-        // `key-pressed` activates. The modal surfaces reset the fact
-        // anyway; the check is the belt.
+        // The activation reservation (special case C, r4 §2 D18,
+        // widened by the Decision 26.7 toolbar pilot, #1926): while an
+        // activation stop holds focus, bare Return/Space belong to the
+        // focused widget — the resolver is still fed first (prefix
+        // semantics preserved: a pending prefix aborts on Return
+        // exactly as now), but an `Action` answer or `Unhandled`
+        // yields, and the focused widget's `key-pressed` activates.
+        // The consult reads the two publisher sets: the task view's
+        // closed-cell stops (`activation-focus-count`; the modal
+        // surfaces reset that fact anyway — the check is the belt) and
+        // the toolbar view-switcher's segments (`switcher-focus-count`,
+        // deliberately never reset — the toolbar never unmounts).
         let reserved = {
             let facts = window.global::<crate::EditingFacts>();
             crate::keyscope::activation_reserved(
-                facts.get_activation_focus_count() > 0,
+                facts.get_activation_focus_count() > 0 || facts.get_switcher_focus_count() > 0,
                 self.shell.menu.open,
                 self.shell.palette,
                 stroke,

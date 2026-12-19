@@ -162,3 +162,64 @@ fn us1_s4_chain_verbs_fire_when_no_stop_is_focused() {
         }]);
     });
 }
+
+/// US-1/S2 (W-1, AC-1): Return on the focused Board segment picks the
+/// Board view (the segment's raw-key half fires `activated()` through
+/// the yielded capture) — and the chain's `HabitEdit` verb does NOT
+/// fire: the habit editor never mounts (the negative pin rides the
+/// typed pick: `TaskDetail` would be the editor's view).
+#[test]
+fn us1_s2_return_picks_the_focused_board_segment() {
+    let (_fixture, state) = fixture::golden_state();
+    run_journey(state, move |harness| {
+        if harness.handle.window().get_current_view() != View::Today {
+            harness.handle.dispatch_action(ActionId::ViewToday);
+            harness.driver.advance_time(0);
+        }
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            View::Today,
+            "the leg rides the Today chain (its Return binding is the wall)"
+        );
+        tab_to(harness, "Board");
+        harness.stroke(parse("Return").expect("the stroke parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            View::Board,
+            "Return on the focused Board segment picks the Board view"
+        );
+        harness.assert_commands(&[]);
+        assert!(
+            harness.drain_requests().is_empty(),
+            "the pick routes no request"
+        );
+    });
+}
+
+/// US-1/S3 (W-2, AC-2): Space on the focused Today segment picks the
+/// Today view — and the chain's `TaskComplete` does NOT fire: the
+/// walked board card's done state never toggles (the negative pin:
+/// the completion command must be absent from the boundary).
+#[test]
+fn us1_s3_space_picks_the_focused_today_segment() {
+    let (_fixture, state) = fixture::golden_state();
+    run_journey(state, move |harness| {
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            View::Board,
+            "the leg rides the Board chain (its Space binding is the wall)"
+        );
+        harness.handle.window().invoke_board_task_clicked(0, 1);
+        harness.driver.advance_time(0);
+        tab_to(harness, "Today");
+        harness.stroke(parse("Space").expect("the stroke parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            View::Today,
+            "Space on the focused Today segment picks the Today view"
+        );
+        harness.assert_commands(&[]);
+    });
+}
