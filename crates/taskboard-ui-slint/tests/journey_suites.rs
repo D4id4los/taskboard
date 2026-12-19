@@ -141,6 +141,8 @@ mod task_editors_and_today_journeys;
 mod today_two_column_journeys;
 #[path = "journeys/today_upcoming_and_collapsible_journeys.rs"]
 mod today_upcoming_and_collapsible_journeys;
+#[path = "journeys/toolbar_activation_journeys.rs"]
+mod toolbar_activation_journeys;
 #[path = "journeys/track_entry_reopen_journeys.rs"]
 mod track_entry_reopen_journeys;
 #[path = "journeys/tracker_journeys.rs"]
