@@ -518,7 +518,10 @@ const fn is_bare(stroke: crate::keymap::Stroke) -> bool {
 /// focused cell — the resolver is still fed first (prefix semantics
 /// preserved), but an `Action` or `Unhandled` answer yields to the
 /// cell. Disjoint from the monopoly by the facts (an activation stop
-/// is not a text field — T-M4).
+/// is not a text field — T-M4). `activation_focus` is the caller's OR
+/// over the publisher sets — the task view's closed-cell stops and,
+/// since the Decision 26.7 toolbar pilot (#1926), the toolbar
+/// view-switcher's segments.
 #[must_use]
 pub fn activation_reserved(
     activation_focus: bool,
