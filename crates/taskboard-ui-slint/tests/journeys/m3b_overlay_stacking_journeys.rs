@@ -1267,6 +1267,240 @@ fn us1_s3_blank_cell_click_closes_only_the_picker() {
     });
 }
 
+// -- US-1: the dead band's right-button half (Decision 26.6, #1902) ----
+//
+// The anchored-host legs run on the menu fixture: the US-5 harness
+// computes a dead-band point PROVEN strictly inside
+// `AnchoredOverlayHost::deadspace` (`us5_s2`'s absorb leg). The track
+// fixture's candidate strip (beside the Calendar toggle) IS inside the
+// band on a fresh layout too — the stage-3 review measured the entries
+// host's width law lifting the panel to the form row's preferred
+// width (absorbed through toggle.right+10; the underlay starts at the
+// panel's right edge — #2022's overflow mechanism did not reproduce) —
+// but the track recipe carries a hazard the menu point does not: the
+// FIRST click at a band point right after a dead-band-driven grid
+// close resolves the underlay ladder once (the one-off stale route,
+// #2023), which is what failed the original track-fixture guard leg.
+// The menu fixture keeps the point derivable from realized facts and
+// the legs out of the quirk's window. The child-panel legs run on the
+// editor pair: the picker's padding corner is the proven fall-through
+// point (`us1_s3_picker_padding_click`), and with the quick-list
+// grandchild open the same corner is the #1822 knob's dead space.
+
+/// `us1_s2` (US-1/S2, AC-2 — Decision 26.6's guard leg, #1902): with
+/// NO child open, a right-button DOWN on the parent's dead band is
+/// absorbed — the `child-open` guard keeps the route inert and nothing
+/// dismisses (the childless default stays byte-identical). The
+/// child-panel face of the same leg: the grandchild dead-space layer
+/// is structurally ABSENT without a grandchild (the knob's
+/// conditional), so the same right press on the picker's padding falls
+/// through to the parent's layers and closes ONLY the picker — the
+/// no-underlay law, unchanged under the right hand (the editor and its
+/// junk buffer stay armed).
+#[test]
+fn us1_s2_right_press_with_no_child_open_is_inert() {
+    // 1. The anchored host (the menu pair): the childless dead band
+    //    absorbs — the menu stays armed at root level.
+    run_us5_journey(|harness| {
+        open_board_card_context_menu(harness, 650.0, 200.0);
+        assert_eq!(
+            menu_active_group(harness),
+            -1,
+            "typed precondition: no child (fly-out) open"
+        );
+        let (dx, dy) = root_deadspace_point(harness);
+        harness.driver.right_press_at(dx, dy);
+        harness.driver.advance_time(0);
+        assert!(
+            menu_open(harness),
+            "the childless band's right press never dismisses the menu"
+        );
+        assert_eq!(
+            menu_active_group(harness),
+            -1,
+            "the guard kept the route inert at root level"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "an absorbed press dispatches nothing"
+        );
+    });
+
+    // 2. The child panel: no grandchild, no layer — the press falls
+    //    through and resolves child-first at the parent.
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        scheduled_editor_with_junk(&mut *harness);
+        let (x, y) = picker_grid_origin(harness);
+        harness.driver.right_press_at(x + 2.0, y + 2.0);
+        assert_child_only_closed(&mut *harness);
+    });
+}
+
+/// `us1_s3` (US-1/S3, R-1 — the contrast twin, Decision 26.6, #1902):
+/// a right-button DOWN on the scrim — outside the parent panel, on the
+/// host's dismissal underlay — keeps resolving the host's OWN
+/// dismissal seam: the whole menu closes (unchanged law; the band's
+/// child-only route must not blur the scrim's whole-overlay
+/// resolution).
+#[test]
+fn us1_s3_right_press_on_scrim_dismisses_the_whole_overlay() {
+    run_us5_journey(|harness| {
+        open_board_card_context_menu(harness, 650.0, 200.0);
+        harness.driver.right_press_at(10.0, 450.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "the scrim's right press resolves the whole overlay (R-1)"
+        );
+    });
+}
+
+/// `us1_s1` (US-1/S1, AC-1 — the ruled route, Decision 26.6, #1902):
+/// a right-button DOWN on the parent's dead band fires the C-4(a)
+/// child-first route — ONLY the child closes, the parent stays open
+/// and armed. One leg per host family (the acceptance's per-host
+/// legs): the anchored host (the menu pair — the band's route is
+/// `menu-level-back()`) and the child panel (the editor pair's picker
+/// with its quick-list grandchild — the #1822 knob's dead space).
+#[test]
+fn us1_s1_right_press_on_parent_dead_band_closes_only_child() {
+    // 1. The anchored host: the band's right press closes only the
+    //    fly-out (level-back); the menu stays armed.
+    run_us5_journey(|harness| {
+        open_board_card_context_menu(harness, 650.0, 200.0);
+        harness.driver.click_by_label("Labels");
+        harness.driver.advance_time(0);
+        let labels_group = menu_active_group(harness);
+        assert!(labels_group >= 0, "typed precondition: the fly-out is open");
+        assert_disjoint_flyout(harness);
+        let (dx, dy) = root_deadspace_point(harness);
+        harness.driver.right_press_at(dx, dy);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            menu_active_group(harness),
+            -1,
+            "the band's right press closes ONLY the fly-out (level-back)"
+        );
+        assert!(
+            menu_open(harness),
+            "the parent stays open and armed: the right press never \
+             resolved the menu's own dismissal"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "closing the child dispatches nothing"
+        );
+    });
+
+    // 2. The child panel: the grandchild knob's dead space — the
+    //    right press on the picker's padding closes only the quick
+    //    list; the picker and the editor stay armed.
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "typed precondition: the picker child default-opens"
+        );
+        // Record the padding corner before the grandchild mounts
+        // (#1023) — the proven fall-through point, and with the knob
+        // armed the same corner is the picker's own dead space.
+        let (x, y) = picker_grid_origin(harness);
+        harness.driver.click_by_label("Quick times");
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::TimeFieldFacts>()
+                .get_open(),
+            "typed precondition: the quick-list grandchild is open"
+        );
+        harness.driver.right_press_at(x + 2.0, y + 2.0);
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window
+                    .global::<taskboard_ui_slint::TimeFieldFacts>()
+                    .get_open(),
+                "the band's right press closes ONLY the grandchild"
+            );
+            assert!(
+                window.get_task_model().date_picker_open,
+                "the picker survives its grandchild's dismissal"
+            );
+            assert!(window.get_task_model().due_open, "the editor stays armed");
+        }
+        assert!(
+            harness.engine.drain().is_empty(),
+            "closing the grandchild dispatches nothing"
+        );
+    });
+}
+
+/// `us1_s4` (US-1/S4, R-2/AC-3 — the pairing pin, Decision 26.6,
+/// #1902): the LEFT click on the dead band keeps its C-4(a) routing —
+/// closes only the child — and the same pixels answer the right press
+/// with the same outcome (both hands, one lesson: the pairing the fix
+/// exists for).
+#[test]
+fn us1_s4_left_click_on_dead_band_unchanged() {
+    run_us5_journey(|harness| {
+        open_board_card_context_menu(harness, 650.0, 200.0);
+        harness.driver.click_by_label("Labels");
+        harness.driver.advance_time(0);
+        let labels_group = menu_active_group(harness);
+        assert!(labels_group >= 0, "typed precondition: the fly-out is open");
+
+        // The LEFT click: the C-4(a) law, unchanged.
+        let (dx, dy) = root_deadspace_point(harness);
+        harness.driver.click_at(dx, dy);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            menu_active_group(harness),
+            -1,
+            "the left click keeps closing only the fly-out (R-2)"
+        );
+        assert!(
+            menu_open(harness),
+            "the parent stays armed under the left click"
+        );
+
+        // The same pixels, the right hand: the fly-out re-opens, the
+        // right press answers with the left hand's outcome.
+        harness.driver.click_by_label("Labels");
+        harness.driver.advance_time(0);
+        assert_eq!(
+            menu_active_group(harness),
+            labels_group,
+            "typed precondition: the fly-out is re-opened"
+        );
+        harness.driver.right_press_at(dx, dy);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            menu_active_group(harness),
+            -1,
+            "the right press answers with the left hand's outcome"
+        );
+        assert!(
+            menu_open(harness),
+            "the parent stays armed under both hands"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "either hand's child dismissal dispatches nothing"
+        );
+    });
+}
+
 /// The walk mask with the nested picker open (#1829, the operator's
 /// 2026-12-07 ruling — flipped from the stage-3 review's degenerate
 /// pin, #1254): the mask is armed by the `EditDate` flow alone (the
