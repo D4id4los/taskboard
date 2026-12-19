@@ -646,3 +646,26 @@ Decision table's format, numbers only as issued.
 | Decision 44 | #1993 | **Option a** — rename the mutation family `app-pdf` → `app-commands` plus a comment that app-core carries `src/pdf` (label only; no behaviour change; the accepted-pin line shifts are reported per AGENTS §5's mutants discipline). |
 | Decision 45 | #2000 | The issue joins the current wave (scheduled with the active habit round, not deferred to the unscheduled queue). |
 | Decision 46 | #2000 | **Option a** — a habit is removed with its board and restored by undo: the habit removal follows the board's cascade (the board's undo restores the habit with it). |
+
+## Rulings — operator session 2026-12-19, afternoon (Decisions 47–59)
+
+The Decision 26 wave's remaining five GUI chunks came back from their
+merge-held render review (PRs #2024, #2028, #2030, #2034, #2035), plus
+the questions the wave's stage-2 and stage-3 agents queued on their
+issues. Recorded in the Decision table's format, numbers as issued.
+
+| Decision | Ref | Ruling |
+|---|---|---|
+| Decision 47 | #1902 #1926 #1968 #1893 #1867 | **Renders accepted** — all five merge-held PRs are approved as rendered (#2024 right press closes the child; #2028 the chain yields to a focused toolbar segment; #2030 habit board picker; #2034 alarm window lists task rules with Done / Mute; #2035 always-on border on normal TextButtons, including the 9-golden re-baseline). Merged in that order, #2035 last. |
+| Decision 48 | #1968 | **Option a (as built)** — the closed habit Board field names the CURRENT board with its status ("Home renos (archived)"); the open list shows only the active alternatives. The sheet's option-B specimen (closed field naming the target) was a drawing shortcut, not intent. |
+| Decision 49 | #2026 | **Option a** — a habit whose current board was DELETED reads "Title (deleted)"; scheduled as a small follow-up (the `..._currently_pins_...` test flips with it). |
+| Decision 50 | #1893 | **Option a** — accepted: `timers occurrences` also lists task-anchored rule firings, each carrying `task_id` with `alarm_id: null`; alarm rows serialize byte-identically to before (pinned by test). Additive output, no wire change to existing rows. |
+| Decision 51 | #2033 | **Option a** — the compact button's blue rest colour beside the regular grey rest colour goes to a mockup-sheet design round in the NEXT design batch (stays `needs-design`). |
+| Decision 52 | #2031 | **Option a** — the alarm window's dark-1.0-only posture goes to a design round (follow the app palette and scale, or declare the fixed look deliberate); not fixed inside #1893. |
+| Decision 53 | #2032 | **Option a** — a committed settings golden with ENABLED normal buttons is added in a later settings chunk. |
+| Decision 54 | #2021 | **Option a** — the #1902 rule is extended to the modal dialog twin: a right press on the dialog's dead space is absorbed the same way; scheduled as a follow-up. |
+| Decision 55 | #2022 | **Option a** — the time-entries panel stays 440px wide; the overflow claim was disproved by measurement; nothing to change. |
+| Decision 56 | #701 | **Option b** — the roaming row's `local:` badge is shown in the same human form as the fleet value (not the raw comma-separated form); filed as a follow-up. |
+| Decision 57 | #701 | **Option a** — the focus-timing summary line carries NO lead-in label (as built, Decision 41). |
+| Decision 58 | #701 | **Option a** — the focused-key seam holds the value 12 after Adopt (as built). |
+| Decision 59 | #2011 #2027 | **Option a and a** — the `arm_next_wake` doc comment is tidied in a later cleanup (code correct); the switcher yield's missing modal belt (#2027) stays open until a focus-less dialog actually exists ("Right now, I do not foresee creating any dialogues that don't take focus"). |
