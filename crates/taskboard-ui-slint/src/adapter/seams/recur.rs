@@ -210,6 +210,9 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
     a.pause_draft = None;
     a.pause_start_draft = None;
     a.refresh_forced(&window);
+    // The disarm tail (#1801): the focused field's unmount fires no
+    // loss event, so the D20 reset + the focus handback run here.
+    a.settle_popover_disarm_facts(&window);
 
     });
     install_seam!(window: window.on_task_recur_resume_clicked, adapter: adapter; // slint: task-recur-resume-clicked
