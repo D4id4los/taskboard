@@ -15,7 +15,9 @@ use super::Notice;
 use super::settings_vm::to_stroke;
 use super::{FocusHandover, FocusOrigin, FocusSeam, MenuAnchor, OriginAnchor};
 use crate::actions::{ActionId, ContextId, REGISTRY};
-use crate::adapter::seams::{habit_open_entry, habit_undo_target, settle_date_editor};
+use crate::adapter::seams::{
+    close_switcher_flyout, habit_open_entry, habit_undo_target, settle_date_editor,
+};
 use crate::menu::MenuEntry;
 use crate::resolver::Resolution;
 use crate::router::{ActionRouter, DispatchOutcome, Mode, UiEffect};
@@ -1115,6 +1117,40 @@ impl Adapter {
         if keep != Some(IndependentPopover::HabitPause) && self.habit_pause_open {
             self.disarm_habit_pause(window);
             closed = true;
+        }
+        // The modal-takeover half (issue #1911; the OpenMenu arm's
+        // own law — "the menu is the modal context now: no tip or
+        // dropdown flyout survives the open", #813 z-order): the
+        // `keep: None` callers ARE the modal takeovers (the doc
+        // comment above), so a view-level dropdown flyout cannot
+        // survive beneath the mounting modal. The request-driven
+        // switcher flyout closes through its own funnel (the walk's
+        // exits' spelling — every fact resets); the class fact's
+        // write lands as the widget's close (dropdown.slint's
+        // fact-open leg), so the consumer's own dismissal routing
+        // runs. The capture-target child is NOT cleared here: it
+        // nests inside the capture modal (M3b B2d) whose lifecycle
+        // the sync pass owns (the capture-close clear), and the
+        // BeginCapture replace keeps the modal mounted — closing its
+        // child would change an accepted flow this issue never
+        // named. Joining `closed` hands the keyboard back exactly
+        // as a popover close does (a focused flyout panel unmounts
+        // with the focus inside it — the same known shape).
+        if keep.is_none() {
+            if window
+                .global::<crate::BoardBarFacts>()
+                .get_switcher_request()
+            {
+                close_switcher_flyout(window);
+                closed = true;
+            }
+            let dropdown = window.global::<crate::DropdownFacts>();
+            if dropdown.get_open()
+                && dropdown.get_consumer() != crate::DropdownConsumer::CaptureTarget
+            {
+                dropdown.set_open(false);
+                closed = true;
+            }
         }
         // The taken-over popover's panel unmounted with the keyboard
         // focus inside it (the runtime fires no loss event — the flow
