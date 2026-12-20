@@ -1863,8 +1863,9 @@ fn the_adapter_takeovers_close_the_named_hosts() {
 /// the operator's 2026-12-04 ruling: one independent overlay at a
 /// time, CLOSES-THE-OTHER everywhere, never refuse; the family's
 /// modal member extended by Decision 28, #1990 — the habit-history
-/// dialog's opener). Every opener of the independent popover family
-/// settles its armed siblings through the one funnel
+/// dialog's subject-resolved opener, joined by the palette's
+/// id-exact habit commit, #2006). Every opener of the independent
+/// popover family settles its armed siblings through the one funnel
 /// (`settle_sibling_popovers`, `sync.rs`), and the funnel disarms
 /// each of the three popovers through its existing dismissal funnel.
 /// This is the flipped stage-A absence scan: the behaviour halves are
@@ -1988,9 +1989,10 @@ fn the_independent_popover_openers_cross_close_their_siblings() {
     }
 
     // Decision 28 (#1990): the habit-history dialog joins the family —
-    // its ONE opener (the interpret arm's and the editor History-row
-    // seam's shared funnel) runs the settle before the dialog mounts,
-    // the export dialog's shape.
+    // its subject-resolved opener (the interpret arm's and the editor
+    // History-row seam's shared funnel) runs the settle before the
+    // dialog mounts, the export dialog's shape. #2006: the palette's
+    // id-exact habit commit joins through its own funnel below.
     let open_at = effects
         .text
         .find("pub(in crate::adapter) fn open_habit_history_from_subject")
@@ -2005,6 +2007,60 @@ fn the_independent_popover_openers_cross_close_their_siblings() {
     assert!(
         open_body.find("settle_sibling_popovers") < open_body.find("open_habit_history("),
         "the settle runs before the history dialog mounts"
+    );
+
+    // #2006 (clause 4's universal sentence — the palette route): the
+    // palette's habit commit is an independent opener — its
+    // id-parameterized settle funnel runs the family settle, and all
+    // three commit sites run the funnel BEFORE the jump (each site's
+    // ordering pin mirrors the sibling opener's above).
+    let target_settle_at = effects
+        .text
+        .find("fn settle_palette_target")
+        .expect("the palette jump's settle funnel exists");
+    let target_settle_block = block_after(&effects, target_settle_at);
+    assert!(
+        effects.text[target_settle_block.0..target_settle_block.1]
+            .contains("settle_sibling_popovers"),
+        "the palette jump's settle funnel runs the family settle"
+    );
+    let invoke_at = effects
+        .text
+        .find("fn apply_palette_invoke")
+        .expect("the palette invoke funnel exists");
+    let invoke_block = block_after(&effects, invoke_at);
+    let invoke_body = &effects.text[invoke_block.0..invoke_block.1];
+    assert!(
+        invoke_body.contains("settle_palette_target")
+            && invoke_body.find("settle_palette_target") < invoke_body.find(".palette_jump("),
+        "the invoke funnel settles before the jump"
+    );
+    let show_task_at = interpret
+        .text
+        .find("(Flow::Palette { .. }, UiEffect::ShowTask) =>")
+        .expect("the palette ShowTask interpret arm exists");
+    let show_task_arrow = interpret.text[show_task_at..]
+        .find("=>")
+        .map(|offset| show_task_at + offset)
+        .expect("the arm's fat arrow follows its pattern");
+    let show_task_block = block_after(&interpret, show_task_arrow);
+    let show_task_body = &interpret.text[show_task_block.0..show_task_block.1];
+    assert!(
+        show_task_body.contains("settle_palette_target")
+            && show_task_body.find("settle_palette_target") < show_task_body.find(".palette_jump("),
+        "the NavShowTask palette arm settles before the jump"
+    );
+    let board = blanked_rust("adapter/seams/board.rs");
+    let row_at = board
+        .text
+        .find("on_palette_row_activated")
+        .expect("the palette row-activation seam exists");
+    let row_block = block_after(&board, row_at);
+    let row_body = &board.text[row_block.0..row_block.1];
+    assert!(
+        row_body.contains("settle_palette_target")
+            && row_body.find("settle_palette_target") < row_body.find(".palette_jump("),
+        "the row-activation seam settles before the jump"
     );
 }
 
@@ -2120,7 +2176,10 @@ fn the_dialog_arming_heads_are_total_masks_excluding_the_chord_hosts() {
 /// NOT `ExclusiveByMask` because it is the OPENER's settle
 /// (`settle_sibling_popovers` inside `open_habit_history_from_subject`,
 /// whose membership and before-the-mount order the family scan pins)
-/// that forecloses the co-open.
+/// that forecloses the co-open. The palette's id-exact habit commit
+/// is the dialog's second route (#2006): it settles through
+/// `settle_palette_target` and mounts by id, outside this
+/// subject-chain basis.
 #[test]
 fn the_history_chord_route_is_chain_live_and_settled_by_the_opener() {
     // The pause editor arms no key mask: no scope arm reads it, no
@@ -2153,10 +2212,11 @@ fn the_history_chord_route_is_chain_live_and_settled_by_the_opener() {
         "the presets bind the history opener at ContextId::Today (the \
          chord resolves over a chain that retains Today)"
     );
-    // The arm routes through the settle-carrying ONE opener (the arm
-    // convention: no settle duplicated in the arm — both routes, the
-    // chord arm and the editor's History-row seam, converge on the
-    // funnel that owns the settle).
+    // The arm routes through the settle-carrying subject-resolved
+    // opener (the arm convention: no settle duplicated in the arm —
+    // the chord arm and the editor's History-row seam converge on the
+    // funnel that owns the settle; the palette's id-exact commit
+    // settles separately through `settle_palette_target`, #2006).
     let interpret = blanked_rust("adapter/interpret.rs");
     let arm_at = interpret
         .text

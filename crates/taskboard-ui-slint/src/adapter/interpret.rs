@@ -1330,9 +1330,11 @@ impl Adapter {
                     _ => 0,
                 };
                 match self.tables.palette.get(selected).copied() {
-                    Some(target) => self
-                        .view_state
-                        .palette_jump(&state, target, self.today_date()),
+                    Some(target) => {
+                        self.settle_palette_target(window, target);
+                        self.view_state
+                            .palette_jump(&state, target, self.today_date())
+                    }
                     None => self.view_state.close_palette(),
                 }
             }

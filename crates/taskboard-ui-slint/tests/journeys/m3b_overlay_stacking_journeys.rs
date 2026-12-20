@@ -21,6 +21,7 @@
 //! overlay hosts", the stage-A record — the law text lands in B4).
 
 use crate::board_drag_and_timers_journeys::{click_popover_label, click_popover_segment};
+use crate::habit_surface_journeys::{us7_habit_row_index, us7_open_palette};
 use crate::journeys_support::{
     click_field_centre, local_midnight, open_setter, press_preset, state_habit, walk_open,
     window_end_utc,
@@ -4095,5 +4096,253 @@ fn us5_s4_hamburger_flyout_keeps_left_placement() {
             "hamburger fly-out stays strictly left of the root panel"
         );
         dismiss_menu_outside(harness, "hamburger fly-out contrast pin");
+    });
+}
+
+// -- US-4: the palette habit commit settles the armed popovers (#2006) -
+
+/// The `us4_s6`/`us4_s7` family oracle (#2006): clause 4's three
+/// independent popovers all read disarmed — the complete family truth
+/// behind every leg below (the habit-history dialog's own mount bit is
+/// each leg's separate positive assert).
+fn assert_family_disarmed(harness: &Harness, what: &str) {
+    let window = harness.handle.window();
+    assert!(
+        !window.get_timer_setter_open(),
+        "{what}: the timer setter stays disarmed"
+    );
+    assert!(
+        !window.get_habits_quota_open(),
+        "{what}: the habit quota stays disarmed"
+    );
+    assert!(
+        !window.get_habits_pause_open(),
+        "{what}: the habit pause editor stays disarmed"
+    );
+}
+
+/// The `us4_s6` setter arm through its live route: the habit row's log
+/// click (the #1711 subject seed, the `us4_s3` shape) then the header
+/// button's real open.
+fn arm_setter_over_log_click(harness: &mut Harness) {
+    harness.handle.window().invoke_habits_log_clicked(0);
+    harness.driver.advance_time(0);
+    open_setter(harness);
+}
+
+/// The `us4_s6` commit's typed precondition: the "water" query's
+/// single hit (the fixture's only "water" entity) put the habit row
+/// under the palette cursor — the shape the Return and `NavShowTask`
+/// commits ride.
+fn assert_cursor_on_habit_row(harness: &Harness) {
+    let index = us7_habit_row_index(harness, "water");
+    assert_eq!(
+        harness.handle.window().get_palette_selected_index(),
+        i32::try_from(index).expect("row index"),
+        "the ranking put the habit row under the palette cursor"
+    );
+}
+
+/// The seam commit (`on_palette_row_activated`) on the query's habit
+/// row — the id-exact route the two `us4_s6`/`us4_s7` commits ride.
+fn commit_habit_row_by_seam(harness: &mut Harness) {
+    let row = us7_habit_row_index(harness, "water");
+    harness
+        .handle
+        .window()
+        .invoke_palette_row_activated(i32::try_from(row).expect("row index"));
+    harness.driver.advance_time(0);
+}
+
+/// `us4_s6` (#2006 — clause 4's universal sentence extended to the
+/// palette route): the palette's habit commit is an INDEPENDENT
+/// OPENER — the habit-history dialog mounts ALONE. Leg a arms the
+/// setter first and pins the palette's own `OpenPalette` settle live
+/// (the takeover that makes the co-open unreachable); then the three
+/// commit routes — the row seam, the Return invoke, the `NavShowTask`
+/// interpret arm — each mount the dialog with the family disarmed.
+/// The commit funnel itself (`settle_palette_target`) has NO
+/// behavioural test by design: the manufactured co-open (a family
+/// member armed under a held palette) is impossible and
+/// self-defeating (the plan's reachability record), so the funnel is
+/// the inventory scan's structural pin and these legs pin the routes'
+/// live exclusivity end-to-end.
+#[test]
+fn us4_s6_palette_habit_commit_mounts_the_dialog_alone() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        let escape = taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses");
+
+        // Leg a — the row seam (`on_palette_row_activated`): the
+        // setter armed through its real route closes when the palette
+        // opens (the `OpenPalette` takeover, pinned live here), the
+        // row click mounts the dialog alone, and Escape closes the
+        // dialog.
+        arm_setter_over_log_click(harness);
+        us7_open_palette(harness, "water");
+        assert!(
+            harness.handle.window().get_palette_open(),
+            "the palette opened over the armed tree"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the OpenPalette takeover closes the armed setter before \
+             the palette mounts"
+        );
+        commit_habit_row_by_seam(harness);
+        assert!(
+            harness.handle.window().get_habit_history_open(),
+            "the seam commit mounts the history dialog"
+        );
+        assert_family_disarmed(harness, "the seam commit");
+        harness.stroke(escape);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habit_history_open(),
+            "bare Escape reaches the dialog's own scope and closes it"
+        );
+
+        // Leg b — the Return invoke (`apply_palette_invoke`): the
+        // cursor rides the habit row, the Return stroke commits, the
+        // dialog mounts with the family disarmed.
+        arm_setter_over_log_click(harness);
+        us7_open_palette(harness, "water");
+        assert_cursor_on_habit_row(harness);
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habit_history_open(),
+            "the Return commit mounts the history dialog"
+        );
+        assert_family_disarmed(harness, "the Return commit");
+
+        // Leg c — the `NavShowTask` interpret arm: the dispatch
+        // commits the cursor's target, the dialog mounts, the palette
+        // flow ends, and the family stays disarmed.
+        us7_open_palette(harness, "water");
+        assert_cursor_on_habit_row(harness);
+        harness.handle.dispatch_action(ActionId::NavShowTask);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habit_history_open(),
+            "the NavShowTask commit mounts the history dialog"
+        );
+        assert!(
+            !harness.handle.window().get_palette_open(),
+            "the commit ended the palette flow"
+        );
+        assert_family_disarmed(harness, "the NavShowTask commit");
+    });
+}
+
+/// `us4_s7` (#2006 — the reachability pins that keep clause 4's
+/// palette-route row honest): while the palette holds, the family's
+/// arming routes are all blocked. The palette's mask chain
+/// (`[Palette, ViInsert, Global]`, `surfaces.rs`) carries no
+/// Today/Board binding, so every popover chord starves unresolved;
+/// the quota's own total mask blocks the palette chord itself; and
+/// the modal host's window-filling scrim eats the pointer before it
+/// can arm the setter. These are the settle's defensive arms' live
+/// basis — the manufactured co-open no harness carrier can produce.
+#[test]
+fn us4_s7_palette_holds_block_the_family_arming_routes() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // The chords starve: every Today/Board-bound popover chord
+        // dies unresolved over the held palette — the palette
+        // survives, the family never arms, and the commit still lands
+        // after the storm (the seam route, by row index).
+        us7_open_palette(harness, "water");
+        assert!(
+            harness.handle.window().get_palette_open(),
+            "the palette opened for the chord storm"
+        );
+        for chord in [
+            "Ctrl+Shift+y",
+            "Ctrl+Alt+q",
+            "Ctrl+Shift+g",
+            "Ctrl+Shift+h",
+            "Ctrl+Shift+i",
+        ] {
+            harness.stroke(taskboard_ui_slint::keymap::stroke::parse(chord).expect("chord parses"));
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_palette_open(),
+                "{chord} starves: the held palette survives"
+            );
+            assert_family_disarmed(harness, chord);
+        }
+        commit_habit_row_by_seam(harness);
+        assert!(
+            harness.handle.window().get_habit_history_open(),
+            "the commit still lands after the starved chords"
+        );
+        assert_family_disarmed(harness, "the post-storm commit");
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habit_history_open(),
+            "bare Escape reaches the dialog's own scope and closes it"
+        );
+
+        // The quota mask blocks the palette chord itself: the REAL
+        // `Ctrl+Shift+f` stroke (never the dispatched action —
+        // dispatching bypasses chord resolution and would sail
+        // through the mask) resolves over the armed quota's total
+        // mask to nothing, and the quota keeps the keyboard.
+        let quota_point = point_of(harness, "0/2");
+        harness.driver.click_at(quota_point.0, quota_point.1);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habits_quota_open(),
+            "the quota-phrase click armed the quota"
+        );
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+f").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_palette_open(),
+            "the palette chord never resolves over the armed quota \
+             (the total mask truncates the chain below HabitQuota)"
+        );
+        assert!(
+            harness.handle.window().get_habits_quota_open(),
+            "the quota keeps the keyboard"
+        );
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_quota_open(),
+            "the quota's mask head owns Escape and closes it"
+        );
+
+        // The scrim eats the pointer: the setter button's point,
+        // captured BEFORE any overlay (#1023), lands on the modal
+        // host's window-filling scrim while the palette holds — the
+        // palette dismisses and the setter never arms.
+        let setter_point = point_of(harness, "Set a timer");
+        us7_open_palette(harness, "water");
+        assert!(
+            harness.handle.window().get_palette_open(),
+            "the palette opened for the scrim leg"
+        );
+        harness.driver.click_at(setter_point.0, setter_point.1);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_palette_open(),
+            "the modal scrim's click dismisses the palette"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the pointer never arms the setter through the scrim"
+        );
     });
 }
