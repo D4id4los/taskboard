@@ -48,6 +48,21 @@ fn columns_layout_width(window: &ColumnsSeekProbe) -> f32 {
     elements[0].size().width
 }
 
+/// The columns viewport's window box — the Flickable element's own
+/// `(origin x, width)`. Its edges are the clip edges: mid-scroll the
+/// content severs exactly here, so the gutter law (#2052) reads this
+/// box, not the window's.
+fn columns_viewport_box(window: &ColumnsSeekProbe) -> (f32, f32) {
+    let elements = support::driver::find_all_by_id_on(window, "BoardLayout::columns-row");
+    assert_eq!(
+        elements.len(),
+        1,
+        "the columns viewport mounts exactly once"
+    );
+    let viewport = &elements[0];
+    (viewport.absolute_position().x, viewport.size().width)
+}
+
 /// Replaces the probe's column model with `widths` (the resize legs'
 /// geometry change — a model swap the layout pass folds on the next
 /// clock turn, the `changed content-width` re-clamp's trigger).
@@ -125,6 +140,7 @@ fn a_landing_in_a_clipped_column_seeks_the_row() {
 /// The law's fitting leg: three columns at 300 px each (900 summed,
 /// inside the 1000 px row) — a landing on any column moves nothing.
 #[test]
+#[allow(clippy::float_cmp)] // the no-dead-range identity is exact by design
 fn a_landing_in_the_fitting_regime_rearms_nothing() {
     run_probe(&[300.0, 300.0, 300.0], |window| {
         support::driver::advance_probe_clock(0);
@@ -135,10 +151,50 @@ fn a_landing_in_the_fitting_regime_rearms_nothing() {
         support::driver::advance_probe_clock(0);
 
         let x = columns_layout_window_x(window);
+        let (viewport_x, _) = columns_viewport_box(window);
         assert!(
-            x == 0.0,
-            "the fitting regime has no dead scroll range \
-             (columns window x = {x}, still at rest)"
+            x == viewport_x,
+            "the fitting regime has no dead scroll range: the layout box \
+             rides at the viewport origin \
+             (columns window x = {x}, viewport x = {viewport_x})"
+        );
+    });
+}
+
+/// The viewport's left gutter (#2052's rung): the Flickable insets
+/// off the window's left edge by one `Theme.space-3` (12 px at the
+/// probe's base scale; the suite's window-edge constants are
+/// hardcoded — `us76_s1`'s precedent) instead of carrying it as the
+/// scrolled row's `padding-left`, so a mid-scroll clip never severs
+/// content AT the window edge.
+#[test]
+fn the_columns_viewport_insets_off_the_left_window_edge() {
+    run_probe(&[500.0, 500.0, 500.0], |window| {
+        support::driver::advance_probe_clock(0);
+        let (viewport_x, _) = columns_viewport_box(window);
+        assert!(
+            viewport_x >= 12.0,
+            "the columns viewport carries the left gutter \
+             (viewport x = {viewport_x}, Theme.space-3 = 12 px)"
+        );
+    });
+}
+
+/// The viewport's right gutter (#1932 §3.1's decided rung, folded
+/// into the same arithmetic move): the Flickable's right edge stops
+/// one `Theme.space-3` short of the window's right edge (1000 px at
+/// the probe's base scale), so the overflow cut lands inside the
+/// window, behind a gutter band.
+#[test]
+fn the_columns_viewport_insets_off_the_right_window_edge() {
+    run_probe(&[500.0, 500.0, 500.0], |window| {
+        support::driver::advance_probe_clock(0);
+        let (viewport_x, viewport_width) = columns_viewport_box(window);
+        assert!(
+            viewport_x + viewport_width <= 1000.0 - 12.0,
+            "the columns viewport carries the right gutter \
+             (viewport right edge = {}, window = 1000 px)",
+            viewport_x + viewport_width
         );
     });
 }
@@ -178,6 +234,53 @@ fn first_column_content_left(window: &ColumnsSeekProbe) -> (f32, f32) {
     );
     let (position, size) = zones[0];
     (position.x, size.width)
+}
+
+/// The bug's live posture (#2052): mid-scroll, the left gutter stays
+/// put. The row's content rides left of the viewport origin (a real
+/// scrolled offset) while the viewport's own left edge — the clip
+/// origin — keeps its `Theme.space-3` inset, so a scrolled-out column
+/// severs at the gutter, never at the window edge.
+#[test]
+fn the_scrolled_columns_keep_the_left_gutter() {
+    run_probe(&[500.0, 500.0, 500.0], |window| {
+        support::driver::advance_probe_clock(0);
+        land_column(window, 2);
+        let (viewport_x, _) = columns_viewport_box(window);
+        let layout_x = columns_layout_window_x(window);
+        assert!(
+            layout_x < viewport_x,
+            "the landing really scrolled the row (layout box x = {layout_x}, \
+             viewport x = {viewport_x})"
+        );
+        assert!(
+            viewport_x >= 12.0,
+            "the left gutter is scroll-invariant: the clip origin stays \
+             inset (viewport x = {viewport_x}, Theme.space-3 = 12 px)"
+        );
+    });
+}
+
+/// The at-rest identity guard (#2052's proof obligation): the gutter
+/// ownership move (row padding → viewport inset) must leave every
+/// card's at-rest window origin exactly where it was — the first
+/// column's drop-zone renders at window x = 12 (the row's left frame;
+/// `Theme.space-3` at the probe's base scale). Any future edit that
+/// shifts the at-rest content origin turns this red.
+#[test]
+#[allow(clippy::float_cmp)] // the at-rest identity is exact by design
+fn the_columns_cards_keep_their_at_rest_origin() {
+    run_probe(&[500.0, 500.0, 500.0], |window| {
+        support::driver::advance_probe_clock(0);
+        let zones = drop_zone_rects(window);
+        assert!(!zones.is_empty(), "the columns render at rest");
+        let first_x = zones[0].0.x;
+        assert!(
+            first_x == 12.0,
+            "the first card keeps its at-rest window origin \
+             (first drop-zone x = {first_x})"
+        );
+    });
 }
 
 /// US-74/S1 (ruling 40a, #1365) — the leftward seek arm: after the
@@ -271,6 +374,7 @@ fn us74_s2_the_seek_is_a_minimal_shift_under_scroll() {
 /// rightmost content edge sits flush inside the viewport, and a
 /// shrink into the fitting regime pins the offset at 0.
 #[test]
+#[allow(clippy::float_cmp)] // the re-clamp identities are exact by design
 fn us75_s1_content_shrink_reclamps_the_offset_no_dead_space() {
     run_probe(&[500.0, 500.0, 500.0], |window| {
         support::driver::advance_probe_clock(0);
@@ -283,26 +387,32 @@ fn us75_s1_content_shrink_reclamps_the_offset_no_dead_space() {
 
         // Shrink the content to two columns: the offset re-clamps so
         // the rightmost content edge sits inside the viewport (the
-        // reachable range [view - content-width, 0]).
+        // reachable range [view - content-width, 0], viewport-relative).
         set_widths(window, &[500.0, 500.0]);
+        let (viewport_x, viewport_width) = columns_viewport_box(window);
         let x = columns_layout_window_x(window);
         let content_width = columns_layout_width(window);
         assert!(
-            x <= 0.0,
-            "the offset never scrolls past the left edge (x = {x})"
+            x <= viewport_x,
+            "the offset never scrolls past the viewport's left edge \
+             (x = {x}, viewport x = {viewport_x})"
         );
         assert!(
-            x >= 1000.0 - content_width,
+            x >= (viewport_x + viewport_width) - content_width,
             "no dead space right of the content: the offset stays within the \
-             reachable range (x = {x}, content width = {content_width})"
+             reachable range (x = {x}, content width = {content_width}, \
+             viewport x = {viewport_x}, viewport width = {viewport_width})"
         );
 
-        // Shrink into the fitting regime: the offset pins at 0.
+        // Shrink into the fitting regime: the offset pins at the
+        // viewport origin.
         set_widths(window, &[300.0]);
         let x = columns_layout_window_x(window);
+        let (viewport_x, _) = columns_viewport_box(window);
         assert!(
-            x == 0.0,
-            "the fitting regime pins the offset at 0 (x = {x})"
+            x == viewport_x,
+            "the fitting regime pins the offset at the viewport origin \
+             (x = {x}, viewport x = {viewport_x})"
         );
     });
 }
@@ -312,6 +422,7 @@ fn us75_s1_content_shrink_reclamps_the_offset_no_dead_space() {
 /// fitting regime clamps the scrolled offset to 0 (the symmetric
 /// twin of the shrink leg).
 #[test]
+#[allow(clippy::float_cmp)] // the re-clamp identity is exact by design
 fn us75_s2_viewport_growth_reclamps_toward_zero() {
     run_probe(&[500.0, 500.0, 500.0], |window| {
         support::driver::advance_probe_clock(0);
@@ -321,15 +432,18 @@ fn us75_s2_viewport_growth_reclamps_toward_zero() {
             "the row scrolled right"
         );
 
-        // Widen the window past the content: the offset re-clamps to 0.
+        // Widen the window past the content: the offset re-clamps to
+        // the viewport origin.
         window
             .window()
             .set_size(slint::LogicalSize::new(1600.0, 900.0));
         support::driver::advance_probe_clock(0);
         let x = columns_layout_window_x(window);
+        let (viewport_x, _) = columns_viewport_box(window);
         assert!(
-            x == 0.0,
-            "the grown viewport re-clamps the offset to 0 (x = {x})"
+            x == viewport_x,
+            "the grown viewport re-clamps the offset to the viewport origin \
+             (x = {x}, viewport x = {viewport_x})"
         );
     });
 }

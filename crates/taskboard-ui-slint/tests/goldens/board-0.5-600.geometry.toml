@@ -3,7 +3,7 @@ name = "board-0.5-600"
 axes = { scale = 0.5, width = 600, height = 900 }
 window = { logical-width = 1200.0, logical-height = 1800.0 }
 reachable = true
-capture = "2026-12-14"
+capture = "2026-12-20"
 
 [[element]]
 id = ""

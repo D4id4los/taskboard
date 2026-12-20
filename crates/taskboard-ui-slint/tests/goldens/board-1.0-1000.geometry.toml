@@ -3,7 +3,7 @@ name = "board-1.0-1000"
 axes = { scale = 1.0, width = 1000, height = 900 }
 window = { logical-width = 1000.0, logical-height = 900.0 }
 reachable = true
-capture = "2026-12-14"
+capture = "2026-12-20"
 
 [[element]]
 id = ""
@@ -163,6 +163,14 @@ label = ""
 role = "None"
 type = "GhostOpener"
 rect = { x = 20.000, y = 817.000, w = 908.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::columns-row"
+label = ""
+role = "None"
+type = "Flickable"
+rect = { x = 12.000, y = 112.000, w = 976.000, h = 765.000 }
 opacity = 1.000
 
 [[element]]
