@@ -347,6 +347,17 @@ impl Harness {
             .get_text_focus_count()
     }
 
+    /// The `EditingFacts` activation-focus count (the reservation's
+    /// census — the walked-to stops' pick/commit deferral consults it;
+    /// the disarm funnel's re-baseline is pinned against a stuck
+    /// count deferring every later bare Return/Space).
+    pub fn activation_focus_count(&self) -> i32 {
+        self.handle
+            .window()
+            .global::<taskboard_ui_slint::EditingFacts>()
+            .get_activation_focus_count()
+    }
+
     /// The board's card counts per column.
     pub fn board_shape(&self) -> Vec<usize> {
         let stacks = self.handle.window().get_board_model().stacks;

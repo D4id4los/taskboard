@@ -1505,7 +1505,10 @@ export component AppWindow inherits Window {
                 viewport-width: root.width;
                 viewport-floor: status.y;
                 panel-preferred-width: Theme.panel-width-narrow;
-                walk-stops: 1;
+                // The panel owns the extent law (#854, #2090): the
+                // walk-stops count binds the panel's own computed
+                // `watch-extent` (the presets ladder + the row stops).
+                walk-stops: timer-setter-panel.watch-extent;
                 dismissed => {
                     if (timer-setter-panel.quick-open) {
                         TimeFieldFacts.open = false;

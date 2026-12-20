@@ -23,7 +23,7 @@
 use crate::board_drag_and_timers_journeys::{click_popover_label, click_popover_segment};
 use crate::habit_surface_journeys::{us7_habit_row_index, us7_open_palette};
 use crate::journeys_support::{
-    click_field_centre, local_midnight, open_setter, press_preset, state_habit, walk_open,
+    click_field_centre, local_midnight, open_setter, press_preset, state_habit, tab_to, walk_open,
     window_end_utc,
 };
 use crate::support;
@@ -1051,6 +1051,69 @@ fn us4_s1_own_escape_dismissal_returns_the_keyboard() {
         assert!(
             !menu_open(harness),
             "bare Escape closes the menu (the contrast tail)"
+        );
+    });
+}
+
+/// `us4_s1`, the walked-stop variant (#2090's stage-3 addition): the
+/// setter's own Escape dismisses WHILE a walked-to activation stop
+/// (the commit) holds focus — the panel's unmount fires no loss
+/// event, so the disarm funnel's settle owes BOTH halves: the D20
+/// counts re-baseline (a stuck activation count would defer EVERY
+/// later bare Return/Space — the #2065 face) and the keyboard comes
+/// back (#1821's face, riding the funnel since #2090 moved the
+/// Escape arm's inline hand-back into it).
+#[test]
+fn us4_s1_escape_from_a_walked_stop_rebaselines_the_census() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+
+        // The walk reaches the commit stop — an activation-census
+        // member, so the count climbs.
+        tab_to(harness, "Set timer");
+        assert_eq!(
+            harness.activation_focus_count(),
+            1,
+            "the walked-to commit is the one counted stop"
+        );
+
+        // The own Escape dismisses it with the stop focused.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the own Escape dismissed the setter"
+        );
+
+        // The funnel's settle re-baselined both counts: the activation
+        // count did NOT stick at 1 (the unmount fired no loss event —
+        // only the reset could clear it), and the text count stayed
+        // re-baselined with it.
+        assert_eq!(
+            harness.activation_focus_count(),
+            0,
+            "the disarm settle re-baselined the activation count"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the disarm settle re-baselined the text count"
+        );
+
+        // The keyboard survived: the menu chord resolves right after
+        // the walked-stop dismissal (the #1821 face).
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            menu_open(harness),
+            "the menu chord resolves right after the walked-stop Escape"
         );
     });
 }

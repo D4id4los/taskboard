@@ -3,7 +3,7 @@
 //! Pointer drag/slop/cancel, kiosk rotation, stack/title create and click-out, timers form and placement, journal ledger, break rules, and timer setter popover journeys.
 
 use crate::journeys_support::{
-    current_view, journal_ledger_state, keyboard, open_setter, rotation_settings,
+    current_view, journal_ledger_state, keyboard, open_setter, rotation_settings, tab_to,
     today_section_counts,
 };
 use crate::support;
@@ -2001,6 +2001,77 @@ fn the_setter_wipe_reseeds_the_echoed_indices() {
             harness.handle.window().get_timer_setter_preset_index(),
             0,
             "the fresh open reseeded the preset echo"
+        );
+    });
+}
+
+/// #2090 — the setter's keyboard walk reaches the commit stop, and
+/// bare Return on the walked-to commit commits: from the focused
+/// label field the bare Tab walk rides the panel's declared order
+/// (presets → label → time row → day → insistence → commit), lands on
+/// the "Set timer" stop, and its Return fires the one
+/// `CreateAdhocAlarm` through the existing seam — the commit row's
+/// advertised `Return` hint, realized for the keyboard. Typed
+/// outcomes only; keyboard strokes only after the setup clicks.
+#[test]
+fn the_setter_walk_reaches_the_commit_stop_and_return_commits() {
+    let (_fixture, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::ViewToday);
+        harness.driver.advance_time(0);
+        open_setter(&mut *harness);
+        click_popover_segment(&mut *harness, "5m");
+        click_popover_label(&mut *harness);
+        harness.type_text("Tea");
+
+        // The walk: bare Tab steps the panel's declared order to the
+        // commit stop (the walk's established address contract — the
+        // focused accessible label).
+        tab_to(&mut *harness, "Set timer");
+
+        // The walked-to commit's bare Return commits and closes.
+        harness.stroke(parse("Return").expect("Return"));
+        harness.driver.advance_time(0);
+        let drained = harness.engine.drain();
+        assert_eq!(drained.len(), 1, "exactly the create dispatched");
+        assert!(
+            matches!(drained.as_slice(), [StateCommand::CreateAdhocAlarm { .. }]),
+            "the commit dispatched the create, got {drained:?}"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the commit closed the panel"
+        );
+    });
+}
+
+/// #2090 — the walk's segment pick: from the panel's open grab the
+/// bare Tab walk reaches the quick-preset segments (every segment a
+/// tab stop, the segmented grammar), and bare Return on the walked-to
+/// segment picks it — the two-way mirror echoes the index, and a pick
+/// is not a commit (the panel stays open). Typed outcomes only.
+#[test]
+fn the_setter_presets_pick_on_bare_return_from_the_walk() {
+    let (_fixture, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::ViewToday);
+        harness.driver.advance_time(0);
+        open_setter(&mut *harness);
+
+        // The walk from the panel scope reaches the "5m" segment.
+        tab_to(&mut *harness, "5m");
+
+        // Bare Return picks the focused segment.
+        harness.stroke(parse("Return").expect("Return"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_timer_setter_preset_index(),
+            1,
+            "the walked-to segment's Return picked the 5m preset"
+        );
+        assert!(
+            harness.handle.window().get_timer_setter_open(),
+            "a pick is not a commit — the panel stays open"
         );
     });
 }

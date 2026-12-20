@@ -335,11 +335,28 @@ fn us2_s1_tab_wraps_inside_the_masked_context() {
     });
 }
 
-/// US-2/AC-2 (the degenerate wrap): the timer setter's host holds a
-/// single walk stop — Tab stays on it (the walk never leaks to the
-/// view beneath the setter panel).
+/// US-2/AC-2 (the walk never leaks, #2090's restated shape; the
+/// stage-3 review's full-ladder strengthening): the setter's masked
+/// walk stays inside the panel — EVERY one of the panel's declared
+/// stops is visited in the declared order (scope → the presets'
+/// segments → the label field → the time row's four stops → the day
+/// pair → the insistence pair → the commit), each landing asserted
+/// to be exactly that stop (the typed label for the controls; the
+/// D20 text-focus count + the walk cursor for the two fields, whose
+/// focused inner `TextInput` publishes no a11y label), and the walk
+/// wraps back onto the panel scope at the list's end. A stop skipped,
+/// re-parked on the scope, or dropped to the view beneath the panel
+/// fails here — the containment property is the contract. The former
+/// pin in this seat (`walk-stops: 1` stays forever) was the #2090
+/// defect's own shape — the degenerate clamp pinned every walked Tab
+/// on the scope and the commit stop was unreachable — so the pin
+/// rides the fix.
 #[test]
-fn us2_s2_single_control_context_degenerates_to_stay() {
+fn us2_s2_the_setter_walk_stays_inside_the_panel() {
+    fn step_tab(harness: &mut Harness) {
+        harness.stroke(parse("Tab").expect("tab"));
+        harness.driver.advance_time(0);
+    }
     let (_fixture, state) = fixture::journey_state();
     support::harness::run_journey(state, move |harness| {
         harness.handle.window().invoke_timers_setter_opened();
@@ -348,16 +365,134 @@ fn us2_s2_single_control_context_degenerates_to_stay() {
             focused_carries(&*harness, "setter-scope"),
             "the setter opened on its scope"
         );
-        harness.stroke(parse("Tab").expect("tab"));
-        harness.driver.advance_time(0);
         let (armed, extent, _) = mask_facts(&*harness);
         assert!(
-            armed && extent == 1,
-            "the armed host pushed the degenerate extent"
+            armed && extent == 16,
+            "the armed host pushed the panel's own extent (the default ladder + 11)"
         );
+
+        // The presets' segments, stops 1..=5, in the pushed ladder's
+        // order.
+        for (stop, label) in [1, 2, 3, 4, 5]
+            .into_iter()
+            .zip(["1m", "5m", "10m", "25m", "1h"])
+        {
+            step_tab(&mut *harness);
+            assert_eq!(
+                harness.driver.focused_label().as_deref(),
+                Some(label),
+                "stop {stop} is the {label:?} preset segment"
+            );
+            assert_eq!(
+                mask_facts(&*harness).2,
+                stop,
+                "the cursor followed onto stop {stop}"
+            );
+        }
+        // The label field, stop 6: the focused inner TextInput
+        // publishes no a11y label, so the D20 text focus and the walk
+        // cursor carry the assert.
+        step_tab(&mut *harness);
+        assert_eq!(harness.text_focus_count(), 1, "stop 6 is the label field");
+        assert_eq!(
+            mask_facts(&*harness).2,
+            6,
+            "the cursor sat on the label field"
+        );
+        // The time row's input, stop 7 (the same field oracle).
+        step_tab(&mut *harness);
+        assert_eq!(harness.text_focus_count(), 1, "stop 7 is the time input");
+        assert_eq!(
+            mask_facts(&*harness).2,
+            7,
+            "the cursor sat on the time input"
+        );
+        // The row buttons, the day pair, the insistence pair and the
+        // commit — stops 8..=15.
+        let tail = [
+            (8, "Step time back"),
+            (9, "Step time forward"),
+            (10, "Quick times"),
+            (11, "Today"),
+            (12, "Tomorrow"),
+            (13, "Normal"),
+            (14, "Alarm"),
+            (15, "Set timer"),
+        ];
+        for (stop, label) in tail {
+            step_tab(&mut *harness);
+            assert_eq!(
+                harness.driver.focused_label().as_deref(),
+                Some(label),
+                "stop {stop} is {label:?}"
+            );
+            assert_eq!(
+                mask_facts(&*harness).2,
+                stop,
+                "the cursor followed onto stop {stop}"
+            );
+        }
+        // The list's end wraps back onto the panel scope (16 % 16).
+        step_tab(&mut *harness);
         assert!(
             focused_carries(&*harness, "setter-scope"),
-            "the walk stayed on the single stop"
+            "the walk wrapped back onto the panel scope"
+        );
+        assert_eq!(
+            mask_facts(&*harness).2,
+            0,
+            "the cursor wrapped with the scope"
+        );
+    });
+}
+
+/// US-2/AC-2's backwards face (#2090; the stage-3 review's addition —
+/// the family held no backwards pin over the setter): Shift+Tab from
+/// the panel scope wraps onto the walk's LAST stop (the commit), and
+/// the next Shift+Tab steps back onto the insistence pair's last
+/// segment. The arm's shift bit is the direction — flipping it walks
+/// forward instead and fails the first assert.
+#[test]
+fn us2_s2_shift_tab_wraps_backwards_onto_the_commit_stop() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.handle.window().invoke_timers_setter_opened();
+        harness.driver.advance_time(0);
+        assert!(
+            focused_carries(&*harness, "setter-scope"),
+            "the setter opened on its scope"
+        );
+        let (armed, extent, _) = mask_facts(&*harness);
+        assert!(
+            armed && extent == 16,
+            "the armed host pushed the panel's own extent"
+        );
+        // Shift+Tab from the scope wraps backwards onto the commit.
+        harness.stroke(parse("Shift+Tab").expect("shift+tab"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Set timer"),
+            "the backwards walk wrapped onto the commit stop"
+        );
+        assert_eq!(
+            mask_facts(&*harness).2,
+            15,
+            "the cursor wrapped to the last stop"
+        );
+        // The next Shift+Tab steps back onto the insistence pair's
+        // last segment.
+        harness.stroke(parse("Shift+Tab").expect("shift+tab"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Alarm"),
+            "the backwards walk stepped onto the insistence pair's last segment"
+        );
+        assert_eq!(
+            mask_facts(&*harness).2,
+            14,
+            "the cursor stepped back a stop"
         );
     });
 }

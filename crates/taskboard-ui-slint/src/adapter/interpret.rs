@@ -1423,20 +1423,20 @@ impl Adapter {
         // [`Self::control_walk_step`] function states the whole walk
         // half of the stop ladder, and the tail consumes its verdict
         // once (the old double `directional_control_step` call is
-        // gone).
+        // gone). #2090: the clamp step itself is the shared
+        // `mask_walk_next` verdict, and the push crosses through the
+        // one [`Self::dispatch_mask_focus`] site — the setter's Tab
+        // arm hands its verdict to the same method, so the clamp and
+        // its dispatch can never fork.
         if let Some(backwards) = self.control_walk_step(&state, effect) {
             if self.mask_armed(window) {
                 let facts = window.global::<crate::MaskWalkFacts>();
-                let extent = facts.get_extent();
-                let cursor = facts.get_cursor();
-                let next = if extent <= 1 {
-                    0
-                } else if backwards {
-                    (cursor + extent - 1) % extent
-                } else {
-                    (cursor + 1) % extent
-                };
-                window.invoke_mask_focus(next);
+                let next = crate::keyscope::mask_walk_next(
+                    facts.get_extent(),
+                    facts.get_cursor(),
+                    backwards,
+                );
+                Self::dispatch_mask_focus(window, next);
             } else {
                 let flag = self.walk_reentry.clone();
                 Self::dispatch_traversal(window, &flag, backwards, &self.walk_timer);
@@ -1447,6 +1447,16 @@ impl Adapter {
         if matches!(effect, UiEffect::ScrollUp | UiEffect::ScrollDown) {
             self.push_scroll_page_hint(window, effect == UiEffect::ScrollDown);
         }
+    }
+
+    /// The mask walk's one push site (`mask_focus`'s exactly-once
+    /// inventory law): the clamped stop crosses to the mounted host
+    /// through this method alone — the interpret walk tail and the
+    /// timer setter's Tab arm (#2090) both hand their
+    /// `mask_walk_next` verdict here, so the clamp's dispatch can
+    /// never fork.
+    pub(in crate::adapter) fn dispatch_mask_focus(window: &AppWindow, next: i32) {
+        window.invoke_mask_focus(next);
     }
 
     /// The scroll actions' container resolution (round-3 D26): the
