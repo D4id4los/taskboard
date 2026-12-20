@@ -184,11 +184,22 @@ cause.** The cause owns in the composition markup
 its own list-face twin carries. `5db87ff18` is the on-record
 precedent: the identical disease on the list face, fixed by seeding
 the height at init, with the law sentence for why `changed` alone
-never lands. The fix is one line plus its law comment; it is
-behavior-neutral in the rendered app (the `changed` edge keeps
-overwriting the mirror there; the seed only front-loads what the
-first frame delivered late) and heals the journey tier
-deterministically.
+never lands. The fix is one line plus its law comment; it heals the
+journey tier deterministically. **Stage-3 correction of the
+rendered-app claim (2026-12-20):** the fix is NOT behavior-neutral in
+the rendered app — a `.slint` `changed` callback compiles to
+`change_tracker_init_erased`, which wires the non-delayed
+`ChangeTracker::init` (`i-slint-core` 1.18.1
+`generator/rust.rs:1725-1738`, `properties/erased_bindings.rs:141`),
+and that `init` stores the first evaluation WITHOUT notifying
+(`properties/change_tracker.rs:104,201-209`): the mount-time preferred
+height never fires the mirror on ANY backend, so the panel stays at
+the degenerate space-1 rect for the whole form session until a
+content change re-evaluates `preferred-height` to a different value
+(probe round 7's never-landing snapshot agrees). §6's pixel account
+below is the operator-facing one; #2023 itself was filed from real
+usage. The `changed` edge still corrects later genuine
+preferred-height changes in the rendered app.
 
 Validated by probe round 8 (the seed applied as a throwaway edit,
 then reverted — never committed): the deadspace reads
@@ -204,9 +215,14 @@ gap (accepted, matching the `5db87ff18` precedent's semantics): the
 dead space BELOW the seeded height still overhangs until a render.
 
 Real-app exposure note (honest scoping): with the panel collapsed,
-the visible pixels are identical (clip-free overflow), so the
-shipped app's only exposure is hit-testing against the collapsed
-rect while the face is open — the dead-space absorb law (the C-4(a)
+the form's FIELD pixels are identical (clip-free overflow), but the
+panel's own backdrop and geometry are not — only the 4 px sliver
+paints `Theme.surface-raised` (the padding/gap areas over the rest of
+the form leak the detail backdrop; §6) and the placement law's
+upward re-clamp never engages against the 4 px overlay-height
+(`anchored-overlay.slint:140-147`), so the collapsed rect's exposure
+is hit-testing AND the backdrop/placement deltas while the face is
+open — the dead-space absorb law (the C-4(a)
 default: an absorbed click must dispatch nothing) mis-routes to the
 underlay ladder for real pointer clicks whenever the height mirror
 has not landed on the current mount. The seed makes the height
