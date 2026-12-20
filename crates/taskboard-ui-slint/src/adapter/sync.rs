@@ -1044,8 +1044,10 @@ impl Adapter {
 
     /// The pause-commit draft gates' shared typed notice (the
     /// quota-validity posture): one arm, pushed; the editor stays
-    /// open — the refusal is not a dismissal.
-    fn arm_pause_draft_notice(&mut self, window: &AppWindow) {
+    /// open — the refusal is not a dismissal. `pub(in crate::adapter)`
+    /// so both commit seams (#1973's recur twin included) call it —
+    /// the same visibility [`Self::stage_pause_start`] carries.
+    pub(in crate::adapter) fn arm_pause_draft_notice(&mut self, window: &AppWindow) {
         self.notice = Some(Notice {
             text: crate::presentation::habit_pause_invalid_phrase(),
             until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,

@@ -676,3 +676,156 @@ fn the_series_picker_routes_the_staged_start() {
         }
     });
 }
+
+/// The series picker's through-date draft gate (#1973, the habit
+/// twin's US-2/S2 posture): committing a through-date before today
+/// refuses typed at the picker — the notice arms, the editor stays
+/// open with the draft intact, nothing dispatches. The gap this
+/// closes: the accept used to close the editor and route
+/// `PauseSeries` into the fire-and-forget command lane, where the
+/// engine's `InvalidPauseSpan` refusal was never seen.
+#[test]
+fn the_series_pause_past_through_refuses_and_holds_the_editor_open() {
+    let (fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    let task = fx.task0;
+    let recur = taskboard_domain::RecurRule {
+        series: taskboard_domain::SeriesId::from_uuid(uuid::Uuid::now_v7()),
+        anchor: pinned_today(),
+        pattern: taskboard_domain::RecurPattern::Daily {
+            every: taskboard_domain::EveryDays::new(1).expect("1 is a valid interval"),
+        },
+        bound: taskboard_domain::RecurBound::None,
+        continued_from: None,
+        paused_until: None,
+        pause_span: None,
+    };
+    let mut row = state.tasks.get(&task).expect("fixture task").clone();
+    row.recur = Some(recur);
+    state.tasks.insert(task, row);
+    let settings = UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        ..UiSettings::default()
+    };
+    support::harness::run_journey_with_settings(state, settings, move |harness| {
+        // The task-detail mount (the staged-start leg's recipe).
+        harness
+            .handle
+            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
+        harness
+            .handle
+            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFirstItem);
+        harness
+            .handle
+            .dispatch_action(taskboard_ui_slint::actions::ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            window.invoke_task_recur_pause_asked();
+            harness.driver.advance_time(0);
+            assert!(
+                window.get_task_model().recur_pause_open,
+                "the editor mounted"
+            );
+            // The STARTS field stays untouched (the empty field plans
+            // today); the typed through-date is yesterday.
+            let through = pinned_today() - chrono::Duration::days(1);
+            window.invoke_task_recur_pause_accepted(through.to_string().into());
+            harness.driver.advance_time(0);
+        }
+        harness.assert_commands(&[]);
+        let window = harness.handle.window();
+        assert!(
+            window.get_task_model().recur_pause_open,
+            "the editor stays open with the draft intact"
+        );
+        assert!(
+            window.get_notice_visible(),
+            "the typed past-through refusal surfaced"
+        );
+    });
+}
+
+/// The gate's contrast pin (#1973): a future through-date commits
+/// exactly as before — the default-start span (the empty STARTS field
+/// plans today) dispatches and the editor closes. Stated as a pin so
+/// a future tightening of the gate cannot silently narrow the legal
+/// path (green on the unchanged tree by design — it pins today's
+/// accept shape, it is not a red demonstration).
+#[test]
+fn the_series_pause_future_through_still_dispatches_and_closes() {
+    let (fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    let task = fx.task0;
+    let recur = taskboard_domain::RecurRule {
+        series: taskboard_domain::SeriesId::from_uuid(uuid::Uuid::now_v7()),
+        anchor: pinned_today(),
+        pattern: taskboard_domain::RecurPattern::Daily {
+            every: taskboard_domain::EveryDays::new(1).expect("1 is a valid interval"),
+        },
+        bound: taskboard_domain::RecurBound::None,
+        continued_from: None,
+        paused_until: None,
+        pause_span: None,
+    };
+    let mut row = state.tasks.get(&task).expect("fixture task").clone();
+    row.recur = Some(recur);
+    state.tasks.insert(task, row);
+    let settings = UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        ..UiSettings::default()
+    };
+    support::harness::run_journey_with_settings(state, settings, move |harness| {
+        // The task-detail mount (the staged-start leg's recipe).
+        harness
+            .handle
+            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
+        harness
+            .handle
+            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFirstItem);
+        harness
+            .handle
+            .dispatch_action(taskboard_ui_slint::actions::ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        window.invoke_task_recur_pause_asked();
+        harness.driver.advance_time(0);
+        assert!(
+            window.get_task_model().recur_pause_open,
+            "the editor mounted"
+        );
+        // The STARTS field stays untouched (the empty field plans
+        // today); the typed through-date is nine days out.
+        let through = pinned_today() + chrono::Duration::days(9);
+        window.invoke_task_recur_pause_accepted(through.to_string().into());
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [
+                StateCommand::PauseSeries {
+                    pause: Some(pause), ..
+                },
+            ] => {
+                assert_eq!(
+                    pause.from,
+                    day_open(pinned_today()),
+                    "the empty STARTS field plans today's window open"
+                );
+                assert_eq!(
+                    pause.until,
+                    day_open(through.succ_opt().expect("the day after the through-date")),
+                    "the span's end is the morning after the through-day"
+                );
+            }
+            other => panic!("the commit routes the exact span, got {other:?}"),
+        }
+        // The editor's close lands on the pushed model with the
+        // engine's round-trip (the commit seam drops the flag, the
+        // apply's refresh pushes it) — settle is the harness's
+        // deterministic stand-in for that round-trip (the us6_s4
+        // shape).
+        harness.engine.settle(&harness.handle);
+        let window = harness.handle.window();
+        assert!(
+            !window.get_task_model().recur_pause_open,
+            "the editor closes on accept"
+        );
+    });
+}

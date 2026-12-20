@@ -187,6 +187,18 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
     let Ok(staged) = a.stage_pause_start(&window, stored_span.as_ref()) else {
         return;
     };
+    // The THROUGH draft gate (#1973, the habit twin's posture at
+    // `seams/habit.rs`): a through-date before today covers nothing
+    // and would mint `until <= from` — the engine's
+    // `InvalidPauseSpan` — into a fire-and-forget lane where the
+    // refusal is never seen. Refused typed here: the notice arms, the
+    // editor stays open with the draft intact, and the planner still
+    // validates (the engine remains the authority).
+    if !crate::presentation::pause_through_draft_legal(date, a.calendar().today(a.day_ctx().now))
+    {
+        a.arm_pause_draft_notice(&window);
+        return;
+    }
     a.pause_draft = Some(date);
     a.pause_start_draft = staged;
     a.recur_pause_open = false;
