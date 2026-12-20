@@ -36,6 +36,20 @@ pub(in crate::adapter) fn install_picker_grid_seam(
     });
 }
 
+/// #2045's click-arm gate: the settle funnel's only click-path entry
+/// is the date field's own focus loss (the composition's `focus-lost`
+/// seam), so a click arm guards a real settle-skip iff its grab can
+/// take the field's focus — the read sees the PRE-GRAB mirror (the
+/// funnel is deferred after the seam, the D-3.4 ordering the design
+/// already relies on). An ungated arm whose grab fires no funnel
+/// strands the one-shot latch and swallows the NEXT genuine settle
+/// once (#2045).
+fn click_grab_can_fire_funnel(window: &AppWindow) -> bool {
+    window
+        .global::<crate::DateEditorFacts>()
+        .get_field_focused()
+}
+
 #[allow(clippy::too_many_lines)] // the r2 D25 seam family, kept flat
 pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefCell<Adapter>>) {
     install_seam!(window: window.on_task_due_edit_opened, adapter: adapter; // slint: task-due-edit-opened
@@ -122,9 +136,16 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     // click-armed, idle, the text field keeps focus).
     // Both arms set the steal latch; the take decides the arm.
     let mut picker_was_open = false;
+    // The gate reads the pre-grab mirror before any state move: both
+    // arms arm iff the field held focus at the click — an arm whose
+    // grab fires no funnel strands the one-shot latch and swallows
+    // the NEXT genuine settle once (#2045).
+    let grab_can_fire_funnel = click_grab_can_fire_funnel(&window);
     if let Some(editor) = a.view_state.date_editor_mut() {
         picker_was_open = editor.picker.take().is_some();
-        editor.focus_steal = true;
+        if grab_can_fire_funnel {
+            editor.focus_steal = true;
+        }
     }
     if picker_was_open {
         // The close arm kills the picker's quick list with it (M3b
@@ -159,6 +180,7 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     // fires no funnel and swallowed the NEXT genuine settle).
     if let Some(editor) = a.view_state.date_editor_mut()
         && editor.picker.is_some()
+        && click_grab_can_fire_funnel(&window)
     {
         editor.focus_steal = true;
     }
@@ -190,7 +212,13 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     // journey us2_s1's oracle).
     // slint: task-date-time-field-armed
     install_seam!(window: window.on_task_date_time_field_armed, adapter: adapter;
-    bind mut (a, window), args (), {        if let Some(editor) = a.view_state.date_editor_mut() {
+    bind mut (a, window), args (), {        // The gate (#2045): the arm guards the funnel skip iff the
+    // grab can take the field's focus; an ungated arm whose grab
+    // fires no funnel strands the one-shot latch and swallows the
+    // NEXT genuine settle once.
+    if click_grab_can_fire_funnel(&window)
+        && let Some(editor) = a.view_state.date_editor_mut()
+    {
         editor.focus_steal = true;
     }
     a.refresh_forced(&window);
@@ -224,7 +252,15 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     // record — an init grab alone does not take).
     install_seam!(window: window.on_task_date_quick_toggled, adapter: adapter; // slint: task-date-quick-toggled
     bind mut (a, window), args (), {        if let Some(editor) = a.view_state.date_editor_mut() {
-        editor.focus_steal = true;
+        // The gate (#2045): the arm guards the funnel skip iff the
+        // grab can take the field's focus; an ungated arm whose grab
+        // fires no funnel strands the one-shot latch and swallows the
+        // NEXT genuine settle once. The filter's disarm below is the
+        // quick list's own open contract (round-5 F8), not the
+        // latch — it stays unconditional.
+        if click_grab_can_fire_funnel(&window) {
+            editor.focus_steal = true;
+        }
         editor.time_filter_armed = false;
     }
     a.refresh_forced(&window);

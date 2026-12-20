@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The date editor unit's field-focus mirror (#2045): whether the
+// editor's date text field held focus at click time. The settle
+// funnel's only click-path entry is the field's own focus loss (the
+// composition's `focus-lost` seam), so a click arm guards a real
+// settle-skip iff its grab can take the field's focus; an arm whose
+// grab fires no funnel strands the one-shot latch and swallows the
+// NEXT genuine settle once. Published by the due-editor composition
+// on both focus edges and at init (the D20 idiom: a field that mounts
+// already holding focus never sees a `changed` for its gain —
+// `widgets/text-field.slint`'s recorded recipe); read by the
+// adapter's click-arm gate (`adapter/seams/due.rs`).
+
+export global DateEditorFacts {
+    // Host-owned: the mounted date editor's field focus, mirrored
+    // live on both edges; the click arms' gate reads the PRE-GRAB
+    // state (the funnel is deferred after the seam).
+    in-out property <bool> field-focused: false;
+}

@@ -13,6 +13,7 @@
 
 import { Theme, Typography, RoleText, Semantic, Tone } from "../theme.slint";
 import { MaskWalkFacts } from "../mask-walk-facts.slint";
+import { DateEditorFacts } from "../date-editor-facts.slint";
 import { StatusNotice } from "../widgets/status-notice.slint";
 import { FieldValidity } from "../widgets/text-field.slint";
 import { TippedField } from "../widgets/tipped-field.slint";
@@ -62,9 +63,22 @@ export component DueEditor inherits VerticalLayout {
     // the armed site, so the push has no foreign-site reader).
     property <bool> field-has-focus: due-field.focused;
     changed field-has-focus => {
+        // The #2045 mirror: publish BOTH edges — the click arms' gate
+        // reads the field's click-time focus (an arm whose grab fires
+        // no funnel strands the one-shot latch and swallows the NEXT
+        // genuine settle once).
+        DateEditorFacts.field-focused = self.field-has-focus;
         if (self.field-has-focus) {
             MaskWalkFacts.cursor = 0;
         }
+    }
+    // The #2045 init publish (the D20 idiom): the mount autofocus's
+    // gain fires no `changed` — read the settled mount-time state
+    // once and publish it (the children's inits ran first, so the
+    // grab is settled here; `us2_s1`'s direct seam invocation decides
+    // this publish).
+    init => {
+        DateEditorFacts.field-focused = due-field.focused;
     }
     // The push re-seed (r4 D25's live sync; R-c's probe shape): the
     // adapter's buffer mirror wins whenever it differs from the
