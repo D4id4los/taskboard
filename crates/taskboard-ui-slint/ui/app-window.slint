@@ -2253,20 +2253,34 @@ export component AppWindow inherits Window {
         }
 
         // The fly-out (round-1 D6, regular/expansive): the active
-        // group's page mounted at the root panel's LEFT edge — the
-        // stage-2 recorded deviation from the plan's "right edge":
-        // the panel is right-aligned under the hamburger, so the
-        // right side never has room and the clamp would always
-        // collapse the fly-out onto the panel. Compact replaces the
-        // root panel's page instead (inside the panel above).
+        // group's page, its side placement governed by the x
+        // binding's #1917 invariant below (the round-1 left-only
+        // mount was the stage-2 recorded deviation from the plan's
+        // "right edge"). Compact replaces the root panel's page
+        // instead (inside the panel above).
         if (KeyboardState.menu-open && KeyboardState.menu-active-group >= 0
                 && Responsive.current-breakpoint != Breakpoint.compact): ActionMenu {
             width: min(root.width - 2 * Theme.space-2,
                        max(320px * Theme.base-scale,
                            min(self.preferred-width, Theme.dialog-max-width)));
-            x: max(Theme.space-2,
-                   min(MenuPanelFacts.x - Theme.space-1 - self.width,
-                       root.width - self.width - Theme.space-2));
+            // #1917: the fly-out prefers the root panel's LEFT (the
+            // hamburger's right-aligned panel always has room there —
+            // byte-identical); it flips RIGHT of the root panel only
+            // when the left candidate falls under the window margin AND
+            // the right candidate fits; when neither side fits (narrow
+            // windows) the pre-#1917 viewport clamp stands verbatim
+            // (the recorded tolerance: the fly-out then overlaps the
+            // panel exactly as before). y and the width law are
+            // untouched.
+            property <length> left-x:
+                MenuPanelFacts.x - Theme.space-1 - self.width;
+            property <length> right-x:
+                MenuPanelFacts.x + MenuPanelFacts.width + Theme.space-1;
+            x: self.left-x >= Theme.space-2 ? self.left-x
+                : self.right-x + self.width <= root.width - Theme.space-2
+                    ? self.right-x
+                    : max(Theme.space-2,
+                          min(self.left-x, root.width - self.width - Theme.space-2));
             y: max(Theme.space-2,
                    min(MenuPanelFacts.y,
                        status.y - self.height - Theme.space-1));
