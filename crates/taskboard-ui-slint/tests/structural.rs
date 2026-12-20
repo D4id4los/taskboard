@@ -20,6 +20,8 @@ mod alarm_window_structural;
 mod bench_fixture_contract;
 #[path = "inventory/colour_assembly_structural.rs"]
 mod colour_assembly_structural;
+#[path = "inventory/colour_seed_shapes.rs"]
+mod colour_seed_shapes;
 #[path = "inventory/icon_mapping.rs"]
 mod icon_mapping;
 #[path = "inventory/inventory_common.rs"]

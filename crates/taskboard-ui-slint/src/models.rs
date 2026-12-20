@@ -4988,7 +4988,7 @@ mod tests {
     fn swatch_hex_mints_six_hex_and_renders_lenient_transparent() {
         let typed = swatch_hex(&taskboard_domain::Color::new("0082c9"));
         assert_eq!(typed.alpha(), 255, "the typed body renders opaque");
-        for lenient in ["", "0082c", "0082c99", "ZZZZZZ"] {
+        for lenient in ["", "0082c", "0082c99", "ZZZZZZ", "#0082c9"] {
             let echoed = swatch_hex(&taskboard_domain::Color::new(lenient));
             assert_eq!(
                 echoed.alpha(),

@@ -218,7 +218,7 @@ mod tests {
             id: id(n),
             remote: None,
             title: title.to_owned(),
-            color: taskboard_domain::Color::new("#000000"),
+            color: taskboard_domain::Color::new("000000"),
             archived: false,
             deleted: false,
             clocks: taskboard_domain::BoardClocks {

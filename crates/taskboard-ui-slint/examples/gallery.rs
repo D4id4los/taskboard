@@ -60,7 +60,7 @@ fn seed_board_and_stacks(state: &mut AppState) -> Vec<StackId> {
             id: board,
             remote: None,
             title: "Gallery".to_owned(),
-            color: taskboard_domain::entities::Color::new("#35507a"),
+            color: taskboard_domain::entities::Color::new("35507a"),
             archived: false,
             deleted: false,
             clocks: taskboard_domain::entities::BoardClocks {
@@ -113,7 +113,7 @@ fn seed_label(state: &mut AppState, board: BoardId) -> LabelId {
             remote: None,
             board,
             title: "ui".to_owned(),
-            color: taskboard_domain::entities::Color::new("#7a3550"),
+            color: taskboard_domain::entities::Color::new("7a3550"),
             deleted: false,
             clocks: taskboard_domain::entities::LabelClocks {
                 title: now,
