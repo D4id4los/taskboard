@@ -412,6 +412,24 @@ scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint --test atlas_suit
   `TaskTrackEntries` → `invoke_track_form_add_requested()` → the three
   typed field-edit invokes → typed assert `get_track_form_open()` →
   window push → settle → snapshot → dump → shared tail.
+
+> **Staging-order note (stage-3 record, 2026-12-20 — chunk B's landed
+> refinement):** the dispatch line above names the three typed
+> field-edit invokes without their order relative to the form face's
+> mount render pass, and the order matters: the two field kinds paint
+> staged text through OPPOSITE seams. The date `TextField` paints
+> `initial-text` once at its mount (`ui/widgets/text-field.slint:167`;
+> no `changed initial-text` re-seed exists), so its constant must
+> stage PRE-mount; the `TimeField`s paint through the
+> `changed time-text` push re-seed
+> (`ui/widgets/time-field.slint:243-246`), and no change event fires
+> for a mount-time value, so their constants must stage POST-mount.
+> The landed recipe stages the date, runs one `advance_time(0)` (the
+> mount pass), stages the two times, runs one more advance —
+> deterministic (both advances are event-delivery ticks, never
+> sleeps), documented at the capture site and in the #2083 commit
+> body, and it touches no rendering code. The underlying widget
+> behaviour is filed as #2106 (shared root cause with #2100).
 - **Files**: `tests/atlas/common.rs` gains the two hoisted helpers
   (verbatim from `legacy_remount.rs:252-302`, renamed
   `mount_app_window_cell` / `finish_app_window_cell`; `legacy_remount.rs`
