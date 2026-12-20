@@ -11638,6 +11638,45 @@ mod edit_recur_tests {
         assert_eq!(vs.walk_focus().task, None);
     }
 
+    /// The pointer seam's own roster landing (`select_break_rule_cursor`,
+    /// the Timers break-row click's write) demotes both twin cursors
+    /// exactly as its keyboard twin does: a pointer landing on a roster
+    /// row cannot leave a task or habit cursor armed behind it (the
+    /// exclusivity law's pointer-roster quadrant — #2004; the defect
+    /// half was never live, but every prior call site ran on a
+    /// `None`-armed fixture, so the demote writes went unobserved).
+    #[test]
+    fn the_pointer_roster_landing_demotes_both_twin_cursors() {
+        let (state, board, [a, _], _) = today_fixture();
+        let mut vs = today_walk(&state, board);
+        let rule = taskboard_domain::BreakRuleId::from_uuid(uuid::Uuid::now_v7());
+        // A task cursor armed first (the precondition, asserted).
+        vs.focus_today_row(TodayRow::Task(a));
+        assert_eq!(vs.walk_focus().task, Some(a));
+        // The pointer roster landing demotes the task cursor.
+        vs.select_break_rule_cursor(rule);
+        assert_eq!(vs.walk_focus().roster, Some(rule));
+        assert_eq!(
+            vs.walk_focus().task,
+            None,
+            "the pointer roster landing demotes the task cursor"
+        );
+        assert_eq!(vs.walk_focus().habit, None);
+        // A habit cursor armed first (the precondition, asserted).
+        let habit = taskboard_domain::HabitId::from_uuid(uuid::Uuid::now_v7());
+        vs.focus_today_row(TodayRow::Habit(habit));
+        assert_eq!(vs.walk_focus().habit, Some(habit));
+        // The pointer roster landing demotes the habit cursor too.
+        vs.select_break_rule_cursor(rule);
+        assert_eq!(vs.walk_focus().roster, Some(rule));
+        assert_eq!(
+            vs.walk_focus().habit,
+            None,
+            "the pointer roster landing demotes the habit cursor"
+        );
+        assert_eq!(vs.walk_focus().task, None);
+    }
+
     /// The Timers roster is desktop-only (the section's kiosk absence,
     /// R-2's read-side guard): a kiosk walk carries no roster rows even
     /// with the Timers section expanded.
