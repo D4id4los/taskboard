@@ -118,6 +118,27 @@ no drivable test (no probe seam reaches `field-scope.preferred-height`
 without inventing internal seams). Left out deliberately; the comment
 added in D1 records the reason in-tree.
 
+**D3-a — AMENDMENT (dispatcher ruling, 2026-12-20, after the stage-2
+RED run falsified D3's resize premise): the probe window declares its
+size as PREFERRED, never bound.** `DropdownProbeWindow` binds
+`width: Theme.space-8 * 5;` / `height: …` (the window header of
+`tests/dropdown_probe.slint`); a Window size binding re-asserts over
+every platform resize — the invariant recorded at
+`tests/widget_framework_probe.slint:32-36` ("Preferred, never bound
+`width:`/`height:` … the probes that resize mid-test would read a
+stale root size") — so `set_size(640, 336)` never moved the probe
+window (observed RED: `the resize moved the field's width: 304 -> 304`,
+before any oracle ran), and D3's cited precedents (`legacy_walks.rs`,
+`driver.rs`) resize windows with NO bound root size. The corrected
+spelling is the repo's established resize-safe idiom (sibling example:
+`tests/editor_viewport_probe.slint:32-33`): `preferred-width:
+Theme.space-8 * 5;` and `preferred-height: Theme.space-7 * 7;` — same
+token arithmetic, so the initial canvas stays 320×336 and every
+existing probe assertion is untouched (the full suite proves it).
+Everything else in this plan stands. (Prose nit: the added mount makes
+FIVE `Dropdown` instances on the probe — FourRows, NineRows, SpikeA,
+SpikeB, StretchRows — not six.)
+
 **D3 — Test layer: the dropdown widget probe, driven by a real window
 resize.** The broken link is the widget's mirror; the probe
 (`tests/dropdown_probe.slint` + `tests/probes/dropdown_probe_tests.rs`)
@@ -160,7 +181,7 @@ new test.
 | `AnchorMirror` has no open guard (why D1 avoids it) | `anchored-overlay.slint:65-84` (`init` + four `changed` edges, unconditional `published`) |
 | Inventory pins the abs-hook open-guard law | `tests/inventory/overlay_host_stacking_inventory.rs:1658-1672` (hook list `:1661`) |
 | Probe harness: fixed-width mounts, facts seam, clock idiom | `tests/dropdown_probe.slint:41-42` (`width: Theme.space-8 * 3`), `:125-127` (window 320×288), `:18` (global re-export), `:143` (`panel-width` seam), `:201-257` (generic mount); `tests/probes/dropdown_probe_tests.rs:24-35` (`run_probe`), `:20` (`advance_probe_clock`), `:356-373` (facts-global test) |
-| Resize seam exists | `tests/support/legacy_walks.rs:394-400` (`set_size` spelling); `tests/support/driver.rs:397-404` (journey driver, clock-pass delivery) |
+| Resize seam exists | `tests/support/legacy_walks.rs:394-400` (`set_size` spelling); `tests/support/driver.rs:397-404` (journey driver, clock-pass delivery). AMENDED by D3-a: those windows declare no bound root size; the probe window must use `preferred-width`/`preferred-height` or `set_size` cannot move it |
 | Space tokens (probe arithmetic) | `ui/theme.slint:94-101` (space-1=4 … space-8=64 × base-scale) |
 | B2d origin (added the abs-hook guard; risk note names the suites) | `.artifacts/plans/2026-12-13-m3b-b2d-capture-dropdown-child-plan.md` lines 81, 216-218, 362, 373 |
 | Mutation pins: none on the touched files | `scripts/mutation-accepted.txt` (290 lines; `grep dropdown` → empty; `grep overlay_host_stacking` → empty) |
@@ -282,7 +303,7 @@ chunk (dedicated-chunk work only).
   the oracle.
 - **Single-open law (#1105)**: the new hook writes only while open and
   only the open instance's hooks are live; closed instances stay
-  guard-blocked (the inventory law). The probe grows to six instances
+  guard-blocked (the inventory law). The probe grows to five instances
   — the test opens exactly one.
 
 ---
@@ -315,7 +336,11 @@ The change (all details, exact anchors, and reasons are in the plan):
    add the `StretchRows` mount (x token-pinned `Theme.space-2`, y
    `Theme.space-2 + Theme.space-8 * 4`, `width: root.width - Theme.space-4`,
    a small rows fixture, consumer `DropdownConsumer.task-importance`),
-   raise the window height token `Theme.space-7 * 6` → `* 7`, and add
+   raise the window height token `Theme.space-7 * 6` → `* 7`, convert the
+   window's bound `width:`/`height:` to `preferred-width:`/
+   `preferred-height:` (D3-a — the resize-safe idiom; a bound Window
+   size re-asserts over the resize, so the test could never go RED for
+   the right reason), and add
    the `stretch-w`/`stretch-y`/`stretch-h` seams (the `spike-a-y`
    idiom). In `tests/probes/dropdown_probe_tests.rs` add the test
    `the_open_mirror_tracks_a_width_only_anchor_resize_at_fixed_position`
