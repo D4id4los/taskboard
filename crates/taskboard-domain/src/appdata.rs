@@ -507,6 +507,32 @@ pub enum RuleEntry {
     Verbatim(Value),
 }
 
+/// The clocked row families' shared tombstone legs (#1955): a
+/// `{"deleted": true}` row whose `clock` key is absent, or whose `by`
+/// does not decode, demotes to `Verbatim` — the old `map["clock"]`
+/// index panicked on the missing key. Both legs are read here, once,
+/// for all five families.
+trait TombstoneLegs {
+    /// `Some((clock, by))` when both legs decode; `None` demotes.
+    fn tombstone_legs(
+        map: &serde_json::Map<String, Value>,
+    ) -> Option<(DateTime<Utc>, Option<crate::ids::AuthorId>)> {
+        // #1955: a missing `clock` reads as `Null`, which no clock
+        // type decodes — the leg fails and the row demotes instead of
+        // panicking on `serde_json::Map`'s index.
+        let clock =
+            serde_json::from_value(map.get("clock").cloned().unwrap_or(Value::Null)).ok()?;
+        let by = decode_by(map).ok()?;
+        Some((clock, by))
+    }
+}
+
+impl TombstoneLegs for RuleEntry {}
+impl TombstoneLegs for TimeEntryRecord {}
+impl TombstoneLegs for HabitRecord {}
+impl TombstoneLegs for BreakRuleEntry {}
+impl TombstoneLegs for HabitTimeRecord {}
+
 impl RuleEntry {
     /// The entry's write clock; `None` for verbatim content (which the
     /// union therefore never orders against a clocked entry).
@@ -525,9 +551,7 @@ impl RuleEntry {
             return Self::Verbatim(raw);
         };
         if map.get("deleted") == Some(&Value::Bool(true)) {
-            if let (Ok(clock), Ok(by)) =
-                (serde_json::from_value(map["clock"].clone()), decode_by(map))
-            {
+            if let Some((clock, by)) = RuleEntry::tombstone_legs(map) {
                 return Self::Tombstone { clock, by };
             }
             return Self::Verbatim(raw);
@@ -895,9 +919,7 @@ impl TimeEntryRecord {
             return Self::Verbatim(raw);
         };
         if map.get("deleted") == Some(&Value::Bool(true)) {
-            if let (Ok(clock), Ok(by)) =
-                (serde_json::from_value(map["clock"].clone()), decode_by(map))
-            {
+            if let Some((clock, by)) = TimeEntryRecord::tombstone_legs(map) {
                 return Self::Tombstone { clock, by };
             }
             return Self::Verbatim(raw);
@@ -1212,9 +1234,7 @@ impl HabitRecord {
             return Self::Verbatim(raw);
         };
         if map.get("deleted") == Some(&Value::Bool(true)) {
-            if let (Ok(clock), Ok(by)) =
-                (serde_json::from_value(map["clock"].clone()), decode_by(map))
-            {
+            if let Some((clock, by)) = HabitRecord::tombstone_legs(map) {
                 return Self::Tombstone { clock, by };
             }
             return Self::Verbatim(raw);
@@ -1739,9 +1759,7 @@ impl BreakRuleEntry {
             return Self::Verbatim(raw);
         };
         if map.get("deleted") == Some(&Value::Bool(true)) {
-            if let (Ok(clock), Ok(by)) =
-                (serde_json::from_value(map["clock"].clone()), decode_by(map))
-            {
+            if let Some((clock, by)) = BreakRuleEntry::tombstone_legs(map) {
                 return Self::Tombstone { clock, by };
             }
             return Self::Verbatim(raw);
@@ -2848,9 +2866,7 @@ impl HabitTimeRecord {
             return Self::Verbatim(raw);
         };
         if map.get("deleted") == Some(&Value::Bool(true)) {
-            if let (Ok(clock), Ok(by)) =
-                (serde_json::from_value(map["clock"].clone()), decode_by(map))
-            {
+            if let Some((clock, by)) = HabitTimeRecord::tombstone_legs(map) {
                 return Self::Tombstone { clock, by };
             }
             return Self::Verbatim(raw);
@@ -3391,6 +3407,58 @@ pub fn derive_break_rule_tombstones(
         .collect()
 }
 
+/// The shared body of #1955's per-family clockless-tombstone demote
+/// pins (test-only; file scope so all three sibling test modules own
+/// it once). Each arm expands to the family's own decode of the raw
+/// row — the same decode call each test spelled before this body was
+/// owned once — and asserts the typed `Verbatim` variant with value
+/// identity on the original row. Arm `deserialize_verbatim` is the
+/// rules family's spelling (`RuleEntry` rows decode through
+/// `RulesEntry`'s manual impl, so there is no row-level
+/// `Deserialize` to call); arm `from_value` is every other family's.
+/// On the pre-fix arms the decode itself panics at the `map["clock"]`
+/// index, which is exactly the RED this file pins.
+#[cfg(test)]
+macro_rules! assert_clockless_tombstone_demotes_verbatim {
+    ($family:ident, deserialize_verbatim, $raw:ident) => {{
+        let decoded = $family::deserialize_verbatim($raw.clone());
+        assert_eq!(decoded, $family::Verbatim($raw));
+    }};
+    ($family:ident, from_value, $raw:ident) => {{
+        let decoded: $family = serde_json::from_value($raw.clone()).unwrap();
+        assert_eq!(decoded, $family::Verbatim($raw));
+    }};
+}
+
+/// The #1955 proptest leg, owned once (same homes and spelling rule
+/// as `assert_clockless_tombstone_demotes_verbatim` above): the
+/// family decodes the generated tombstone row and the case asserts a
+/// typed outcome — `Tombstone` (well-formed rows) or `Verbatim` (the
+/// truncated ones) — never an error, never a panic. `prop_assert!`
+/// expands inside the proptest body, so a decode panic still fails
+/// the case (the RED property).
+#[cfg(test)]
+macro_rules! assert_tombstone_row_typed_or_demotes {
+    ($family:ident, deserialize_verbatim, $raw:ident) => {{
+        let decoded = $family::deserialize_verbatim($raw.clone());
+        prop_assert!(
+            matches!(decoded, $family::Tombstone { .. } | $family::Verbatim(_)),
+            "the row decodes typed or demotes"
+        );
+    }};
+    ($family:ident, from_value, $raw:ident) => {{
+        let decoded: Result<$family, _> = serde_json::from_value($raw.clone());
+        prop_assert!(decoded.is_ok(), "a tombstone decode never errors");
+        prop_assert!(
+            matches!(
+                decoded.unwrap(),
+                $family::Tombstone { .. } | $family::Verbatim(_)
+            ),
+            "the row decodes typed or demotes"
+        );
+    }};
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3782,6 +3850,19 @@ mod tests {
             json["rules"]["018f0000-0000-7000-8000-000000000001"]["offset"],
             -900
         );
+    }
+
+    #[test]
+    fn a_deleted_rule_row_missing_its_clock_demotes_verbatim() {
+        // #1955: a truncated tombstone (`{"deleted": true}` with no
+        // `clock` key) is exactly the input the demote exists for — the
+        // one row lands `Verbatim` with the original value preserved,
+        // the document never fails. `RuleEntry` rows decode through
+        // `RulesEntry`'s manual impl, so the row decode is exercised
+        // via the private `deserialize_verbatim` (the author_by_tests
+        // convention).
+        let raw = serde_json::json!({ "deleted": true });
+        assert_clockless_tombstone_demotes_verbatim!(RuleEntry, deserialize_verbatim, raw);
     }
 
     #[test]
@@ -4297,6 +4378,15 @@ mod tests {
         let bad: BreakRuleEntry =
             serde_json::from_value(serde_json::json!({ "deleted": true, "clock": "x" })).unwrap();
         assert!(matches!(bad, BreakRuleEntry::Verbatim(_)));
+    }
+
+    #[test]
+    fn a_deleted_break_rule_row_missing_its_clock_demotes_verbatim() {
+        // #1955: the tombstone arm's clock leg must tolerate a missing
+        // key the way every live row's clock leg already does — the
+        // clockless tombstone demotes to a byte-preserving `Verbatim`.
+        let raw = serde_json::json!({ "deleted": true });
+        assert_clockless_tombstone_demotes_verbatim!(BreakRuleEntry, from_value, raw);
     }
 
     #[test]
@@ -5262,6 +5352,15 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_time_entry_row_missing_its_clock_demotes_verbatim() {
+        // #1955: the tombstone arm must not panic on a missing `clock`
+        // key (`serde_json::Map`'s index panics); the clockless
+        // tombstone demotes to a byte-preserving `Verbatim` instead.
+        let raw = serde_json::json!({ "deleted": true });
+        assert_clockless_tombstone_demotes_verbatim!(TimeEntryRecord, from_value, raw);
+    }
+
+    #[test]
     fn the_time_entries_section_serializes_exactly_the_modeled_keys() {
         let entry = serde_json::to_value(entry_row(Some("412"), 100)).unwrap();
         let mut keys: Vec<_> = entry.as_object().unwrap().keys().cloned().collect();
@@ -5964,7 +6063,7 @@ mod tests {
     // ---- proptest: verbatim preservation is the load-bearing property --
 
     proptest! {
-        #![proptest_config(proptest::test_runner::Config::with_cases(128))]
+        #![proptest_config(crate::test_support::proptest_config(256))]
 
         #[test]
         fn documents_round_trip_through_serde(
@@ -6533,6 +6632,47 @@ mod tests {
                 );
             }
         }
+
+        // #1955 across the five clocked families: a tombstone row
+        // missing ANY leg subset — `clock`/`by` absent, null, or
+        // garbage — decodes typed (`Tombstone`, the well-formed rows)
+        // or demotes (`Verbatim`, the truncated ones). The decode never
+        // errors and never panics: a truncated tombstone is exactly the
+        // input the tolerant boundary exists for. Complements the
+        // per-family pins (those fix the exact defect input; this
+        // covers the by-leg combinations they do not enumerate).
+        #[test]
+        fn a_tombstone_row_missing_any_leg_subset_decodes_typed_or_demotes_across_the_clocked_families(
+            clock in proptest::option::of(proptest::sample::select(vec![
+                Value::String(ts(9).to_rfc3339()),
+                Value::String("x".into()),
+                Value::Null,
+            ])),
+            by in proptest::option::of(proptest::sample::select(vec![
+                Value::String(uuid::Uuid::from_u128(7).to_string()),
+                Value::String("junk".into()),
+                Value::Null,
+            ])),
+        ) {
+            let mut row = serde_json::Map::new();
+            row.insert("deleted".to_owned(), Value::Bool(true));
+            if let Some(leg) = clock {
+                row.insert("clock".to_owned(), leg);
+            }
+            if let Some(leg) = by {
+                row.insert("by".to_owned(), leg);
+            }
+            let raw = Value::Object(row);
+            // The rules family has no row-level `Deserialize` (rows
+            // decode through `RulesEntry`'s manual impl), so its leg
+            // exercises the infallible row decode directly and asserts
+            // the typed outcome only.
+            assert_tombstone_row_typed_or_demotes!(RuleEntry, deserialize_verbatim, raw);
+            assert_tombstone_row_typed_or_demotes!(TimeEntryRecord, from_value, raw);
+            assert_tombstone_row_typed_or_demotes!(HabitRecord, from_value, raw);
+            assert_tombstone_row_typed_or_demotes!(BreakRuleEntry, from_value, raw);
+            assert_tombstone_row_typed_or_demotes!(HabitTimeRecord, from_value, raw);
+        }
     }
 }
 
@@ -6959,6 +7099,16 @@ mod habit_section_tests {
         });
         let decoded: HabitRecord = serde_json::from_value(bad_by.clone()).unwrap();
         assert_eq!(decoded, HabitRecord::Verbatim(bad_by));
+    }
+
+    #[test]
+    fn a_deleted_habit_row_missing_its_clock_demotes_verbatim() {
+        // #1955: a `{"deleted": true}` row with no `clock` key demotes
+        // to a byte-preserving `Verbatim` — the truncated tombstone is
+        // the tolerant boundary's own input, never a document failure
+        // and never a panic.
+        let raw = serde_json::json!({ "deleted": true });
+        assert_clockless_tombstone_demotes_verbatim!(HabitRecord, from_value, raw);
     }
 
     #[test]
@@ -7598,6 +7748,15 @@ mod author_by_tests {
         }))
         .unwrap();
         assert!(matches!(no_habit, HabitTimeRecord::Verbatim(_)));
+    }
+
+    #[test]
+    fn a_deleted_habit_time_row_missing_its_clock_demotes_verbatim() {
+        // #1955: the tombstone arm's clock leg reads through the
+        // get-or-null idiom, so a `{"deleted": true}` row with no
+        // `clock` key demotes to a byte-preserving `Verbatim`.
+        let raw = serde_json::json!({ "deleted": true });
+        assert_clockless_tombstone_demotes_verbatim!(HabitTimeRecord, from_value, raw);
     }
 
     #[test]
