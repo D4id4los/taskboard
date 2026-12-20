@@ -336,6 +336,17 @@ impl Harness {
         assert_eq!(&drained, expected, "the boundary captured exactly these");
     }
 
+    /// The `EditingFacts` text-focus count (the pause editors' disarm
+    /// seam's oracle — the mount/disarm posture's observable; the M3a
+    /// P5 record: a conditional mount's focus state is not reliably
+    /// label-readable, the count is the oracle).
+    pub fn text_focus_count(&self) -> i32 {
+        self.handle
+            .window()
+            .global::<taskboard_ui_slint::EditingFacts>()
+            .get_text_focus_count()
+    }
+
     /// The board's card counts per column.
     pub fn board_shape(&self) -> Vec<usize> {
         let stacks = self.handle.window().get_board_model().stacks;

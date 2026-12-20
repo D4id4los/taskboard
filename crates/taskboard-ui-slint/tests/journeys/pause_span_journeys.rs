@@ -829,3 +829,108 @@ fn the_series_pause_future_through_still_dispatches_and_closes() {
         );
     });
 }
+
+/// US-84/S2's disarm leg (#1801): the series pause editor's Cancel
+/// seam is a D20 reset site — the fielded editor's unmount fires no
+/// loss event, so the disarm tail must reset the editing facts and
+/// hand the focus back (the popover-settle law's shape).
+#[test]
+fn the_series_pause_disarm_resets_the_editing_facts() {
+    let (fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    let task = fx.task0;
+    let recur = taskboard_domain::RecurRule {
+        series: taskboard_domain::SeriesId::from_uuid(uuid::Uuid::now_v7()),
+        anchor: pinned_today(),
+        pattern: taskboard_domain::RecurPattern::Daily {
+            every: taskboard_domain::EveryDays::new(1).expect("1 is a valid interval"),
+        },
+        bound: taskboard_domain::RecurBound::None,
+        continued_from: None,
+        paused_until: None,
+        pause_span: None,
+    };
+    let mut row = state.tasks.get(&task).expect("fixture task").clone();
+    row.recur = Some(recur);
+    state.tasks.insert(task, row);
+    let settings = UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        ..UiSettings::default()
+    };
+    support::harness::run_journey_with_settings(state, settings, move |harness| {
+        // The task-detail mount (the entries-overlay golden cell's
+        // capture idiom, minus the overlay open).
+        harness
+            .handle
+            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
+        harness
+            .handle
+            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFirstItem);
+        harness
+            .handle
+            .dispatch_action(taskboard_ui_slint::actions::ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        window.invoke_task_recur_pause_asked();
+        harness.driver.advance_time(0);
+        assert!(
+            window.get_task_model().recur_pause_open,
+            "the editor mounted"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the pause field's autofocus opt-in holds the focus"
+        );
+        window.invoke_task_recur_pause_cancelled();
+        harness.driver.advance_time(0);
+        assert!(
+            !window.get_task_model().recur_pause_open,
+            "the cancel seam disarms the editor"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the disarm tail resets the editing facts (#1801)"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "cancel writes nothing (the destructive-role dismissal law)"
+        );
+    });
+}
+
+/// The habit twin (#1801): the pause editor's disarm funnel (one path
+/// for the Cancel seam, the Escape arm, and the takeover settle) runs
+/// the same D20 reset tail.
+#[test]
+fn the_habit_pause_disarm_resets_the_editing_facts() {
+    pause_journey(
+        |_, _| {},
+        |harness, _habit| {
+            let window = harness.handle.window();
+            window.invoke_habits_pause_asked(0);
+            harness.driver.advance_time(0);
+            assert!(window.get_habits_pause_open(), "the editor mounted");
+            assert_eq!(
+                harness.text_focus_count(),
+                1,
+                "the pause field's autofocus opt-in holds the focus"
+            );
+            window.invoke_habits_pause_cancelled();
+            harness.driver.advance_time(0);
+            assert!(
+                !window.get_habits_pause_open(),
+                "the disarm funnel closes the editor"
+            );
+            assert_eq!(
+                harness.text_focus_count(),
+                0,
+                "the disarm tail resets the editing facts (#1801)"
+            );
+            assert!(
+                harness.engine.drain().is_empty(),
+                "cancel writes nothing (the destructive-role dismissal law)"
+            );
+        },
+    );
+}

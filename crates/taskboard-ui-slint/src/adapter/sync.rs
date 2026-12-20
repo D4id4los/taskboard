@@ -943,6 +943,27 @@ impl Adapter {
         self.habit_pause_target = None;
         window.set_habits_pause_open(false);
         self.refresh_forced(window);
+        self.settle_popover_disarm_facts(window);
+    }
+
+    /// The fielded popover's disarm tail (the D20 reset seam's popover
+    /// spelling, #1801): the editor's date field holds slint focus
+    /// while mounted (the explicit opt-in, ruling 45b) and its unmount
+    /// fires no loss event (the settle law's known shape —
+    /// `settle_sibling_popovers`'s tail comment), so the counts would
+    /// stick and mask the view context (the insert chain) while the
+    /// window's focus strands (the D15 dead-end). The reset is the
+    /// modal-takeover arms' direct call (`effects.rs`
+    /// OpenMenu/UndoBranchesOpen); the handback is
+    /// `settle_sibling_popovers`'s exact tail. Order-free against the
+    /// unmounting push: the count latch re-baselines on the generation
+    /// bump instead of paying a stale decrement (the D20 publish's
+    /// latch law, `ui/widgets/text-field.slint:90-109`).
+    pub(in crate::adapter) fn settle_popover_disarm_facts(&mut self, window: &AppWindow) {
+        Self::reset_editing_facts(window);
+        if !self.exit_focus_handoff(window) {
+            window.invoke_refocus_view();
+        }
     }
 
     /// The pause editor's field seeds (the time-storage round's W-7,
