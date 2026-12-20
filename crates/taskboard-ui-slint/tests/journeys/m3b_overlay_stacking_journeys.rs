@@ -2818,8 +2818,12 @@ fn root_deadspace_point(harness: &Harness) -> (f32, f32) {
     (panel_x + width - 4.0, panel_y + 4.0)
 }
 
-/// Asserts that a non-compact fly-out is mounted to the left of the root
-/// panel with zero overlap (`#1917` precondition).
+/// Asserts that a non-compact fly-out is disjoint of the root panel
+/// with zero overlap, on EITHER side (`#1917`'s resolution: the fly-out
+/// prefers the panel's left and flips to its right only when the left
+/// candidate falls under the window margin; the side itself is pinned
+/// side-specifically — `us5_s3` pins the right flip near the left
+/// edge, `us5_s4` pins the hamburger's left placement).
 fn assert_disjoint_flyout(harness: &Harness) {
     let f = crate::journeys_support::facts(harness);
     assert!(
@@ -2827,8 +2831,9 @@ fn assert_disjoint_flyout(harness: &Harness) {
         "non-compact fly-out panel facts are realized"
     );
     assert!(
-        f.get_flyout_x() + f.get_flyout_width() <= f.get_x(),
-        "fly-out sits strictly left of the root panel with zero overlap"
+        f.get_flyout_x() >= f.get_x() + f.get_width()
+            || f.get_flyout_x() + f.get_flyout_width() <= f.get_x(),
+        "fly-out is disjoint of the root panel with zero overlap (either side)"
     );
 }
 
@@ -3069,5 +3074,59 @@ fn us5_s2_menu_root_deadspace_absorbs_at_root_level() {
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
         harness.driver.advance_time(0);
         assert!(!menu_open(harness));
+    });
+}
+
+/// `us5_s3` (US-5/S3, `#1917`): a pointer-anchored card context menu
+/// opened in the window's LEFT half flips the non-compact fly-out to
+/// the root panel's RIGHT — the left candidate (`panel.x - space-1 -
+/// flyout.width`) falls under the window margin and the right candidate
+/// fits, so the fly-out must never clamp onto the left window margin
+/// over the panel. The C-4(a) root dead-space route is re-pinned under
+/// the flipped geometry (the dead-space point clears the flipped
+/// fly-out).
+#[test]
+fn us5_s3_flyout_flips_right_of_root_panel_near_left_edge() {
+    run_us5_journey(|harness| {
+        open_board_card_context_menu(harness, 300.0, 300.0);
+        harness.driver.click_by_label("Labels");
+        harness.driver.advance_time(0);
+        let labels_group = menu_active_group(harness);
+        assert!(labels_group >= 0, "Labels fly-out opens");
+        let f = crate::journeys_support::facts(harness);
+        assert!(
+            f.get_flyout_x() >= f.get_x() + f.get_width(),
+            "fly-out flips to the root panel's right near the left edge"
+        );
+        assert_disjoint_flyout(harness);
+        click_root_deadspace_and_expect(harness, -1, Some(labels_group), "Board Labels flipped");
+        dismiss_menu_outside(harness, "Board context menu flipped");
+    });
+}
+
+/// `us5_s4` (US-5/S4, `#1917` contrast pin): the hamburger's
+/// right-aligned root panel always keeps the fly-out strictly on its
+/// LEFT — the invariant's left preference, the flip never fires there
+/// (the pixel-level pin is the byte-identical `action-menu` golden
+/// trio).
+#[test]
+fn us5_s4_hamburger_flyout_keeps_left_placement() {
+    run_us5_journey(|harness| {
+        harness.handle.dispatch_action(ActionId::AppMenu);
+        harness.driver.advance_time(0);
+        assert!(menu_open(harness), "hamburger menu opens");
+        harness.driver.click_by_label("View & navigation");
+        harness.driver.advance_time(0);
+        assert!(
+            menu_active_group(harness) >= 0,
+            "hamburger MenuGroup projects into menu-active-group"
+        );
+        let f = crate::journeys_support::facts(harness);
+        assert!(f.get_flyout_width() > 0.0, "hamburger fly-out mounts");
+        assert!(
+            f.get_flyout_x() + f.get_flyout_width() <= f.get_x(),
+            "hamburger fly-out stays strictly left of the root panel"
+        );
+        dismiss_menu_outside(harness, "hamburger fly-out contrast pin");
     });
 }
