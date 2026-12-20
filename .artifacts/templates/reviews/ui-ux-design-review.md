@@ -178,23 +178,60 @@ standing alone without a label. Opportunities — text-only controls that
 would scan better with an icon — form one list per slice.
 
 **E. Layout facts.** Every reported fact names its basis: `source` (a
-binding that decides it), `measured` (a number read from a golden), or
-`impression` (what the image looks like). Never report a 1–2 px
-misalignment on impression alone: measure it or say it is unmeasured.
+binding that decides it), `measured` (a number read from a golden or
+its committed geometry sidecar), or `impression` (what the image looks
+like). Never report a 1–2 px misalignment on impression alone: measure
+it or say it is unmeasured.
 
 - *Source pass:* fixed widths and heights; caps against the sizing
   defaults of `docs/widget_interactions.org`; `visible:` bindings that
   gate a section but keep its layout slot; spacing off the
   `Theme.space-*` ladder; breakpoint handling against design §6.3–6.4.
-- *Measured pass:* the goldens are flat token colours, so element
-  rectangles segment cleanly. With Pillow, ImageMagick, or numpy, find
-  the runs of a token colour and report edges, gaps, and text boxes.
-- If the offline layout-review analyzer (#1313) has landed —
-  `gh issue view 1313` is closed and its closing PR names the entry
-  point — run it as its usage documents, outputs directed to the
-  scratch directory, any cargo call through `scripts/memory-gate.sh`.
-  Its output is candidates; confirm each against source or pixels. If
-  it must write inside the repository, do not run it and record that.
+- *Measured pass:* read the sidecar first. Every golden that has one
+  carries a harness-generated geometry sidecar beside the PNG:
+  `crates/taskboard-ui-slint/tests/goldens/<stem>.geometry.toml` — a
+  header (`axes.scale`, `axes.width`/`height`,
+  `window.logical-width`/`logical-height`, `reachable`, `capture`) and
+  one `[[element]]` row per visible named element, sorted by
+  `(id, label, rect)`. Verbatim example from
+  `board-1.0-1000.geometry.toml`:
+
+      [[element]]
+      id = ""
+      label = "Board"
+      role = "Region"
+      type = "BoardView"
+      rect = { x = 0.000, y = 64.000, w = 1000.000, h = 813.000 }
+      opacity = 1.000
+
+  To look up an element, grep the sidecar for its label or id:
+
+      grep -B2 -A4 'label = "Board"' crates/taskboard-ui-slint/tests/goldens/board-1.0-1000.geometry.toml
+
+  A label can match several rows — `role` and `type` disambiguate.
+  Report edges, gaps, and sizes from these rows: they are the
+  capture's exact geometry. Every element with an id or a label has a
+  row; anonymous elements are dropped, and the harness collapses
+  traversal duplicates to one row per real instance. Rects are window
+  pixels — the same space the PNG pixels live in — so divide by the
+  cell's `axes.scale` before comparing with a design-logical constant
+  (the 32 px click floor, the `space-*` ladder, the `Typography`
+  ladder); `window.logical-*` in the header is the design-logical
+  window size.
+- *Measured fallback, only for a golden with no sidecar beside it:*
+  the goldens are flat token colours, so element rectangles segment
+  cleanly. With Pillow, ImageMagick, or numpy, find the runs of a
+  token colour and report edges, gaps, and text boxes — and say in
+  the report that the number came from segmentation, not a sidecar.
+- The offline layout-review analyzer has landed (#1313):
+  `python3 scripts/layout_review.py <goldens-dir> --geometry` reads
+  the committed sidecars corpus-wide and reports the exact G1
+  (target-size floor), G2 (space-ladder gaps), and G3
+  (window-boundary overflow) findings; its docstring is the usage.
+  Outputs go to the scratch directory (a Python tool — no cargo
+  involved). Its findings are candidates; confirm each against source
+  or sidecar. If a future version must write inside the repository,
+  do not run it and record that.
 
 Checks, at every layout the slice has a golden for:
 
