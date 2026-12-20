@@ -735,10 +735,10 @@ pub fn golden_state_enriched_at(now: chrono::DateTime<chrono::Utc>) -> (Fixture,
     // The label roster + chip overflow on task0.
     let mut memberships = std::collections::BTreeMap::new();
     for (i, (title, hex)) in [
-        ("urgent", "#e5534b"),
-        ("reading", "#7aa2f7"),
-        ("chores", "#4ea784"),
-        ("someday", "#a6abbd"),
+        ("urgent", "e5534b"),
+        ("reading", "7aa2f7"),
+        ("chores", "4ea784"),
+        ("someday", "a6abbd"),
     ]
     .into_iter()
     .enumerate()
