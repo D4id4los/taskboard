@@ -220,7 +220,7 @@ mod tests {
             id,
             remote: None,
             title: title.to_owned(),
-            color: crate::entities::Color::new("#000000"),
+            color: crate::entities::Color::new("000000"),
             archived,
             deleted,
             clocks: crate::entities::BoardClocks {

@@ -8519,7 +8519,7 @@ mod recur_badge_tests {
                 id: board,
                 remote: None,
                 title: "board".into(),
-                color: taskboard_domain::Color::new("#4ea784"),
+                color: taskboard_domain::Color::new("4ea784"),
                 archived: false,
                 deleted: false,
                 clocks: taskboard_domain::BoardClocks {
