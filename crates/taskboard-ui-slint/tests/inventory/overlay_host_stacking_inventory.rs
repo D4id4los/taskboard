@@ -762,8 +762,9 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
         "menu-host",
         "dropdown-host",
         "ExclusiveByAdapter",
-        "the OpenMenu arm closes DropdownFacts (the modal-takeover \
-         trio; asserted in effects.rs below)",
+        "the modal-takeover settle (`keep: None`) closes DropdownFacts \
+         and the switcher facts — the shared funnel (#1911; asserted \
+         in sync.rs below)",
     ),
     (
         "menu-host",
@@ -1826,18 +1827,22 @@ fn the_editor_pair_dismissal_resolves_child_first() {
 /// `ExclusiveByAdapter` rows rest on.
 #[test]
 fn the_adapter_takeovers_close_the_named_hosts() {
-    // The OpenMenu arm closes the dropdown flyout (the menu is the
-    // modal context now; #813's z-order note).
-    let effects = blanked_rust("adapter/effects.rs");
-    let menu_at = effects
+    // The modal-takeover settle closes the dropdown flyout (the
+    // shared `keep: None` half — #1911; the OpenMenu arm's #813
+    // z-order law now owns every Global-chord opener through the
+    // one funnel).
+    let sync = blanked_rust("adapter/sync.rs");
+    let settle_at = sync
         .text
-        .find("UiEffect::OpenMenu =>")
-        .expect("the OpenMenu effect arm exists");
-    let menu_block = block_after(&effects, menu_at);
-    let menu_body = &effects.text[menu_block.0..menu_block.1];
+        .find("fn settle_sibling_popovers")
+        .expect("the shared popover settle exists");
+    let settle_block = block_after(&sync, settle_at);
+    let settle_body = &sync.text[settle_block.0..settle_block.1];
     assert!(
-        menu_body.contains("DropdownFacts") && menu_body.contains("set_open(false)"),
-        "the OpenMenu arm closes DropdownFacts"
+        settle_body.contains("close_switcher_flyout")
+            && settle_body.contains("DropdownFacts")
+            && settle_body.contains("set_open(false)"),
+        "the modal-takeover settle closes the dropdown family"
     );
 
     // The UndoBranchesOpen arm closes the shell menu (the chord

@@ -2789,6 +2789,223 @@ fn us4_s2_the_remaining_global_openers_close_the_armed_vm_modal() {
     });
 }
 
+/// The `us4_s4` legs' flyout arming: the target-free `BoardSelect`
+/// dispatch (`router.rs`'s `OpenBoardBarFlyout` route — the `press`
+/// binding is Board-scoped) arms the request-driven switcher flyout
+/// over the facts; the three facts asserted here are the
+/// `dropdown-host` mount gate's whole truth (`app-window.slint`).
+fn arm_switcher_flyout(harness: &mut Harness) {
+    harness.handle.dispatch_action(ActionId::BoardSelect);
+    harness.driver.advance_time(0);
+    let window = harness.handle.window();
+    assert!(
+        window
+            .global::<taskboard_ui_slint::DropdownFacts>()
+            .get_open()
+            && window
+                .global::<taskboard_ui_slint::BoardBarFacts>()
+                .get_switcher_request()
+            && window
+                .global::<taskboard_ui_slint::BoardBarFacts>()
+                .get_open(),
+        "the target-free BoardSelect route arms the switcher flyout"
+    );
+}
+
+/// The `us4_s4` oracle: the three facts the window-level
+/// `dropdown-host` mount gate reads (`DropdownFacts.open`, the
+/// switcher request, the bar's open fact) all read false once the
+/// takeover host is up — the complete painted-and-hit-tested truth,
+/// and the decline arms' complete keyboard truth.
+fn assert_flyout_closed_by_takeover(harness: &Harness, what: &str) {
+    let window = harness.handle.window();
+    assert!(
+        !window
+            .global::<taskboard_ui_slint::DropdownFacts>()
+            .get_open(),
+        "{what}: the dropdown fact closes before the host mounts"
+    );
+    assert!(
+        !window
+            .global::<taskboard_ui_slint::BoardBarFacts>()
+            .get_switcher_request(),
+        "{what}: the switcher request closes before the host mounts"
+    );
+    assert!(
+        !window
+            .global::<taskboard_ui_slint::BoardBarFacts>()
+            .get_open(),
+        "{what}: the board-bar fact closes before the host mounts"
+    );
+}
+
+/// The `us4_s4` leg teardown: Escape strokes until the mounted host's
+/// bit reads false (the stale tree's first stroke lands on the armed
+/// flyout's ladder — the defect's key-stealing face — the next on the
+/// host). Bounded: the takeover closes the flyout first, so a settled
+/// tree needs one stroke.
+fn escape_until_closed(
+    harness: &mut Harness,
+    escape: taskboard_ui_slint::keymap::Stroke,
+    open: impl Fn(&Harness) -> bool,
+    what: &str,
+) {
+    for _ in 0..4 {
+        if !open(harness) {
+            return;
+        }
+        harness.stroke(escape);
+        harness.driver.advance_time(0);
+    }
+    assert!(!open(harness), "{what}: Escape closes the mounted host");
+}
+
+/// `us4_s4` (the UX plan's US-4 takeover law extended to the
+/// view-level dropdown flyout, #1911): the flyout armed by the
+/// target-free `BoardSelect` route is a window-level host mounted
+/// AFTER every `ModalDialogHost` (the #813 z-order law), gated on
+/// nothing but its facts — so a modal opener that leaves the facts
+/// armed leaves the flyout painted, hit-tested, and key-eating above
+/// the newly mounted modal. Every Global-chord modal opener closes
+/// the whole family through the settle's `keep: None` half BEFORE its
+/// host mounts: once the modal's mount bit reads true,
+/// `DropdownFacts.open`, `BoardBarFacts.switcher_request`, and
+/// `BoardBarFacts.open` all read false, and the open dispatched no
+/// command. `BeginCapture` runs LAST: its post-close keyboard state is
+/// out of this journey's scope.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn us4_s4_modal_takeover_closes_view_level_dropdown_flyout() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    // The focus overlay mounts only over enabled focus settings (the
+    // batch3b fixture's gate — `models.rs` mirrors the flow live only
+    // when the timing exists), so the fixture carries them.
+    let timing = taskboard_domain::focus::FocusTiming::try_new(
+        chrono::TimeDelta::minutes(25),
+        chrono::TimeDelta::minutes(5),
+        chrono::TimeDelta::minutes(15),
+        4,
+    )
+    .expect("positive timings");
+    state.settings = taskboard_domain::SettingsSnapshot {
+        focus_enabled: true,
+        focus: Some(timing),
+        ..taskboard_domain::SettingsSnapshot::default()
+    };
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        let escape = taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses");
+
+        // The menu chord over the armed flyout (OpenMenu).
+        arm_switcher_flyout(harness);
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(menu_open(harness), "the menu mounts over the flyout");
+        assert_flyout_closed_by_takeover(harness, "the OpenMenu takeover");
+        harness.assert_commands(&[]);
+        escape_until_closed(harness, escape, menu_open, "the menu");
+
+        // The undo-picker chord over a re-armed flyout
+        // (UndoBranchesOpen).
+        arm_switcher_flyout(harness);
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+e").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            undo_picker_open(harness),
+            "the undo picker mounts over the flyout"
+        );
+        assert_flyout_closed_by_takeover(harness, "the UndoBranchesOpen takeover");
+        harness.assert_commands(&[]);
+        escape_until_closed(harness, escape, undo_picker_open, "the undo picker");
+
+        // The palette over a re-armed flyout (OpenPalette).
+        arm_switcher_flyout(harness);
+        harness.handle.dispatch_action(ActionId::PaletteSearch);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_palette_open(),
+            "the palette mounts over the flyout"
+        );
+        assert_flyout_closed_by_takeover(harness, "the OpenPalette takeover");
+        harness.assert_commands(&[]);
+        escape_until_closed(
+            harness,
+            escape,
+            |h| h.handle.window().get_palette_open(),
+            "the palette",
+        );
+
+        // The export dialog over a re-armed flyout (ExportDialogOpen).
+        arm_switcher_flyout(harness);
+        harness.handle.dispatch_action(ActionId::ExportDialogOpen);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_export_dialog_mounted(),
+            "the export dialog mounts over the flyout"
+        );
+        assert_flyout_closed_by_takeover(harness, "the ExportDialogOpen takeover");
+        harness.assert_commands(&[]);
+        escape_until_closed(
+            harness,
+            escape,
+            |h| h.handle.window().get_export_dialog_mounted(),
+            "the export dialog",
+        );
+
+        // The focus overlay over a re-armed flyout (ToggleFocusMode's
+        // open leg — the seeded focus settings do the work).
+        arm_switcher_flyout(harness);
+        harness.handle.dispatch_action(ActionId::FocusModeToggle);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_focus_overlay_open(),
+            "the focus overlay mounts over the flyout"
+        );
+        assert_flyout_closed_by_takeover(harness, "the ToggleFocusMode takeover");
+        harness.assert_commands(&[]);
+        escape_until_closed(
+            harness,
+            escape,
+            |h| h.handle.window().get_focus_overlay_open(),
+            "the focus overlay",
+        );
+
+        // The review walk over a re-armed flyout (OpenReviewWalk).
+        arm_switcher_flyout(harness);
+        harness.handle.dispatch_action(ActionId::ReviewOpen);
+        harness.driver.advance_time(0);
+        assert!(walk_open(harness), "the review walk mounts over the flyout");
+        assert_flyout_closed_by_takeover(harness, "the OpenReviewWalk takeover");
+        harness.assert_commands(&[]);
+        escape_until_closed(harness, escape, walk_open, "the review walk");
+
+        // The quick-capture chord over a re-armed flyout
+        // (BeginCapture) — LAST: its post-close keyboard state is out
+        // of this journey's scope.
+        arm_switcher_flyout(harness);
+        harness.handle.dispatch_action(ActionId::CaptureQuick);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "the capture overlay mounts over the flyout"
+        );
+        assert_flyout_closed_by_takeover(harness, "the BeginCapture takeover");
+        harness.assert_commands(&[]);
+        escape_until_closed(
+            harness,
+            escape,
+            |h| h.handle.window().get_capture_open(),
+            "the capture overlay",
+        );
+    });
+}
+
 // -- US-5: menu fly-out C-4(a) root dead space (M3b B2e, pair P5) -----
 
 fn menu_active_group(harness: &Harness) -> i32 {
