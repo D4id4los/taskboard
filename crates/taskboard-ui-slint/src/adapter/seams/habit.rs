@@ -249,6 +249,13 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     });
     install_seam!(window: window.on_habits_pause_cancelled, adapter: adapter; // slint: habits-pause-cancelled
     bind mut (a, window), args (), {        a.disarm_habit_pause(&window);
+    // The own dismissal hands the keyboard back (#1821): the editor
+    // is no census site, so the hand-off degenerates to the
+    // view-scope refocus — the settle's tail (the Cancel button's
+    // route and the host strips' route both land here).
+    if !a.exit_focus_handoff(&window) {
+        window.invoke_refocus_view();
+    }
 
     });
     install_seam!(window: window.on_habits_create_quota_edited, adapter: adapter; // slint: habits-create-quota-edited

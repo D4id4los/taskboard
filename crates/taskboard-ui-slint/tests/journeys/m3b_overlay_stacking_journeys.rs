@@ -943,6 +943,138 @@ fn us4_s1_the_remaining_opener_arms_close_their_siblings() {
     });
 }
 
+// -- US-4/S1, the own-dismissal aftermath (#1821): the keyboard -------
+// survives every OWN dismissal of the two focus-grabbing popovers.
+// The panels take Slint focus (the setter's nonce hand-off, the pause
+// editor's autofocus THROUGH field) and the conditional mount's
+// unmount kills the focus owner with no loss event — so each
+// own-close entry arm owes the take-over settle's tail
+// (`exit_focus_handoff`, else the view-scope refocus). The next raw
+// chord after the dismissal resolves.
+
+/// `us4_s1` (US-4/S1's Escape/failure column, #1821): the setter's
+/// own bare-Escape dismissal returns the keyboard. The issue's repro,
+/// pinned: before the fix the dismissal closed the panel and killed
+/// its focused scope with it — the next raw chord dropped.
+#[test]
+fn us4_s1_own_escape_dismissal_returns_the_keyboard() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+
+        // The setter's own Escape doorway arm dismisses it.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the own Escape dismissed the setter"
+        );
+
+        // The keyboard survives: the menu chord resolves right after
+        // the dismissal (the view scope holds the focus again).
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            menu_open(harness),
+            "the menu chord resolves right after the setter's own Escape"
+        );
+
+        // Contrast tail: bare Escape closes the menu again — the
+        // keyboard stays live on the view scope.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "bare Escape closes the menu (the contrast tail)"
+        );
+    });
+}
+
+/// `us4_s1`, the pause twin (#1821): the pause editor's THROUGH field
+/// grabs the focus on mount (the #1464 ruling) and dies with the
+/// inline mount — the editor's own bare-Escape arm owes the same
+/// hand-off tail. (The editor is no census site, so the hand-off
+/// degenerates to the view-scope refocus — exactly what its
+/// take-over close already proves.)
+#[test]
+fn us4_s1_pause_own_escape_dismissal_returns_the_keyboard() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // The pause opener's seam arms the editor over the habit.
+        harness.handle.window().invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_habits_pause_open());
+
+        // The editor's own Escape doorway arm dismisses it.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_pause_open(),
+            "the own Escape dismissed the pause editor"
+        );
+
+        // The keyboard survives: the menu chord resolves right after
+        // the dismissal.
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            menu_open(harness),
+            "the menu chord resolves right after the pause editor's own Escape"
+        );
+    });
+}
+
+/// `us4_s1`, the same step's pointer face (#1821): the host underlay's
+/// scrim click routes `timer-setter-dismiss-requested` — and the
+/// underlay `TouchArea` grabs no focus, so the click does not re-seat
+/// the owner the panel's unmount killed. The dismiss seam owes the
+/// same tail.
+#[test]
+fn us4_s1_scrim_dismissal_returns_the_keyboard() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+
+        // The underlay click dismisses the setter: the window's
+        // top-left corner, clear of the anchored panel (the `us1_s3`
+        // outside-click corner — the underlay is hit-tested before
+        // every earlier sibling, so no element query is needed).
+        harness.driver.click_at(2.0, 2.0);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the scrim click dismissed the setter"
+        );
+
+        // The keyboard survives: the menu chord resolves right after
+        // the dismissal (the underlay click never re-seated focus).
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            menu_open(harness),
+            "the menu chord resolves right after the scrim dismissal"
+        );
+    });
+}
+
 /// `us4_s2` (the stage-A record of the CHORD ROUTES over armed
 /// independent popovers — the stage-3 review's sweep revision, the
 /// journey oracle that refuted the original sweep's quota claim):
