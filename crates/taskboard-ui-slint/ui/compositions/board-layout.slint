@@ -342,8 +342,9 @@ export component BoardLayout inherits Rectangle {
         // instead of painting off-edge forever; in the fitting regime
         // the layout's intrinsic width equals the viewport and no dead
         // scroll range exists. The width resolver's oracle input is
-        // UNCHANGED (D-1365a): it reads the viewport width app-side,
-        // and this Flickable's viewport IS that row. The overflow
+        // UNCHANGED (D-1365a): it reads the window width app-side
+        // (`get_window_w`), never this viewport — the gutter inset
+        // below is invisible to the resolver. The overflow
         // regime paints the inline horizontal scrollbar affordance
         // below (ruling 40a, 2026-12-03: the settings-view r2 D30
         // vertical idiom's horizontal twin; the centralized widget is
@@ -354,7 +355,16 @@ export component BoardLayout inherits Rectangle {
         // the strip's absolute x/y read this element's box.
         columns-scroll := Rectangle {
             columns-row := Flickable {
-            width: 100%;
+            // Both window gutters are the viewport's own inset (#2052;
+            // the #1932 right-edge rung's corrected spelling): the
+            // row's horizontal padding moved here, so the gutter bands
+            // are scroll-invariant — a mid-scroll clip severs one
+            // gutter inside the window edge, never AT it. The fitting
+            // regime's intrinsic width equals this width exactly (no
+            // spurious scrollbar strip, no dead scroll range), and the
+            // width resolver stays window-fed (D-1365a).
+            x: Theme.space-3;
+            width: parent.width - 2 * Theme.space-3;
             height: 100%;
             // The resize re-clamp (ruling 40a, #1365): Slint's
             // Flickable clamps content-x only during input gestures
@@ -398,8 +408,6 @@ export component BoardLayout inherits Rectangle {
             }
             columns := HorizontalLayout {
             spacing: Theme.space-3;
-            padding-left: Theme.space-3;
-            padding-right: Theme.space-3;
             padding-bottom: Theme.space-3;
             for column[column-index] in root.stacks: drop-zone := DropArea {
                 // The column's drop target (r2 chunk-8, D-E): wraps the
