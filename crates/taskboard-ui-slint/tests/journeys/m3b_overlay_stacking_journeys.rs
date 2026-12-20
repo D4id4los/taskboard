@@ -3473,6 +3473,230 @@ fn us4_s4_modal_takeover_closes_view_level_dropdown_flyout() {
     });
 }
 
+// -- US-4/S5: the view-bound row-menu chord's takeover (#1916) --------
+
+/// The `us4_s5` legs' shared chord application: one raw stroke plus
+/// the settle pass. Each leg's takeover oracle stays its own — this
+/// helper only repeats the mechanics, never an assertion.
+fn us4_s5_stroke_row_menu_chord(harness: &mut Harness) {
+    harness.stroke(
+        taskboard_ui_slint::keymap::stroke::parse("Shift+F10").expect("the row-menu chord parses"),
+    );
+    harness.driver.advance_time(0);
+}
+
+/// The `us4_s5` takeover legs' shared teardown: bare Escape reaches
+/// the mounted menu's own `[Menu]` scope and closes it — the
+/// taken-over popover is already closed by the settle (the at-rest
+/// posture every takeover leg leaves behind).
+fn us4_s5_escape_closes_menu(harness: &mut Harness) {
+    harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+    harness.driver.advance_time(0);
+    assert!(
+        !menu_open(harness),
+        "bare Escape reaches the menu's own scope and closes it"
+    );
+}
+
+/// `us4_s5` (the UX plan's US-4 takeover law extended to the
+/// view-bound row-menu chord, #1916): `Shift+F10` is bound at
+/// `ContextId::Board` and `ContextId::Today`, and the mask-less
+/// popovers arm no key mask — so the chord resolves OVER an armed
+/// timer-setter, habits-pause editor, or switcher flyout, and its
+/// route (`open_row_menu_keyboard`) was the one context-menu opener
+/// that carried no settle: the armed popover stayed painted under
+/// the mounting `menu-host` (the co-open the stacking law forbids —
+/// ONE INDEPENDENT OVERLAY AT A TIME, CLOSES-THE-OTHER everywhere,
+/// Q28(a): NO exceptions). Every takeover leg asserts the menu
+/// mounted AND the taken-over surface closed, and the open
+/// dispatched no command. The typed refusal arm settles nothing
+/// (nothing mounts — leg 7, a fresh subjectless walk) and the
+/// pointer right-click routes are exclusive by the light-dismiss
+/// grammar alone (the armed popover's underlay/strips absorb the
+/// opener's first click — leg 6, GREEN on both sides of the fix).
+#[test]
+#[allow(clippy::too_many_lines)]
+fn us4_s5_row_menu_chord_takeover_closes_armed_popovers() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // Leg 1 — the armed setter under the task-subject menu. The
+        // walk seats BEFORE the arming: the setter's FocusScope
+        // consumes the walk's arrow strokes while armed.
+        harness.press(ActionId::NavFocusDown);
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        us4_s5_stroke_row_menu_chord(harness);
+        assert!(
+            menu_open(harness),
+            "the row-menu chord resolves over the mask-less setter (the \
+             walk's task subject)"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the chord's takeover closes the armed setter before the \
+             menu mounts (ExclusiveByAdapter — no stack)"
+        );
+        harness.assert_commands(&[]);
+        us4_s5_escape_closes_menu(harness);
+
+        // Leg 2 — the habit-subject menu over a re-armed setter: the
+        // walk steps to the habit row (the `us7_s2` posture; the bare
+        // habit page is the route's witness).
+        harness.press(ActionId::NavFocusDown);
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        us4_s5_stroke_row_menu_chord(harness);
+        assert!(
+            menu_open(harness),
+            "the row-menu chord resolves over the re-armed setter (the \
+             walk's habit subject)"
+        );
+        assert_eq!(
+            crate::journeys_support::keyboard(harness)
+                .get_menu_quick_bar()
+                .row_count(),
+            0,
+            "the habit menu page is the bare entries page (the \
+             open_habit_context_menu route)"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the chord's takeover closes the re-armed setter before the \
+             habit menu mounts (ExclusiveByAdapter — no stack)"
+        );
+        us4_s5_escape_closes_menu(harness);
+
+        // Leg 3 — the armed pause editor: the THROUGH field's
+        // autofocus holds the D20 insert phase, so the view-bound
+        // chord is DECLINED until focus walks off the fields (the
+        // reason the Tab exists — the `us4_s3` basis); the takeover
+        // closes the editor once the chord resolves.
+        harness.handle.window().invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habits_pause_open(),
+            "the pause editor armed"
+        );
+        us4_s5_stroke_row_menu_chord(harness);
+        assert!(
+            !menu_open(harness) && harness.handle.window().get_habits_pause_open(),
+            "the insert-phase gate declines the view-bound chord (the \
+             D20 pull holds the [ViInsert, Global] chain)"
+        );
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        us4_s5_stroke_row_menu_chord(harness);
+        assert!(
+            menu_open(harness),
+            "the chord resolves once focus leaves the insert phase"
+        );
+        assert!(
+            !harness.handle.window().get_habits_pause_open(),
+            "the chord's takeover closes the armed pause editor before \
+             the menu mounts (ExclusiveByAdapter — no stack)"
+        );
+        us4_s5_escape_closes_menu(harness);
+        assert!(!harness.handle.window().get_habits_pause_open());
+
+        // Leg 4 — Board: the setter's header button is Today-only and
+        // its FocusScope eats the walk's arrows while armed, so the
+        // walk seat is taken BEFORE the arming (the legs' carried
+        // seat; the ends hold — no wrap) and the single-step view
+        // flip (Today→Board) rides under the armed popover.
+        harness.press(ActionId::NavFocusDown);
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        harness.press(ActionId::NavNextView);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_timer_setter_open(),
+            "the armed setter rides the view flip"
+        );
+        us4_s5_stroke_row_menu_chord(harness);
+        assert!(
+            menu_open(harness),
+            "the Board-bound chord resolves over the carried walk"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the chord's takeover closes the setter carried across the \
+             flip before the menu mounts (ExclusiveByAdapter — no stack)"
+        );
+        us4_s5_escape_closes_menu(harness);
+
+        // Leg 5 — the route's own #1911 face: the chord resolves over
+        // the armed switcher flyout too, and the settle's `keep: None`
+        // dropdown half must close the pair the route used to leave
+        // half-stale behind the inline class-fact clear.
+        harness.press(ActionId::NavPrevView);
+        harness.driver.advance_time(0);
+        arm_switcher_flyout(harness);
+        us4_s5_stroke_row_menu_chord(harness);
+        assert!(
+            menu_open(harness),
+            "the row-menu chord resolves over the armed flyout (the \
+             walk survives the view round trip)"
+        );
+        assert_flyout_closed_by_takeover(harness, "the row-menu chord's takeover");
+        us4_s5_escape_closes_menu(harness);
+
+        // Leg 6 — the pointer grammar pin (GREEN on both sides): the
+        // armed popover's underlay/strips absorb the opener's first
+        // click, so the pointer routes can never co-open and need no
+        // settle. The row point is recorded BEFORE the arming (never
+        // element-query under a mounted overlay, #1023; the pause
+        // editor's push-down moves the rows).
+        let row_point = point_of(harness, "task-1");
+        open_setter(harness);
+        harness.driver.right_click_at(row_point.0, row_point.1);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open() && !menu_open(harness),
+            "the setter's underlay absorbs the right click (no menu in \
+             that stroke — the pointer routes' exclusivity)"
+        );
+        harness.handle.window().invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habits_pause_open(),
+            "the pause editor armed for the pointer twin"
+        );
+        harness.driver.right_click_at(row_point.0, row_point.1);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_pause_open() && !menu_open(harness),
+            "the pause editor's light-dismiss strip absorbs the right \
+             click (no menu in that stroke)"
+        );
+    });
+
+    // Leg 7 — the refusal stays inert (GREEN on both sides, a fresh
+    // subjectless walk): the typed refusal closes NOTHING — no settle
+    // runs past the refusal resolutions (nothing mounts, so nothing
+    // is taken over).
+    let (_fx, state) = fixture::journey_state();
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        us4_s5_stroke_row_menu_chord(harness);
+        assert!(
+            !menu_open(harness) && harness.handle.window().get_timer_setter_open(),
+            "the subjectless typed refusal closes nothing (the armed \
+             setter survives the refused chord)"
+        );
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the setter's own Escape still closes it after the refusal"
+        );
+    });
+}
+
 // -- US-5: menu fly-out C-4(a) root dead space (M3b B2e, pair P5) -----
 
 fn menu_active_group(harness: &Harness) -> i32 {

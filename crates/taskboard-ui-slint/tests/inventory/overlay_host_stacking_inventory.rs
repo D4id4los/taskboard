@@ -2170,6 +2170,57 @@ fn the_history_chord_route_is_chain_live_and_settled_by_the_opener() {
     );
 }
 
+/// The view-bound row-menu chord's twin (#1916): the `Shift+F10`
+/// route is live by CHAIN MECHANICS over the mask-less popovers —
+/// the binding rows are Board- and Today-bound (the pair the
+/// mask-less popovers' plain chain retains; neither popover arms a
+/// mask and neither read sits in the presets' masks list, the
+/// history scan's basis twins here) — and the route's ONE landing
+/// (`open_row_menu_keyboard`) runs the modal-takeover prelude (the
+/// foreign-flow settle + the `keep: None` sibling settle) BEFORE
+/// either subject's opener mounts the menu. The co-open foreclosure
+/// is the OPENER's settle (the `ExclusiveByAdapter` class, not
+/// `ExclusiveByMask`), in the before-the-open order the setter
+/// seam's scan pins for its own family.
+#[test]
+fn the_row_menu_chord_route_is_chain_live_and_settled_by_the_opener() {
+    // The binding rows ride the plain chain: Board- and Today-bound
+    // (the view context the mask-less popover's chain retains while
+    // no text field holds the insert phase).
+    let presets = blanked_rust("keymap/presets.rs");
+    for context in ["ContextId::Board", "ContextId::Today"] {
+        assert!(
+            presets
+                .text
+                .contains(&format!("(ActionId::RowMenu, {context}")),
+            "the presets bind the row-menu opener at {context} (the \
+             chord resolves over a chain that retains the view \
+             context)"
+        );
+    }
+    // The chord route carries the settle at its one landing, before
+    // the first opener call (the before-the-open order; the task
+    // arm's mirror sits between the two checked names and is
+    // doc-tested by the journey).
+    let effects = blanked_rust("adapter/effects.rs");
+    let route_at = effects
+        .text
+        .find("fn open_row_menu_keyboard")
+        .expect("the row-menu chord route exists");
+    let route_block = block_after(&effects, route_at);
+    let route_body = &effects.text[route_block.0..route_block.1];
+    assert!(
+        route_body.contains("settle_foreign_flow_for_modal")
+            && route_body.contains("settle_sibling_popovers"),
+        "the chord route runs the modal-takeover prelude (the foreign \
+         flow settle + the sibling popover settle)"
+    );
+    assert!(
+        route_body.find("settle_sibling_popovers") < route_body.find("open_habit_context_menu"),
+        "the settle runs before the opener mounts the menu"
+    );
+}
+
 /// The single-flow XOR law's basis (the `ExclusiveByFlow` rows): the
 /// flow machine's own module pins the single-flow holder; this
 /// inventory only asserts the enum carries the flow-armed hosts'
