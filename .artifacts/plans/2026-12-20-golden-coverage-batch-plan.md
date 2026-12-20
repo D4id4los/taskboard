@@ -302,6 +302,24 @@ TASKBOARD_REGEN_GOLDENS=1 scripts/memory-gate.sh cargo nextest run -p taskboard-
 scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint --test journey_suites
 ```
 
+> **Regen spelling note (stage-3 record, 2026-12-20 — chunk A's landed
+> deviation):** the full-binary regen spelling above is unusable as
+> written on today's nextest — the run fails fast at the FIRST regen
+> marker (every capture test ends by asserting `!regen`), cancelling
+> the remaining tests, so a run never reaches cells that sort after
+> the first marker; it only rewrites already-committed cells
+> byte-identically. The spelling that works (what chunk A used, and
+> what chunk B should use for §3.3/§3.4 alike): the SAME env var, gate,
+> and binary with a TARGETED per-test filter, one run per new capture —
+> e.g. `TASKBOARD_REGEN_GOLDENS=1 scripts/memory-gate.sh cargo nextest
+> run -p taskboard-ui-slint --test journey_suites
+> the_labels_form_open_light_golden_holds` (atlas: the capture job's
+> `#[test]` name, a substring matching all its cells). The regen
+> marker still fires per run and the corpus files are written only by
+> the harness — nothing is hand-edited; the unfiltered compare run
+> then proves the whole corpus consistent (byte-identity re-encode,
+> sidecar bijections, manifest bijection).
+
 ### 3.2 Chunk A — #1961: `habit-edit-1.0-1000` + `habit-edit-readonly-1.0-1000`
 
 - **Scene**: two atlas Tier-S reference cells (scale 1.0, 1000×900,
