@@ -330,18 +330,29 @@ fn us74_s1_a_landing_left_of_the_viewport_seeks_the_row_right() {
 fn us74_s2_the_seek_is_a_minimal_shift_under_scroll() {
     run_probe(&[500.0, 500.0, 500.0], |window| {
         support::driver::advance_probe_clock(0);
-        // The SECOND column's content-space geometry: the leftmost
-        // zone at rest is column 0; the next visible zone starts past
-        // column 0's right edge (spacing inclusive).
+        // The SECOND column's content-space geometry: the probe's
+        // fixture (three 500 px columns in the 1000 px window) keeps
+        // columns 0 and 1 in the visible traversal at rest — column
+        // 1's left is gutter + column 0's width + spacing, inside the
+        // window — and the traversal drops only fully-clipped zones,
+        // so zones[1] IS column 1's zone at rest (the at-rest indices
+        // are the only stable addressing; the #2066 re-anchor reads
+        // both bound edges from this one capture).
         let zones = drop_zone_rects(window);
-        assert!(!zones.is_empty(), "the columns render at rest");
-        // Column 1's content-space left: the next visible zone's
-        // window x at rest; if column 1 is clipped out at rest, its
-        // left edge is column 0's right edge (the layout's spacing
-        // rides inside the difference).
-        let second_content_left = zones
-            .get(1)
-            .map_or(zones[0].1.width + zones[0].0.x, |(position, _)| position.x);
+        assert!(
+            zones.len() >= 2,
+            "columns 0 and 1 render visible drop-zones at rest ({} visible)",
+            zones.len()
+        );
+        // The viewport's window box at rest (the box is
+        // scroll-invariant): both bounds' clip edges, the same oracle
+        // the #2052 re-anchored siblings read.
+        let (viewport_x, viewport_width) = columns_viewport_box(window);
+        // Column 1's content-space left: the at-rest window x LESS the
+        // viewport origin (the window read carries the viewport's
+        // inset gutter; shedding it here keeps the seek bounds
+        // viewport-relative instead of double-counting the origin).
+        let second_content_left = zones[1].0.x - viewport_x;
 
         // Scroll right first (the row is no longer at rest).
         land_column(window, 2);
@@ -351,18 +362,21 @@ fn us74_s2_the_seek_is_a_minimal_shift_under_scroll() {
         );
 
         // Land the second column: it must fully enter the viewport —
-        // both edges inside the 1000 px row.
+        // both edges inside the viewport box (the landed column's own
+        // width is its at-rest zone width).
         land_column(window, 1);
         let x = columns_layout_window_x(window);
         assert!(
-            second_content_left + x >= 0.0,
+            second_content_left + x >= viewport_x,
             "the landed column's left edge entered the viewport \
-             (content left = {second_content_left}, columns window x = {x})"
+             (content left = {second_content_left}, columns window x = {x}, \
+             viewport x = {viewport_x})"
         );
         assert!(
-            second_content_left + x + 500.0 <= 1000.0,
+            second_content_left + x + zones[1].1.width <= viewport_x + viewport_width,
             "the landed column's right edge stayed inside the viewport \
-             (content left = {second_content_left}, columns window x = {x})"
+             (content left = {second_content_left}, columns window x = {x}, \
+             viewport x = {viewport_x}, viewport width = {viewport_width})"
         );
     });
 }
