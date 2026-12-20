@@ -1273,6 +1273,19 @@ impl Adapter {
             Some(crate::presentation::RowSubject::Habit(habit)) => {
                 let index = self.tables.habits.iter().position(|&row| row == habit);
                 if let Some(index) = index {
+                    // B3 (the modality rule, #1254) + B3b (Q28(a): NO
+                    // exceptions): the row-menu chord resolves over the
+                    // mask-less popovers, so the chord-opened menu is a
+                    // modal takeover exactly like the hamburger's — the
+                    // OpenMenu arm's prelude, shared shape (#1916): the
+                    // armed popover closes (the pause editor's arm
+                    // carries the D20 reset + the focus hand-back;
+                    // `settle_sibling_popovers`'s `keep: None` half also
+                    // closes the dropdown family) before the menu
+                    // mounts. The tooltip close is the menu-host mount's
+                    // own `init` (`TooltipState.unhover`).
+                    self.settle_foreign_flow_for_modal(window);
+                    self.settle_sibling_popovers(window, None);
                     self.open_habit_context_menu(window, 0.0, 0.0, index);
                     self.menu_anchor = MenuAnchor::Hamburger;
                     self.sync(window);
@@ -1282,6 +1295,11 @@ impl Adapter {
                 }
             }
             Some(crate::presentation::RowSubject::Task(task)) => {
+                // The same takeover prelude as the habit arm (#1916):
+                // the settle runs before the opener, past the refusal
+                // resolutions — the typed refusal stays inert.
+                self.settle_foreign_flow_for_modal(window);
+                self.settle_sibling_popovers(window, None);
                 // The today surface carries the due-today extra (the
                 // today context seam's curated row); the board's is
                 // the bare page (the same split the pointer seams
