@@ -1889,7 +1889,6 @@ export component TaskView inherits FocusScope {
                         vertical-stretch: 0;
                         accepted(text) => {
                             root.recur-pause-accepted(text);
-                            pause-field.text = "";
                         }
                     }
                     IconButton {
@@ -1898,7 +1897,6 @@ export component TaskView inherits FocusScope {
                         label: "Pause through the typed date";
                         clicked => {
                             root.recur-pause-accepted(pause-field.text);
-                            pause-field.text = "";
                         }
                     }
                     IconButton {

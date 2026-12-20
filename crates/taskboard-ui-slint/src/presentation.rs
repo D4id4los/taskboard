@@ -1518,10 +1518,11 @@ pub fn habit_skip_notice_phrase() -> String {
 
 /// The habit pause draft's typed refusal phrase (HF1, US-2/S2
 /// escape): a through-date before today would cover nothing and read
-/// as a stale badge — the engine's `InvalidHabitPause` law, gated at
-/// the draft seam (the quota-validity posture: the draft is refused
-/// client-side AND the planner still validates). Tests assert the
-/// notice arms, never this sentence.
+/// as a stale badge — the engine's `InvalidPauseSpan` /
+/// `PauseStartInThePast` laws, gated at the draft seams (the
+/// quota-validity posture: the draft is refused client-side AND the
+/// planner still validates). Tests assert the notice arms, never this
+/// sentence.
 #[must_use]
 pub fn habit_pause_invalid_phrase() -> String {
     "The pause date is before today \u{2014} nothing would be covered.".to_owned()
@@ -2109,6 +2110,27 @@ pub fn pause_start_draft_legal(
         Some(start) if start >= today => true,
         Some(start) => stored_from_date == Some(start),
     }
+}
+
+/// The pause THROUGH-date draft gate's decision (#1973 — the habit
+/// twin's US-2/S2 posture, mirrored onto the series picker): today and
+/// the future are legal, any past through-date refuses. The gate
+/// mirrors the engine's span law at the draft: for every start the
+/// START gate lets through (`from >= today`), a `through < today`
+/// mints `until <= from` — the engine's `InvalidPauseSpan` — into a
+/// fire-and-forget command lane where that refusal is never seen.
+/// Equality is legal on both sides (a through-date of today still
+/// covers today). The strictness is unconditional — no stored-span
+/// argument exists: a standing pause's aged start with a typed
+/// through-date between the stored from and today would carry a
+/// positive span (the engine would accept it), yet it covers nothing
+/// forward and reads as a stale badge — the picker's refusal of it is
+/// the habit twin's landed posture, and the engine stays the
+/// authority across a rollover and for the CLI (whose pause verbs
+/// have no such gate).
+#[must_use]
+pub fn pause_through_draft_legal(through: chrono::NaiveDate, today: chrono::NaiveDate) -> bool {
+    through >= today
 }
 
 /// The recurring badge's typed parts (DR-6/4, D-S7): the domain's
@@ -14767,5 +14789,31 @@ mod pause_start_gate_tests {
         assert!(!pause_start_draft_legal(Some(other_past), None, today));
         // A past date on a span-less row: nothing makes it legal.
         assert!(!pause_start_draft_legal(Some(aged), None, today));
+    }
+}
+
+#[cfg(test)]
+mod pause_through_gate_tests {
+    use super::pause_through_draft_legal;
+
+    /// The through gate's decision table (#1973 — the habit twin's
+    /// US-2/S2 posture, mirrored onto the series picker): today and
+    /// the future are legal, any past through-date refuses. The
+    /// strictness is unconditional — the predicate takes no stored
+    /// span argument, so a stored span's presence or absence cannot
+    /// legalize a past through-date (the aged-start divergence is the
+    /// documented deliberate posture, not a hole).
+    #[test]
+    fn the_through_gate_refuses_any_past_date() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).expect("valid date");
+        let past = today - chrono::Duration::days(1);
+        let future = today + chrono::Duration::days(9);
+        // Equality is legal: a through-date of today still covers
+        // today (the engine gets a positive span on both sides).
+        assert!(pause_through_draft_legal(today, today));
+        // The future stages freely.
+        assert!(pause_through_draft_legal(future, today));
+        // Any past date refuses — yesterday, with no exceptions.
+        assert!(!pause_through_draft_legal(past, today));
     }
 }

@@ -232,13 +232,12 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     // posture): a through-date before today covers nothing and reads
     // as a stale badge — the draft is refused here (typed notice, the
     // editor stays open) AND the planner still validates
-    // (`InvalidHabitPause` remains authoritative across a rollover).
-    if date < a.calendar().today(a.day_ctx().now) {
-        a.notice = Some(crate::adapter::Notice {
-            text: crate::presentation::habit_pause_invalid_phrase(),
-            until: chrono::Utc::now() + crate::presentation::MENU_NOTICE_HORIZON,
-        });
-        a.push_notice(&window);
+    // (`InvalidPauseSpan`/`PauseStartInThePast` remain authoritative
+    // across a rollover). The arm rides the shared notice funnel (the
+    // body below WAS its verbatim duplicate).
+    if !crate::presentation::pause_through_draft_legal(date, a.calendar().today(a.day_ctx().now))
+    {
+        a.arm_pause_draft_notice(&window);
         return;
     }
     a.pause_draft = Some(date);
