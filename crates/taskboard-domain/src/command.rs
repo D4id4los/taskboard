@@ -2435,8 +2435,9 @@ pub fn plan_command(
             }
             // Decision 46 (#2000): the board's live habits follow the
             // cascade — the DeleteHabit grammar verbatim per row
-            // (deleted + the clock; no author slot, and the log/event
-            // maps are never touched — history outlives the tracker).
+            // (deleted + the clock + the author stamp, author-first
+            // and stored-preserving; the log/event maps are never
+            // touched — history outlives the tracker).
             // The tombstones roam the wire through the board flush
             // (D-H9), whose queued ops the sweep below already cancels;
             // the single DeleteBoard intent stays the one wire intent.
@@ -2451,6 +2452,9 @@ pub fn plan_command(
                 let mut tombstoned = app.habits.habits[habit_id].clone();
                 tombstoned.deleted = true;
                 tombstoned.clocks.deleted = now;
+                // The tombstone stamps the row's duel rank
+                // (author-first, stored-preserving).
+                tombstoned.by = author.or(tombstoned.by);
                 actions.push(PersistenceAction::UpsertHabit(tombstoned));
             }
 
@@ -3820,6 +3824,9 @@ pub fn plan_command(
                 // (no clock churn onto the future sync wire).
                 return Ok(no_op());
             }
+            // A real edit stamps the row's duel rank (author-first,
+            // stored-preserving).
+            updated.by = author.or(stored.by);
             // D2.2: a real move flushes BOTH boards (source-then-target
             // — the source section must learn the habit left before the
             // target section's row lands); the dedup keeps the
@@ -3851,6 +3858,9 @@ pub fn plan_command(
             let mut updated = habit.clone();
             updated.order = *order;
             updated.clocks.order = now;
+            // A real move stamps the row's duel rank (author-first,
+            // stored-preserving).
+            updated.by = author.or(habit.by);
             Ok(CommandPlan {
                 actions: vec![
                     PersistenceAction::UpsertHabit(updated),
@@ -3904,6 +3914,9 @@ pub fn plan_command(
                         let mut updated = row.clone();
                         updated.order = order;
                         updated.clocks.order = now;
+                        // A renumber stamps the row's duel rank
+                        // (author-first, stored-preserving).
+                        updated.by = author.or(row.by);
                         PersistenceAction::UpsertHabit(updated)
                     })
                 })
@@ -4275,6 +4288,9 @@ pub fn plan_command(
             let mut updated = habit.clone();
             updated.deleted = true;
             updated.clocks.deleted = now;
+            // A real tombstone stamps the row's duel rank
+            // (author-first, stored-preserving).
+            updated.by = author.or(habit.by);
             // The log is never touched — history outlives the tracker.
             // Resurrection-safe on sync by the LWW clocks (the fold is
             // chunk 6's). The deletion roams through the board flush
@@ -4615,6 +4631,9 @@ pub fn plan_command(
             let mut retired = habit.clone();
             retired.deleted = true;
             retired.clocks.deleted = now;
+            // A real retirement stamps the row's duel rank
+            // (author-first, stored-preserving).
+            retired.by = author.or(habit.by);
             actions.push(PersistenceAction::UpsertHabit(retired));
             // The enqueue tail (the capture batch shape): minted stack
             // first, then the task, then the habit's board flush.
@@ -4678,11 +4697,11 @@ pub fn plan_command(
                 outcome: CommandOutcome::Applied,
             })
         }
-        StateCommand::RestoreHabit { id } => plan_habit_restore(app, *id, ids, now),
+        StateCommand::RestoreHabit { id } => plan_habit_restore(app, *id, ids, now, author),
         StateCommand::RestoreHabitsBulk { ids: roster } => plan_restore_bulk(
             app,
             roster.iter().copied(),
-            |app, id| plan_habit_restore(app, id, ids, now),
+            |app, id| plan_habit_restore(app, id, ids, now, author),
             |restored| CommandOutcome::HabitsRestoredBulk { restored },
         ),
         StateCommand::RestoreLabelsBulk { ids: roster } => plan_restore_bulk(
@@ -5013,12 +5032,15 @@ fn plan_entry_restore(
 /// and enqueues no per-habit op, so the restore is `UpsertHabit` +
 /// board flush. The log is never touched (D26 — history outlives the
 /// tracker); pre-tombstone values ride back verbatim with a fresh
-/// tombstone clock.
+/// tombstone clock. The liveness write stamps the row's author slot
+/// the same fresh-write way (`author.or(stored.by)` — author-first,
+/// stored-preserving on an identity-less boot).
 fn plan_habit_restore(
     app: &AppState,
     id: HabitId,
     ids: &dyn IdGenerator,
     now: DateTime<Utc>,
+    author: Option<crate::ids::AuthorId>,
 ) -> Result<CommandPlan, CommandError> {
     // Existence → tombstone; a live target is the accepted no-op.
     let stored = existing_habit(app, id)?;
@@ -5028,6 +5050,9 @@ fn plan_habit_restore(
     let mut restored = stored.clone();
     restored.deleted = false;
     restored.clocks.deleted = now;
+    // A real resurrection stamps the row's duel rank
+    // (author-first, stored-preserving).
+    restored.by = author.or(stored.by);
     Ok(CommandPlan {
         actions: vec![
             PersistenceAction::UpsertHabit(restored),
@@ -14750,6 +14775,346 @@ mod tests {
                     if matches!(pending.op, crate::outbox::LocalOp::FlushBoardAppData(_))
             )),
             "the board flush rides the batch"
+        );
+    }
+
+    // ---- The non-pause habit writers' author-slot law (#2054) --------
+    // The fold model stamps `habit.by` on EVERY modeled write (the
+    // identity law in `merge.rs`); the non-pause planner writers stamp
+    // the row's duel rank the same way: author-first, stored-preserving
+    // (`author.or(<stored>.by)`) — a write never erases a known author
+    // on an identity-less boot. Seven stamp tests + seven preserve
+    // guards, one pair per writer arm.
+
+    /// The second fixture author (the #1964 T3 idiom): distinct from
+    /// `stamp_author()` so a stamp test cannot pass by echoing the
+    /// seeded rank.
+    fn known_author() -> crate::ids::AuthorId {
+        crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0xC2))
+    }
+
+    /// The one-habit fixture at the default daily target.
+    fn one_habit_app() -> (AppState, Vec<PendingOp>) {
+        habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ))
+    }
+
+    /// Seeds a known duel rank into one stored row (the identity-less
+    /// boot's fixture: the row carries a real author the write must
+    /// not erase).
+    fn seed_known_author(app: &mut AppState, id: HabitId) {
+        app.habits.habits.get_mut(&id).unwrap().by = Some(known_author());
+    }
+
+    /// A second live habit on the fixture board (its own id and
+    /// title), carrying the given author slot.
+    fn add_second_habit(app: &mut AppState, by: Option<crate::ids::AuthorId>) -> HabitId {
+        let id = HabitId::from(uuid::Uuid::from_u128(601));
+        let mut row = app.habits.habits[&habit_id()].clone();
+        row.id = id;
+        row.title = "second".into();
+        row.by = by;
+        app.habits.habits.insert(id, row);
+        id
+    }
+
+    /// The convert verb's command shape (the daily pattern).
+    fn convert_command() -> StateCommand {
+        StateCommand::ConvertHabitToSeries {
+            habit: habit_id(),
+            pattern: RecurPattern::Daily {
+                every: crate::recur::EveryDays::new(1).expect("1 is valid"),
+            },
+        }
+    }
+
+    /// The reorder verb's command shape: the mover crosses to `gap`.
+    fn reorder_command(mover: HabitId, gap: usize) -> StateCommand {
+        StateCommand::HabitReorder {
+            habit: mover,
+            target: gap,
+        }
+    }
+
+    /// The plan's habit-row upserts, in batch order.
+    fn habit_rows(plan: &CommandPlan) -> Vec<&Habit> {
+        plan.actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertHabit(habit) => Some(habit),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The single-write arms' one habit-row upsert.
+    fn first_habit_row(plan: &CommandPlan) -> &Habit {
+        habit_rows(plan)
+            .into_iter()
+            .next()
+            .expect("the arm upserts the habit row")
+    }
+
+    /// The authored-write pin: the planned row carries the stamping
+    /// author beside the moved clock leg (typed: an `Option<AuthorId>`
+    /// equality plus the leg — never text, never the wall clock).
+    fn assert_row_stamped(row: &Habit, author: &crate::ids::AuthorId, moved_clock: DateTime<Utc>) {
+        assert_eq!(row.by, Some(*author), "the duel rank names the writer");
+        assert_eq!(moved_clock, now(), "the moved leg stamps fresh");
+    }
+
+    /// The preserve pin: the planned row keeps the stored duel rank
+    /// (the identity-less write never erases a known author).
+    fn assert_row_preserved(row: &Habit) {
+        assert_eq!(row.by, Some(known_author()));
+    }
+
+    /// The delete-class row shape: the tombstone liveness write —
+    /// `deleted` plus the fresh tombstone clock — carrying the stamp.
+    fn assert_tombstoned(row: &Habit, author: &crate::ids::AuthorId) {
+        assert!(row.deleted);
+        assert_row_stamped(row, author, row.clocks.deleted);
+    }
+
+    /// The restore-class row shape: live again with a fresh tombstone
+    /// clock (pre-tombstone values ride back verbatim), carrying the
+    /// stamp.
+    fn assert_restored(row: &Habit, author: &crate::ids::AuthorId) {
+        assert!(!row.deleted);
+        assert_row_stamped(row, author, row.clocks.deleted);
+    }
+
+    /// The batch pin: every upserted row keeps its OWN stored author
+    /// (an identity-less batch never crosses or erases the ranks).
+    fn assert_batch_preserves_own_authors(
+        plan: &CommandPlan,
+        expected: &[(HabitId, crate::ids::AuthorId)],
+    ) {
+        let rows = habit_rows(plan);
+        assert_eq!(rows.len(), expected.len(), "each changed row upserts");
+        for (id, author) in expected {
+            let row = rows.iter().find(|row| row.id == *id).expect("upserted");
+            assert_eq!(row.by, Some(*author), "the row keeps its own author");
+        }
+    }
+
+    /// The authored arrange: the arm runs as the stamping device.
+    fn run_stamped(app: &AppState, outbox: &[PendingOp], command: &StateCommand) -> CommandPlan {
+        run_as(app, outbox, command, Some(stamp_author())).expect("planned")
+    }
+
+    /// The identity-less arrange (a seeded known author must survive).
+    fn run_authorless(app: &AppState, outbox: &[PendingOp], command: &StateCommand) -> CommandPlan {
+        run(app, outbox, command).expect("planned")
+    }
+
+    /// The edit command's shape (a real title change, post-guard).
+    fn update_command(title: &str) -> StateCommand {
+        StateCommand::UpdateHabit {
+            habit: habit_id(),
+            changes: crate::HabitChanges {
+                title: Some(title.into()),
+                ..crate::HabitChanges::default()
+            },
+        }
+    }
+
+    /// The move command's shape (a real order change).
+    fn move_command(order: i64) -> StateCommand {
+        StateCommand::MoveHabit {
+            habit: habit_id(),
+            order,
+        }
+    }
+
+    /// The delete command's shape.
+    fn delete_command() -> StateCommand {
+        StateCommand::DeleteHabit { habit: habit_id() }
+    }
+
+    /// The restore command's shape.
+    fn restore_command() -> StateCommand {
+        StateCommand::RestoreHabit { id: habit_id() }
+    }
+
+    /// The board-delete command's shape (the Decision 46 cascade).
+    fn board_delete_command() -> StateCommand {
+        StateCommand::DeleteBoard { board: board_id() }
+    }
+
+    /// The edit is a real row write: the commanding device's identity
+    /// lands in the row's `by` beside the moved title clock — the
+    /// duel-rank law the fold model already encodes for every modeled
+    /// write.
+    #[test]
+    fn update_habit_stamps_the_rows_by_slot_with_the_commanding_author() {
+        let (app, outbox) = one_habit_app();
+        let plan = run_stamped(&app, &outbox, &update_command("renamed"));
+        let row = first_habit_row(&plan);
+        assert_row_stamped(row, &stamp_author(), row.clocks.title);
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+    }
+
+    /// An identity-less edit must never erase a known author: the
+    /// stored rank survives the real (post-guard) title write — the
+    /// pin that forces `author.or(stored.by)` over a plain overwrite.
+    #[test]
+    fn an_identity_less_update_preserves_the_rows_known_author() {
+        let (mut app, outbox) = one_habit_app();
+        seed_known_author(&mut app, habit_id());
+        let plan = run_authorless(&app, &outbox, &update_command("retitled"));
+        assert_row_preserved(first_habit_row(&plan));
+    }
+
+    /// The move is a real row write: the commanding device's identity
+    /// lands in the row's `by` beside the moved order clock.
+    #[test]
+    fn move_habit_stamps_the_rows_by_slot_with_the_commanding_author() {
+        let (app, outbox) = one_habit_app();
+        let plan = run_stamped(&app, &outbox, &move_command(4));
+        let row = first_habit_row(&plan);
+        assert_row_stamped(row, &stamp_author(), row.clocks.order);
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+    }
+
+    /// An identity-less move must never erase a known author: the
+    /// stored rank survives the real (post-guard) order write.
+    #[test]
+    fn an_identity_less_move_preserves_the_rows_known_author() {
+        let (mut app, outbox) = one_habit_app();
+        seed_known_author(&mut app, habit_id());
+        let plan = run_authorless(&app, &outbox, &move_command(5));
+        assert_row_preserved(first_habit_row(&plan));
+    }
+
+    /// The reorder batch is real row writes: EVERY row the batch
+    /// renumbers stamps its `by` with the commanding author beside the
+    /// fresh order clock (one behaviour: the batch stamps each row it
+    /// renumbers).
+    #[test]
+    fn habit_reorder_stamps_every_renumbered_rows_by_slot() {
+        let (app, outbox, ids) = reorder_app(3);
+        let plan = run_stamped(&app, &outbox, &reorder_command(ids[1], 0));
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert_eq!(habit_rows(&plan).len(), 2, "both crossed rows renumber");
+        for row in habit_rows(&plan) {
+            assert_row_stamped(row, &stamp_author(), row.clocks.order);
+        }
+    }
+
+    /// An identity-less reorder must never erase a known author — and
+    /// never cross one: the mover (dropped past the bottom row) and
+    /// the displaced neighbour each keep their OWN stored rank.
+    #[test]
+    fn an_identity_less_reorder_preserves_the_rows_known_authors() {
+        let (mut app, outbox, ids) = reorder_app(3);
+        app.habits.habits.get_mut(&ids[1]).unwrap().by = Some(stamp_author());
+        seed_known_author(&mut app, ids[2]);
+        let plan = run_authorless(&app, &outbox, &reorder_command(ids[1], 3));
+        assert_batch_preserves_own_authors(
+            &plan,
+            &[(ids[1], stamp_author()), (ids[2], known_author())],
+        );
+    }
+
+    /// The delete is a real row write: the tombstone's duel rank names
+    /// the deleting device beside the fresh tombstone clock.
+    #[test]
+    fn delete_habit_stamps_the_tombstones_by_slot_with_the_commanding_author() {
+        let (app, outbox) = one_habit_app();
+        let plan = run_stamped(&app, &outbox, &delete_command());
+        assert_tombstoned(first_habit_row(&plan), &stamp_author());
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+    }
+
+    /// An identity-less delete must never erase a known author: the
+    /// tombstone keeps the stored rank.
+    #[test]
+    fn an_identity_less_delete_preserves_the_rows_known_author() {
+        let (mut app, outbox) = one_habit_app();
+        seed_known_author(&mut app, habit_id());
+        let plan = run_authorless(&app, &outbox, &delete_command());
+        assert_row_preserved(first_habit_row(&plan));
+    }
+
+    /// The restore is a real row write (the `plan_habit_restore`
+    /// helper both restore verbs fold through): the restoring device
+    /// stamps the row's `by` beside the fresh tombstone clock.
+    #[test]
+    fn restore_habit_stamps_the_restored_rows_by_slot_with_the_commanding_author() {
+        let (mut app, outbox) = one_habit_app();
+        app.habits.habits.get_mut(&habit_id()).unwrap().deleted = true;
+        let plan = run_stamped(&app, &outbox, &restore_command());
+        assert_restored(first_habit_row(&plan), &stamp_author());
+        assert_eq!(
+            plan.outcome,
+            CommandOutcome::HabitRestored { habit: habit_id() }
+        );
+    }
+
+    /// An identity-less restore must never erase a known author: the
+    /// tombstoned rank rides back through the liveness write.
+    #[test]
+    fn an_identity_less_restore_preserves_the_rows_known_author() {
+        let (mut app, outbox) = one_habit_app();
+        seed_known_author(&mut app, habit_id());
+        app.habits.habits.get_mut(&habit_id()).unwrap().deleted = true;
+        let plan = run_authorless(&app, &outbox, &restore_command());
+        assert_row_preserved(first_habit_row(&plan));
+    }
+
+    /// The conversion's retirement is a real row write (the
+    /// delete-class tombstone of the composite's habit leg): the
+    /// converting device stamps the retired row's `by` beside the
+    /// fresh tombstone clock.
+    #[test]
+    fn converting_a_habit_to_a_series_stamps_the_retired_rows_by_slot() {
+        let (app, outbox) = one_habit_app();
+        let plan = run_stamped(&app, &outbox, &convert_command());
+        assert_tombstoned(first_habit_row(&plan), &stamp_author());
+    }
+
+    /// An identity-less conversion must never erase the retired row's
+    /// known author: the tombstone keeps the stored rank.
+    #[test]
+    fn an_identity_less_conversion_preserves_the_retired_rows_known_author() {
+        let (mut app, outbox) = one_habit_app();
+        seed_known_author(&mut app, habit_id());
+        let plan = run_authorless(&app, &outbox, &convert_command());
+        assert_row_preserved(first_habit_row(&plan));
+    }
+
+    /// The board cascade is real row writes (Decision 46): every live
+    /// habit the cascade tombstones stamps its `by` with the
+    /// commanding author beside the fresh tombstone clock (one
+    /// behaviour: the cascade stamps each row it kills).
+    #[test]
+    fn delete_board_cascade_stamps_the_tombstoned_habits_by_slot() {
+        let (mut app, outbox) = one_habit_app();
+        add_second_habit(&mut app, None);
+        let plan = run_stamped(&app, &outbox, &board_delete_command());
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert_eq!(habit_rows(&plan).len(), 2, "both live habits tombstone");
+        for row in habit_rows(&plan) {
+            assert_tombstoned(row, &stamp_author());
+        }
+    }
+
+    /// An identity-less board cascade must never erase a known author
+    /// — and never cross one: each tombstoned row keeps its OWN
+    /// stored rank (the shape that also keeps
+    /// `delete_board_cascades_the_boards_live_habits` green
+    /// unmodified).
+    #[test]
+    fn an_identity_less_board_cascade_preserves_the_rows_known_authors() {
+        let (mut app, outbox) = one_habit_app();
+        seed_known_author(&mut app, habit_id());
+        let second = add_second_habit(&mut app, Some(stamp_author()));
+        let plan = run_authorless(&app, &outbox, &board_delete_command());
+        assert_batch_preserves_own_authors(
+            &plan,
+            &[(habit_id(), known_author()), (second, stamp_author())],
         );
     }
 

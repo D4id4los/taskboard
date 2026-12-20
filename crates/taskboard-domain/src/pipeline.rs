@@ -1625,9 +1625,12 @@ impl<'a> SectionFolds<'a> {
 
     /// The R6 board-cascade's habits leg (Decision 46, #2000): every
     /// live habit stored under the resolved-dead board tombstones at
-    /// `now` — the `DeleteHabit` grammar verbatim (`deleted` + the one
-    /// clock; no author slot; the log and event maps are never
-    /// touched — history outlives the tracker). Runs AFTER the apply's
+    /// `now` — the `DeleteHabit` grammar minus the author stamp: this
+    /// sweep is fold-time synthesis of a remote fact, not a device
+    /// write, and no commanding author exists in scope (the
+    /// command-time grammar stamps; the divergence is deliberate).
+    /// The log and event maps are never touched — history outlives
+    /// the tracker. Runs AFTER the apply's
     /// habit folds, so a same-apply W-4 adoption onto the dead board
     /// is cleaned by the same apply: a next-report dependency would
     /// strand it (a deleted board's Deck document is `Absent`, and the
