@@ -349,6 +349,13 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
         if ok {
             commit.borrow_mut().clear_timer_setter(&window);
             window.set_timer_setter_open(false);
+            // The commit close runs the disarm settle (#2044): the
+            // label field held slint focus and the flag drop unmounts
+            // it firing no loss event, so the D20 count would stick
+            // and the keyboard strand. The hand-off consumes the
+            // census origin the route's pass re-held (the setter IS
+            // a census site) — the dismissal arms' recorded landing.
+            commit.borrow_mut().settle_popover_disarm_facts(&window);
         }
         ok
     });
