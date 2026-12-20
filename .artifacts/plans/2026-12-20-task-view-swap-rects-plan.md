@@ -203,14 +203,47 @@ with the flag false → re-publishes non-zero (leg 3 of the probe).
    behavior (pins plan §2c assertion 8: `anchor_width/height > 0.0`
    after the flip; PR #2097's journey
    `the_habit_variant_mount_never_reads_the_stale_picker_anchor`).
-   Guarding `push-due-anchor`/`push-scheduled-anchor` would flip that
-   journey RED and re-litigate a decided contract.
+   Guarding `push-due-anchor`/`push-scheduled-anchor` would re-litigate
+   that decided contract. (Stage-3 review correction, 2026-12-20: read
+   against the journey on `origin/test/ui-low-tier-pins`, the guard
+   would NOT flip it RED — the click-pushed anchor values survive a
+   suppressed dying-pass re-push because nothing zeroes the global —
+   but the journey pins the stale anchor SURVIVING the flip and its
+   own comment frames that survival read as the stale-read hazard's
+   premise, so anchor suppression is a separate, undecided contract
+   change, not this defect's fix.)
 
 The choice does not change any ruled contract — it ENFORCES ruling
 45b's zero contract that the M3a chunk already ruled and commented
 (`:516-521`); no visible behaviour changes (no production reader of
 the rects exists; the mid-flight dangle is itself the defect). Plain
 engineering call → PLANNED, no NEEDS-DESIGN question.
+
+**Stage-3 widening (2026-12-20, coordinator ruling on #2101 — the
+stage-3 review's finding)**: the guard now covers EVERY task-variant
+push-edge write — the effort-row's three `changed watch-effort-*`
+writes + the init trio, and the description-section's two
+`changed watch-description-*` writes + the init pair, each behind the
+same `!root.task.is-habit` predicate (inline per write site — Slint
+allows function declarations on builtin elements only, so the
+metadata-row pair's push-function shape does not carry over to the
+`LabeledValueRow` instances). Evidence honesty: **no RED exists for
+this widening** — three content fixtures (a 3-line description, a
+16-line overflow description, and the rules-carrying `us84_s5`
+fixture whose rule list moves the description section's realized y
+and leftover height) all leave leg 2 at zero on the unguarded tree,
+and a throwaway `debug()` instrumentation of the handlers shows why:
+during the dying pass only the dying metadata row's own-subtree
+layout re-resolves (`watch-stack-width` fired after the watcher's
+zeros — exactly the overwrite the guard neutralizes), while the
+effort/description mirrors' outer-layout-resolved geometry (ancestor
+absolute positions, page-leftover heights) never re-resolves
+mid-pass, so their handlers never fire there. The zeros therefore
+hold by OBSERVED ENGINE ORDER today; the widening makes them hold by
+CONSTRUCTION — any future engine or layout change that deepens or
+reorders the dying-pass propagation is caught by the `us84_s5` pin
+(below). The anchor pushes stay unguarded (alternative 5, with the
+stage-3 review correction).
 
 ## 3. The TDD shape (pins plan §2d carried; RED → GREEN)
 
@@ -270,6 +303,22 @@ through `set_task_model`, never `set_habit_model` (band 2 has no
 habit binding; that is the same write shape the adapter performs,
 §1).
 
+**Stage-3 addendum (2026-12-20, the #2101 widening's pin)**: a
+sibling test —
+`us84_s5_the_content_varying_midflight_swap_rezeros_all_thirteen_push_edge_rects`
+(same file, same `task_band_rects` helper reused by call) — pins the
+same swap-reset law under subject content that MOVES the dying rows'
+realized geometry: the `described_task_variant_model` fixture carries
+reminder rules (the rule list's realized height is content-driven —
+the habit variant carries none) and a multi-line description. Three
+legs in the `us84_s4` shape; GREEN on the final tree — and measured
+GREEN on the unguarded tree too (§2's widening note explains why no
+RED is reachable for the effort/description group: their handlers
+never fire mid-dying-pass). Its value: the contract now asserted
+under content-driven geometry movement, so a future engine or layout
+change that makes the outer scopes re-resolve mid-pass trips this
+pin instead of re-introducing a silent dangle.
+
 **Order of landing (TDD)**: the test is written FIRST and
 demonstrated RED on the unfixed tree (stage 2 quotes the failing
 line in its report — the §1a line), then §2's guard lands and the
@@ -280,11 +329,16 @@ proof).
 ## 4. Files touched (the entire allowed diff)
 
 1. `crates/taskboard-ui-slint/ui/views/task-view.slint` — the §2
-   guard only (two functions, two `if` blocks + the comment).
+   guard only (the metadata-row pair's two guarded push functions +
+   the effort/description groups' guarded writes — §2's widening
+   addendum; no watcher edit, no anchor-push guard, no watch
+   deletion).
 2. `crates/taskboard-ui-slint/tests/gating_mount_probe.slint` — the
    eleven mirrors (+ a one-line comment naming the swap pin).
 3. `crates/taskboard-ui-slint/tests/probes/gating_mount_probe_tests.rs`
-   — the helper + the `us84_s4` test.
+   — the helper + the `us84_s4` test + (stage-3 addendum) the
+   `described_task_variant_model` fixture and the `us84_s5` sibling
+   test.
 
 Nothing else. No inventory file changes (no new `visible:`, no new
 callback, no new seam: the probe change adds out-properties only —
@@ -386,11 +440,18 @@ the aliased structural inventory — and stay untouched; the new
 
 ## 9. Out of scope / traps (stage 2 and stage 3 verify each)
 
-1. **Guard ONLY `push-stack-rect` / `push-state-rect`.** The anchor
-   pushes (`:1250-1261`) stay unguarded — guarding them flips PR
-   #2097's pinned anchor journey RED (§2 alternative 5). The effort/
-   description mirrors (`:1552-1557`, `:1583-1589`, `:1972-1979`)
-   already hold the zero — measured (§1a table) — do not "fix" them.
+1. **Guard every task-variant push-edge write — and ONLY those.**
+   (Superseded by the stage-3 widening, 2026-12-20 coordinator ruling
+   on #2101: this trap's original spelling — guard only the
+   metadata-row pair, leave the effort/description mirrors alone —
+   rested on a fixture-scoped measurement, §2's widening note. The
+   widened chunk guards every task-variant push-edge write behind the
+   same `!root.task.is-habit` predicate: the metadata-row pair via
+   its two push functions, the effort-row's three changed writes +
+   init trio and the description-section's two changed writes + init
+   pair inline.) The anchor pushes (`:1250-1261`) stay unguarded —
+   the stale anchor surviving the flip is pinned behavior (§2
+   alternative 5, with the stage-3 review correction).
 2. **Never delete or weaken the keep-alive watches** (`:1274-1276`,
    `:1326-1333`): they are the mounted task variant's live re-push
    edges (resizes) — the #954 AnchorMirror lore; the guard composes
