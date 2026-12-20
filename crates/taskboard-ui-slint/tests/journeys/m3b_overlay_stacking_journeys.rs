@@ -378,6 +378,52 @@ fn us2_s3_grid_day_click_lands_in_form_field() {
     });
 }
 
+/// `us2_s4`: with the grid open, the Commit keystroke ends the child
+/// picker `Cancelled` like the toggle close and the dead-space
+/// dismissal do — the rung's forced refresh pass is what unmounts the
+/// retired level's grid mirror (the grid drops), the parent form
+/// stays, and the close dispatches nothing (#1903; latent until the
+/// rung is ever armed).
+#[test]
+fn us2_s4_grid_commit_key_drops_the_grid() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        press_preset(&mut *harness, Preset::Standard, ActionId::NavFocusDown);
+        press_preset(&mut *harness, Preset::Standard, ActionId::TaskEdit);
+        harness.driver.click_by_label("Time entries");
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_track_form_add_requested();
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        harness.driver.click_by_label("Calendar");
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_track_form_grid_open());
+
+        // The Commit keystroke (code 8) rides the grid's key seam —
+        // the same direct-seam idiom `us2_s3` uses for the unreachable
+        // day click. The child ends `Cancelled`; the rung's forced
+        // pass is what unmounts the grid mirror.
+        harness.handle.window().invoke_track_form_grid_key(8);
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_track_form_grid_open(),
+                "the Commit rung's forced pass drops the grid mirror"
+            );
+            assert!(
+                window.get_track_form_open(),
+                "the form survives the child's Cancelled exit"
+            );
+            assert!(
+                harness.engine.drain().is_empty(),
+                "closing the child dispatches nothing"
+            );
+        }
+    });
+}
+
 // -- US-3: the modal + dropdown pair (M3b B2d nested child) -----------
 
 /// Recorded uncovered points inside the capture dialog (captured while
