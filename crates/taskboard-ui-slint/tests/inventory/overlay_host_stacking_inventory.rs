@@ -1658,7 +1658,11 @@ fn the_capture_target_dropdown_nests_as_child_and_leaves_dropdown_host_for_views
     // Closed background dropdowns never clobber `DropdownFacts.anchor-*`
     // on resize/reflow.
     let dd_widget = blanked_ui("widgets/dropdown.slint");
-    for hook in ["changed anchor-abs-x => {", "changed anchor-abs-y => {"] {
+    for hook in [
+        "changed anchor-abs-x => {",
+        "changed anchor-abs-y => {",
+        "changed anchor-w => {",
+    ] {
         let at = dd_widget
             .text
             .find(hook)

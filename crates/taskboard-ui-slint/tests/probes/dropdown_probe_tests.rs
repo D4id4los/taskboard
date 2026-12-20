@@ -372,6 +372,49 @@ fn the_flyout_panel_holds_the_readable_row_floor_on_a_narrow_anchor() {
     });
 }
 
+/// #1914: the open mirror tracks a WIDTH-ONLY anchor resize at fixed
+/// x/y. A left-anchored, parent-stretching field (the stretch mount:
+/// x token-pinned, width bound to the window) changes neither
+/// `absolute-position` coordinate when the window grows, so neither
+/// `anchor-abs-*` hook fires — the width fact needs its own watch.
+/// Typed oracle: the fact equals the realized anchor width after the
+/// resize (the fact, never panel pixels — the viewport cap cannot
+/// flake it).
+#[test]
+fn the_open_mirror_tracks_a_width_only_anchor_resize_at_fixed_position() {
+    run_probe(|window| {
+        let facts = window.global::<DropdownFacts>();
+        // The stretch field's centre (the identity-test idiom: the
+        // shared token x via the `dd` seam, the mount's y/h seams).
+        let (x, y) = (
+            window.get_field_x() / 1.0 + window.get_stretch_h() / 2.0,
+            window.get_stretch_y() / 1.0 + window.get_stretch_h() / 2.0,
+        );
+        click(window, x, y);
+        assert!(facts.get_open(), "the stretch field's click opens");
+        let width_before = window.get_stretch_w();
+
+        // The width-only resize: 640 × 336 — 336 is the probe
+        // window's declared height; the mock clock's handler pass
+        // delivers the `changed` hooks.
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(640.0, 336.0));
+        advance_probe_clock(0);
+
+        let realized = window.get_stretch_w();
+        assert!(
+            realized > width_before,
+            "the resize moved the field's width: {width_before} -> {realized}"
+        );
+        assert_eq!(
+            facts.get_anchor_width(),
+            realized,
+            "the open mirror tracks the width-only anchor resize"
+        );
+    });
+}
+
 // ---- US-94: the one-ring language (#1708 stage 4) --------------------
 
 /// US-94/S1 (W-15, Q5): the closed field wears the grey `Theme.border`
