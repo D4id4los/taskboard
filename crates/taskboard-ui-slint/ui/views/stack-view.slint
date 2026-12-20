@@ -55,12 +55,28 @@ export component StackView inherits FocusScope {
             height: 100%;
             spacing: Theme.space-2;
 
-            RoleText {
-                role: Typography.heading;
-                text: root.stack.title;
-                // A D15 enabler: a long title wraps instead of forcing
-                // the layout min above the window floors.
-                wrap: word-wrap;
+            // #1909 (ruling 2026-12-13): the title box keeps the
+            // sibling ring containers' content inset (Theme.space-3 —
+            // today-view.slint, review-view, plan-next-day-view; the
+            // board gutter rule) on both sides of the card border,
+            // and the title is centred, not left-aligned (the
+            // EmptyState posture this view already mounts). Naming the
+            // element gives the sidecar row a structural id (today it
+            // survives only via the fixture stack's name as its
+            // label). wrap stays: a long title wraps, each wrapped
+            // line centred within the inset box.
+            HorizontalLayout {
+                padding-left: Theme.space-3;
+                padding-right: Theme.space-3;
+
+                stack-title := RoleText {
+                    role: Typography.heading;
+                    text: root.stack.title;
+                    text-halign: center;
+                    // A D15 enabler: a long title wraps instead of
+                    // forcing the layout min above the window floors.
+                    wrap: word-wrap;
+                }
             }
 
             if (root.stack.tasks.length == 0 && !root.stack.create-open): EmptyState {
