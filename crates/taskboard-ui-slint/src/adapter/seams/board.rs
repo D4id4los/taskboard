@@ -674,7 +674,10 @@ pub(in crate::adapter) fn install_stack_seams(window: &AppWindow, adapter: &Rc<R
     let state = a.state.load();
     let today = a.today_date();
     let outcomes = match target {
-        Some(target) => a.view_state.palette_jump(&state, target, today),
+        Some(target) => {
+            a.settle_palette_target(&window, target);
+            a.view_state.palette_jump(&state, target, today)
+        }
         None => a.view_state.close_palette(),
     };
     a.apply_outcomes(&window, &outcomes);

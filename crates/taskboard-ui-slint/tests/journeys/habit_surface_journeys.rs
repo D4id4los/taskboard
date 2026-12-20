@@ -909,8 +909,9 @@ fn us6_s4_save_gate_refuses_invalid_drafts() {
 // -- US-7: the tombstoned habit's history entry (#1218, W-10) --------
 
 /// The palette preamble: opens the jump-to palette and sets the query
-/// (the rows arrive through the landed push pass).
-fn us7_open_palette(harness: &mut support::harness::Harness, query: &str) {
+/// (the rows arrive through the landed push pass). Shared with the
+/// overlay-stacking suite's palette-commit journeys (#2006).
+pub(crate) fn us7_open_palette(harness: &mut support::harness::Harness, query: &str) {
     let window = harness.handle.window();
     harness.handle.dispatch_action(ActionId::PaletteSearch);
     harness.driver.advance_time(0);
@@ -919,8 +920,9 @@ fn us7_open_palette(harness: &mut support::harness::Harness, query: &str) {
 }
 
 /// The palette row index whose row IS the named title's habit row
-/// (matched by address; never by rendered text oracle).
-fn us7_habit_row_index(harness: &support::harness::Harness, title: &str) -> usize {
+/// (matched by address; never by rendered text oracle). Shared with
+/// the overlay-stacking suite's palette-commit journeys (#2006).
+pub(crate) fn us7_habit_row_index(harness: &support::harness::Harness, title: &str) -> usize {
     let model = harness.handle.window().get_palette_model();
     (0..model.row_count())
         .find(|i| {

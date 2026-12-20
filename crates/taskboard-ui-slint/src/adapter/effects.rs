@@ -578,9 +578,11 @@ impl Adapter {
         let target = self.tables.palette.get(selected).copied();
         let state = self.state.load();
         let outcomes = match target {
-            Some(target) => self
-                .view_state
-                .palette_jump(&state, target, self.today_date()),
+            Some(target) => {
+                self.settle_palette_target(window, target);
+                self.view_state
+                    .palette_jump(&state, target, self.today_date())
+            }
             // A row count that shrank past the cursor: close only.
             None => self.view_state.close_palette(),
         };
@@ -591,6 +593,30 @@ impl Adapter {
         // nothing — the unchanged-focus guard holds).
         self.push_focus_scroll_hint(window, before);
         self.finish_mutation(window);
+    }
+
+    /// The palette jump's habit-target settle (#2006, clause 4): the
+    /// palette's [`taskboard_domain::find::SearchTarget::Habit`] commit
+    /// mounts the habit-history dialog — an independent opener, so it
+    /// disarms the family before mounting, the subject-resolved
+    /// opener's shape. Id-parameterized: the row's own id is the
+    /// subject (the id-exact resolution, W-10 #1218); the opener's
+    /// subject chain (`focused_habit`/menu/walk) must not see the
+    /// palette row. The co-open is unreachable today (the palette's
+    /// open settles, its total-mask chain starves the Today/Board-bound
+    /// popover chords, the modal scrim blocks pointer arming, the
+    /// quota's total mask blocks the palette chord itself) — the
+    /// funnel keeps clause 4 true if a route ever arms the family
+    /// under a held palette. `keep: None`: the dialog is not an
+    /// `IndependentPopover`.
+    pub(in crate::adapter) fn settle_palette_target(
+        &mut self,
+        window: &AppWindow,
+        target: taskboard_domain::find::SearchTarget,
+    ) {
+        if matches!(target, taskboard_domain::find::SearchTarget::Habit(_)) {
+            self.settle_sibling_popovers(window, None);
+        }
     }
 
     /// The per-keystroke palette pass (design D10): mirror the buffer,
@@ -933,12 +959,15 @@ impl Adapter {
     /// routes the bare id — the opener's focus fact mints the target
     /// (the habit menu's `focused_habit`; the repair seam's exact
     /// arithmetic). The convert arm's resolution order, habit-side.
-    /// The habit history dialog's ONE opener (HF3 W-8, US-7/S1):
-    /// the action arm and the editor's History row converge here —
-    /// the subject resolution, the kiosk/subject refusals, and the
-    /// view-state write happen in exactly one place (the arm
+    /// The habit history dialog's subject-resolved opener (HF3 W-8,
+    /// US-7/S1): the action arm and the editor's History row converge
+    /// here — the subject resolution, the kiosk/subject refusals, and
+    /// the view-state write happen in exactly one place (the arm
     /// convention). The editor variant's subject rides the
-    /// view-state's habit subject when no row focus carries one.
+    /// view-state's habit subject when no row focus carries one. The
+    /// palette's id-exact habit commit settles through
+    /// `settle_palette_target` (#2006) and mounts by id, not through
+    /// this subject chain.
     pub(in crate::adapter) fn open_habit_history_from_subject(&mut self, window: &AppWindow) {
         let habit = self
             .habit_edit_subject()
