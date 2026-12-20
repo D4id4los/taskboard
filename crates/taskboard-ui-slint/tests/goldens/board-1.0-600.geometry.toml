@@ -26,7 +26,7 @@ id = ""
 label = "c"
 role = "List"
 type = "VerticalLayout"
-rect = { x = 0.000, y = 144.000, w = 600.000, h = 716.000 }
+rect = { x = 12.000, y = 144.000, w = 576.000, h = 716.000 }
 opacity = 1.000
 
 [[element]]
@@ -34,7 +34,7 @@ id = ""
 label = "c"
 role = "Text"
 type = "RoleText"
-rect = { x = 8.000, y = 108.000, w = 548.000, h = 32.000 }
+rect = { x = 20.000, y = 108.000, w = 524.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -66,7 +66,7 @@ id = "BoardBar::bar-dd"
 label = ""
 role = "None"
 type = "Dropdown"
-rect = { x = 4.000, y = 68.000, w = 592.000, h = 32.000 }
+rect = { x = 16.000, y = 68.000, w = 568.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -74,7 +74,7 @@ id = "BoardBar::baseline"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 0.000, y = 103.000, w = 600.000, h = 1.000 }
+rect = { x = 12.000, y = 103.000, w = 576.000, h = 1.000 }
 opacity = 1.000
 
 [[element]]
@@ -82,7 +82,7 @@ id = "BoardLayout::add-task-compact"
 label = ""
 role = "None"
 type = "GhostOpener"
-rect = { x = 0.000, y = 820.000, w = 600.000, h = 40.000 }
+rect = { x = 12.000, y = 820.000, w = 576.000, h = 40.000 }
 opacity = 1.000
 
 [[element]]
@@ -90,7 +90,7 @@ id = "BoardLayout::compact-drag"
 label = ""
 role = "None"
 type = "DragArea"
-rect = { x = 0.000, y = 144.000, w = 600.000, h = 32.000 }
+rect = { x = 12.000, y = 144.000, w = 576.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -98,7 +98,7 @@ id = "BoardLayout::segment-drop"
 label = ""
 role = "None"
 type = "DropArea"
-rect = { x = 0.000, y = 108.000, w = 564.000, h = 32.000 }
+rect = { x = 12.000, y = 108.000, w = 540.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -106,7 +106,7 @@ id = "BoardLayout::switcher"
 label = "Stacks"
 role = "TabList"
 type = "HorizontalLayout"
-rect = { x = 0.000, y = 108.000, w = 600.000, h = 32.000 }
+rect = { x = 12.000, y = 108.000, w = 576.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -114,7 +114,7 @@ id = "BoardLayout::task-viewport"
 label = ""
 role = "None"
 type = "ListView"
-rect = { x = 0.000, y = 144.000, w = 600.000, h = 672.000 }
+rect = { x = 12.000, y = 144.000, w = 576.000, h = 672.000 }
 opacity = 1.000
 
 [[element]]
@@ -122,7 +122,7 @@ id = "CheckBox::box"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 16.000, y = 152.000, w = 16.000, h = 16.000 }
+rect = { x = 28.000, y = 152.000, w = 16.000, h = 16.000 }
 opacity = 1.000
 
 [[element]]
@@ -130,7 +130,7 @@ id = "Dropdown::field-scope"
 label = "Boards"
 role = "Button"
 type = "FocusScope"
-rect = { x = 4.000, y = 71.500, w = 592.000, h = 25.000 }
+rect = { x = 16.000, y = 71.500, w = 568.000, h = 25.000 }
 opacity = 1.000
 
 [[element]]
@@ -138,7 +138,7 @@ id = "Dropdown::field-text"
 label = "dev"
 role = "Text"
 type = "RoleText"
-rect = { x = 16.000, y = 71.500, w = 560.000, h = 25.000 }
+rect = { x = 28.000, y = 71.500, w = 536.000, h = 25.000 }
 opacity = 1.000
 
 [[element]]
@@ -146,7 +146,7 @@ id = "Dropdown::flyout-anchor"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 4.000, y = 68.000, w = 592.000, h = 25.000 }
+rect = { x = 16.000, y = 68.000, w = 568.000, h = 25.000 }
 opacity = 1.000
 
 [[element]]
@@ -194,7 +194,7 @@ id = "TaskCard::done-box"
 label = ""
 role = "None"
 type = "CheckBox"
-rect = { x = 8.000, y = 144.000, w = 32.000, h = 32.000 }
+rect = { x = 20.000, y = 144.000, w = 32.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]
@@ -202,7 +202,7 @@ id = "TaskCard::title-text"
 label = "a very long ascii task title that overflows the card column width"
 role = "Text"
 type = "RoleText"
-rect = { x = 88.000, y = 148.000, w = 504.000, h = 24.000 }
+rect = { x = 100.000, y = 148.000, w = 480.000, h = 24.000 }
 opacity = 1.000
 
 [[element]]
@@ -210,7 +210,7 @@ id = "TaskCard::track-control"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 44.000, y = 144.000, w = 32.000, h = 32.000 }
+rect = { x = 56.000, y = 144.000, w = 32.000, h = 32.000 }
 opacity = 1.000
 
 [[element]]

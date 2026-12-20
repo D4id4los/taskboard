@@ -42,6 +42,8 @@ mod armed_ring_probe_tests;
 mod board_bar_probe_tests;
 #[path = "probes/board_click_out_probe_tests.rs"]
 mod board_click_out_probe_tests;
+#[path = "probes/board_compact_inset_probe_tests.rs"]
+mod board_compact_inset_probe_tests;
 #[path = "probes/board_empty_stub_probe_tests.rs"]
 mod board_empty_stub_probe_tests;
 #[path = "probes/board_window_max_probe_tests.rs"]

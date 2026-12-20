@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The board compact leg's window-edge inset probe (#1910): the real
+// `BoardLayout` mounted in the compact regime (the pushed
+// `Responsive` fact) with one stack, one task and a one-segment bar
+// model — the switcher (the compact nav rail), the selected column's
+// card row, the add-task ghost and the bar's dropdown field all
+// mount. The assertions read the realized geometry from Rust
+// (`probes/board_compact_inset_probe_tests.rs`); the probe only
+// carries the mount, the models and the global exports.
+
+import { BoardLayout, StackColumnModel } from "../ui/compositions/board-layout.slint";
+import { BoardBarModel } from "../ui/compositions/board-bar.slint";
+import { Theme } from "../ui/theme.slint";
+import { Responsive } from "../ui/responsive.slint";
+
+export { Theme, Responsive }
+
+export component BoardCompactInsetProbe inherits Window {
+    in property <[StackColumnModel]> stacks;
+    in property <BoardBarModel> board-bar;
+
+    BoardLayout {
+        width: 100%;
+        height: 100%;
+        stacks: root.stacks;
+        board-bar: root.board-bar;
+    }
+}

@@ -965,6 +965,16 @@ export component BoardLayout inherits Rectangle {
 
     if (root.stacks.length > 0 && root.compact-active): VerticalLayout {
         spacing: Theme.space-1;
+        // Both window gutters are this leg's own padding (#1910): the
+        // stack switcher (the compact nav rail), the selected column's
+        // cards, the add-task ghost and the board-bar slot previously
+        // painted flush against the window edges (the analyzer's C1
+        // host-edge/thumb runs); space-3 is the #2052 viewport-gutter
+        // rule carried to the compact leg — one consistent window-edge
+        // inset for the whole board surface. The legs are exclusive, so
+        // this never stacks with the regular leg's viewport inset.
+        padding-left: Theme.space-3;
+        padding-right: Theme.space-3;
 
         // The board bar's compact leg (UX-R8 D-8, US-6): the
         // dropdown-at override of 0 collapses the strip to the shared
