@@ -250,6 +250,10 @@ fn every_atlas_surface_cell_commits_a_reachable_sidecar_pair() {
             "capture_habit_edit_readonly_cell",
             crate::surfaces::HABIT_EDIT_READONLY_CELLS,
         ),
+        (
+            "capture_track_entries_form_cell",
+            crate::surfaces::TRACK_ENTRIES_FORM_CELLS,
+        ),
         ("capture_catalogue_cells", crate::catalogue::CATALOGUE_CELLS),
     ]);
 }
