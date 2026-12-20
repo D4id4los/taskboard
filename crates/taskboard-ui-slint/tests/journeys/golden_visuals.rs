@@ -1562,6 +1562,70 @@ fn the_focus_overlay_light_golden_holds() {
     assert_regen_marker();
 }
 
+/// The labels form-open walk (D7b): board focus → first item → task
+/// edit → the labels overlay → the staged create form, each step gated
+/// by its typed precondition. ONE definition for both palette twins —
+/// the dark twin (`the_labels_form_open_golden_holds`) and its light
+/// twin (#1947); the palette is the twins' only divergence, so the
+/// staging must be the identical walk.
+fn stage_labels_form_open(driver: &mut SlintDriver, handle: &taskboard_ui_slint::UiHandle) {
+    handle.dispatch_action(ActionId::NavFocusBoard);
+    handle.dispatch_action(ActionId::NavFirstItem);
+    handle.dispatch_action(ActionId::TaskEdit);
+    assert_eq!(
+        handle.window().get_current_view(),
+        View::TaskDetail,
+        "typed precondition: the task detail is mounted"
+    );
+    handle.dispatch_action(ActionId::LabelManage);
+    driver.advance_time(0);
+    assert!(
+        handle.window().get_task_model().labels_open,
+        "typed precondition: the labels overlay is open over the task"
+    );
+    handle.window().invoke_labels_overlay_add_requested();
+    driver.advance_time(0);
+    assert!(
+        handle.window().get_label_overlay_form_open(),
+        "typed precondition: the create form is staged"
+    );
+}
+
+/// The labels form-open golden's light twin (#1947): the create form's
+/// full colour section over the task detail in the light palette —
+/// with the create form's default swatch armed, the cell that pins the
+/// D-6 selection ink (`Theme.text-primary` on the bright swatch hues,
+/// the #1946 re-point) by committed pixels; until now only the dark
+/// twin (`the_labels_form_open_golden_holds`) and the palette-agnostic
+/// token-equality probe carried the armed look. The dark twin's walk
+/// verbatim (the shared `stage_labels_form_open`); the palette is the
+/// subset's only divergence.
+#[test]
+fn the_labels_form_open_light_golden_holds() {
+    pin_utc_zone();
+    let regen = regen_requested();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        move |driver| {
+            let state = Arc::new(ArcSwap::from_pointee(enriched_state()));
+            capture_light(
+                driver,
+                state,
+                "labels-form-open",
+                1.0,
+                1000,
+                "golden_state_enriched_at(PINNED_NOW)",
+                "labels create form open over the task detail: the enlarged picker pair, the colour×tone grid, the commit pair; the light palette (#1437 D7 subset; dark twin: labels-form-open-1.0-1000)",
+                stage_labels_form_open,
+                regen,
+            );
+        },
+    );
+    assert_regen_marker();
+}
+
 // -- r4 chunk 10: the entries-overlay golden -----------------------------
 
 /// The time-entries overlay's golden (r4 chunk 10, D35): the open
@@ -2924,28 +2988,7 @@ fn the_labels_form_open_golden_holds() {
                 driver,
                 state,
                 scale_settings(1.0),
-                |driver, handle| {
-                    handle.dispatch_action(ActionId::NavFocusBoard);
-                    handle.dispatch_action(ActionId::NavFirstItem);
-                    handle.dispatch_action(ActionId::TaskEdit);
-                    assert_eq!(
-                        handle.window().get_current_view(),
-                        View::TaskDetail,
-                        "typed precondition: the task detail is mounted"
-                    );
-                    handle.dispatch_action(ActionId::LabelManage);
-                    driver.advance_time(0);
-                    assert!(
-                        handle.window().get_task_model().labels_open,
-                        "typed precondition: the labels overlay is open over the task"
-                    );
-                    handle.window().invoke_labels_overlay_add_requested();
-                    driver.advance_time(0);
-                    assert!(
-                        handle.window().get_label_overlay_form_open(),
-                        "typed precondition: the create form is staged"
-                    );
-                },
+                stage_labels_form_open,
                 &GoldenMeta {
                     fixture: "golden_state_enriched_at(PINNED_NOW)",
                     state: "labels create form open over the task detail: the enlarged picker pair, the colour×tone grid, the commit pair (2026-11-29 #1598 picker enlargement)",
