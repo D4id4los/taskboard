@@ -72,7 +72,7 @@ axes = { scale = 0.5, width = 1000, height = 900 }
 
 [[golden]]
 name = "track-entries-1.0-1000"
-fixture = "golden_state_enriched_at + two closed fixed-instant entries"
+fixture = "golden_state_enriched_at + two closed fixed-instant entries on the walked-into task"
 state = "time-entries overlay; closed rows + armed deletes (enriched base; 2026-11-26 #1435 vertical space-2 editor inset)"
 axes = { scale = 1.0, width = 1000, height = 900 }
 

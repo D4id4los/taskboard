@@ -1639,6 +1639,13 @@ fn the_labels_form_open_light_golden_holds() {
 /// deliberately absent — its spent phrase is second-precise, the
 /// #496 golden's recorded wall-second exclusion; the running mark's
 /// structure stays with the pure-layer and journey pins.
+///
+/// The entries mint ON the walk's landing task (#1971, the #2098 law):
+/// with the enriched fixture, `NavFirstItem` lands on the fixed-UUID
+/// dev stack's first task — not `fx.task0` — so the mint computes the
+/// subject with `state_first_task` (the same helper the labels staging
+/// uses) and the typed precondition below refuses to record a frame
+/// whose detail carries any other row count.
 #[allow(clippy::too_many_lines)] // the fixture's fixed-instant minting is the point
 #[test]
 fn the_track_entries_golden_holds() {
@@ -1649,7 +1656,14 @@ fn the_track_entries_golden_holds() {
             headless_renderer: true,
         },
         move |driver| {
-            let (fx, mut state) = fixture::golden_state_enriched_at(fixture::PINNED_NOW);
+            let (_fx, mut state) = fixture::golden_state_enriched_at(fixture::PINNED_NOW);
+            let walked = state_first_task(&state);
+            let walked_title = state
+                .tasks
+                .get(&walked)
+                .expect("the walk's landing task exists in the fixture")
+                .title
+                .clone();
             // Two closed spans at fixed absolute instants (UTC-pinned
             // zone): an evening span crossing local midnight (the
             // `+1d` mark, newest-first) over an afternoon span.
@@ -1661,8 +1675,8 @@ fn the_track_entries_golden_holds() {
                     id,
                     taskboard_domain::TimeEntry {
                         id,
-                        task: fx.task0,
-                        task_title: "task-0".to_owned(),
+                        task: walked,
+                        task_title: walked_title.clone(),
                         start,
                         end: Some(end),
                         created_at: start,
@@ -1721,6 +1735,15 @@ fn the_track_entries_golden_holds() {
             handle.dispatch_action(taskboard_ui_slint::actions::ActionId::TaskTrackEntries);
             driver.bind(&handle);
             driver.advance_time(0); // instantiate conditionals
+            // Typed precondition (the D-3 law; #1971): the walked-into
+            // detail carries exactly the two minted closed rows — a
+            // walk-in that landed on a task without the mint fails
+            // loudly here instead of recording an empty panel.
+            assert_eq!(
+                handle.window().get_task_model().track_entries.row_count(),
+                2,
+                "typed precondition: the walked-into task's detail mounts the two minted entries"
+            );
             driver.set_window_size(1000, HEIGHT);
 
             let snapshot = driver.snapshot();
@@ -1741,7 +1764,7 @@ fn the_track_entries_golden_holds() {
                 manifest_record(
                     &path,
                     &GoldenMeta {
-                        fixture: "golden_state_enriched_at + two closed fixed-instant entries",
+                        fixture: "golden_state_enriched_at + two closed fixed-instant entries on the walked-into task",
                         state: "time-entries overlay; closed rows + armed deletes (enriched base; 2026-11-26 #1435 vertical space-2 editor inset)",
                         scale: 1.0,
                     },
