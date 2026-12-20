@@ -20,6 +20,7 @@
 //! doc annex: `docs/widget_interactions.org` ("Stacked window-level
 //! overlay hosts", the stage-A record — the law text lands in B4).
 
+use crate::board_drag_and_timers_journeys::{click_popover_label, click_popover_segment};
 use crate::journeys_support::{
     click_field_centre, local_midnight, open_setter, press_preset, state_habit, walk_open,
     window_end_utc,
@@ -1072,6 +1073,169 @@ fn us4_s1_scrim_dismissal_returns_the_keyboard() {
         assert!(
             menu_open(harness),
             "the menu chord resolves right after the scrim dismissal"
+        );
+    });
+}
+
+// -- US-4/S1, the commit-close aftermath (#2044): the keyboard --------
+// survives every COMMIT close of the two focus-grabbing popovers — the
+// same unmount law #1821 pinned for the dismissals, on the success
+// path. A commit press itself fires no focus loss (the parity legs'
+// pointer click was the only thing that ever re-seated the view), so
+// the close owes the disarm settle (`settle_popover_disarm_facts`)
+// explicitly: the D20 reset for the stuck `text-focus-count` + the
+// focus hand-off for the owner that died with the mount.
+// The setter leg's ordered-fixture clicks reuse the board journeys'
+// shared helpers (`click_popover_segment`/`click_popover_label`) —
+// the one definition of the discipline, not a per-file copy.
+
+/// `us4_s1` (#2044): the pause editor's THROUGH field holds the focus
+/// when its `accepted` commit dispatches the pause — and the field
+/// dies with the inline mount (the window unmount lands at the
+/// engine's outcome pass) firing no loss event. Without the commit
+/// close's settle the count sticks at 1 and the next chord drops.
+#[test]
+fn us4_s1_pause_commit_dispatch_returns_the_keyboard() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // The pause opener's seam arms the editor over the habit; the
+        // THROUGH field grabs the focus on mount (the #1464 ruling's
+        // opt-in — the count is the oracle, the M3a P5 record).
+        harness.handle.window().invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_habits_pause_open());
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the THROUGH field's autofocus holds the one focus"
+        );
+
+        // The keyboard commit: the future through-date typed into the
+        // focused field, Return fires its `accepted` — the commit
+        // seam. Single-read capture (§6.1 tool 6): the date is this
+        // leg's only clock read; the +5d margin clears the fixture's
+        // anchored today for the draft gate. The asserted oracles
+        // (flags, count, chord) are not clock-derived.
+        let through = (chrono::Local::now().date_naive() + chrono::Duration::days(5))
+            .format("%Y-%m-%d")
+            .to_string();
+        harness.type_text(&through);
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+
+        // The commit dispatched exactly the pause command.
+        let drained = harness.engine.drain();
+        assert!(
+            matches!(
+                drained.as_slice(),
+                [taskboard_domain::StateCommand::PauseHabit { .. }]
+            ),
+            "the typed commit dispatched exactly the pause, got {drained:?}"
+        );
+
+        // The outcome pass closes the editor (the window unmount
+        // rides the engine's outcome pass, not the seam).
+        harness.engine.settle(&harness.handle);
+        assert!(
+            !harness.handle.window().get_habits_pause_open(),
+            "the accepted commit closed the pause editor"
+        );
+
+        // The keyboard survived the close: the count re-baselined
+        // (the D20 oracle) and the menu chord resolves.
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the commit close re-baselined the text-focus count"
+        );
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            menu_open(harness),
+            "the menu chord resolves right after the pause commit"
+        );
+
+        // Contrast tail: bare Escape closes the menu again — the
+        // keyboard stays live on the view scope.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "bare Escape closes the menu (the contrast tail)"
+        );
+    });
+}
+
+/// `us4_s1` (#2044): the setter's label field holds the focus when the
+/// commit seam fires — the exact seam the commit button's `clicked`
+/// emits, on the typed path, with no pointer event near the close.
+/// The field dies with the popover unmount; without the close's
+/// settle the count sticks at 1 and the next chord drops.
+#[test]
+fn us4_s1_setter_commit_dispatch_returns_the_keyboard() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+
+        // The typed path's setup, all BEFORE the close (the probe's
+        // mask fact: only a post-close pointer re-seats focus): the
+        // 5m preset (the ordered-fixture radio click), then the
+        // popover's label field (the last text-input match), typed.
+        click_popover_segment(harness, "5m");
+        click_popover_label(harness);
+        harness.type_text("Tea");
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the label field holds the one focus at the commit"
+        );
+
+        // The commit seam fires with NO pointer event — the exact
+        // seam the commit button's `clicked` emits, the field's
+        // focus untouched.
+        let accepted = harness
+            .handle
+            .window()
+            .invoke_timer_setter_commit_requested("Tea".into());
+        assert!(accepted, "the composed commit was accepted");
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "a successful commit closes the popover"
+        );
+        let drained = harness.engine.drain();
+        assert!(
+            matches!(
+                drained.as_slice(),
+                [taskboard_domain::StateCommand::CreateAdhocAlarm { .. }]
+            ),
+            "the commit dispatched exactly the create, got {drained:?}"
+        );
+
+        // The keyboard survived the close: the count re-baselined
+        // (the D20 oracle) and the menu chord resolves.
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the commit close re-baselined the text-focus count"
+        );
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            menu_open(harness),
+            "the menu chord resolves right after the setter commit"
         );
     });
 }

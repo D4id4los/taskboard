@@ -244,6 +244,12 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     a.pause_start_draft = staged;
     a.habit_pause_open = false;
     a.route(&window, ActionId::HabitPauseCommit);
+    // The commit close runs the disarm settle (#2044): the THROUGH
+    // field held slint focus and dies with the outcome-pass unmount
+    // firing no loss event, so the D20 count would stick and the
+    // keyboard strand. The editor is no census site, so the hand-off
+    // degenerates to the view-scope refocus — the cancel seam's tail.
+    a.settle_popover_disarm_facts(&window);
 
     });
     install_seam!(window: window.on_habits_pause_cancelled, adapter: adapter; // slint: habits-pause-cancelled

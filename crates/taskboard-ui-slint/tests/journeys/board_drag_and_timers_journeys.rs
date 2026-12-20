@@ -1654,12 +1654,20 @@ fn click_segment(harness: &mut Harness, label: &str) {
 /// The popover's segment click: the "Alarm"/"Normal" labels are
 /// shared with the timers view's inline form, and the popover mounts
 /// last in the tree — the ordered-fixture discipline
-/// (`click_segment_scoped`'s doc carries it).
-fn click_popover_segment(harness: &mut Harness, label: &str) {
+/// (`click_segment_scoped`'s doc carries it). Shared with the m3b
+/// overlay module's commit-close legs (#2044) — the one definition of
+/// the discipline.
+pub(crate) fn click_popover_segment(harness: &mut Harness, label: &str) {
     click_segment_scoped(harness, label, Mount::Popover);
 }
 
-fn click_popover_label(harness: &mut Harness) {
+/// The popover's label-field click: the addressed role is the editable
+/// (`TextInput`) — the label string also echoes on static Text nodes,
+/// which are not the address. The popover mounts last in the tree, so
+/// the *last* match is the popover's (the ordered-fixture discipline,
+/// `open_setter`'s doc). Shared with the m3b overlay module's
+/// commit-close legs (#2044) — the one definition of the discipline.
+pub(crate) fn click_popover_label(harness: &mut Harness) {
     // The addressed role is the editable (TextInput): the label string
     // also echoes on static Text nodes, which are not the address.
     let mut matches: Vec<_> = harness
