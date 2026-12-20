@@ -334,3 +334,175 @@ fn us40_s5_the_host_walk_tracks_the_panel_extent_through_the_form_flip() {
         assert_eq!(mask_facts(&*harness).2, 0, "the walk wrapped");
     });
 }
+
+// -- the colour field's typed-keystroke law (#1845) -------------------
+
+/// The colour field's typed focus fact (the m3b twin's
+/// `field_holds_focus` shape, local to this member): the count the
+/// `TextField` publication latch publishes on every landing.
+fn text_focus_count(harness: &Harness) -> i32 {
+    harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::EditingFacts>()
+        .get_text_focus_count()
+}
+
+/// The form's pushed draft hex (the colour field's display text — the
+/// typed oracle's data read).
+fn form_colour(harness: &Harness) -> String {
+    harness
+        .handle
+        .window()
+        .get_label_overlay_form_colour()
+        .to_string()
+}
+
+/// The typed oracle's order-free half: the draft's characters as a
+/// multiset (the nonce re-grab's caret position is a native
+/// `TextInput` detail — the journey pins the keystroke LANDING, not
+/// where it inserted).
+fn sorted_chars(text: &str) -> Vec<char> {
+    let mut chars: Vec<char> = text.chars().collect();
+    chars.sort_unstable();
+    chars
+}
+
+/// The labels colour field's typed-keystroke law (#1845 — the one
+/// surface the 2026-12-12 comment left open): every re-landing of the
+/// assembly-mounted colour field through the masked walk — the direct
+/// Tab landing, the Tab-away/Shift+Tab hop, and the full wrap —
+/// publishes `EditingFacts.text-focus-count`, so the key monopoly
+/// declines the next bare printable into the focused field, the walk
+/// cursor holds, and nothing dispatches until a commit (the fake
+/// engine's boundary stays empty). The typed draft is asserted
+/// order-free (a multiset over the seed's and the typed characters).
+/// UX legs: the labels-palette journey plan §5 flow map's `field` node
+/// ("type hex in colour field") with §8's seam-twin note
+/// (`.artifacts/plans/2026-11-28-labels-palette-ux-journey-plan.md`),
+/// and the m3b plan's US-2/S1 typed twin (`.artifacts/plans/
+/// 2026-12-04-m3b-board-colour-entry-ux-plan.md` — the one-to-one
+/// assembly law makes this the same widget's consumer-side twin). The
+/// wrap leg repeats `us40_s5`'s route as arrange only — its
+/// assertions here are the publication law, disjoint from that extent
+/// law.
+#[test]
+fn the_labels_colour_field_typed_keystrokes_ride_the_walk_re_landing() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness: &mut Harness| {
+        open_label_form(harness);
+
+        // The arm posture: the panel scope's (the fresh conditional's
+        // init grab does not take — the recorded Slint negative), so
+        // the count reads 0 at the flip and the walk arms at stop 0.
+        assert_eq!(
+            mask_facts(&*harness),
+            (true, 9, 0),
+            "the form flip arms the walk at the form extent"
+        );
+        assert_eq!(text_focus_count(harness), 0, "the flip lands no text focus");
+        let seed = form_colour(harness);
+
+        // The direct landing: stop 1 (the title field), stop 2 (the
+        // colour field).
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_facts(&*harness).2, 1, "stop 1 is the title field");
+        assert!(text_focus_count(harness) > 0, "the title landing publishes");
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_facts(&*harness).2, 2, "stop 2 is the colour field");
+        assert!(
+            text_focus_count(harness) > 0,
+            "the direct landing publishes the count"
+        );
+        assert_eq!(
+            form_colour(harness),
+            seed,
+            "the landing leaves the mount seed"
+        );
+
+        // The hop: Tab away onto the SV scope (the loss half
+        // publishes too), Shift+Tab back — the hop re-landing.
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_facts(&*harness).2, 3, "stop 3 is the SV scope");
+        assert_eq!(
+            text_focus_count(harness),
+            0,
+            "the field's loss publishes the decrement"
+        );
+        harness.stroke(stroke::parse("Shift+Tab").expect("Shift+Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            mask_facts(&*harness).2,
+            2,
+            "the hop re-lands the colour field"
+        );
+        assert!(
+            text_focus_count(harness) > 0,
+            "the hop re-landing publishes the count"
+        );
+
+        // The first keystroke rides: the monopoly declines the bare
+        // printable into the focused field.
+        harness.type_text("f");
+        harness.driver.advance_time(0);
+        let mut expected: Vec<char> = seed.chars().chain("f".chars()).collect();
+        expected.sort_unstable();
+        assert_eq!(
+            sorted_chars(&form_colour(harness)),
+            expected,
+            "the typed keystroke lands in the field's draft"
+        );
+        assert_eq!(
+            mask_facts(&*harness).2,
+            2,
+            "the keystroke does not move the walk"
+        );
+        harness.assert_commands(&[]);
+
+        // The wrap landing: Tab through the form's tail stops
+        // (`us40_s5`'s route, arrange only), wrap to the panel scope,
+        // then walk back onto the colour field.
+        for stop in 3..=8_i32 {
+            harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+            harness.driver.advance_time(0);
+            assert_eq!(mask_facts(&*harness).2, stop, "stop {stop}");
+        }
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_facts(&*harness).2, 0, "the walk wrapped");
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(mask_facts(&*harness).2, 1, "the wrapped walk re-enters");
+        harness.stroke(stroke::parse("Tab").expect("Tab parses"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            mask_facts(&*harness).2,
+            2,
+            "the wrap re-lands the colour field"
+        );
+        assert!(
+            text_focus_count(harness) > 0,
+            "the wrap re-landing publishes the count"
+        );
+
+        // The second keystroke rides the wrap re-landing the same way.
+        harness.type_text("a");
+        harness.driver.advance_time(0);
+        let mut expected: Vec<char> = seed.chars().chain("fa".chars()).collect();
+        expected.sort_unstable();
+        assert_eq!(
+            sorted_chars(&form_colour(harness)),
+            expected,
+            "the wrap re-landing takes the next keystroke"
+        );
+        assert_eq!(
+            mask_facts(&*harness).2,
+            2,
+            "the cursor holds through the wrap"
+        );
+        harness.assert_commands(&[]);
+    });
+}
