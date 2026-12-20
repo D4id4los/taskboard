@@ -203,6 +203,53 @@ fn habit_variant_models() -> (TaskDetailModel, HabitDetailModel) {
     (task, habit)
 }
 
+/// The US-84/S5 fixture: the task variant whose subject CONTENT moves
+/// the rows below the effort row — reminder rules give the rule list
+/// a content-driven realized height (the habit variant carries none),
+/// and a multi-line description fills the section. On the swap, the
+/// dying pass re-lays-out with the empty habit variant: the rule list
+/// shrinks, the description section's realized y and leftover height
+/// MOVE, and — without the guards — the section's last keep-alive
+/// writes re-publish non-zero dying values over the watch-habit-flip
+/// handler's zeros. The default fixtures carry no rules and an empty
+/// description, so their dying pass leaves that geometry invariant —
+/// which is why `us84_s4` cannot reach the effort/description
+/// mirrors' keep-alive writes.
+fn described_task_variant_model() -> TaskDetailModel {
+    TaskDetailModel {
+        title: "Suppe fertigkochen".into(),
+        stack_title: "To Do".into(),
+        due_phrase: "in 9h".into(),
+        scheduled_phrase: "tomorrow".into(),
+        tracked_total: "0s".into(),
+        can_done: true,
+        description: [
+            "First the stock, then the vegetables.",
+            "Simmer until the rice is done.",
+            "Season with the bay leaf and the paprika.",
+            "Let the pot rest off the heat.",
+            "Skim the surface before serving.",
+            "Warm the bowls before ladling.",
+            "Chop the parsley for the finish.",
+            "Taste and adjust the salt.",
+        ]
+        .join("\n")
+        .into(),
+        rules: ModelRc::new(VecModel::from(
+            (0..3)
+                .map(|i| RuleRowModel {
+                    before: format!("in {}m", 10 + i).into(),
+                    created: "in 12m".into(),
+                    detail: "fires at 09:42".into(),
+                    armed: false,
+                    selected: false,
+                })
+                .collect::<std::vec::Vec<_>>(),
+        )),
+        ..Default::default()
+    }
+}
+
 /// US-84/S1 (ruling 45b, the §5 mount law's task-view half): the
 /// habit variant mounts NONE of the seven task-only rows (exactly one
 /// instance resolves across the two bands — the task variant's), the
@@ -268,5 +315,123 @@ fn us84_s1_habit_variant_unmounts_all_seven_task_rows_and_hidden_nudge_preview()
             1,
             "the visible nudge preview mounts exactly once"
         );
+    });
+}
+
+/// The 13 push-edge rect mirrors on the band-2 task instance,
+/// paired with their declaration names (the names appear only in
+/// assertion messages for diagnosis — never asserted).
+fn task_band_rects(window: &GatingMountProbe) -> [(&'static str, f32); 13] {
+    [
+        ("stack-rect-x", window.get_task_stack_rect_x()),
+        ("stack-rect-y", window.get_task_stack_rect_y()),
+        ("stack-rect-width", window.get_task_stack_rect_width()),
+        ("stack-rect-height", window.get_task_stack_rect_height()),
+        ("state-rect-x", window.get_task_state_rect_x()),
+        ("state-rect-y", window.get_task_state_rect_y()),
+        ("state-rect-width", window.get_task_state_rect_width()),
+        ("state-rect-height", window.get_task_state_rect_height()),
+        ("effort-rect-x", window.get_task_effort_rect_x()),
+        ("effort-rect-y", window.get_task_effort_rect_y()),
+        ("effort-rect-height", window.get_task_effort_height()),
+        ("description-rect-y", window.get_task_description_rect_y()),
+        (
+            "description-rect-height",
+            window.get_task_description_height(),
+        ),
+    ]
+}
+
+/// US-84/S4 (#2093, #1807's rect half): the mid-flight task→habit
+/// model swap on ONE live `TaskView` re-zeroes all 13 push-edge
+/// rects through the watch-habit-flip handler (the dying metadata
+/// row's last keep-alive re-push must not overwrite them), and the
+/// flip back re-pushes non-zero through the re-mount init.
+#[test]
+fn us84_s4_the_midflight_model_swap_rezeros_the_push_edges_and_flip_back_re_pushes() {
+    run_probe(|window| {
+        // Leg 1 (the precondition): the task variant mounted — all 13
+        // rects live.
+        window.set_task_model(task_variant_model());
+        advance_probe_clock(0);
+        for (name, value) in task_band_rects(window) {
+            assert!(
+                value > 0.0,
+                "{name} publishes a non-zero rect while the task variant is mounted (pre-swap)"
+            );
+        }
+
+        // Leg 2 (the swap): the same `set_task_model` write the
+        // adapter performs on a subject flip (band 2 binds only
+        // `task:`) — all 13 re-zero.
+        window.set_task_model(habit_variant_models().0);
+        advance_probe_clock(0);
+        for (name, value) in task_band_rects(window) {
+            assert_eq!(
+                value, 0.0,
+                "{name} re-zeroed through the watch-habit-flip handler after the mid-flight task-to-habit swap"
+            );
+        }
+
+        // Leg 3 (the flip back): the re-mounted row's init re-pushes.
+        window.set_task_model(task_variant_model());
+        advance_probe_clock(0);
+        for (name, value) in task_band_rects(window) {
+            assert!(
+                value > 0.0,
+                "{name} re-publishes non-zero after the flip back re-mounts the metadata row"
+            );
+        }
+    });
+}
+
+/// US-84/S5 (#2101, the #2093 guard's content leg): the same law as
+/// `us84_s4` under a subject whose CONTENT changes the dying rows'
+/// realized geometry. The described task variant's description
+/// section has a wrap-driven preferred height; the habit variant's
+/// description is empty, so the dying pass's re-layout changes the
+/// section's height and — without the guard — the section's last
+/// keep-alive write re-publishes a non-zero dying value over the
+/// watch-habit-flip handler's zero. A sibling of `us84_s4`, not an
+/// extension: the two tests pin the same swap-reset law against two
+/// different fixture geometries (the default fixtures leave the
+/// effort/description geometry invariant, so `us84_s4` cannot fire
+/// this mechanism).
+#[test]
+fn us84_s5_the_content_varying_midflight_swap_rezeros_all_thirteen_push_edge_rects() {
+    run_probe(|window| {
+        // Leg 1 (the precondition): the described task variant
+        // mounted — all 13 rects live.
+        window.set_task_model(described_task_variant_model());
+        advance_probe_clock(0);
+        for (name, value) in task_band_rects(window) {
+            assert!(
+                value > 0.0,
+                "{name} publishes a non-zero rect while the described task variant is mounted (pre-swap)"
+            );
+        }
+
+        // Leg 2 (the swap): the habit variant's empty description
+        // moves the dying description section's realized height — all
+        // 13 must still re-zero.
+        window.set_task_model(habit_variant_models().0);
+        advance_probe_clock(0);
+        for (name, value) in task_band_rects(window) {
+            assert_eq!(
+                value, 0.0,
+                "{name} re-zeroed through the watch-habit-flip handler after the content-varying mid-flight task-to-habit swap"
+            );
+        }
+
+        // Leg 3 (the flip back): the re-mounted described row's init
+        // re-pushes the content-sized geometry.
+        window.set_task_model(described_task_variant_model());
+        advance_probe_clock(0);
+        for (name, value) in task_band_rects(window) {
+            assert!(
+                value > 0.0,
+                "{name} re-publishes non-zero after the flip back re-mounts the described rows"
+            );
+        }
     });
 }
