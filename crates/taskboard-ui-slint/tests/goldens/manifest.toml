@@ -705,3 +705,9 @@ name = "alarm-window-task-rule-1.0-351"
 fixture = "golden_state_enriched_at + deliver_alarm_insistent_task_notification + add_alarm/deliver_alarm"
 state = "alarm window; mixed roster: one task-anchored rule row + one alarm-anchored row (Decision 26.5)"
 axes = { scale = 1.0, width = 351, height = 100 }
+
+[[golden]]
+name = "labels-form-open-light-1.0-1000"
+fixture = "golden_state_enriched_at(PINNED_NOW)"
+state = "labels create form open over the task detail: the enlarged picker pair, the colour×tone grid, the commit pair; the light palette (#1437 D7 subset; dark twin: labels-form-open-1.0-1000)"
+axes = { scale = 1.0, width = 1000, height = 900 }
