@@ -3,7 +3,7 @@ name = "stack-view-1.0-1000"
 axes = { scale = 1.0, width = 1000, height = 900 }
 window = { logical-width = 1000.0, logical-height = 900.0 }
 reachable = true
-capture = "2026-12-14"
+capture = "2026-12-20"
 
 [[element]]
 id = ""
@@ -19,14 +19,6 @@ label = "Stack: c"
 role = "Region"
 type = "StackView"
 rect = { x = 0.000, y = 64.000, w = 1000.000, h = 813.000 }
-opacity = 1.000
-
-[[element]]
-id = ""
-label = "c"
-role = "Text"
-type = "RoleText"
-rect = { x = 0.000, y = 64.000, w = 1000.000, h = 20.000 }
 opacity = 1.000
 
 [[element]]
@@ -123,6 +115,14 @@ label = "Today"
 role = "Text"
 type = "RoleText"
 rect = { x = 274.750, y = 18.000, w = 41.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "StackView::stack-title"
+label = "c"
+role = "Text"
+type = "RoleText"
+rect = { x = 12.000, y = 64.000, w = 976.000, h = 20.000 }
 opacity = 1.000
 
 [[element]]

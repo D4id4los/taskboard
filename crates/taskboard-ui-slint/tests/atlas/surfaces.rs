@@ -22,13 +22,17 @@
 //! §6 trap). The capture pipeline is the shared `common` definition;
 //! the regen protocol and the clock/zone pins ride with it.
 
+use std::sync::Arc;
+
+use arc_swap::ArcSwap;
 use taskboard_ui_slint::UiHandle;
 use taskboard_ui_slint::View;
 use taskboard_ui_slint::actions::ActionId;
 
 use crate::common::{self, Cell, SurfaceMeta};
 use crate::settle_hooks::SettleHook::Trivial;
-use crate::support::driver::SlintDriver;
+use crate::support;
+use crate::support::driver::{DriverOptions, JourneyDriver as _, SlintDriver};
 use crate::support::fixture;
 
 /// The status panel's manifest `state` string (the provenance the
@@ -245,6 +249,108 @@ fn the_habit_history_atlas_cell_holds() {
 #[test]
 fn the_stack_view_atlas_cell_holds() {
     common::run_capture_job(capture_stack_view_cell);
+}
+
+/// The stack-detail title's geometry law (#1909, operator ruling
+/// 2026-12-13): the title box keeps `Theme.space-3` between both of
+/// its horizontal edges and the card region's edges, and the title is
+/// horizontally centred within the region. The oracle is the settled
+/// atlas dump's typed geometry — no text assertions; the glyph-ink
+/// half of the law rides the cell's PNG comparator
+/// (`the_stack_view_atlas_cell_holds`).
+#[test]
+fn the_stack_view_title_sits_inset_and_centred() {
+    // `Theme.space-3` (12px * base-scale) at the reference cell's
+    // scale 1.0 — the both-side inset floor (#1909).
+    const TITLE_INSET_PX: f32 = 12.0;
+    // The centre law's tolerance: the G2 ladder-tolerance analogue
+    // (half a logical px).
+    const CENTRE_TOLERANCE_PX: f32 = 0.5;
+
+    // The atlas cell's mount, copied with its reason (the
+    // duplication-gate law; the `mount_today_with_habit_at_quota`
+    // precedent): `per_cell_capture` is the golden pipeline (PNG
+    // compare + sidecar verify) and cannot host a plain geometry
+    // assertion, so this test re-plays the stack-view cell's mount
+    // and walk-in and asserts the settled dump directly.
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        |driver: &mut SlintDriver| {
+            let state = Arc::new(ArcSwap::from_pointee(common::mount_enriched_board()));
+            let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&state));
+            let (requests_tx, _requests_rx) = tokio::sync::mpsc::channel(16);
+            let handle = taskboard_ui_slint::mount(
+                state,
+                common::dummy_signals(),
+                common::dummy_system(),
+                commands,
+                requests_tx,
+                common::scale_settings(1.0),
+                support::health::detached_health(),
+                support::health::detached_audio(),
+                None,
+            )
+            .expect("mount succeeds on the testing backend");
+            driver.bind(&handle);
+            // The cell's walk-in (STACK_VIEW_META's escape chain):
+            // Today → Board → StackDetail, two presses.
+            handle.dispatch_action(ActionId::NavNextView);
+            handle.dispatch_action(ActionId::NavNextView);
+            driver.advance_time(0); // instantiate conditionals + deliver the walk-in's writes
+            driver.set_window_size(1000, 900);
+            crate::settle_hooks::settle(driver, &handle, Trivial);
+
+            let rows = support::atlas_dump::dump_sorted(handle.window());
+            let regions: Vec<_> = rows
+                .iter()
+                .filter(|row| row.type_name == "StackView")
+                .collect();
+            assert_eq!(
+                regions.len(),
+                1,
+                "exactly one StackView region row in the settled dump"
+            );
+            let region = regions[0];
+            // The title is the region-top text row: the RoleText whose
+            // top edge coincides with the region's (the sidecar pins
+            // both at y 64 at this cell). Exactly one row qualifies —
+            // two candidates would mean an ambiguous locator, which
+            // must fail loudly, never silently pick.
+            #[allow(clippy::float_cmp)]
+            // exact: one settled dump pass; the sidecar pins both tops at 64.000
+            let titles: Vec<_> = rows
+                .iter()
+                .filter(|row| {
+                    row.type_name == "RoleText" && row.role == "Text" && row.rect.y == region.rect.y
+                })
+                .collect();
+            assert_eq!(
+                titles.len(),
+                1,
+                "exactly one region-top RoleText row to address as the title"
+            );
+            let title = titles[0];
+
+            let left_gap = title.rect.x - region.rect.x;
+            assert!(
+                left_gap >= TITLE_INSET_PX,
+                "the title box keeps Theme.space-3 on the left of the card (gap {left_gap})",
+            );
+            let right_gap = (region.rect.x + region.rect.w) - (title.rect.x + title.rect.w);
+            assert!(
+                right_gap >= TITLE_INSET_PX,
+                "the title box keeps Theme.space-3 on the right of the card (gap {right_gap})",
+            );
+            let centre_offset =
+                (title.rect.x + title.rect.w / 2.0) - (region.rect.x + region.rect.w / 2.0);
+            assert!(
+                centre_offset.abs() <= CENTRE_TOLERANCE_PX,
+                "the title box is centred in the card (offset {centre_offset})",
+            );
+        },
+    );
 }
 
 // ---- The breakpoint-variant audit (the chunk plan §4) --------------
