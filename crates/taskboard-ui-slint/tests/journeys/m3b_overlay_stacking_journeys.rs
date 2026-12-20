@@ -339,6 +339,62 @@ fn us2_s2_panel_click_reaches_panel_one_click() {
     });
 }
 
+/// The track FORM face's dead band absorbs without a render (#2023):
+/// with the form open and NO child overlay up, ONE pointer click on
+/// the panel's dead-band strip beside the Calendar toggle is absorbed
+/// by the host's dead space (the C-4(a) childless default) — the form
+/// and the overlay stay armed and nothing dispatches. No snapshot and
+/// no render settle precede the click: the panel's height must be
+/// correct from the mount's first evaluation (the form face's height
+/// seed), never after some settle pass delivers the `changed` mirror.
+#[test]
+fn us1_s2_track_form_face_dead_band_absorbs_without_a_render() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        press_preset(&mut *harness, Preset::Standard, ActionId::NavFocusDown);
+        press_preset(&mut *harness, Preset::Standard, ActionId::TaskEdit);
+        harness.driver.click_by_label("Time entries");
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_track_form_add_requested();
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_track_form_open());
+
+        // The dead point: the Calendar toggle's realized right edge +6
+        // (the strip beside the toggle, on the date row's height).
+        let dead_point = {
+            let toggle = harness
+                .driver
+                .find_by_label("Calendar")
+                .expect("the calendar toggle mounts");
+            let pos = toggle.absolute_position();
+            let size = toggle.size();
+            (pos.x + size.width + 6.0, pos.y + size.height / 2.0)
+        };
+
+        // ONE click, NO snapshot, NO render settle: the band absorbs on
+        // the mount's first evaluation or the law is broken.
+        harness.driver.click_at(dead_point.0, dead_point.1);
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_track_form_open(),
+                "the childless band click absorbs: the form stays open"
+            );
+            assert!(
+                window.get_task_model().track_entries_open,
+                "the childless band click absorbs: the overlay stays \
+                 armed (the underlay's dismissal ladder never fired)"
+            );
+            assert!(
+                harness.engine.drain().is_empty(),
+                "an absorbed band click dispatches nothing"
+            );
+        }
+    });
+}
+
 /// `us2_s3`: with the grid open, a day-cell click lands the picked
 /// date in the form's date field — the child picker completes (the
 /// grid drops, its flag mirrors the ended level) and the parent form

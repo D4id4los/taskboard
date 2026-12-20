@@ -254,6 +254,21 @@ export component TrackEntriesPanel inherits Rectangle {
                     focus-on-click: false;
                     init => { self.focus(); }
                     VerticalLayout {
+                        // The height seed (the list face's
+                        // 5db87ff18 twin): the form's preferred
+                        // height is final on the mount's first
+                        // evaluation — the `changed` edge alone
+                        // never lands headless (the #1023
+                        // changed-mirror class,
+                        // tests/support/driver.rs:36-46), and an
+                        // unseeded mirror leaves the panel (and the
+                        // host's absorbing dead space) at the
+                        // degenerate space-1 height, so every
+                        // dead-band press resolves the underlay
+                        // ladder instead of absorbing (#2023). The
+                        // rendered app's `changed` edge still
+                        // corrects later content changes.
+                        init => { root.form-layout-height = self.preferred-height; }
                         changed preferred-height => { root.form-layout-height = self.preferred-height; }
                         padding: Theme.space-3;
                         spacing: Theme.space-2;
