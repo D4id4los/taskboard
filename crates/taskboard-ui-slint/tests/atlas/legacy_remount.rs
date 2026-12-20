@@ -246,60 +246,12 @@ fn capture_review_walk_cells(driver: &mut SlintDriver, capture_date: &str, regen
 }
 
 // ---- The custom heads (the catalogue's shape) -----------------------
-
-/// The custom `AppWindow` heads' shared mount: the enriched board under
-/// the clock-pinned capture settings, bound to the driver.
-fn mount_remount_board(driver: &mut SlintDriver) -> UiHandle {
-    let state = Arc::new(ArcSwap::from_pointee(common::mount_enriched_board()));
-    let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&state));
-    let (requests_tx, _requests_rx) = tokio::sync::mpsc::channel(16);
-    let handle = taskboard_ui_slint::mount(
-        state,
-        common::dummy_signals(),
-        common::dummy_system(),
-        commands,
-        requests_tx,
-        common::scale_settings(1.0),
-        support::health::detached_health(),
-        support::health::detached_audio(),
-        None,
-    )
-    .expect("mount succeeds on the testing backend");
-    driver.bind(&handle);
-    handle
-}
-
-/// The custom heads' shared tail (the catalogue's shape — one
-/// definition): window push, settle, the renderer-presence assert,
-/// the dump on the SAME settled frame, compare-or-regen, sidecar
-/// byte-identity.
-fn finish_remount_cell(
-    driver: &mut SlintDriver,
-    handle: &UiHandle,
-    cell: &Cell,
-    fixture_name: &str,
-    capture_date: &str,
-    regen: bool,
-) {
-    driver.set_window_size(cell.width, cell.height);
-    crate::settle_hooks::settle(driver, handle, cell.hook);
-    let snapshot = driver.snapshot();
-    assert_eq!(
-        (snapshot.width, snapshot.height),
-        (cell.width, cell.height),
-        "renderer-presence contract at {}: the headless software renderer \
-         must capture the exact window size",
-        cell.name
-    );
-    let rows = support::atlas_dump::dump_sorted(handle.window());
-    let png = common::goldens_dir().join(format!("{}.png", cell.name));
-    if regen {
-        common::write_cell(&png, cell, fixture_name, &rows, &snapshot, capture_date);
-        return;
-    }
-    common::assert_cell_matches_committed(&png, &snapshot);
-    common::verify_sidecar_against_capture(cell, &rows);
-}
+//
+// The custom heads' shared mount and tail (`mount_remount_board` /
+// `finish_remount_cell`) are hoisted to `common` under their
+// cell-facing names `mount_app_window_cell` / `finish_app_window_cell`
+// (#2083 — the chunk-3 D-2 "extracted once, bodies byte-identical"
+// law); this member consumes the moved definitions.
 
 /// The action-menu remount cells hold (the settle table's subject: the
 /// trivial settle).
@@ -331,9 +283,16 @@ fn the_alarm_window_remount_cells_hold() {
 /// is runtime data, hence a custom head), then the shared tail.
 fn capture_action_menu_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
     for cell in ACTION_MENU_CELLS {
-        let handle = mount_remount_board(driver);
+        let handle = common::mount_app_window_cell(driver);
         support::legacy_walks::open_action_menu_tier(driver, &handle);
-        finish_remount_cell(driver, &handle, cell, ENRICHED_FIXTURE, capture_date, regen);
+        common::finish_app_window_cell(
+            driver,
+            &handle,
+            cell,
+            ENRICHED_FIXTURE,
+            capture_date,
+            regen,
+        );
     }
 }
 
@@ -342,9 +301,16 @@ fn capture_action_menu_cells(driver: &mut SlintDriver, capture_date: &str, regen
 /// staging's `open_search_palette`), then the shared tail.
 fn capture_search_palette_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
     for cell in SEARCH_PALETTE_CELLS {
-        let handle = mount_remount_board(driver);
+        let handle = common::mount_app_window_cell(driver);
         support::legacy_walks::open_search_palette(driver, &handle);
-        finish_remount_cell(driver, &handle, cell, ENRICHED_FIXTURE, capture_date, regen);
+        common::finish_app_window_cell(
+            driver,
+            &handle,
+            cell,
+            ENRICHED_FIXTURE,
+            capture_date,
+            regen,
+        );
     }
 }
 
@@ -378,7 +344,14 @@ fn capture_settings_cells(driver: &mut SlintDriver, capture_date: &str, regen: b
         .expect("mount succeeds on the testing backend");
         driver.bind(&handle);
         support::legacy_walks::settings_request_dance(driver, &handle, &mut requests_rx);
-        finish_remount_cell(driver, &handle, cell, SETTINGS_FIXTURE, capture_date, regen);
+        common::finish_app_window_cell(
+            driver,
+            &handle,
+            cell,
+            SETTINGS_FIXTURE,
+            capture_date,
+            regen,
+        );
     }
 }
 

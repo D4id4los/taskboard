@@ -48,6 +48,10 @@ pub const SETTLE_HOOKS: &[(&str, SettleHook)] = &[
     // no extent-report pipeline behind the editor.
     ("capture_habit_edit_cells", SettleHook::Trivial),
     ("capture_habit_edit_readonly_cell", SettleHook::Trivial),
+    // The track-entries form face (#2083): the custom head's staging
+    // is typed callbacks over the mounted detail — no extent-report
+    // pipeline; trivial settle.
+    ("capture_track_entries_form_cell", SettleHook::Trivial),
     ("capture_catalogue_cells", SettleHook::Trivial),
     // The wave-1 legacy remount (#1879, chunk 11): all seven surfaces
     // settle trivially — none runs an extent-report pipeline.

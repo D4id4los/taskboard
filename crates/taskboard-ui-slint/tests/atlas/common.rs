@@ -195,6 +195,66 @@ pub(super) fn snapshot_with_presence_assert(
     snapshot
 }
 
+/// The custom `AppWindow` heads' shared mount (the legacy remount's
+/// `mount_remount_board` hoisted here under its cell-facing name — the
+/// chunk-3 D-2 "extracted once, bodies byte-identical" law: ONE
+/// definition instead of a per-member copy that trips the
+/// `SonarCloud` duplication gate; #2083's form-face cell consumes the
+/// same head): the enriched board under the clock-pinned capture
+/// settings, bound to the driver.
+pub(super) fn mount_app_window_cell(driver: &mut SlintDriver) -> taskboard_ui_slint::UiHandle {
+    let state = Arc::new(ArcSwap::from_pointee(mount_enriched_board()));
+    let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&state));
+    let (requests_tx, _requests_rx) = tokio::sync::mpsc::channel(16);
+    let handle = taskboard_ui_slint::mount(
+        state,
+        dummy_signals(),
+        dummy_system(),
+        commands,
+        requests_tx,
+        scale_settings(1.0),
+        detached_health(),
+        detached_audio(),
+        None,
+    )
+    .expect("mount succeeds on the testing backend");
+    driver.bind(&handle);
+    handle
+}
+
+/// The custom `AppWindow` heads' shared tail (the legacy remount's
+/// `finish_remount_cell` hoisted here under its cell-facing name, the
+/// same chunk-3 D-2 law; #2083's form-face cell consumes the same
+/// tail): window push, settle, the renderer-presence assert, the dump
+/// on the SAME settled frame, compare-or-regen, sidecar byte-identity.
+pub(super) fn finish_app_window_cell(
+    driver: &mut SlintDriver,
+    handle: &taskboard_ui_slint::UiHandle,
+    cell: &Cell,
+    fixture_name: &str,
+    capture_date: &str,
+    regen: bool,
+) {
+    driver.set_window_size(cell.width, cell.height);
+    settle_hooks::settle(driver, handle, cell.hook);
+    let snapshot = driver.snapshot();
+    assert_eq!(
+        (snapshot.width, snapshot.height),
+        (cell.width, cell.height),
+        "renderer-presence contract at {}: the headless software renderer \
+         must capture the exact window size",
+        cell.name
+    );
+    let rows = support::atlas_dump::dump_sorted(handle.window());
+    let png = goldens_dir().join(format!("{}.png", cell.name));
+    if regen {
+        write_cell(&png, cell, fixture_name, &rows, &snapshot, capture_date);
+        return;
+    }
+    assert_cell_matches_committed(&png, &snapshot);
+    verify_sidecar_against_capture(cell, &rows);
+}
+
 /// The compare path's pixel half: the committed PNG decodes and
 /// matches the snapshot at the corpus's budgets (the comparator
 /// governs every atlas cell — dispatch plan §2.4). Shared by the

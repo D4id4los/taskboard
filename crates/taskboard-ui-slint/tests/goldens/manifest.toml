@@ -723,3 +723,9 @@ name = "habit-edit-1.0-1000"
 fixture = "today_overdue_enriched_at(PINNED_NOW) + one weekly habit on the first live board"
 state = "habit editor; the multi-board desktop posture — the Board row's picker mounted, current board selected"
 axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "track-entries-form-1.0-1000"
+fixture = "golden_state_enriched_at(PINNED_NOW)"
+state = "track-entries form face; the add form populated (2026-03-15 / 13:00 / 14:30), grid closed"
+axes = { scale = 1.0, width = 1000, height = 900 }

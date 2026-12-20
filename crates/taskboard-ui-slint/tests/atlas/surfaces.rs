@@ -51,6 +51,9 @@ const HABIT_EDIT_STATE: &str = "habit editor; the multi-board desktop posture �
 /// The habit editor's read-only posture's manifest `state` string.
 const HABIT_EDIT_READONLY_STATE: &str =
     "habit editor; the single-board read-only posture — the picker unmounted, the board label";
+/// The track-entries form face's manifest `state` string (#2083).
+const TRACK_ENTRIES_FORM_STATE: &str =
+    "track-entries form face; the add form populated (2026-03-15 / 13:00 / 14:30), grid closed";
 
 /// Typed precondition (the D-3 law): the status panel is the pushed
 /// view — the view enum is the typed outcome.
@@ -325,6 +328,36 @@ pub(super) const HABIT_EDIT_CELLS: &[Cell] =
 pub(super) const HABIT_EDIT_READONLY_CELLS: &[Cell] =
     tier_s_cells![("habit-edit-readonly-1.0-1000", HABIT_EDIT_READONLY_STATE)];
 
+/// Tier S — the track-entries form face (#2083) at the regular
+/// reference cell.
+pub(super) const TRACK_ENTRIES_FORM_CELLS: &[Cell] =
+    tier_s_cells![("track-entries-form-1.0-1000", TRACK_ENTRIES_FORM_STATE)];
+
+/// Typed precondition (the D-3 law): the track-entries form walk-in's
+/// full landing — the detail view, the entries overlay over it, the
+/// add form staged, the calendar grid closed (its today-highlight is a
+/// real-wall-clock pixel, so the grid stays shut in the committed
+/// frame; #2083).
+fn verify_track_entries_form_open(handle: &UiHandle) {
+    assert_eq!(
+        handle.window().get_current_view(),
+        View::TaskDetail,
+        "the track-entries walk-in lands on the task detail"
+    );
+    assert!(
+        handle.window().get_task_model().track_entries_open,
+        "the walk-in opens the entries overlay over the detail"
+    );
+    assert!(
+        handle.window().get_track_form_open(),
+        "the footer affordance stages the add form"
+    );
+    assert!(
+        !handle.window().get_track_form_grid_open(),
+        "the calendar grid stays closed in the committed frame"
+    );
+}
+
 /// The status panel's capture job (the settle table's subject: the
 /// trivial settle).
 fn capture_status_panel_cell(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
@@ -373,6 +406,61 @@ fn capture_habit_edit_readonly_cell(driver: &mut SlintDriver, capture_date: &str
     }
 }
 
+/// The track-entries form face's capture job (#2083; the settle
+/// table's subject: the trivial settle). The form opens only through
+/// the footer affordance's typed callback — no `ActionId` routes it —
+/// so the shared `per_cell_capture` (escape = `&[ActionId]`) cannot
+/// express the walk-in: this is a custom head
+/// (`common::mount_app_window_cell`) plus the shared tail
+/// (`common::finish_app_window_cell`), the legacy remount's
+/// catalogue shape over the hoisted helpers.
+fn capture_track_entries_form_cell(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
+    for cell in TRACK_ENTRIES_FORM_CELLS {
+        let handle = common::mount_app_window_cell(driver);
+        // The corpus walk idiom into the walked-into task's detail,
+        // then the overlay's menu-reachable opener.
+        handle.dispatch_action(ActionId::NavFocusBoard);
+        handle.dispatch_action(ActionId::NavFirstItem);
+        handle.dispatch_action(ActionId::TaskEdit);
+        handle.dispatch_action(ActionId::TaskTrackEntries);
+        driver.advance_time(0); // instantiate conditionals + deliver the walk-in's writes
+        // The form stages with EMPTY buffers, and an empty date would
+        // resolve to real `today` — so all three fields stage their
+        // capture-site constants before the snapshot: every rendered
+        // byte off the wall clock. The calendar grid stays closed
+        // (its today-highlight is a real-wall-clock pixel).
+        //
+        // The two field kinds paint their staged text through
+        // OPPOSITE seams, so the staging straddles the form face's
+        // render pass: the date `TextField` paints `initial-text`
+        // once at its mount (the widget's one-shot init seed), so its
+        // constant stages BEFORE the mount; the `TimeField`s paint
+        // through the `changed time-text` push re-seed — no change
+        // event fires for a mount-time value — so their constants
+        // stage AFTER the mount, where the seed `--:--` → constant
+        // transition is what repaints them.
+        handle.window().invoke_track_form_add_requested();
+        handle
+            .window()
+            .invoke_track_form_date_edited("2026-03-15".into());
+        driver.advance_time(0); // the form face mounts; the date paints the staged constant
+        handle
+            .window()
+            .invoke_track_form_start_edited("13:00".into());
+        handle.window().invoke_track_form_end_edited("14:30".into());
+        driver.advance_time(0); // deliver the staged time buffers
+        verify_track_entries_form_open(&handle);
+        common::finish_app_window_cell(
+            driver,
+            &handle,
+            cell,
+            "golden_state_enriched_at(PINNED_NOW)",
+            capture_date,
+            regen,
+        );
+    }
+}
+
 /// The status panel atlas cell holds: capture, comparator-compare (or
 /// regenerate), and verify the sidecar against the settled frame.
 #[test]
@@ -408,6 +496,12 @@ fn the_habit_edit_atlas_cell_holds() {
 #[test]
 fn the_habit_edit_readonly_atlas_cell_holds() {
     common::run_capture_job(capture_habit_edit_readonly_cell);
+}
+
+/// The track-entries form-face atlas cell holds (#2083).
+#[test]
+fn the_track_entries_form_atlas_cell_holds() {
+    common::run_capture_job(capture_track_entries_form_cell);
 }
 
 /// The stack-detail title's geometry law (#1909, operator ruling
