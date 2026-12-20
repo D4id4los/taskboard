@@ -480,11 +480,9 @@ fn us84_s2_task_view_if_mounts_preserve_control_ladder_and_chords() {
         );
         // The focused field owns the strokes (the insert mask); the
         // pause editor's disarm is the Cancel affordance's seam. (The
-        // pause editor's disarm is not a flow end — the D20 reset
-        // seams don't run here, so the focused field's unmount leaves
-        // the count at its mount value; the recur/export legs below
-        // mount from their own fresh journeys to read clean
-        // postures.)
+        // disarm now runs the D20 reset seam (#1801) — these legs
+        // predate it and mount from their own fresh journeys to read
+        // clean postures.)
         harness.driver.click_by_label("Cancel pause");
         harness.driver.advance_time(0);
         assert!(
