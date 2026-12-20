@@ -237,7 +237,9 @@ pub fn fold_sections<'a>(docs: impl IntoIterator<Item = &'a Value>) -> SectionsF
 mod sections_tests {
     use super::fold_sections;
     use serde_json::{Value, json};
-    use taskboard_domain::appdata::{AppDataDocument, AppDataSections, TimeEntryRecord};
+    use taskboard_domain::appdata::{
+        AppDataDocument, AppDataSections, HabitRecord, TimeEntryRecord,
+    };
     use taskboard_domain::tracking::TimeEntryKind;
 
     fn doc(title: &str, clock: &str) -> Value {
@@ -302,6 +304,57 @@ mod sections_tests {
         assert_eq!(fold.rejected, 1);
         assert!(fold.merged.is_some(), "garbage never kills the good rows");
         assert!(fold_sections([]).merged.is_none());
+    }
+
+    /// #1955, the lane-keeps-folding pin: one hostile tombstone row
+    /// (`{"deleted": true}`, no `clock` key) inside a fetched section
+    /// document demotes to a byte-preserving `Verbatim` during the
+    /// decode — the document itself is never a rejection, the fold
+    /// runs to completion, and the modeled peer row still wins the
+    /// per-row clock LWW in either read order.
+    #[test]
+    fn a_hostile_tombstone_row_demotes_and_the_lane_keeps_folding() {
+        // Hand-written (not through `doc()`): the hostile row must ride
+        // the document exactly as a truncated peer would publish it.
+        let hostile = json!({
+            "format": 1,
+            "board": "00000000-0000-0000-0000-000000000193",
+            "sections": {
+                "habits": { "h1": { "deleted": true } },
+                "time-entries": { "e1": { "task": null, "title": "kept",
+                    "start": "2026-11-08T09:00:00Z", "end": null,
+                    "created": "2026-11-08T09:00:00Z",
+                    "clock": "2026-11-08T09:00:00Z" } }
+            }
+        });
+        let peer = doc("peer", "2026-11-08T10:00:00Z");
+        let fold = fold_sections([&hostile, &peer]);
+        // The hostile document itself is never a rejection — only the
+        // one row demotes.
+        assert_eq!(fold.rejected, 0);
+        let merged = fold.merged.as_ref().expect("both documents fold");
+        let habits = merged
+            .sections
+            .habits
+            .as_ref()
+            .expect("the habits section folds");
+        let HabitRecord::Verbatim(raw) = &habits["h1"] else {
+            panic!("the clockless tombstone row demotes");
+        };
+        // Value identity: the demoted row relays the original bytes.
+        assert_eq!(raw, &json!({ "deleted": true }));
+        let entries = merged
+            .sections
+            .time_entries
+            .as_ref()
+            .expect("time entries union");
+        let TimeEntryRecord::Entry { title, .. } = &entries["e1"] else {
+            panic!("the modeled entry survives the union");
+        };
+        assert_eq!(
+            title, "peer",
+            "the 10:00 peer row beats the 09:00 hostile row by LWW"
+        );
     }
 
     /// The mixed-kind law, board side (chunk 5 plan §9.8): per-user
