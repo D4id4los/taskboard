@@ -122,9 +122,36 @@ component SpikeB inherits Dropdown {
 
 }
 
+// The #1914 width-only-resize mount: a left-anchored,
+// parent-stretching field — the board bar's `bar-dd` shape (x pinned
+// to a token, width following the parent). The window-relative width
+// binding lives on the instantiation site below: there `root` is the
+// probe window; inside the component it would be self-referential.
+component StretchRows inherits Dropdown {
+    x: Theme.space-2;
+    y: Theme.space-2 + Theme.space-8 * 4;
+    consumer: DropdownConsumer.task-importance;
+    rows: [
+        { label: "st0", indicator: DropdownIndicator.none, tone: DropdownTone.neutral, selected: true, busy: false },
+        { label: "st1", indicator: DropdownIndicator.none, tone: DropdownTone.neutral, selected: false, busy: false },
+    ];
+    selected-index: 0;
+    field-text: "st0";
+}
+
 export component DropdownProbeWindow inherits Window {
-    width: Theme.space-8 * 5;
-    height: Theme.space-7 * 6;
+    // Preferred, never bound (D3-a, #1914): a bound Window size
+    // re-asserts over every platform resize (the recorded invariant,
+    // `widget_framework_probe.slint:32-36`), so the width-only-resize
+    // test could never move the window. Same width token as the old
+    // bound size (320); the height token grows 288 -> 336 (the
+    // stretch mount's room, the next comment).
+    preferred-width: Theme.space-8 * 5;
+    // `* 7` (#1914): room for the stretch mount below the spikes (its
+    // bottom stays inside the window; audited: no existing assertion
+    // reads the window height, and the outside-click point stays left
+    // of every mount's x).
+    preferred-height: Theme.space-7 * 7;
 
     // The observation seams (readable from Rust as root properties).
     in-out property <bool> open: dd.open;
@@ -193,6 +220,16 @@ export component DropdownProbeWindow inherits Window {
     in-out property <length> spike-h: spike-a.height;
     spike-a := SpikeA {}
     spike-b := SpikeB {}
+    // The #1914 seams (the spike idiom): the mount's realized box;
+    // `stretch-w` re-read across the resize is the oracle's `realized`.
+    in-out property <length> stretch-w: stretch.width;
+    in-out property <length> stretch-y: stretch.y;
+    in-out property <length> stretch-h: stretch.height;
+    stretch := StretchRows {
+        // The parent-stretching width (the `bar-dd` shape): the window
+        // width minus the token — a width-only resize leaves x/y put.
+        width: root.width - Theme.space-4;
+    }
     // The class's overlay grammar, de-sited (round-9 chunk 15): the
     // ONE generic mount on the `AnchoredOverlayHost` — the app
     // window's mount shape verbatim (the probe has no status bar; the

@@ -347,6 +347,16 @@ export component Dropdown inherits Rectangle {
             DropdownFacts.anchor-height = flyout-anchor.height;
         }
     }
+    // The width keep-alive (#1914): a width-only resize at fixed x/y —
+    // a left-anchored, parent-stretching field (the board bar's
+    // `bar-dd`, the task detail's pickers) — fires neither
+    // `anchor-abs-*` hook, so the width fact needs its own watch.
+    property <length> anchor-w: flyout-anchor.width;
+    changed anchor-w => {
+        if (root.open) {
+            DropdownFacts.anchor-width = self.anchor-w;
+        }
+    }
     // The ladder's state, mirrored for the window-level panel's
     // `ListView` (both writers bumped together, so either changed
     // hook re-writes both facts).
