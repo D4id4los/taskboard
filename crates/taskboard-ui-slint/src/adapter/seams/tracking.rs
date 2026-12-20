@@ -244,14 +244,16 @@ pub(in crate::adapter) fn install_tracking_seams(
     };
     // The grid's Enter ends the child `Cancelled` (D4): a grid that
     // stayed open under a field-focused Enter would be a half-mounted
-    // level — the exact shape the protocol forbids. Nothing rendered
-    // changes but the grid closing: its mirror follows the child.
-    // The commit is the click's or the typed field's.
+    // level — the exact shape the protocol forbids. The exit carries
+    // no `RefreshNow` outcome (the form ignores the `Cancelled`), so
+    // the forced pass is what unmounts the grid — the toggle close's
+    // twin shape (latent until the rung is ever armed).
     if key == K::Commit {
         let state = a.state.load();
         let outcomes = a.view_state.close_entry_date_picker(&state);
         a.apply_outcomes(&window, &outcomes);
         a.finish_mutation(&window);
+        a.refresh_forced(&window);
         return;
     }
     let Some(child) = a.view_state.picker_mut() else {
