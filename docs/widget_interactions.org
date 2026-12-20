@@ -649,7 +649,15 @@ it: =Adapter::settle_sibling_popovers=
 popovers through their existing dismissal funnels (and restores focus
 to the opener's element when a takeover unmounted a focused panel);
 every independent opener runs it before arming itself, keeping only
-itself. The per-surface table (the B3 table, landed):
+itself. The popovers' OWN dismissal arms run the same focus hand-off
+as the take-over settle (#1821): each own-close entry arm — the
+setter's bare-Escape arm and its =timer-setter-dismiss-requested=
+seam, the pause editor's bare-Escape arm and its
+=habits-pause-cancelled= seam — disarms first, then restores the
+dismissed panel's opener element, else the view scope takes the
+keyboard back, closing the gap the host contract's =dismissed()=
+letter above already owed. The per-surface table (the B3 table,
+landed):
 
 | Opener | Evidence | Settles before mounting |
 |---+---+---|

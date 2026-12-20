@@ -769,9 +769,15 @@ impl Adapter {
         // an explicit decline routed to the existing dismissal funnel.
         // Nothing commits; the draft clears with the panel.
         if crate::keyscope::timer_setter_dismisses(window.get_timer_setter_open(), stroke) {
-            self.clear_timer_setter(window);
-            window.set_timer_setter_open(false);
-            self.refresh_forced(window);
+            self.disarm_timer_setter(window);
+            // The own dismissal hands the keyboard back (#1821): the
+            // panel's focus died with its unmount, so the take-over
+            // settle's tail runs here too — the opener-element
+            // restore, else the view-scope refocus re-anchors
+            // `key-root` (the next raw chord resolves).
+            if !self.exit_focus_handoff(window) {
+                window.invoke_refocus_view();
+            }
             return Some(true);
         }
         // The habit create form's dismissal arm (round-7 D-7.2, the
@@ -796,6 +802,14 @@ impl Adapter {
         // cancel writes nothing (the destructive-role dismissal law).
         if crate::keyscope::habit_pause_dismisses(window.get_habits_pause_open(), stroke) {
             self.disarm_habit_pause(window);
+            // The own dismissal hands the keyboard back (#1821): the
+            // THROUGH field's focus died with the inline mount (the
+            // editor is no census site — the origin half is always
+            // empty here, so the view-scope refocus is the whole
+            // delta, exactly its take-over close's route).
+            if !self.exit_focus_handoff(window) {
+                window.invoke_refocus_view();
+            }
             return Some(true);
         }
         // The due editor's Down arm (special case B, r2 D25, round-3
