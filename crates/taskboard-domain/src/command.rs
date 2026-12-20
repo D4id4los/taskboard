@@ -1052,9 +1052,13 @@ fn bound_admits(app: &AppState, rule: &RecurRule, next_date: NaiveDate) -> bool 
 /// target == position + 1`) are the accepted `no_op`; otherwise
 /// remove/insert and **renumber the stack's live rows dense `0..n`**,
 /// upserting only changed rows — each stamping the `MoveTask` stamp
-/// field (`clocks.position`) verbatim — plus the stack's board flush.
-/// The `TaskReorder` arm and the `TaskMoveUp`/`TaskMoveDown` pair both
-/// plan through here: no second arithmetic.
+/// field (`clocks.position`) verbatim — and enqueuing a
+/// `LocalOp::MoveTask` per changed row in dense post order (the Deck
+/// move primitive's trigger, #1787: the reorder must push so other
+/// devices see the new order; this planner is single-stack by
+/// construction, so every changed row moves), plus the stack's board
+/// flush. The `TaskReorder` arm and the `TaskMoveUp`/`TaskMoveDown`
+/// pair both plan through here: no second arithmetic.
 fn task_reorder_plan(
     app: &AppState,
     id: TaskId,
@@ -1095,12 +1099,14 @@ fn task_reorder_plan(
     // upsert, each stamping the position clock (the `MoveTask` stamp
     // field, kept verbatim per the plan's D-1), with the stack's
     // board flush riding the batch.
+    let mut changed_ids: Vec<TaskId> = Vec::new();
     let mut actions: Vec<PersistenceAction> = rows
         .iter()
         .enumerate()
         .filter_map(|(index, row)| {
             let order = i64::try_from(index).ok()?;
             (row.order != order).then(|| {
+                changed_ids.push(row.id);
                 let mut updated = row.clone();
                 updated.order = order;
                 updated.clocks.position = now;
@@ -1109,6 +1115,13 @@ fn task_reorder_plan(
             })
         })
         .collect();
+    // The Deck move primitive per changed row (#1787): the reorder
+    // rides the existing wire primitive so other devices see the new
+    // order; this planner is single-stack by construction, so there
+    // is no stack gate — every changed row moves.
+    for id in &changed_ids {
+        actions.push(enqueue(LocalOp::MoveTask(*id), ids, now));
+    }
     if let Some(board) = app.stacks.get(&task.stack).map(|s| s.board) {
         actions.push(board_flush(board, ids, now));
     }
@@ -1134,10 +1147,14 @@ fn task_reorder_plan(
 /// Renumbering the target stack dense `0..n` retires the old append
 /// fallback (`#1355`): a dense target expresses the aim exactly like a
 /// sparse one. Wiring per changed row: the `MoveTask` stamp fields
-/// (`clocks.position` / `authors.position`), a `LocalOp::MoveTask`
-/// enqueue per stack-changing member (the Deck move primitive's
-/// trigger — same-stack reorders enqueue no task op exactly as today,
-/// the recorded files/Deck asymmetry, #1787), plus the unconditional
+/// (`clocks.position` / `authors.position`) and a `LocalOp::MoveTask`
+/// enqueue (the Deck move primitive's trigger) — on a same-stack aim
+/// every CHANGED row enqueues one, in dense post order, so the reorder
+/// pushes and other devices see the new order (#1787, retiring the
+/// files/Deck asymmetry); on a cross-stack or mixed aim today's
+/// stack-changer-only stream rides byte-identically (the M2a
+/// preservation ruling — the displaced target-stack rows converge via
+/// the next pull's Deck-renumber adoption), plus the unconditional
 /// board flush.
 #[allow(clippy::too_many_lines)] // the resolution reads top to bottom; splitting hides the one arithmetic
 fn move_tasks_to_gap_plan(
@@ -1168,6 +1185,12 @@ fn move_tasks_to_gap_plan(
         return Ok(no_op());
     }
     let member_set: std::collections::BTreeSet<TaskId> = members.iter().copied().collect();
+    // The same-stack aim gate (#1787): every absorbed member is
+    // already on the target stack — the aim plans no stack change,
+    // only the dense renumber.
+    let same_stack_aim = members
+        .iter()
+        .all(|id| app.tasks.get(id).is_some_and(|t| t.stack == target.id));
     // The canonical row source (the `task_reorder_plan` precedent):
     // the target stack's live rows not in the moved set.
     let mut remaining: Vec<Task> = app
@@ -1202,6 +1225,7 @@ fn move_tasks_to_gap_plan(
     // Renumber dense `0..n` over the post sequence; only the changed
     // rows upsert, each stamping the position clock (the `MoveTask`
     // stamp field, kept verbatim).
+    let mut changed_ids: Vec<TaskId> = Vec::new();
     let mut actions: Vec<PersistenceAction> = post
         .iter()
         .enumerate()
@@ -1209,6 +1233,7 @@ fn move_tasks_to_gap_plan(
             let order = i64::try_from(index).ok()?;
             let changed = row.order != order || row.stack != target.id;
             changed.then(|| {
+                changed_ids.push(row.id);
                 let mut updated = row.clone();
                 updated.stack = target.id;
                 updated.order = order;
@@ -1218,11 +1243,20 @@ fn move_tasks_to_gap_plan(
             })
         })
         .collect();
-    // The Deck move primitive per stack-changing member (byte-identical
-    // to today's `MoveTask` arm); same-stack reorders enqueue none.
-    for id in &members {
-        if app.tasks.get(id).is_some_and(|t| t.stack != target.id) {
+    // The Deck move primitive: a same-stack aim enqueues per CHANGED
+    // row, in dense post order (#1787 — the reorder rides the wire
+    // primitive); a cross-stack or mixed aim keeps today's
+    // stack-changer-only loop byte-identical (the M2a preservation
+    // ruling).
+    if same_stack_aim {
+        for id in &changed_ids {
             actions.push(enqueue(LocalOp::MoveTask(*id), ids, now));
+        }
+    } else {
+        for id in &members {
+            if app.tasks.get(id).is_some_and(|t| t.stack != target.id) {
+                actions.push(enqueue(LocalOp::MoveTask(*id), ids, now));
+            }
         }
     }
     actions.push(board_flush(target.board, ids, now));
@@ -6569,6 +6603,46 @@ mod tests {
     }
 
     #[test]
+    fn task_move_up_enqueues_a_move_op_per_changed_row() {
+        // The habit-pair reorder rides the same enqueue law (#1787):
+        // 3 dense rows, the tail moves up one slot — exactly the two
+        // changed rows enqueue one `LocalOp::MoveTask` each, in dense
+        // post order, and the board flush rides.
+        let (app, outbox, ids) = task_reorder_app(3);
+        let plan = run(&app, &outbox, &StateCommand::TaskMoveUp { id: ids[2] }).expect("planned");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        assert_eq!(
+            canonical_task_seq(&app, &plan),
+            vec![ids[0], ids[2], ids[1]],
+            "the mover crosses its upper neighbour"
+        );
+        let move_ops: Vec<TaskId> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::EnqueueOp(pending) => match &pending.op {
+                    LocalOp::MoveTask(id) => Some(*id),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            move_ops,
+            vec![ids[2], ids[1]],
+            "one move op per changed row, dense post order"
+        );
+        assert!(
+            plan.actions.iter().any(|action| matches!(
+                action,
+                PersistenceAction::EnqueueOp(pending)
+                    if matches!(pending.op, LocalOp::FlushBoardAppData(_))
+            )),
+            "the board flush rides the batch"
+        );
+    }
+
+    #[test]
     fn task_reorder_refuses_unknown_and_deleted_typed() {
         let (mut app, outbox, ids) = task_reorder_app(2);
         let unknown = TaskId::from(uuid::Uuid::from_u128(4242));
@@ -6966,10 +7040,67 @@ mod tests {
     }
 
     #[test]
-    fn move_tasks_to_gap_enqueues_move_ops_for_stack_changers_only() {
-        // A cross-stack member enqueues one `LocalOp::MoveTask` (the
-        // Deck move primitive); the same-stack-only batch enqueues
-        // none; the board flush always rides.
+    fn move_tasks_to_gap_enqueues_a_move_op_per_changed_row_on_a_same_stack_aim() {
+        // The same-stack aim (every absorbed member already on the
+        // target stack): each CHANGED row enqueues one
+        // `LocalOp::MoveTask` (the Deck move primitive) in dense post
+        // order — the reorder rides the existing wire primitive so
+        // other devices see the new order (#1787). The unchanged tail
+        // row (order 4 → 4) is in neither the op sequence nor the
+        // upsert sequence, and the board flush rides.
+        let (app, outbox, _stack_b, ids_a, _ids_b) = move_gap_app(5, 0);
+        let plan = run(
+            &app,
+            &outbox,
+            &StateCommand::MoveTasksToGap {
+                tasks: vec![ids_a[0]],
+                stack: stack_id(),
+                gap: 3,
+            },
+        )
+        .expect("planned");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+        let move_ops: Vec<TaskId> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::EnqueueOp(pending) => match &pending.op {
+                    LocalOp::MoveTask(id) => Some(*id),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            move_ops,
+            vec![ids_a[1], ids_a[2], ids_a[3], ids_a[0]],
+            "one move op per changed row, dense post order"
+        );
+        let upserted: Vec<TaskId> = plan
+            .actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::UpsertTask(t) => Some(t.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            upserted,
+            vec![ids_a[1], ids_a[2], ids_a[3], ids_a[0]],
+            "the same changed set rides the upserts"
+        );
+        assert!(
+            plan.actions.iter().any(|action| matches!(
+                action,
+                PersistenceAction::EnqueueOp(pending)
+                    if matches!(pending.op, LocalOp::FlushBoardAppData(_))
+            )),
+            "the board flush rides the batch"
+        );
+        // The cross-stack leg pins today's stack-changer-only stream
+        // byte-identically (the M2a preservation ruling): exactly one
+        // `LocalOp::MoveTask` per stack-changing member, none for the
+        // displaced target-stack row, and the board flush rides.
         let (app, outbox, stack_b, ids_a, _ids_b) = move_gap_app(2, 1);
         let plan = run(
             &app,
@@ -7002,35 +7133,6 @@ mod tests {
                 .iter()
                 .any(|op| matches!(op, LocalOp::FlushBoardAppData(_))),
             "the board flush rides the batch"
-        );
-        // The same-stack-only batch (a real crossing, not the identity):
-        // no task op, the flush still rides.
-        let (app, outbox, _stack_b, ids_a, _ids_b) = move_gap_app(3, 0);
-        let plan = run(
-            &app,
-            &outbox,
-            &StateCommand::MoveTasksToGap {
-                tasks: vec![ids_a[0], ids_a[1]],
-                stack: stack_id(),
-                gap: 2,
-            },
-        )
-        .expect("planned");
-        assert!(
-            !plan.actions.iter().any(|action| matches!(
-                action,
-                PersistenceAction::EnqueueOp(pending)
-                    if matches!(pending.op, LocalOp::MoveTask(_))
-            )),
-            "a same-stack aim never enqueues a task op"
-        );
-        assert!(
-            plan.actions.iter().any(|action| matches!(
-                action,
-                PersistenceAction::EnqueueOp(pending)
-                    if matches!(pending.op, LocalOp::FlushBoardAppData(_))
-            )),
-            "the flush rides the same-stack batch too"
         );
     }
 
