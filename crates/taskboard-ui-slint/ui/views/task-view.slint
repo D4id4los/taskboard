@@ -1260,16 +1260,26 @@ export component TaskView inherits FocusScope {
                     DatePickerFacts.anchor-height = scheduled-column.value-height;
                 }
                 function push-stack-rect() {
-                    root.stack-rect-x = stack-column.absolute-position.x;
-                    root.stack-rect-y = stack-column.absolute-position.y;
-                    root.stack-rect-width = stack-column.width;
-                    root.stack-rect-height = stack-column.height;
+                    // The mid-flight swap guard (#2093): during the task→habit
+                    // flip's change propagation the dying row re-lays-out before it
+                    // unmounts and these keep-alive pushes would re-publish over the
+                    // watch-habit-flip handler's zeros — the guard makes that last
+                    // re-push a no-op while every mounted-task push passes (the row
+                    // only mounts while the flag is false, so init never suppresses).
+                    if (!root.task.is-habit) {
+                        root.stack-rect-x = stack-column.absolute-position.x;
+                        root.stack-rect-y = stack-column.absolute-position.y;
+                        root.stack-rect-width = stack-column.width;
+                        root.stack-rect-height = stack-column.height;
+                    }
                 }
                 function push-state-rect() {
-                    root.state-rect-x = state-column.absolute-position.x;
-                    root.state-rect-y = state-column.absolute-position.y;
-                    root.state-rect-width = state-column.width;
-                    root.state-rect-height = state-column.height;
+                    if (!root.task.is-habit) {
+                        root.state-rect-x = state-column.absolute-position.x;
+                        root.state-rect-y = state-column.absolute-position.y;
+                        root.state-rect-width = state-column.width;
+                        root.state-rect-height = state-column.height;
+                    }
                 }
                 // The keep-alive watches: the init + changed edges are
                 // the #954 AnchorMirror lore (they fire when the layout
@@ -1549,12 +1559,36 @@ export component TaskView inherits FocusScope {
                 caption-hint-keys: root.task-effort-hint;
                 // The keep-alive watches (the #954 init/changed
                 // idiom): the realized effort rect, window-space.
+                // Every write carries the mid-flight swap guard
+                // (#2093, #2101) — the same `!root.task.is-habit`
+                // predicate the metadata-row pair and the branch gate
+                // read: no task-variant push-edge write may run while
+                // the variant flag is true, so the dying row's last
+                // re-push can never re-publish over the
+                // watch-habit-flip handler's zeros, whatever a future
+                // propagation order resolves during the dying pass
+                // (today's engine never re-resolves these
+                // outer-layout-resolved mirrors mid-pass; the guard
+                // makes the zero hold by construction, not by observed
+                // order).
                 property <length> watch-effort-x: self.absolute-position.x;
                 property <length> watch-effort-y: self.absolute-position.y;
                 property <length> watch-effort-height: self.height;
-                changed watch-effort-x => { root.effort-rect-x = self.absolute-position.x; }
-                changed watch-effort-y => { root.effort-rect-y = self.absolute-position.y; }
-                changed watch-effort-height => { root.effort-rect-height = self.height; }
+                changed watch-effort-x => {
+                    if (!root.task.is-habit) {
+                        root.effort-rect-x = self.absolute-position.x;
+                    }
+                }
+                changed watch-effort-y => {
+                    if (!root.task.is-habit) {
+                        root.effort-rect-y = self.absolute-position.y;
+                    }
+                }
+                changed watch-effort-height => {
+                    if (!root.task.is-habit) {
+                        root.effort-rect-height = self.height;
+                    }
+                }
                 effort-field := TextField {
                     horizontal-stretch: 1;
                     // The explicit opt-out (#1464/#1576, ruling 45b):
@@ -1582,10 +1616,13 @@ export component TaskView inherits FocusScope {
                 property <int> effort-focus-nonce: FocusFacts.nonce;
                 init => {
                     // The geometry mirror's first-frame leg (the #954
-                    // init/changed idiom — see the watches above).
-                    root.effort-rect-x = self.absolute-position.x;
-                    root.effort-rect-y = self.absolute-position.y;
-                    root.effort-rect-height = self.height;
+                    // init/changed idiom — see the watches above;
+                    // guarded like them).
+                    if (!root.task.is-habit) {
+                        root.effort-rect-x = self.absolute-position.x;
+                        root.effort-rect-y = self.absolute-position.y;
+                        root.effort-rect-height = self.height;
+                    }
                     if (FocusFacts.anchor-kind == 6) { effort-field.grab-focus(); }
                 }
                 changed effort-focus-nonce => {
@@ -1969,14 +2006,29 @@ export component TaskView inherits FocusScope {
                 vertical-stretch: 1;
                 // The keep-alive watches (the #954 init/changed
                 // idiom): the realized description rect, window-space.
+                // The writes carry the mid-flight swap guard
+                // (#2093, #2101) — the effort-row comment above spells
+                // the rule; the section's y and leftover height are
+                // outer-layout-resolved exactly like the effort row's
+                // geometry.
                 property <length> watch-description-y: self.absolute-position.y;
                 property <length> watch-description-height: self.height;
                 init => {
-                    root.description-rect-y = self.absolute-position.y;
-                    root.description-rect-height = self.height;
+                    if (!root.task.is-habit) {
+                        root.description-rect-y = self.absolute-position.y;
+                        root.description-rect-height = self.height;
+                    }
                 }
-                changed watch-description-y => { root.description-rect-y = self.absolute-position.y; }
-                changed watch-description-height => { root.description-rect-height = self.height; }
+                changed watch-description-y => {
+                    if (!root.task.is-habit) {
+                        root.description-rect-y = self.absolute-position.y;
+                    }
+                }
+                changed watch-description-height => {
+                    if (!root.task.is-habit) {
+                        root.description-rect-height = self.height;
+                    }
+                }
                 // The display branch: the widget's cell mode hosting
                 // the read-only MultiLineEditor (the wrap/height law
                 // the built-in value cannot carry — `value-hosted`).

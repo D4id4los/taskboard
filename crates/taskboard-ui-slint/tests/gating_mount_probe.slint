@@ -34,6 +34,18 @@ export component GatingMountProbe inherits Window {
     out property <length> habit-effort-height: habit-instance.effort-rect-height;
     out property <length> habit-description-height: habit-instance.description-rect-height;
     out property <length> habit-content-height: habit-instance.detail-page-content-height;
+    // The #2093 mid-flight swap pin: the full 13-rect mirror set on the live band-2 instance.
+    out property <length> task-stack-rect-x: task-instance.stack-rect-x;
+    out property <length> task-stack-rect-y: task-instance.stack-rect-y;
+    out property <length> task-stack-rect-width: task-instance.stack-rect-width;
+    out property <length> task-stack-rect-height: task-instance.stack-rect-height;
+    out property <length> task-state-rect-x: task-instance.state-rect-x;
+    out property <length> task-state-rect-y: task-instance.state-rect-y;
+    out property <length> task-state-rect-width: task-instance.state-rect-width;
+    out property <length> task-state-rect-height: task-instance.state-rect-height;
+    out property <length> task-effort-rect-x: task-instance.effort-rect-x;
+    out property <length> task-effort-rect-y: task-instance.effort-rect-y;
+    out property <length> task-description-rect-y: task-instance.description-rect-y;
 
     // Four disjoint vertical bands (the Theme token ladder's
     // space-15 multiples — no literal dimensions, the token-hook
