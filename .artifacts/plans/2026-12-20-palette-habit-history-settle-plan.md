@@ -598,3 +598,24 @@ D4id4los/taskboard (branch fix/ui-palette-habit-history-settle).
    watch CI (the dispatcher owns the watch, teardown, and the
    at-merge closure of #2006). Never merge; never touch main.
 ```
+
+## Review-stage corrections (stage 3, 2026-12-20)
+
+The text above stands as written (a landed plan is a record, not
+rewritten); two statements in the stage prompts are superseded by the
+dispatcher's sequencing and by the review's binary check:
+
+1. Stage-2 step 3's RED command names the wrong test binary: the
+   `the_independent_popover_openers_cross_close_their_siblings` scan
+   lives in the `structural` binary (`tests/structural.rs` mods
+   `overlay_host_stacking_inventory`), not `journey_suites`. The
+   working command:
+   `scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint
+   --test structural
+   the_independent_popover_openers_cross_close_their_siblings`.
+2. Stage-2 step 2 (and "Cut order: last" above) said to cut after
+   BOTH #1916 and #2094 land. The dispatcher overrode the
+   sequencing: this chunk was cut after #2094 (`84d0a47b7`) only,
+   with #1916 still in flight; the branch takes `us4_s6`/`us4_s7`
+   (reserving #1916's `us4_s5`), and if #1916 lands first its merge
+   sequences the append-only rebase (keep both sides' additions).
