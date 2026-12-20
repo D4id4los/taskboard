@@ -850,9 +850,10 @@ impl Adapter {
         // genuine settle, the drop funnel's recorded hazard, and no
         // focus loss fires on this move anyway). The other two cells
         // keep the ruling's letters: the grid's Tab settles through
-        // the one commit/discard funnel — clearing the grid phase's
-        // own steal latch first (the arrows set it per key; a
-        // walk-away is genuine) — and steps the traversal to the next
+        // the one commit/discard funnel — clearing any steal latch a
+        // picker-panel click grab left armed first (#1854 narrowed
+        // the per-key entry set away; a walk-away is genuine) — and
+        // steps the traversal to the next
         // stop outside the unit; the field's Shift+Tab is today's
         // native fall-through (the field's focus loss settles). All
         // consumed ahead of the resolver like the Down arm: the
@@ -880,13 +881,13 @@ impl Adapter {
                 if stroke.shift && grid_phase {
                     // The grid → field hand-over: the one-shot flag
                     // moves the field back in; the picker stays open.
-                    // The grid keys' per-key steal latch (r4 D24's
-                    // entry set) is stale here — the click grab it
-                    // guards never happened on the keyboard path, and
-                    // this hand-over fires no settle (a gain has no
-                    // funnel) — so it is cleared: a latch left riding
-                    // would swallow the NEXT genuine settle (the drop
-                    // funnel's recorded hazard).
+                    // Any steal latch a picker-panel click grab left
+                    // armed is stale here (#1854: the only remaining
+                    // arm source — the keyboard path arms nothing),
+                    // and this hand-over fires no settle (a gain has
+                    // no funnel) — so it is cleared: a latch left
+                    // riding would swallow the NEXT genuine settle
+                    // (the drop funnel's recorded hazard).
                     if let Some(editor) = self.view_state.date_editor_mut() {
                         editor.focus_steal = false;
                     }

@@ -2329,14 +2329,15 @@ fn us1_the_scheduled_editor_unit_walks_two_stops_too() {
 }
 
 /// #1829's ruled loop composed with the grid's own arrow grammar:
-/// a grid arrow leaves the per-key focus-steal latch armed (r4 D24's
-/// entry set guards the panel's click grabs), and the ruled Shift+Tab
-/// return hands the field back WITHOUT firing a settle — a latch left
-/// riding would swallow the NEXT genuine settle (the drop funnel's
-/// recorded hazard, `drop_date_picker`). The return clears the stale
-/// latch: the following Shift+Tab settles (rule 4), commits the
-/// picker-edited buffer through the one funnel, and moves focus
-/// backwards off the unit.
+/// the ruled Shift+Tab return hands the field back WITHOUT firing a
+/// settle — a latch left riding (a picker-panel click grab whose
+/// funnel never fired; the keyboard path arms nothing since #1854
+/// narrowed the per-key entry set away) would swallow the NEXT
+/// genuine settle (the drop funnel's recorded hazard,
+/// `drop_date_picker`). The return clears any stale latch: the
+/// following Shift+Tab settles (rule 4), commits the picker-edited
+/// buffer through the one funnel, and moves focus backwards off the
+/// unit.
 #[test]
 fn us1_the_ruled_walk_back_clears_the_grid_latch_for_the_next_settle() {
     let (fixture, mut state) = fixture::journey_state();
@@ -2359,9 +2360,9 @@ fn us1_the_ruled_walk_back_clears_the_grid_latch_for_the_next_settle() {
         harness.press(ActionId::NavNextView);
         harness.driver.click_by_label("Edit due date");
         harness.driver.advance_time(0);
-        // Into the grid phase; one arrow steps the selection (and
-        // leaves the per-key steal latch armed) — the buffer follows
-        // the picker's live sync onto the moved date.
+        // Into the grid phase; one arrow steps the selection — the
+        // buffer follows the picker's live sync onto the moved date
+        // (the keyboard path arms nothing: #1854).
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Down").expect("Down"));
         harness.driver.advance_time(0);
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Left").expect("Left"));
@@ -2407,6 +2408,187 @@ fn us1_the_ruled_walk_back_clears_the_grid_latch_for_the_next_settle() {
             },
         }];
         harness.assert_commands(settled.as_slice());
+    });
+}
+
+/// #1854 shape 2 (the Grid-Enter rider): the picker's Return is the
+/// phase hand-over, never a commit — the field takes focus back and
+/// the picker stays open. A latch armed on that stroke's entry rides
+/// the programmatic hand-over — a focus GAIN fires no settle funnel —
+/// and the NEXT genuine settle (the field's Shift+Tab, the ruled
+/// cell 4's native fall-through into the focus-loss funnel) is
+/// swallowed once: the first settle attempt silently does nothing.
+/// With no stale latch riding (#1854), the same Shift+Tab settles:
+/// the seeded buffer (Commit syncs nothing) commits through the one
+/// funnel.
+#[test]
+fn us1_grid_enter_leaves_no_stale_latch_for_the_next_settle() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // Into the grid phase.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Down").expect("Down"));
+        harness.driver.advance_time(0);
+        // Grid-Enter: the phase hand-over — the field takes focus
+        // back, the picker stays open, nothing dispatches (the
+        // task_editors Grid-Enter pin's idiom).
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return"));
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().date_picker_open,
+                "the hand-over keeps the picker open"
+            );
+            assert!(
+                window.get_task_model().date_field_focus,
+                "the hand-over flagged the field"
+            );
+        }
+        harness.assert_commands(&[]);
+        // The genuine settle: the field's Shift+Tab falls through to
+        // the native traversal, and the field's focus-loss funnel
+        // settles the editor — no stale latch may swallow it.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Shift+Tab").expect("Shift+Tab"));
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(!window.get_task_model().due_open, "the editor settled");
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the picker closed with the settled editor"
+            );
+        }
+        // The seeded buffer, no cursor move: the bare-date DayEnd mint
+        // applies (#1764), the same instant the grid-exit pin derives
+        // for the same strokes without the arrow.
+        let settled = vec![taskboard_domain::StateCommand::UpdateTask {
+            id: fixture.task1,
+            changes: taskboard_domain::TaskChanges {
+                duedate: Some(Some(window_end_utc(2030, 1, 31))),
+                ..taskboard_domain::TaskChanges::default()
+            },
+        }];
+        harness.assert_commands(settled.as_slice());
+    });
+}
+
+/// #1854 shape 1 (the surviving grid-arrow arm): the grid's arrow
+/// keys move no focus — the grid already holds it — so a latch armed
+/// for them at the stroke's entry survives every grid-phase exit that
+/// runs through neither consuming funnel, and the next genuine settle
+/// (the click's field focus loss funnelling into `settle_date_editor`;
+/// the typed stand-in invokes the funnel directly — the suite's
+/// `us2_s1` idiom, the funnel needs no focus precondition) is
+/// swallowed once. With the keyboard path arming nothing (#1854), the
+/// same funnel call settles: the arrow's live-synced buffer commits
+/// through the one funnel.
+#[test]
+fn us1_grid_arrows_leave_no_stale_latch_for_the_next_settle() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // Into the grid phase; the arrow steps the selection and the
+        // buffer follows the picker's live sync onto the moved date.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Down").expect("Down"));
+        harness.driver.advance_time(0);
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Left").expect("Left"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_task_model().due_text.as_str(),
+            "2030-01-30",
+            "the arrow's live sync moved the buffer onto the stepped date"
+        );
+        // The genuine settle the issue names: the field's focus loss
+        // funnels into `settle_date_editor` (no drop intervenes).
+        harness.handle.window().invoke_date_editor_focus_lost();
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(!window.get_task_model().due_open, "the editor settled");
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the picker closed with the settled editor"
+            );
+        }
+        // The arrow's live-synced bare date commits through the funnel
+        // — the same instant the composed pin derives for the same
+        // strokes (the seeded buffer stays date-only, so the bare-date
+        // DayEnd mint applies, #1764).
+        let settled = vec![taskboard_domain::StateCommand::UpdateTask {
+            id: fixture.task1,
+            changes: taskboard_domain::TaskChanges {
+                duedate: Some(Some(window_end_utc(2030, 1, 30))),
+                ..taskboard_domain::TaskChanges::default()
+            },
+        }];
+        harness.assert_commands(settled.as_slice());
+    });
+}
+
+/// The r4 D24 click-grab guard's surviving home (#1854): the picker
+/// panel's own click codes land on the `task-date-picker-key` seam,
+/// whose grab arms the one-shot settle-steal latch exactly as before
+/// (the same guard, the same instant in the click sequence) — the
+/// panel interaction's focus move must not settle the armed editor
+/// around the click. The seam-armed latch consumes the following
+/// funnel call once: the editor and its picker stay open and nothing
+/// dispatches.
+#[test]
+fn us1_the_picker_key_click_seam_still_guards_the_settle_funnel() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // The picker panel's own click code (month-prev; the seam
+        // path — the keyboard route lands on the same function).
+        harness.handle.window().invoke_task_date_picker_key(4);
+        harness.driver.advance_time(0);
+        // The click grab's focus move fires the field's focus-loss
+        // funnel: the seam-armed latch consumes the skip once.
+        harness.handle.window().invoke_date_editor_focus_lost();
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().due_open,
+                "the click grab's skip never settles the flow"
+            );
+            assert!(
+                window.get_task_model().date_picker_open,
+                "the picker stays open through the skip"
+            );
+        }
+        harness.assert_commands(&[]);
     });
 }
 
