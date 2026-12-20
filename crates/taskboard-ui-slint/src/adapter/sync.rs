@@ -769,17 +769,35 @@ impl Adapter {
         // The timer setter's dismissal arm (special case A, r4 D33):
         // the panel is presentation state, not a flow — its Escape is
         // an explicit decline routed to the existing dismissal funnel.
-        // Nothing commits; the draft clears with the panel.
+        // Nothing commits; the draft clears with the panel. The
+        // funnel's settle carries the hand-back whole (#2090 moved the
+        // former inline pair there: the panel's focus dies with its
+        // unmount — the opener-element restore, else the view-scope
+        // refocus — the pause twin's recorded shape), so the arm is
+        // the funnel call alone.
         if crate::keyscope::timer_setter_dismisses(window.get_timer_setter_open(), stroke) {
             self.disarm_timer_setter(window);
-            // The own dismissal hands the keyboard back (#1821): the
-            // panel's focus died with its unmount, so the take-over
-            // settle's tail runs here too — the opener-element
-            // restore, else the view-scope refocus re-anchors
-            // `key-root` (the next raw chord resolves).
-            if !self.exit_focus_handoff(window) {
-                window.invoke_refocus_view();
-            }
+            return Some(true);
+        }
+        // The setter's walk arm (#2090, the #1829 date editor's Tab
+        // twin): while the panel holds, the bare Tab pair IS its mask
+        // walk — consumed ahead of the resolver (the insert chain
+        // binds no Tab, and the view chain's Tab would resolve a view
+        // verb over the panel) and dispatched as the same clamp the
+        // interpret walk tail runs — the shared `mask_walk_next`
+        // verdict through the one `dispatch_mask_focus` push site.
+        // The setter is an armed mask site while it holds, so the
+        // clamp is always this walk's shape; the panel's consumption
+        // edge grabs the mapped stop and the walk stays inside the
+        // popover.
+        if crate::keyscope::timer_setter_walks(window.get_timer_setter_open(), stroke) {
+            let facts = window.global::<crate::MaskWalkFacts>();
+            let next = crate::keyscope::mask_walk_next(
+                facts.get_extent(),
+                facts.get_cursor(),
+                stroke.shift,
+            );
+            Self::dispatch_mask_focus(window, next);
             return Some(true);
         }
         // The habit create form's dismissal arm (round-7 D-7.2, the
@@ -1080,11 +1098,19 @@ impl Adapter {
 
     /// The timer setter's take-over dismissal (r4 D33's dismissal
     /// shape): the draft clears with the panel, the flag drops, the
-    /// pass pushes — the B3 sibling settle runs it.
+    /// pass pushes — the B3 sibling settle runs it. The disarm settle
+    /// follows the flag drop (#2090, #2065's setter row — the
+    /// `disarm_habit_pause` verbatim shape): the walked-to stops (the
+    /// census members, the focused fields) die with the unmount
+    /// firing no loss event, so their counts would stick and defer
+    /// every later bare Return/Space — the reset re-baselines them
+    /// and hands the keyboard back (the Escape arm's former inline
+    /// handback rides the funnel now).
     pub(in crate::adapter) fn disarm_timer_setter(&mut self, window: &AppWindow) {
         self.clear_timer_setter(window);
         window.set_timer_setter_open(false);
         self.refresh_forced(window);
+        self.settle_popover_disarm_facts(window);
     }
 
     /// The modality rule for the independent popovers (#1254 chunk B3,

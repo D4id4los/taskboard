@@ -206,6 +206,40 @@ export component TimeField inherits Rectangle {
     // the tracking form keep their native field behaviour.
     in property <bool> click-arms-focus: false;
 
+    // The walk's per-stop focus mirror (#2090, the
+    // SegmentedControl/ToggleStrip pattern): which row stop holds
+    // slint focus — 0 the input, 1 step back, 2 step forward, 3 the
+    // quick-times chevron, -1 none — plus the programmatic per-stop
+    // grab. The setter's mask walk addresses the row's stops through
+    // these two seams; every other consumer leaves them inert (the
+    // mirror publishes, nothing reads it there). The stops observe
+    // the request and their own focus THEMSELVES (the nonce-edge +
+    // self-grab shape, toggle-strip.slint's slot observer) — the row
+    // buttons stay anonymous, because the atlas catalogue's element
+    // inventory lists exactly the named elements and a new name would
+    // drift every committed catalogue sidecar byte.
+    out property <int> focused-stop: input-stop ? 0
+        : back-stop ? 1
+        : forward-stop ? 2
+        : chevron-stop ? 3
+        : -1;
+    property <bool> input-stop: field.focused;
+    property <bool> back-stop: false;
+    property <bool> forward-stop: false;
+    property <bool> chevron-stop: false;
+    // The ring's programmatic focus seam (the #701/D-c8 shape): the
+    // edge-triggered nonce makes identical re-addresses land.
+    in-out property <int> focus-request-index: -1;
+    in-out property <int> focus-request-nonce: 0;
+    public function request-focus-at(index: int) {
+        if (index == 0) {
+            field.grab-focus();
+        } else {
+            root.focus-request-index = index;
+            root.focus-request-nonce += 1;
+        }
+    }
+
     height: field.natural-height;
     border-radius: Theme.radius-small;
 
@@ -265,12 +299,34 @@ export component TimeField inherits Rectangle {
             label: "Step time back";
             description: "Steps the time 15 minutes back, wrapping over midnight.";
             clicked => { root.stepped(-1); }
+            // The stop's self-publishing halves (the mirror + grab,
+            // #2090 — see `focused-stop` above).
+            property <bool> slot-focused: self.focused;
+            changed slot-focused => {
+                root.back-stop = self.slot-focused;
+            }
+            property <int> watch-grab-nonce: root.focus-request-nonce;
+            changed watch-grab-nonce => {
+                if (root.focus-request-index == 1) {
+                    self.grab();
+                }
+            }
         }
         IconButton {
             icon: IconKind.plus;
             label: "Step time forward";
             description: "Steps the time 15 minutes forward, wrapping over midnight.";
             clicked => { root.stepped(1); }
+            property <bool> slot-focused: self.focused;
+            changed slot-focused => {
+                root.forward-stop = self.slot-focused;
+            }
+            property <int> watch-grab-nonce: root.focus-request-nonce;
+            changed watch-grab-nonce => {
+                if (root.focus-request-index == 2) {
+                    self.grab();
+                }
+            }
         }
         IconButton {
             icon: IconKind.chevron-down;
@@ -281,6 +337,16 @@ export component TimeField inherits Rectangle {
                 if (root.open) {
                     root.push-anchor-facts();
                     root.quick-toggled();
+                }
+            }
+            property <bool> slot-focused: self.focused;
+            changed slot-focused => {
+                root.chevron-stop = self.slot-focused;
+            }
+            property <int> watch-grab-nonce: root.focus-request-nonce;
+            changed watch-grab-nonce => {
+                if (root.focus-request-index == 3) {
+                    self.grab();
                 }
             }
         }

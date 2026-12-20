@@ -19,6 +19,7 @@ import { Theme, Typography, RoleText } from "../theme.slint";
 import { TextButton, TextButtonEmphasis } from "../widgets/text-button.slint";
 import { TextField, FieldValidity } from "../widgets/text-field.slint";
 import { MaskWalkFacts } from "../mask-walk-facts.slint";
+import { EditingFacts } from "../editing-facts.slint";
 import { SegmentedControl } from "../widgets/segmented-control.slint";
 import { TimeField, TimeSlotRow } from "../widgets/time-field.slint";
 import { KbdHint } from "../widgets/kbd-hint.slint";
@@ -74,6 +75,136 @@ export component TimerSetter inherits Rectangle {
     in property <int> focus-nonce: 0;
     changed focus-nonce => { setter-scope.focus(); }
 
+    // The walk clamp's panel half (#2090, the labels idiom verbatim —
+    // #854's letter): the panel OWNS the extent law — its ordered
+    // stop list is the walk's extent, computed from the pushed
+    // preset ladder, never a literal (the ladder is PUSHED, so the
+    // extent moves with it). Order (blanket rule b): the panel scope
+    // (0), the presets' segments (1..=preset-count), the label field
+    // (+1), the time row's four stops — input, step back, step
+    // forward, quick-times chevron (+2..+5, "each a tab stop",
+    // time-field.slint's row contract) — the day pair (+6/+7), the
+    // insistence pair (+8/+9), the commit (+10). The host's
+    // `walk-stops` binds this (`app-window.slint`, the #854
+    // binding), so a new stop cannot drift from the host's clamp.
+    // The flyout's rows stay non-tab-reached per the declared
+    // contract (the widget's header comment).
+    out property <int> watch-extent: preset-count + 11;
+    property <int> preset-count: root.preset-labels.length;
+    init => {
+        MaskWalkFacts.extent = self.watch-extent;
+        MaskWalkFacts.cursor = 0;
+    }
+    changed watch-extent => {
+        MaskWalkFacts.extent = self.watch-extent;
+    }
+
+    // The consumption edge (the labels idiom's shape): the adapter's
+    // clamped stop arrives through the `mask-focus` seam and maps to
+    // the stop's own grab — never a blanket panel-scope re-grab (the
+    // old degenerate clamp this replaces; it pinned every walked Tab
+    // onto the scope and made the commit unreachable).
+    property <int> watch-mask-nonce: MaskWalkFacts.nonce;
+    changed watch-mask-nonce => {
+        if (MaskWalkFacts.armed) {
+            root.grab-mask-control(MaskWalkFacts.focus-index);
+        }
+    }
+    function grab-mask-control(index: int) {
+        if (index == 0) {
+            setter-scope.focus();
+        } else if (index <= preset-count) {
+            presets-seg.request-focus-at(index - 1);
+        } else if (index == preset-count + 1) {
+            label-field.grab-focus();
+        } else if (index <= preset-count + 5) {
+            time-row.request-focus-at(index - preset-count - 2);
+        } else if (index <= preset-count + 7) {
+            day-seg.request-focus-at(index - preset-count - 6);
+        } else if (index <= preset-count + 9) {
+            insist-seg.request-focus-at(index - preset-count - 8);
+        } else if (index == preset-count + 10) {
+            commit-touch.request-focus();
+        }
+    }
+
+    // The cursor pushes (the labels idiom): every stop publishes the
+    // cursor its own focus gain means, so the walk arithmetic reads
+    // the control currently holding focus whatever moved it (a walk
+    // grab, a pointer, the mount grab).
+    property <bool> watch-scope-focused: setter-scope.has-focus;
+    changed watch-scope-focused => {
+        if (root.watch-scope-focused) {
+            MaskWalkFacts.cursor = 0;
+        }
+    }
+    property <int> watch-presets-slot: presets-seg.focused-slot;
+    changed watch-presets-slot => {
+        if (root.watch-presets-slot >= 0) {
+            MaskWalkFacts.cursor = 1 + root.watch-presets-slot;
+        }
+    }
+    property <bool> watch-label-focused: label-field.focused;
+    changed watch-label-focused => {
+        if (root.watch-label-focused) {
+            MaskWalkFacts.cursor = preset-count + 1;
+        }
+    }
+    property <int> watch-time-stop: time-row.focused-stop;
+    changed watch-time-stop => {
+        if (root.watch-time-stop >= 0) {
+            MaskWalkFacts.cursor = preset-count + 2 + root.watch-time-stop;
+        }
+    }
+    property <int> watch-day-slot: day-seg.focused-slot;
+    changed watch-day-slot => {
+        if (root.watch-day-slot >= 0) {
+            MaskWalkFacts.cursor = preset-count + 6 + root.watch-day-slot;
+        }
+    }
+    property <int> watch-insist-slot: insist-seg.focused-slot;
+    changed watch-insist-slot => {
+        if (root.watch-insist-slot >= 0) {
+            MaskWalkFacts.cursor = preset-count + 8 + root.watch-insist-slot;
+        }
+    }
+    property <bool> watch-commit-focused: commit-touch.focused;
+    changed watch-commit-focused => {
+        if (root.watch-commit-focused) {
+            MaskWalkFacts.cursor = preset-count + 10;
+        }
+    }
+
+    // The activation census (the composition-owned publish, #2090:
+    // the toolbar pilot's composition-side shape with the task-view
+    // done-box's generation latch, task-view.slint): true while the
+    // commit button or any of the three segmented controls' segments
+    // holds slint focus. The reservation then defers bare Return/Space
+    // to the focused stop's own raw-key half (segments pick, the
+    // commit commits; the time row's IconButtons publish their own
+    // census, icon-button.slint). The disarm funnel's settle resets
+    // the count (#2065's setter row: the panel can close with a stop
+    // focused and the unmount fires no loss event — without the
+    // reset a stuck count would defer EVERY later bare Return/Space).
+    property <bool> census-focused: commit-touch.focused
+        || presets-seg.group-focused
+        || day-seg.group-focused
+        || insist-seg.group-focused;
+    property <bool> activation-counted: false;
+    property <int> counted-generation: -1;
+    changed census-focused => {
+        if (self.counted-generation != EditingFacts.generation) {
+            self.counted-generation = EditingFacts.generation;
+            self.activation-counted = self.census-focused;
+            if (self.census-focused) {
+                EditingFacts.activation-focus-count += 1;
+            }
+        } else if (self.census-focused != self.activation-counted) {
+            EditingFacts.activation-focus-count += self.census-focused ? 1 : -1;
+            self.activation-counted = self.census-focused;
+        }
+    }
+
     // The quick list's open bit (M3b B2c, the per-parent binding):
     // the composition mirrors the widget's toggle publish (the
     // `quick-open-changed` callback writes it imperatively — the one
@@ -110,18 +241,8 @@ export component TimerSetter inherits Rectangle {
     min-height: setter-layout.preferred-height + 2 * Theme.space-3;
     min-width: 300px * Theme.base-scale;
 
-    // The walk clamp's consumption half (round-9 W1: the extent/cursor
-    // seeding moved to the AnchoredOverlayHost — containment is the
-    // host's push; the panel keeps only its own focus grab).
-    property <int> watch-mask-nonce: MaskWalkFacts.nonce;
-    changed watch-mask-nonce => {
-        if (MaskWalkFacts.armed) {
-            setter-scope.focus();
-        }
-    }
-
-    // The walk order (blanket rule b): presets → label → time row →
-    // day → insistence → commit. The TimeField's flyout stays
+    // The walk order lives in the panel's extent declaration above
+    // (#854's one-home law). The TimeField's flyout stays
     // non-tab-reached per its own contract; Escape closes through
     // the action layer's explicit dismissal (the header comment).
     setter-scope := FocusScope {
@@ -146,7 +267,7 @@ export component TimerSetter inherits Rectangle {
                 // `[ui] timer_preset_mins` ladder, in the user's
                 // order; the pick's index maps through the adapter's
                 // held minutes list.
-                SegmentedControl {
+                presets-seg := SegmentedControl {
                     options: root.preset-labels;
                     selected-index: root.preset-index;
                     group-label: "Quick presets";
@@ -163,7 +284,7 @@ export component TimerSetter inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: Theme.space-2;
-                    TimeField {
+                    time-row := TimeField {
                         horizontal-stretch: 1;
                         // The per-parent publish (M3b B2c): the
                         // widget's toggle flows out through the
@@ -184,7 +305,7 @@ export component TimerSetter inherits Rectangle {
                         picked(m) => { root.time-picked(m); }
                         quick-toggled() => { root.quick-toggled(); }
                     }
-                    SegmentedControl {
+                    day-seg := SegmentedControl {
                         options: ["Today", "Tomorrow"];
                         selected-index: root.day-index;
                         group-label: "Day";
@@ -197,7 +318,7 @@ export component TimerSetter inherits Rectangle {
                     text: root.fire-time;
                     vertical-alignment: center;
                 }
-                SegmentedControl {
+                insist-seg := SegmentedControl {
                     options: ["Normal", "Alarm"];
                     selected-index: root.insist-index;
                     group-label: "Insistence";
