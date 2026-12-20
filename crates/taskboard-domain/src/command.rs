@@ -4245,13 +4245,18 @@ pub fn plan_command(
             // the engine-derived legacy through-date (never the
             // adapter's), and `clocks.paused_until` — `pause: None`
             // clears span and date together and still bumps the clock
-            // leg (badge hygiene).
+            // leg (badge hygiene). The pause is a real row write, so
+            // the row's duel rank stamps the writer: author-first,
+            // stored-preserving on an identity-less boot (a pause never
+            // erases a known author). No-op repeats stay churn-free —
+            // the guard above precedes any mutation.
             let mut updated = habit.clone();
             updated.pause_span = commanded_span;
             updated.paused_until = pause
                 .as_ref()
                 .map(|p| crate::habit::pause_through_date(&p.into(), day));
             updated.clocks.paused_until = now;
+            updated.by = author.or(habit.by);
             Ok(CommandPlan {
                 actions: vec![
                     PersistenceAction::UpsertHabit(updated),
@@ -12392,6 +12397,118 @@ mod tests {
         assert_eq!(updated.pause_span, None);
         assert_eq!(updated.paused_until, None);
         assert_eq!(updated.clocks.paused_until, now(), "the clock leg bumps");
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+    }
+
+    /// The pause is a real row write, so the row's duel rank stamps the
+    /// writer (#1964): the commanding device's identity lands in the
+    /// row's `by` beside the stamped clock leg — at an equal effective
+    /// clock the fold's `(clock, by)` tuple then decides on distinct
+    /// authors instead of falling back to the identity-neutral tie.
+    #[test]
+    fn pause_habit_stamps_the_rows_by_slot_with_the_commanding_author() {
+        let (app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let through = today
+            .checked_add_days(chrono::Days::new(2))
+            .expect("in range");
+        let pause = planned_pause(day, today, through);
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(pause),
+            },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("action 1 is the habit upsert");
+        };
+        assert_eq!(updated.by, Some(stamp_author()));
+        assert_eq!(updated.clocks.paused_until, now());
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+    }
+
+    /// The resume leg of the same arm stamps too: the DATE-ONLY legacy
+    /// row's clear (span `None`, through-date `Some`) is a real write
+    /// (D-e6.4), and a write that moves the row's contested content
+    /// never leaves the duel rank naming an older writer.
+    #[test]
+    fn pause_habit_resume_stamps_the_rows_by_slot_too() {
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let through = today
+            .checked_add_days(chrono::Days::new(2))
+            .expect("in range");
+        {
+            let row = app.habits.habits.get_mut(&habit_id()).unwrap();
+            row.pause_span = None;
+            row.paused_until = Some(through);
+        }
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: None,
+            },
+            Some(stamp_author()),
+        )
+        .unwrap();
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("action 1 is the habit upsert");
+        };
+        assert_eq!(updated.by, Some(stamp_author()));
+        assert_eq!(updated.pause_span, None);
+        assert_eq!(updated.paused_until, None);
+        assert_eq!(updated.clocks.paused_until, now());
+        assert_eq!(plan.outcome, CommandOutcome::Applied);
+    }
+
+    /// An identity-less boot's pause must never erase a known author:
+    /// the stamp is author-first, stored-preserving
+    /// (`author.or(habit.by)`) — this pin is what forces the `.or`
+    /// shape (a plain `updated.by = author` would overwrite the stored
+    /// rank with `None` and weaken the row's equal-clock duels).
+    #[test]
+    fn an_identity_less_pause_preserves_the_rows_known_author() {
+        let known_author = crate::ids::AuthorId::from_uuid(uuid::Uuid::from_u128(0xC2));
+        let (mut app, outbox) = habit_app(crate::habit::HabitTarget::PerDay(
+            crate::habit::NonZeroCount::new(1).unwrap(),
+        ));
+        let day = test_day();
+        let today = today_of(day);
+        let through = today
+            .checked_add_days(chrono::Days::new(2))
+            .expect("in range");
+        {
+            let row = app.habits.habits.get_mut(&habit_id()).unwrap();
+            row.by = Some(known_author);
+        }
+        let pause = planned_pause(day, today, through);
+        let plan = run_as(
+            &app,
+            &outbox,
+            &StateCommand::PauseHabit {
+                habit: habit_id(),
+                pause: Some(pause),
+            },
+            None,
+        )
+        .unwrap();
+        let PersistenceAction::UpsertHabit(updated) = &plan.actions[0] else {
+            panic!("action 1 is the habit upsert");
+        };
+        assert_eq!(updated.by, Some(known_author));
+        assert_eq!(updated.clocks.paused_until, now());
         assert_eq!(plan.outcome, CommandOutcome::Applied);
     }
 
