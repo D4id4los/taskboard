@@ -1672,16 +1672,19 @@ fn us1_s3_blank_cell_click_closes_only_the_picker() {
 // computes a dead-band point PROVEN strictly inside
 // `AnchoredOverlayHost::deadspace` (`us5_s2`'s absorb leg). The track
 // fixture's candidate strip (beside the Calendar toggle) IS inside the
-// band on a fresh layout too — the stage-3 review measured the entries
-// host's width law lifting the panel to the form row's preferred
-// width (absorbed through toggle.right+10; the underlay starts at the
-// panel's right edge — #2022's overflow mechanism did not reproduce) —
-// but the track recipe carries a hazard the menu point does not: the
-// FIRST click at a band point right after a dead-band-driven grid
-// close resolves the underlay ladder once (the one-off stale route,
-// #2023), which is what failed the original track-fixture guard leg.
-// The menu fixture keeps the point derivable from realized facts and
-// the legs out of the quirk's window. The child-panel legs run on the
+// band: the entries host's width law lifts the panel to the form row's
+// preferred width (absorbed through toggle.right+10; the underlay
+// starts at the panel's right edge — #2022's overflow mechanism did
+// not reproduce). The red that failed the original track-fixture
+// guard leg was #2023's root cause — the track form face's collapsed
+// height seed: the form face's height mirror lacked the init seed its
+// list-face twin carries (5db87ff18), so the panel stayed at the
+// degenerate space-1 height until the seed landed and EVERY band
+// click resolved the underlay ladder (not a one-off stale route).
+// With the seed the strip is in-band and absorbs on the mount's
+// first evaluation; the legs "staying out of the quirk's window" is
+// moot (there is no quirk). The menu fixture keeps the point
+// derivable from realized facts. The child-panel legs run on the
 // editor pair: the picker's padding corner is the proven fall-through
 // point (`us1_s3_picker_padding_click`), and with the quick-list
 // grandchild open the same corner is the #1822 knob's dead space.
