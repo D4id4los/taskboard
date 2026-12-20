@@ -371,6 +371,30 @@ all fitting-regime board cells (atlas `board-0.5-*`, `board-1.0-*`,
 golden — is **byte-identical; any diff is a STOP** (§D's at-rest
 identity; the compact leg has no columns viewport at all).
 
+**Implementation addendum (2026-12-20; stage-2 corpus finding, ruled
+into the ledger by the dispatcher):** the sidecars of the ATLAS BOARD
+CELLS join this ledger as a mechanical re-baseline. The at-rest
+identity held empirically — every atlas PNG compare passed and the
+regenerated PNGs are byte-identical — but the atlas dump's
+`dedupe_instances` (`tests/support/driver.rs`) collapses element
+instances with identical geometry, and the viewport inset makes
+`columns-row`'s box distinct from its parent `columns-scroll` for the
+first time, so each re-rendered sidecar truthfully gains the
+`BoardLayout::columns-row` row. The harness regen
+(`TASKBOARD_REGEN_GOLDENS=1 … the_board_atlas_cells`; by-design
+failure at `tests/atlas/common.rs:104`) changed exactly ten files, all
+of them board sidecars: the eight viewport-bearing cells
+`board-{0.5,1.0,1.5,2.0}-{1000,1500}` (+9/−1 each — the harness's
+clock-derived `capture` date byte (`minted_capture_date`,
+`common.rs:289`; the D-4 contract's "one clock-derived byte",
+substituted per file on verify) plus the 8-line row), and the two
+compact-leg 600-width cells `board-0.5-600`, `board-1.0-600` (+1/−1 —
+the capture byte only; the compact leg has no columns viewport, so no
+row exists to add). No PNG, no manifest row, no non-board sidecar, and
+no other corpus file changed; `verify_sidecar_against_capture`
+substitutes each file's own `capture` date, so mixed capture dates
+verify.
+
 Expected region diffs in the ONE changing golden (1000×900, scale 1.0;
 `python3 -I` PIL scans, review evidence only):
 
@@ -455,6 +479,10 @@ tools — they never need cargo or the gate.
   board cells' sidecars, the compact cells, and every non-board golden
   are byte-identical — any diff is a STOP. (The light-palette trap
   #1932 carried does not exist here: nothing shifts at rest.)
+  (Implementation correction, 2026-12-20: the atlas board sidecars are
+  NOT all byte-identical — the identity held for pixels and for every
+  geometry row except the newly-distinct `columns-row`; the ruled
+  re-baseline is §7's addendum.)
 - **The fitting-regime equality**: the no-spurious-scrollbar proof
   rides on `intrinsic_new == viewport width` (integer arithmetic at
   integral scales; at fractional window widths the resolver's `u32`
