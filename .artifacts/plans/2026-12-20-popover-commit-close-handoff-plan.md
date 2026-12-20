@@ -32,11 +32,18 @@
     `scripts/ux-coverage.sh .artifacts/plans/2026-12-04-m3b-overlay-stacking-contract-ux-plan.md --gate --root .`
     → `checks: 40, FOUND: 35, MISSING: 0, AMBIGUOUS: 0, BOUND: 5,
     INVENTORY-MISS: 0, WAIVED: 0, UNNOMINATED: 0` (exit 0). The other
-    two, same run: timers-alarms → `checks: 54, FOUND: 23, MISSING: 14,
+    two, same run, INFORMATIONAL mode (no `--gate`; the counts are
+    byte-identical under `--gate`, which for these two plans exits 1
+    on any tree — their pre-existing MISSING/AMBIGUOUS rows are
+    baseline debt, not this chunk's, and `--gate` fails on any
+    MISSING/AMBIGUOUS row by the script's exit-code law):
+    timers-alarms → `checks: 54, FOUND: 23, MISSING: 14,
     AMBIGUOUS: 17, BOUND: 0, INVENTORY-MISS: 0, WAIVED: 0,
-    UNNOMINATED: 0` (exit 0); habit-family → `checks: 103, FOUND: 92,
+    UNNOMINATED: 0` (informational exit 0; `--gate` exit 1);
+    habit-family → `checks: 103, FOUND: 92,
     MISSING: 8, AMBIGUOUS: 0, BOUND: 3, INVENTORY-MISS: 0, WAIVED: 0,
-    UNNOMINATED: 0` (exit 0). **Stage 2 leaves every line unchanged**
+    UNNOMINATED: 0` (informational exit 0; `--gate` exit 1).
+    **Stage 2 leaves every line unchanged**
     (no `.slint` change, no verb change — MISSING must stay exactly as
     baselined).
 - **Worktree HEAD at planning:** `a14191f49` = `origin/main` tip.
@@ -294,8 +301,12 @@ lint; never `--no-verify`). Handoff block: `cargo fmt --all --
 --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `scripts/run-quality-gates.sh cargo nextest run --workspace`,
 `cargo test --doc --workspace`, `cargo deny check`, and the three UX
-gates of the header (each exit 0 with its baseline line unchanged —
-the m3b gate's MISSING must stay exactly 0). No coverage trio
+gates of the header (each with its baseline line unchanged and
+byte-identical counts; the m3b gate runs `--gate` and exits 0 with
+MISSING exactly 0, while the timers-alarms and habit-family baselines
+are the informational mode's lines — under `--gate` those two exit 1
+on any tree, their pre-existing MISSING/AMBIGUOUS rows being baseline
+debt this chunk does not touch). No coverage trio
 locally; no `cargo mutants`; the known flake
 `it_restore_cli::us6_s2_nondelete_target_refuses_typed` (#1888) is
 commented on #1888 and re-run, never changed.
