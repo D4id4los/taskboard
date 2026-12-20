@@ -21,7 +21,8 @@
 //! overlay hosts", the stage-A record — the law text lands in B4).
 
 use crate::journeys_support::{
-    local_midnight, open_setter, press_preset, state_habit, walk_open, window_end_utc,
+    click_field_centre, local_midnight, open_setter, press_preset, state_habit, walk_open,
+    window_end_utc,
 };
 use crate::support;
 use slint::ComponentHandle as _;
@@ -2589,6 +2590,308 @@ fn us1_the_picker_key_click_seam_still_guards_the_settle_funnel() {
             );
         }
         harness.assert_commands(&[]);
+    });
+}
+
+/// #2045 (the D-3.4 toggle arm's stale shape, the reopen click): the
+/// close click's grab consumed the close arm — the designed path — and
+/// the REOPEN click lands on the already-focused button: its grab
+/// moves no focus, so no funnel runs and an arm set there strands.
+/// The stranded one-shot latch swallowed the NEXT genuine settle once
+/// (the editor stayed open, nothing dispatched). With the arm gated on
+/// the field's click-time focus (#2045: the funnel's only click-path
+/// entry is the field's own focus loss, so an arm whose grab fires no
+/// funnel is a pure stale-maker), the reopen click arms nothing and
+/// the typed buffer commits on the FIRST settle.
+#[test]
+fn us1_the_toggle_reopen_click_leaves_no_stale_latch_for_the_next_settle() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // The close click: a REAL pointer click — the button's grab
+        // takes the field's focus, and the grab's deferred funnel
+        // consumes the close arm (the designed D-3.4 path — the
+        // editor survives).
+        click_field_centre(&mut *harness, "Calendar");
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the close click closed the picker"
+            );
+            assert!(
+                window.get_task_model().due_open,
+                "the editor survived the close click's grab"
+            );
+        }
+        harness.assert_commands(&[]);
+        // The reopen click: the button already holds focus — the grab
+        // moves no focus and fires no funnel; an ungated arm would
+        // strand here.
+        click_field_centre(&mut *harness, "Calendar");
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().date_picker_open,
+                "the toggle reopened the picker"
+            );
+            assert!(window.get_task_model().due_open, "the editor stays armed");
+        }
+        harness.assert_commands(&[]);
+        // The genuine settle: a typed parseable buffer funnelled off
+        // the field's focus loss. A stranded latch would swallow it
+        // once (the editor stays open, nothing dispatches).
+        harness.clear_seeded();
+        harness.type_text("2030-03-01");
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_date_editor_focus_lost();
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_task_model().due_open,
+                "the first settle attempt settles the editor"
+            );
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the picker closed with the settled editor"
+            );
+        }
+        let settled = vec![taskboard_domain::StateCommand::UpdateTask {
+            id: fixture.task1,
+            changes: taskboard_domain::TaskChanges {
+                duedate: Some(Some(window_end_utc(2030, 3, 1))),
+                ..taskboard_domain::TaskChanges::default()
+            },
+        }];
+        harness.assert_commands(settled.as_slice());
+    });
+}
+
+/// #2045's over-suppression guard (the D-3.4 guard's real-click pin):
+/// the toggle's close click arms the latch exactly when the field held
+/// focus at the click — the grab's deferred funnel consumes the skip
+/// and the editor survives its own grab (the picker closes, the flow
+/// stays). If the facts mirror's init publish ever fails to see the
+/// mount autofocus, the gate would suppress this designed arm and this
+/// pin REDs. The next funnel entry (the one-shot arm is spent)
+/// settles: the seeded buffer commits through the one funnel.
+#[test]
+fn us1_the_toggle_close_click_still_guards_the_settle_funnel() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // The close click: a REAL pointer click — the button's grab
+        // takes the field's focus, so the arm must fire (the gate
+        // reads the pre-grab mirror).
+        click_field_centre(&mut *harness, "Calendar");
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the close click closed the picker"
+            );
+            assert!(
+                window.get_task_model().due_open,
+                "the editor survived its own grab — the close arm was not suppressed"
+            );
+        }
+        harness.assert_commands(&[]);
+        // The NEXT funnel entry (the one-shot arm is spent) settles:
+        // the seeded buffer commits through the one funnel.
+        harness.handle.window().invoke_date_editor_focus_lost();
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(!window.get_task_model().due_open, "the editor settled");
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the picker closed with the settled editor"
+            );
+        }
+        let settled = vec![taskboard_domain::StateCommand::UpdateTask {
+            id: fixture.task1,
+            changes: taskboard_domain::TaskChanges {
+                duedate: Some(Some(window_end_utc(2030, 1, 31))),
+                ..taskboard_domain::TaskChanges::default()
+            },
+        }];
+        harness.assert_commands(settled.as_slice());
+    });
+}
+
+/// #2045 (the round-5 F8 chevron arm's stale shape): after the ruled
+/// Tab walk the grid holds focus — the quick-times chevron's open
+/// click grabs focus from the grid, so no funnel runs (the funnel's
+/// only click-path entry is the date field's own focus loss) and an
+/// arm set there strands. The stranded latch swallowed the NEXT
+/// genuine settle once. With the arm gated on the field's click-time
+/// focus (#2045), the open click arms nothing and the seeded buffer
+/// commits on the first settle (the grid-exit pin's mint).
+#[test]
+fn us1_the_quick_chevron_open_after_the_walk_leaves_no_stale_latch_for_the_next_settle() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // The ruled walk: the field hands focus to the grid (the
+        // walk's own arm is consumed by the hand-over's funnel).
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Tab").expect("Tab"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid(),
+            "the grid holds focus"
+        );
+        // The chevron's open click: the grab moves grid→chevron; the
+        // date field is unfocused, so no funnel runs — an ungated arm
+        // would strand here.
+        click_field_centre(&mut *harness, "Quick times");
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::TimeFieldFacts>()
+                .get_open(),
+            "the chevron opened the quick list"
+        );
+        harness.assert_commands(&[]);
+        // The genuine settle: no stranded latch may swallow it.
+        harness.handle.window().invoke_date_editor_focus_lost();
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_task_model().due_open,
+                "the first settle attempt settles the editor"
+            );
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the picker closed with the settled editor"
+            );
+        }
+        // The seeded buffer, untouched: the bare-date DayEnd mint
+        // applies (#1764).
+        let settled = vec![taskboard_domain::StateCommand::UpdateTask {
+            id: fixture.task1,
+            changes: taskboard_domain::TaskChanges {
+                duedate: Some(Some(window_end_utc(2030, 1, 31))),
+                ..taskboard_domain::TaskChanges::default()
+            },
+        }];
+        harness.assert_commands(settled.as_slice());
+    });
+}
+
+/// #2045's same-law extension (the r4 D24 picker-key click seam): a
+/// month button's click from the grid grabs grid→button, so no funnel
+/// runs, and an ungated arm at the seam strands — the identical stale
+/// shape the toggle and the chevron carry. With the arm gated on the
+/// field's click-time focus, the month click arms nothing and the
+/// first settle commits through the one funnel (the month nav's
+/// picker-source live sync has moved the buffer onto the stepped
+/// month — the committed instant is the moved selection's).
+#[test]
+fn us1_the_month_click_from_the_grid_leaves_no_stale_latch_for_the_next_settle() {
+    let (fixture, mut state) = fixture::journey_state();
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // The ruled walk: the field hands focus to the grid (the
+        // walk's own arm is consumed by the hand-over's funnel).
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Tab").expect("Tab"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid(),
+            "the grid holds focus"
+        );
+        // The month click through the picker's own button: the grab
+        // moves grid→button and the seam arms — ungated, a pure
+        // stale-maker (no funnel can run).
+        click_field_centre(&mut *harness, "Previous month");
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().date_picker_open,
+                "the month nav keeps the picker open"
+            );
+            assert!(window.get_task_model().due_open, "the editor stays armed");
+        }
+        harness.assert_commands(&[]);
+        // The genuine settle: no stranded latch may swallow it.
+        harness.handle.window().invoke_date_editor_focus_lost();
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_task_model().due_open,
+                "the first settle attempt settles the editor"
+            );
+            assert!(
+                !window.get_task_model().date_picker_open,
+                "the picker closed with the settled editor"
+            );
+        }
+        // The month nav's live sync moved the selection with the view
+        // (`PrevMonth` = `move_months(-1)`, then the picker-source
+        // buffer re-render — the day follows the month: the seeded
+        // 2030-01-31 selection steps onto 2029-12-31). The settle
+        // commits the moved buffer: the bare-date DayEnd mint applies
+        // (#1764) — the same live-sync idiom the grid-arrows pin
+        // asserts.
+        let settled = vec![taskboard_domain::StateCommand::UpdateTask {
+            id: fixture.task1,
+            changes: taskboard_domain::TaskChanges {
+                duedate: Some(Some(window_end_utc(2029, 12, 31))),
+                ..taskboard_domain::TaskChanges::default()
+            },
+        }];
+        harness.assert_commands(settled.as_slice());
     });
 }
 
