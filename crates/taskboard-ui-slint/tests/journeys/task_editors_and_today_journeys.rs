@@ -2,6 +2,7 @@
 
 //! Due/scheduled editors, steppers, combobox, due picker, description editor, Today/Inbox triage, and kiosk mount journeys.
 
+use crate::habit_surface_journeys::state_habit;
 use crate::journeys_support::{
     current_view, keyboard, local_midnight, local_wall, window_end_utc, window_start_utc,
 };
@@ -9,7 +10,7 @@ use crate::support;
 use chrono::TimeDelta;
 use slint::ComponentHandle as _;
 use slint::Model as _;
-use support::driver::{JourneyDriver, SlintDriver};
+use support::driver::{JourneyDriver, SlintDriver, find_all_by_id_on};
 use support::fixture;
 use support::harness::Harness;
 use taskboard_domain::StateCommand;
@@ -1108,6 +1109,111 @@ fn the_due_edit_click_lands_the_picker_anchor_facts() {
             facts.get_anchor_height() > 0.0,
             "the click landed a realized anchor height (got {:?})",
             facts.get_anchor_height()
+        );
+    });
+}
+
+/// #1807 (the anchor leg) — the picker anchor's sole reader is the
+/// editor-unit overlay in the app window (`app-window.slint`'s
+/// `editor-unit`, gated on `due-open || scheduled-open`), so the
+/// overlay's mount gate staying closed on the habit variant keeps a
+/// stale `DatePickerFacts` anchor unreachable: no habit-side opener
+/// can silently read the stale values. The stale-survival assertion
+/// below is the hazard's non-vacuity premise, not a behavior
+/// contract: nothing resets the global when the editor closes (the
+/// habit variant's metadata row — the only writer — is unmounted),
+/// so the reader-empty claim excludes a real stale read; a future
+/// fix that re-zeros the anchor on editor close removes the hazard
+/// and rewrites this premise alongside it. A future habit-side
+/// opener that arms the gate flips both the gate-closed and the
+/// reader-empty assertions RED. The mid-flight rect re-zero half of
+/// the issue is a measured production defect routed to its own fix
+/// chunk; this leg pins the reader's unreachability only.
+#[test]
+fn the_habit_variant_mount_never_reads_the_stale_picker_anchor() {
+    let (fixture, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(local_midnight(2030, 1, 31));
+    support::harness::run_journey(state, move |harness| {
+        // Arm the task editor: the click pushes the realized anchor
+        // (the #1816 writer) and the sole reader mounts with it.
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        {
+            let facts = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::DatePickerFacts>();
+            assert!(
+                facts.get_anchor_width() > 0.0 && facts.get_anchor_height() > 0.0,
+                "the click pushed a realized anchor \
+                 (width = {:?}, height = {:?})",
+                facts.get_anchor_width(),
+                facts.get_anchor_height()
+            );
+        }
+        assert!(
+            !find_all_by_id_on(harness.handle.window(), "AppWindow::editor-overlay").is_empty(),
+            "the sole reader is mounted while the editor is armed"
+        );
+
+        // The r4 D25 clean-close ladder: two Escapes collapse the
+        // editor; the mount gate closes with it.
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().due_open,
+            "the Escape ladder closed the editor"
+        );
+
+        // Swap to the habit variant (the adapter's own seam). The
+        // survival read below is the stale-read hazard's premise, not
+        // a behavior contract: nothing resets the global, so the
+        // reader-empty pin at the end excludes a real stale read (a
+        // fix that re-zeros the anchor on editor close rewrites this
+        // premise alongside it).
+        harness.press(ActionId::NavFocusBoard);
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_habits_edit_asked(0);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            View::TaskDetail,
+            "the habit editor mounts the detail surface"
+        );
+        assert!(harness.handle.window().get_task_model().is_habit);
+        assert!(
+            !harness.handle.window().get_task_model().due_open
+                && !harness.handle.window().get_task_model().scheduled_open,
+            "the overlay's mount gate is closed on the habit subject"
+        );
+        {
+            let facts = harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::DatePickerFacts>();
+            assert!(
+                facts.get_anchor_width() > 0.0 && facts.get_anchor_height() > 0.0,
+                "the stale anchor survives the flip \
+                 (width = {:?}, height = {:?})",
+                facts.get_anchor_width(),
+                facts.get_anchor_height()
+            );
+        }
+        assert!(
+            find_all_by_id_on(harness.handle.window(), "AppWindow::editor-overlay").is_empty(),
+            "the sole reader never mounts while the habit variant is mounted"
         );
     });
 }
