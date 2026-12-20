@@ -1068,6 +1068,50 @@ fn the_due_picker_journeys_reach_the_boundary() {
     });
 }
 
+/// #1816 — the due-edit click's own push lands the picker's anchor
+/// facts on the real `AppWindow`: the click handler's realized rect
+/// (the keep-alive geometry the editor host binds) arrives in the
+/// global, readable over the generated module like every sibling
+/// family's. The om probe replays this push by hand on a
+/// reconstructed fixture; this is the only pin of the window's own
+/// writer. Placement (below/never-covers) stays the probe's pin.
+#[test]
+fn the_due_edit_click_lands_the_picker_anchor_facts() {
+    let (fixture, mut state) = fixture::journey_state();
+    let due = local_midnight(2030, 1, 31);
+    state
+        .tasks
+        .get_mut(&fixture.task1)
+        .expect("fixture task")
+        .duedate = Some(due);
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "the picker is open after the edit click"
+        );
+        let facts = harness
+            .handle
+            .window()
+            .global::<taskboard_ui_slint::DatePickerFacts>();
+        assert!(
+            facts.get_anchor_width() > 0.0,
+            "the click landed a realized anchor width (got {:?})",
+            facts.get_anchor_width()
+        );
+        assert!(
+            facts.get_anchor_height() > 0.0,
+            "the click landed a realized anchor height (got {:?})",
+            facts.get_anchor_height()
+        );
+    });
+}
+
 /// Round-3 D10 (acceptance d, review focus c) — the overlay: the
 /// picker mounts as the editor host's nested child panel and pushes
 /// nothing (the metadata row's y is unchanged while it is open), and
