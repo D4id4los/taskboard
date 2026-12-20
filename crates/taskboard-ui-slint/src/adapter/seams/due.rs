@@ -152,6 +152,16 @@ pub(in crate::adapter) fn install_due_seam(window: &AppWindow, adapter: &Rc<RefC
     let Some(key) = crate::due_edit::DatePickerKey::from_code(code) else {
         return;
     };
+    // The click seams' grab guard (r4 D24): a panel interaction may
+    // move focus (the IconButtons' click grabs) — the settle funnel
+    // must skip that steal. The keyboard path arms nothing (#1854:
+    // the old per-key entry set survived every grid-phase exit that
+    // fires no funnel and swallowed the NEXT genuine settle).
+    if let Some(editor) = a.view_state.date_editor_mut()
+        && editor.picker.is_some()
+    {
+        editor.focus_steal = true;
+    }
     a.apply_picker_key(&window, key);
 
     });
@@ -402,9 +412,6 @@ impl Adapter {
         let Some(picker) = editor.picker.as_mut() else {
             return; // a stale stroke against an already-closed picker
         };
-        // A panel interaction may move focus (the IconButtons' click
-        // grabs) — the settle funnel must skip that steal (r4 D24).
-        editor.focus_steal = true;
         // Grid-Enter is the phase hand-over, never a commit
         // (r4 D25, review focus b): the armed field takes focus
         // via the one-shot flag; the typed path and the combobox
@@ -429,6 +436,14 @@ impl Adapter {
             K::Commit => hand_over = true,
         }
         if hand_over {
+            // The programmatic hand-over fires no settle (a focus
+            // GAIN has no funnel): a latch left armed — a
+            // picker-panel click grab whose settle funnel never
+            // fired — is stale here, and a latch left riding would
+            // swallow the NEXT genuine settle (the drop funnel's
+            // recorded hazard; the ruled walk cells' precedent,
+            // #1854).
+            editor.focus_steal = false;
             self.focus_handover = FocusHandover::Field;
             self.refresh_forced(window);
             return;
