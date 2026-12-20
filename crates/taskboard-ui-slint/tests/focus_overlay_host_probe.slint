@@ -7,15 +7,19 @@
 // fact the real window cannot re-expose (the app's mount site lives
 // inside a conditional scope). Every intent lands in a counter.
 
-import { Theme } from "../ui/theme.slint";
+import { Theme, RoleText, Typography } from "../ui/theme.slint";
 import { ModalDialogHost, DialogKind } from "../ui/widgets/modal-dialog-host.slint";
 import { FocusOverlay, FocusRowModel } from "../ui/compositions/focus-overlay.slint";
 
 export { FocusRowModel }
 
 export component FocusOverlayHostProbe inherits Window {
-    width: Theme.window-default-width;
-    height: Theme.window-default-height;
+    // Preferred, never bound `width:`/`height:` (the probe-window
+    // law, widget_framework_probe.slint): a Window size binding
+    // re-asserts over every platform resize, so a test that resizes
+    // mid-test would read a stale root size.
+    preferred-width: Theme.window-default-width;
+    preferred-height: Theme.window-default-height;
     background: Theme.background;
 
     // The usable floor (the status bar's top edge) — the app window
@@ -52,6 +56,25 @@ export component FocusOverlayHostProbe inherits Window {
     out property <length> panel-width: host.panel-width;
     out property <length> panel-height: host.panel-height;
     out property <int> mask-extent: host.mask-extent;
+    // The footer-hint's realized band (#1793's wrap probe), re-exposed
+    // from the composition's seams.
+    out property <length> footer-hint-height: overlay.footer-hint-height;
+    out property <length> footer-hint-preferred-height: overlay.footer-hint-preferred-height;
+    out property <length> footer-hint-bottom: overlay.footer-hint-bottom;
+    out property <length> overlay-height: overlay.overlay-height;
+    // The overlay's own bottom-padding token (the comparison term —
+    // the theme-scrim mirror precedent above).
+    out property <length> theme-space-1: Theme.space-1;
+    // The wrap witness's baseline (the fit probe's #1483 idiom): the
+    // same caption role and text, unwrapped, parked offscreen — its
+    // height IS the single-line height. The string's source of truth
+    // is `ui/compositions/focus-overlay.slint`'s footer-hint.
+    out property <length> footer-hint-single-line-height: caption-reference.height;
+    caption-reference := RoleText {
+        x: -Theme.space-15 * 8;
+        role: Typography.caption;
+        text: "Return notes into the inbox and stays open · Escape closes the overlay (the session keeps running)";
+    }
 
     host := ModalDialogHost {
         open: root.overlay-open;
@@ -64,7 +87,7 @@ export component FocusOverlayHostProbe inherits Window {
         dismissed => {
             root.dismissal-count += 1;
         }
-        FocusOverlay {
+        overlay := FocusOverlay {
             phase-text: root.phase-text;
             remaining-text: root.remaining-text;
             task-title: root.task-title;

@@ -56,6 +56,15 @@ export component FocusOverlay inherits Rectangle {
     callback switcher-activated(int);
     callback stop-clicked();
 
+    // The typed observation seams for the wrap probe (#1793, the
+    // task-view precedent: the composition carries typed observation
+    // seams for its fit probe). All overlay-relative, so no
+    // coordinate spaces mix on the Rust side.
+    out property <length> footer-hint-height: footer-hint.height;
+    out property <length> footer-hint-preferred-height: footer-hint.preferred-height;
+    out property <length> footer-hint-bottom: footer-hint.y + footer-hint.height;
+    out property <length> overlay-height: root.height;
+
     // The visual shell (background/radius/border/shadow) is the
     // HOST panel's (the #1406 migration): the composition carries no
     // chrome of its own — it fills the host's body slot, whose
@@ -172,10 +181,15 @@ export component FocusOverlay inherits Rectangle {
             accepted() => root.note-accepted();
         }
 
-        RoleText {
+        footer-hint := RoleText {
             vertical-stretch: 0;
             role: Typography.caption;
             text-color: Theme.text-secondary;
+            // The hint must be fully readable (#1793): at the dialog
+            // width the string is wider than its band, so it re-bands
+            // onto a second line instead of clipping mid-word (the
+            // rule-list caption precedent).
+            wrap: word-wrap;
             text: "Return notes into the inbox and stays open · Escape closes the overlay (the session keeps running)";
         }
     }

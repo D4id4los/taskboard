@@ -121,6 +121,81 @@ fn us59_s3_escape_closes_the_overlay_with_zero_commands() {
     });
 }
 
+/// The shared probe mount (the fit probe's one-helper-many-arms
+/// shape): the probe window shown at its `window-default-*` preferred
+/// size, then the arm's platform resize, then the clock advance.
+fn run_at(width: f32, height: f32, job: impl FnOnce(&FocusOverlayHostProbe) + Send + 'static) {
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        move |_driver| {
+            let window = FocusOverlayHostProbe::new()
+                .expect("the probe window instantiates on the testing backend");
+            window.show().expect("show on the testing platform");
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(width, height));
+            support::driver::advance_probe_clock(0);
+            job(&window);
+        },
+    );
+}
+
+/// US-59/S4 (#1793; code-side evidence only — `_s4` is not a UX-plan
+/// step): the footer hint word-wraps within its band instead of
+/// clipping mid-word. Typed geometry over the probe's seams: the
+/// realized band exceeds the offscreen single-line reference (the
+/// wrap happened), the band receives its full preferred demand
+/// (nothing squeezes the caption), and the caption's bottom stays
+/// inside the overlay's own bottom padding (nothing paints out — all
+/// terms overlay-relative, so no coordinate spaces mix). Two arms —
+/// the probe default (1024x640, the corpus-equivalent band:
+/// 560 − 2·8 − 2·4 = 536 logical px) and a 500 px resize (the band
+/// shrinks to ~460; the same three laws hold). Structural lengths
+/// only; no text oracles.
+#[test]
+fn us59_s4_footer_hint_word_wraps_within_its_band() {
+    run_at(1024.0, 640.0, |window| {
+        let single_line = window.get_footer_hint_single_line_height();
+        let height = window.get_footer_hint_height();
+        assert!(
+            height > single_line,
+            "the footer hint wrapped to a second line (height {height} vs single line {single_line})"
+        );
+        assert_eq!(
+            window.get_footer_hint_preferred_height(),
+            height,
+            "the band received its full preferred demand (nothing squeezed the caption)"
+        );
+        let bottom = window.get_footer_hint_bottom();
+        let limit = window.get_overlay_height() - window.get_theme_space_1();
+        assert!(
+            bottom <= limit,
+            "the hint stays inside the overlay's bottom padding (bottom {bottom} vs limit {limit})"
+        );
+    });
+    run_at(500.0, 640.0, |window| {
+        let single_line = window.get_footer_hint_single_line_height();
+        let height = window.get_footer_hint_height();
+        assert!(
+            height > single_line,
+            "the footer hint wrapped at the narrow band (height {height} vs single line {single_line})"
+        );
+        assert_eq!(
+            window.get_footer_hint_preferred_height(),
+            height,
+            "the band received its full preferred demand at the narrow cell"
+        );
+        let bottom = window.get_footer_hint_bottom();
+        let limit = window.get_overlay_height() - window.get_theme_space_1();
+        assert!(
+            bottom <= limit,
+            "the hint stays inside the overlay's bottom padding at the narrow cell (bottom {bottom} vs limit {limit})"
+        );
+    });
+}
+
 /// The focus fixture bound for the harness journeys (the fixture
 /// tuple flattened; the golden fixture's board carries the focus
 /// session's live entry).
