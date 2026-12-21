@@ -786,6 +786,7 @@ impl CommandError {
     /// The optional structural detail (ids, nested kinds) of the
     /// `--json` error shape.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // one arm per error family, kept flat for review
     pub fn error_detail(&self) -> Option<String> {
         match self {
             Self::Engine(err)
@@ -814,6 +815,22 @@ impl CommandError {
                     board.as_uuid(),
                     bound_detail
                 ))
+            }
+            Self::Engine(err)
+                if matches!(
+                    &**err,
+                    taskboard_state::ExecuteError::Rejected(
+                        taskboard_domain::CommandError::HabitBoardNotLive { .. }
+                    )
+                ) =>
+            {
+                let taskboard_state::ExecuteError::Rejected(
+                    taskboard_domain::CommandError::HabitBoardNotLive { habit, board },
+                ) = &**err
+                else {
+                    unreachable!("guarded above")
+                };
+                Some(format!("{} (board {})", habit.as_uuid(), board.as_uuid()))
             }
             Self::UnknownBoard(id) => Some(id.to_string()),
             Self::UnknownConnector { name } | Self::RebindTargetNotDeck { name } => {
