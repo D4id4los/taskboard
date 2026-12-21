@@ -462,6 +462,25 @@ def load_sidecar(goldens_dir: Path, name: str) -> tuple[dict | None, str | None]
     return data, None
 
 
+def entry_axes(entry: dict) -> tuple[dict | None, str | None]:
+    """The manifest entry's capture axes, shape-validated like the
+    sidecar reader's contract (#2121, the #1892 twin): a dict with
+    numeric scale/width/height, else (None, note) — run() takes the
+    honest-skip path on the note instead of crashing the whole corpus
+    run. The committed manifest is machine-upserted and Rust-pinned,
+    so this is latent-correctness, the same posture as #1892's
+    sidecar validation."""
+    axes = entry.get("axes")
+    if not isinstance(axes, dict) or not all(
+        _is_number(axes.get(k)) for k in ("scale", "width", "height")
+    ):
+        return None, (
+            "manifest entry malformed (axes not a table with numeric "
+            f"scale/width/height): {entry.get('name', '?')}"
+        )
+    return axes, None
+
+
 def content_mask(rgb: np.ndarray) -> np.ndarray:
     """Background-keyed content: deviation from the corner-sampled modal
     background above CONTENT_FLOOR on any channel."""
@@ -1625,13 +1644,19 @@ def run(
     skips: list[dict] = []
     for entry in manifest:
         name = entry["name"]
-        scale = float(entry["axes"]["scale"])
+        axes, note = entry_axes(entry)
+        if note:
+            # #2121: the honest-skip outcome, the same shape as a
+            # malformed sidecar — a [[skip]] row, the run continues.
+            skips.append({"golden": name, "note": note})
+            continue
+        scale = float(axes["scale"])
         # #1836: the manifest's capture axes are the authoritative window
         # geometry; the golden NAME's trailing pair misreads the
         # task-view-<scale>-<height> and task-view-<scale>-<width>-<height>
         # cell namings, so the manifest-derived width is forwarded to every
         # C1 grade decision below.
-        design_width = float(entry["axes"]["width"]) / scale
+        design_width = float(axes["width"]) / scale
         rgb = load_golden(goldens_dir, name)
         sidecar, note = load_sidecar(goldens_dir, name) if geometry else (None, None)
         if note:
@@ -2919,6 +2944,53 @@ def self_test() -> bool:
                 f["invariant"] == "C1" and f.get("classification") == "real-clip"
                 for f in fs1892
             ),
+        )
+
+    # --- #2121: structurally-malformed manifest entries take the honest-skip
+    # path (the #1892 twin, manifest side) ------------------------------------
+    # Reader-level: every manifest-entry shape run()'s axes reads would
+    # crash on (or silently mis-derive, the bool case — float(True) == 1.0)
+    # returns (None, note) from entry_axes, and the well-formed shape
+    # returns the axes table. Notes are asserted by presence only (never
+    # text) — the load_sidecar reader contract, one file over.
+    no_axes = entry_axes({"name": "x"})
+    non_table = entry_axes({"name": "x", "axes": 5})
+    bool_height = entry_axes(
+        {"name": "x", "axes": {"scale": 1.0, "width": 200, "height": True}}
+    )
+    well_formed = entry_axes(
+        {"name": "x", "axes": {"scale": 1.0, "width": 200, "height": 200}}
+    )
+    check(
+        "#2121 entry_axes malformed shapes → (None, note); well-formed → (data, None)",
+        no_axes[0] is None
+        and no_axes[1] is not None
+        and non_table[0] is None
+        and non_table[1] is not None
+        and bool_height[0] is None
+        and bool_height[1] is not None
+        and well_formed[0] is not None
+        and well_formed[1] is None,
+    )
+
+    # Run-level (RED-first): a one-golden corpus whose manifest entry has NO
+    # axes table runs to completion with exactly one honest-skip row and no
+    # findings. Today run() raises before any assertion.
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        name = "manifest-malformed-pin"
+        _canvas(200, 300).save(tmp / f"{name}.png")
+        (tmp / "manifest.toml").write_text(
+            f'[[golden]]\nname = "{name}"\n',
+            encoding="utf-8",
+        )
+        findings, skips = run(tmp, None, geometry=False)
+        check(
+            "a manifest entry with no axes table yields the honest-skip row,"
+            " never a crash (#2121)",
+            len(skips) == 1
+            and skips[0]["golden"] == name
+            and findings == [],
         )
 
     # --- host-edge C1 re-grade (geometry witnesses, chunk plan D4) ----------
