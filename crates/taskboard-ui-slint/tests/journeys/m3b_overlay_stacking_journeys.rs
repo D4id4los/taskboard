@@ -17,8 +17,8 @@
 //! closes-the-other). No pin may be weakened to pass.
 //!
 //! Pair table: `tests/inventory/overlay_host_stacking_inventory.rs`;
-//! doc annex: `docs/widget_interactions.org` ("Stacked window-level
-//! overlay hosts", the stage-A record — the law text lands in B4).
+//! doc annex: `docs/widget_interactions.org` ("The overlay stacking
+//! law" — the ruled contract, M3b stage B landed).
 
 use crate::board_drag_and_timers_journeys::{click_popover_label, click_popover_segment};
 use crate::habit_surface_journeys::{us7_habit_row_index, us7_open_palette};
