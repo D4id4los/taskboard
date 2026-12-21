@@ -181,8 +181,9 @@ boilerplate). Everything else is a finding.
 mutation-testing.yml --limit 12`, then the newest run of each lane
 that has an artifact. Artifact names (one per shard):
 `mutation-testing-report-<spec>-<k>of<n>-<run id>`; the shard specs
-are the SPECS table in the workflow (currently domain-behavioural,
-domain-data, state, ui-pure, app-pdf, sync-files, storage-sqlite);
+are the SPECS table in the workflow (`mutation-testing.yml`) — that
+table is the only family list; never copy it here (it went stale
+within days of every family change: #2018);
 `missed.txt` holds the survivors. A run whose conclusion is
 `cancelled` was cut at its time cap (#1401), so its artifact lists
 only the mutants evaluated before the cut: say so in one line and
