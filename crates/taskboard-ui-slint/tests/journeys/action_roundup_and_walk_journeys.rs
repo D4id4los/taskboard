@@ -1165,15 +1165,6 @@ fn the_focused_cell_activates_on_return_and_space_under_any_preset() {
 
 // ---- r4 chunk 6 (D20): the focus-driven insert engagement --------------
 
-/// The edited-facts singleton, read back through the generated global.
-fn text_focus(harness: &Harness) -> i32 {
-    harness
-        .handle
-        .window()
-        .global::<taskboard_ui_slint::EditingFacts>()
-        .get_text_focus_count()
-}
-
 /// r4 D20 — the Return-never-hijacks matrix (F24, plan §6.C): every
 /// preset against the four field sites. A focused text field masks
 /// the view context, so the preset-bound Return reaches the field's
@@ -1453,7 +1444,7 @@ fn the_editing_facts_count_lifecycle_tracks_focus() {
             // Gain: the click alone publishes.
             harness.driver.click_by_label("Edit title");
             harness.driver.advance_time(0);
-            assert_eq!(text_focus(&*harness), 1, "the focused field published");
+            assert_eq!(harness.text_focus_count(), 1, "the focused field published");
 
             // The empty commit closes the flow: the flow-end reset
             // zeroes the count and the insert mirror.
@@ -1466,7 +1457,11 @@ fn the_editing_facts_count_lifecycle_tracks_focus() {
                 !harness.handle.window().get_task_model().edit_open,
                 "the empty commit closed the editor"
             );
-            assert_eq!(text_focus(&*harness), 0, "the flow end reset the count");
+            assert_eq!(
+                harness.text_focus_count(),
+                0,
+                "the flow end reset the count"
+            );
             assert!(
                 !keyboard(&*harness).get_vi_insert(),
                 "the unmask dropped the insert mirror"
@@ -1493,14 +1488,14 @@ fn the_editing_facts_count_lifecycle_tracks_focus() {
                 "the due click armed the editor"
             );
             assert!(
-                text_focus(&*harness) >= 1,
+                harness.text_focus_count() >= 1,
                 "the newly mounted editor field published"
             );
 
             // Escape settles the flow; the reset seam zeroes again.
             harness.stroke(parse("Escape").expect("escape"));
             harness.driver.advance_time(0);
-            assert_eq!(text_focus(&*harness), 0, "the settle reset the count");
+            assert_eq!(harness.text_focus_count(), 0, "the settle reset the count");
         },
     );
 }

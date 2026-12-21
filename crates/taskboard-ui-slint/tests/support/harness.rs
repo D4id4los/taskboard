@@ -341,10 +341,7 @@ impl Harness {
     /// P5 record: a conditional mount's focus state is not reliably
     /// label-readable, the count is the oracle).
     pub fn text_focus_count(&self) -> i32 {
-        self.handle
-            .window()
-            .global::<taskboard_ui_slint::EditingFacts>()
-            .get_text_focus_count()
+        text_focus_count(&self.handle)
     }
 
     /// The `EditingFacts` activation-focus count (the reservation's
@@ -393,6 +390,18 @@ impl Harness {
         }
         None
     }
+}
+
+/// The shared `EditingFacts` text-focus read (the free half of
+/// [`Harness::text_focus_count`]): the `JourneyHarness` family's
+/// call sites share it by call — a `JourneyHarness` is a separate
+/// struct (`tests/support/focus_journey.rs`), not a `Harness`
+/// deref, so the method cannot serve its files (#2069).
+pub fn text_focus_count(handle: &taskboard_ui_slint::UiHandle) -> i32 {
+    handle
+        .window()
+        .global::<taskboard_ui_slint::EditingFacts>()
+        .get_text_focus_count()
 }
 
 fn dummy_receiver() -> tokio::sync::broadcast::Receiver<taskboard_domain::EngineSignal> {
