@@ -21,3 +21,4 @@ pub mod harness;
 pub mod health;
 pub mod legacy_walks;
 pub mod pixel_probe;
+pub mod settle;
