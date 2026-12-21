@@ -74,7 +74,10 @@
 # remote ref was pruned. Mitigations: the tip guard covers the
 # same-tip window; a GRACE WINDOW (WORKTREE_DOCTOR_GRACE_HOURS, default
 # 2) keeps a contained, zero-unique-commit worktree whose branch was
-# born recently — the stale-local-main fresh-worktree shape; uncommitted
+# born recently (the stale-local-main fresh-worktree shape) or whose
+# worktree REGISTRATION is recent (the per-worktree `gitdir` mtime,
+# #2136) — the commit-less mid-session planner worktree the
+# branch-birth signal alone kept missing; uncommitted
 # or untracked files make removal refused (KEEP); branch off
 # `origin/main` (not the local main ref) when creating a worktree. A
 # scratch worktree older than the grace window in that state is pruned
@@ -85,8 +88,10 @@
 #   WORKTREE_DOCTOR_MIN_FREE_G free-space floor in GiB on $ROOT (default: 25)
 #   WORKTREE_DOCTOR_MIN_AVAIL_MIB MemAvailable floor in MiB (default: 8192)
 #   WORKTREE_DOCTOR_GRACE_HOURS grace window in hours for a contained,
-#                               zero-unique-commit worktree whose branch
-#                               was born recently (default: 2; 0 disables)
+#                               zero-unique-commit worktree whose
+#                               branch was born recently OR whose
+#                               registration (gitdir mtime) is
+#                               recent (default: 2; 0 disables)
 #   WORKTREE_DOCTOR_TMPFS_MAX_USED_PCT
 #                               tmpfs /tmp used-percentage ceiling
 #                               (default: 80; at/above ⇒ nonzero exit)
@@ -203,6 +208,28 @@ for wt in "${WORKTREES[@]}"; do
     if [ "$now" -ge "$birth" ] && [ $(( (now - birth) / 3600 )) -lt "$grace_hours" ]; then
       echo "KEEP   (fresh — grace window): $wt"
       continue
+    fi
+  fi
+  # #2136: second liveness signal — the worktree's own registration
+  # time. The branch birth (an %at read) ages out on long planning
+  # sessions whose branch was born at dispatch time, but the
+  # per-worktree admin dir records registration directly:
+  # <ROOT>/.git/worktrees/<id>/gitdir is written once at `git worktree
+  # add` and not rewritten afterwards (measured 2026-12-21:
+  # HEAD/index/FETCH_HEAD move, gitdir does not). Unreadable evidence
+  # cannot trigger the grace (same posture as the birth check above) —
+  # today's removal behaviour is preserved.
+  if [ "$grace_hours" -gt 0 ]; then
+    if wt_admin="$(sed -n 's/^gitdir: //p' "$wt/.git" 2>/dev/null | head -n 1)" \
+       && [ -n "$wt_admin" ] \
+       && registered="$(stat -c '%Y' -- "$wt_admin/gitdir" 2>/dev/null)" \
+       && [ -n "$registered" ]; then
+      now="$(date +%s)"
+      if [ "$now" -ge "$registered" ] \
+         && [ $(( (now - registered) / 3600 )) -lt "$grace_hours" ]; then
+        echo "KEEP   (registered recently): $wt"
+        continue
+      fi
     fi
   fi
   # Re-check liveness immediately before removal: status was sampled

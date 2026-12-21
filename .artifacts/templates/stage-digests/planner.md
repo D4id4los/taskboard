@@ -9,6 +9,11 @@ Rules:
 - Work only inside the worktree the dispatch message names; never touch
   the main checkout or another worktree. No push, no pull request.
   [src: AGENTS.md §8]
+- FIRST action in the worktree: create the deliverable file
+  immediately (a planner writes the plan's title + outline stub
+  before any reading) — a commit-less, clean worktree is
+  indistinguishable from an abandoned one to the doctor sweep.
+  [src: docs/agent_dispatch.org §6]
 - Never `--no-verify`. Commit with `<type>(<module>): ...` subjects; every
   commit builds and passes hooks on its own. [src: AGENTS.md §8]
 - Run no cargo command except through `scripts/memory-gate.sh` /

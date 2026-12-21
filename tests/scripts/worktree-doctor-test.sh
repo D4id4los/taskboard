@@ -7,6 +7,9 @@
 # assertions: the grace check reads the branch reflog birth, and the
 # test controls the outcome through the WORKTREE_DOCTOR_GRACE_HOURS
 # env override (0 = aged out), not by sleeping or stamping clocks.
+# (#2136's cases 13–14 additionally stamp ages deterministically —
+# GIT_AUTHOR_DATE on the seed commit, touch -d on the admin gitdir —
+# never by waiting.)
 #
 # Usage: tests/scripts/worktree-doctor-test.sh   (repo root or anywhere)
 set -euo pipefail
@@ -21,6 +24,14 @@ git -C "$scratch" init --quiet --initial-branch=main repo
 cd "$scratch/repo"
 git config user.email test@example.invalid
 git config user.name test
+# #2136 seed: a commit authored 2 hours ago. The doctor's birth oracle
+# (`git log -g --format=%at`) reads the author date of the commit a
+# branch's OLDEST reflog entry points at — not the reflog file's entry
+# epoch (measured 2026-12-21: rewriting the file's epoch leaves %at
+# untouched) — so the registration-grace cases birth their worktree at
+# this seed to simulate the aged birth deterministically.
+GIT_AUTHOR_DATE="@$(( $(date +%s) - 7200 ))" git commit -q --allow-empty -m seed
+seed_sha="$(git rev-parse HEAD)"
 echo one > f && git add f && git commit -q -m one
 stale_tip="$(git rev-parse HEAD)"
 
@@ -363,3 +374,57 @@ else
   [[ ! -d "$targets/feat-in-flight/llvm-cov-target" ]] || { echo "FAIL 12: llvm-cov-target survived scrub" >&2; exit 1; }
   echo "worktree-doctor fixture: 12/12 ok (branch target llvm-cov-target scrubbed before budget check)"
 fi
+
+# ---------------------------------------------------------------------------
+# 13–14. #2136 registration grace: the per-worktree admin `gitdir` mtime
+# is the SECOND liveness signal — a commit-less, clean worktree whose
+# branch birth aged out but whose registration is recent must KEEP
+# (the mid-session planner shape); aged registration + aged branch
+# must still REMOVE (hygiene preserved). Backdating is deterministic:
+# the seed commit's GIT_AUTHOR_DATE ages the branch birth (the birth
+# oracle reads the author date, so a reflog-epoch rewrite cannot),
+# touch -d ages the admin gitdir — no sleeps, no wall-clock waiting.
+# ---------------------------------------------------------------------------
+wt_reg="$scratch/WT-reg-grace"
+git -C "$scratch/repo" worktree add -q -b reg-grace "$wt_reg" "$seed_sha" 2>/dev/null
+
+# 13. Branch birth aged past the window, registration fresh → KEEP.
+#     Birth is aged by construction (the branch point is the 2-hours-ago
+#     seed commit); the typed guard below uses the doctor's own oracle
+#     so a broken fixture fails loudly instead of passing for the wrong
+#     reason (e.g. a fresh birth accidentally firing the birth grace).
+birth="$(git -C "$scratch/repo" log -g --format=%at refs/heads/reg-grace | tail -n 1)"
+now="$(date +%s)"
+[ "$(( (now - birth) / 3600 ))" -ge 2 ] || {
+  echo "FAIL 13: fixture birth is not aged past the grace window (birth=$birth)" >&2
+  exit 1
+}
+decisions="$(run_doctor 2)"
+reg_row="$(grep -F "$wt_reg" <<<"$decisions" || true)"
+grep -q '^KEEP' <<<"$reg_row" || {
+  echo "FAIL 13: registered-recently commit-less worktree was not kept under the default grace (aged branch birth):" >&2
+  echo "$decisions" >&2
+  exit 1
+}
+grep -qF '(registered recently)' <<<"$reg_row" || {
+  echo "FAIL 13: worktree was kept, but not by the registration signal (row: $reg_row):" >&2
+  exit 1
+}
+[ -d "$wt_reg" ] || { echo "FAIL 13: registered-recently worktree directory was removed" >&2; exit 1; }
+echo "worktree-doctor fixture: 13/13 ok (registered recently -> KEEP with aged branch birth)"
+
+# 14. Aged registration + aged branch → REMOVE (the grace never
+#     permanently leaks an abandoned worktree).
+reg_admin="$(grep -rlF "$wt_reg" "$scratch/repo/.git/worktrees" 2>/dev/null \
+  | grep '/gitdir$' | head -n 1 || true)"
+[ -n "$reg_admin" ] || { echo "FAIL 14: could not locate the worktree's admin gitdir record" >&2; exit 1; }
+touch -d '3 hours ago' "$reg_admin"
+decisions="$(run_doctor 2)"
+reg_row="$(grep -F "$wt_reg" <<<"$decisions" || true)"
+grep -q '^REMOVE' <<<"$reg_row" || {
+  echo "FAIL 14: aged-registration worktree was not removed under the default grace:" >&2
+  echo "$decisions" >&2
+  exit 1
+}
+[ ! -d "$wt_reg" ] || { echo "FAIL 14: aged-registration worktree directory survived" >&2; exit 1; }
+echo "worktree-doctor fixture: 14/14 ok (aged registration + aged branch -> REMOVE)"
