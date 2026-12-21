@@ -1627,6 +1627,107 @@ fn sections_never_overlap_at_any_content_volume() {
     }
 }
 
+/// #2112's pin: every task-section row shape reports its extent
+/// without a content change. The init evaluation is a pre-layout
+/// partial read for EVERY shape (measured 2026-12-21: the same 51 px
+/// partial on all four shapes), and every shape's height then changes
+/// to its final value on the mount's own passes — the `changed
+/// height` edge fires for every shape, so no init seed is needed.
+/// The shapes here are the ones the geo fixture never mounts: the
+/// overdue row carries a label chip and an effort chip, the Done leg
+/// rides a born-done row (its report lands in its own slot per
+/// #2120's fix, landed first in this batch). G1's settled floor
+/// generalized across the shape matrix; the empty Upcoming's height
+/// is NOT asserted here — #2120's geo test owns that face.
+#[test]
+fn every_row_shape_reports_its_extent_without_a_content_change() {
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        |driver| {
+            let now = chrono::Utc::now();
+            let mut state = geo_state_with_born_done_row(now);
+            // The overdue row's chip shapes (the journeys_support
+            // fixture idiom): one board label the task is Added to,
+            // plus an effort estimate.
+            let board = *state.boards.keys().next().expect("the fixture board");
+            let label = taskboard_domain::LabelId::from_uuid(uuid::Uuid::now_v7());
+            state.labels.insert(
+                label,
+                taskboard_domain::Label {
+                    id: label,
+                    remote: None,
+                    board,
+                    title: "geo-label".to_owned(),
+                    color: taskboard_domain::Color::new("31cc7c"),
+                    deleted: false,
+                    clocks: taskboard_domain::LabelClocks {
+                        title: taskboard_domain::BoardClocks::epoch(),
+                        color: taskboard_domain::BoardClocks::epoch(),
+                        deleted: taskboard_domain::BoardClocks::epoch(),
+                    },
+                    authors: taskboard_domain::entities::LabelAuthors::default(),
+                    remote_seen: None,
+                },
+            );
+            let overdue = state
+                .tasks
+                .values_mut()
+                .find(|task| task.title == "geo-overdue-0")
+                .expect("the fixture overdue row");
+            overdue.label_memberships.insert(
+                label,
+                taskboard_domain::entities::MembershipState::Added {
+                    at: taskboard_domain::BoardClocks::epoch(),
+                },
+            );
+            overdue.effort = Some(taskboard_domain::Effort::new(3600));
+            taskboard_domain::derive_sync_states(
+                &state.boards,
+                &state.stacks,
+                &state.tasks,
+                &state.labels,
+                &[],
+                &mut state.sync,
+            );
+            let (handle, _engine, _state) = mount_geo(driver, state);
+            let heights = geo_settled(&handle, driver)
+                .unwrap_or_else(|| panic!("the viewports must settle content-derived"));
+            let model = geo_section_model(&handle);
+            for slot in 0..3 {
+                assert_eq!(model[slot].0, 1, "section {slot} mounts exactly one row");
+                assert!(
+                    heights[slot] > 1.0,
+                    "every populated section's single row must report its \
+                     extent (slot {slot}: settled {})",
+                    heights[slot]
+                );
+            }
+            // The Done leg: slot 4 reads the globals — the section
+            // array and witness array cover slots 0..3 only.
+            let facts = handle
+                .window()
+                .global::<taskboard_ui_slint::TodayClipFacts>();
+            assert!(
+                facts.get_h4() > 1.0,
+                "the done row's extent report lands in its own slot (h4 = {})",
+                facts.get_h4()
+            );
+            let done_section = handle
+                .window()
+                .get_today_model()
+                .sections
+                .row_data(4)
+                .expect("the Done section");
+            assert_eq!(
+                done_section.count, 1,
+                "the Done section mounts exactly one row"
+            );
+        },
+    );
+}
+
 /// G2 `viewport_grows_with_content`: 1/5/20 scheduled rows — the
 /// section height strictly tracks content up to the window cap, and
 /// the capped section's full content reports (every row of the
