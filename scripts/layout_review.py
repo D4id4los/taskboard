@@ -407,6 +407,12 @@ def load_golden(goldens_dir: Path, name: str) -> np.ndarray:
     return np.asarray(Image.open(path).convert("RGB"), dtype=np.int16)
 
 
+def _is_number(v) -> bool:
+    """A numeric TOML scalar (int/float). bool is excluded explicitly: it
+    subclasses int, so isinstance(v, (int, float)) alone would admit it."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def load_sidecar(goldens_dir: Path, name: str) -> tuple[dict | None, str | None]:
     """The atlas sidecar reader (chunk-4 plan D3): the committed
     `<stem>.geometry.toml` beside the PNG, parsed with tomllib.
@@ -416,7 +422,12 @@ def load_sidecar(goldens_dir: Path, name: str) -> tuple[dict | None, str | None]
     yields (None, note) naming the file; the note becomes a [[skip]] row
     (the honest-skip mechanism) instead of a tool crash — parse validity of
     the committed corpus is already pinned on the Rust side (the atlas
-    suite's bijection/parse tests)."""
+    suite's bijection/parse tests). #1892: after a successful decode the
+    sidecar is shape-validated against exactly what the geometry branch
+    touches — a dict `axes` with numeric width/height, and `element` (when
+    present) a list of dicts whose `rect` carries numeric x/y/w/h — using
+    isinstance checks, never exception swallowing; any malformation takes
+    the same (None, note) path as a decode failure."""
     path = goldens_dir / f"{name}.geometry.toml"
     if not path.exists():
         return None, None
@@ -425,6 +436,28 @@ def load_sidecar(goldens_dir: Path, name: str) -> tuple[dict | None, str | None]
             data = tomllib.load(f)
     except tomllib.TOMLDecodeError as exc:
         return None, f"geometry sidecar unreadable ({exc}): {path.name}"
+
+    def _malformed(what: str) -> tuple[None, str]:
+        return None, f"geometry sidecar malformed ({what}): {path.name}"
+
+    axes = data.get("axes")
+    if not isinstance(axes, dict):
+        return _malformed("axes table missing or not a table")
+    if not (_is_number(axes.get("width")) and _is_number(axes.get("height"))):
+        return _malformed("axes width/height not numeric")
+    elements = data.get("element", [])
+    if not isinstance(elements, list) or any(
+        not isinstance(el, dict) for el in elements
+    ):
+        return _malformed("element not a list of tables")
+    for el in elements:
+        rect = el.get("rect")
+        if not isinstance(rect, dict) or any(
+            not _is_number(rect.get(k)) for k in ("x", "y", "w", "h")
+        ):
+            return _malformed(
+                f"element '{el.get('id', '')}' rect not numeric x/y/w/h"
+            )
     return data, None
 
 
@@ -2716,6 +2749,112 @@ def self_test() -> bool:
             " iff the findings carry G rows)",
             "--geometry" in _fence_command(geo_md.read_text())
             and "--geometry" not in _fence_command(plain_md.read_text()),
+        )
+
+    # --- #1892: structurally-malformed sidecars take the honest-skip path --
+    # Reader-level: every shape the geometry branch would crash on returns
+    # (None, note) — the same outcome type as the decode-failure path — and
+    # the well-formed shape parses. Notes are asserted by presence only
+    # (never text). The decode-error pin is green today and is the pin the
+    # throwaway try/except removal protects.
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+
+        def _raw(stem: str, text: str) -> None:
+            (tmp / f"{stem}.geometry.toml").write_text(text, encoding="utf-8")
+
+        _raw("decode-error", 'name = "decode-error"\n[[element\n')
+        _raw(
+            "well-formed",
+            _sidecar_text(
+                "well-formed", 1.0, 200, 300, [_el("b", "Button", "Button", 10, 10, 180, 32)]
+            ),
+        )
+        _raw("no-axes", 'name = "no-axes"\n')
+        _raw(
+            "axes-non-dict",
+            'name = "axes-non-dict"\naxes = 5\n'
+            "[[element]]\nrect = { x = 0, y = 0, w = 10, h = 10 }\n"
+            "[[element]]\nrect = { x = 0, y = 20, w = 10, h = 10 }\n",
+        )
+        _raw(
+            "axes-no-width",
+            'name = "axes-no-width"\naxes = { scale = 1.0, height = 300 }\n'
+            "[[element]]\nrect = { x = 0, y = 0, w = 10, h = 10 }\n"
+            "[[element]]\nrect = { x = 0, y = 20, w = 10, h = 10 }\n",
+        )
+        _raw(
+            "axes-width-str",
+            'name = "axes-width-str"\n'
+            'axes = { scale = 1.0, width = "wide", height = 300 }\n',
+        )
+        _raw(
+            "element-no-rect",
+            'name = "element-no-rect"\n'
+            "axes = { scale = 1.0, width = 200, height = 300 }\n"
+            '[[element]]\nid = "no-rect"\n',
+        )
+        _raw(
+            "rect-non-dict",
+            'name = "rect-non-dict"\n'
+            "axes = { scale = 1.0, width = 200, height = 300 }\n"
+            "[[element]]\nrect = 5\n",
+        )
+        _raw(
+            "element-non-list",
+            'name = "element-non-list"\n'
+            "axes = { scale = 1.0, width = 200, height = 300 }\n"
+            'element = "oops"\n',
+        )
+
+        for stem, want_data in (
+            ("decode-error", False),
+            ("well-formed", True),
+            ("no-axes", False),
+            ("axes-non-dict", False),
+            ("axes-no-width", False),
+            ("axes-width-str", False),
+            ("element-no-rect", False),
+            ("rect-non-dict", False),
+            ("element-non-list", False),
+        ):
+            sidecar, note = load_sidecar(tmp, stem)
+            check(
+                f"#1892 load_sidecar {stem} → "
+                + ("(data, None)" if want_data else "(None, note)"),
+                (sidecar is not None and note is None)
+                if want_data
+                else (sidecar is None and note is not None),
+            )
+
+    # Run-level (#1892): a corpus whose sidecar lacks axes runs to
+    # completion with the honest-skip row and pixel-only behaviour — the
+    # golden keeps its C1 pixel finding, gains the [[skip]] row, and no
+    # geometry finding appears. Today run() raises before any assertion.
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        name = "malformed-pin"
+        tmp.mkdir(parents=True, exist_ok=True)
+        panel.save(tmp / f"{name}.png")
+        (tmp / f"{name}.geometry.toml").write_text(f'name = "{name}"\n', encoding="utf-8")
+        (tmp / "manifest.toml").write_text(
+            f'[[golden]]\nname = "{name}"\n'
+            "axes = { scale = 1.0, width = 200, height = 300 }\n",
+            encoding="utf-8",
+        )
+        out = tmp / "findings.toml"
+        run(tmp, out, geometry=True)
+        parsed = tomllib.loads(out.read_text())
+        fs1892 = [f for f in parsed["finding"] if f["golden"] == name]
+        check(
+            "a structurally-malformed sidecar yields the honest-skip row and"
+            " pixel-only behaviour, never a crash (#1892)",
+            any(s["golden"] == name for s in parsed.get("skip", []))
+            and all(f["invariant"] not in ("G1", "G2", "G3") for f in fs1892)
+            and any(
+                f["invariant"] == "C1" and f.get("classification") == "real-clip"
+                for f in fs1892
+            ),
         )
 
     # --- host-edge C1 re-grade (geometry witnesses, chunk plan D4) ----------
