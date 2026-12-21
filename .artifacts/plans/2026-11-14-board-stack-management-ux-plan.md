@@ -522,14 +522,14 @@ descriptive-name tests. -->
 
 | ID | Surface file | Widget | Callback | Adapter seam | ActionId | Commands | Row addressing | Journey steps | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| W-1 | ui/app-window.slint (field), ui/views/board-view.slint | board-create TextField (accepted wiring at app-window.slint:578) | — | on_board_create_field_committed (adapter.rs:8264) — slint callback board-create-field-committed | ActionId::BoardCreate | StateCommand::CreateBoard | — (board-scoped flow; no list row addressed) | US-1/S1-US-1/S3 | view_state.rs::board_create_flow_commits_the_lenient_color_command; action_roundup_and_walk_journeys.rs::the_lifecycle_verbs_drain_their_exact_commands |
+| W-1 | ui/app-window.slint (field), ui/views/board-view.slint | board-create TextField (accepted wiring at app-window.slint:578) | — | on_board_create_field_committed (adapter.rs:8264) — slint callback board-create-field-committed | ActionId::BoardCreate | StateCommand::CreateBoard | — (board-scoped flow; no list row addressed) | US-1/S1-US-1/S3 | view_state.rs::board_create_flow_commits_the_default_board_color; action_roundup_and_walk_journeys.rs::the_lifecycle_verbs_drain_their_exact_commands |
 | W-2 | ui/app-window.slint | board-rename TextField (accepted wiring at app-window.slint:587) | — | on_board_rename_field_committed (adapter.rs:8274) — slint callback board-rename-field-committed | ActionId::BoardRename | StateCommand::RenameBoard | — (board-scoped flow) | US-4/S1-US-4/S3 | action_roundup_and_walk_journeys.rs::the_rename_flows_seed_commit_and_discard |
 | W-3 | ui/compositions/board-bar.slint, ui/views/board-view.slint, ui/app-window.slint | board segment TouchArea + dropdown rows | — | on_board_bar_segment_activated (adapter.rs:8310-8326) — slint callback board-bar-segment-activated | ActionId::BoardSelect | — | board index resolved via a.tables.board_ids (stale → None absorbed) | US-2/S1-US-2/S2 | core_session_and_menu_journeys.rs::board_switching_walks_boards_by_keyboard |
 | W-4a (UX R-2 D-2, 2026-11-15) | ui/compositions/board-layout.slint (stack strip), ui/views/board-view.slint (board strip) | strip Confirm/Cancel buttons | — | `on_stack_delete_strip_confirmed/cancelled`, `on_board_delete_strip_confirmed/cancelled` (adapter.rs, install_delete_strip_seams) | ActionId::StackDelete | StateCommand::DeleteStack; StateCommand::DeleteBoard | escape: Cancel/Escape/foreign settle/subject-vanish all disarm; no settle on these seams (the armed flow is the subject); the two-phase route confirms the armed verb (click ≡ key); the board strip routes the same pair (ActionId::BoardDelete) | US-5/S2 | action_roundup_and_walk_journeys.rs::us5_s2_menu_delete_row_arms_and_confirm_click_commits; action_roundup_and_walk_journeys.rs::us5_s3_repeat_stroke_confirms_and_escape_cancels |
 | W-4 | ui/compositions/board-bar.slint (context entry), ui/compositions/board-layout.slint (stack header/body) | right-click context menus | — | on_board_segment_context_requested (adapter.rs:8230); on_board_header_context_requested (adapter.rs:8222); on_board_body_context_requested (adapter.rs:8204) — slint callback board-segment-context-requested | — | — | menu::STACK_CONTEXT / menu::BOARD_CONTEXT row sets (menu.rs:210-227) | US-5/S1 | action_roundup_and_walk_journeys.rs::the_segment_right_click_selects_and_opens_the_board_menu; board_basics_and_geometry_journeys.rs::the_body_right_click_selects_and_opens_the_stack_menu |
 | W-5 | ui/compositions/board-layout.slint | "New stack" CtaButton + stack-create field | — | on_board_new_stack_clicked (adapter.rs:8328); on_board_stack_create_committed (adapter.rs:8347) — slint callbacks board-new-stack-clicked, board-stack-create-committed | ActionId::StackCreate | StateCommand::CreateStack | board index via a.tables.stack_ids | US-3/S1-US-3/S3 | board_basics_and_geometry_journeys.rs::stack_create_has_a_visible_click_equal_flow; view_state.rs::stack_create_flow_commits_the_appended_create_stack |
 | W-6 | ui/compositions/board-layout.slint | per-column inline rename TextField | — | on_board_stack_rename_committed (adapter.rs:8252) — slint callback board-stack-rename-committed | ActionId::StackRename | StateCommand::RenameStack | column index via a.tables.stack_ids | US-4/S1-US-4/S3 | view_state.rs::rename_stack_flow_seeds_the_buffer_and_commits_the_rename |
-| W-7 | ui/compositions/board-layout.slint (menu row; no direct widget) | context-menu destructive row / keyboard verb | — | on_menu_entry_invoked (adapter.rs:7035) routes the action id; UiEffect arm adapter.rs:3587/3595 | ActionId::StackDelete | StateCommand::DeleteStack; StateCommand::DeleteBoard; ActionId::BoardDelete | target resolution focused → selected → first (view_state.rs:1795, 2912-2937) | US-5/S1-US-5/S3 | view_state.rs::delete_stack_and_delete_board_dispatch_the_exact_commands |
+| W-7 | ui/compositions/board-layout.slint (menu row; no direct widget) | context-menu destructive row / keyboard verb | — | on_menu_entry_invoked (adapter.rs:7035) routes the action id; UiEffect arm adapter.rs:3587/3595 | ActionId::StackDelete | StateCommand::DeleteStack; StateCommand::DeleteBoard; ActionId::BoardDelete | target resolution focused → selected → first (view_state.rs:1795, 2912-2937) | US-5/S1-US-5/S3 | view_state.rs::delete_stack_arms_then_confirms_dispatching_exactly_once; view_state.rs::delete_board_arms_per_subject_and_rearm_swaps |
 | W-8 | ui/views/stack-view.slint (StackDetail surface, recorded in this slice) | stack move flow (keyboard; ring highlight paint) | — | UiEffect::StackMove arm adapter.rs:3589 (keyboard flow; no widget callback) | ActionId::StackMove | StateCommand::MoveStack | slot cycle over board stacks (view_state.rs:2957-3010) | US-6/S1-US-6/S3 | action_roundup_and_walk_journeys.rs::the_stack_move_flow_cycles_and_confirms_minimally |
 | W-9 | ui/compositions/board-layout.slint | column divider TouchArea | — | on_board_stack_width_press (adapter.rs:7615); on_board_stack_width_drag (adapter.rs:7649); on_board_stack_width_release (adapter.rs:7690) — slint callback board-stack-width-drag | ActionId::StackWider | UiRequest::StackWidthsChanged; ActionId::StackNarrower | column pair via a.tables.stack_ids, staleness re-checked per frame | US-7/S1-US-7/S3 | view_state.rs::resize_focused_stack_steps_the_pair_and_clamps |
 | W-10 | ui/compositions/board-layout.slint | "Create Default Kanban Setup" CtaButton | — | on_board_default_preset_clicked (adapter.rs) — slint callback board-default-preset-clicked (routes `ActionId::BoardDefaultPreset`; amended 2026-11-15, UX R-4 D-5/#795 — click ≡ key) | ActionId::BoardDefaultPreset | StateCommand::CreateStack | board-scoped (preset table board_presets.rs:23) | US-8/S1-US-8/S2 | view_state.rs::the_default_kanban_preset_dispatches_explicit_ordered_creates; labels_and_keymap_parity_journeys.rs::us8_s2_preset_on_nonempty_board_is_the_typed_noop |
@@ -568,16 +568,23 @@ kind is involved in these journeys.
 
 - **Journey tests (step-ID-named)**: US-11's three steps carry their
   step-ID tests (`journeys.rs::us11_s1/us11_s2/us11_s3`, amendment
-  2026-11-15). The pre-amendment journeys (US-1..US-10) still predate
-  the framework's step-token test law. Per the pilot
-  precedent (comparison plan §2, backlog #768; habit-create plan PC-3)
-  the §2.3 gate's journey-step token rows stay MISSING on this plan;
-  the per-step verification evidence is the Test column of §6 and the
-  Escape column of §4 (all cited tests exist and pass).
+  2026-11-15), and US-12's three steps carry theirs (W-13). The
+  pre-amendment journeys (US-1..US-10) predate the framework's
+  step-token test law; per the pilot precedent (comparison plan §2,
+  backlog #768; habit-create plan PC-3) their per-step evidence stays
+  the Test column of §6 and the Escape column of §4, formalized as the
+  `bound-test:` mapping below (AMENDED 2026-12-21, #2078 — the
+  mapping's targets are the same tests §4/§6 always cited, re-verified
+  to exist; the bare-token rows now read BOUND instead of
+  AMBIGUOUS because the journey corpus grew).
 - **Seam tests (existing, cited per row)**: the exact-command drains —
   `journeys.rs::the_lifecycle_verbs_drain_their_exact_commands`
-  (board create/delete), `view_state.rs::delete_stack_and_delete_
-  board_dispatch_the_exact_commands`, `journeys.rs::the_stack_move_
+  (board create/delete), `view_state.rs::delete_stack_arms_then_
+  confirms_dispatching_exactly_once` /
+  `view_state.rs::delete_board_arms_per_subject_and_rearm_swaps`
+  (AMENDED 2026-12-21, #2078: the single fn this bullet named for the
+  delete drains was split by the armed-strip ruling — the two live
+  successors named), `journeys.rs::the_stack_move_
   flow_cycles_and_confirms_minimally`.
 - **Fold/presentation tests (existing)**: the width clamp and target
   chain (`view_state.rs::resize_focused_stack_steps_the_pair_and_
@@ -592,6 +599,33 @@ kind is involved in these journeys.
   text-asserted; the stage-3 walkthrough covers them.
 
 bound-test: US-10/S4 -> crates/taskboard-app/tests/cli/cli_verbs.rs::reconcile_confirmation_gate_then_counts_then_idempotent_rerun
+bound-test: US-1/S1 -> crates/taskboard-ui-slint/tests/journeys/action_roundup_and_walk_journeys.rs::the_lifecycle_verbs_drain_their_exact_commands
+bound-test: US-1/S2 -> crates/taskboard-ui-slint/src/view_state.rs::board_create_flow_commits_the_default_board_color
+bound-test: US-1/S3 -> crates/taskboard-ui-slint/src/view_state.rs::board_create_flow_commits_the_default_board_color
+bound-test: US-2/S1 -> crates/taskboard-ui-slint/tests/journeys/action_roundup_and_walk_journeys.rs::the_segment_right_click_selects_and_opens_the_board_menu
+bound-test: US-2/S2 -> crates/taskboard-ui-slint/tests/journeys/core_session_and_menu_journeys.rs::board_switching_walks_boards_by_keyboard
+bound-test: US-2/S3 -> crates/taskboard-ui-slint/src/view_state.rs::the_board_walk_steps_without_wrapping
+bound-test: US-2/S4 -> crates/taskboard-ui-slint/tests/journeys/labels_and_keymap_parity_journeys.rs::us2_s4_target_free_board_select_opens_flyout_and_return_selects
+bound-test: US-3/S1 -> crates/taskboard-ui-slint/tests/journeys/board_basics_and_geometry_journeys.rs::stack_create_has_a_visible_click_equal_flow
+bound-test: US-3/S2 -> crates/taskboard-ui-slint/src/view_state.rs::an_empty_stack_create_buffer_commits_nothing
+bound-test: US-3/S3 -> crates/taskboard-ui-slint/src/view_state.rs::the_create_stack_flow_names_the_selected_board
+bound-test: US-4/S1 -> crates/taskboard-ui-slint/tests/journeys/action_roundup_and_walk_journeys.rs::the_rename_flows_seed_commit_and_discard
+bound-test: US-4/S2 -> crates/taskboard-ui-slint/src/view_state.rs::rename_stack_flow_seeds_the_buffer_and_commits_the_rename
+bound-test: US-4/S3 -> crates/taskboard-ui-slint/src/view_state.rs::rename_stack_flow_seeds_the_buffer_and_commits_the_rename
+bound-test: US-5/S1 -> crates/taskboard-ui-slint/tests/journeys/board_basics_and_geometry_journeys.rs::the_body_right_click_selects_and_opens_the_stack_menu
+bound-test: US-6/S1 -> crates/taskboard-ui-slint/tests/journeys/action_roundup_and_walk_journeys.rs::the_stack_move_flow_cycles_and_confirms_minimally
+bound-test: US-6/S2 -> crates/taskboard-ui-slint/tests/journeys/action_roundup_and_walk_journeys.rs::the_stack_move_flow_cycles_and_confirms_minimally
+bound-test: US-6/S3 -> crates/taskboard-ui-slint/src/view_state.rs::the_stack_move_flow_begins_cycles_wrapped_and_confirms_minimally
+bound-test: US-7/S1 -> crates/taskboard-ui-slint/src/view_state.rs::resize_targets_focused_then_selected_then_first_and_is_inert_without_stacks
+bound-test: US-7/S2 -> crates/taskboard-ui-slint/tests/journeys/board_basics_and_geometry_journeys.rs::stored_widths_rebalance_when_a_stack_joins
+bound-test: US-7/S3 -> crates/taskboard-ui-slint/src/view_state.rs::resize_focused_stack_steps_the_pair_and_clamps
+bound-test: US-8/S1 -> crates/taskboard-ui-slint/src/view_state.rs::the_default_kanban_preset_dispatches_explicit_ordered_creates
+bound-test: US-9/S1 -> crates/taskboard-ui-slint/tests/journeys/focus_restore_and_board_interaction_journeys.rs::us5_s1_the_move_aim_bit_drives_the_badge_state
+bound-test: US-10/S1 -> crates/taskboard-app/tests/cli/cli_verbs.rs::v15_board_color_and_archive_edit_receipts
+bound-test: US-10/S2 -> crates/taskboard-app/tests/cli/cli_verbs.rs::v15_board_color_and_archive_edit_receipts
+bound-test: US-10/S3 -> crates/taskboard-app/tests/cli/cli_verbs.rs::v17_reset_confirmation_ceremony
+bound-test: US-11/S1 -> crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us11_s1_roster_absent_while_no_board_is_archived
+bound-test: US-11/S3 -> crates/taskboard-ui-slint/tests/journeys/kiosk_and_account_cards_journeys.rs::us11_s3_the_restored_board_rejoins_the_bar_and_the_roster_unmounts
 
 ## 9. Definition of done (retrofit)
 
