@@ -8,10 +8,8 @@
 //! JSON projection are assertable, help/error prose never is.
 
 use chrono::{TimeDelta, Utc};
-use clap::Parser;
 use serde_json::Value;
 
-use taskboard_app::cli::{Cli, Command};
 use taskboard_app::commands::boards;
 use taskboard_app::commands::dispatch_line;
 use taskboard_app::commands::labels;
@@ -27,17 +25,9 @@ use taskboard_domain::{Effort, Importance, Urgency};
 use crate::common;
 
 use common::{
-    booted_app, disk_config, error_envelope, forbidden_store, one_json_line, session_pair,
-    standalone_config, tempdir, vec_io,
+    booted_app, disk_config, error_envelope, forbidden_store, one_json_line, parse_cli,
+    session_pair, standalone_config, tempdir, vec_io,
 };
-
-/// Parses one `taskboard …` argv through the real clap surface.
-fn parse_cli(argv: &[&str]) -> Command {
-    let mut cmdline = vec!["taskboard"];
-    cmdline.extend_from_slice(argv);
-    let cli = Cli::try_parse_from(&cmdline).expect("the argv parses");
-    cli.command.expect("the argv selects a subcommand")
-}
 
 /// Seeds one board, one stack, and one named task — each step a real
 /// verb boot; durability rides the db.

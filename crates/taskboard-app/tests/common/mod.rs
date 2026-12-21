@@ -13,6 +13,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use clap::Parser;
+
 use taskboard_app::secrets::{AppPassword, CredentialError, CredentialStore};
 
 /// Boots the dispatch target over a seeded db for a read-only CLI
@@ -372,6 +374,14 @@ pub fn disk_config(dir: &Path, db: &str) -> (taskboard_app::config::AppConfig, s
     let toml = format!("[storage]\ndb_path = '{}'\n", dir.join(db).display());
     std::fs::write(&config_path, toml).expect("config written");
     (config, config_path)
+}
+
+/// Parses one `taskboard …` argv through the real clap surface.
+pub fn parse_cli(argv: &[&str]) -> taskboard_app::cli::Command {
+    let mut cmdline = vec!["taskboard"];
+    cmdline.extend_from_slice(argv);
+    let cli = taskboard_app::cli::Cli::try_parse_from(&cmdline).expect("the argv parses");
+    cli.command.expect("the argv selects a subcommand")
 }
 
 impl FakeCredentialStore {
