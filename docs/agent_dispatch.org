@@ -280,6 +280,19 @@ landed-state summary, not a from-scratch prompt.
   the shape the worktree-doctor's containment removal targets (the
   grace window in =scripts/worktree-doctor.sh= is the backstop, not
   the rule).
+- *Commit-less worktrees are the sweep's blind spot (#2136)*: a
+  planning stage is commit-less BY DESIGN between worktree creation
+  and its first on-disk file — the doctor cannot distinguish it from
+  an abandoned leftover once the branch-birth grace ages out (observed
+  live 2026-12-21: a mid-reading planner's worktree was swept as
+  =REMOVE (HEAD merged)= and recreated with zero loss). Two standing
+  mitigations: a stage agent creates its deliverable file in the
+  worktree IMMEDIATELY at start (a planner writes the plan's
+  title-and-outline stub before any reading — an untracked file
+  dirties the tree and the uncommitted-changes KEEP covers every
+  session length); and the doctor keeps a contained,
+  zero-unique-commit worktree whose registration (the per-worktree
+  =gitdir= mtime) is inside the grace window.
 - *Pre-warm before stage 2 (operator ruling 2026-12-07)*: a fresh branch
   starts with a cold scheme-D target dir, and a cold test-profile compile
   of this workspace costs 7.5–8.5 minutes — paid inside the agent's run
