@@ -320,6 +320,18 @@ scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint --test journey_su
 > then proves the whole corpus consistent (byte-identity re-encode,
 > sidecar bijections, manifest bijection).
 
+> **Regeneration record (2026-12-21):** §3.2's two cells were captured
+> before PR #2118 (the text field paints post-mount model pushes,
+> #2100/#2106) landed on `main`; the fix makes the habit editor paint
+> its stored values on open, so the originally captured bytes pinned
+> the obsolete placeholder-on-open face. Both cells were regenerated
+> on the post-#2118 tree (`145b3b6fa`) with this section's targeted
+> spelling (`test(the_habit_edit_atlas_cell_holds)` and the readonly
+> twin) and folded into the #1961 commit: the title field now paints
+> the stored "long run" and the quota field the stored "2" (the two
+> placeholder entries left the sidecars); the approved
+> `labels-form-open-light-1.0-1000.png` (#1947) is byte-identical.
+
 ### 3.2 Chunk A — #1961: `habit-edit-1.0-1000` + `habit-edit-readonly-1.0-1000`
 
 - **Scene**: two atlas Tier-S reference cells (scale 1.0, 1000×900,
