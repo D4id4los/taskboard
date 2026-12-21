@@ -286,6 +286,12 @@ pub(crate) enum FocusSeam {
     /// cell (the flow's `DateField` read at open time — the restore
     /// never sees the flow).
     ScheduledEditor,
+    /// The habit quota popover (#2102): the setter's twin census site
+    /// — its four-stop walk ladder lives under the same
+    /// open-record/close-restore machinery (the walk fix's mask site
+    /// row; the popover is not subject-affine — the habit rows are
+    /// not task anchors).
+    HabitQuota,
 }
 
 impl FocusSeam {
@@ -312,6 +318,7 @@ impl FocusSeam {
             Self::BoardColorPick => 16,
             Self::PlanPlace => 17,
             Self::ScheduledEditor => 18,
+            Self::HabitQuota => 19,
         }
     }
 

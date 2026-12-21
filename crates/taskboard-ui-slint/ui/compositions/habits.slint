@@ -30,6 +30,7 @@ import { TextButton, TextButtonEmphasis } from "../widgets/text-button.slint";
 import { AnchorMirror } from "../widgets/anchored-overlay.slint";
 import { Dropdown, DropdownConsumer, DropdownRow } from "../widgets/dropdown.slint";
 import { HabitPauseFacts, HabitQuotaFacts } from "../menu-facts.slint";
+import { MaskWalkFacts } from "../mask-walk-facts.slint";
 import { TooltipState } from "../widgets/tooltip.slint";
 
 // The pause badge's typed posture (the time-storage round's C4-4):
@@ -751,7 +752,9 @@ export component HabitsSection inherits Rectangle {
 // the app-window level on the AnchoredOverlayHost over the row's
 // progress phrase; commit routes `UpdateHabit` (existing command).
 // The typed invalid-draft state: count 0 renders the invalid tone and
-// blocks the commit — no route fires (US-4/AC-3).
+// blocks the commit — no route fires (US-4/AC-3). The keyboard walk
+// (#2102, the labels overlay / timer setter idiom's shape — the walk
+// stays inside the panel) is declared below with the stops.
 export component HabitQuotaEditor inherits VerticalLayout {
     in property <int> count;
     in property <bool> valid: true;
@@ -760,15 +763,80 @@ export component HabitQuotaEditor inherits VerticalLayout {
     // typed validity; the floor is 0 (the invalid draft renders).
     callback stepped(int);
     callback committed();
+
+    // The walk clamp's panel half (#2102, the labels/timer-setter
+    // idiom — #854's letter): the panel OWNS the extent law — its
+    // ordered stop list is the walk's extent. Order (the stop ladder,
+    // plan §2.3): 0 the minus stepper, 1 the plus stepper, 2 the kind
+    // phrase (disabled, still a tab stop — it swallows bare
+    // Return/Space without clicking, so the walk must visit it), 3
+    // `Save quota`. The count `RoleText` and the invalid
+    // `StatusNotice` are not stops; there is no panel-scope stop (the
+    // ladder is four stops, the extent constant — the invalid face
+    // never re-arms a stop). The host's `walk-stops` binds this (the
+    // #854 binding), so a new stop cannot drift from the host's
+    // clamp.
+    out property <int> watch-extent: 4;
+    changed watch-extent => {
+        MaskWalkFacts.extent = self.watch-extent;
+    }
+
+    // The consumption edge (the labels idiom's shape): the adapter's
+    // clamped stop arrives through the `mask-focus` seam and maps to
+    // the stop's own grab — never a blanket panel-scope re-grab.
+    property <int> watch-mask-nonce: MaskWalkFacts.nonce;
+    changed watch-mask-nonce => {
+        if (MaskWalkFacts.armed) {
+            root.grab-mask-control(MaskWalkFacts.focus-index);
+        }
+    }
+    function grab-mask-control(index: int) {
+        if (index == 0) {
+            step-fewer.grab();
+        } else if (index == 1) {
+            step-more.grab();
+        } else if (index == 2) {
+            kind-phrase.request-focus();
+        } else if (index == 3) {
+            save-quota.request-focus();
+        }
+    }
+
+    // The cursor pushes live on the stops themselves (`changed
+    // focused` below — the labels idiom's in-element spelling): every
+    // stop publishes the cursor its own focus gain means, so the walk
+    // arithmetic reads the control currently holding focus whatever
+    // moved it (a walk grab, a pointer, the mount grab).
+
+    // The mount grab: the panel opens ON stop 0 (law 4's cursor-0
+    // arming, #2102). The labels overlay grabs on its own post-mount
+    // height transition because on THAT panel the fresh instantiation's
+    // init grab does not take — but this root is born at its final
+    // height in one layout pass, so no height transition ever fires
+    // here (measured: neither a direct `changed height` nor the
+    // derived-property wrap delivers), and the plain init grab does
+    // take. Init runs once per instantiation, so there is no re-grab
+    // face to reason about: the invalid `StatusNotice`'s mount never
+    // re-runs it, and focus leaves the panel through no route (the
+    // walk arm contains Tab; outside click dismisses).
+    init => {
+        MaskWalkFacts.extent = self.watch-extent;
+        MaskWalkFacts.cursor = 0;
+        step-fewer.grab();
+    }
+
     spacing: Theme.space-2;
     padding: Theme.space-2;
 
     HorizontalLayout {
         spacing: Theme.space-2;
-        IconButton {
+        step-fewer := IconButton {
             icon: IconKind.remove;
             tone: Tone.neutral;
             label: "One quota step fewer";
+            changed focused => {
+                if (self.focused) { MaskWalkFacts.cursor = 0; }
+            }
             clicked => { root.stepped(-1); }
         }
         RoleText {
@@ -778,16 +846,22 @@ export component HabitQuotaEditor inherits VerticalLayout {
             text-halign: center;
             text-color: root.valid ? Theme.text-primary : Semantic.danger;
         }
-        IconButton {
+        step-more := IconButton {
             icon: IconKind.plus;
             tone: Tone.success;
             label: "One quota step more";
+            changed focused => {
+                if (self.focused) { MaskWalkFacts.cursor = 1; }
+            }
             clicked => { root.stepped(1); }
         }
-        TextButton {
+        kind-phrase := TextButton {
             label: root.kind-phrase;
             enabled: false;
             click-through: true;
+            changed focused => {
+                if (self.focused) { MaskWalkFacts.cursor = 2; }
+            }
         }
     }
     if (!root.valid): StatusNotice {
@@ -795,10 +869,13 @@ export component HabitQuotaEditor inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: Theme.space-2;
-        TextButton {
+        save-quota := TextButton {
             label: "Save quota";
             emphasis: TextButtonEmphasis.cta;
             enabled: root.valid;
+            changed focused => {
+                if (self.focused) { MaskWalkFacts.cursor = 3; }
+            }
             clicked => { root.committed(); }
         }
     }
