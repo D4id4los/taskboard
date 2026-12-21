@@ -104,6 +104,24 @@ pub enum TodaySectionKey {
     Timers,
 }
 
+impl TodaySectionKey {
+    /// The five task sections in their clip-slot order (the
+    /// `push_today` display twin): indexed by the row-extent seam's
+    /// section position — one `TodayClipFacts` slot per entry. The
+    /// seam's slot write matches on THIS table's keys, never on the
+    /// raw index, so a sixth task section breaks the match at compile
+    /// time instead of silently writing a neighbour's clip slot
+    /// (#2120: the Done section's incremental extent landed in
+    /// Upcoming's slot).
+    pub(crate) const CLIP_SLOT_ORDER: [TodaySectionKey; 5] = [
+        Self::Overdue,
+        Self::Scheduled,
+        Self::DueToday,
+        Self::Upcoming,
+        Self::Done,
+    ];
+}
+
 /// The v0.1.0 views (D7): one tree, one cycle
 /// Today → Board → `StackDetail` → `TaskDetail` → Today (chunk 10 D2
 /// added `Today` at the cycle head; the `Default` stays on `Board` —

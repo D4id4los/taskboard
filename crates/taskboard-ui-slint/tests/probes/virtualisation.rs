@@ -1418,6 +1418,30 @@ fn today_geometry_state(
     state
 }
 
+/// The row-extent tests' shared staging (#2120's face, #2112's pin):
+/// the base geometry state plus the due-today row (due at the
+/// midpoint between the captured now and the wall — inside the
+/// `>= now ∧ < end` classification band, robust to the pass's own
+/// clock read) and the born-done row (completed inside today's
+/// window, never mounted before — the cache-miss class). The caller
+/// derives `derive_sync_states` after any further edits (#2112's pin
+/// shapes the overdue row first) and mounts via `mount_geo`.
+fn geo_state_with_born_done_row(now: chrono::DateTime<chrono::Utc>) -> taskboard_domain::AppState {
+    let mut state = today_geometry_state(now, 1, 1, 0);
+    let stack = *state.stacks.keys().next().expect("the fixture stack");
+    let calendar = crate::support::fixture::harness_calendar();
+    let window = taskboard_domain::days::day_window(now, calendar.day_start_time, calendar.offset);
+    let id = taskboard_domain::TaskId::from_uuid(uuid::Uuid::now_v7());
+    let mut due = geo_task(id, stack, 200, "geo-due-0");
+    due.duedate = Some(now + (window.1 - now) / 2);
+    state.tasks.insert(id, due);
+    let id = taskboard_domain::TaskId::from_uuid(uuid::Uuid::now_v7());
+    let mut done = geo_task(id, stack, 300, "geo-done-0");
+    done.done = Some(window.0 + chrono::TimeDelta::hours(1));
+    state.tasks.insert(id, done);
+    state
+}
+
 /// Mounts a geometry fixture on the desktop default view (Today), the
 /// `mount_today` idiom with the caller's exact state.
 fn mount_geo(
@@ -1762,6 +1786,51 @@ fn every_live_row_paints_inside_its_section_viewport() {
                     heights[i]
                 );
             }
+        },
+    );
+}
+
+/// #2120's user-visible face: a born-done task's first extent report
+/// is a cache miss (no earlier mount cached the row), and the stale
+/// four-section spelling routed the Done section's incremental write
+/// into Upcoming's clip slot — the Done viewport stayed at 0 while
+/// the empty, ungated Upcoming viewport painted the row's height as
+/// a dead band below Due today. The witness array covers slots 0..3
+/// only; the Done slot reads the `TodayClipFacts` global.
+#[test]
+fn a_born_done_row_realizes_its_section_viewport() {
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        |driver| {
+            let now = chrono::Utc::now();
+            let mut state = geo_state_with_born_done_row(now);
+            taskboard_domain::derive_sync_states(
+                &state.boards,
+                &state.stacks,
+                &state.tasks,
+                &state.labels,
+                &[],
+                &mut state.sync,
+            );
+            let (handle, _engine, _state) = mount_geo(driver, state);
+            let heights =
+                geo_settled(&handle, driver).unwrap_or_else(|| panic!("the viewports must settle"));
+            assert!(
+                heights[3] <= 0.5,
+                "the empty Upcoming section paints no dead band, got h3={}",
+                heights[3]
+            );
+            let facts = handle
+                .window()
+                .global::<taskboard_ui_slint::TodayClipFacts>();
+            assert!(
+                facts.get_h4() > 1.0,
+                "the Done viewport realizes the born-done row's height, \
+                 got h4={}",
+                facts.get_h4()
+            );
         },
     );
 }
