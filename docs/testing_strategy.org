@@ -237,7 +237,9 @@ accessible labels are element *addresses* — message/label text is
 never matched; journeys assert typed outcomes at stable seams, never
 per-widget internals.
 
-*Probe authoring (#1880, Decision 26.3):* a =tests/*.slint= probe
+*Probe authoring (#1880, Decision 26.3):* a =probes/*.slint= probe
+(compiled probes live in the crate-root =probes/= dir, #1781; the
+=tests/= root holds only the =slint-viewer= demo fixtures)
 never instantiates a bare =Text= — its font-size ignores
 =Theme.base-scale= and silently pins a mixed-scale frame into the
 layout atlas; use =RoleText= or another role-carrying widget (the

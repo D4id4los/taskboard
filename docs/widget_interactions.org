@@ -64,7 +64,7 @@ activation widgets, the ladder keys in dropdown) per AGENTS §1/§4.
   child binds the parent's realized rect directly, stacking-law
   clause 1). Anti-ad-hoc rule: re-declaring the
   backdrop/panel sibling pair outside the hosts is a review-blocker.
-  Probe: =tests/widget_framework_probe.slint= + =_tests.rs=
+  Probe: =probes/widget_framework_probe.slint= + =_tests.rs=
   (G-1..G-13).
 - *Child overlay panel* — =widgets/child-overlay-panel.slint::
   ChildOverlayPanel= (M3b B1, #1254): the nested pair's second
@@ -1114,7 +1114,7 @@ The six steps a new dialog site performs:
 The G-catalogue (round-9 W1 plan §5) is the pattern inventory, now
 plus the per-family probes:
 
-- Overlay probe + facts observation — =tests/widget_framework_probe.slint=
+- Overlay probe + facts observation — =probes/widget_framework_probe.slint=
   + =_tests.rs= (G-1..G-13); fall-through G-8/G-11; walk-containment
   G-10; focus-restore G-12; layout-shift witness G-9.
 - Dropdown probe — =tests/probes/dropdown_probe_tests.rs= (the
@@ -1123,7 +1123,7 @@ plus the per-family probes:
   (MenuRow anatomy, ladder ownership, cap-rows).
 - Labeled-value-row probe — =tests/labeled_value_row_probe_tests.rs=
   (RowMode switches, geometry seams, focus-origin restore).
-- Small-widget probe — =tests/small_widget_probe.slint= +
+- Small-widget probe — =probes/small_widget_probe.slint= +
   =tests/small_widget_probe_tests.rs= (StatusNotice shapes,
   ConfirmStrip tones, ActionChip swatch/removal, SectionHeader
   seams, GhostOpener orientations).
