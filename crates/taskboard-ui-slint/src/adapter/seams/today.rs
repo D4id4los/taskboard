@@ -9,6 +9,7 @@ use taskboard_domain::TaskId;
 
 use crate::AppWindow;
 use crate::actions::ActionId;
+use crate::view_state::TodaySectionKey;
 
 use super::Adapter;
 use super::{send_card_track_toggle, send_toggled_done, settle_pointer_conflict};
@@ -211,41 +212,12 @@ pub(in crate::adapter) fn install_today_row_seams(
     // further report fires (the refresh settles in one pass).
     install_seam!(window: window.on_today_row_extent, adapter: adapter; // slint: today-row-extent
     bind mut (a, window), args (id, extent), {
-        if a.models.today_row_extents.get(&id) != Some(&extent) {
-            a.models.today_row_extents.insert(id.clone(), extent);
-            // The section's content extent updates SYNCHRONOUSLY
-            // (round-6 A1, #1310/#1304): the clip height binding
-            // reads the `TodayClipFacts` extents, so a one-pass lag
-            // here would leave the clip smaller than its rows for a
-            // pass — the virtualizer's placement math scrolls the
-            // content by exactly that difference. The incremental
-            // sum matches `push_today`'s wholesale re-derivation.
-            if let Some(section) = a
-                .models
-                .today_section_row_ids
-                .iter()
-                .position(|ids| ids.iter().any(|row_id| row_id == &id))
-            {
-                let sum: f32 = a.models.today_section_row_ids[section]
-                    .iter()
-                    .map(|row_id| {
-                        a.models
-                            .today_row_extents
-                            .get(row_id)
-                            .copied()
-                            .unwrap_or(0.0)
-                    })
-                    .sum();
-                a.models.today_section_extents[section] = sum;
-                let facts = window.global::<crate::TodayClipFacts>();
-                match section {
-                    0 => facts.set_e0(sum),
-                    1 => facts.set_e1(sum),
-                    2 => facts.set_e2(sum),
-                    _ => facts.set_e3(sum),
-                }
-            }
-        }
+        apply_row_extent(
+            &mut a.models,
+            &window.global::<crate::TodayClipFacts>(),
+            &id,
+            extent,
+        );
     });
 
     // #1310/#1304 (2026-11-24): the section viewports' realized
@@ -264,11 +236,28 @@ pub(in crate::adapter) fn install_today_row_seams(
                 };
                 let facts = window.global::<crate::TodayClipFacts>();
                 let height = extent.min(cap);
-                match section {
-                    0 => facts.set_h0(height),
-                    1 => facts.set_h1(height),
-                    2 => facts.set_h2(height),
-                    _ => facts.set_h3(height),
+                // The witness write keys off the section key — the
+                // row-extent push's twin (#2120): the `_` fallthrough
+                // landed slot 4's realized height in slot 3's witness.
+                // A stray index (unreachable from the view's sindex)
+                // writes no witness — the stale-index law, never a
+                // panic.
+                if let Ok(slot) = usize::try_from(section) {
+                    match crate::view_state::TodaySectionKey::CLIP_SLOT_ORDER
+                        .get(slot)
+                        .copied()
+                    {
+                        Some(TodaySectionKey::Overdue) => facts.set_h0(height),
+                        Some(TodaySectionKey::Scheduled) => facts.set_h1(height),
+                        Some(TodaySectionKey::DueToday) => facts.set_h2(height),
+                        Some(TodaySectionKey::Upcoming) => facts.set_h3(height),
+                        Some(TodaySectionKey::Done) => facts.set_h4(height),
+                        // The meta sections hold no clip slot (the
+                        // table never contains them); a stray index
+                        // (never reachable from the view's sindex)
+                        // writes no witness either.
+                        Some(TodaySectionKey::Habits | TodaySectionKey::Timers) | None => {}
+                    }
                 }
                 height
             },
@@ -369,17 +358,136 @@ pub(in crate::adapter) fn focus_today_row(
     Some(task)
 }
 
-/// The today section index → view-state key (#1699): the display
-/// order's five task sections (0..=4); a stray index is `None` (the
-/// stale-index law — never a panic).
+/// The today section index → view-state key (#1699): a lookup in
+/// `TodaySectionKey::CLIP_SLOT_ORDER` — the clip-slot order's single
+/// home (#2120); a stray index is `None` (the stale-index law —
+/// never a panic).
 fn section_key(index: usize) -> Option<crate::view_state::TodaySectionKey> {
-    use crate::view_state::TodaySectionKey;
-    match index {
-        0 => Some(TodaySectionKey::Overdue),
-        1 => Some(TodaySectionKey::Scheduled),
-        2 => Some(TodaySectionKey::DueToday),
-        3 => Some(TodaySectionKey::Upcoming),
-        4 => Some(TodaySectionKey::Done),
-        _ => None,
+    crate::view_state::TodaySectionKey::CLIP_SLOT_ORDER
+        .get(index)
+        .copied()
+}
+
+/// The row-extent report's application (the seam body's extraction,
+/// the unit-test seam, #2120): dedup-cache the extent, then push the
+/// owning section's summed extent into its clip slot.
+pub(crate) fn apply_row_extent(
+    models: &mut crate::models::PushModels,
+    facts: &crate::TodayClipFacts,
+    id: &SharedString,
+    extent: f32,
+) {
+    if models.today_row_extents.get(id) != Some(&extent) {
+        models.today_row_extents.insert(id.clone(), extent);
+        // The section's content extent updates SYNCHRONOUSLY
+        // (round-6 A1, #1310/#1304): the clip height binding
+        // reads the `TodayClipFacts` extents, so a one-pass lag
+        // here would leave the clip smaller than its rows for a
+        // pass — the virtualizer's placement math scrolls the
+        // content by exactly that difference. The incremental
+        // sum matches `push_today`'s wholesale re-derivation.
+        if let Some(section) = models
+            .today_section_row_ids
+            .iter()
+            .position(|ids| ids.iter().any(|row_id| row_id == id))
+        {
+            let sum: f32 = models.today_section_row_ids[section]
+                .iter()
+                .map(|row_id| models.today_row_extents.get(row_id).copied().unwrap_or(0.0))
+                .sum();
+            models.today_section_extents[section] = sum;
+            // The slot write keys off the section key, never the raw
+            // index (#2120): the four-section `_` spelling landed the
+            // Done section's incremental sum in Upcoming's clip slot
+            // and left `e4` at 0. The exhaustive key match breaks at
+            // compile time when a sixth task section joins the table;
+            // the table indexing above panics loudly on a stray index
+            // instead of writing a neighbour's slot.
+            match crate::view_state::TodaySectionKey::CLIP_SLOT_ORDER[section] {
+                TodaySectionKey::Overdue => facts.set_e0(sum),
+                TodaySectionKey::Scheduled => facts.set_e1(sum),
+                TodaySectionKey::DueToday => facts.set_e2(sum),
+                TodaySectionKey::Upcoming => facts.set_e3(sum),
+                TodaySectionKey::Done => facts.set_e4(sum),
+                // The meta sections hold no task-clip slot (the table
+                // never contains them).
+                TodaySectionKey::Habits | TodaySectionKey::Timers => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod today_extent_seam_tests {
+    use super::*;
+
+    use crate::mount_tests::handover;
+    use crate::test_platform::on_slint_thread;
+
+    /// The seam rig: the real adapter's null-platform mount (the
+    /// `first_frame_tests` spelling) — the extracted helper drives
+    /// the real adapter's models and the window's `TodayClipFacts`.
+    fn rig() -> crate::UiHandle {
+        let (state, signals, system, commands, requests_tx, _requests_rx, health) = handover();
+        crate::mount(
+            state,
+            signals,
+            system,
+            commands,
+            requests_tx,
+            crate::UiSettings::default(),
+            health,
+            crate::detached_audio_posture(),
+            None,
+        )
+        .expect("mount succeeds on the null platform")
+    }
+
+    /// #2120: a Done-section row's first report (a cache miss — the
+    /// born-done mount class) writes ITS OWN section's clip slot. The
+    /// four-section spelling wrote slot 4's sum into slot 3
+    /// (Upcoming) and left `e4` at 0.
+    #[test]
+    #[allow(clippy::float_cmp)] // the facts are f32 sums; exact reads
+    fn a_done_section_report_writes_slot_4_and_leaves_slot_3() {
+        on_slint_thread(|| {
+            let handle = rig();
+            let facts = handle.window().global::<crate::TodayClipFacts>();
+            let adapter = handle.test_adapter();
+            {
+                let mut a = adapter.borrow_mut();
+                a.models.today_section_row_ids[3] = vec![SharedString::from("upcoming-row")];
+                a.models.today_section_row_ids[4] = vec![
+                    SharedString::from("done-row"),
+                    SharedString::from("done-row-2"),
+                ];
+            }
+            apply_row_extent(
+                &mut adapter.borrow_mut().models,
+                &facts,
+                &SharedString::from("done-row"),
+                67.0,
+            );
+            assert_eq!(
+                facts.get_e4(),
+                67.0,
+                "the Done section's report lands in its own clip slot"
+            );
+            assert_eq!(facts.get_e3(), 0.0, "Upcoming's slot stays empty");
+            // A second Done row's report: the section sum accumulates
+            // into slot 4, slot 3 untouched.
+            apply_row_extent(
+                &mut adapter.borrow_mut().models,
+                &facts,
+                &SharedString::from("done-row-2"),
+                41.0,
+            );
+            assert_eq!(
+                facts.get_e4(),
+                108.0,
+                "the Done slot carries the section's summed extent"
+            );
+            assert_eq!(facts.get_e3(), 0.0, "Upcoming's slot still empty");
+        });
     }
 }
