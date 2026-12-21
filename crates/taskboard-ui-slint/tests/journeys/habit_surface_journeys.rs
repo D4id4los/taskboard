@@ -331,6 +331,38 @@ fn us2_s3_single_click_selects_only() {
     });
 }
 
+/// US-2/S4 (#2100): the editor opened on a stored habit paints the
+/// stored quota in the quota field's buffer — the a11y value seam
+/// (the echo oracle) reads the paint, not the label; the draft's
+/// "the editor opens showing the habit as it is" contract
+/// (`HabitEditDraft::from_habit`).
+#[test]
+fn us2_s4_stored_draft_paints_in_the_quota_field() {
+    let (_fixture, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    run(state, false, move |harness| {
+        us6_open_editor(harness);
+        let window = harness.handle.window();
+        harness.driver.advance_time(0);
+        assert_eq!(
+            window.get_habit_model().quota_count.as_str(),
+            "2",
+            "the draft carries the stored quota"
+        );
+        let field = harness
+            .driver
+            .find_by_label("Quota (completions per period)")
+            .filter(support::driver::Element::is_text_input)
+            .expect("the editor's quota field is addressable");
+        assert_eq!(
+            field.value().as_deref(),
+            Some("2"),
+            "the stored quota paints in the editor's quota field"
+        );
+    });
+}
+
 // -- US-3: the keyboard remainder (W-5/W-6/W-16) --------------------
 
 /// US-3/AC-1 (W-6, the walk regression leg): with tasks AND habits on

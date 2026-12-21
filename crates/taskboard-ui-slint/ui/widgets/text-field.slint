@@ -143,6 +143,22 @@ export component TextField inherits Rectangle {
     // reaching into the inner TextInput.
     out property <bool> field-focused: input.has-focus;
 
+    // The push re-seed (#2100/#2106): the DueEditor (r4 D25) /
+    // TimeField (r4 R-c) shape lifted into the primitive — the
+    // model's mirror wins whenever it differs from the field's
+    // buffer. While the user types, the adapter echoes the typed
+    // text back verbatim (single writer; the seams push in-seam), so
+    // the push is a no-op; a genuine model move (a grid pick, a
+    // draft re-derivation) rewrites the visible text. The mount seed
+    // in `init` stays the mount path: the first property evaluation
+    // is not a change (the D20 latch record), so this never
+    // double-writes at mount.
+    changed initial-text => {
+        if (input.text != root.initial-text) {
+            input.text = root.initial-text;
+        }
+    }
+
     // The clear affordance's one seam (round 3 D11): select-all +
     // delete, not Return — the buffer empties and the staged clear
     // rides `edited("")`.
