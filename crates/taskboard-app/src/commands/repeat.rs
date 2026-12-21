@@ -17,6 +17,7 @@ use taskboard_domain::{
     TaskChanges, WeekdaySet, next_live_after, next_occurrence,
 };
 
+use super::boot;
 use crate::cli::{MonthlyFlag, RepeatArgs, TasksCmd, WeekdaysFlag};
 use crate::commands::CommandError;
 use crate::commands::output::{
@@ -632,17 +633,14 @@ pub async fn repeat_command(
                 io,
                 config_path,
                 render_text_preview,
-                move |config, store| async move { preview(config, store, &task).await },
+                move |config, store| boot(async move { preview(config, store, &task).await }),
             )
             .await
         }
         invocation => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_repeat,
-                move |config, store| async move { repeat(config, store, invocation).await },
-            )
+            super::run_core(io, config_path, render_text_repeat, move |config, store| {
+                boot(async move { repeat(config, store, invocation).await })
+            })
             .await
         }
     }

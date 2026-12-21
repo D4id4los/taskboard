@@ -16,6 +16,7 @@ use taskboard_domain::{
     AppState, CommandOutcome, ReminderKind, ReminderOffset, ReminderRuleId, StateCommand, TaskId,
 };
 
+use super::boot;
 use crate::commands::CommandError;
 use crate::commands::output::{
     ReminderAddReceipt, ReminderClearReceipt, ReminderMuteReceipt, ReminderRemoveReceipt,
@@ -541,52 +542,39 @@ pub async fn remind_command(
 ) -> u8 {
     match invocation {
         RemindInvocation::List => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_list,
-                |config, store| async move { list(config, store).await },
-            )
+            super::run_core(io, config_path, render_text_list, |config, store| {
+                boot(async move { list(config, store).await })
+            })
             .await
         }
         RemindInvocation::Clear(task) => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_clear,
-                |config, store| async move { clear(config, store, &task).await },
-            )
+            super::run_core(io, config_path, render_text_clear, |config, store| {
+                boot(async move { clear(config, store, &task).await })
+            })
             .await
         }
         RemindInvocation::Remove { task, rule } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_remove,
-                move |config, store| async move { remove(config, store, &task, &rule).await },
-            )
+            super::run_core(io, config_path, render_text_remove, move |config, store| {
+                boot(async move { remove(config, store, &task, &rule).await })
+            })
             .await
         }
         RemindInvocation::Mute { task, muted } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_mute,
-                move |config, store| async move { mute(config, store, &task, muted).await },
-            )
+            super::run_core(io, config_path, render_text_mute, move |config, store| {
+                boot(async move { mute(config, store, &task, muted).await })
+            })
             .await
         }
         RemindInvocation::Add {
             task,
             before,
             insistence,
-        } => super::run_core(
-            io,
-            config_path,
-            render_text_add,
-            move |config, store| async move { add(config, store, &task, before, insistence).await },
-        )
-        .await,
+        } => {
+            super::run_core(io, config_path, render_text_add, move |config, store| {
+                boot(async move { add(config, store, &task, before, insistence).await })
+            })
+            .await
+        }
     }
 }
 

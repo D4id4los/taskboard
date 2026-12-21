@@ -21,6 +21,7 @@ use taskboard_domain::{
     AppState, CommandOutcome, DayCalendar, StateCommand, TimeEntryId, TrackingState,
 };
 
+use super::boot;
 use crate::cli::{ExportFormat, ExportWhat, TrackCmd};
 use crate::commands::output::{
     ExportRow, TrackAdjustReceipt, TrackDeleteReceipt, TrackEntryRow, TrackHabitEntryRow,
@@ -1758,44 +1759,36 @@ pub async fn track_command(
     match invocation {
         TrackInvocation::Status => {
             super::run_core(io, config_path, render_text_status, |config, store| {
-                let day = config.resolved_day_calendar();
-                let now = Utc::now();
-                async move { status(config, store, day, now).await }
+                boot(async move {
+                    let day = config.resolved_day_calendar();
+                    let now = Utc::now();
+                    status(config, store, day, now).await
+                })
             })
             .await
         }
-        TrackInvocation::List { task, since } => super::run_core(
-            io,
-            config_path,
-            render_text_list,
-            move |config, store| async move { list(config, store, task.as_deref(), since).await },
-        )
-        .await,
+        TrackInvocation::List { task, since } => {
+            super::run_core(io, config_path, render_text_list, move |config, store| {
+                boot(async move { list(config, store, task.as_deref(), since).await })
+            })
+            .await
+        }
         TrackInvocation::Stop => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_stop,
-                |config, store| async move { stop(config, store).await },
-            )
+            super::run_core(io, config_path, render_text_stop, |config, store| {
+                boot(async move { stop(config, store).await })
+            })
             .await
         }
         TrackInvocation::Start { task, kind } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_start,
-                move |config, store| async move { start(config, store, &task, kind).await },
-            )
+            super::run_core(io, config_path, render_text_start, move |config, store| {
+                boot(async move { start(config, store, &task, kind).await })
+            })
             .await
         }
         TrackInvocation::Log { task, mode, kind } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_log,
-                move |config, store| async move { log(config, store, &task, mode, kind).await },
-            )
+            super::run_core(io, config_path, render_text_log, move |config, store| {
+                boot(async move { log(config, store, &task, mode, kind).await })
+            })
             .await
         }
         TrackInvocation::Adjust {
@@ -1804,41 +1797,34 @@ pub async fn track_command(
             end,
             kind,
         } => {
+            super::run_core(io, config_path, render_text_adjust, move |config, store| {
+                boot(async move { adjust(config, store, &entry, start, end, kind).await })
+            })
+            .await
+        }
+        TrackInvocation::Delete { entry } => {
+            super::run_core(io, config_path, render_text_delete, move |config, store| {
+                boot(async move { delete(config, store, &entry).await })
+            })
+            .await
+        }
+        TrackInvocation::Reopen { entry } => {
+            super::run_core(io, config_path, render_text_reopen, move |config, store| {
+                boot(async move { reopen(config, store, &entry).await })
+            })
+            .await
+        }
+        TrackInvocation::RestoreFromJournal { from } => {
             super::run_core(
                 io,
                 config_path,
-                render_text_adjust,
-                move |config, store| async move {
-                    adjust(config, store, &entry, start, end, kind).await
+                render_text_restore,
+                move |config, store| {
+                    boot(async move { restore_from_journal(config, store, &from).await })
                 },
             )
             .await
         }
-        TrackInvocation::Delete { entry } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_delete,
-                move |config, store| async move { delete(config, store, &entry).await },
-            )
-            .await
-        }
-        TrackInvocation::Reopen { entry } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_reopen,
-                move |config, store| async move { reopen(config, store, &entry).await },
-            )
-            .await
-        }
-        TrackInvocation::RestoreFromJournal { from } => super::run_core(
-            io,
-            config_path,
-            render_text_restore,
-            move |config, store| async move { restore_from_journal(config, store, &from).await },
-        )
-        .await,
         TrackInvocation::Restore {
             entry,
             task,
@@ -1846,17 +1832,17 @@ pub async fn track_command(
             end,
             kind,
             id,
-        } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_restore,
-                move |config, store| async move {
-                    restore(config, store, entry, &task, start, end, kind, id).await
-                },
-            )
-            .await
-        }
+        } => super::run_core(
+            io,
+            config_path,
+            render_text_restore,
+            move |config, store| {
+                boot(
+                    async move { restore(config, store, entry, &task, start, end, kind, id).await },
+                )
+            },
+        )
+        .await,
     }
 }
 

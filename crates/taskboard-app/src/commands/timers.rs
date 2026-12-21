@@ -15,6 +15,7 @@ use chrono::{DateTime, Utc};
 use taskboard_domain::{AdhocAlarmId, AppState, CommandOutcome, StateCommand};
 use taskboard_ui_slint::presentation::{AlarmRow, alarm_window_rows};
 
+use super::boot;
 use crate::commands::CommandError;
 use crate::commands::output::{
     TimerAddReceipt, TimerCancelReceipt, TimerOccurrenceRow, TimerOccurrences, TimerRow, TimersList,
@@ -440,43 +441,33 @@ pub async fn timers_command(
 ) -> u8 {
     match invocation {
         TimersInvocation::List => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_list,
-                |config, store| async move { list(config, store).await },
-            )
+            super::run_core(io, config_path, render_text_list, |config, store| {
+                boot(async move { list(config, store).await })
+            })
             .await
         }
         TimersInvocation::Occurrences => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_occurrences,
-                |config, store| async move { occurrences(config, store).await },
-            )
+            super::run_core(io, config_path, render_text_occurrences, |config, store| {
+                boot(async move { occurrences(config, store).await })
+            })
             .await
         }
         TimersInvocation::Cancel(selector) => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_cancel,
-                move |config, store| async move { cancel(config, store, &selector).await },
-            )
+            super::run_core(io, config_path, render_text_cancel, move |config, store| {
+                boot(async move { cancel(config, store, &selector).await })
+            })
             .await
         }
         TimersInvocation::Add {
             label,
             when,
             insistence,
-        } => super::run_core(
-            io,
-            config_path,
-            render_text_add,
-            move |config, store| async move { add(config, store, &label, when, insistence).await },
-        )
-        .await,
+        } => {
+            super::run_core(io, config_path, render_text_add, move |config, store| {
+                boot(async move { add(config, store, &label, when, insistence).await })
+            })
+            .await
+        }
     }
 }
 

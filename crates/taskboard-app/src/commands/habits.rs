@@ -19,6 +19,7 @@ use taskboard_domain::{
     StateCommand, WindowStart, habit_streak_unioned,
 };
 
+use super::boot;
 use crate::cli::DayEdit;
 
 use crate::cli::{AnchorEdit, HabitsCmd, SeamEdit};
@@ -1268,12 +1269,9 @@ pub async fn habits_command(
     config_path: Option<PathBuf>,
     invocation: HabitsInvocation,
 ) -> u8 {
-    crate::commands::run_core(
-        io,
-        config_path,
-        render_text,
-        move |config, store| async move { run(config, store, invocation).await },
-    )
+    crate::commands::run_core(io, config_path, render_text, move |config, store| {
+        boot(async move { run(config, store, invocation).await })
+    })
     .await
 }
 
