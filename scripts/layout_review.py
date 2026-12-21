@@ -55,6 +55,7 @@ are conversion-free.
 from __future__ import annotations
 
 import argparse
+import random
 import sys
 import tempfile
 import tomllib
@@ -928,38 +929,55 @@ def classify_glyphs(components: list[tuple[int, int, int, int]], scale: float) -
 
 
 def group_lines(glyphs: list[tuple[int, int, int, int]], scale: float) -> list:
-    """Merge glyph clusters into text lines: vertical centres within
-    LINE_CENTRE_TOL_FRACTION of the taller member's height AND horizontal
-    gap within LINE_X_GAP_LOGICAL (× scale). Returns one box per line:
-    (x0, y0, x1, y1, member_count)."""
+    """Merge glyph clusters into text lines: two glyphs join when their
+    vertical centres differ by at most LINE_CENTRE_TOL_FRACTION of the
+    taller member's height AND their horizontal gap is within
+    LINE_X_GAP_LOGICAL (× scale); a line is a connected component of that
+    relation — union-find over the transitive closure (#1913). The greedy
+    first-match pass this replaces was non-transitive (P(A,B) ∧ P(B,C)
+    could hold while P(A,C) failed: the centre tolerance uses the taller
+    member, so a tall↔short pair can pass where two shorts fail) and
+    order-sensitive under the (y0, x0) processing order. Returns one box
+    per line: (x0, y0, x1, y1, member_count), in (y0, x0) order of the
+    merged boxes — the same total order the previous output list
+    followed."""
     xgap = LINE_X_GAP_LOGICAL * scale
-    lines: list[list[tuple[int, int, int, int]]] = []
-    for g in sorted(glyphs, key=lambda c: (c[1], c[0])):
-        merged = False
-        for line in lines:
-            ly0 = min(c[1] for c in line)
-            ly1 = max(c[3] for c in line)
-            lx0 = min(c[0] for c in line)
-            lx1 = max(c[2] for c in line)
-            taller = max(g[3] - g[1] + 1, ly1 - ly0 + 1)
-            centres = abs((g[1] + g[3]) / 2 - (ly0 + ly1) / 2)
-            gap = max(g[0] - lx1, lx0 - g[2], 0)
+    sweep = sorted(glyphs, key=lambda c: c[0])
+    parent = list(range(len(sweep)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]  # path halving
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(sweep):
+        for j in range(i + 1, len(sweep)):
+            b = sweep[j]
+            if b[0] - a[2] > xgap:
+                break  # every later glyph starts even farther right of a
+            taller = max(a[3] - a[1] + 1, b[3] - b[1] + 1)
+            centres = abs((a[1] + a[3]) / 2 - (b[1] + b[3]) / 2)
+            gap = max(b[0] - a[2], a[0] - b[2], 0)
             if centres <= LINE_CENTRE_TOL_FRACTION * taller and gap <= xgap:
-                line.append(g)
-                merged = True
-                break
-        if not merged:
-            lines.append([g])
-    return [
+                ri, rj = find(i), find(j)
+                if ri != rj:
+                    parent[rj] = ri
+
+    comps: dict[int, list[tuple[int, int, int, int]]] = {}
+    for i, g in enumerate(sweep):
+        comps.setdefault(find(i), []).append(g)
+    boxes = [
         (
-            min(c[0] for c in line),
-            min(c[1] for c in line),
-            max(c[2] for c in line),
-            max(c[3] for c in line),
-            len(line),
+            min(c[0] for c in members),
+            min(c[1] for c in members),
+            max(c[2] for c in members),
+            max(c[3] for c in members),
+            len(members),
         )
-        for line in lines
+        for members in comps.values()
     ]
+    return sorted(boxes, key=lambda b: (b[1], b[0], b[2], b[3]))
 
 
 def detect_t1(
@@ -2183,6 +2201,52 @@ def self_test() -> bool:
     # judged at scale 2.0 → same logical ems, no finding
     fs = [f for f in findings_of(t1_fixture(14, s=2), 2.0) if f["invariant"] == "T1"]
     check("T1 scale pin (compliant fixture at scale 2.0) → no T1 finding", not fs)
+
+    # --- T1 line grouping (#1913): group_lines must be transitive -----------
+    # The 10-glyph "Standalone" word shape: the ascenders (S/t/d/l, y0 89)
+    # sort before the x-height glyphs (y0 91), and the greedy first-match
+    # pass strands members whose line box has not grown yet — 3 lines today.
+    word_glyphs = [
+        (0, 89, 6, 100),  # S
+        (9, 89, 14, 100),  # t
+        (18, 91, 24, 100),  # a
+        (27, 91, 33, 100),  # n
+        (36, 89, 42, 100),  # d
+        (45, 91, 51, 100),  # a
+        (54, 91, 60, 100),  # n
+        (63, 89, 69, 100),  # d
+        (72, 89, 74, 100),  # l
+        (77, 91, 83, 100),  # e
+    ]
+    check(
+        "group_lines is transitive: the ascender-ordered word shape merges into one line (#1913)",
+        len(group_lines(word_glyphs, 1.0)) == 1,
+    )
+
+    # The ordered-triple pin: P(B,C) and P(A,C) hold while P(A,B) fails —
+    # the pairwise predicate is non-transitive, so only the relation's
+    # transitive closure groups all three. Under (y0, x0) order B sorts
+    # before C, the exact greedy trap.
+    triple_glyphs = [(0, 0, 1, 13), (10, 3, 11, 9), (5, 4, 6, 10)]
+    check(
+        "group_lines ignores processing order (the ordered-triple non-transitivity pin, #1913)",
+        len(group_lines(triple_glyphs, 1.0)) == 1,
+    )
+
+    # The contract the two RED pins restore: the grouping is the closure of
+    # a symmetric relation, so the output is independent of the input order
+    # (green before and after — it pins that the fix does not regress it).
+    base = group_lines(word_glyphs, 1.0)
+    shuffled = list(word_glyphs)
+    rng = random.Random(7)
+    results = []
+    for _ in range(5):
+        rng.shuffle(shuffled)
+        results.append(group_lines(shuffled, 1.0))
+    check(
+        "group_lines output is input-order independent",
+        all(r == base for r in results),
+    )
 
     # --- Q1 WCAG contrast floor ---------------------------------------------
     # known-answer pins (mirror token_tests.rs wcag_math_is_sanity_anchored)
