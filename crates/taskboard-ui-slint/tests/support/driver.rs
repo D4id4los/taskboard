@@ -436,9 +436,13 @@ impl JourneyDriver for SlintDriver {
 
     fn find_all_by_id(&self, id: &str) -> Vec<Element> {
         let window = self.window();
+        // `from_root` already matches all descendants (one
+        // `MatchDescendants` instruction, backend `search_api.rs`);
+        // the stacked second call this fn carried until #1838 visited
+        // every node once per ancestor (the #373 11x lesson's true
+        // mechanism).
         dedupe_instances(
             ElementQuery::from_root(&window)
-                .match_descendants()
                 .match_id(id)
                 .find_all()
                 .into_iter()
@@ -539,14 +543,20 @@ pub fn all_elements_on<C: slint::ComponentHandle>(component: &C) -> Vec<Element>
 }
 
 /// Collapses the testing backend's element-query traversal
-/// duplicates to one `Element` per real instance. The backend's
-/// `visit_descendants` yields the same node once per multi-element
-/// ancestor it is reached through (the #373 instrument lesson: an
-/// id query over a deep tree reported an 11x multiplicity the
-/// repeater — `ops.len()` — did not have), so identity is taken
-/// from the node's own geometry: duplicates of one instance read
-/// back exactly equal positions and sizes; distinct list
-/// delegates never overlap. (2026-11-24, round-6 A1: the
+/// duplicates to one `Element` per real instance. The multiplicity
+/// it once masked (the #373 instrument lesson: an id query over a
+/// deep tree reported an 11x multiplicity the repeater —
+/// `ops.len()` — did not have) was the id query's own stacked
+/// descendants instruction (`from_root` already seeds one
+/// `MatchDescendants`; the chained second re-walked every node once
+/// per strict ancestor — measured in #1838: 52 raw query hits for
+/// the detail view's 4 cell instances), not the backend's walk: the
+/// per-position traversal (`i-slint-core`'s `item_tree.rs` visits
+/// each item once per unique tree position) yields each element
+/// once. Identity is still taken from the node's own geometry:
+/// duplicates of one instance read back exactly equal positions and
+/// sizes; distinct list delegates never overlap. (2026-11-24,
+/// round-6 A1: the
 /// "distinct delegates never overlap" assumption is now a REAL
 /// invariant — the today sections' viewports are declaratively
 /// content-sized (#1310/#1304), and the today geometry probes
@@ -989,6 +999,109 @@ mod tests {
                     "the bundled JetBrains Mono face must be registered in the shared collection"
                 );
             },
+        );
+    }
+
+    /// #1838's behavioural pin: `find_all_by_id` reports ONE entry
+    /// per real instance. The count 4 is the task-detail cell
+    /// grammar's pinned fact (`board_basics_and_geometry_journeys.rs`
+    /// asserts the same 4 through position-deduped spots), borrowed
+    /// here as the fixture's known truth; the test's SUBJECT is the
+    /// driver, so a grammar change to 5 cells fails this test loudly
+    /// and is re-derived then. The staging is the journey harness's
+    /// own (`run_journey` + `press` — the keymap stroke path the
+    /// journey's fact is pinned against; raw `dispatch_action` does
+    /// not drive the focus engine, measured in #1838's staging round:
+    /// the view precondition read Today, never `TaskDetail`). GREEN by
+    /// construction before and after the #1838 query fix
+    /// (`dedupe_instances` masks the traversal multiplicity) — a
+    /// characterization guard at the Slint-upgrade boundary
+    /// (`docs/testing_strategy.org` §7); the census
+    /// (`the_slintdriver_id_query_is_single_descendants`) is the
+    /// RED-first leg.
+    #[test]
+    fn find_all_by_id_reports_one_entry_per_instance() {
+        let (_fixture, state) = crate::support::fixture::golden_state();
+        crate::support::harness::run_journey(state, move |harness| {
+            // The board_basics task-detail staging
+            // (`board_basics_and_geometry_journeys.rs`): the regular
+            // width, NavFocusDown, TaskEdit, one mock pass — the
+            // detail view's four closed cells.
+            harness.driver.set_window_size(1000, 900);
+            harness.press(taskboard_ui_slint::actions::ActionId::NavFocusDown);
+            harness.press(taskboard_ui_slint::actions::ActionId::TaskEdit);
+            harness.driver.advance_time(0);
+            assert_eq!(
+                harness.handle.window().get_current_view(),
+                taskboard_ui_slint::View::TaskDetail,
+                "the board_basics staging reached the task detail"
+            );
+            let spots: Vec<(f32, f32)> = harness
+                .driver
+                .find_all_by_id("LabeledValueRow::cell-touch")
+                .iter()
+                .map(|el| {
+                    let p = el.absolute_position();
+                    (p.x, p.y)
+                })
+                .collect();
+            assert_eq!(
+                spots.len(),
+                4,
+                "the id query reports one entry per instance"
+            );
+            let mut distinct = spots.clone();
+            distinct.sort_by(|a, b| a.partial_cmp(b).expect("no NaN positions"));
+            distinct.dedup();
+            assert_eq!(
+                distinct.len(),
+                spots.len(),
+                "the reported instances sit at pairwise-distinct positions"
+            );
+        });
+    }
+
+    /// #1838's structural pin: the `find_all_by_id` impl body carries
+    /// ONE descendants instruction — `from_root` already seeds
+    /// `MatchDescendants` (backend `search_api.rs`), so the stacked
+    /// second `.match_descendants()` this fn carried until #1838
+    /// re-walked every node once per strict ancestor (the
+    /// ancestor-depth duplication; the #373 11x lesson's true
+    /// mechanism). The marker carries the trailing ` {` so the trait
+    /// declaration — which ends in `;` — never matches; the body scan
+    /// is brace-balanced (the inventory's `block_after` shape).
+    /// Self-scan of the file's own text is the `harness_selftest`
+    /// precedent; file-read only — no platform init, so the scan runs
+    /// once per declaring binary.
+    #[test]
+    fn the_slintdriver_id_query_is_single_descendants() {
+        let source = std::fs::read_to_string(format!(
+            "{}/tests/support/driver.rs",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("the driver source reads");
+        let marker = "fn find_all_by_id(&self, id: &str) -> Vec<Element> {";
+        let start = source
+            .find(marker)
+            .expect("the find_all_by_id impl body is present");
+        let body = &source[start + marker.len()..];
+        let mut depth = 1usize;
+        let end = body
+            .char_indices()
+            .find(|(_, ch)| {
+                match ch {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .map(|(i, _)| i)
+            .expect("the impl body's braces balance");
+        assert!(
+            !body[..end].contains(".match_descendants()"),
+            "the id query's chain carries no stacked descendants match \
+             (from_root already matches all descendants)"
         );
     }
 }
