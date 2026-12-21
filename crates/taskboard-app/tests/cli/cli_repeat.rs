@@ -21,8 +21,8 @@ use taskboard_domain::{EveryDays, EveryWeeks, MonthlyAnchor, OccurrenceCount};
 use crate::common;
 
 use common::{
-    booted_app, disk_config, error_envelope, forbidden_store, one_json_line, session_pair,
-    standalone_config, tempdir, vec_io,
+    booted_app, disk_config, error_envelope, forbidden_store, one_json_line, parse_cli,
+    session_pair, standalone_config, tempdir, vec_io,
 };
 
 /// Seeds board → stack → task through one-shot verbs (each test gets a
@@ -1237,14 +1237,6 @@ fn repeat_render_arity_and_distinguishment() {
 }
 
 // ---- the recur preview (US-3, chunk 2 of the read-only twins) ----
-
-/// Parses one `taskboard …` argv through the real clap surface.
-fn parse_cli(argv: &[&str]) -> Command {
-    let mut cmdline = vec!["taskboard"];
-    cmdline.extend_from_slice(argv);
-    let cli = Cli::try_parse_from(&cmdline).expect("the argv parses");
-    cli.command.expect("the argv selects a subcommand")
-}
 
 /// The `tasks show` projection's rule object over a fresh boot — the
 /// stored-state read the unchanged-state legs compare against.
