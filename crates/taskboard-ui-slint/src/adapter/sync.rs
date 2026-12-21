@@ -2321,6 +2321,11 @@ impl Adapter {
         // The habit quota popover's mirror (#1744): self-healing pull from the
         // live window flag at every intercept and mutation.
         self.shell.habit_quota = window.get_habits_quota_open();
+        // The timer setter popover's mirror (#2111, operator ruling
+        // 2026-12-21 option B): the same self-healing pull — no
+        // explicit drop in `disarm_timer_setter`; the next chain build
+        // after any close path reads the dropped flag here.
+        self.shell.timer_setter = window.get_timer_setter_open();
         // The full habit editor's mirror (#1780): the `habit_history`
         // mirror's exact twin — the variant is mounted exactly while
         // the TaskDetail root seats a habit subject.

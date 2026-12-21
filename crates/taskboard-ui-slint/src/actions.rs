@@ -84,6 +84,14 @@ pub enum ContextId {
     /// `AnchoredOverlayHost`; raw Escape / Emacs `Ctrl+g` dismisses cleanly
     /// while underlying Today bindings stay masked.
     HabitQuota,
+    /// The timer setter popover (#2111, operator ruling 2026-12-21
+    /// option B): a total mask like `HabitQuota` — the modal context
+    /// while `timer-setter-open` is armed on the anchored host; the
+    /// panel is presentation state, so its dismissal stays the
+    /// pre-resolver doorway arm (`keyscope::timer_setter_dismisses`)
+    /// and the head binds nothing — every stroke the panel's own
+    /// arms/stops do not claim starves behind the mask.
+    TimerSetter,
     /// The full habit editor (#1780): a total mask like `HabitHistory` —
     /// the modal context while the habit variant mounts as the
     /// `TaskDetail` root (`subject_habit` holds); raw Escape / Emacs
@@ -164,6 +172,7 @@ impl ContextId {
             Self::ExportDialog => "export-dialog",
             Self::HabitHistory => "habit-history",
             Self::HabitQuota => "habit-quota",
+            Self::TimerSetter => "timer-setter",
             Self::HabitEditor => "habit-editor",
             Self::BoardColorPick => "board-color-pick",
             Self::UndoPicker => "undo-picker",

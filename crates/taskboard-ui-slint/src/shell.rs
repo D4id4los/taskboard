@@ -88,6 +88,13 @@ pub struct KeymapShell {
     /// `[HabitQuota, ViInsert, Global]` and masks underlying Today bindings
     /// while the popover is mounted.
     pub habit_quota: bool,
+    /// The timer setter popover is open (#2111, operator ruling
+    /// 2026-12-21 option B): mirrors `window.get_timer_setter_open()`
+    /// (the self-healing pull, the quota mirror's twin) so the scope
+    /// stack flips to `[TimerSetter, ViInsert, Global]` and the zero-row
+    /// head masks every stroke the panel's own arms/stops do not claim
+    /// while the popover holds.
+    pub timer_setter: bool,
     /// The full habit editor is mounted (#1780): mirrors
     /// `view == TaskDetail && subject_habit().is_some()` so the scope
     /// stack flips to `[HabitEditor, ViInsert, Global]` and the editor's
