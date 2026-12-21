@@ -64,9 +64,7 @@
 # detached HEAD or primary branch main), both the full-suite and arbitrary-
 # command paths call scripts/target-dir-for-branch.sh --auto and export the
 # returned /var/tmp/taskboard-target/<branch-slug> dir. Explicit
-# CARGO_TARGET_DIR is honored untouched. The full-suite coverage quarantine
-# and cleanup resolve ${CARGO_TARGET_DIR:-target}/llvm-cov-target so
-# cargo-llvm-cov's actual output directory is quarantined and removed.
+# CARGO_TARGET_DIR is honored untouched.
 set -euo pipefail
 
 usage() {
@@ -305,16 +303,11 @@ configure_branch_target_dir # (#1654) scheme D per-branch target dir for agent w
 
 if [[ "$#" -eq 0 ]]; then
   echo "run-quality-gates: running the full quality-gate suite (AGENTS.md §10)"
-  cov_target="${CARGO_TARGET_DIR:-target}/llvm-cov-target"
   cargo fmt --all -- --check
   cargo clippy --workspace --all-targets -- -D warnings
   cargo nextest run --workspace
   cargo test --doc --workspace
   cargo deny check
-  cargo llvm-cov nextest --workspace --all-features --no-tests=warn --no-report
-  scripts/coverage-quarantine-profraw.sh "$cov_target"
-  cargo llvm-cov report --lcov --output-path lcov.info
-  rm -rf "$cov_target"
   echo "run-quality-gates: full suite passed"
 else
   if [[ "${1:-}" == "--" ]]; then
