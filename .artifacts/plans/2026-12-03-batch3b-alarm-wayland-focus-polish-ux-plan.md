@@ -485,7 +485,7 @@ flowchart TD
 | W-20 | crates/taskboard-ui-slint/ui/views/task-view.slint | the editor's Save affordance | habit-save-clicked | the standing sparse UpdateHabit close (unchanged; the contrast leg) | — | StateCommand::UpdateHabit | — | US-60/S4 | batch3b_alarm_wayland_focus_polish_journeys.rs::us60_s4_save_path_unregressed |
 | W-21 | crates/taskboard-ui-slint/ui/views/task-view.slint | the importance Dropdown | — | the adapter's open gate arms the open and bumps the staging counter; the counter mirror invokes the field's open-requested arms (the DropdownLadder counter idiom) | — | — | — | US-61/S1 | batch3b_alarm_wayland_focus_polish_journeys.rs::us61_s1_staged_open_opens_the_flyout_headless |
 | W-22 | crates/taskboard-ui-slint/ui/views/task-view.slint | the priority flyout rows | priority-slot-clicked | the standing commit seam; the close counter delivers the close edge | — | — | — | US-61/S2 | batch3b_alarm_wayland_focus_polish_journeys.rs::us61_s2_pick_commits_and_closes |
-| W-23 | crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs | the R2b doc record | — | — (documentation only: the record names the SegmentedControl fact and the stageable flyout) | — | — | — | US-61/S3 | — |
+| W-23 | crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs | the R2b doc record | — | — (documentation only: the record names the SegmentedControl fact and the stageable flyout) | — | — | — | US-61/S3 | golden_visuals.rs::the_recur_detach_strip_golden_holds |
 | W-24 | crates/taskboard-ui-slint/src/adapter/walk.rs | the leaving settle's close shot | — | `settle_flows_on_leaving` bumps the close counter through the shared bump helper when a picker was actually open; the refresh pass's subject-death guard and the labels-open arm take-and-guard the same edge (a plain pass never moves the counter) | — | — | — | US-61/S4 | batch3b_alarm_wayland_focus_polish_journeys.rs::us61_s4_leaving_the_view_closes_through_the_counter_and_plain_passes_stay_silent |
 
 Steps W-12 (US-58/S2) and W-23 (US-61/S3) are display-only /
@@ -493,7 +493,11 @@ documentation steps carrying no runtime surface:
 
   waive-unnominated: US-58/S2: display-only fact row, no runtime surface; the row's existence is US-58/S1's evidence
 
-  waive-unnominated: US-61/S3: documentation-only record correction, no runtime surface to exercise
+  bound-test: US-61/S3 -> crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs::the_recur_detach_strip_golden_holds
+  (AMENDED 2026-12-21, #2063: the m1b plan's `us61_s3_status_panel_reports_the_audio_posture`
+  fn shares the us61 band, so the bare-token ambient scan finds one candidate and the
+  waiver can no longer fire (waivers sit below ambient hits, docs/ux_planning.org §2.3);
+  the step binds to the fn whose doc comment IS the R2b record the step cites.)
 
 Rows with `—` in Commands are presentation, observation, or staging
 wiring: no `StateCommand` exists anywhere in the batch except the
