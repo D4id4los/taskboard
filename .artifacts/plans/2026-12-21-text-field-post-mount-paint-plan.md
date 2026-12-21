@@ -654,6 +654,15 @@ mount in the habit-surface plan — the leg-1 evidence ADDS the
 display half; the track-form grid pick — leg 2). BLOCKER/MAJOR
 findings fixed on the branch; MINOR become backlog issues.
 
+> **Stage-2 correction (2026-12-21, chunk implementation):** the
+> habit-family gate line above mis-records the exit code. The counts
+> are correct and re-produced byte-identical (checks: 103, FOUND: 92,
+> MISSING: 8, ...), but `--gate` exits **1** whenever any row is
+> MISSING — `scripts/ux-coverage.sh`'s own documented law (line 84,
+> unchanged since d10ee3118, 2026-12-02). MISSING 8 is the recorded
+> steady state, so the chunk's steady exit for this gate is 1, not 0;
+> the time-storage gate is exit 0 and byte-identical as recorded.
+
 ## 8. Sibling overlap and cut order
 
 - **PR #2103** (`test/ui-golden-coverage-batch`): goldens + atlas
