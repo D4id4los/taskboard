@@ -1760,6 +1760,10 @@ impl crate::UiHandle {
                 | ContextId::RecurEditor
                 | ContextId::HabitHistory
                 | ContextId::HabitQuota
+                // The timer setter's mask (#2111, the quota's twin): a
+                // non-routable mask context — the panel is presentation
+                // state; no view derive rides it.
+                | ContextId::TimerSetter
                 | ContextId::HabitEditor
                 | ContextId::BoardColorPick
                 | ContextId::UndoPicker

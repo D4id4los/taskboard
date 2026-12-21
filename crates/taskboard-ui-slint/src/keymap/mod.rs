@@ -1767,6 +1767,11 @@ mod tests {
                     // The habit quota popover (#1744): non-flow modal
                     // masking like `ExportDialog` / `HabitHistory`.
                     ContextId::HabitQuota,
+                    // The timer setter popover (#2111, operator ruling
+                    // 2026-12-21 option B): non-flow modal masking
+                    // like `HabitQuota` — while the panel holds, no
+                    // key reaches the view beneath it.
+                    ContextId::TimerSetter,
                     // The full habit editor (#1780): non-flow modal
                     // masking like `HabitHistory` / `HabitQuota`.
                     ContextId::HabitEditor,

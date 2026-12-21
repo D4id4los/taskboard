@@ -545,32 +545,29 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          AppMenu, so the menu row that lists the picker never arms \
          over the dialog); no route exists",
     ),
-    // The chord route over the SETTER (the stage-3 review's sweep
-    // revision): the setter arms no masking key head at all, so the
-    // same Global chords resolve over the plain view chain — and no
-    // takeover arm closes the setter. The two rows below are the
-    // pinned instances; EVERY Global-bound opener rides the same
-    // route (export dialog, palette, the flow chords — each a newer
-    // overlay over the armed setter), the full enumeration owned by
-    // the implementation plan's B3 UNVERIFIED row.
+    // The chord route over the SETTER (re-verdicted by the 2026-12-21
+    // #2111 option-B ruling): the setter arms the `TimerSetter` total
+    // mask, so the same Global chords CANNOT resolve over it — the
+    // quota's own truncation shape, one popover later. The B3-era
+    // ExclusiveByAdapter settle rows (written while the setter armed
+    // no mask) are retired with the masklessness they described; the
+    // rows below pin the mask face.
     (
         "timer-setter",
         "menu-host",
-        "ExclusiveByAdapter",
-        "chunk B3 (the modality rule): AppMenu's Global chord resolves \
-         over the mask-less setter, and the OpenMenu takeover's \
-         settle_sibling_popovers disarms the setter BEFORE the menu \
-         mounts — the stack the stage-A sweep recorded no longer \
-         exists (the journey us4_s2 pins the close)",
+        "ExclusiveByMask",
+        "the setter's arming head TimerSetter is a total mask (#2111 \
+         option B; presets' masks list; visible_chain truncates to \
+         [TimerSetter]) — AppMenu's Global chord never resolves; the \
+         pointer route eats the anchor click (the setter's underlay)",
     ),
     (
         "timer-setter",
         "undo-picker",
-        "ExclusiveByAdapter",
-        "chunk B3: AppUndoBranches' Global chord resolves over the \
-         mask-less setter, and the UndoBranchesOpen takeover's \
-         settle_sibling_popovers disarms the setter before the picker \
-         mounts (the journey us4_s2 pins the close)",
+        "ExclusiveByMask",
+        "the same total-mask truncation (#2111 option B) blocks \
+         AppUndoBranches; the picker's only opener is the chord, so no \
+         route exists",
     ),
     // The exclusivity row (the stage-3 revision's re-verdict): the
     // direct opener route is exclusive, but the menu-over-armed-
@@ -587,8 +584,9 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          closes the setter — the us4_s1 journey pins both arms). \
          The direct pointer route stays underlay-exclusive, and the \
          stage-A interposed route (the menu over the armed setter \
-         listing the quota row) is retired with the timer-setter + \
-         menu-host row above",
+         listing the quota row) is retired by the SETTER's own mask \
+         now (the timer-setter + menu-host row above re-verdicted \
+         ExclusiveByMask by the #2111 option-B ruling)",
     ),
     // The modality rule's pairwise arms B3 adds (no stage-A row: the
     // direct openers are pointer-exclusive and neither popover arms a
@@ -2032,31 +2030,35 @@ fn the_independent_popover_openers_cross_close_their_siblings() {
 }
 
 /// The chord-route rows' settled basis (the stage-3 review's sweep
-/// revision). The SETTER arms no masking key head — the
-/// `TimerSetter` context token exists nowhere in the scope stack's
-/// inputs (`actions.rs`'s `ContextId` enum, `shell.rs`'s arming
-/// facts, `keyscope.rs`'s mask arms) — so the Global-bound menu and
-/// undo-picker chords resolve over the armed setter. The QUOTA arms
-/// a TOTAL mask — `ContextId::HabitQuota` sits in every preset's
-/// masks list, so `Keymap::visible_chain` (the resolution walk,
-/// D11/D12, pinned at the keymap layer) truncates the chain at it
-/// and the same chords never resolve over the quota. Both presets
-/// bind the chords in the `Global` context. Together with the
-/// opener cross-close scan above, this is the routes' structural
-/// record; chunk B3's closes-the-other settle converts the setter
-/// rows to `ExclusiveByAdapter` (the scan above is its flipped form).
+/// revision, RE-PINNED by the 2026-12-21 #2111 option-B ruling).
+/// The SETTER now arms a TOTAL mask: the `TimerSetter` context
+/// token joins `actions.rs`'s `ContextId` enum, `shell.rs`'s arming
+/// facts, `keyscope.rs`'s mask arms, and every preset's masks list —
+/// `Keymap::visible_chain` (the resolution walk, D11/D12, pinned at
+/// the keymap layer) truncates at it and the Global-bound menu and
+/// undo-picker chords NEVER resolve over the armed setter (the
+/// quota's posture; the Decision-27-era "arms no masking key head"
+/// record this scan replaced is the ruling's supersession, its
+/// settle rows keeping the direct-route faces). The QUOTA arms the
+/// same TOTAL mask — `ContextId::HabitQuota` sits in every preset's
+/// masks list, so the same truncation blocks the chords over it.
+/// Both presets bind the chords in the `Global` context (the route
+/// the truncation retires).
 #[test]
-fn the_setter_arms_no_key_mask_so_the_global_chords_resolve() {
-    // No TimerSetter context variant, no shell arming fact, no
-    // keyscope mask arm: the scope stack over the armed setter is
-    // the plain view chain, whose tail keeps Global.
-    for file in ["actions.rs", "shell.rs", "keyscope.rs"] {
+fn the_setter_arms_its_total_mask_so_the_global_chords_starve() {
+    // The setter's mask arming: the context variant (actions), the
+    // shell mirror fact, and the keyscope scope arm all carry their
+    // token (the scanner blanks comments — the code tokens count).
+    for (file, token) in [
+        ("actions.rs", "TimerSetter"),
+        ("shell.rs", "timer_setter"),
+        ("keyscope.rs", "timer_setter"),
+    ] {
         let src = blanked_rust(file);
-        assert_eq!(
-            count(&src, "TimerSetter"),
-            0,
-            "{file} carries no TimerSetter context token (the setter \
-             arms no masking key head)"
+        assert!(
+            count(&src, token) > 0,
+            "{file} carries the {token} token (the setter arms its \
+             total mask — the #2111 option-B ruling)"
         );
     }
     // The presets bind both chords in the Global context (the route
@@ -2075,19 +2077,21 @@ fn the_setter_arms_no_key_mask_so_the_global_chords_resolve() {
              chord resolves over any chain that retains Global)"
         );
     }
-    // The quota's arming head is a total mask (the truncation's
-    // input: the visible chain stops at it, so the Global tail never
-    // resolves while the quota is armed).
+    // The quota's and the setter's arming heads are total masks (the
+    // truncation's input: the visible chain stops at them, so the
+    // Global tail never resolves while either is armed).
     let masks_at = presets
         .text
         .find("fn masks")
         .expect("the presets' masks list exists");
     let masks_body = block_after(&presets, masks_at);
-    assert!(
-        presets.text[masks_body.0..masks_body.1].contains("ContextId::HabitQuota"),
-        "the presets' masks list carries ContextId::HabitQuota (the \
-         quota popover's arming head is a total mask)"
-    );
+    for context in ["ContextId::HabitQuota", "ContextId::TimerSetter"] {
+        assert!(
+            presets.text[masks_body.0..masks_body.1].contains(context),
+            "the presets' masks list carries {context} (the arming \
+             head is a total mask)"
+        );
+    }
 }
 
 /// The Decision 27 dialog rows' basis (#1825): the export and

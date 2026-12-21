@@ -271,6 +271,20 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
             ContextId::Global,
         ];
     }
+    if shell.timer_setter {
+        // The timer setter popover's mask (#2111, operator ruling
+        // 2026-12-21 option B — the `habit_quota` twin): while the
+        // panel holds, NO key resolves against the view beneath it —
+        // the head binds nothing, so every stroke the panel's own
+        // arms/stops do not claim starves behind the mask, and the
+        // Global chords (menu, undo-picker, history, row menu, the vi
+        // view flips) are inert until the doorway Escape dismisses it.
+        return vec![
+            ContextId::TimerSetter,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ];
+    }
     if shell.habit_editor {
         // The full habit editor's mask (#1780): the mounted variant's
         // modal context (the `habit_history`/`export_dialog` shape) —
@@ -1479,6 +1493,25 @@ mod tests {
             scope_stack(&i),
             vec![
                 ContextId::HabitQuota,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    #[test]
+    fn timer_setter_arms_its_masking_scope_head() {
+        let shell = KeymapShell {
+            timer_setter: true,
+            view: Some(ContextId::Today),
+            ..KeymapShell::default()
+        };
+        let no_flow = Flow::None;
+        let i = inputs(&shell, &no_flow, false, false);
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::TimerSetter,
                 ContextId::ViInsert,
                 ContextId::Global,
             ]

@@ -128,6 +128,12 @@ impl Preset {
             ContextId::ExportDialog,
             ContextId::HabitHistory,
             ContextId::HabitQuota,
+            // The timer setter popover (#2111, operator ruling
+            // 2026-12-21 option B): a total mask like `HabitQuota` —
+            // while the panel holds, no key reaches the view beneath
+            // it; the panel's own keys ride the pre-resolver arms and
+            // the focused stops' raw-key halves.
+            ContextId::TimerSetter,
             // The full habit editor (#1780): a total mask like
             // `HabitHistory` — while the variant mounts as the
             // TaskDetail root, the editor's own dismiss binding heads

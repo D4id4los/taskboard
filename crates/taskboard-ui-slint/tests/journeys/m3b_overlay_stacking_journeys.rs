@@ -1373,6 +1373,90 @@ fn us4_s1_setter_commit_dispatch_returns_the_keyboard() {
     });
 }
 
+/// US-4/S2 (operator ruling 2026-12-21, #2111 option B): while the
+/// timer setter holds, NO key resolves against the view beneath it —
+/// the panel takes the keyboard over completely, as the quota already
+/// does. The bare Return that today opens the walked habit's editor
+/// UNDERNEATH the open panel (the #2111 measurement's DIAG2111R face)
+/// must be inert: the drained command lane stays empty, the view
+/// identity never flips, the panel stays armed.
+#[test]
+fn us4_s2_bare_return_over_the_armed_setter_never_opens_the_beneath_editor() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // The measurement's exact recipe: the walk cursor seats on the
+        // habit row, the native walk reaches the header button, and the
+        // census activation opens the panel (the keyboard open is the
+        // issue's prescribed setup).
+        harness.press(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        tab_to(harness, "Set a timer");
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_timer_setter_open());
+
+        // The beneath-facing stroke: inert under the mask.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "the bare Return never opens the walked habit's editor \
+             beneath the open setter"
+        );
+        assert!(
+            harness.handle.window().get_timer_setter_open(),
+            "the setter stays armed (the stroke did not dismiss it)"
+        );
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2111 option B): the Space
+/// twin — the bare Space that today routes `LogHabit` over the walk
+/// cursor (the #2111 measurement's DIAG2111S face: a real engine
+/// write completing the habit beneath the open panel) must be inert:
+/// nothing drains, the view never flips, the panel stays armed and
+/// the stroke never touched it (the echoed preset index reads its
+/// open value).
+#[test]
+fn us4_s2_bare_space_over_the_armed_setter_never_logs_the_beneath_habit() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        harness.press(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        tab_to(harness, "Set a timer");
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_timer_setter_open());
+
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Space").expect("Space parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "the bare Space never completes the walked habit beneath \
+             the open setter"
+        );
+        assert!(harness.handle.window().get_timer_setter_open());
+        assert_eq!(
+            harness.handle.window().get_timer_setter_preset_index(),
+            0,
+            "the stroke never touched the panel (the preset pick is \
+             the panel's own key)"
+        );
+    });
+}
+
 /// `us4_s2` (the stage-A record of the CHORD ROUTES over armed
 /// independent popovers — the stage-3 review's sweep revision, the
 /// journey oracle that refuted the original sweep's quota claim):
@@ -1429,14 +1513,15 @@ fn us4_s2_the_quota_mask_blocks_the_chords() {
     });
 }
 
-/// `us4_s2` (UX plan §4 US-4/S2 — re-pinned by chunk B3 to the ruled
-/// modality): the timer SETTER arms NO key mask, so the Global-bound
-/// menu and undo-picker chords resolve over it — and the chords'
-/// takeover settles the armed popover BEFORE the host mounts. The
-/// stage-A `StackedAccepted` stacks are gone: the setter is closed once
-/// the chord's host is up, and bare Escape then reaches the host's
-/// own scope (the stage-A doorway wrinkle — the first Escape closing
-/// the SETTER under the floating host — is retired with the stack).
+/// `us4_s2` (UX plan §4 US-4/S2 — the SETTER legs re-pinned to the
+/// mask face by the 2026-12-21 #2111 option-B ruling): the timer
+/// SETTER arms the `TimerSetter` total mask, so the Global-bound menu
+/// and undo-picker chords are INERT over it — nothing mounts, the
+/// panel keeps the keyboard, and bare Escape dismisses the panel
+/// first (the quota's `us4_s2_the_quota_mask_blocks_the_chords`
+/// shape). The PAUSE legs below still pin the settle face (the pause
+/// editor arms no mask yet) — the #2150 chunk flips them to this same
+/// shape.
 #[test]
 fn us4_s2_chord_takeover_closes_armed_vm_modal() {
     let (_fx, mut state) = fixture::journey_state();
@@ -1445,7 +1530,9 @@ fn us4_s2_chord_takeover_closes_armed_vm_modal() {
     support::harness::run_journey_no_escape(state, move |harness| {
         harness.driver.advance_time(0);
 
-        // The menu chord over the armed setter.
+        // The menu chord over the armed setter: INERT under the mask
+        // (the #2111 option-B ruling) — nothing mounts, the panel keeps
+        // the keyboard, and Escape dismisses the panel itself.
         open_setter(harness);
         assert!(harness.handle.window().get_timer_setter_open());
         harness.stroke(
@@ -1453,23 +1540,25 @@ fn us4_s2_chord_takeover_closes_armed_vm_modal() {
         );
         harness.driver.advance_time(0);
         assert!(
-            menu_open(harness),
-            "the menu chord resolves over the mask-less setter"
+            !menu_open(harness),
+            "the menu chord never resolves over the armed setter (the \
+             TimerSetter total mask truncates the chain — the #2111 \
+             option-B ruling)"
         );
         assert!(
-            !harness.handle.window().get_timer_setter_open(),
-            "the OpenMenu takeover closes the armed setter before the \\
-             menu mounts (ExclusiveByAdapter — no stack)"
+            harness.handle.window().get_timer_setter_open(),
+            "the setter stays armed (the chord did not close it)"
         );
+        harness.assert_commands(&[]);
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
         harness.driver.advance_time(0);
         assert!(
-            !menu_open(harness),
-            "with the setter closed, bare Escape reaches the menu's own \\
-             scope and closes it"
+            !harness.handle.window().get_timer_setter_open(),
+            "bare Escape dismisses the armed setter (the doorway arm)"
         );
 
-        // The undo-picker chord over a re-armed setter.
+        // The undo-picker chord over a re-armed setter: the same
+        // inertness shape.
         open_setter(harness);
         assert!(harness.handle.window().get_timer_setter_open());
         harness.stroke(
@@ -1477,21 +1566,21 @@ fn us4_s2_chord_takeover_closes_armed_vm_modal() {
         );
         harness.driver.advance_time(0);
         assert!(
-            undo_picker_open(harness),
-            "the undo-picker chord resolves over the mask-less setter"
+            !undo_picker_open(harness),
+            "the undo-picker chord never resolves over the armed \
+             setter (the same total-mask truncation)"
         );
         assert!(
-            !harness.handle.window().get_timer_setter_open(),
-            "the UndoBranchesOpen takeover closes the armed setter \\
-             (ExclusiveByAdapter — no stack)"
+            harness.handle.window().get_timer_setter_open(),
+            "the setter stays armed (the chord did not close it)"
         );
+        harness.assert_commands(&[]);
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
         harness.driver.advance_time(0);
         assert!(
-            !undo_picker_open(harness),
-            "bare Escape reaches the picker's own scope and closes it"
+            !harness.handle.window().get_timer_setter_open(),
+            "bare Escape dismisses the armed setter (the doorway arm)"
         );
-        assert!(!harness.handle.window().get_timer_setter_open());
 
         // The armed PAUSE EDITOR arms no key mask either (the
         // setter's shape): both chords resolve over it and the
@@ -1546,14 +1635,14 @@ fn us4_s2_chord_takeover_closes_armed_vm_modal() {
 }
 
 /// `us4_s3` (Decision 28, #1990 — the history dialog joins the B3b
-/// settle family): the habit-history dialog's opener settles the armed
-/// independent popovers before it mounts, the export dialog's
-/// treatment. The chord route itself is live by chain mechanics — the
-/// setter and the pause editor arm no key mask, so the Today-bound
-/// `Ctrl+Shift+i` resolves over each (the pair table's swept route,
-/// subject-gated) — and the settle forecloses the co-open it used to
-/// leave stacked (`ExclusiveByAdapter`, the two flipped rows). Each
-/// leg asserts the dialog mounted AND the popover closed.
+/// settle family; the SETTER leg re-pinned to the mask face by the
+/// 2026-12-21 #2111 option-B ruling): the habit-history chord is
+/// INERT over the armed setter (the `TimerSetter` total mask
+/// truncates the chain — nothing mounts, the panel keeps the
+/// keyboard, Escape dismisses it first). The PAUSE leg still pins the
+/// settle face (the pause editor arms no mask yet; its raw Tab walks
+/// focus off the fields before the chord resolves) — the #2150 chunk
+/// flips it to the same mask shape.
 #[test]
 fn us4_s3_habit_history_takeover_closes_armed_popovers() {
     let (_fx, mut state) = fixture::journey_state();
@@ -1564,29 +1653,34 @@ fn us4_s3_habit_history_takeover_closes_armed_popovers() {
 
         // The setter leg: arm the subject (the habit row's log click —
         // the #1711 shape), then open the setter over it (its open
-        // seam clears no subject).
+        // seam clears no subject). The setup's own dispatch (the log
+        // click routes `LogHabit`) is consumed first, so the drained
+        // lane below proves the CHORD dispatched nothing. The chord is
+        // INERT under the mask (the #2111 option-B ruling).
         harness.handle.window().invoke_habits_log_clicked(0);
         harness.driver.advance_time(0);
+        let _setup_dispatch = harness.engine.drain();
         open_setter(harness);
         harness.stroke(
             taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+i").expect("chord parses"),
         );
         harness.driver.advance_time(0);
         assert!(
-            harness.handle.window().get_habit_history_open(),
-            "the history chord resolves over the mask-less setter and \
-             the subject arms the dialog"
+            !harness.handle.window().get_habit_history_open(),
+            "the history chord never resolves over the armed setter \
+             (the TimerSetter total mask truncates the chain — the \
+             #2111 option-B ruling)"
         );
         assert!(
-            !harness.handle.window().get_timer_setter_open(),
-            "the history opener settles the armed setter before the \
-             dialog mounts (ExclusiveByAdapter — no stack)"
+            harness.handle.window().get_timer_setter_open(),
+            "the setter stays armed (the chord did not close it)"
         );
+        harness.assert_commands(&[]);
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
         harness.driver.advance_time(0);
         assert!(
-            !harness.handle.window().get_habit_history_open(),
-            "bare Escape reaches the dialog's own scope and closes it"
+            !harness.handle.window().get_timer_setter_open(),
+            "bare Escape dismisses the armed setter (the doorway arm)"
         );
 
         // The pause leg: the pause opener arms the subject itself
@@ -3740,12 +3834,15 @@ fn us4_s5_escape_closes_menu(harness: &mut Harness) {
 }
 
 /// `us4_s5` (the UX plan's US-4 takeover law extended to the
-/// view-bound row-menu chord, #1916): `Shift+F10` is bound at
-/// `ContextId::Board` and `ContextId::Today`, and the mask-less
-/// popovers arm no key mask — so the chord resolves OVER an armed
-/// timer-setter, habits-pause editor, or switcher flyout, and its
-/// route (`open_row_menu_keyboard`) was the one context-menu opener
-/// that carried no settle: the armed popover stayed painted under
+/// view-bound row-menu chord, #1916; the SETTER legs re-pinned to the
+/// mask face by the 2026-12-21 #2111 option-B ruling): `Shift+F10` is
+/// bound at `ContextId::Board` and `ContextId::Today`. Over the armed
+/// timer-setter the chord is now INERT (the `TimerSetter` total mask
+/// truncates the chain — nothing mounts, the panel keeps the
+/// keyboard, Escape dismisses it first); over the habits-pause editor
+/// and the switcher flyout the chord still resolves, and its route
+/// (`open_row_menu_keyboard`) remains the one context-menu opener
+/// that carries no settle: the armed popover stays painted under
 /// the mounting `menu-host` (the co-open the stacking law forbids —
 /// ONE INDEPENDENT OVERLAY AT A TIME, CLOSES-THE-OTHER everywhere,
 /// Q28(a): NO exceptions). Every takeover leg asserts the menu
@@ -3766,50 +3863,56 @@ fn us4_s5_row_menu_chord_takeover_closes_armed_popovers() {
 
         // Leg 1 — the armed setter under the task-subject menu. The
         // walk seats BEFORE the arming: the setter's FocusScope
-        // consumes the walk's arrow strokes while armed.
+        // consumes the walk's arrow strokes while armed. The chord is
+        // INERT under the mask (the #2111 option-B ruling): nothing
+        // mounts, the panel keeps the keyboard, Escape dismisses it.
         harness.press(ActionId::NavFocusDown);
         harness.driver.advance_time(0);
         open_setter(harness);
         us4_s5_stroke_row_menu_chord(harness);
         assert!(
-            menu_open(harness),
-            "the row-menu chord resolves over the mask-less setter (the \
-             walk's task subject)"
+            !menu_open(harness),
+            "the row-menu chord never resolves over the armed setter \
+             (the TimerSetter total mask truncates the chain — the \
+             #2111 option-B ruling)"
         );
         assert!(
-            !harness.handle.window().get_timer_setter_open(),
-            "the chord's takeover closes the armed setter before the \
-             menu mounts (ExclusiveByAdapter — no stack)"
+            harness.handle.window().get_timer_setter_open(),
+            "the setter stays armed (the chord did not close it)"
         );
         harness.assert_commands(&[]);
-        us4_s5_escape_closes_menu(harness);
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "bare Escape dismisses the armed setter (the doorway arm)"
+        );
 
-        // Leg 2 — the habit-subject menu over a re-armed setter: the
-        // walk steps to the habit row (the `us7_s2` posture; the bare
-        // habit page is the route's witness).
+        // Leg 2 — the re-armed setter, the habit-subject posture: the
+        // walk steps to the habit row (the `us7_s2` posture). The same
+        // inertness shape — the habit menu page the old leg pinned
+        // never mounts under the mask, so its bare-entries witness
+        // retired with the takeover face it described.
         harness.press(ActionId::NavFocusDown);
         harness.driver.advance_time(0);
         open_setter(harness);
         us4_s5_stroke_row_menu_chord(harness);
         assert!(
-            menu_open(harness),
-            "the row-menu chord resolves over the re-armed setter (the \
-             walk's habit subject)"
-        );
-        assert_eq!(
-            crate::journeys_support::keyboard(harness)
-                .get_menu_quick_bar()
-                .row_count(),
-            0,
-            "the habit menu page is the bare entries page (the \
-             open_habit_context_menu route)"
+            !menu_open(harness),
+            "the row-menu chord never resolves over the re-armed \
+             setter (the same total-mask truncation)"
         );
         assert!(
-            !harness.handle.window().get_timer_setter_open(),
-            "the chord's takeover closes the re-armed setter before the \
-             habit menu mounts (ExclusiveByAdapter — no stack)"
+            harness.handle.window().get_timer_setter_open(),
+            "the setter stays armed (the chord did not close it)"
         );
-        us4_s5_escape_closes_menu(harness);
+        harness.assert_commands(&[]);
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "bare Escape dismisses the re-armed setter (the doorway arm)"
+        );
 
         // Leg 3 — the armed pause editor: the THROUGH field's
         // autofocus holds the D20 insert phase, so the view-bound
@@ -3843,37 +3946,53 @@ fn us4_s5_row_menu_chord_takeover_closes_armed_popovers() {
         us4_s5_escape_closes_menu(harness);
         assert!(!harness.handle.window().get_habits_pause_open());
 
-        // Leg 4 — Board: the setter's header button is Today-only and
-        // its FocusScope eats the walk's arrows while armed, so the
-        // walk seat is taken BEFORE the arming (the legs' carried
-        // seat; the ends hold — no wrap) and the single-step view
-        // flip (Today→Board) rides under the armed popover.
+        // Leg 4 — the view flip is masked too (the #2111 option-B
+        // ruling): the flip half re-pins with the RAW Standard flip
+        // stroke — `press` would panic at the masked hint lookup (the
+        // binding is gone from the truncated chain) — and the stroke
+        // leaves the view unchanged; the row-menu chord stays inert
+        // over the armed panel.
         harness.press(ActionId::NavFocusDown);
         harness.driver.advance_time(0);
         open_setter(harness);
-        harness.press(ActionId::NavNextView);
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+PageDown")
+                .expect("the flip stroke parses"),
+        );
         harness.driver.advance_time(0);
-        assert!(
-            harness.handle.window().get_timer_setter_open(),
-            "the armed setter rides the view flip"
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "the raw flip stroke leaves the view unchanged (the view \
+             flip is masked too)"
         );
         us4_s5_stroke_row_menu_chord(harness);
         assert!(
-            menu_open(harness),
-            "the Board-bound chord resolves over the carried walk"
+            !menu_open(harness),
+            "the row-menu chord never resolves over the armed setter \
+             on the unchanged view (the same total-mask truncation)"
         );
         assert!(
-            !harness.handle.window().get_timer_setter_open(),
-            "the chord's takeover closes the setter carried across the \
-             flip before the menu mounts (ExclusiveByAdapter — no stack)"
+            harness.handle.window().get_timer_setter_open(),
+            "the setter stays armed (neither stroke closed it)"
         );
-        us4_s5_escape_closes_menu(harness);
+        harness.assert_commands(&[]);
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "bare Escape dismisses the armed setter (the doorway arm)"
+        );
 
         // Leg 5 — the route's own #1911 face: the chord resolves over
         // the armed switcher flyout too, and the settle's `keep: None`
         // dropdown half must close the pair the route used to leave
-        // half-stale behind the inline class-fact clear.
-        harness.press(ActionId::NavPrevView);
+        // half-stale behind the inline class-fact clear. (The seat is
+        // the NEXT cycle step since the #2111 option-B re-pin: leg 4's
+        // masked flip no longer leaves Board, so the leg steps
+        // Today→Board itself — Shift+F10 is Board-bound, the route's
+        // own context.)
+        harness.press(ActionId::NavNextView);
         harness.driver.advance_time(0);
         arm_switcher_flyout(harness);
         us4_s5_stroke_row_menu_chord(harness);
@@ -3884,6 +4003,11 @@ fn us4_s5_row_menu_chord_takeover_closes_armed_popovers() {
         );
         assert_flyout_closed_by_takeover(harness, "the row-menu chord's takeover");
         us4_s5_escape_closes_menu(harness);
+        // Back to Today for leg 6 (the setter's header button is
+        // Today-only; leg 4's masked flip no longer performs the round
+        // trip this leg used to inherit).
+        harness.press(ActionId::NavPrevView);
+        harness.driver.advance_time(0);
 
         // Leg 6 — the pointer grammar pin (GREEN on both sides): the
         // armed popover's underlay/strips absorb the opener's first
@@ -3918,7 +4042,8 @@ fn us4_s5_row_menu_chord_takeover_closes_armed_popovers() {
     // Leg 7 — the refusal stays inert (GREEN on both sides, a fresh
     // subjectless walk): the typed refusal closes NOTHING — no settle
     // runs past the refusal resolutions (nothing mounts, so nothing
-    // is taken over).
+    // is taken over); under the #2111 option-B mask the chord is
+    // doubly inert — the truncated chain resolves nothing at all.
     let (_fx, state) = fixture::journey_state();
     support::harness::run_journey_no_escape(state, move |harness| {
         harness.driver.advance_time(0);
