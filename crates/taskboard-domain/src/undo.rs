@@ -4232,9 +4232,6 @@ pub fn plan_redo_to(
     let head = journal.head;
     let head_chain = chain(journal, head);
     let target_chain = chain(journal, Some(target));
-    if target_chain.is_empty() {
-        return Err(CommandError::TargetNotInLine);
-    }
     let fork: Option<crate::ids::JournalId> = match target_chain
         .iter()
         .find(|id| head_chain.contains(id))
