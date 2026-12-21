@@ -178,6 +178,26 @@ earned by a recovered incident. The full narrative:
   `.artifacts/reports/2026-11-19-build-cache-evaluation-report.md`).
   They are ephemeral the same way: the agent that finishes the
   battery removes them.
+- *Sequencer replays skip the pre-commit hook (#1796)*:
+  =git cherry-pick= / =git rebase= replay commits WITHOUT running
+  =.githooks/pre-commit= (measured on git 2.53.0: =pre-commit=
+  and =commit-msg= fire only on explicit commit paths — =git
+  commit=, =--amend=, a conflict-resolved =cherry-pick
+  --continue=; a clean replay fires only =prepare-commit-msg= and
+  =post-commit= per commit; =rebase= adds =pre-rebase=, a base
+  =post-checkout=, and =post-rewrite= ONCE at the rewritten tip;
+  =cherry-pick= never fires =post-rewrite=; the =--apply= backend
+  fires no per-commit hooks at all). Any agent that lands
+  rewritten commits (the rebase dance, a pick chain) re-runs the
+  pre-commit-equivalent pair at the rewritten tip BEFORE handoff
+  or push — =cargo fmt --all -- --check= plus
+  =scripts/memory-gate.sh cargo clippy --workspace --all-targets
+  -- -D warnings= — because a replayed chain lands exactly the
+  latent fmt/clippy gaps a hook would have caught, and the next
+  stage's test suite builds but does not lint. Whether the
+  re-verification is ALSO automated with a versioned hook is the
+  operator's separate ruling (#2123) — no hook file lands with
+  this rule.
 
 * 3. Stage-exit verification (the dispatcher never trusts reports)
 
