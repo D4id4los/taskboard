@@ -27,6 +27,9 @@
 # Scoped runs (cargo-mutants 27.1.0, #1739; docs/testing_strategy.org §13):
 #   pair `--file <path>` with an unanchored `--re '<pattern>'` — bare `--re`
 #   does not exclude StructField mutants, and `$`-anchored ones miss FnValue.
+#   Two `--in-place` constraints (27.1.0, #1942): `--in-place` forbids
+#   `--jobs`; while an in-place shard runs, sequence every other cargo
+#   command in this worktree around it.
 set -euo pipefail
 
 usage() {
@@ -37,6 +40,8 @@ usage: scripts/mutants-gate.sh <cargo-mutants args…>
        /tmp for leftover cargo-mutants scratch afterwards.
 env:   MEMORY_GATE_MIN_AVAIL_MIB / MEMORY_GATE_TIMEOUT / MEMORY_GATE_POLL
        (see scripts/memory-gate.sh)
+in-place shards: `--in-place` forbids `--jobs`, and no other cargo
+       command may run in this worktree while one runs (#1942)
 EOF
 }
 
