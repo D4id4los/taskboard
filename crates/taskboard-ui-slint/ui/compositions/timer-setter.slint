@@ -19,7 +19,7 @@ import { Theme, Typography, RoleText } from "../theme.slint";
 import { TextButton, TextButtonEmphasis } from "../widgets/text-button.slint";
 import { TextField, FieldValidity } from "../widgets/text-field.slint";
 import { MaskWalkFacts } from "../mask-walk-facts.slint";
-import { EditingFacts } from "../editing-facts.slint";
+import { ActivationLatch, ActivationLatchState } from "../editing-facts.slint";
 import { SegmentedControl } from "../widgets/segmented-control.slint";
 import { TimeField, TimeSlotRow } from "../widgets/time-field.slint";
 import { KbdHint } from "../widgets/kbd-hint.slint";
@@ -176,33 +176,25 @@ export component TimerSetter inherits Rectangle {
     }
 
     // The activation census (the composition-owned publish, #2090:
-    // the toolbar pilot's composition-side shape with the task-view
-    // done-box's generation latch, task-view.slint): true while the
-    // commit button or any of the three segmented controls' segments
-    // holds slint focus. The reservation then defers bare Return/Space
-    // to the focused stop's own raw-key half (segments pick, the
-    // commit commits; the time row's IconButtons publish their own
-    // census, icon-button.slint). The disarm funnel's settle resets
-    // the count (#2065's setter row: the panel can close with a stop
-    // focused and the unmount fires no loss event — without the
-    // reset a stuck count would defer EVERY later bare Return/Space).
+    // the toolbar pilot's composition-side shape, its latch body
+    // shared with the task-view done-box and the IconButtons through
+    // `ActivationLatch.edge`, editing-facts.slint #2109): true while
+    // the commit button or any of the three segmented controls'
+    // segments holds slint focus. The reservation then defers bare
+    // Return/Space to the focused stop's own raw-key half (segments
+    // pick, the commit commits; the time row's IconButtons publish
+    // their own census, icon-button.slint). The disarm funnel's
+    // settle resets the count (#2065's setter row: the panel can
+    // close with a stop focused and the unmount fires no loss event
+    // — without the reset a stuck count would defer EVERY later bare
+    // Return/Space).
     property <bool> census-focused: commit-touch.focused
         || presets-seg.group-focused
         || day-seg.group-focused
         || insist-seg.group-focused;
-    property <bool> activation-counted: false;
-    property <int> counted-generation: -1;
+    property <ActivationLatchState> activation-latch: { counted: false, generation: -1 };
     changed census-focused => {
-        if (self.counted-generation != EditingFacts.generation) {
-            self.counted-generation = EditingFacts.generation;
-            self.activation-counted = self.census-focused;
-            if (self.census-focused) {
-                EditingFacts.activation-focus-count += 1;
-            }
-        } else if (self.census-focused != self.activation-counted) {
-            EditingFacts.activation-focus-count += self.census-focused ? 1 : -1;
-            self.activation-counted = self.census-focused;
-        }
+        self.activation-latch = ActivationLatch.edge(self.census-focused, self.activation-latch);
     }
 
     // The quick list's open bit (M3b B2c, the per-parent binding):

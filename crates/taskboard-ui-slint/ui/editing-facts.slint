@@ -45,3 +45,32 @@ export global EditingFacts {
     // paying a stale decrement into the fresh counts.
     in-out property <int> generation: 0;
 }
+
+// The activation census's generation latch, one home (#2109): the
+// D20 re-baseline dance every publishing site runs. The adapter's
+// reset seams zero the counts and bump `EditingFacts.generation`; an
+// edge that sees a newer generation re-baselines its latch (claims
+// its own contribution if focused) instead of paying a stale
+// decrement into the fresh counts. The `changed` EDGE cannot move
+// here — slint binds a changed callback to the component's own
+// property only (i-slint-compiler 1.18.1 object_tree.rs, "Can only
+// refer to property in the current element") — so each site keeps
+// one mirror + edge and hands its latch state to this function.
+export struct ActivationLatchState {
+    counted: bool,
+    generation: int,
+}
+export global ActivationLatch {
+    public function edge(focused: bool, state: ActivationLatchState) -> ActivationLatchState {
+        if (state.generation != EditingFacts.generation) {
+            if (focused) {
+                EditingFacts.activation-focus-count += 1;
+            }
+            return { counted: focused, generation: EditingFacts.generation };
+        }
+        if (focused != state.counted) {
+            EditingFacts.activation-focus-count += focused ? 1 : -1;
+        }
+        return { counted: focused, generation: state.generation };
+    }
+}
