@@ -635,7 +635,6 @@ def detect_c1(rgb: np.ndarray, mask: np.ndarray, bg: np.ndarray) -> list[dict]:
             findings.append(
                 {
                     "invariant": "C1",
-                    "extent": run_len,
                     "region": region,
                     "extent": run_len,
                     "classification": classification,
@@ -2412,6 +2411,19 @@ def self_test() -> bool:
     check(
         "C1 bare sliver fixture (no track) → classified real-clip",
         len(fs) == 1 and fs[0]["classification"] == "real-clip",
+    )
+
+    # #1891: the finding literal must carry the extent exactly once. The
+    # pin is green on the duplicate key today only because both writes
+    # carry the same value — any divergence would be silently resolved
+    # last-write-wins. Structural truth: the run length the region encodes
+    # (the only thing the extent can be checked against independently of
+    # the literal's own writes).
+    fs = [f for f in findings_of(sliver_fixture()) if f["invariant"] == "C1"]
+    span = _c1_run_span(fs[0], 200, 300) if fs else None
+    check(
+        "C1 finding's extent equals the run length its region encodes (the #1891 single-key contract)",
+        len(fs) == 1 and span is not None and fs[0]["extent"] == span[2] - span[1],
     )
 
     # (c) chrome speck: a 3-px run at the frame periphery, no track.
