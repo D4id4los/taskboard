@@ -132,10 +132,15 @@ above cites one of these; this table is the ruling's authority,
     creates — verified by
     `view_state.rs::board_create_flow_commits_the_default_board_color`
     and `journeys.rs::the_lifecycle_verbs_drain_their_exact_commands`.
-  - AC-2: Given an empty buffer, When the flow settles, Then nothing
-    dispatches — verified by
-    `view_state.rs::an_empty_board_create_buffer_commits_nothing`
-    (empty-buffer law, `view_state.rs:1906`).
+  - AC-2 (citation corrected 2026-12-21, #2137 — the originally
+    cited `an_empty_board_create_buffer_commits_nothing` never
+    existed anywhere and the `view_state.rs:1906` anchor rotted;
+    line coordinates are deliberately dropped): Given an empty
+    buffer, When the flow settles, Then nothing dispatches —
+    verified by
+    `view_state.rs::commit_edit_with_an_empty_buffer_commits_nothing`
+    (the subject-blind, flow-kind-blind empty-buffer law; production
+    site `view_state.rs::commit_edit`).
 
 ### US-2 — Select / switch boards
 
@@ -382,8 +387,8 @@ above cites one of these; this table is the ruling's authority,
 
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
-| US-1/S1 | board bar region, create flow arm | Ctrl+Shift+N or `ActionId::BoardCreate` (menu row) | `ActionId::BoardCreate` → `UiEffect::BoardCreate` (`router.rs:904`, `adapter.rs:3594`) → `begin_create_board` (`view_state.rs:2875`) | the board-create field mounts armed (`Flow::CreateBoard`) | Escape/foreign settle with an empty buffer ends the flow, nothing dispatched (`view_state.rs:2803-2813`, the empty-buffer law `view_state.rs:1906`) — test `journeys.rs::the_lifecycle_verbs_drain_their_exact_commands` |
-| US-1/S2 | board-create field | type the title | — (flow-local buffer edit, `on_board_create_field_edited` `adapter.rs:8258`) | the buffer echoes in the field | Escape settle commits if non-empty else discards (`view_state.rs:2803-2813`); empty buffer commits nothing |
+| US-1/S1 | board bar region, create flow arm | Ctrl+Shift+N or `ActionId::BoardCreate` (menu row) | `ActionId::BoardCreate` → `UiEffect::BoardCreate` (`router.rs:904`, `adapter.rs:3594`) → `begin_create_board` (`view_state.rs:2875`) | the board-create field mounts armed (`Flow::CreateBoard`) | Escape/foreign settle with an empty buffer ends the flow, nothing dispatched (the empty-buffer law `view_state.rs::commit_edit_with_an_empty_buffer_commits_nothing`) — test `journeys.rs::the_lifecycle_verbs_drain_their_exact_commands` |
+| US-1/S2 | board-create field | type the title | — (flow-local buffer edit, `on_board_create_field_edited` `adapter.rs:8258`) | the buffer echoes in the field | Escape settle commits if non-empty else discards (`view_state.rs::commit_edit`); empty buffer commits nothing |
 | US-1/S3 | board-create field commit (`app-window.slint:578`) | press Return | `StateCommand::CreateBoard { title, color: Color::new(DEFAULT_BOARD_COLOR) }` (`messages.rs:138`; the CLI's omission default — corrected 2026-11-15, UX R-4 D-6/#791, AC-1 above) | the new board appears in the board bar and becomes selected | typed engine refusals surface through the outcome lane; the lenient empty color is retired to history (the picker shipped, US-12) |
 
 ### US-2 — Select / switch boards
