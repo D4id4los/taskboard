@@ -183,6 +183,13 @@ jobs:
         # *-test.sh must run here (#1675).
         run: bash tests/scripts/pr-watch-test.sh
 
+      - name: Quality-Gates Wrapper Drift Test
+        # Pins scripts/run-quality-gates.sh's bare block (#2086): the
+        # bare invocation is exactly the documented §10 gate block —
+        # no coverage trio (CI's Code Coverage job is the oracle,
+        # operator ruling 2026-12-04).
+        run: bash tests/scripts/run-quality-gates-test.sh
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest

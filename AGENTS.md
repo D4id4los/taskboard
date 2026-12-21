@@ -490,12 +490,17 @@ rm -rf "${CARGO_TARGET_DIR:-target}/llvm-cov-target"   # local hygiene; the tree
 ```
 
 On a machine where several agents may work in parallel worktrees, run
-those sequences through `scripts/run-quality-gates.sh` instead of pasting
+the quality-gate block above through `scripts/run-quality-gates.sh`
+instead of pasting
 the commands: the script wraps the full block in an exclusive
 `flock` on a lock file in the main checkout's git dir (shared by every
 worktree via `--git-common-dir`), so only one full suite runs at a time
 and the others block, printing the current holder — three overlapping
 coverage suites OOM the box no matter how each agent caps its own `-j`.
+The wrapper's bare block is exactly the quality-gate block above — it
+does not run the coverage sequence; wrap a by-hand diagnostic
+coverage run in the arbitrary-command form
+(`scripts/run-quality-gates.sh bash -c '…'`) when the lock matters.
 It also takes arbitrary commands (`scripts/run-quality-gates.sh cargo
 nextest run --workspace`) for one-off heavy runs, exports the scheme-D
 branch-keyed `CARGO_TARGET_DIR` via `scripts/target-dir-for-branch.sh
