@@ -13,6 +13,18 @@
   =Cargo.lock=: duplicate dependency versions, restrictive software
   licenses, forbidden crate sources, and security vulnerabilities. Run
   =cargo deny check --workspace= locally before pushing.
+- *SonarCloud new-code duplication on by-design-parallel arms:* CI's
+  SonarCloud check enforces new-code duplication ≤ 3% and counts a
+  line edited INSIDE a byte-identical (sibling-parallel) block as a
+  duplicated new line — an in-place edit of N parallel arms fails the
+  gate at any size (measured 9.7% / 9.2% on a 4-lines-per-arm edit
+  across five tombstone-decode arms, #2060 / PR #2058). Plan such
+  edits as one shared helper plus a single per-arm line naming its
+  own family (the detector distinguishes identifiers), or state the
+  expected gate failure in the plan. Diagnose from the per-file
+  measure before guessing what to restructure — the recipe (the
+  =component_tree= / =duplications/show= API calls) lives on #2060.
+  Never widen =sonar.cpd.exclusions= for a core file (#1062).
 - *Dependency Versions:* Shared external dependencies are versioned once in
   the root =[workspace.dependencies]=. Member crates must reference them
   with =.workspace = true=, never with a duplicate version pin.
