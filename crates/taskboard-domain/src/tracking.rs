@@ -313,9 +313,9 @@ pub fn work_in_window<'a>(
 /// h/m/s-glued `TrackedTotal`); this is the same fold at lifetime scope,
 /// re-homed to the domain because the CLI's `tasks show` needs it and
 /// an app→UI-presentation call for an engine-state fold would invert
-/// the presentation dependency. The consolidation of the two folds is
-/// tracked on backlog #1866 — keep their semantics aligned until it
-/// lands.
+/// the presentation dependency. Consolidated by #1866: the
+/// presentation fn delegates here and adds only the h/m/s split
+/// (`split_seconds`).
 #[must_use]
 pub fn tracked_total_seconds(
     state: &crate::state::AppState,

@@ -2601,32 +2601,14 @@ pub struct TrackedTotal {
     pub seconds: u32,
 }
 
-/// The task's tracked-time total (r4 D17): Σ over the engine's
-/// `TimeEntry`s for `subject`, each [`taskboard_domain::TimeEntry::duration`]
-/// as of `now` — a **closed** entry contributes its span, an **open**
-/// one its elapsed-to-now (the running timer's accrual; D17's "incl.
-/// a running entry's elapsed"). `duration`'s zero-clamp keeps inverted
-/// skew spans out; `now` is data, nothing ticks. Pure, no UI types.
+/// The task's tracked-time total (r4 D17): the domain fold
+/// [`taskboard_domain::tracked_total_seconds`] — the law (Work-only
+/// per D-11/DR-5, open entries accrue to `now`, zero-clamped) lives
+/// there — plus this module's h/m/s split. `now` is data, nothing
+/// ticks. Pure, no UI types.
 #[must_use]
 pub fn tracked_total(state: &AppState, subject: TaskId, now: DateTime<Utc>) -> TrackedTotal {
-    let total_seconds: i64 = state
-        .tracking
-        .entries
-        .values()
-        // The D-11 ruling (DR-5): respite counts against the work
-        // streak, never toward it — the summary is Work-only (the
-        // `work_in_window` semantics at lifetime scope).
-        .filter(|entry| {
-            entry.task == subject && entry.kind == taskboard_domain::TimeEntryKind::Work
-        })
-        .map(|entry| entry.duration(now).num_seconds())
-        .sum();
-    let total_seconds = u64::try_from(total_seconds.max(0)).unwrap_or(u64::MAX);
-    TrackedTotal {
-        hours: u32::try_from(total_seconds / 3600).unwrap_or(u32::MAX),
-        minutes: u32::try_from((total_seconds % 3600) / 60).unwrap_or(u32::MAX),
-        seconds: u32::try_from(total_seconds % 60).unwrap_or(u32::MAX),
-    }
+    split_seconds(taskboard_domain::tracked_total_seconds(state, subject, now))
 }
 
 /// The summary's glue (r4 D17): zero-leading segments drop (hours,
@@ -2741,17 +2723,24 @@ pub fn track_entry_rows(
     rows.into_iter().map(|(_, row)| row).collect()
 }
 
-/// `TrackedTotal` over a raw duration (the row phrase's glue — the
-/// same second-finest parts [`tracked_total`] assembles, sourced from
-/// a duration instead of the state).
-#[must_use]
-pub fn part_total(duration: TimeDelta) -> TrackedTotal {
-    let seconds = u64::try_from(duration.num_seconds().max(0)).unwrap_or(u64::MAX);
+/// The second-finest parts: the h/m/s split presentation adds to the
+/// domain fold ([`tracked_total`]) and to a raw duration
+/// ([`part_total`], the row phrase's glue). The saturating conversions
+/// are the precision contract — identical arithmetic, one body.
+fn split_seconds(seconds: u64) -> TrackedTotal {
     TrackedTotal {
         hours: u32::try_from(seconds / 3600).unwrap_or(u32::MAX),
         minutes: u32::try_from((seconds % 3600) / 60).unwrap_or(u32::MAX),
         seconds: u32::try_from(seconds % 60).unwrap_or(u32::MAX),
     }
+}
+
+/// `TrackedTotal` over a raw duration (the row phrase's glue — the
+/// same second-finest parts [`tracked_total`] assembles, sourced from
+/// a duration instead of the state).
+#[must_use]
+pub fn part_total(duration: TimeDelta) -> TrackedTotal {
+    split_seconds(u64::try_from(duration.num_seconds().max(0)).unwrap_or(u64::MAX))
 }
 
 /// Which form field a rejection lands on (D-TS4's mapping table). The
@@ -5497,119 +5486,9 @@ mod tests {
         );
     }
 
-    /// r4 D17 — the summary reduction sums only the subject's entries;
-    /// another task's history is excluded.
-    #[test]
-    fn tracked_total_applies_the_work_filter() {
-        // The D-11 ruling (DR-5): respite counts against the work
-        // streak, never toward effort — the detail view's total is
-        // Work-only, matching `work_in_window`'s semantics.
-        let now = Utc.with_ymd_and_hms(2026, 10, 28, 10, 0, 0).unwrap();
-        let subject = TaskId::from_uuid(uuid::Uuid::now_v7());
-        let mut state = AppState::default();
-        let mint = |kind| {
-            let id = taskboard_domain::TimeEntryId::from_uuid(uuid::Uuid::now_v7());
-            (
-                id,
-                taskboard_domain::TimeEntry {
-                    kind,
-                    ..entry(id, subject, "t", now - TimeDelta::minutes(30), Some(now))
-                },
-            )
-        };
-        let (work_id, work) = mint(taskboard_domain::tracking::TimeEntryKind::Work);
-        state.tracking.entries.insert(work_id, work);
-        let (respite_id, respite) = mint(taskboard_domain::tracking::TimeEntryKind::Respite);
-        state.tracking.entries.insert(respite_id, respite);
-
-        assert_eq!(
-            tracked_total(&state, subject, now),
-            TrackedTotal {
-                hours: 0,
-                minutes: 30,
-                seconds: 0,
-            },
-            "the respite entry never inflates the total"
-        );
-    }
-
-    #[test]
-    fn tracked_total_sums_only_the_subjects_entries() {
-        let now = Utc.with_ymd_and_hms(2026, 10, 28, 10, 0, 0).unwrap();
-        let subject = TaskId::from_uuid(uuid::Uuid::now_v7());
-        let other = TaskId::from_uuid(uuid::Uuid::now_v7());
-        let mut state = AppState::default();
-        let mint = |task: TaskId, start: DateTime<Utc>, end: Option<DateTime<Utc>>| {
-            let id = taskboard_domain::TimeEntryId::from_uuid(uuid::Uuid::now_v7());
-            (id, entry(id, task, "t", start, end))
-        };
-        let (id, e) = mint(
-            subject,
-            now - TimeDelta::minutes(30),
-            Some(now - TimeDelta::minutes(10)),
-        );
-        state.tracking.entries.insert(id, e);
-        let (id, e) = mint(other, now - TimeDelta::hours(5), Some(now));
-        state.tracking.entries.insert(id, e);
-
-        assert_eq!(
-            tracked_total(&state, subject, now),
-            TrackedTotal {
-                hours: 0,
-                minutes: 20,
-                seconds: 0,
-            },
-            "the other task's 5h entry is excluded"
-        );
-    }
-
-    /// r4 D17 — an open entry's elapsed-to-now lands in the parts
-    /// (the running timer's accrual).
-    #[test]
-    fn tracked_total_includes_an_open_entrys_elapsed() {
-        let start = Utc.with_ymd_and_hms(2026, 10, 28, 10, 0, 0).unwrap();
-        let now = start + TimeDelta::seconds(90);
-        let subject = TaskId::from_uuid(uuid::Uuid::now_v7());
-        let mut state = AppState::default();
-        let id = taskboard_domain::TimeEntryId::from_uuid(uuid::Uuid::now_v7());
-        state
-            .tracking
-            .entries
-            .insert(id, entry(id, subject, "t", start, None));
-
-        assert_eq!(
-            tracked_total(&state, subject, now),
-            TrackedTotal {
-                hours: 0,
-                minutes: 1,
-                seconds: 30,
-            },
-        );
-    }
-
-    /// r4 D17 — a degenerate/inverted span contributes zero (the
-    /// domain clamp, pinned through the helper); the total is never
-    /// negative.
-    #[test]
-    fn tracked_total_never_goes_negative_on_a_degenerate_span() {
-        let now = Utc.with_ymd_and_hms(2026, 10, 28, 10, 0, 0).unwrap();
-        let subject = TaskId::from_uuid(uuid::Uuid::now_v7());
-        let mut state = AppState::default();
-        let id = taskboard_domain::TimeEntryId::from_uuid(uuid::Uuid::now_v7());
-        // Inverted: start after the claimed end.
-        state.tracking.entries.insert(
-            id,
-            entry(id, subject, "t", now, Some(now - TimeDelta::hours(1))),
-        );
-
-        assert_eq!(
-            tracked_total(&state, subject, now),
-            TrackedTotal::default(),
-            "the clamp pins the span at zero"
-        );
-    }
-
-    /// r4 D17 — no entries at all is the honest zero.
+    /// r4 D17 — no entries at all is the honest zero. The split pin:
+    /// the zero identity feeding the phrase's all-zero canonical (the
+    /// fold's laws live with the domain fn, `tracked_total_seconds`).
     #[test]
     fn tracked_total_without_entries_is_the_zero() {
         let now = Utc.with_ymd_and_hms(2026, 10, 28, 10, 0, 0).unwrap();
@@ -5619,7 +5498,8 @@ mod tests {
     }
 
     /// r4 D17 — the second-precision contract, numerically exact:
-    /// seconds survive the minute rounding.
+    /// seconds survive the minute rounding. The split pin: the h/m/s
+    /// reduction (3661 s → 1h 1m 1s; 59 s stays seconds; 90 s → 1m 30s).
     #[test]
     fn tracked_total_reduces_with_second_precision() {
         let now = Utc.with_ymd_and_hms(2026, 10, 28, 10, 0, 0).unwrap();
