@@ -24,7 +24,9 @@ use crate::actions::{ActionId, ContextId};
 use crate::keymap::Keymap;
 use crate::presentation::{self, DueKind, DueSets};
 use crate::responsive::Breakpoint;
-use crate::view_state::{DateField, DeleteTarget, Flow, ReconcilePreviewState, ViewState};
+use crate::view_state::{
+    DateField, DeleteTarget, Flow, ReconcilePreviewState, TodaySectionKey, ViewState,
+};
 use crate::{
     AppWindow, BannerRowModel, BoardBarModel, BoardModel, BoardSegmentModel, BreakRuleRowModel,
     Breakpoint as SlintBreakpoint, CeremonyLetterMode as SlintCeremonyLetterMode,
@@ -4089,6 +4091,11 @@ fn push_today(
     // compensate), written to the facts global after the diffs.
     let mut section_anchors = vec![SectionAnchor::default(); 5];
     for (index, (key, ids, label)) in display.iter().enumerate() {
+        // The display tuple is the slot table's payload twin
+        // (#2132): the loop index addresses both, so the orders
+        // must stay identical — the keyed slot write below relies
+        // on it.
+        debug_assert_eq!(**key, TodaySectionKey::CLIP_SLOT_ORDER[index]);
         // The collapsed section (#1699): the header + count badge
         // stay, the body unmounts — zero rows pushed, zero extent,
         // and the walk domain skips it (the view state's own law).
@@ -4219,12 +4226,19 @@ fn push_today(
         models.today_section_extents[index] = content_extent;
         {
             let facts = window.global::<crate::TodayClipFacts>();
-            match index {
-                0 => facts.set_e0(content_extent),
-                1 => facts.set_e1(content_extent),
-                2 => facts.set_e2(content_extent),
-                3 => facts.set_e3(content_extent),
-                _ => facts.set_e4(content_extent),
+            // The wholesale slot write keys off the slot table like
+            // every TodayClipFacts write site (#2132): a sixth task
+            // section breaks this match at compile time instead of
+            // silently landing in Done's slot.
+            match TodaySectionKey::CLIP_SLOT_ORDER[index] {
+                TodaySectionKey::Overdue => facts.set_e0(content_extent),
+                TodaySectionKey::Scheduled => facts.set_e1(content_extent),
+                TodaySectionKey::DueToday => facts.set_e2(content_extent),
+                TodaySectionKey::Upcoming => facts.set_e3(content_extent),
+                TodaySectionKey::Done => facts.set_e4(content_extent),
+                // The meta sections hold no task-clip slot (the
+                // table never contains them).
+                TodaySectionKey::Habits | TodaySectionKey::Timers => {}
             }
         }
         section_models.push(TodaySectionModel {

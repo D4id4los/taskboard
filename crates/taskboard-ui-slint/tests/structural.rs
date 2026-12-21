@@ -20,6 +20,8 @@ mod alarm_window_structural;
 mod backend_naming_inventory;
 #[path = "inventory/bench_fixture_contract.rs"]
 mod bench_fixture_contract;
+#[path = "inventory/clip_slot_census.rs"]
+mod clip_slot_census;
 #[path = "inventory/colour_assembly_structural.rs"]
 mod colour_assembly_structural;
 #[path = "inventory/colour_seed_shapes.rs"]
