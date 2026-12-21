@@ -559,7 +559,10 @@ spelling, in-place trees, poisoned target dirs); implementers stall on
 them (#1766 chunk 4, 2026-12-16). A plan's mutation section is a hand-off
 note for such a chunk, not a stage-2/3 deliverable; `cargo mutants
 --list` (a listing, not a run) stays allowed for accept-list coordinates.
-CI's mutation lane is unchanged.
+Stage agents never edit `scripts/mutation-accepted.txt` either — line
+carries are the dispatcher's, run through
+`scripts/mutation-accepted-carry.py` (#2055; rule home:
+`docs/testing_strategy.org` §13). CI's mutation lane is unchanged.
 
 The coverage gate is the CI-identical three-command sequence (not the
 monolithic `cargo llvm-cov --workspace`): the quarantine step drops torn

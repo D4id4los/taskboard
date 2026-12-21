@@ -192,6 +192,16 @@ jobs:
         # operator ruling 2026-12-04).
         run: bash tests/scripts/run-quality-gates-test.sh
 
+      - name: Mutation Accept-Carry Fixture Test
+        # Pins scripts/mutation-accepted-carry.py (#2055): the
+        # content-matched line carry for the accept list — report/apply
+        # modes, the refusal contract (changed pinned line, deleted
+        # file, pre-stale/duplicate rows), symbolic-rev rejection, and
+        # byte preservation against a throwaway fixture repo — python +
+        # git, invisible to the cargo gates; every tests/scripts/
+        # *-test.sh must run here (#1675).
+        run: bash tests/scripts/mutation-accepted-carry-test.sh
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest

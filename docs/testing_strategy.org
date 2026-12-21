@@ -807,6 +807,21 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
     unrelated tests (observed: a stale-order assertion); wipe the
     target dir (or at minimum =debug/incremental= plus the package's
     fingerprints) after any killed mutants run.
+  - *Accept-list line carries (#2055):* after a stage-3 review opens
+    the PR and BEFORE it lands, the DISPATCHER carries
+    =scripts/mutation-accepted.txt= rows whose files the chunk
+    touched — never a stage agent. The tool is
+    =scripts/mutation-accepted-carry.py=; both revisions are EXPLICIT
+    hex SHAs (a symbolic =HEAD= once resolved in the wrong checkout
+    produced a bogus rewrite — the tool rejects symbolic names). The
+    carry is content-matched: a row is renumbered only when the pinned
+    source line is found unchanged at the mapped coordinate; a pin
+    whose own line changed in the range refuses with a nonzero exit (a
+    real content change needs a mutation-lane ruling, never a silent
+    renumber). Report mode (no =--apply=) is the pre-flight check.
+    Verify each carried file with =scripts/mutants-gate.sh --file
+    <path> --list= (a listing, not a run — AGENTS.md §10's mutation
+    ban is untouched).
 - *Benchmarks:* =criterion= tracks hot paths (currently the storage hot
   path, the sync mapping planner, and the UI refresh/draw — see the
   crates' =benches/=) in the =benchmark.yml= lane — every =main= push plus a weekly
