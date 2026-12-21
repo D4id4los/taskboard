@@ -6,6 +6,11 @@ full engineering context lives in `docs/architecture.org`,
 `docs/coding_guidelines.org`, `docs/testing_strategy.org`, and
 `docs/agent_dispatch.org` (orchestrating multi-agent dispatch work).
 
+The incident narratives behind the laws stated in this file (and in
+`docs/agent_dispatch.org`) are collected verbatim in
+`.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`;
+each subsection's origin note names the rule its story sat under.
+
 ## 1. Project Identity & Architecture
 
 - **Project Context**: `taskboard` is a cross-platform task management and
@@ -193,10 +198,7 @@ implementation specs into the root directory or source folders.
   and at-merge issue closures (a stage-3 agent's scope ends at
   PR-open). Nobody runs the coverage trio locally before a merge
   (operator ruling 2026-12-04): CI's Code Coverage job is the
-  coverage oracle, and a local run only repeated the suite (the
-  ruling's cost account:
-  `.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
-  §3.3);
+  coverage oracle, and a local run only repeated the suite;
   (2) *the dispatcher verifies each stage's landed state in the
   worktree before dispatching the next* — a stalled or quota-cut
   stage is completed from its landed commits or resumed with context,
@@ -223,10 +225,7 @@ implementation specs into the root directory or source folders.
   the operator — a look, a chrome treatment, a layout, a
   palette/contrast decision — it does so with a self-contained HTML
   mockup sheet built from `.artifacts/templates/mockup-sheet.html` and
-  opened locally by the operator, never as prose-only options (the
-  ruling's endorsement quote:
-  `.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
-  §3.1). The craft:
+  opened locally by the operator, never as prose-only options. The craft:
   - start from the template; embed the theme tokens with
     `python3 scripts/mockup-tokens.py --html` — never hand-copy a
     colour value (the template's embedded block is drift-gated by
@@ -342,10 +341,7 @@ implementation specs into the root directory or source folders.
 - Parallel worktrees are created next to the project root as
   `<project-root>-WT-<branch-name>`.
 - **Worktree lifecycle (disk hygiene)**: worktrees are disposable — a
-  left-behind `target/` dir costs 43–70G each (measured 2026-12-07;
-  the superseded 2026-10-18 figure:
-  `.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
-  §3.2)
+  left-behind `target/` dir costs 43–70G each (measured 2026-12-07)
   — at that size the 200 GiB budget holds two to three warm branch
   dirs.
   Under **scheme D** (#890 ruling, rolled out in #1654), agent worktrees
@@ -529,14 +525,10 @@ untouched). The pre-commit hooks already wrap clippy this way. Routing
 memory PRESSURE (swap thrash), not on the floor the gate samples at
 entry, and five agents' "cheap" un-gated targeted builds aggregate past
 the box's budget even when each entry check passed — so the gate must
-never see an un-gated cargo command. (the #906/#931 history:
-`.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
-§3.4)
+never see an un-gated cargo command.
 
 A `cargo mutants` run uses `scripts/mutants-gate.sh <args…>` — the
-ONLY sanctioned spelling for mutants (#1650; the recurrence story:
-`.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
-§3.5). The wrapper applies the memory gate's `--preflight`
+ONLY sanctioned spelling for mutants (#1650). The wrapper applies the memory gate's `--preflight`
 floor check + TMPDIR redirection (the two-mode law: a long self-capped
 shard never holds the gate lock) and audits `/tmp` for leftover
 `cargo-mutants-*.tmp` scratch afterwards. `scripts/run-quality-gates.sh`
