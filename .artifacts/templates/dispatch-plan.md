@@ -167,7 +167,11 @@ observable activity, so long silent commands kill working agents.
    missing — if the branch or the worktree path's PR already landed,
    create `<branch>-v2` instead per AGENTS §8; never
    `git worktree add <path> main`), executes per the approved plan — <implementation: TDD,
-   every commit standalone (rebase-merge hygiene), fast gate green per
+   every commit standalone (rebase-merge hygiene) — when a chunk changes
+   committed goldens, the golden re-baseline rides the SAME commit as the
+   behaviour change it witnesses (a split produces a red intermediate
+   commit under rebase merges; PNG review extracts both images from the
+   single commit's tree and compares against the parent), fast gate green per
    the long-command discipline above (the dispatcher owns the full
    suite) | research: the experiments and the deliverable
    report>. When the origin cites a UX journey plan: implement exactly
@@ -269,7 +273,7 @@ Report: plan path, decisions, risks, estimated diff size.
 You are the stage-2 IMPLEMENTATION agent for chunk <N> of <dispatch-plan short name> ("<chunk name>").
 
 1. Read AGENTS.md, <origin docs with section numbers>, the dispatch plan <path> §1/§<n>, and the stage-1 plan (.artifacts/plans/*<topic>*-plan.md) in the worktree ../taskboard-WT-<branch> (branch <branch>). Recreate the worktree on that branch if missing.
-2. <Implement | Execute | Research> exactly per the approved plan, TDD where code is involved, every commit standalone (rebase-merge hygiene). <Chunk-specific hard rules: SPDX headers, #![forbid(unsafe_code)] boundaries, no sleeps in tests, hermetic-only tests, no text assertions, scratch code never lands, etc.>
+2. <Implement | Execute | Research> exactly per the approved plan, TDD where code is involved, every commit standalone (rebase-merge hygiene). When a chunk changes committed goldens, the golden re-baseline rides the SAME commit as the behaviour change it witnesses (a split produces a red intermediate commit under rebase merges; PNG review extracts both images from the single commit's tree and compares against the parent). <Chunk-specific hard rules: SPDX headers, #![forbid(unsafe_code)] boundaries, no sleeps in tests, hermetic-only tests, no text assertions, scratch code never lands, etc.>
 3. Run the full gate suite from AGENTS.md §10 and make it green <research chunks: whatever gates apply — the pre-commit hooks run regardless>.
 4. <Bookkeeping this chunk owns — backlog ✅ DONE / annotations, ADRs, architecture.org/README amendments — or: do NOT touch the backlog origin entries, chunk <M> lands them.>
 5. No push, no PR — shipping is stage 3's last task. Never push to or merge main.

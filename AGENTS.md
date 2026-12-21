@@ -445,7 +445,9 @@ implementation specs into the root directory or source folders.
   verbatim, so each one must stand alone — a correct build, a
   meaningful `<type>(<module>)` subject, and no "WIP"/leftover noise.
   Never put fixes in follow-up commits with duplicate subjects; amend
-  or reword before the PR opens.
+  or reword before the PR opens. A behaviour change and the golden
+  re-baseline that witnesses it land in the SAME commit — a split
+  produces a red intermediate commit under rebase merges (#2072).
 
 ## 9. Versioning
 
