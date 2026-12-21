@@ -2145,6 +2145,16 @@ where
     Box::pin(future)
 }
 
+/// The heap-resident session-line future. `dispatch_line`'s body
+/// unions one child future per verb family (twelve today) and still
+/// grows with every new family; the one-shot tier's stack-polled
+/// `dispatch` overflowed a routing test at a smaller union than that
+/// (#1899's recorded abort). The session tier parks the union on the
+/// heap BY TYPE: the dispatcher returns the box, so no arm's growth
+/// can reach a stack frame — the REPL loop, the IPC connection tasks,
+/// and the test tier all hold one handle and await it.
+type LineBoot<'a> = Pin<Box<dyn Future<Output = u8> + Send + 'a>>;
+
 /// The shared shape of the config-backed verbs: resolve `{config,
 /// store}`, run the verb, print the payload (or the error). `render`
 /// maps the payload to its human text; `body` owns the resolved pair
@@ -2431,136 +2441,123 @@ impl CoreSession for BasicSession {
 /// for the binding ceremonies); everything else hits the session core
 /// directly — no boot, no shutdown, no lock churn.
 #[allow(clippy::too_many_lines)] // one arm per subcommand, kept flat for review
-pub async fn dispatch_line(
-    session: &(impl CoreSession + ?Sized),
-    app: &crate::App,
+pub fn dispatch_line<'a>(
+    session: &'a (impl CoreSession + ?Sized),
+    app: &'a crate::App,
     command: Command,
-    io: &mut CommandIo<'_>,
-) -> u8 {
+    io: &'a mut CommandIo<'_>,
+) -> LineBoot<'a> {
     tracing::info!(?command, json = io.json, "session line");
-    match command {
-        Command::Connect { .. }
-        | Command::Login { .. }
-        | Command::Logout
-        | Command::Config { .. }
-        | Command::Daemon { .. }
-        | Command::Gui => {
-            // The session loop runs connect/login/logout as ceremonies
-            // and refuses daemon/config/gui; the IPC server refuses all
-            // six before dispatch (ADR 0014). This arm only documents
-            // the routing invariant.
-            unreachable!(
-                "the session loop intercepts connect/login/logout (ceremonies) and daemon/config/gui (refusals); the IPC server refuses all six before dispatch"
-            )
-        }
-        Command::Unlock => {
-            // The session's own process holds the instance lock, so the
-            // reused executor answers with its typed `SelfPid` refusal —
-            // the honest in-session posture (unlocking your own lock is
-            // the corrupting act the executor exists to refuse). The
-            // session's own db path addresses the sidecar (never a
-            // fresh config load — the session's binding is the truth).
-            // #1348: the workspace builder and the outcome fold are the
-            // lib's shared ones — this arm renders the terminal fold,
-            // never the Debug spelling.
-            let workspace =
-                crate::status_remediation::real_workspace(app.config.db_path().to_path_buf());
-            let outcome = crate::status_remediation::run_remediation(
-                &workspace,
-                taskboard_ui_slint::requests::StatusRemediationAction::ForceUnlock,
-            )
-            .await;
-            emit_to(
-                io,
-                &outcome,
-                &crate::status_remediation::outcome_line(&outcome),
-            );
-            crate::status_remediation::outcome_exit_code(&outcome)
-        }
-        Command::Status => {
-            // The session *is* the core holder; the honest client-side
-            // answer names it — and under `nextcloud`, the live
-            // attach/detach fact read off the App (ADR 0014). It
-            // derives the arrays from its own core (D6-7). Never
-            // boots, never syncs.
-            let view = status::StatusView::in_session(app);
-            status::emit(io, &view);
-            0
-        }
-        Command::Boards { cmd } => boards_line(session, app, cmd, io).await,
-        Command::Stacks { cmd } => stacks_line(app, cmd, io).await,
-        Command::Labels { cmd } => labels_line(app, cmd, io).await,
-        Command::Find { query, kind, limit } => {
-            // A pure read off the session's published state: exit 0 on
-            // every well-formed query, the empty table on no hits.
-            let rows = find::find_on(app, &query, kind, limit);
-            emit_to(io, &rows, &find::render_text_list(&rows));
-            0
-        }
-        Command::Timers { cmd } => match timers::collapse(cmd) {
-            Some(invocation) => timers::timers_line(app, io, invocation).await,
-            None => unreachable!("clap requires exactly one of --in/--at on timers add"),
-        },
-        Command::Breaks { cmd } => match breaks::collapse(cmd) {
-            Some(invocation) => breaks::breaks_line(app, io, invocation).await,
-            None => unreachable!("clap cannot produce an unresolvable breaks add"),
-        },
-        Command::Track { cmd } => match track::collapse(cmd) {
-            Some(invocation) => {
-                track::track_line(
-                    app,
-                    session.session_config().resolved_day_calendar(),
-                    io,
-                    invocation,
+    Box::pin(async move {
+        match command {
+            Command::Connect { .. }
+            | Command::Login { .. }
+            | Command::Logout
+            | Command::Config { .. }
+            | Command::Daemon { .. }
+            | Command::Gui => {
+                // The session loop runs connect/login/logout as ceremonies
+                // and refuses daemon/config/gui; the IPC server refuses all
+                // six before dispatch (ADR 0014). This arm only documents
+                // the routing invariant.
+                unreachable!(
+                    "the session loop intercepts connect/login/logout (ceremonies) and daemon/config/gui (refusals); the IPC server refuses all six before dispatch"
                 )
-                .await
             }
-            None => unreachable!("clap requires exactly one log mode (--for | --from --to)"),
-        },
-        Command::Habits { cmd } => habits::habits_line(app, io, habits::collapse(cmd)).await,
-        Command::Reflection { cmd } => match reflection::collapse(cmd) {
-            Some(invocation) => {
-                reflection::reflection_line(
-                    app,
-                    session.session_config().resolved_day_calendar(),
-                    io,
-                    invocation,
+            Command::Unlock => {
+                // The session's own process holds the instance lock, so the
+                // reused executor answers with its typed `SelfPid` refusal —
+                // the honest in-session posture (unlocking your own lock is
+                // the corrupting act the executor exists to refuse). The
+                // session's own db path addresses the sidecar (never a
+                // fresh config load — the session's binding is the truth).
+                // #1348: the workspace builder and the outcome fold are the
+                // lib's shared ones — this arm renders the terminal fold,
+                // never the Debug spelling.
+                let workspace =
+                    crate::status_remediation::real_workspace(app.config.db_path().to_path_buf());
+                let outcome = crate::status_remediation::run_remediation(
+                    &workspace,
+                    taskboard_ui_slint::requests::StatusRemediationAction::ForceUnlock,
                 )
-                .await
+                .await;
+                emit_to(
+                    io,
+                    &outcome,
+                    &crate::status_remediation::outcome_line(&outcome),
+                );
+                crate::status_remediation::outcome_exit_code(&outcome)
             }
-            None => unreachable!("the journal grammar has no vacuous branch"),
-        },
-        Command::Review { cmd } => match cmd {
-            // Both verbs are pure reads off the published snapshot (the
-            // boards roster's shape): nothing dispatched, exit 0 on
-            // every well-formed read including the typed empties.
-            ReviewCmd::Status => emit_result(
-                io,
-                Ok(review::status_on(app)),
-                output::render_text_review_status,
-            ),
-            ReviewCmd::Stats => emit_result(
-                io,
-                Ok(review::stats_on(app)),
-                output::render_text_review_stats,
-            ),
-        },
-        Command::Export {
-            what,
-            format,
-            since,
-            until,
-            task,
-            board,
-            #[cfg(feature = "pdf-export")]
-            layout,
-            #[cfg(feature = "pdf-export")]
-            out,
-            #[cfg(feature = "pdf-export")]
-            no_open,
-        } => {
-            let query = track::ExportQuery {
-                what: what.unwrap_or_default(),
+            Command::Status => {
+                // The session *is* the core holder; the honest client-side
+                // answer names it — and under `nextcloud`, the live
+                // attach/detach fact read off the App (ADR 0014). It
+                // derives the arrays from its own core (D6-7). Never
+                // boots, never syncs.
+                let view = status::StatusView::in_session(app);
+                status::emit(io, &view);
+                0
+            }
+            Command::Boards { cmd } => boards_line(session, app, cmd, io).await,
+            Command::Stacks { cmd } => stacks_line(app, cmd, io).await,
+            Command::Labels { cmd } => labels_line(app, cmd, io).await,
+            Command::Find { query, kind, limit } => {
+                // A pure read off the session's published state: exit 0 on
+                // every well-formed query, the empty table on no hits.
+                let rows = find::find_on(app, &query, kind, limit);
+                emit_to(io, &rows, &find::render_text_list(&rows));
+                0
+            }
+            Command::Timers { cmd } => match timers::collapse(cmd) {
+                Some(invocation) => timers::timers_line(app, io, invocation).await,
+                None => unreachable!("clap requires exactly one of --in/--at on timers add"),
+            },
+            Command::Breaks { cmd } => match breaks::collapse(cmd) {
+                Some(invocation) => breaks::breaks_line(app, io, invocation).await,
+                None => unreachable!("clap cannot produce an unresolvable breaks add"),
+            },
+            Command::Track { cmd } => match track::collapse(cmd) {
+                Some(invocation) => {
+                    track::track_line(
+                        app,
+                        session.session_config().resolved_day_calendar(),
+                        io,
+                        invocation,
+                    )
+                    .await
+                }
+                None => unreachable!("clap requires exactly one log mode (--for | --from --to)"),
+            },
+            Command::Habits { cmd } => habits::habits_line(app, io, habits::collapse(cmd)).await,
+            Command::Reflection { cmd } => match reflection::collapse(cmd) {
+                Some(invocation) => {
+                    reflection::reflection_line(
+                        app,
+                        session.session_config().resolved_day_calendar(),
+                        io,
+                        invocation,
+                    )
+                    .await
+                }
+                None => unreachable!("the journal grammar has no vacuous branch"),
+            },
+            Command::Review { cmd } => match cmd {
+                // Both verbs are pure reads off the published snapshot (the
+                // boards roster's shape): nothing dispatched, exit 0 on
+                // every well-formed read including the typed empties.
+                ReviewCmd::Status => emit_result(
+                    io,
+                    Ok(review::status_on(app)),
+                    output::render_text_review_status,
+                ),
+                ReviewCmd::Stats => emit_result(
+                    io,
+                    Ok(review::stats_on(app)),
+                    output::render_text_review_stats,
+                ),
+            },
+            Command::Export {
+                what,
                 format,
                 since,
                 until,
@@ -2572,35 +2569,50 @@ pub async fn dispatch_line(
                 out,
                 #[cfg(feature = "pdf-export")]
                 no_open,
-            };
-            #[cfg(feature = "pdf-export")]
-            if query.what == crate::cli::ExportWhat::Pdf {
-                return track::export_pdf_line(app, io, &query);
+            } => {
+                let query = track::ExportQuery {
+                    what: what.unwrap_or_default(),
+                    format,
+                    since,
+                    until,
+                    task,
+                    board,
+                    #[cfg(feature = "pdf-export")]
+                    layout,
+                    #[cfg(feature = "pdf-export")]
+                    out,
+                    #[cfg(feature = "pdf-export")]
+                    no_open,
+                };
+                #[cfg(feature = "pdf-export")]
+                if query.what == crate::cli::ExportWhat::Pdf {
+                    return track::export_pdf_line(app, io, &query);
+                }
+                track::export_line(app, io, &query)
             }
-            track::export_line(app, io, &query)
-        }
-        Command::Capture { title, board } => emit_result(
-            io,
-            capture::capture_on(app, title, board.as_deref()).await,
-            tasks::render_text_receipt,
-        ),
-        Command::Tasks { cmd } => tasks_line(session, app, cmd, io).await,
-        Command::Sync {
-            no_wait,
-            timeout_secs,
-            connector,
-        } => {
-            sync_line(
-                session,
-                app,
+            Command::Capture { title, board } => emit_result(
                 io,
+                capture::capture_on(app, title, board.as_deref()).await,
+                tasks::render_text_receipt,
+            ),
+            Command::Tasks { cmd } => tasks_line(session, app, cmd, io).await,
+            Command::Sync {
                 no_wait,
                 timeout_secs,
-                connector.as_deref(),
-            )
-            .await
+                connector,
+            } => {
+                sync_line(
+                    session,
+                    app,
+                    io,
+                    no_wait,
+                    timeout_secs,
+                    connector.as_deref(),
+                )
+                .await
+            }
         }
-    }
+    })
 }
 
 /// The boards family over a booted session (ADR 0011): `list` reads the
