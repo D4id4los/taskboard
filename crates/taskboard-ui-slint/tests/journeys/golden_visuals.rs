@@ -2393,22 +2393,39 @@ fn the_search_palette_goldens_hold_across_the_breakpoints() {
 /// picker + Create stops). The request lane stays alive: the mount's
 /// auto-listings and the refresh are answered through it (the
 /// component journeys' `settings_fixture` shape).
-#[allow(clippy::too_many_lines)] // the request/reply dance is the capture's body
+///
 /// The bound-Deck mint, the divergence `UiSettings`, and the dance are
 /// the shared legacy staging (`support::legacy_walks` — the #1879
 /// atlas remount drives the same definitions, divergence fixture
 /// included since #2017); the caller's scale axis (`base`) is this
 /// binary's own tail (the #701 render review's 0.5 cell).
 fn capture_settings(driver: &mut SlintDriver, width: u32, regen: bool, base: &UiSettings) {
+    let snapshot = mount_settings_snapshot(driver, width, base);
+    finish_gap_golden(
+        &snapshot,
+        "settings",
+        width,
+        &GoldenMeta {
+            fixture: "golden_state_enriched_at + bound Deck connection + the divergence general fixture",
+            state: "settings view; the roam rows' divergence furniture + the banner; connection cards + board roster rows",
+            scale: f64::from(base.scale.get_f32()),
+        },
+        regen,
+        "settings",
+    );
+}
+
+/// One settings-cell mount: the bound-Deck mint, the divergence
+/// `UiSettings` (the legacy staging's ONE definition carries clock +
+/// connector roster + divergence), the request dance, the window
+/// size — the settled snapshot out. The golden captures call it once;
+/// the #1804 determinism pin mounts twice through it.
+fn mount_settings_snapshot(driver: &mut SlintDriver, width: u32, base: &UiSettings) -> Rgba8Image {
     let state = Arc::new(ArcSwap::from_pointee(
         support::legacy_walks::bound_deck_enriched_state(),
     ));
     let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&state));
     let (requests_tx, mut requests_rx) = tokio::sync::mpsc::channel(16);
-    // The divergence fixture (D-c11): the roam rows gain the posture
-    // furniture + the banner mounts. The legacy staging's ONE
-    // definition carries clock + connector roster + divergence; the
-    // caller's scale axis rides last (the #1879 one-definition law).
     let settings = support::legacy_walks::settings_divergence_ui(base.scale);
     let handle = taskboard_ui_slint::mount(
         Arc::clone(&state),
@@ -2431,18 +2448,7 @@ fn capture_settings(driver: &mut SlintDriver, width: u32, regen: bool, base: &Ui
         (width, HEIGHT),
         "renderer-presence contract at the settings golden"
     );
-    finish_gap_golden(
-        &snapshot,
-        "settings",
-        width,
-        &GoldenMeta {
-            fixture: "golden_state_enriched_at + bound Deck connection + the divergence general fixture",
-            state: "settings view; the roam rows' divergence furniture + the banner; connection cards + board roster rows",
-            scale: f64::from(base.scale.get_f32()),
-        },
-        regen,
-        "settings",
-    );
+    snapshot
 }
 
 /// The capture runner for the `settings` family: one driver environment
@@ -2490,6 +2496,42 @@ fn the_settings_goldens_hold_across_the_breakpoints() {
         run_capture_settings(width);
     }
     assert_regen_marker();
+}
+
+/// #1804 — the settings cell's render determinism pin: two fresh
+/// mounts of the same fixture inside ONE driver environment render
+/// byte-identical rasters, and each reproduces the committed
+/// `settings-1.0-600` bytes. No file is written here — the committed
+/// corpus stays the oracle. GREEN-today by design (the #1804 audit
+/// ruled the drift a one-time solve change at the M2b re-baseline, not
+/// an instability): the bite is structural — any nondeterminism in the
+/// mount→render→snapshot path fails the render-vs-render equality.
+/// This asserts render behaviour, never the image type's derived
+/// equality itself.
+#[test]
+fn the_settings_cell_renders_deterministically() {
+    pin_utc_zone();
+    let base = scale_settings(1.0);
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        move |driver| {
+            let first = mount_settings_snapshot(driver, 600, &base);
+            let second = mount_settings_snapshot(driver, 600, &base);
+            assert_eq!(
+                first, second,
+                "two fresh renders of the settings cell are byte-identical"
+            );
+            let path = gap_golden_path("settings", 1.0, 600);
+            let bytes = std::fs::read(&path)
+                .unwrap_or_else(|error| panic!("golden {} readable: {error}", path.display()));
+            let golden: Rgba8Image =
+                golden_compare::decode_png(&bytes).expect("the committed golden decodes as RGBA8");
+            golden_compare::matches(&golden, &first)
+                .unwrap_or_else(|error| panic!("golden {} drifted: {error}", path.display()));
+        },
+    );
 }
 
 /// D10 — the alarm window with awaiting rows: the lazily mounted
