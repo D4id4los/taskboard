@@ -137,6 +137,17 @@ pub trait JourneyDriver {
     fn release_stroke(&mut self, stroke: Stroke);
     /// The accessible label of the item holding keyboard focus (an
     /// address for walking to a stop, never assertion text).
+    ///
+    /// Constraint (#1846): a focused `TextInput` whose
+    /// `accessible-label` sits on the enclosing widget root reads
+    /// `None` here; declaring any `accessible-label` on the input —
+    /// the root's moved onto it or a fresh one added beside it —
+    /// fixes this read but blanks the walk-side labels of the input
+    /// rows in the committed atlas sidecars (both spellings measured
+    /// 2026-12-21, slint 1.18.1). A text-field walk landing is
+    /// therefore asserted through the typed probe
+    /// (`EditingFacts.text_focus_count`, the m3b `focus_field`
+    /// spelling), never through this seam.
     fn focused_label(&self) -> Option<String>;
     /// The focused item's window-space rect `(x, y, width, height)`
     /// in logical px — the focus-ring pixel probes' region.
