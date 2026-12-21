@@ -469,14 +469,14 @@ being added read-only:
 | US-5/S3 | app-lane merge pass | — | `StateCommand::UpdateSettings` (the whole-snapshot apply) | The roaming value now fills the key; the published snapshot carries it; the row re-derives to roaming-only | The merge finds no roaming row (row vanished between stages): refuses typed, posture falls back to local-only, nothing applied |
 | US-5/S4 | settings view | — | — display only | The row re-renders in roaming-only posture; the outcome lane reports the adopt applied | An ingest folding a newer local-key row mid-journey re-renders the posture before S4 — the render is idempotent, no queued state |
 
-## 5. Interaction flows
-
 ### US-6 — Kiosk consumption gate
 
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
 | US-6/S1 | kiosk runtime (no affordance) | — (boot/ingest) | — internal (the same US-1/US-2 merge paths) | fleet values apply identically to desktop; nothing renders | the same escapes as US-1/S1-S2 (the merge is platform-invariant) |
 | US-6/S2 | the kiosk UI | — (display only) | — display only | the gate: none of this plan's GUI affordances mounts on kiosk | the gate test fails loudly if any affordance mounts — a structural pin, never a skip |
+
+## 5. Interaction flows
 
 ```mermaid
 flowchart TD
