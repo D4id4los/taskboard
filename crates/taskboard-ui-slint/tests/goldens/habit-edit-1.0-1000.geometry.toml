@@ -178,7 +178,7 @@ id = "CheckBox::box"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 728.000, y = 592.000, w = 16.000, h = 16.000 }
+rect = { x = 322.000, y = 592.000, w = 16.000, h = 16.000 }
 opacity = 1.000
 
 [[element]]
@@ -186,7 +186,7 @@ id = "CheckBox::box"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 768.000, y = 592.000, w = 16.000, h = 16.000 }
+rect = { x = 424.429, y = 592.000, w = 16.000, h = 16.000 }
 opacity = 1.000
 
 [[element]]
@@ -194,7 +194,7 @@ id = "CheckBox::box"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 808.000, y = 592.000, w = 16.000, h = 16.000 }
+rect = { x = 521.857, y = 592.000, w = 16.000, h = 16.000 }
 opacity = 1.000
 
 [[element]]
@@ -202,7 +202,7 @@ id = "CheckBox::box"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 848.000, y = 592.000, w = 16.000, h = 16.000 }
+rect = { x = 624.286, y = 592.000, w = 16.000, h = 16.000 }
 opacity = 1.000
 
 [[element]]
@@ -210,7 +210,7 @@ id = "CheckBox::box"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 888.000, y = 592.000, w = 16.000, h = 16.000 }
+rect = { x = 722.714, y = 592.000, w = 16.000, h = 16.000 }
 opacity = 1.000
 
 [[element]]
@@ -218,7 +218,7 @@ id = "CheckBox::box"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 928.000, y = 592.000, w = 16.000, h = 16.000 }
+rect = { x = 814.143, y = 592.000, w = 16.000, h = 16.000 }
 opacity = 1.000
 
 [[element]]
@@ -226,7 +226,7 @@ id = "CheckBox::box"
 label = ""
 role = "None"
 type = "Rectangle"
-rect = { x = 968.000, y = 592.000, w = 16.000, h = 16.000 }
+rect = { x = 909.572, y = 592.000, w = 16.000, h = 16.000 }
 opacity = 1.000
 
 [[element]]
@@ -410,7 +410,63 @@ id = "TaskView::scheduled-caption"
 label = "Scheduled days — the extra days the habit is due on"
 role = "Text"
 type = "RoleText"
-rect = { x = 8.000, y = 584.000, w = 704.000, h = 32.000 }
+rect = { x = 8.000, y = 584.000, w = 298.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::scheduled-slot-label"
+label = "Fri"
+role = "Text"
+type = "RoleText"
+rect = { x = 750.714, y = 584.000, w = 47.429, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::scheduled-slot-label"
+label = "Mon"
+role = "Text"
+type = "RoleText"
+rect = { x = 350.000, y = 584.000, w = 58.429, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::scheduled-slot-label"
+label = "Sat"
+role = "Text"
+type = "RoleText"
+rect = { x = 842.143, y = 584.000, w = 51.429, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::scheduled-slot-label"
+label = "Sun"
+role = "Text"
+type = "RoleText"
+rect = { x = 937.572, y = 584.000, w = 54.429, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::scheduled-slot-label"
+label = "Thu"
+role = "Text"
+type = "RoleText"
+rect = { x = 652.286, y = 584.000, w = 54.429, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::scheduled-slot-label"
+label = "Tue"
+role = "Text"
+type = "RoleText"
+rect = { x = 452.429, y = 584.000, w = 53.429, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::scheduled-slot-label"
+label = "Wed"
+role = "Text"
+type = "RoleText"
+rect = { x = 549.857, y = 584.000, w = 58.429, h = 32.000 }
 opacity = 1.000
 
 [[element]]

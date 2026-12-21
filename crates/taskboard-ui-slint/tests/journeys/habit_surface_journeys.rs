@@ -1970,6 +1970,44 @@ fn us12_s2_day_grammars_titled_and_distinguished() {
     });
 }
 
+/// US-12/S1's visible-label grammar on the US-12/S2 mask slots
+/// (#2146, the #1430 residue): every scheduled-days checkbox renders
+/// its visible weekday label beside its box — a non-button static
+/// text on the mask's row (y-window against the "Add <day>"
+/// checkbox, x to its right, real width) — while the box's
+/// accessible name stays the add/remove verb pair (the display-only
+/// law; `us93_s5`). The label text is the address, never an oracle.
+#[test]
+fn us12_s2b_scheduled_days_carry_visible_labels() {
+    weekly_editor_journey(move |harness| {
+        let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        // The structural leg: one visible label element per mask slot.
+        let labels = harness
+            .driver
+            .find_all_by_id("TaskView::scheduled-slot-label");
+        assert!(
+            labels.len() >= 7,
+            "every scheduled-days slot renders a visible label element"
+        );
+        // The per-day leg: beside the box, on the mask's row.
+        for name in days {
+            let mask_box = harness
+                .driver
+                .find_by_label(&format!("Add {name}"))
+                .unwrap_or_else(|| panic!("the mask's {name} checkbox is present"));
+            let beside = labels.iter().any(|label| {
+                (label.absolute_position().y - mask_box.absolute_position().y).abs() < 2.0
+                    && label.absolute_position().x > mask_box.absolute_position().x
+                    && label.size().width > 0.0
+            });
+            assert!(
+                beside,
+                "the {name} mask slot carries its visible day label beside its box"
+            );
+        }
+    });
+}
+
 /// US-12/S3 (W-17, #1430): the mode selector is addressed by its
 /// visible names and the pick routes the landed override mint — no
 /// new callback, the draft mirror flips (the icon-kind oracle is the
