@@ -164,11 +164,16 @@ flowchart TD
 
 ## 8. Verification plan
 
-- **Journey tests** (step-ID-named):
-  `crates/taskboard-ui-slint/tests/journeys/habit_board_reassign_journeys.rs::us1_s3_pick_stages_the_draft_and_us1_s4_save_re_homes_via_update_habit`
-  (new fixture: one archived + one live board, habit on the archived
-  one; asserts the picker is offered, the pick stages, the save
-  re-homes).
+- **Journey tests** (step-ID-named; two tests, one behavior each —
+  AMENDED 2026-12-21, #2029: this bullet previously named one combined
+  test that no fn bears; the landed pair follows §6's nominations and
+  the one-behavior-one-test law):
+  `crates/taskboard-ui-slint/tests/journeys/habit_board_reassign_journeys.rs::us1_s3_pick_stages_the_draft`
+  and
+  `crates/taskboard-ui-slint/tests/journeys/habit_board_reassign_journeys.rs::us1_s4_save_re_homes_via_update_habit`
+  (shared fixture: one archived + one live board, habit on the archived
+  one; S3 asserts the pick stages with zero commands, S4 asserts the
+  save re-homes via the landed `StateCommand::UpdateHabit`).
 - **Seam tests**: the existing `habit-edit-board-picked` adapter seam
   is unchanged; the journey's save step asserts the landed
   `StateCommand::UpdateHabit` (typed outcome).
