@@ -1403,6 +1403,7 @@ def apply_host_edge_regrades(
     png_w: int,
     png_h: int,
     golden: str,
+    design_width: float | None = None,
 ) -> int:
     """In-place geometry re-grade (chunk plan D4): a `real-clip` C1 finding
     witnessed by a host element re-classifies `host-edge` and re-grades
@@ -1424,7 +1425,11 @@ def apply_host_edge_regrades(
             f"{edge} edge fully inside the window and overlaps the run's span — "
             "the pixel run is a host at the edge, not an unexplained clip"
         )
-        f["grade"] = grade_for(f, golden)
+        # #1836: the width forward stays symmetric with analyze_golden —
+        # latent today (grade_for returns accept-as-legacy for host-edge
+        # before the width-sensitive severing branch) and load-bearing the
+        # moment the rubric grades host-edge by width.
+        f["grade"] = grade_for(f, golden, design_width)
         regraded += 1
     return regraded
 
@@ -1444,8 +1449,17 @@ def logical(region: tuple[int, int, int, int], scale: float) -> dict:
 
 def design_logical_width(golden: str) -> float | None:
     """The design-logical window width a golden exercises (width/scale,
-    #1462): the trailing `-<scale>-<width>` axes of the golden name.
-    None when the name does not carry the two-axis suffix."""
+    #1462), parsed from the trailing `-<scale>-<width>` axes of the golden
+    name. FALLBACK ONLY since #1836: run() derives the width from the
+    manifest entry's axes (authoritative) and passes it to grade_for as
+    `design_width`; this name parse serves only callers without a manifest
+    entry (the self-test helpers). The harness names task-view cells two
+    ways — `task-view-<scale>-<height>` (width fixed at 1000,
+    tests/journeys/golden_visuals.rs) and `task-view-<scale>-<width>-<height>`
+    for the width-sweep cells — which this trailing-pair parse misreads
+    (scale from the width slot, width from the height slot); never trust
+    it for those names. None when the name does not carry the two-axis
+    suffix."""
     parts = golden.rsplit("-", 2)
     if len(parts) != 3:
         return None
@@ -1458,7 +1472,7 @@ def design_logical_width(golden: str) -> float | None:
     return width / scale
 
 
-def grade_for(finding: dict, golden: str = "") -> str:
+def grade_for(finding: dict, golden: str = "", design_width: float | None = None) -> str:
     """The deterministic D5 rubric (the whole grading step is now
     reproducible — the round-7 hand grades were this rubric applied by
     hand; the #1418 work promotes C1's half from prose to the typed
@@ -1494,8 +1508,13 @@ def grade_for(finding: dict, golden: str = "") -> str:
         if finding["extent"] >= SEVERING_EXTENT_PX:
             # The #1462 fixture-noise re-grade: a real clip inside a
             # sub-minimum (unreachable) design-logical window is the
-            # fixture's geometry, not the product's.
-            logical = design_logical_width(golden)
+            # fixture's geometry, not the product's. #1836: the manifest
+            # window width (forwarded by run()) is authoritative; the
+            # golden-name parse is the fallback for manifest-less callers
+            # and misreads the task-view cell namings.
+            logical = (
+                design_width if design_width is not None else design_logical_width(golden)
+            )
             if logical is not None and logical < MIN_INTERACTIVE_LOGICAL_PX:
                 return "accept-as-legacy"
             return "fix-now"
@@ -1524,7 +1543,11 @@ def grade_for(finding: dict, golden: str = "") -> str:
 
 
 def analyze_golden(
-    rgb: np.ndarray, scale: float, name: str = "", golden: str = ""
+    rgb: np.ndarray,
+    scale: float,
+    name: str = "",
+    golden: str = "",
+    design_width: float | None = None,
 ) -> tuple[list[dict], list[str]]:
     mask, bg = content_mask(rgb)
     components = connected_components(mask)  # one pass feeds T1, Q1, I1
@@ -1539,7 +1562,7 @@ def analyze_golden(
     findings += detect_i1(components, scale, name, lines)
     skips = [skip] if skip else []
     for f in findings:
-        f["grade"] = grade_for(f, golden or name)
+        f["grade"] = grade_for(f, golden or name, design_width)
     return findings, skips
 
 
@@ -1552,11 +1575,17 @@ def run(
     for entry in manifest:
         name = entry["name"]
         scale = float(entry["axes"]["scale"])
+        # #1836: the manifest's capture axes are the authoritative window
+        # geometry; the golden NAME's trailing pair misreads the
+        # task-view-<scale>-<height> and task-view-<scale>-<width>-<height>
+        # cell namings, so the manifest-derived width is forwarded to every
+        # C1 grade decision below.
+        design_width = float(entry["axes"]["width"]) / scale
         rgb = load_golden(goldens_dir, name)
         sidecar, note = load_sidecar(goldens_dir, name) if geometry else (None, None)
         if note:
             skips.append({"golden": name, "note": note})
-        fs, sk = analyze_golden(rgb, scale, name)
+        fs, sk = analyze_golden(rgb, scale, name, design_width=design_width)
         if sidecar is not None:
             # Geometry mode (chunk 4): the sidecar-derived findings ride the
             # same emission path below; the pixel detectors above are
@@ -1564,7 +1593,9 @@ def run(
             # element re-grades host-edge (chunk plan D4) before emission.
             elements = sidecar.get("element", [])
             axes = sidecar["axes"]
-            apply_host_edge_regrades(fs, elements, axes, rgb.shape[1], rgb.shape[0], name)
+            apply_host_edge_regrades(
+                fs, elements, axes, rgb.shape[1], rgb.shape[0], name, design_width
+            )
             geo = (
                 detect_g1(elements, scale)
                 + detect_g2(elements, scale, axes)
@@ -1932,20 +1963,27 @@ def _geometry_fixture(
     scale: float,
     elements: list[dict],
     canvas: Image.Image | None = None,
+    axes: dict | None = None,
 ) -> dict:
     """A constructed one-golden corpus dir for the geometry pins (manifest +
-    PNG + sidecar, the run()-loadable shape); returns the parsed sidecar."""
+    PNG + sidecar, the run()-loadable shape); returns the parsed sidecar.
+    The optional `axes` override (#1836 pins) simulates a named capture
+    window the canvas itself does not match: manifest and sidecar both
+    record the override, the canvas stays a fast fixture."""
     if canvas is None:
         canvas = _canvas(200, 200)
     w, h = canvas.size
+    if axes is None:
+        axes = {"scale": scale, "width": w, "height": h}
     tmp.mkdir(parents=True, exist_ok=True)
     canvas.save(tmp / f"{name}.png")
     (tmp / f"{name}.geometry.toml").write_text(
-        _sidecar_text(name, scale, w, h, elements), encoding="utf-8"
+        _sidecar_text(name, axes["scale"], axes["width"], axes["height"], elements),
+        encoding="utf-8",
     )
     (tmp / "manifest.toml").write_text(
         f'[[golden]]\nname = "{name}"\n'
-        f"axes = {{ scale = {scale}, width = {w}, height = {h} }}\n",
+        f'axes = {{ scale = {axes["scale"]}, width = {axes["width"]}, height = {axes["height"]} }}\n',
         encoding="utf-8",
     )
     sidecar, _note = load_sidecar(tmp, name)
@@ -2462,6 +2500,48 @@ def self_test() -> bool:
         len(fs) == 1
         and fs[0]["classification"] == "real-clip"
         and fs[0]["grade"] == "accept-as-legacy",
+    )
+
+    # #1836 (run-level): the manifest window width beats the filename
+    # parse. The harness names task-view cells `task-view-<scale>-<height>`
+    # (width fixed at 1000) and `task-view-<scale>-<width>-<height>` for the
+    # width-sweep cells; the trailing-pair name parse misreads both. The
+    # manifest entry's axes are the authoritative capture geometry, so the
+    # same severing real-clip grades fix-now under the manifest-derived
+    # width and accept-as-legacy under the misparse.
+    for cell, axes in (
+        # width fixed at 1000 — the trailing pair reads (scale, width) =
+        # (1.5, 500): the height slot misread as the width
+        ("task-view-pin-1.5-500", {"scale": 1.5, "width": 1000, "height": 500}),
+        # width-sweep cell — the trailing pair reads (1.0, 900): width and
+        # height slots both misread
+        ("task-view-pin-1.0-1500-900", {"scale": 1.0, "width": 1500, "height": 900}),
+    ):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            _geometry_fixture(tmp, cell, axes["scale"], [], canvas=panel, axes=axes)
+            out = tmp / "findings.toml"
+            run(tmp, out, geometry=False)
+            parsed = tomllib.loads(out.read_text())
+            c1 = [f for f in parsed["finding"] if f["invariant"] == "C1"]
+            check(
+                f"#1836 manifest window width beats the filename parse"
+                f" ({cell}) → real-clip fix-now",
+                len(c1) == 1
+                and c1[0]["classification"] == "real-clip"
+                and c1[0]["grade"] == "fix-now",
+            )
+
+    # #1836 (unit, the seam itself): the manifest-derived width grades
+    # fix-now; the filename fallback alone still misparses the task-view
+    # cell name — on purpose, it serves only the manifest-less self-test
+    # helpers (board-*/icon-probe-* parse correctly).
+    clip1836 = {"invariant": "C1", "classification": "real-clip", "extent": 61}
+    check(
+        "#1836 grade_for seam: manifest-derived width → fix-now, filename"
+        " fallback alone still misparses (documents the seam)",
+        grade_for(clip1836, "task-view-pin-1.5-500", 1000 / 1.5) == "fix-now"
+        and grade_for(clip1836, "task-view-pin-1.5-500") == "accept-as-legacy",
     )
 
     # (e) sub-severing real clip → real-clip graded fix-later (the
