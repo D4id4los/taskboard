@@ -423,6 +423,13 @@ State and seams, following the surface's own contracts:
   identical values → not in the set; nested-section keys diff
   correctly; the set is sorted/deduped. Provider injection is a
   hand-built provider over a map (deterministic; never process env).
+  **Amendment, 2026-12-21 (#2147 operator ruling):** the
+  "identical values → not in the set" clause is SUPERSEDED — the
+  producer now reports presence (the keys the environment layer
+  provides, regardless of value; the set is the figment env
+  provider's own key walk, not a value diff). The clause text above
+  is kept for the record; the superseding plan is
+  `.artifacts/plans/2026-12-21-env-lock-presence-plan.md`.
 - **W-11, `extract_file_only` pin**: file-only decode equals the
   effective decode when env is empty (the trivial fixed point).
 
