@@ -238,10 +238,11 @@ impl Adapter {
         self.applying_outcomes = false;
     }
 
-    /// The D20 reset seams (see the flow-end call): both counts to 0
-    /// wherever the tree changes without delivering loss events. A
-    /// field that mounts focused re-publishes on its init focus grab,
-    /// so a reset never strands an engaged field.
+    /// The D20 reset seams (see the flow-end call): all three focus
+    /// counts (text, activation, editor) to 0 wherever the tree
+    /// changes without delivering loss events. A field that mounts
+    /// focused re-publishes on its init focus grab, so a reset never
+    /// strands an engaged field.
     pub(in crate::adapter) fn reset_editing_facts(window: &AppWindow) {
         let facts = window.global::<crate::EditingFacts>();
         facts.set_text_focus_count(0);
