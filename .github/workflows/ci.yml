@@ -209,6 +209,17 @@ jobs:
         # *-test.sh must run here (#1675).
         run: bash tests/scripts/mutation-accepted-carry-test.sh
 
+      - name: Mutants-Gate Tree-Audit Fixture Test
+        # Pins scripts/mutants-gate.sh's post-run tree audit (#2126):
+        # the pre-run snapshot gated on the exact --in-place token, the
+        # AUDIT-DIRT / AUDIT-REGRESSION markers, the byte-equal
+        # pre-existing-dirt exclusion, the clean line, and the
+        # copy-mode / non-git no-ops — bash + a fake cargo against a
+        # throwaway fixture repo (never a real mutants run), invisible
+        # to the cargo gates; every tests/scripts/*-test.sh must run
+        # here (#1675).
+        run: bash tests/scripts/mutants-gate-test.sh
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest
