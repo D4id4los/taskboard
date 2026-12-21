@@ -27,8 +27,8 @@ use taskboard_domain::{Effort, Importance, Urgency};
 use crate::common;
 
 use common::{
-    booted_app, error_envelope, forbidden_store, one_json_line, session_pair, standalone_config,
-    tempdir, vec_io,
+    booted_app, disk_config, error_envelope, forbidden_store, one_json_line, session_pair,
+    standalone_config, tempdir, vec_io,
 };
 
 /// Parses one `taskboard …` argv through the real clap surface.
@@ -37,18 +37,6 @@ fn parse_cli(argv: &[&str]) -> Command {
     cmdline.extend_from_slice(argv);
     let cli = Cli::try_parse_from(&cmdline).expect("the argv parses");
     cli.command.expect("the argv selects a subcommand")
-}
-
-/// A standalone config bound to `dir`, mirrored to a real
-/// `taskboard.toml` (the `cli_exit_codes.rs` shape: the `*_command`
-/// one-shots resolve through `AppConfig::load(Some(path))`, not an
-/// injected `AppConfig`). Same db as `standalone_config(dir, db)`.
-fn disk_config(dir: &std::path::Path, db: &str) -> (AppConfig, std::path::PathBuf) {
-    let config = standalone_config(dir, db);
-    let config_path = dir.join("taskboard.toml");
-    let toml = format!("[storage]\ndb_path = '{}'\n", dir.join(db).display());
-    std::fs::write(&config_path, toml).expect("config written");
-    (config, config_path)
 }
 
 /// Seeds one board, one stack, and one named task — each step a real

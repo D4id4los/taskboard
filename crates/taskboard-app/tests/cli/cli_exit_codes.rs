@@ -18,35 +18,11 @@ use taskboard_app::commands::repeat::{self, RepeatInvocation};
 use taskboard_app::commands::tasks;
 use taskboard_app::commands::timers::{self, TimersInvocation};
 use taskboard_app::commands::track::{self, TrackInvocation};
-use taskboard_app::commands::{
-    BasicSession, CommandCtx, CommandIo, dispatch, dispatch_line, logout_command,
-};
-use taskboard_app::config::AppConfig;
+use taskboard_app::commands::{BasicSession, CommandCtx, dispatch, dispatch_line, logout_command};
 
 use crate::common;
 
-use common::{forbidden_store, tempdir};
-
-/// A standalone config bound to `dir`, mirrored to a real
-/// `taskboard.toml` on disk (the `*_command` tier resolves through
-/// `AppConfig::load(Some(path))`, not an injected `AppConfig`).
-/// Returns (config, config path) over one shared db name.
-fn disk_config(dir: &std::path::Path, db: &str) -> (AppConfig, std::path::PathBuf) {
-    let config = common::standalone_config(dir, db);
-    let config_path = dir.join("taskboard.toml");
-    let toml = format!("[storage]\ndb_path = '{}'\n", dir.join(db).display());
-    std::fs::write(&config_path, toml).expect("config written");
-    (config, config_path)
-}
-
-/// The `Vec`-backed `CommandIo` every row drives its dispatcher into.
-fn vec_io<'a>(out: &'a mut Vec<u8>, err: &'a mut Vec<u8>) -> CommandIo<'a> {
-    CommandIo {
-        out,
-        err,
-        json: true,
-    }
-}
+use common::{disk_config, forbidden_store, tempdir, vec_io};
 
 /// One `tasks list`/`tasks show` row through the real one-shot
 /// `dispatch` over the shared disk config (the tasks family's
