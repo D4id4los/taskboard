@@ -4,13 +4,12 @@
 
 This is the standing law for orchestrating work through the three-stage
 dispatch protocol (planning → implementation → review; the protocol
-itself: =.artifacts/templates/dispatch-plan.md=). It was formalized
-2026-11-16 from the UX journey planning framework's rollout
-(2026-11-13 → 11-16: six phases, six remediation chunks, ~20 staged
-agent runs), where every failure mode below was observed and every rule
-earned by a recovered incident. The full narrative:
-=.artifacts/plans/2026-11-15-ux-remediation-dispatch-plan.md= §1
-(long-command discipline amendment) and the rollout's dispatch plans.
+itself: =.artifacts/templates/dispatch-plan.md=). Formalized 2026-11-16
+from the UX rollout; every rule below was earned by a recovered
+incident — the incident narratives live in
+`.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
+§2, the rollout's own story in
+=.artifacts/plans/2026-11-15-ux-remediation-dispatch-plan.md= §1.
 
 * 1. The harness facts these rules answer
 
@@ -54,16 +53,12 @@ earned by a recovered incident. The full narrative:
   GitHub action — PRs, issues, comments, forks, stars — stays strictly
   inside =D4id4los/taskboard=; see =AGENTS.md= §8 for the full rule.
 - *The concurrency cap counts every live chunk-affiliated agent
-  session* (#1288-adjacent incident, 2026-11-23 20:00 — the
-  systemd-oomd kill): "≤3 concurrent chunks" means ≤3 LIVE agent
+  session* (the 2026-11-23 systemd-oomd incident; narrative:
+  `.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
+  §2.2): "≤3 concurrent chunks" means ≤3 LIVE agent
   sessions affiliated with chunks — stage-2 implementations, stage-3
   reviews, and mid-chunk continuations (quota/resume/dedup) alike.
-  The dispatcher's failure mode was counting stage-2 implementations
-  against the cap while letting reviews and a post-ship dedup
-  continuation stack on top: five live sessions, each emitting cargo
-  invocations, drove the whole ZCode cgroup to 19.8G with 36% Avg10
-  memory pressure, and =systemd-oomd= killed the entire =app.scope=
-  unit — every agent died at once. oomd reacts to PRESSURE (task
+  oomd reacts to PRESSURE (task
   stalls / swap thrash), not to the MemAvailable floor the memory
   gate samples at entry; five gate entries that each passed the floor
   check at time T still aggregate past the box's budget at T+minutes.
@@ -93,11 +88,12 @@ earned by a recovered incident. The full narrative:
   command starts — bounded wait (=MEMORY_GATE_TIMEOUT=, default 3600s),
   then a nonzero exit. =--status= reports the lock state and the
   current reading. The full §10 suite keeps =run-quality-gates.sh=
-  (its own, distinct lock). Evidence: the 2026-11-17 global OOM —
-  7 concurrent cold per-worktree clippy builds + 1 llvm-cov build
-  drove a 30G box under (a measured clippy re-check peaks at
-  ~3.9 GiB; floor = peak + ~2 GiB desktop headroom + margin)
-  (.artifacts/reports/2026-11-17-oom-incident-concurrency-learning-report.md).
+  (its own, distinct lock). Evidence: the 2026-11-17 global OOM
+  (7 concurrent cold builds + 1 llvm-cov build drove a 30G box under;
+  the measured figures:
+  `.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
+  §2.3,
+  .artifacts/reports/2026-11-17-oom-incident-concurrency-learning-report.md).
   - *Two-mode routing*: *short/heavy builds* (clippy, =cargo check=,
     one-shot test builds — anything real but bounded by its own
     completion) run *gated-hold* (the default mode; lock held for the
@@ -107,9 +103,8 @@ earned by a recovered incident. The full narrative:
     =scripts/memory-gate.sh --preflight= floor-checks once, prints the
     reading, and never acquires the lock. The law sentence: holding the
     gate lock across a multi-hour run is an availability collapse
-    (every other agent's gated pre-commit clippy queues behind it —
-    observed live 2026-11-17 ~21:20, dispatcher-verified), not a safety
-    measure; the self-caps are the protection. Evidence: the #923
+    (every other agent's gated pre-commit clippy queues behind it), not
+    a safety measure; the self-caps are the protection. Evidence: the #923
     two-mode corollary and the mutants stage-2 report §4
     (.artifacts/reports/2026-11-17-cargo-mutants-taskboard-app-report.md).
   - *Mutations only in dedicated mutation work (operator ruling
@@ -157,9 +152,9 @@ earned by a recovered incident. The full narrative:
   the interim rule in that report's §5.
 - *Scratch never lands on host tmpfs (#1043)*: host `/tmp` is tmpfs
   (RAM-backed) — scratch written there consumes `MemAvailable`
-  directly and is a shared, unbounded resource (the 2026-11-19 ENOSPC
-  incident: a foreign agent's 5.8G scratch dir on a 6G tmpfs killed
-  three bench runs instantly). Large agent scratch (bench batteries,
+  directly and is a shared, unbounded resource (incident story:
+  `.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
+  §2.5). Large agent scratch (bench batteries,
   bisects, mutants shards, multi-hundred-MB logs) routes through
   `scripts/memory-gate.sh`'s TMPDIR redirection (both modes already
   redirect an unset-or-`/tmp` TMPDIR to `/var/tmp`) or creates its
@@ -173,8 +168,9 @@ earned by a recovered incident. The full narrative:
   created with plain `git worktree add` / `git clone`), never under
   the standard worktree layout — the worktree-doctor sweep cannot
   distinguish them from disposable worktrees of record (the
-  2026-11-19 incident: `taskboard-WT-bench-bench-b` swept
-  mid-battery, invalidating its paired-load design;
+  2026-11-19 incident; story:
+  `.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
+  §2.5;
   `.artifacts/reports/2026-11-19-build-cache-evaluation-report.md`).
   They are ephemeral the same way: the agent that finishes the
   battery removes them.
@@ -301,9 +297,10 @@ landed-state summary, not a from-scratch prompt.
   anomaly (a foreign stash surfacing, a checkout of an unexpected
   commit), verify the branch's commits contain no foreign content
   (diff the commit list against the ledger, check for unfamiliar
-  files) before proceeding, and report the incident honestly. The
-  phase-5 chunk-6 stash incident was resolved with =git reset --hard
-  HEAD= after confirming all local commits were landed.
+  files) before proceeding, and report the incident honestly (the
+  phase-5 stash-incident resolution:
+  `.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
+  §2.6).
 - Teardown anchors to the main checkout with an absolute path and is
   confirmed via =git worktree list= (AGENTS §8) — the dispatcher does
   this, not the stage-3 agent (see §2).
@@ -332,21 +329,16 @@ landed-state summary, not a from-scratch prompt.
   this way.
 - Feature chunks (any code) always get the full protocol.
 - L-sized chunks run 90–210 minutes of stage-2 work without stalling
-  under this discipline (observed: chunk 3's resume at rung 2 of 6,
-  chunk 5's single-pass completion) — size is not the stall risk;
-  silent waits are.
+  under this discipline (observed:
+  `.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
+  §2.7) — size is not the stall risk; silent waits are.
 
 * 8. Failure-mode playbook (observed, with resolutions)
 
-| Incident | Signal | Resolution |
-|---|---|---|
-| Stage-2 stall on coverage run | agent dead, commits landed | dispatcher verified worktree, ran the full suite itself, proceeded to stage 3 |
-| Stage-3 stall on CI watch | agent dead, PR already open | dispatcher watched checks, tore down; report reconstructed from the PR |
-| Quota cut mid-ladder | quota error, rung k of n landed | SendMessage resume with state check; agent finished all rungs |
-| Review stall before push | agent dead post-fix commits | dispatcher verified fixes, pushed, opened PR |
-| CI flake on docs-only PR | one test fails, passes on re-run | comment on the flaky-test family issue, =gh run rerun --failed=, re-watch |
-| Foreign stash in worktree | unexpected conflict during baseline check | reset --hard after verifying commits landed; incident reported; foreign content verified absent from diffs |
-| Agent died waiting on the gate flock | agent dead while the lock was held by another session | landed work intact — the dispatcher re-runs the gate itself and proceeds (the pre-#879 shape of the stall-on-coverage row; now prevented by the §2 flock-deferral rule) |
+The observed-incident playbook (seven incidents, each with its signal
+and resolution) moved to
+`.artifacts/reports/2026-12-21-agent-law-incident-narratives-report.md`
+§2.8; the rules it produced live in §2 and §3.
 
 * 9. Where each rule lives
 
