@@ -906,6 +906,204 @@ fn us4_s2_return_on_a_stepper_steps_the_count() {
     });
 }
 
+/// US-4/S3's keyboard face (#2102): at the ZERO draft the walked-to
+/// `Save quota` stop stays a stop and swallows bare Return and Space —
+/// per stroke the engine drains nothing, the view identity is
+/// unchanged, the popover stays open, and focus and the walk cursor
+/// sit still on the Save stop. The draft is driven to 0 through the
+/// stepper KEYS (the walked steppers' pinned raw-key half), never a
+/// seam invoke — the whole leg is the keyboard's own route.
+#[test]
+fn us4_s3_the_zero_draft_save_stop_swallows_bare_return_and_space() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        open_quota_popover_on_stop_zero(harness);
+        // 2 → 1 → 0: bare Return on stop 0 twice (the stepper keys'
+        // own route, pinned by the stepper leg above).
+        harness.stroke(parse("Return").expect("return"));
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Return").expect("return"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_habits_quota_count(),
+            0,
+            "the stepper keys drove the draft to the invalid face"
+        );
+        assert!(
+            !harness.handle.window().get_habits_quota_valid(),
+            "the zero draft is the typed invalid state"
+        );
+        // The walk to stop 3 over the invalid face: three asserted
+        // hops (the ladder is unchanged — the extent stays 4; the
+        // kind phrase is the row's own, pushed at open).
+        for (stop, label) in [(1, "One quota step more"), (2, "2/day"), (3, "Save quota")] {
+            step_tab(harness);
+            assert_eq!(
+                harness.driver.focused_label().as_deref(),
+                Some(label),
+                "the walk landed on stop {stop} ({label:?})"
+            );
+            assert_eq!(mask_facts(harness).2, stop, "the cursor sat on stop {stop}");
+        }
+        let view_before = current_view(harness);
+        for key in ["Return", "Space"] {
+            harness.stroke(parse(key).expect("key parses"));
+            harness.driver.advance_time(0);
+            harness.assert_commands(&[]);
+            assert!(
+                harness.handle.window().get_habits_quota_open(),
+                "{key} at the zero-draft Save stop keeps the popover open"
+            );
+            assert_eq!(
+                current_view(harness),
+                view_before,
+                "{key} at the zero-draft Save stop leaves the view identity"
+            );
+            assert_eq!(
+                harness.driver.focused_label().as_deref(),
+                Some("Save quota"),
+                "{key} at the zero-draft Save stop leaves focus on the stop"
+            );
+            assert_eq!(
+                mask_facts(harness).2,
+                3,
+                "{key} at the zero-draft Save stop leaves the cursor"
+            );
+        }
+    });
+}
+
+/// US-4/S1's per-stop close face (#2102): Escape closes the popover
+/// from EVERY walked stop — each stop reached by Tab hops from the
+/// mount grab, the popover re-opened for the next stop — and every
+/// close re-baselines the keyboard census (the activation and text
+/// counts to 0) with the menu chord resolving right after (the #1821
+/// face). One shared disarm funnel; the loop proves it at every stop
+/// the walk can hold. (`Ctrl+g` is a DIFFERENT story per preset —
+/// pinned by [`us4_s1_ctrl_g_is_inert_at_every_walked_stop_under_the_standard_preset`].)
+#[test]
+fn us4_s1_escape_closes_from_every_walked_stop() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        for hops in 0..4 {
+            open_quota_popover_on_stop_zero(harness);
+            for _ in 0..hops {
+                step_tab(harness);
+            }
+            assert_eq!(
+                mask_facts(harness).2,
+                hops,
+                "the walk cursor sits on stop {hops} before the Escape close"
+            );
+            harness.stroke(parse("Escape").expect("escape parses"));
+            harness.driver.advance_time(0);
+            assert!(
+                !harness.handle.window().get_habits_quota_open(),
+                "Escape closed the popover from stop {hops}"
+            );
+            assert_eq!(
+                harness.activation_focus_count(),
+                0,
+                "Escape from stop {hops} re-baselined the activation count"
+            );
+            assert_eq!(
+                harness.text_focus_count(),
+                0,
+                "Escape from stop {hops} re-baselined the text count"
+            );
+            harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+            harness.driver.advance_time(0);
+            assert!(
+                keyboard(harness).get_menu_open(),
+                "the menu chord resolves after the Escape close from stop {hops}"
+            );
+            // The menu's own dismissal (its head binds
+            // MenuDismiss ← Escape, presets.rs `Menu` rows) so the next
+            // cycle starts clean — no flag up, no modal head over the
+            // walk.
+            harness.stroke(parse("Escape").expect("escape parses"));
+            harness.driver.advance_time(0);
+            assert!(
+                !keyboard(harness).get_menu_open(),
+                "the menu dismissed for the next stop's cycle"
+            );
+        }
+    });
+}
+
+/// US-4/S1's Ctrl+g face under the DEFAULT preset (#2102, pinned after
+/// the leg originally asserting a per-stop Ctrl+g close CAUGHT THE
+/// BODY'S CLAIM WRONG): `ContextId::HabitQuota` binds `MenuDismiss` ←
+/// `Ctrl+g` in the EMACS preset only (`EMACS_MODAL_DISMISS_ROWS`;
+/// `MODAL_DISMISS_ROWS` — all presets — binds raw Escape). In the
+/// standard preset the quota chain `[HabitQuota, ViInsert, Global]`
+/// binds NO Ctrl+g row at all, so a raw Ctrl+g at any walked stop dies
+/// inertly: the popover stays open, the engine drains nothing, and
+/// focus and the walk cursor sit still. The dismissal preset's own
+/// Ctrl+g half is enforced by `modal_dismiss_reachability`'s
+/// Emacs-only probe. (The journeys harness runs the standard preset.)
+#[test]
+fn us4_s1_ctrl_g_is_inert_at_every_walked_stop_under_the_standard_preset() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        for hops in 0..4 {
+            open_quota_popover_on_stop_zero(harness);
+            for _ in 0..hops {
+                step_tab(harness);
+            }
+            assert_eq!(
+                mask_facts(harness).2,
+                hops,
+                "the walk cursor sits on stop {hops} before the Ctrl+g stroke"
+            );
+            harness.stroke(parse("Ctrl+g").expect("ctrl+g parses"));
+            harness.driver.advance_time(0);
+            harness.assert_commands(&[]);
+            assert!(
+                harness.handle.window().get_habits_quota_open(),
+                "Ctrl+g at stop {hops} leaves the popover open (unbound in \
+                 the standard preset's quota chain)"
+            );
+            assert_eq!(
+                harness.driver.focused_label().as_deref(),
+                Some(stop_label(hops)),
+                "Ctrl+g at stop {hops} leaves focus on the stop"
+            );
+            assert_eq!(
+                mask_facts(harness).2,
+                hops,
+                "Ctrl+g at stop {hops} leaves the cursor"
+            );
+            // Close through the dismissal seam so the next cycle
+            // starts clean (the leg's behavior is the Ctrl+g
+            // inertness, not the close).
+            harness.handle.window().invoke_habits_quota_dismissed();
+            harness.driver.advance_time(0);
+            assert!(
+                !harness.handle.window().get_habits_quota_open(),
+                "the dismissal seam closed the popover for the next stop"
+            );
+        }
+    });
+}
+
+/// The walked stop's expected focus address by cursor index (the
+/// ladder's contract: minus, plus, the row's kind phrase, Save quota).
+fn stop_label(stop: i32) -> &'static str {
+    match stop {
+        0 => "One quota step fewer",
+        1 => "One quota step more",
+        2 => "2/day",
+        _ => "Save quota",
+    }
+}
+
 /// The create form's target picker radio stop (US-1/S3): the label
 /// addresses the container's shared string too, so the radio is
 /// picked by role — the element carrying the checked bit and the
