@@ -78,11 +78,14 @@ export component MultiLineEditor inherits Rectangle {
     out property <length> line-height: line-metric.preferred-height;
     out property <length> input-line-height: input-metric.preferred-height;
 
-    // The geometry mirrors (the probe's fact surface and chunk 7's
-    // attachment contract): the live content extent, the scroll
+    // The geometry mirrors: the live content extent, the scroll
     // position (two-way — the thumb drag writes it), the viewport
     // inner height, the growth source, the buffer, and the
-    // cursor-follow invariant.
+    // cursor-follow invariant. `content-preferred` has no production
+    // reader; it is the widget's declared probe facts surface (the
+    // editor viewport probe's `input-preferred-height` /
+    // `view-content-preferred` facts), kept honest by the two
+    // mounts' seeds (#2084).
     out property <length> content-preferred;
     out property <length> content-extent;
     in-out property <length> scroll-y;
