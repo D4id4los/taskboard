@@ -501,3 +501,51 @@ PR URL. Never merge; never touch main; never watch CI.
   sites (the table's verdicts are the recorded boundary), any
   driver change, and any today-extent hardening (`#2112`'s, if a
   ruling ever wants one).
+
+## 13. Stage-3 review record (2026-12-21)
+
+Stage 3 verified the landed chunk against this plan, re-ran the gates,
+and records its corrections here (this § supplements the table; the
+plan-time `file:line` citations above stay as read on the plan-time
+tree).
+
+- **Citation corrections.** (a) The landed comment at
+  `multi-line-editor.slint:187` cites the edit mount's seed as `:223`
+  — the chunk's own 9-line insertion shifted the edit-mount init down
+  from this plan's plan-time `:214` (§4 hunk 1 / §7's `:211-215`,
+  `:339`). (b) C-1's site lines are `board-layout.slint:381,388`, not
+  the table's `:371,378` (a comment-block miscount; the row's
+  substance — offset writes, not a size mirror — is unchanged).
+- **Spot-checks re-verified against the tree.** B-1
+  `track-entries.slint:176` — the grab comment records the slint-1.17
+  init-grab negative verbatim; the nonce fallback leg sits at
+  `:213-214` (the table's `:214` is exact). C-1
+  `board-layout.slint:381,388` — the handlers write `content-x` FROM
+  width/content-width (the binding-loop-safety comment, `:378-380`);
+  verdict holds. D-2 `today-view.slint:341` — the `last-extent`-gated
+  report confirmed at exactly `:341`; the seam
+  (`crates/taskboard-ui-slint/src/adapter/seams/today.rs:211-212`,
+  the cache insert, the `unwrap_or(0.0)` incremental sum at `:236`)
+  and the push_today fallback (`crates/taskboard-ui-slint/src/models.rs:4215`,
+  the `.unwrap_or(0.0)` line) match `#2112`'s citations; the geo
+  family pins G1/G2 (`tests/probes/virtualisation.rs:1572,1613`).
+  **`#2112` is accurate as filed — no correction comment needed.**
+- **No production reader confirmed** (grep over `ui/` and the
+  ui-slint crate's `src/`, 2026-12-21): `content-preferred`'s only
+  readers are the probe fixtures. The seed's value is test-tier
+  honesty — the widget's declared facts contract — with no
+  shipped-app or pixel observable; the property's fate (probe-only
+  surface vs removal) is filed as a separate `backlog:` issue, not
+  this chunk.
+- **The pin's float equality is sound by construction:**
+  `assert_eq!(preferred, line)` compares two single-line
+  `preferred-height` measures of the same bundled body role (the
+  fixture's `view-text` and the widget's hidden `line-metric`),
+  computed by the same font-metrics path into `f32` lengths — equal
+  bit-for-bit unless the fixture text wraps, in which case the
+  equality fails loudly (the honest outcome for a broken one-line
+  fixture).
+- **Bite-proof re-proven by stage 3** on the amended tree: lifting
+  the seed's init line REDs the P5 arm with the same "got 0"
+  observation; restored byte-identically afterwards.
+
