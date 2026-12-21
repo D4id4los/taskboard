@@ -5,6 +5,9 @@
 //! with an extent-report pipeline settles to quiescence (the
 //! `settle_today_facts` contract), everything else settles trivially
 //! (`advance_time`(0) + a pass). One table, one place the law lives.
+//! Naming law: the `capture_` prefix is reserved for the table's
+//! subjects (`settle_guard`'s doc); helper fns under `tests/atlas/`
+//! must not start with it.
 //!
 //! Chunk 2's captures register here by name, and the bijection guard
 //! (`harness_selftest::the_settle_hook_table_bijects_with_the_atlas_
