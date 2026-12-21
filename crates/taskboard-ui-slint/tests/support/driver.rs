@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! The journey-driver module (design §8.1, chunk decision D3) — the
-//! churn-isolation seam: the **only** file that names
-//! `i_slint_backend_testing` or Slint's platform event APIs. A Slint
-//! bump edits this file and nothing else in the harness.
+//! tests-side churn-isolation seam: the **only** file under `tests/`
+//! that names `i_slint_backend_testing` or Slint's platform event
+//! APIs; the src tree names the backend only through the test
+//! platform's clock seam (`src/test_platform.rs::advance_test_clock`,
+//! #1869). A Slint bump edits these two files and nothing else in the
+//! harness — `tests/inventory/backend_naming_inventory.rs` pins the
+//! file set.
 //!
 //! Shape: a long-lived worker thread owns the process-global testing
 //! platform (and the font context); journey jobs run on it serially

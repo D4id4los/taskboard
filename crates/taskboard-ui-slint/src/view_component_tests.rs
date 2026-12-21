@@ -193,7 +193,7 @@ fn press(handle: &UiHandle, text: &str) {
     // The event-loop turn: due timers (the #1490 re-grab among
     // them) run between real key events; the injected path pumps
     // the same turn.
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::ZERO);
+    crate::test_platform::advance_test_clock(0);
     handle
         .window
         .window()
