@@ -11,8 +11,7 @@
 //! captures`) keeps the law structural — a capture fn added without a
 //! settle entry fails the suite.
 
-use crate::support::driver::{JourneyDriver as _, SlintDriver};
-use slint::ComponentHandle as _;
+use crate::support::driver::SlintDriver;
 
 /// The settle behaviour a capture must run before its snapshot AND
 /// its dump (a dump taken mid-settle poisons the sidecar with
@@ -22,9 +21,8 @@ use slint::ComponentHandle as _;
 pub enum SettleHook {
     /// Quiescence settle over the `TodayClipFacts` tuple — the
     /// `golden_visuals` settle loop (four unchanged passes, 32-pass
-    /// deadline), implemented here as the shared atlas copy in chunk 2
-    /// (the per-binary duplication is the `#[path]`-declared members'
-    /// known cost, recorded as the chunk plan D-5).
+    /// deadline), the shared `support::settle` loop — chunk 2's D-5
+    /// duplication decision, consolidated by #1873.
     TodayFacts,
     /// No extent-report pipeline: advance the mock clock once and
     /// pass — the `capture_golden` trivial-settle argument (no
@@ -75,52 +73,7 @@ pub(super) fn settle(
     hook: SettleHook,
 ) {
     match hook {
-        SettleHook::TodayFacts => settle_today_facts(driver, handle),
-        SettleHook::Trivial => driver.advance_time(0),
-    }
-}
-
-/// The `TodayClipFacts` halves as one tuple — the quiescence
-/// comparison's unit (a report landing changes either half).
-pub(super) fn today_clip_facts(handle: &taskboard_ui_slint::UiHandle) -> [f32; 8] {
-    let facts = handle
-        .window()
-        .global::<taskboard_ui_slint::TodayClipFacts>();
-    [
-        facts.get_e0(),
-        facts.get_h0(),
-        facts.get_e1(),
-        facts.get_h1(),
-        facts.get_e2(),
-        facts.get_h2(),
-        facts.get_e3(),
-        facts.get_h3(),
-    ]
-}
-
-/// The today sections' extent-report settle loop (the golden's and
-/// the extent-law pin's shared oracle driver): advance on the mock
-/// clock until the facts tuple holds unchanged across four
-/// consecutive passes (two proved too tight under load, where an
-/// in-flight report lands one pass later) or a 32-pass deadline.
-pub(super) fn settle_today_facts(driver: &mut SlintDriver, handle: &taskboard_ui_slint::UiHandle) {
-    let mut previous = today_clip_facts(handle);
-    let mut stable = 0;
-    for _ in 0..32 {
-        driver.advance_time(0);
-        let current = today_clip_facts(handle);
-        // Exact comparison is the point: the facts change only when a
-        // report or a push lands, never by float noise (the quiescence
-        // contract — a changed bit means work is still in flight).
-        #[allow(clippy::float_cmp)]
-        if current == previous {
-            stable += 1;
-        } else {
-            stable = 0;
-        }
-        previous = current;
-        if stable >= 4 {
-            break;
-        }
+        SettleHook::TodayFacts => crate::support::settle::settle_today_facts(driver, handle),
+        SettleHook::Trivial => crate::support::settle::settle_trivial(driver),
     }
 }

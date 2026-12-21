@@ -139,51 +139,6 @@ fn scale_settings(scale: f64) -> UiSettings {
 /// `settings`, bind, let `frame` do the capture-specific steps (a
 /// view escape, the kiosk rotation dwell), snapshot at `width` ×
 /// HEIGHT, and regen-or-compare against `path`.
-/// The `TodayClipFacts` halves as one tuple — the quiescence
-/// comparison's unit (a report landing changes either half).
-fn today_clip_facts(handle: &taskboard_ui_slint::UiHandle) -> [f32; 8] {
-    let facts = handle
-        .window()
-        .global::<taskboard_ui_slint::TodayClipFacts>();
-    [
-        facts.get_e0(),
-        facts.get_h0(),
-        facts.get_e1(),
-        facts.get_h1(),
-        facts.get_e2(),
-        facts.get_h2(),
-        facts.get_e3(),
-        facts.get_h3(),
-    ]
-}
-
-/// The today sections' extent-report settle loop (the golden's and
-/// the extent-law pin's shared oracle driver): advance on the mock
-/// clock until the facts tuple holds unchanged across four
-/// consecutive passes (two proved too tight under load, where an
-/// in-flight report lands one pass later) or a 32-pass deadline.
-fn settle_today_facts(driver: &mut SlintDriver, handle: &taskboard_ui_slint::UiHandle) {
-    let mut previous = today_clip_facts(handle);
-    let mut stable = 0;
-    for _ in 0..32 {
-        driver.advance_time(0);
-        let current = today_clip_facts(handle);
-        // Exact comparison is the point: the facts change only when a
-        // report or a push lands, never by float noise (the quiescence
-        // contract — a changed bit means work is still in flight).
-        #[allow(clippy::float_cmp)]
-        if current == previous {
-            stable += 1;
-        } else {
-            stable = 0;
-        }
-        previous = current;
-        if stable >= 4 {
-            break;
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)] // each capture-site parameter is load-bearing
 fn capture_golden(
     driver: &mut SlintDriver,
@@ -220,7 +175,7 @@ fn capture_golden(
     // deadline on the mock clock; the today view's facts global is
     // the oracle (no-op for non-Today captures: no populated
     // sections trivially settles).
-    settle_today_facts(driver, &handle);
+    support::settle::settle_today_facts(driver, &handle);
 
     // The renderer-presence assertion FIRST (§10/stress §3.5's
     // silent-fallback warning): the snapshot must exist and match the
@@ -630,8 +585,8 @@ fn the_today_extent_channel_covers_its_live_rows_at_half_scale() {
             driver.bind(&handle);
             driver.set_window_size(1000, HEIGHT);
             driver.advance_time(0); // instantiate conditionals
-            settle_today_facts(driver, &handle);
-            let facts = today_clip_facts(&handle);
+            support::settle::settle_today_facts(driver, &handle);
+            let facts = support::settle::today_clip_facts(&handle);
             let (e0, h0, e1, h1, e2, h2, e3, h3) = (
                 facts[0], facts[1], facts[2], facts[3], facts[4], facts[5], facts[6], facts[7],
             );

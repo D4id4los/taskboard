@@ -646,3 +646,50 @@ fn the_settle_guard_pins_the_synthetic_module() {
         "the bijective synthetic module passes"
     );
 }
+
+/// The today settle loop's single-home census (#1873): the settle pair
+/// is defined exactly once across the scanned test tree and that home
+/// is the shared `tests/support/settle.rs` — the per-binary verbatim
+/// duplication (the chunk plan D-5 cost) is retired, structurally
+/// pinned. The extractor is mention-proof (only line-initial `fn`
+/// definitions extract), so doc mentions in the scanned members
+/// cannot false-fail the census.
+#[test]
+fn the_today_settle_loop_has_one_home() {
+    let manifest = env!("CARGO_MANIFEST_DIR");
+    let support_dir = PathBuf::from(format!("{manifest}/tests/support"));
+    let mut scanned: Vec<(String, String)> = std::fs::read_dir(&support_dir)
+        .expect("the support member dir is readable")
+        .map(|entry| entry.expect("a dir entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .map(|path| {
+            let name = path
+                .file_name()
+                .expect("the member has a file name")
+                .to_string_lossy()
+                .into_owned();
+            let source = std::fs::read_to_string(&path).expect("the member is readable");
+            (name, source)
+        })
+        .collect();
+    for member in [
+        "tests/journeys/golden_visuals.rs",
+        "tests/atlas/settle_hooks.rs",
+    ] {
+        let source = std::fs::read_to_string(PathBuf::from(format!("{manifest}/{member}")))
+            .expect("the settle-census member is readable");
+        scanned.push((member.to_owned(), source));
+    }
+    for law_fn in ["settle_today_facts", "today_clip_facts"] {
+        let homes: Vec<&str> = scanned
+            .iter()
+            .filter(|(_, source)| defined_fn_names(source).iter().any(|name| name == law_fn))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert!(
+            homes == ["settle.rs"],
+            "the settle loop's single home is tests/support/; \
+             fn {law_fn} is defined in {homes:?}"
+        );
+    }
+}
