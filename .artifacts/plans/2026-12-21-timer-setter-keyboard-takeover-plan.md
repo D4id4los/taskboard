@@ -1,23 +1,40 @@
-# Plan — The Timer Setter Takes the Keyboard Over While It Is Open (#2111)
+# Plan — The Timer Setter, the Pause Editor and the Create Form Take the Keyboard Over While Open (#2111, #2150)
 
-- **Date:** 2026-12-21
+- **Date:** 2026-12-21 (chunk 1); 2026-12-21 (chunk 2 addendum, §12)
 - **Branch:** `fix/timer-setter-keyboard-takeover-2026-12-21`
 - **Worktree:**
   `/home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-timer-setter-keyboard-takeover-2026-12-21`
-- **Issue:** `#2111` (closes it at merge). Operator ruling 2026-12-21,
-  option **B** — "no key reaches the list underneath while the timer
-  popover is open. The popover takes the keyboard over completely, as
-  the other popovers do; this also covers the keys that were not
-  measured yet." Filed this chunk: `#2150` (the pause-editor /
-  create-form siblings of the same class, `needs-design`).
-- **Verdict:** `PLANNED`. The ruling decides the whole shape; the fix
+- **Issues:** TWO chunks, ONE pull request.
+  - **Chunk 1** — `#2111` (closes it at merge). Operator ruling
+    2026-12-21, option **B** — "no key reaches the list underneath
+    while the timer popover is open. The popover takes the keyboard
+    over completely, as the other popovers do; this also covers the
+    keys that were not measured yet." The confirmation ruling (same
+    day): the global chords (menu, undo-picker, history, row-menu,
+    vi view flips) are inert while the popover holds.
+  - **Chunk 2 (§12)** — `#2150` (closes it at merge). Operator ruling
+    2026-12-21, option **1** — "the pause editor and the create form
+    get the same keyboard takeover as the timer setter. While either
+    is open, no key reaches the list underneath; only the popover's
+    own keys work (one rule for all fielded popovers, as confirmed
+    for the timer setter on #2111)." Filed from the chunk-2 planning:
+    `#2154` (the series pause editor — the third mask-less twin, out
+    of this ruling's letter, its own ruling precedes any chunk).
+- **Verdict:** `PLANNED`. The rulings decide the whole shape; the fix
   adds no user-visible verb, badge, view, or setting — it repairs the
-  keyboard scope of the accepted timer surface to the ruled posture.
+  keyboard scope of accepted surfaces to the ruled posture.
 - **Merge class: keyboard-interaction PR → merge-HELD for the
-  operator's keyboard review.** Stage 3's prompt carries the
-  paste-ready "what to try" list; every claim names its test.
-- **UX Journey Plans (governing baselines; this chunk amends ONE row of
-  one of them):**
+  operator's keyboard review.** One PR covers all three popovers;
+  stage 3's prompt carries the paste-ready "what to try" list
+  covering all of them; every claim names its test.
+- **Commit shape: three commits** — the planner's `docs(plan)` commit,
+  chunk 1's ONE atomic `fix(ui)` commit (`Closes #2111`), chunk 2's
+  ONE atomic `fix(ui)` commit (`Closes #2150`; §12 — the two popovers
+  are one ruled deliverable and the §12.5 contract amendments
+  reference both new contexts, so a per-popover split cannot
+  compile). The PR body ends with both closes.
+- **UX Journey Plans (governing baselines; chunk 1 amends ONE row of
+  the m3b plan, chunk 2 extends that row and its AC-2 note):**
   - `.artifacts/plans/2026-12-04-m3b-overlay-stacking-contract-ux-plan.md`
     — the popover keyboard/modality law. **Amended:** US-4/S2's
     setter row (the chord route over the armed setter) re-pins to the
@@ -42,9 +59,35 @@
       INVENTORY-MISS: 0, WAIVED: 0, UNNOMINATED: 0` (exit 0).
     **Stage 2 leaves both count lines byte-identical** (the US-4/S2 row
     amendment changes the row's outcome text, not its check structure).
-- **Worktree HEAD at planning:** `9fd15b466` = `origin/main` tip
-  (verified 2026-12-21: `git rev-list --count 9fd15b466..origin/main`
-  = 0).
+  - `.artifacts/plans/2026-11-21-habit-family-ux-plan.md` — the pause
+    editor's flow (US-2) and the quota's (US-4). Cited by chunk 2,
+    **no row change** (its Escape/cancel rows stay true — the
+    dismissal arms still deliver Escape; the keyboard-scope posture is
+    the m3b plan's US-4 subject). Gate baseline recorded on THIS tree
+    (`main@9fd15b466` + the plan commit, planner run 2026-12-21):
+    `bash scripts/ux-coverage.sh .artifacts/plans/2026-11-21-habit-family-ux-plan.md --gate --root .`
+    → `checks: 103, FOUND: 92, MISSING: 8, AMBIGUOUS: 0, BOUND: 3,
+    INVENTORY-MISS: 0, WAIVED: 0, UNNOMINATED: 0` (exit 1 — the
+    informational baseline; the MISSING rows are pre-existing debt,
+    the same posture as the timers-alarms gate).
+  - `.artifacts/plans/2026-11-13-r7-habit-create-ux-plan.md` — the
+    create form's flow (US-1). Cited by chunk 2, **no row change**;
+    its US-1/S1 row ("the inline create form mounts below the header,
+    armed, title field focused") is the recorded intent chunk 2's
+    stop-0 mount grab finally delivers (the code's `autofocus: false`
+    never did). Gate baseline: `bash scripts/ux-coverage.sh
+    .artifacts/plans/2026-11-13-r7-habit-create-ux-plan.md --gate
+    --root .` → `checks: 14, FOUND: 6, MISSING: 2, AMBIGUOUS: 3,
+    BOUND: 2, INVENTORY-MISS: 1, WAIVED: 0, UNNOMINATED: 0` (exit 1 —
+    informational).
+    **Stage 2 leaves all four count lines byte-identical.**
+- **Worktree HEAD at planning:** `9fd15b466` (chunk 1's base, then
+  the `origin/main` tip) + this plan's own commits on the branch.
+  Chunk 2's addendum was planned on the branch at the chunk-1 plan
+  commit; `origin/main` has since moved 8 commits ahead (verified
+  2026-12-21: `git rev-list --count 9fd15b466..origin/main` = 8,
+  none of them PR #2117 — still OPEN) — the §8/§12.7 rebase-first
+  rule absorbs the drift.
 - **Line-number provenance (binding convention for this file):** PR
   #2117 (`fix/ui-habit-quota-popover-walk`, head `4f8bc631e`) is in the
   dispatcher's landing queue and **stage 2 starts only after it has
@@ -70,8 +113,10 @@ bare Return/Space pick/commit through the focused stop's raw-key half;
 typed label text rides the monopoly). The chord routes that today
 resolve OVER the armed setter (menu, undo-picker, history, row menu,
 view flips) become ExclusiveByMask — the quota's existing posture, the
-ruled consequence of B. No pointer path changes. The pause editor and
-the create form keep today's posture (filed as `#2150`, out of scope).
+ruled consequence of B. No pointer path changes. **Chunk 2 (§12)
+extends the same ruled posture to the habit pause editor and the
+create form** (#2150's option-1 ruling); the series pause editor stays
+out (filed as `#2154`).
 
 ## 2. Verified premises
 
@@ -258,11 +303,12 @@ membership; this chunk adds NOTHING on that side.
      `:1468-1489`, Ctrl+Shift+e `:1491-1513`) — re-pin: the chord is
      inert, the setter stays armed, nothing drained, then Escape
      dismisses the setter. The PAUSE legs (`:1516-1565`) are
-     UNCHANGED (the pause editor arms no mask).
+     UNCHANGED BY CHUNK 1 (the pause editor arms no mask) — chunk 2
+     flips them (§12.2.5).
    - `us4_s3_habit_history_takeover_closes_armed_popovers`
      (*2117-tree* `:1577`): the SETTER leg (Ctrl+Shift+i
      `:1584-1609`) — same re-pin. The PAUSE leg (`:1611-1644`)
-     UNCHANGED.
+     UNCHANGED BY CHUNK 1 — chunk 2 flips it (§12.2.5).
    - `us4_s5_row_menu_chord_takeover_closes_armed_popovers`
      (*2117-tree* `:3674`): legs 1 (`:3681-3699`), 2
      (`:3701-3726`) — the Shift+F10 stroke is inert over the armed
@@ -275,8 +321,9 @@ membership; this chunk adds NOTHING on that side.
      (the view flip is masked too) and Shift+F10 stays inert; leg 7
      (`:3832-3852`) stays green VERBATIM (its assertions — no menu,
      the setter armed — already match the masked outcome; only its
-     "refusal" mechanism comment gets a one-line touch). Legs 3/5/6
-     (pause editor, switcher flyout, pointer) UNCHANGED.
+     "refusal" mechanism comment gets a one-line touch). Legs 5/6
+     (switcher flyout, pointer) UNCHANGED; leg 3 (pause editor)
+     UNCHANGED BY CHUNK 1 — chunk 2 flips it (§12.2.5).
    - `us4_s2_the_remaining_global_openers_close_the_armed_vm_modal`
      (*2117-tree* `:3229`) is UNCHANGED end to end: every opener in
      it fires through `dispatch_action` (the direct route, which
@@ -292,7 +339,8 @@ membership; this chunk adds NOTHING on that side.
      `ExclusiveByAdapter` (the direct opener arms are unchanged) —
      only its cross-reference sentence updates (the interposed route
      retired by the setter's MASK now, not by the row above). The
-     pause rows (`:625-648+`) unchanged.
+     pause rows (`:625-648+`) unchanged BY CHUNK 1 — chunk 2
+     re-verdicts the five chord-route rows (§12.2.5).
    - The m3b overlay contract UX plan's US-4/S2 row (§5d below).
    - Ruled-contract re-pins, NOT weakenings: every amended assertion
      pins MORE exclusivity than the one it replaces, each citing the
@@ -410,8 +458,15 @@ membership; this chunk adds NOTHING on that side.
      capability row changes — the verbs and surfaces are identical;
      the fix repairs the keyboard scope of the accepted timer
      surface, the #2090 §4 task-3 precedent).
-   - Long-command discipline: restated verbatim in §12's prompts and
+   - Long-command discipline: restated verbatim in §13's prompts and
      binding on stage 2 and stage 3.
+3. **`fix(ui): the pause editor and the create form take the
+   keyboard over too (#2150)`** — chunk 2, ONE atomic commit (§12:
+   the two popovers are one ruled deliverable and the §12.5 contract
+   amendments reference BOTH new contexts, so a per-popover split
+   cannot compile). Body ends `Closes #2150`. TDD order, evidence
+   protocol and file inventory: §12.2/§12.4/§12.5, restated in the
+   §13.1 prompt's item 4.
 
 ## 5. Named tests (exact)
 
@@ -516,9 +571,10 @@ journey_suites`), test-name filters together in ONE
 --check`, `cargo clippy --workspace --all-targets -- -D warnings`
 (the pre-commit hook runs it gated), `scripts/run-quality-gates.sh
 cargo nextest run --workspace`, `cargo test --doc --workspace`,
-`cargo deny check`, and the two UX gate lines of the header
-(byte-identical counts; the timers-alarms gate exits 1 under
-`--gate` on any tree — its informational-mode line is the baseline).
+`cargo deny check`, and the FOUR UX gate lines of the header
+(byte-identical counts; the timers-alarms, habit-family and
+r7-create gates exit 1 under `--gate` on any tree — their
+informational-mode lines are the baselines).
 Known flake `it_restore_cli::us6_s2_nondelete_target_refuses_typed`
 (#1888): comment on the issue and re-run; never change the test.
 
@@ -557,12 +613,13 @@ Mutations stay out of stages 2/3 regardless (AGENTS §10).
 
 ## 10. Explicit non-goals and filed findings
 
-- NOT this chunk: the habit pause editor and the habit create form
-  (the same beneath-popover class once their walks leave the
-  autofocus field) — **filed as `#2150`** (`backlog`, `bug`, `ui`,
-  `p3`, `effort:low`, `scope:existing`, `needs-design`) with this
-  plan cited; they need their own one-line ruling before the idiom
-  is copied.
+- Chunk 1's then-out-of-scope siblings became chunk 2: the habit
+  pause editor and the habit create form were filed as `#2150`
+  (`backlog`, `bug`, `ui`, `p3`, `effort:low`, `scope:existing`,
+  `needs-design`) with this plan cited; the operator's 2026-12-21
+  option-1 ruling lifted `needs-design` and §12 is that ruling's
+  chunk. The series pause editor (`#2154`) is the remaining member
+  of the class — its own ruling precedes any chunk.
 - NOT changed here: the pointer paths; the commit seam's shape; the
   keymap tables (no row anywhere — snapshots byte-identical, §6);
   the kiosk surface (the setter is desktop-gated); the walk-cursor
@@ -576,29 +633,404 @@ Mutations stay out of stages 2/3 regardless (AGENTS §10).
 
 ## 11. Needs a ruling
 
-**No.** The scope question is DECIDED (operator ruling 2026-12-21,
-option B, quoted at the header). The one follow-on a reader might
-raise — "a Global chord that today works while the setter is open
-(the menu, undo-picker, history, row-menu, view-flip chords) stops
-working under B" — is not a second decision: the ruling's own text
-("takes the keyboard over completely, as the other popovers do")
-answers it, the quota already behaves exactly that way
-(`us4_s2_the_quota_mask_blocks_the_chords` pins it), and the
-dispatcher's brief directs "match them, not exceed them". The flips
-are enumerated with their re-pins in §3.4/§5d and surface again in
-the merge-hold note for the operator's keyboard review.
+**No** — for either chunk. Chunk 1's scope question is DECIDED
+(operator ruling 2026-12-21, option B, quoted at the header); the one
+follow-on a reader might raise — "a Global chord that today works
+while the setter is open stops working under B" — is answered by the
+ruling's own text and the confirmation ruling, with the flips
+enumerated in §3.4/§5d. Chunk 2's scope question is DECIDED (#2150,
+option 1, quoted at §12); the one follow-on IT raised — whether the
+mask five-pack alone delivers the ruled sentence — is settled from
+the tree, not by a new ruling: §12.2's containment law shows the
+un-walked mask still lets a key reach the list underneath, and the
+ruling's own key list (Tab/Shift+Tab among the popover's own keys)
+names the setter's mechanism as the answer. The series pause editor's
+mask is NOT ruled (#2154 carries the question; the ruling's letter
+names two surfaces) — it is not dispatched here.
 
-## 12. Stage prompts (paste-ready)
+## 12. Chunk 2 addendum — the pause editor and the create form take the keyboard over too (#2150)
 
-### 12.1 Stage 2 — implementation
+- **Issue:** `#2150` (chunk 2's commit closes it). Operator ruling
+  2026-12-21, option **1** — "the pause editor and the create form get
+  the same keyboard takeover as the timer setter. While either is
+  open, no key reaches the list underneath; only the popover's own
+  keys work (one rule for all fielded popovers, as confirmed for the
+  timer setter on #2111)."
+- Filed from this addendum: `#2154` (the **series pause editor** — the
+  recur-pause inline editor in the task detail, `task-view.slint:1862`,
+  through-field `autofocus: true` at `:1914-1921`, flag
+  `recur_pause_open` fed by no `scope_stack` boolean, no `masks()`
+  entry, no census site — a THIRD mask-less twin of the same class).
+  The ruling's letter names exactly two surfaces, so the series pause
+  needs its own one-line ruling before any chunk. NOT this chunk.
+  (The recurrence-rule editor itself is NOT part of this class: it is
+  the `Flow::EditRecur` flow, already masked as `ContextId::RecurEditor`
+  and a census site — `masks()` and `open_focus_site`'s
+  `FocusSeam::RecurEditor` arm.)
+- **Scope ruling status: GIVEN.** The one follow-on this addendum HAD
+  to settle from the tree — whether the mask five-pack alone delivers
+  "no key reaches the list underneath" — is settled by §12.2's
+  containment law, not by a new ruling: the ruling's own key list
+  (Tab/Shift+Tab among the popover's own keys, the #2111 confirmation's
+  wording) and the timer-setter mechanism already answer it.
+
+### 12.1 Verified premises — the reachability traces (all read on the *2117-tree* unless marked)
+
+**The habit pause editor** (`habits-pause-open`; the section-level
+inline editor, `habits.slint:387-478`):
+
+- Mount: the seam `on_habits_pause_asked` (the row affordance; the
+  keyboard twin is `ActionId::HabitPause`) seeds the subject and flips
+  the flag (`seams/habit.rs:167-185`); the through-field's RULED
+  autofocus (`autofocus: true`, ruling 45b — "the Pause click arms
+  immediate date typing", `habits.slint:451-455`) takes Slint focus;
+  the D20 engage pull holds Insert (`sync.rs:415-421`).
+- **The chords leak IMMEDIATELY, even field-focused.** The insert
+  chain is `[ViInsert, Global]` (`keyscope.rs:329-333`) and
+  `ViInsert` deliberately shadows WITHOUT masking (*main-tree*
+  `keymap/presets.rs:117` — "Ctrl-chords keep working while typing");
+  `visible_chain` truncates only at masking contexts (*main-tree*
+  `keymap/mod.rs:74-86`). So every Global chord resolves over the
+  armed editor. PINNED today as the desired takeovers: `us4_s2`'s two
+  pause legs (*2117-tree* m3b `:1516-1565`), `us4_s3`'s pause leg
+  (`:1611-1644`), `us4_s5` leg 3 (`:3727-3759`). Under the mask these
+  become inert — the flip amendments of §12.5.
+- **The beneath-write faces leak after ONE raw Tab.** Tab binds
+  nothing in the insert chain, the monopoly claims only printables
+  (`keyscope.rs` `monopoly_declines` — "every bare printable — and
+  Space"), so the intercept REJECTS Tab and Slint's native traversal
+  moves focus (the entry-point law: "Unhandled rejects so delivery
+  continues (Tab traversal)", `sync.rs:357-360`; the driver-side proof
+  is the journeys' `tab_to`, `journeys_support.rs:493-503`, which raw-
+  Tabs until a named stop holds focus). Focus lands on the editor's
+  plain IconButtons (commit `habits.slint:466`, cancel `:472` — NOT
+  activation publishers: `EditingFacts.activation-focus-count` is
+  pushed only by ActivationStop/census/dropdown widgets), the D20
+  disengage pull flips mode Normal (`sync.rs:423-429`), and the
+  unmasked `[Today, ViNormal, Global]` chain resolves: bare Space
+  routes `LogHabit` over the walk cursor (the reservation consult
+  yields Return/Space only to activation publishers — `sync.rs:503-527`),
+  bare Return routes `HabitEdit`, the vi alphabet and Delete resolve.
+  The m3b legs' own comments state the recipe: "one raw Tab walks
+  focus off the fields (the row's IconButtons are tab stops) before
+  the chord resolves" (`us4_s3`, `:1613-1616`); `us4_s5` leg 3 pins
+  the after-Tab resolution (`:3750-3759`).
+- **The Escape face is already safe** — the doorway dismissal arm
+  `habit_pause_dismisses` (`keyscope.rs:472-478`, consumed at
+  `sync.rs:813-825` → `disarm_habit_pause` `:964-973` + the settle
+  tail `:975-983`).
+
+**The create form** (`habits-create-open`; the inline form,
+`habits.slint:290-356`):
+
+- Mount: the seam / `ActionId::HabitCreate` toggles the flag
+  (`interpret.rs:570-573`); the form mounts with BOTH fields
+  `autofocus: false` (`habits.slint:298`, `:316`) — **nothing
+  focuses at open and mode stays Normal**.
+- **The beneath-write faces leak IMMEDIATELY, from the first stroke,
+  with no Tab step at all**: the unmasked `[Today, ViNormal, Global]`
+  chain is visible at arm time — bare Space routes `LogHabit` over the
+  walk cursor, bare Return routes `HabitEdit` (the #2111 DIAG faces,
+  one popover earlier). No existing journey pins any of this: the
+  create legs (`us1_s2`/`us1_s3`, habit_family `:1146`/`:1207`;
+  batch3a1 `:219-330`) click the fields first and stroke only the
+  form's own keys — the create form's chord/beneath posture is
+  UNPINNED today, so its inertness gets first-time pins, no flip
+  companions.
+- **The Escape face is already safe** — `habit_create_dismisses`
+  (`keyscope.rs:463-469`, consumed at `sync.rs:805-811` →
+  `disarm_habit_create` `:951-963`).
+
+**Why the mask alone is NOT enough (the containment law).** Under a
+bare zero-row mask head with no walk arm, bare Tab still resolves
+`Unhandled`, the intercept rejects, and the native traversal walks
+Slint focus OUT of the popover into the beneath rows' controls; Return
+or Space then resolve `Unhandled` too, the intercept rejects again,
+and the FOCUSED beneath-row button receives the stroke through Slint
+delivery — focused buttons receive Return/Space that way in this app
+(the setter's walk lands the commit stop and Return commits through
+the stop's raw-key half, `board_drag_and_timers_journeys.rs:2017`).
+A key would still reach the list underneath — the ruled sentence
+violated. The setter and the quota close exactly this face with the
+WALK ARM ("the native traversal would move, then leak out of the
+popover the moment a non-field stop flipped the mode — the clamp is
+the containment mechanism", `keyscope.rs:526-545`'s `popover_walks`
+doc). "The same takeover as the timer setter" therefore includes the
+contained walk; the ruling's own key list names Tab/Shift+Tab among
+the popover's own keys. Chunk 1 needed no walk work because the
+setter already had its arm (#2090); chunk 2 adds one per popover.
+
+### 12.2 Decisions (binding)
+
+1. **The mechanism is the quota/setter idiom applied twice** — per
+   popover:
+   - `src/actions.rs` (*main-tree*): `ContextId::HabitPause` /
+     `ContextId::HabitCreate` variants after chunk 1's `TimerSetter`
+     (docs: the total-mask twins of `HabitQuota` — the #2150 option-1
+     ruling; note the same-named `ActionId::HabitPause`/`HabitCreate`
+     variants are a DIFFERENT enum) + the `name()` arms
+     `"habit-pause"` / `"habit-create"` (`:161-194`).
+   - `src/shell.rs` (*main-tree* `:43+`): `pub habit_pause: bool` /
+     `pub habit_create: bool` beside `habit_quota` (chunk 1 verified
+     every `KeymapShell` literal construction site struct-updates;
+     stage 2 re-verifies).
+   - `src/keyscope.rs`, `scope_stack` (*2117-tree*): the two boolean
+     arms immediately after chunk 1's `timer_setter` arm (itself after
+     `habit_quota` `:265-273`, before `habit_editor` `:274`) —
+     `vec![ContextId::HabitPause, ContextId::ViInsert, ContextId::Global]`
+     / the create twin, the quota-twin comments naming #2150 option 1.
+   - `src/keymap/presets.rs`, `masks()` (*main-tree*): the two entries
+     after chunk 1's `TimerSetter` (the popover family order:
+     `HabitQuota`, `TimerSetter`, `HabitPause`, `HabitCreate`,
+     `HabitEditor`, …), with the ruling comments.
+   - `src/adapter/sync.rs`, `sync_view_context` (*2117-tree*, beside
+     the quota pull `:2320`): `self.shell.habit_pause =
+     window.get_habits_pause_open();` / the create twin — the getters
+     the dismissal arms already read (`sync.rs:805`/`:813`). No
+     explicit `false` in the disarms (the §3.1 self-healing precedent).
+   - `src/adapter/sync.rs`, `special_scope_arms`: the two walk arms
+     beside the quota's (`:839-843`) —
+     `if crate::keyscope::popover_walks(window.get_habits_pause_open(),
+     stroke) { Self::step_mask_walk(window, stroke.shift); return
+     Some(true); }` / the create twin.
+   - **Census membership** (`adapter/mod.rs` + `sync.rs`):
+     `FocusSeam::HabitPause => 20` / `FocusSeam::HabitCreate => 21`
+     (the quota is 19; neither is subject-affine — the quota's doc
+     carries), the `open_focus_site` arms beside the quota's
+     (`sync.rs:1944-1946`), and both variants in `mask_armed`'s host
+     set (`:1970-1989`). Census membership is not optional plumbing:
+     `MaskWalkFacts.armed` is pushed from `mask_armed(window)`
+     (`sync.rs:2189-2191`) and the panels' consumption edges gate on
+     it; the generic census pass then mints the focus origin while
+     open and restores on close (`sync.rs:2192-2204`) — the quota's
+     #2117 shape. **Close-face consequence, enumerated for the
+     operator's review:** both popovers' closes join the census
+     restore (the origin lands on the recorded anchor — the walked
+     row, else the view), the quota's close shape, instead of today's
+     plain view-scope refocus; no pinned journey asserts the pause/
+     create close focus posture, so nothing flips.
+2. **The panel halves — the #2102 `HabitQuotaEditor` shape
+   (`habits.slint:748-800`) — live beside the editors.**
+   - **Pause editor**: stop ladder 0 the STARTS field, 1 the THROUGH
+     field, 2 the commit button, 3 the cancel button —
+     `watch-extent: 4`; the consumption edge (`changed
+     watch-mask-nonce` → `grab-mask-control(index)`); the cursor
+     pushes on the stops; and NO init grab — the through-field's
+     ruled autofocus IS the mount posture, its focus gain pushes
+     cursor 1 (the stops' own `changed focused` pushes, the quota
+     idiom). The host (`app-window.slint:1457-1468`) binds
+     `walk-stops` to the editor's declared extent — today `1`, a
+     DEGENERATE arm that would re-pin the walk at row 0 (the #2074
+     bug class — the panel must own the extent; the binding rides the
+     section's published facts like the geometry already does, the
+     `HabitPauseFacts` conduit).
+   - **Create form** (no overlay host — the extent law rides the
+     form's own panel half, the quota-editor's init spelling): stop
+     ladder 0 the title field, 1 the quota field, 2 the target
+     SegmentedControl, 3 the Create button, 4 the Cancel button, plus
+     the board-picker stop joining while `create-board-picker-mounted`
+     (the extent is the mounted-stop expression, re-armed by
+     `changed` — the quota's "changed watch-extent" spelling);
+     `init =>` arms extent/cursor 0 AND grabs stop 0 — **the title
+     field takes the mount focus** (the quota's law-4 cursor-0
+     arming; also the r7 UX plan's own US-1/S1 outcome "the inline
+     create form mounts below the header, armed, title field
+     focused" — the code's `autofocus: false` never delivered that
+     accepted row; the grab aligns the code with it). If the plain
+     init grab does not take on the inline mount, the labels
+     overlay's post-mount grab is the recorded fallback (#2102's
+     measured note).
+   - **Duplication posture** (coding_guidelines §1): the walk arms
+     REUSE the shared `popover_walks(open, stroke)` helper — the open
+     flag is the per-arm distinguishing token, the #2117
+     generalization chunk 1 already rides. The two `scope_stack` arms
+     are the house's established short vec-arm shape (six existing
+     siblings). The two panel halves are per-surface stop ladders —
+     the `HabitQuotaEditor`/`TimerSetter` precedent: a shared
+     component would need per-stop grab targets slint cannot
+     parameterize, so each editor declares its own ladder (the
+     per-arm distinguishing token is the grab mapping).
+3. **ZERO keymap rows for both popovers** — §3.2's reasoning carries
+   verbatim: both have doorway dismissal arms; dismiss rows would be
+   unreachable data; the `modal_dismiss_reachability` classification
+   is unchanged. **Both keymap snapshots stay byte-identical** (§12.6).
+4. **What remains reachable while each popover holds** — §3.3's set,
+   twice: typed text (the monopoly; the pause date fields, the create
+   title/quota fields), Return in a field (the field's accepted = the
+   form's own commit), Escape (the dismissal arm), bare
+   Tab/Shift+Tab (the panel's own clamp walk), Return/Space on a
+   focused button stop (the resolver's Unhandled tail yields; commit/
+   cancel activate — the pause CANCEL writes nothing, the
+   destructive-role law; the create CANCEL discards the draft).
+   NOTHING else resolves: the visible chain is the zero-binding head
+   alone → every other stroke starves → inert consume. The pointer
+   routes: unchanged (the pause strips, `us4_s5` leg 6; the create
+   form is pointer-native inline).
+5. **The chord-route flips are the ruled consequence** — every
+   amended pin asserts MORE exclusivity, each citing the 2026-12-21
+   #2150 option-1 ruling:
+   - `us4_s2_chord_takeover_closes_armed_vm_modal`'s TWO PAUSE legs
+     (*2117-tree* m3b `:1516-1565`): the chord is inert (nothing
+     mounts), the editor stays armed, `assert_commands(&[])`, then
+     Escape dismisses the editor (the quota-twin shape of chunk 1's
+     setter re-pins).
+   - `us4_s3_habit_history_takeover_closes_armed_popovers`' pause leg
+     (`:1611-1644`): same re-pin; the leg's raw Tab stroke STAYS (the
+     walked-off-fields posture is the stronger pin — the chord is
+     inert in both phases under the mask).
+   - `us4_s5_row_menu_chord_takeover_closes_armed_popovers` leg 3
+     (`:3727-3759`): BOTH halves re-pin inert (the insert-phase
+     declination already reads inert; the after-Tab resolution
+     flips), then Escape dismisses the editor.
+   - The CREATE form: no existing chord legs anywhere — nothing to
+     amend; its inertness is pinned by §12.4's new legs.
+   - The stacking inventory (*main-tree*
+     `overlay_host_stacking_inventory.rs:646-708`): the FIVE
+     `("habits-pause", …)` chord-route rows — `menu-host`,
+     `undo-picker`, `other Global-bound openers…`, `export-dialog`,
+     `habit-history` — re-verdict `ExclusiveByMask` with the quota's
+     wording (`:489-511` template: the arming head is a total mask;
+     the pointer route is underlay-exclusive the same way); the block
+     comments above the B3/B3b rows (`:578-584`, `:606-612`,
+     `:620-625`, `:682-686`) retire their "arms no key mask"/
+     "mask-less" clauses. The `("timer-setter","habits-pause")` and
+     `("habits-quota","habits-pause")` rows KEEP `ExclusiveByAdapter`
+     (the direct opener settles are unchanged). The create form has
+     NO inventory rows — it mounts no overlay host and is not in the
+     truth table's universe.
+   - The m3b overlay contract UX plan: US-4/S2's row (chunk 1's §5d
+     amendment) gains the pause face — the outcome cell names the
+     `HabitPause` total mask + the new journey names; AC-2's
+     "mask-less independent popover armed (timer-setter)" note
+     extends with the pause rows' conversion. The habit-family and
+     r7-create UX plans: cited, NO row change (§ header).
+6. **The view-state walk cursor: unchanged** (§3.5 carries — the
+   truncated chain resolves no Action; on close the census restore
+   lands the recorded origin, the quota's close shape; no cursor
+   clear/restore invented).
+7. **Test layer** — the journey harness, beside chunk 1's legs: the
+   six new legs live in
+   `tests/journeys/m3b_overlay_stacking_journeys.rs` in chunk 1's
+   block (immediately before
+   `us4_s2_the_quota_mask_blocks_the_chords`). Typed outcomes only:
+   the drained lane, the view identity, the mount bits
+   (`get_habits_pause_open()` / `get_habits_create_open()`),
+   `focused_label` landings, the `mask_facts` triple — never status/
+   error text; no sleeps; `advance_time(0)` ticks only.
+
+### 12.3 The pause editor's own keys — one journey per key
+
+| Panel key | Existing journey that catches a regression |
+|---|---|
+| Escape (dismiss, writes nothing) | `us4_s1_escape_cancels_pause_editor` (habit_surface `:508`) |
+| typed date text (the monopoly) | `us2_s2_pause_past_date_refuses_and_stays_open` (habit_family `:250`) + `us5_s3_future_start_stages_without_dispatch` (pause_span `:172`) |
+| Return in the through-field (commit) | `us2_s2_pause_commit_routes_the_exact_command` (habit_family `:223`) + `us5_s4_commit_plans_the_scheduled_span` (pause_span `:203`) |
+| the commit button | `us2_s2_pause_commit_routes_the_exact_command` (pointer route, unchanged) |
+| the cancel button | `us2_s1_pause_editor_mounts_and_cancels_clean` (habit_family `:197`) |
+| Tab/Shift+Tab (the NEW walk) | NEW `us4_s2_the_pause_walk_stays_inside_the_editor` (§12.4) |
+| outside click (the strips) | `us4_s2_outside_click_cancels_clean` + `habit_pause_on_anchor_host_preserves_inside_clicks_and_dismisses_on_all_four_outside_bands` (habit_surface `:601`) |
+| census close-restore | joins via §12.2.1's generic pass; `us4_s1_escape_cancels_pause_editor`'s flag+drain asserts stay green |
+
+**The create form's own keys — one journey per key:**
+
+| Panel key | Existing journey that catches a regression |
+|---|---|
+| Escape (disarm, draft discarded) | `us1_s3_create_target_pick_shows_via_selected_index`'s tail (habit_family `:1207`) + `habit_create_toggles_and_escape_disarms_without_shadowing` (view_component_tests `:1155`) |
+| typed title (the monopoly) | `us1_s2_create_title_draft_echoes_and_commits_on_return` (habit_family `:1146`) |
+| Return in the title field (commit) | `us1_s2_create_title_draft_echoes_and_commits_on_return` (habit_family `:1146`) |
+| the quota field | the batch3a1 create legs (`:219-330`) |
+| the target segments | `us1_s3_create_target_pick_shows_via_selected_index` (habit_family `:1207`) |
+| the board picker | the batch3a1 picker legs (`:255-320`) |
+| Tab/Shift+Tab (the NEW walk) | NEW `us4_s2_the_create_walk_stays_inside_the_form` (§12.4) |
+
+### 12.4 Named tests (exact) — chunk 2
+
+New legs (the m3b file, chunk 1's block, RED on the un-edited tree,
+GREEN after):
+
+| Test | Strokes + typed assertions | RED reason on the un-edited tree |
+|---|---|---|
+| `us4_s2_bare_space_over_the_armed_pause_editor_never_logs_the_beneath_habit` | seat the cursor (`NavLastItem` + tick); `invoke_habits_pause_asked(0)` + tick (assert `get_habits_pause_open()`); `tab_to(harness, "Cancel pause")` (the native hops off the fields); bare `Space` + tick | `LogHabit` drains — the Today Space row resolves over the walk cursor in the unmasked Normal chain (the focused cancel button is no activation publisher, so the reservation never yields). GREEN: `assert_commands(&[])` (the focused cancel button takes the Space through the Unhandled tail — cancel writes nothing), `get_habits_pause_open()` false (its own key closed it), view stays `Today` |
+| `us4_s2_bare_return_over_the_armed_pause_editor_never_opens_the_beneath_editor` | same setup; bare `Return` + tick | the view flips `TaskDetail` — HabitEdit mounts the editor beneath the open popover. GREEN: `assert_commands(&[])`, view stays `Today`, the editor closed by its own Return |
+| `us4_s2_bare_space_over_the_armed_create_form_never_logs_the_beneath_habit` | seat the cursor; `invoke_habits_create_asked()` + tick (assert `get_habits_create_open()`); bare `Space` + tick — NO Tab (the form arms fieldless, mode Normal at once) | `LogHabit` drains from the first stroke. GREEN: `assert_commands(&[])`, `get_habits_create_open()` stays true (nothing focused to take the stroke — plain inert), view stays `Today` |
+| `us4_s2_bare_return_over_the_armed_create_form_never_opens_the_beneath_editor` | same setup; bare `Return` + tick | the view flips `TaskDetail`. GREEN: `assert_commands(&[])`, the form stays armed, view stays `Today` |
+| `us4_s2_the_pause_walk_stays_inside_the_editor` | arm the editor; five raw Tab hops + ticks; every landing's `focused_label` ∈ the editor's four stop labels; `mask_facts` reads `(true, 4, k, …)` stepping; one Shift+Tab walks backwards | today the walk IS the native traversal: a hop lands on a habit row's control beneath (focus escapes the editor; the mask facts read the degenerate host arm) |
+| `us4_s2_the_create_walk_stays_inside_the_form` | arm the form; the FIRST Tab lands stop 0 (the title field — the mount grab's face); hops stay within the form's stops; Shift+Tab backwards | today no stop-0 mount grab and no ladder: the first Tab lands wherever the native traversal starts |
+
+Structural pins (green on the fixed tree; bites RED — the §4
+throwaway-edit protocol):
+
+| Test | Home | Contract | Bite |
+|---|---|---|---|
+| `habit_pause_arms_its_masking_scope_head` | `keyscope.rs` `#[cfg(test)]`, beside the quota twin (*2117-tree* `:1470`) | `KeymapShell { habit_pause: true, view: Some(ContextId::Today), ..KeymapShell::default() }` → `scope_stack == [HabitPause, ViInsert, Global]` | remove the arm → `[Today, ViNormal, Global]` → RED |
+| `habit_create_arms_its_masking_scope_head` | twin | `habit_create: true` → `[HabitCreate, ViInsert, Global]` | twin |
+
+### 12.5 Amended contracts
+
+| Test | Home | Amendment |
+|---|---|---|
+| `presets_mask_only_the_modal_contexts` | `keymap/mod.rs:1746` (*main-tree*) | the expected vec gains `HabitPause`, `HabitCreate` after chunk 1's `TimerSetter`, with the ruling comments; nothing else moves |
+| `shell_modal_chains()` | `chain_oracle.rs:62` (*main-tree*; chunk 1 makes it 8) | `("habit-pause", …)` and `("habit-create", …)` join — array 8→10; NO bite test (oracle-coverage honesty, §5c's note) |
+| the five pause stacking-inventory rows + the block comments | *main-tree* `overlay_host_stacking_inventory.rs:646-708` | see §12.2.5 |
+| m3b overlay contract UX plan US-4/S2 + AC-2 | `.artifacts/plans/2026-12-04-m3b-overlay-stacking-contract-ux-plan.md` | the pause face joins the mask note (§12.2.5) |
+
+### 12.6 Goldens and keymap snapshots (chunk 2)
+
+- **Goldens: NONE — zero golden bytes expected.** No committed
+  golden, sidecar, manifest or atlas frame captures either popover
+  open or any popover keyboard posture (verified: the `today-habits-*`
+  fixtures render the section CLOSED, manifest `:302`/`:326`; no
+  pause/create-form-open entry exists). The one render-adjacent delta
+  — the create form's stop-0 mount grab gives the title field a
+  focus ring while the form is armed — touches no committed golden
+  because none captures the armed form. A golden diff is a STOP.
+- **Keymap snapshots: byte-identical** (§12.2.3 — zero rows; unbound
+  contexts appear nowhere). A snapshot diff is a STOP.
+
+### 12.7 Sibling overlap and shared files (chunk 2)
+
+- **#2065** (the fielded-popover close paths never run the D20 reset
+  seam — it names `disarm_habit_create` and the habit-pause COMMIT
+  path among its sites): chunk 2 adds NO reset-seam calls and NO
+  explicit mirror drops — the mirror pull is the self-healing truth
+  (§3.1's precedent) and chunk 2 does not touch either disarm funnel
+  (the pause funnel already settles; the create funnel's missing
+  settle is #2065's own finding, not a mask requirement). Shared
+  file: `adapter/sync.rs` — different functions.
+- **#2074/#2075** (the entries overlay's masked-walk extent/landing
+  bugs): chunk 2 adds two NEW walk sites in the same machinery class.
+  The #2074 lesson is binding on §12.2.2: the panel half must arm the
+  extent (the host's degenerate `walk-stops: 1` must never win the
+  init race). Shared surface: the `MaskWalkFacts` global (no shared
+  line — the entries sites live in `track-entries.slint`/
+  `date-picker.slint`, untouched).
+- The §8 sequencing carries for the WHOLE plan: stage 2 starts only
+  after PR #2117 (`fix/ui-habit-quota-popover-walk`) has landed
+  (verified 2026-12-21: still OPEN), then rebase first; the 2117-tree
+  citations shift with the rebase; the SHAPES do not.
+
+### 12.8 Mutation hand-off note (chunk 2)
+
+`scripts/mutation-accepted.txt` (290 lines, read-only): the grep for
+every chunk-2 production file (`actions.rs`, `shell.rs`, `keyscope.rs`,
+`keymap/presets.rs`, `keymap/mod.rs`, `chain_oracle.rs`,
+`adapter/sync.rs`, `adapter/mod.rs`) returns **0 rows** (verified
+2026-12-21; the crate's only accept-list files are `presentation.rs`
+and `view_state.rs`). The `habits.slint` panel halves are slint — not
+mutant targets. Chunk 2's line shifts move no accept-list row.
+Mutations stay out of stages 2/3 regardless (AGENTS §10).
+
+## 13. Stage prompts (paste-ready)
+
+### 13.1 Stage 2 — implementation (both chunks)
 
 ```text
-You are the stage-2 IMPLEMENTER for #2111 in worktree
+You are the stage-2 IMPLEMENTER for #2111 + #2150 in worktree
 /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-timer-setter-keyboard-takeover-2026-12-21
 (branch fix/timer-setter-keyboard-takeover-2026-12-21). Read, in order:
 .artifacts/templates/stage-digests/implementer.md, the plan
 .artifacts/plans/2026-12-21-timer-setter-keyboard-takeover-plan.md
-(every section normative), AGENTS.md.
+(every section normative — §12 is chunk 2's addendum), AGENTS.md.
 
 0. THE CWD LAW: the shell's cwd RESETS between commands. EVERY command
    starts `cd /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-timer-setter-keyboard-takeover-2026-12-21 && …`
@@ -612,9 +1044,10 @@ You are the stage-2 IMPLEMENTER for #2111 in worktree
    `git fetch origin --prune`, verify origin/main contains the quota
    walk (grep popover_walks in crates/taskboard-ui-slint/src/keyscope.rs
    after checking out/rebasing), then rebase this branch onto
-   fetched origin/main (the plan's §8). Re-verify every plan file:line
-   on the rebased tree before editing — the plan's 2117-tree numbers
-   shift with the rebase; the SHAPES it cites do not.
+   fetched origin/main (the plan's §8/§12.7). Re-verify every plan
+   file:line on the rebased tree before editing — the plan's
+   2117-tree numbers shift with the rebase; the SHAPES it cites do
+   not.
 
 2. DISCIPLINE (binding — docs/agent_dispatch.org §2 is the law): every
    cargo invocation routes through scripts/memory-gate.sh <command…>;
@@ -631,9 +1064,9 @@ You are the stage-2 IMPLEMENTER for #2111 in worktree
    Snapshot (save a copy of) any file before a throwaway edit and
    restore it byte-identically after.
 
-3. Implement exactly the plan's §4 task 2, TDD: the two §5a journeys
-   + the §5b unit pin FIRST, RED on the un-edited tree with targeted
-   uncommitted gated runs — journeys:
+3. CHUNK 1 — implement exactly the plan's §4 task 2, TDD: the two §5a
+   journeys + the §5b unit pin FIRST, RED on the un-edited tree with
+   targeted uncommitted gated runs — journeys:
    scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint
    --test journey_suites -E 'test(us4_s2_bare_return_over_the_armed_setter_never_opens_the_beneath_editor) | test(us4_s2_bare_space_over_the_armed_setter_never_logs_the_beneath_habit)'
    unit pin: scripts/memory-gate.sh cargo nextest run -p
@@ -648,37 +1081,63 @@ You are the stage-2 IMPLEMENTER for #2111 in worktree
    GREEN summary, bite REDs, gate summaries) and the §3.7
    supersession note.
 
-4. NO keymap row anywhere (§3.2/§6: both keymap snapshots stay
-   byte-identical — a snapshot diff is a STOP). NO golden bytes
-   expected (§6 — a golden diff is a STOP). NO walk-cursor change
-   (§3.5). NO pause-editor/create-form change (§10, #2150). The
-   production diff is exactly five files (§4); anything else in the
-   production diff is a finding against the plan.
+4. CHUNK 2 — implement exactly the plan's §12, TDD, same protocol:
+   the six §12.4 journeys + the two structural pins FIRST, RED on the
+   un-edited tree (the pause legs use tab_to("Cancel pause") — §12.4;
+   the create legs stroke bare Space/Return with NO Tab) with targeted
+   gated runs, e.g.
+   scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint
+   --test journey_suites -E 'test(us4_s2_bare_space_over_the_armed_pause_editor_never_logs_the_beneath_habit) | test(us4_s2_bare_space_over_the_armed_create_form_never_logs_the_beneath_habit) | test(us4_s2_the_pause_walk_stays_inside_the_editor) | test(us4_s2_the_create_walk_stays_inside_the_form)'
+   unit pins: scripts/memory-gate.sh cargo nextest run -p
+   taskboard-ui-slint --lib -E 'test(habit_pause_arms_its_masking_scope_head) | test(habit_create_arms_its_masking_scope_head)'
+   — then the §12.2 arms (variants, booleans, scope_stack arms,
+   masks() entries, mirror pulls, walk arms, census membership,
+   panel halves in habits.slint + the host walk-stops binding), then
+   GREEN, then the §12.2.5 flip amendments (the pause chord legs,
+   inventory rows, UX plan row — each already RED on the un-edited
+   tree for its flipped assertions), then the §12.5 contract
+   amendments, then the bite proofs. ONE commit
+   `fix(ui): the pause editor and the create form take the keyboard
+   over too (#2150)` — its legs, arms and panel halves together; the
+   commit body carries the same measurement protocol (RED lines per
+   leg, GREEN summary, bite REDs, gate summaries) and cites the
+   #2150 option-1 ruling.
 
-5. If the known flake it_restore_cli::us6_s2_nondelete_target_refuses_typed
+5. NO keymap row anywhere in EITHER chunk (§3.2/§12.2.3: all four
+   keymap snapshots stay byte-identical — a snapshot diff is a STOP).
+   NO golden bytes expected (§6/§12.6 — a golden diff is a STOP). NO
+   walk-cursor change (§3.5/§12.2.6). NO series-pause change (§12's
+   #2154 note — out of the ruling). Chunk 1's production diff is
+   exactly five files (§4); chunk 2's production files are exactly:
+   actions.rs, shell.rs, keyscope.rs, keymap/presets.rs,
+   adapter/sync.rs, adapter/mod.rs, ui/compositions/habits.slint,
+   ui/app-window.slint — anything else in a production diff is a
+   finding against the plan.
+
+6. If the known flake it_restore_cli::us6_s2_nondelete_target_refuses_typed
    (#1888) fails, comment on #1888 and re-run it — never change the
    test. Watch pipe exit codes (set -o pipefail); read nextest's own
    summary line.
 
-6. No push, no PR — shipping is stage 3's last task. Backlog issues:
+7. No push, no PR — shipping is stage 3's last task. Backlog issues:
    open/comment on `backlog:` GitHub issues autonomously for any
    out-of-scope finding (AGENTS §7 standing authorization) — "no
    push" never means "no issues"; list the numbers in your report.
 
-Report: the RED lines verbatim (per leg), the GREEN summary, the bite
-REDs, the files touched, the gate summary lines, any deviation from
-the plan with its reason.
+Report: the RED lines verbatim (per leg, both chunks), the GREEN
+summaries, the bite REDs, the files touched, the gate summary lines,
+any deviation from the plan with its reason.
 ```
 
-### 12.2 Stage 3 — review
+### 13.2 Stage 3 — review (both chunks, one PR)
 
 ```text
-You are the stage-3 REVIEWER for #2111 in worktree
+You are the stage-3 REVIEWER for #2111 + #2150 in worktree
 /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-timer-setter-keyboard-takeover-2026-12-21
 (branch fix/timer-setter-keyboard-takeover-2026-12-21). Read, in
 order: .artifacts/templates/stage-digests/reviewer.md, the plan
-.artifacts/plans/2026-12-21-timer-setter-keyboard-takeover-plan.md,
-the stage-2 report.
+.artifacts/plans/2026-12-21-timer-setter-keyboard-takeover-plan.md
+(§12 is chunk 2's addendum), the stage-2 report.
 
 0. THE CWD LAW: every command starts
    `cd /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-timer-setter-keyboard-takeover-2026-12-21 && …`.
@@ -690,7 +1149,7 @@ the stage-2 report.
    PR #2117 lands its commits are rewritten onto main and this branch
    may show phantom duplicates; resolve only real conflicts; push
    --force-with-lease ONLY at the final PR-open push, never plain
-   --force). Re-verify the plan's §3 shapes on the rebased tree.
+   --force). Re-verify the plan's §3/§12 shapes on the rebased tree.
 
 2. DISCIPLINE (binding — docs/agent_dispatch.org §2 is the law): every
    cargo invocation routes through scripts/memory-gate.sh <command…>;
@@ -703,32 +1162,42 @@ the stage-2 report.
    review — you never merge).
 
 3. Functional focus — the invariants that could silently break:
-   (a) the production diff is EXACTLY five files (§4): actions.rs
-       (variant + name), shell.rs (the boolean), keyscope.rs (the
-       scope_stack arm + the unit pin), keymap/presets.rs (the
-       masks() entry), adapter/sync.rs (the mirror pull) — NO keymap
-       row anywhere (a MODAL_DISMISS_ROWS row is a finding), NO
-       .slint change, NO interpret/effects change, NO walk-cursor
-       change;
-   (b) the keymap snapshots are byte-identical (git status must show
-       no .snap change) and the goldens are untouched — either is a
-       STOP;
-   (c) the two §5a journeys exist with typed assertions only
-       (drained lane, view identity, mount bit, preset_index — no
-       text assertions), no sleeps, keyboard-open setup exactly as
-       §5a spells;
-   (d) NO test was weakened: the §5d amendments re-pin to the ruled
-       STRONGER outcome, each citing the 2026-12-21 #2111 option-B
-       ruling; us4_s5 leg 7's assertions are verbatim; the pause
-       legs and every unchanged journey are untouched;
-   (e) the §5c amendments are in (masks list, chain oracle entry,
-       stacking inventory rows, m3b UX plan US-4/S2 row) and both UX
-       gate count lines are byte-identical to the plan header;
-   (f) the commit shape: the planner's docs(plan) commit + ONE
-       fix(ui) commit whose body carries the RED/GREEN/bite evidence.
+   (a) chunk 1's production diff is EXACTLY five files (§4):
+       actions.rs (variant + name), shell.rs (the boolean),
+       keyscope.rs (the scope_stack arm + the unit pin),
+       keymap/presets.rs (the masks() entry), adapter/sync.rs (the
+       mirror pull); chunk 2's production files are EXACTLY:
+       actions.rs, shell.rs, keyscope.rs, keymap/presets.rs,
+       adapter/sync.rs, adapter/mod.rs (the FocusSeam variants),
+       ui/compositions/habits.slint (the two panel halves),
+       ui/app-window.slint (the host walk-stops binding) — NO keymap
+       row anywhere in EITHER chunk (a MODAL_DISMISS_ROWS row is a
+       finding), NO interpret/effects change, NO walk-cursor change,
+       NO series-pause change (#2154 is out of the ruling);
+   (b) the keymap snapshots are byte-identical across BOTH commits
+       (git status must show no .snap change) and the goldens are
+       untouched — either is a STOP;
+   (c) the §5a + §12.4 journeys exist with typed assertions only
+       (drained lane, view identity, mount bits, focused_label,
+       mask_facts — no text assertions), no sleeps, the open setups
+       exactly as §5a/§12.4 spell (the pause legs tab_to("Cancel
+       pause"); the create legs need NO Tab);
+   (d) NO test was weakened: the §5d + §12.2.5 amendments re-pin to
+       the ruled STRONGER outcome, each citing the 2026-12-21 ruling
+       it implements; us4_s5 leg 7's assertions are verbatim; the
+       switcher-flyout and pointer legs are untouched; the create
+       form's own-key journeys (us1_s2/us1_s3, batch3a1) are
+       untouched;
+   (e) the §5c + §12.5 amendments are in (masks list, chain oracle
+       entries, stacking inventory rows, m3b UX plan US-4/S2 + AC-2)
+       and all FOUR UX gate count lines are byte-identical to the
+       plan header;
+   (f) the commit shape: the planner's docs(plan) commit + chunk 1's
+       ONE fix(ui) commit (#2111) + chunk 2's ONE fix(ui) commit
+       (#2150), each body carrying its RED/GREEN/bite evidence.
 
 4. Re-run the gate yourself per the long-command discipline (restate
-   it verbatim from §12.1 item 2): pre-commit hooks + the full suite
+   it verbatim from §13.1 item 2): pre-commit hooks + the full suite
    from the worktree; any failure is a finding. Fix every issue
    directly on the branch (amend/reword — no duplicate-subject
    fixups).
@@ -737,47 +1206,79 @@ the stage-2 report.
    (git push --force-with-lease origin fix/timer-setter-keyboard-takeover-2026-12-21
    — the rebase in step 1 rewrote history, so --force-with-lease is
    mandatory; never plain --force), open the PR to main with gh,
-   body: the issue, the mechanism (§3), the flip inventory (§3.4),
-   the named-test table for every key claim (§5), the
-   snapshot/golden account (§6), the merge class MERGE-HELD for the
-   operator's keyboard review, ending `Closes #2111`. Then append the
-   hold comment on the PR (paste-ready, modelled on PR #2117's):
+   body: both issues, the mechanism (§3 + §12.1/§12.2), the flip
+   inventory (§3.4 + §12.2.5), the named-test tables (§5 + §12.4),
+   the snapshot/golden account (§6 + §12.6), the merge class
+   MERGE-HELD for the operator's keyboard review, ending
+   `Closes #2111` and `Closes #2150`. Then append the hold comment on
+   the PR (paste-ready, modelled on PR #2117's):
 
    **Held for the operator's keyboard-interaction review. What to
    try** (each claim names its test):
-   1. Open the timer setter (click "Set a timer" or Tab to it and
-      press Return) with the list cursor on a row. Press bare Return:
-      NOTHING happens — the habit editor does not open beneath; press
-      bare Space: NOTHING dispatches — the habit is not logged.
-      (Tests: us4_s2_bare_return_over_the_armed_setter_never_opens_the_beneath_editor,
+   1. THE TIMER SETTER (ruling B): open it (click "Set a timer" or
+      Tab to it and press Return) with the list cursor on a row.
+      Press bare Return: NOTHING happens — the habit editor does not
+      open beneath; press bare Space: NOTHING dispatches — the habit
+      is not logged. (Tests:
+      us4_s2_bare_return_over_the_armed_setter_never_opens_the_beneath_editor,
       us4_s2_bare_space_over_the_armed_setter_never_logs_the_beneath_habit —
       both were RED on the unfixed tree with exactly those leaks.)
-   2. Unmeasured keys are covered by construction: Delete, vi j/k,
-      PageUp, any chord while the setter is open — all inert.
-      (Structural pin: timer_setter_arms_its_masking_scope_head —
-      the scope chain is [TimerSetter] alone; breaking it in a
-      throwaway edit reddens the pins and reproduces the leaks.)
-   3. The panel's own keys still work: Tab walks the ladder to the
-      commit stop and Return commits
-      (the_setter_walk_reaches_the_commit_stop_and_return_commits);
-      Return picks a preset segment
-      (the_setter_presets_pick_on_bare_return_from_the_walk); Escape
-      dismisses and the keyboard returns
-      (us4_s1_own_escape_dismissal_returns_the_keyboard); typing the
-      label works
-      (the_setter_composes_the_custom_row_grammar).
-   4. THE CHANGED CONTRACT to judge: while the setter is open, the
-      Global chords no longer resolve — Ctrl+Shift+m (menu),
-      Ctrl+Shift+e (undo picker), Ctrl+Shift+i (history), Shift+F10
-      (row menu) and the vi view-flip g t are inert until you Escape
-      the setter first. This is ruling B ("the popover takes the
-      keyboard over completely, as the other popovers do") — it is
-      exactly how the habit-quota popover already behaves
-      (us4_s2_the_quota_mask_blocks_the_chords). The re-pins:
-      us4_s2_chord_takeover_closes_armed_vm_modal (setter legs),
-      us4_s3_habit_history_takeover_closes_armed_popovers (setter
-      leg), us4_s5_row_menu_chord_takeover_closes_armed_popovers
-      (legs 1/2/4).
+   2. THE HABIT PAUSE EDITOR (ruling option 1): arm it (a row's
+      Pause affordance) with the list cursor on a row. Tab off the
+      date field (focus lands on the editor's buttons), then bare
+      Space: the beneath habit is NOT logged — the editor's own
+      cancel takes the stroke and writes nothing; bare Return: the
+      beneath editor does not open. Without the Tab the strokes are
+      the fields' own (typing, Return commits the pause).
+      (Tests: us4_s2_bare_space_over_the_armed_pause_editor_never_logs_the_beneath_habit,
+      us4_s2_bare_return_over_the_armed_pause_editor_never_opens_the_beneath_editor —
+      RED on the unfixed tree with the LogHabit/view-flip leaks.)
+   3. THE CREATE FORM (ruling option 1): arm it (the header +) with
+      the list cursor on a row. Bare Space: the beneath habit is NOT
+      logged — nothing happens at all (the form arms fieldless, so
+      this leaks from the FIRST stroke without the fix); bare Return:
+      the beneath editor does not open. (Tests:
+      us4_s2_bare_space_over_the_armed_create_form_never_logs_the_beneath_habit,
+      us4_s2_bare_return_over_the_armed_create_form_never_opens_the_beneath_editor.)
+      NOTE the one visible delta to judge: the form now focuses its
+      title field at open (the walk's stop 0) — the r7 create plan's
+      own recorded open posture ("armed, title field focused"),
+      never delivered until now.
+   4. THE NEW WALKS (both editors): Tab/Shift+Tab walk the editor's
+      own controls and stay inside — the pause editor's four stops
+      (Starts, Through, commit, cancel) and the create form's ladder
+      (title, quota, target, create, cancel, board picker) wrap
+      without ever landing on the rows beneath. (Tests:
+      us4_s2_the_pause_walk_stays_inside_the_editor,
+      us4_s2_the_create_walk_stays_inside_the_form.)
+   5. Unmeasured keys are covered by construction: Delete, vi j/k,
+      PageUp, any chord while ANY of the three popovers is open —
+      all inert. (Structural pins: timer_setter_arms_its_masking_scope_head,
+      habit_pause_arms_its_masking_scope_head,
+      habit_create_arms_its_masking_scope_head — the scope chain is
+      the zero-binding head alone; breaking one in a throwaway edit
+      reddens the pins and reproduces the leaks.)
+   6. The panels' own keys still work — the setter (leg: the setter
+      walk reaches the commit stop and Return commits; Escape
+      dismisses: us4_s1_own_escape_dismissal_returns_the_keyboard),
+      the pause editor (Escape cancels writing nothing:
+      us4_s1_escape_cancels_pause_editor; Return in the through-field
+      commits: us2_s2_pause_commit_routes_the_exact_command), the
+      create form (Escape disarms discarding the draft:
+      us1_s3's tail; the title Return commits:
+      us1_s2_create_title_draft_echoes_and_commits_on_return).
+   7. THE CHANGED CONTRACT to judge: while ANY of the three popovers
+      is open, the Global chords no longer resolve — Ctrl+Shift+m
+      (menu), Ctrl+Shift+e (undo picker), Ctrl+Shift+i (history),
+      Shift+F10 (row menu) and the vi view-flip g t are inert until
+      you Escape the popover first. This is the ruled posture ("the
+      popover takes the keyboard over completely, as the other
+      popovers do") — exactly how the habit-quota popover already
+      behaves (us4_s2_the_quota_mask_blocks_the_chords). The re-pins:
+      us4_s2_chord_takeover_closes_armed_vm_modal (setter legs from
+      ruling B; pause legs from #2150),
+      us4_s3_habit_history_takeover_closes_armed_popovers,
+      us4_s5_row_menu_chord_takeover_closes_armed_popovers.
 
    Then REPORT — your scope ENDS at PR-open. Do not watch CI; never
    merge; never touch main.
@@ -790,13 +1291,15 @@ Report: verdict, findings (functional + mandate), what you fixed, the
 PR URL.
 ```
 
-## 13. Completion bookkeeping
+## 14. Completion bookkeeping
 
-- The fix commit closes exactly `#2111` (`Closes #2111`); the
-  dispatcher performs the at-merge closure.
-- **Merge class: merge-HELD** for the operator's keyboard review; the
-  hold note is §12.2's step 5 block. The dispatcher owns the CI
-  watch and teardown; stage 3 ends at PR-open.
-- Deliberately not dispatched here: `#2150` (the pause-editor /
-  create-form sibling masks — `needs-design`, the operator's ruling
-  precedes any chunk).
+- Chunk 1's fix commit closes exactly `#2111` (`Closes #2111`);
+  chunk 2's closes exactly `#2150` (`Closes #2150`); the dispatcher
+  performs the at-merge closures.
+- **Merge class: merge-HELD** for the operator's keyboard review
+  (one PR, three popovers); the hold note is §13.2's step 5 block.
+  The dispatcher owns the CI watch and teardown; stage 3 ends at
+  PR-open.
+- Deliberately not dispatched here: `#2154` (the series pause editor
+  — the third mask-less twin; its own one-line ruling precedes any
+  chunk, filed from §12).
