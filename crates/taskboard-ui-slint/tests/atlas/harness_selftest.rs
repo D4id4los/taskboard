@@ -454,7 +454,12 @@ enum SettleGuardError {
 
 /// The guard's pure half: `table` and the `tests/atlas/*.rs` sources
 /// biject — every entry names a defined fn, every `fn capture_*`
-/// definition has an entry, no entry repeats.
+/// definition has an entry, no entry repeats. The `capture_` name
+/// prefix is RESERVED for the settle-hook table's subjects: any other
+/// fn under `tests/atlas/` must not start with it (the #1874 trap:
+/// `capture_date()` failed the guard until renamed
+/// `minted_capture_date` — which is accepted precisely because the
+/// law is `starts_with`, never `contains`).
 fn settle_guard(
     table: &[(&str, SettleHook)],
     sources: &[(String, String)],
@@ -580,7 +585,7 @@ fn the_settle_guard_pins_the_synthetic_module() {
     let super_definition = ["pub(super) fn ", "capture", "_super_vis("].concat();
     let source = format!(
         "noise line\n{definition} {{}}\n// fn capture_commented() {{}}\n\
-         \"fn capture_in_string() {{}}\"\npub fn capture_late(exported: bool) {{}}\n\
+         \"fn capture_in_string() {{}}\"\nfn minted_capture_date() {{}}\npub fn capture_late(exported: bool) {{}}\n\
          {crate_definition} {{}}\n{super_definition} {{}}\n"
     );
     let sources = vec![("synthetic.rs".to_owned(), source)];
@@ -609,6 +614,10 @@ fn the_settle_guard_pins_the_synthetic_module() {
         !names.iter().any(|name| name.contains("in_string")),
         "a string-literal mention is not a definition"
     );
+    assert!(
+        names.contains(&"minted_capture_date".to_owned()),
+        "a substring-named helper is extracted"
+    );
 
     // Side 2's red: a capture without an entry is the typed failure.
     let empty_table: &[(&str, SettleHook)] = &[];
@@ -634,7 +643,9 @@ fn the_settle_guard_pins_the_synthetic_module() {
         Err(SettleGuardError::DuplicateEntry { ref key }) if key == "capture_alpha"
     ));
 
-    // The bijective green: entries exactly naming the captures.
+    // The bijective green: entries exactly naming the captures. The
+    // substring-named helper needs NO entry — the reserved-prefix law
+    // is starts_with, never contains.
     let bijective: &[(&str, SettleHook)] = &[
         ("capture_alpha", SettleHook::Trivial),
         ("capture_late", SettleHook::TodayFacts),
@@ -643,7 +654,8 @@ fn the_settle_guard_pins_the_synthetic_module() {
     ];
     assert!(
         settle_guard(bijective, &sources).is_ok(),
-        "the bijective synthetic module passes"
+        "the bijective synthetic module passes (minted_capture_date \
+         needs no entry)"
     );
 }
 

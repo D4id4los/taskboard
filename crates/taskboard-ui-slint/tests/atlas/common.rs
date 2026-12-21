@@ -345,7 +345,9 @@ pub(super) fn regen_requested() -> bool {
 /// The capture date, minted once per regen call site (the chunk plan
 /// D-6: never inside `atlas_dump` — its doc law — never per cell).
 /// Deliberately NOT named `capture_*`: the settle guard reserves that
-/// prefix for the capture-fn table's subjects.
+/// prefix for the capture-fn table's subjects (the guard's doc states
+/// the law; `the_settle_guard_pins_the_synthetic_module` pins the
+/// exemption).
 pub(super) fn minted_capture_date() -> String {
     chrono::Utc::now().date_naive().to_string()
 }
