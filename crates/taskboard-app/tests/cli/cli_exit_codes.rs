@@ -9,7 +9,7 @@
 
 use clap::Parser;
 
-use taskboard_app::cli::{Cli, Command, TasksCmd};
+use taskboard_app::cli::{Cli, Command, ConfigCmd, TasksCmd};
 use taskboard_app::commands::boards;
 use taskboard_app::commands::breaks::{self, BreaksInvocation};
 use taskboard_app::commands::habits::{self, HabitsInvocation};
@@ -22,7 +22,7 @@ use taskboard_app::commands::{BasicSession, CommandCtx, dispatch, dispatch_line,
 
 use crate::common;
 
-use common::{disk_config, forbidden_store, tempdir, vec_io};
+use common::{disk_config, forbidden_store, one_json_line, taskboard_env_lock, tempdir, vec_io};
 
 /// One `tasks list`/`tasks show` row through the real one-shot
 /// `dispatch` over the shared disk config (the tasks family's
@@ -496,4 +496,48 @@ async fn logout_with_degraded_nudge_still_exits_zero() {
     let text = std::fs::read_to_string(&config_path).expect("config readable");
     assert!(!text.contains("server_url"));
     assert!(!text.contains("username"));
+}
+
+/// The `config print` leg (#1886): a config that decodes but fails
+/// validation is not a refusal — the print receipt exits 0 and the
+/// validity verdict rides the payload (`valid: false` plus the typed
+/// `invalid_kind`), the error lane stays empty. Kills a `Print`-arm
+/// `if view.valid { 0 } else { 1 }` replacement (the mutated arm
+/// cannot return 0 on the invalid leg). The config family has no
+/// `*_command` shim; `dispatch` is its entry — the tasks rows' shape.
+#[tokio::test]
+async fn config_print_decodes_but_invalid_config_still_exits_zero() {
+    let _env = taskboard_env_lock();
+    let dir = tempdir();
+    let (_config, config_path) = disk_config(dir.path(), "exitprint.db");
+    // The toml parses; the zero timeout is below the `[sync]` duration
+    // predicate, so `validate` refuses the decoded config.
+    let toml = std::fs::read_to_string(&config_path).expect("config readable");
+    std::fs::write(
+        &config_path,
+        toml + "[sync]\nhttp_connect_timeout_secs = 0\n",
+    )
+    .expect("config written");
+
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let io = vec_io(&mut out, &mut err);
+    let code = dispatch(
+        Command::Config {
+            cmd: ConfigCmd::Print,
+        },
+        CommandCtx {
+            config_path: Some(config_path),
+            io,
+        },
+    )
+    .await;
+    assert_eq!(code, 0, "the decodes-but-invalid leg is not a refusal");
+    let projection = one_json_line(&out);
+    assert_eq!(projection["valid"], false, "the validity verdict is false");
+    assert!(
+        projection["invalid_kind"].is_string(),
+        "the typed invalid-kind discriminant rides the payload"
+    );
+    assert!(err.is_empty(), "no error envelope on the exit-0 leg");
 }
