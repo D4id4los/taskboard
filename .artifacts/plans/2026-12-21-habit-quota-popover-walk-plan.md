@@ -1,5 +1,20 @@
 # The Habit Quota Popover's Keyboard Walk Stays Inside — Implementation Plan (#2102)
 
+> **Stage-2 correction (2026-12-21, commit `c529daa12`):** §3.8/§4's
+> mount-grab spelling (`changed height`, the labels' cure) is dead on
+> THIS panel and was replaced by the plain `init` grab, same target
+> (the minus stepper's `grab()`), nothing else added. Measured in the
+> worktree: the `HabitQuotaEditor` root (a `VerticalLayout`) is born
+> at its final height in one layout pass — no height transition ever
+> fires post-mount, so neither a direct `changed height` nor the
+> derived-property wrap delivers anything; the fresh instantiation's
+> init grab DOES take here. The labels' wrinkle ("an init grab does
+> not take") is a LabelsPanel-context record, not a slint-universal
+> law. Init runs once per instantiation, so the §3.8 re-grab analysis
+> is moot (no route moves focus out of the walk-contained panel). The
+> bite proofs pin the replacement: dropping the init grab re-creates
+> the defect's own RED (focus stays on the view switcher behind).
+
 - **Date:** 2026-12-21
 - **Branch:** `fix/ui-habit-quota-popover-walk`
 - **Worktree:**
