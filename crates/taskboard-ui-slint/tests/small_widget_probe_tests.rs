@@ -13,6 +13,7 @@ mod support;
 /// per process; see #1016).
 pub(crate) const HEADLESS_RENDERER: bool = true;
 
+use slint::SharedString;
 use support::driver::{DriverOptions, advance_probe_clock};
 use support::golden_compare::Rgba8Image;
 
@@ -465,6 +466,107 @@ fn us83_s4_selected_on_focus_with_autofocus_renders_the_selection() {
             focused_probe_crop, focused_baseline_crop,
             "the focused selected-on-focus mount renders the selection the flag promises"
         );
+    });
+}
+
+// ---- The push re-seed contract (#2100/#2106) ------------------------
+
+/// The leg-3 field's element: the a11y value seam is the painted-buffer
+/// oracle (the journeys' echo-oracle convention).
+fn leg3_field(window: &SmallWidgetProbe) -> support::driver::Element {
+    support::driver::find_by_label_on(window, "Echo leg field")
+        .filter(support::driver::Element::is_text_input)
+        .expect("the leg-3 field is addressable")
+}
+
+/// Clicks the leg-3 field's centre (the file's dispatch idiom): a
+/// TouchArea-free path — the `TextInput` takes focus from the click.
+fn leg3_click(window: &SmallWidgetProbe) {
+    let field = leg3_field(window);
+    let (x, y) = support::driver::centre(&field);
+    click_at(window, x, y);
+}
+
+/// Types raw characters into the focused field: the per-char
+/// KeyPressed/KeyReleased pair, each on its own probe-clock tick (the
+/// file's dispatch idiom — the mock platform delivers on the tick).
+fn leg3_type(window: &SmallWidgetProbe, text: &str) {
+    use slint::platform::WindowEvent;
+    for ch in text.chars() {
+        let c = ch.to_string();
+        window.window().dispatch_event(WindowEvent::KeyPressed {
+            text: c.clone().into(),
+        });
+        advance_probe_clock(1);
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text: c.into() });
+        advance_probe_clock(1);
+    }
+}
+
+/// The model-wins pin (RED-first): a differing model push rewrites a
+/// focused field's dirty buffer (the DueEditor/TimeField law — the
+/// pick beats the typed prefix). Also the over-guard tripwire: a
+/// future "never touch a focused field" guard turns this RED.
+#[test]
+fn the_push_reseed_model_move_wins_over_a_focused_dirty_buffer() {
+    run_probe(|window| {
+        window.set_leg3_seed("2026-03-15".into());
+        window.set_mount_leg3(true);
+        settle();
+        assert_eq!(
+            leg3_field(window).value().as_deref(),
+            Some("2026-03-15"),
+            "the mount seed paints"
+        );
+        leg3_click(window);
+        settle();
+        leg3_type(window, "x");
+        settle();
+        assert_eq!(
+            leg3_field(window).value().as_deref(),
+            Some("2026-03-15x"),
+            "the typed buffer holds"
+        );
+
+        // The model move: a differing push while focused and dirty.
+        window.set_leg3_seed("2026-05-09".into());
+        settle();
+        assert_eq!(
+            leg3_field(window).value().as_deref(),
+            Some("2026-05-09"),
+            "the model's move rewrites the dirty buffer"
+        );
+    });
+}
+
+/// The silent-echo pin (regression guard): the adapter's verbatim
+/// echo never alters the painted buffer and never masquerades as a
+/// user edit (the re-seed is a silent paint write). Bite-proof: a
+/// re-seed routed through the `edited` seam counts a phantom edit.
+#[test]
+fn the_push_reseed_verbatim_echo_is_silent_and_non_clobbering() {
+    run_probe(|window| {
+        window.set_leg3_seed("2026-03-15".into());
+        window.set_mount_leg3(true);
+        settle();
+        leg3_click(window);
+        settle();
+        leg3_type(window, "x");
+        settle();
+        let typed = leg3_field(window).value().expect("the buffer reads");
+        assert_eq!(window.get_leg3_edits(), 1, "one user edit so far");
+
+        // The verbatim echo of what the adapter holds.
+        window.set_leg3_seed(SharedString::from(typed.clone()));
+        settle();
+        assert_eq!(
+            leg3_field(window).value().as_deref(),
+            Some(typed.as_str()),
+            "the echo leaves the buffer untouched"
+        );
+        assert_eq!(window.get_leg3_edits(), 1, "the re-seed fires no edit");
     });
 }
 

@@ -396,6 +396,24 @@ fn us1_s2_track_form_face_dead_band_absorbs_without_a_render() {
     });
 }
 
+/// The grid legs' shared staging (`us2_s3`/`us2_s4`/`us2_s5`): open
+/// the focused task's track form, add a row, open the calendar grid —
+/// the three tests' identical preamble deduplicated by call; each
+/// leg's own assertions stay inline.
+fn stage_track_form_grid(harness: &mut Harness) {
+    press_preset(harness, Preset::Standard, ActionId::NavFocusDown);
+    press_preset(harness, Preset::Standard, ActionId::TaskEdit);
+    harness.driver.click_by_label("Time entries");
+    harness.driver.advance_time(0);
+    harness.handle.window().invoke_track_form_add_requested();
+    harness.driver.advance_time(0);
+    harness.driver.advance_time(0);
+    harness.driver.click_by_label("Calendar");
+    harness.driver.advance_time(0);
+    harness.driver.advance_time(0);
+    assert!(harness.handle.window().get_track_form_grid_open());
+}
+
 /// `us2_s3`: with the grid open, a day-cell click lands the picked
 /// date in the form's date field — the child picker completes (the
 /// grid drops, its flag mirrors the ended level) and the parent form
@@ -404,17 +422,7 @@ fn us1_s2_track_form_face_dead_band_absorbs_without_a_render() {
 fn us2_s3_grid_day_click_lands_in_form_field() {
     let (_fx, state) = fixture::golden_state();
     support::harness::run_journey(state, move |harness| {
-        press_preset(&mut *harness, Preset::Standard, ActionId::NavFocusDown);
-        press_preset(&mut *harness, Preset::Standard, ActionId::TaskEdit);
-        harness.driver.click_by_label("Time entries");
-        harness.driver.advance_time(0);
-        harness.handle.window().invoke_track_form_add_requested();
-        harness.driver.advance_time(0);
-        harness.driver.advance_time(0);
-        harness.driver.click_by_label("Calendar");
-        harness.driver.advance_time(0);
-        harness.driver.advance_time(0);
-        assert!(harness.handle.window().get_track_form_grid_open());
+        stage_track_form_grid(&mut *harness);
 
         // A day-cell click lands the date in the form's field (the
         // 15th is in-month for the seeded draft's grid, cell index
@@ -447,17 +455,7 @@ fn us2_s3_grid_day_click_lands_in_form_field() {
 fn us2_s4_grid_commit_key_drops_the_grid() {
     let (_fx, state) = fixture::golden_state();
     support::harness::run_journey(state, move |harness| {
-        press_preset(&mut *harness, Preset::Standard, ActionId::NavFocusDown);
-        press_preset(&mut *harness, Preset::Standard, ActionId::TaskEdit);
-        harness.driver.click_by_label("Time entries");
-        harness.driver.advance_time(0);
-        harness.handle.window().invoke_track_form_add_requested();
-        harness.driver.advance_time(0);
-        harness.driver.advance_time(0);
-        harness.driver.click_by_label("Calendar");
-        harness.driver.advance_time(0);
-        harness.driver.advance_time(0);
-        assert!(harness.handle.window().get_track_form_grid_open());
+        stage_track_form_grid(&mut *harness);
 
         // The Commit keystroke (code 8) rides the grid's key seam —
         // the same direct-seam idiom `us2_s3` uses for the unreachable
@@ -480,6 +478,40 @@ fn us2_s4_grid_commit_key_drops_the_grid() {
                 "closing the child dispatches nothing"
             );
         }
+    });
+}
+
+/// `us2_s5` (#2106): the picked date paints in the date field's
+/// BUFFER (the a11y value seam), not just in the model the refresh
+/// pushes — the display half of `us2_s3`'s landing law.
+#[test]
+fn us2_s5_picked_date_paints_in_the_field_buffer() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        stage_track_form_grid(&mut *harness);
+
+        harness
+            .handle
+            .window()
+            .invoke_track_form_day_clicked(1 + 14);
+        harness.driver.advance_time(0);
+
+        let window = harness.handle.window();
+        let model_text = window.get_track_form_date_text().to_string();
+        assert!(
+            !model_text.is_empty(),
+            "the picked date lands in the form's date model"
+        );
+        let field = harness
+            .driver
+            .find_by_label("Date")
+            .filter(support::driver::Element::is_text_input)
+            .expect("the form's date field is addressable");
+        assert_eq!(
+            field.value().as_deref(),
+            Some(model_text.as_str()),
+            "the picked date paints in the date field's buffer"
+        );
     });
 }
 

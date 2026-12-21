@@ -146,6 +146,14 @@ export component SmallWidgetProbe inherits Window {
     in-out property <bool> mount-selection-focused-probe: false;
     in-out property <bool> mount-selection-focused-baseline: false;
 
+    // The leg-3 push re-seed fixture (#2100/#2106): one field whose
+    // seed is a live property the Rust suite pushes POST-mount, plus
+    // an edit counter for the silent-echo pin (the re-seed must never
+    // count as a user edit).
+    in-out property <bool> mount-leg3: false;
+    in property <string> leg3-seed;
+    in-out property <int> leg3-edits: 0;
+
     // ---- T4: ActionChip ----------------------------------------------
     in-out property <int> chip-invoked-count: 0;
     in-out property <int> chip-removed-count: 0;
@@ -499,6 +507,17 @@ export component SmallWidgetProbe inherits Window {
             initial-text: "42";
             selected-on-focus: false;
             autofocus: true;
+        }
+
+        // The leg-3 mount (#2100/#2106): the seed is a live property —
+        // the suite stages a mount, then pushes a differing value
+        // while the field is focused and dirty, the exact staging
+        // order a form's draft re-derivation or a picker push takes.
+        if (root.mount-leg3): leg3-field := TextField {
+            label: "Echo leg field";
+            initial-text: root.leg3-seed;
+            autofocus: false;
+            edited(t) => { root.leg3-edits += 1; }
         }
     }
 }

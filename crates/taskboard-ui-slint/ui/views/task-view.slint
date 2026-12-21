@@ -685,7 +685,7 @@ export component TaskView inherits FocusScope {
                         horizontal-stretch: 1;
                         label: "Title";
                         help: "The habit's name as it appears on the board and lists.";
-                        text: root.habit.title;
+                        initial-text: root.habit.title;
                         edited(text) => { root.habit-title-edited(text); }
                         property <bool> watch-focused: self.focused;
                         init => {
@@ -726,7 +726,7 @@ export component TaskView inherits FocusScope {
                         placeholder: "1";
                         label: "Quota (completions per period)";
                         description: "how many completions the habit needs each period";
-                        text: root.habit.quota-count;
+                        initial-text: root.habit.quota-count;
                         validity: root.habit.quota-valid ? FieldValidity.valid : FieldValidity.invalid;
                         edited(text) => { root.habit-quota-count-edited(text); }
                     }
@@ -739,7 +739,7 @@ export component TaskView inherits FocusScope {
                         placeholder: "HH:MM";
                         label: "Anchor time (arms the reminder nudge)";
                         description: "the time of day the habit's nudge arms at";
-                        text: root.habit.time-text;
+                        initial-text: root.habit.time-text;
                         validity: root.habit.time-valid ? FieldValidity.valid : FieldValidity.invalid;
                         edited(text) => { root.habit-time-edited(text); }
                         property <bool> watch-focused: self.focused;
@@ -851,7 +851,7 @@ export component TaskView inherits FocusScope {
                     placeholder: "1-31";
                     label: "Anchor day of month";
                     description: "the day of the month the habit's period counts from";
-                    text: root.habit.month-day;
+                    initial-text: root.habit.month-day;
                     validity: root.habit.month-valid ? FieldValidity.valid : FieldValidity.invalid;
                     edited(text) => { root.habit-month-day-edited(text); }
                     property <int> watch-schedule-focus: HabitAnchorFacts.schedule-focus-nonce;
@@ -958,7 +958,7 @@ export component TaskView inherits FocusScope {
                         placeholder: "0";
                         label: "Offset days";
                         description: "days added to the nudge day before the reminder fires";
-                        text: root.habit.reminder-offset;
+                        initial-text: root.habit.reminder-offset;
                         edited(text) => { root.habit_reminder_offset_edited(text); }
                     }
                     TextField {
@@ -973,7 +973,7 @@ export component TaskView inherits FocusScope {
                         placeholder: "blank = anchor time";
                         label: "Time (blank: anchor only)";
                         description: "the override's clock time; blank keeps the anchor-time-only posture";
-                        text: root.habit.reminder-time;
+                        initial-text: root.habit.reminder-time;
                         edited(text) => { root.habit_reminder_time_edited(text); }
                     }
                     habit-snooze-field := TextField {
@@ -982,7 +982,7 @@ export component TaskView inherits FocusScope {
                         placeholder: "2h / 1d";
                         label: "Snooze";
                         description: "how long a fired nudge waits before re-firing";
-                        text: root.habit.reminder-snooze;
+                        initial-text: root.habit.reminder-snooze;
                         validity: root.habit.reminder-valid ? FieldValidity.valid : FieldValidity.invalid;
                         edited(text) => { root.habit_reminder_snooze_edited(text); }
                         property <bool> watch-focused: self.focused;
