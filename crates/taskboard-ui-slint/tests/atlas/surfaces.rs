@@ -45,6 +45,12 @@ const EXPORT_DIALOG_STATE: &str = "export dialog; the modal host defaults over t
 const HABIT_HISTORY_STATE: &str = "habit history; the history overlay over today's habit at quota";
 /// The stack-detail view's manifest `state` string.
 const STACK_VIEW_STATE: &str = "stack detail; the first-stack subject over the enriched base";
+/// The habit editor's manifest `state` string (the multi-board desktop
+/// posture).
+const HABIT_EDIT_STATE: &str = "habit editor; the multi-board desktop posture — the Board row's picker mounted, current board selected";
+/// The habit editor's read-only posture's manifest `state` string.
+const HABIT_EDIT_READONLY_STATE: &str =
+    "habit editor; the single-board read-only posture — the picker unmounted, the board label";
 
 /// Typed precondition (the D-3 law): the status panel is the pushed
 /// view — the view enum is the typed outcome.
@@ -83,6 +89,42 @@ fn verify_stack_view(handle: &UiHandle) {
         handle.window().get_current_view(),
         View::StackDetail,
         "the view cycle lands on stack detail"
+    );
+}
+
+/// Typed precondition (the D-3 law): the habit-edit walk-in opened the
+/// editor's multi-board desktop posture — the view routes to the
+/// detail host and the Board row's picker mounts (the mount bit is
+/// pushed only while the editor's draft lives, `adapter/refresh.rs`).
+fn verify_habit_edit_multi_board(handle: &UiHandle) {
+    assert_eq!(
+        handle.window().get_current_view(),
+        View::TaskDetail,
+        "the habit-edit walk-in routes to the detail host"
+    );
+    assert!(
+        handle.window().get_habit_board_picker_mounted(),
+        "the multi-board desktop posture mounts the Board row's picker"
+    );
+}
+
+/// Typed precondition: the read-only single-board posture — the
+/// picker unmounted and the disabled Board row naming the current
+/// board (the label is pushed only while the editor's draft lives, so
+/// the pair is the editor-open fact; the `us3_s1` typed shape).
+fn verify_habit_edit_readonly(handle: &UiHandle) {
+    assert_eq!(
+        handle.window().get_current_view(),
+        View::TaskDetail,
+        "the habit-edit walk-in routes to the detail host"
+    );
+    assert!(
+        !handle.window().get_habit_board_picker_mounted(),
+        "the single-board posture keeps the picker unmounted"
+    );
+    assert!(
+        !handle.window().get_habit_board_label().is_empty(),
+        "the read-only Board row names the current board"
     );
 }
 
@@ -133,6 +175,65 @@ fn mount_today_with_habit_at_quota() -> taskboard_domain::AppState {
     state
 }
 
+/// The probe-local weekly-habit mint (the habit-edit cells' shared
+/// seed, #1961): the corpus's `weekly_habit_on` shape
+/// (`journeys_support.rs`) copied with its reason — the atlas binary
+/// cannot import the journeys' support module, the
+/// `mount_today_with_habit_at_quota` precedent. ONE definition for
+/// both habit-edit mounts (the duplication-gate law). The id is the
+/// fixed atlas-fixture shape (the 0xB000 convention): habit ids never
+/// render, and a fixed mint keeps the cell deterministic by
+/// construction.
+fn mint_weekly_habit(state: &mut taskboard_domain::AppState, board: taskboard_domain::BoardId) {
+    use taskboard_domain::habit::{Habit, HabitClocks};
+    use taskboard_domain::{HabitId, NonZeroCount};
+
+    let habit = Habit {
+        id: HabitId::from_uuid(uuid::Uuid::from_u128(u128::try_from(0xB001).unwrap_or(0))),
+        board,
+        title: "long run".to_owned(),
+        description: String::new(),
+        target: taskboard_domain::HabitTarget::PerWeek(NonZeroCount::new(2).expect("quota >= 1")),
+        order: 0,
+        anchor_time: None,
+        anchor_day: None,
+        scheduled_days: None,
+        reminder: None,
+        clocks: HabitClocks::all(fixture::PINNED_NOW),
+        continued_from: None,
+        deleted: false,
+        paused_until: None,
+        by: None,
+        pause_span: None,
+    };
+    state.habits.habits.insert(habit.id, habit);
+}
+
+/// The habit-edit cell's mount (#1961, the multi-board desktop
+/// posture): the overdue-today fixture is already two-board; the
+/// weekly habit lands on the first live board (canonical order), so
+/// the Board row's picker mounts with the current board selected.
+fn mount_today_with_weekly_habit() -> taskboard_domain::AppState {
+    let mut state = fixture::today_overdue_enriched_at(fixture::PINNED_NOW);
+    let board = taskboard_domain::order::live_boards(&state)
+        .first()
+        .copied()
+        .expect("the fixture has a live board")
+        .id;
+    mint_weekly_habit(&mut state, board);
+    state
+}
+
+/// The read-only habit-edit cell's mount (#1961): the golden fixture
+/// (one board, no due dates — today's rows are the habit alone) plus
+/// the same weekly-habit mint (the `us3_s1` seed shape).
+fn mount_golden_state_with_weekly_habit() -> taskboard_domain::AppState {
+    let (_fixture, mut state) = fixture::golden_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    mint_weekly_habit(&mut state, board);
+    state
+}
+
 const STATUS_PANEL_META: SurfaceMeta = SurfaceMeta {
     fixture: "golden_state_enriched_at(PINNED_NOW)",
     escape: &[ActionId::StatusPanelOpen],
@@ -161,6 +262,26 @@ const STACK_VIEW_META: SurfaceMeta = SurfaceMeta {
     escape: &[ActionId::NavNextView, ActionId::NavNextView],
     mount: common::mount_enriched_board,
     verify: verify_stack_view,
+};
+
+const HABIT_EDIT_META: SurfaceMeta = SurfaceMeta {
+    fixture: "today_overdue_enriched_at(PINNED_NOW) + one weekly habit on the first live board",
+    // The today rows order tasks then habits (`today_rows`), so the
+    // walk's last edge lands on the habit; `HabitEdit` resolves its
+    // subject through the walk cursor (the habit-history cell's
+    // proven walk shape).
+    escape: &[ActionId::NavLastItem, ActionId::HabitEdit],
+    mount: mount_today_with_weekly_habit,
+    verify: verify_habit_edit_multi_board,
+};
+
+const HABIT_EDIT_READONLY_META: SurfaceMeta = SurfaceMeta {
+    fixture: "golden_state() + one weekly habit",
+    // Same walk shape over the single-board fixture (today's rows are
+    // the habit only — no due dates), the read-only posture.
+    escape: &[ActionId::NavLastItem, ActionId::HabitEdit],
+    mount: mount_golden_state_with_weekly_habit,
+    verify: verify_habit_edit_readonly,
 };
 
 /// The Tier S rows mint through a macro (the `task_view_cells!`
@@ -194,6 +315,16 @@ pub(super) const HABIT_HISTORY_CELLS: &[Cell] =
 pub(super) const STACK_VIEW_CELLS: &[Cell] =
     tier_s_cells![("stack-view-1.0-1000", STACK_VIEW_STATE)];
 
+/// Tier S — habit-edit (multi-board posture) at the regular reference
+/// cell.
+pub(super) const HABIT_EDIT_CELLS: &[Cell] =
+    tier_s_cells![("habit-edit-1.0-1000", HABIT_EDIT_STATE)];
+
+/// Tier S — habit-edit (read-only posture) at the regular reference
+/// cell.
+pub(super) const HABIT_EDIT_READONLY_CELLS: &[Cell] =
+    tier_s_cells![("habit-edit-readonly-1.0-1000", HABIT_EDIT_READONLY_STATE)];
+
 /// The status panel's capture job (the settle table's subject: the
 /// trivial settle).
 fn capture_status_panel_cell(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
@@ -226,6 +357,22 @@ fn capture_stack_view_cell(driver: &mut SlintDriver, capture_date: &str, regen: 
     }
 }
 
+/// The habit editor's capture job (#1961, the multi-board posture;
+/// the settle table's subject: the trivial settle).
+fn capture_habit_edit_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
+    for cell in HABIT_EDIT_CELLS {
+        common::per_cell_capture(driver, cell, &HABIT_EDIT_META, capture_date, regen);
+    }
+}
+
+/// The read-only habit-edit posture's capture job (#1961; the settle
+/// table's subject: the trivial settle).
+fn capture_habit_edit_readonly_cell(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
+    for cell in HABIT_EDIT_READONLY_CELLS {
+        common::per_cell_capture(driver, cell, &HABIT_EDIT_READONLY_META, capture_date, regen);
+    }
+}
+
 /// The status panel atlas cell holds: capture, comparator-compare (or
 /// regenerate), and verify the sidecar against the settled frame.
 #[test]
@@ -249,6 +396,18 @@ fn the_habit_history_atlas_cell_holds() {
 #[test]
 fn the_stack_view_atlas_cell_holds() {
     common::run_capture_job(capture_stack_view_cell);
+}
+
+/// The habit-edit atlas cell holds (#1961, the multi-board posture).
+#[test]
+fn the_habit_edit_atlas_cell_holds() {
+    common::run_capture_job(capture_habit_edit_cells);
+}
+
+/// The habit-edit read-only atlas cell holds (#1961).
+#[test]
+fn the_habit_edit_readonly_atlas_cell_holds() {
+    common::run_capture_job(capture_habit_edit_readonly_cell);
 }
 
 /// The stack-detail title's geometry law (#1909, operator ruling

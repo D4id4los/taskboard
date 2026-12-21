@@ -1,0 +1,734 @@
+# harness-generated; do not edit (the regen pass owns this file)
+name = "habit-edit-readonly-1.0-1000"
+axes = { scale = 1.0, width = 1000, height = 900 }
+window = { logical-width = 1000.0, logical-height = 900.0 }
+reachable = true
+capture = "2026-12-21"
+
+[[element]]
+id = ""
+label = "Board"
+role = "Text"
+type = "RoleText"
+rect = { x = 8.000, y = 804.000, w = 34.000, h = 25.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Description"
+role = "TextInput"
+type = "MultiLineEditor"
+rect = { x = 8.000, y = 113.000, w = 984.000, h = 67.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Idle"
+role = "Text"
+type = "RoleText"
+rect = { x = 39.000, y = 881.000, w = 21.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Offset days"
+role = "TextInput"
+type = "TextField"
+rect = { x = 8.000, y = 740.000, w = 309.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Quota (completions per period)"
+role = "TextInput"
+type = "TextField"
+rect = { x = 575.000, y = 188.000, w = 417.000, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Quota period"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 8.000, y = 188.000, w = 555.000, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Task: "
+role = "Region"
+type = "TaskView"
+rect = { x = 0.000, y = 64.000, w = 1000.000, h = 813.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Time (blank: anchor only)"
+role = "TextInput"
+type = "TextField"
+rect = { x = 325.333, y = 740.000, w = 309.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 376.000, y = 8.000, w = 12.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 558.000, y = 8.000, w = 12.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 376.000, y = 9.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 558.000, y = 9.500, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "0"
+role = "Text"
+type = "RoleText"
+rect = { x = 392.000, y = 8.000, w = 142.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "task-1 · 0m"
+role = "Text"
+type = "RoleText"
+rect = { x = 574.000, y = 8.000, w = 196.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::status"
+label = ""
+role = "None"
+type = "StatusBar"
+rect = { x = 0.000, y = 877.000, w = 1000.000, h = 23.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::toolbar"
+label = ""
+role = "None"
+type = "Toolbar"
+rect = { x = 0.000, y = 0.000, w = 1000.000, h = 64.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 728.000, y = 668.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 768.000, y = 668.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 808.000, y = 668.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 848.000, y = 668.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 888.000, y = 668.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 928.000, y = 668.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 968.000, y = 668.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "Dropdown::field-text"
+label = "board"
+role = "Text"
+type = "RoleText"
+rect = { x = 62.000, y = 804.000, w = 910.000, h = 25.000 }
+opacity = 1.000
+
+[[element]]
+id = "MultiLineEditor::edit-flick"
+label = ""
+role = "None"
+type = "Flickable"
+rect = { x = 16.000, y = 121.000, w = 968.000, h = 51.000 }
+opacity = 1.000
+
+[[element]]
+id = "MultiLineEditor::placeholder-text"
+label = "Describe the habit"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 121.000, w = 121.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 10.000, y = 190.000, w = 551.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 245.000, y = 10.000, w = 113.000, h = 44.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Board"
+role = "Text"
+type = "RoleText"
+rect = { x = 253.000, y = 18.000, w = 40.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Per day"
+role = "Text"
+type = "RoleText"
+rect = { x = 18.000, y = 198.000, w = 158.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Per month"
+role = "Text"
+type = "RoleText"
+rect = { x = 377.000, y = 198.000, w = 176.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Per week"
+role = "Text"
+type = "RoleText"
+rect = { x = 192.000, y = 198.000, w = 169.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Today"
+role = "Text"
+type = "RoleText"
+rect = { x = 309.000, y = 18.000, w = 41.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::anchor-caption"
+label = "Weekday anchor — the weekday the period counts from"
+role = "Text"
+type = "RoleText"
+rect = { x = 8.000, y = 620.000, w = 319.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::habit-anchor-time-row"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 8.000, y = 233.000, w = 984.000, h = 379.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::habit-board-row"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 8.000, y = 804.000, w = 984.000, h = 25.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::habit-body"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 8.000, y = 72.000, w = 984.000, h = 797.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::habit-reminder-row"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 8.000, y = 700.000, w = 984.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::habit-snooze-field"
+label = "Snooze"
+role = "TextInput"
+type = "TextField"
+rect = { x = 642.667, y = 740.000, w = 309.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::habit-title-field"
+label = ""
+role = "None"
+type = "TippedField"
+rect = { x = 48.000, y = 72.000, w = 888.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::mode-strip"
+label = ""
+role = "None"
+type = "ToggleStrip"
+rect = { x = 319.000, y = 700.000, w = 673.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::nudge-preview"
+label = "Nudges 2026-11-02 on Mon 2026-11-02 · snooze —"
+role = "Text"
+type = "RoleText"
+rect = { x = 8.000, y = 781.000, w = 984.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::override-caption"
+label = "Reminder override — the nudge's schedule, per habit"
+role = "Text"
+type = "RoleText"
+rect = { x = 8.000, y = 700.000, w = 303.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::scheduled-caption"
+label = "Scheduled days — the extra days the habit is due on"
+role = "Text"
+type = "RoleText"
+rect = { x = 8.000, y = 660.000, w = 704.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::weekday-row"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 8.000, y = 620.000, w = 984.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskView::weekday-strip"
+label = ""
+role = "None"
+type = "ToggleStrip"
+rect = { x = 335.000, y = 620.000, w = 657.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 16.000, y = 233.000, w = 968.000, h = 379.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 16.000, y = 740.000, w = 293.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 56.000, y = 72.000, w = 852.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 333.333, y = 740.000, w = 293.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 583.000, y = 188.000, w = 401.000, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 650.667, y = 740.000, w = 293.333, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "0"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 748.000, w = 9.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "2h / 1d"
+role = "Text"
+type = "RoleText"
+rect = { x = 650.667, y = 748.000, w = 45.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "HH:MM"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 414.000, w = 51.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "blank = anchor time"
+role = "Text"
+type = "RoleText"
+rect = { x = 333.333, y = 748.000, w = 132.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TippedField::field"
+label = "Title"
+role = "TextInput"
+type = "TextField"
+rect = { x = 48.000, y = 72.000, w = 868.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "TippedField::help-tip"
+label = ""
+role = "None"
+type = "InfoTip"
+rect = { x = 924.000, y = 72.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 319.000, y = 700.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 335.000, y = 620.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 433.857, y = 620.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 527.714, y = 620.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 626.571, y = 620.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 655.500, y = 700.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 721.429, y = 620.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 809.286, y = 620.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 901.143, y = 620.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 321.000, y = 702.000, w = 28.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 336.000, y = 621.000, w = 30.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 434.857, y = 621.000, w = 30.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 528.714, y = 621.000, w = 30.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 627.571, y = 621.000, w = 30.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 656.500, y = 701.000, w = 30.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 722.429, y = 621.000, w = 30.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 810.286, y = 621.000, w = 30.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::chip-focus-ring"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 902.143, y = 621.000, w = 30.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::slot-label"
+label = "Fri"
+role = "Text"
+type = "RoleText"
+rect = { x = 757.429, y = 620.000, w = 47.857, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::slot-label"
+label = "Mon"
+role = "Text"
+type = "RoleText"
+rect = { x = 371.000, y = 620.000, w = 58.857, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::slot-label"
+label = "Nudge day"
+role = "Text"
+type = "RoleText"
+rect = { x = 355.000, y = 700.000, w = 296.500, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::slot-label"
+label = "Period start"
+role = "Text"
+type = "RoleText"
+rect = { x = 691.500, y = 700.000, w = 300.500, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::slot-label"
+label = "Sat"
+role = "Text"
+type = "RoleText"
+rect = { x = 845.286, y = 620.000, w = 51.857, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::slot-label"
+label = "Sun"
+role = "Text"
+type = "RoleText"
+rect = { x = 937.143, y = 620.000, w = 54.857, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::slot-label"
+label = "Thu"
+role = "Text"
+type = "RoleText"
+rect = { x = 662.571, y = 620.000, w = 54.857, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::slot-label"
+label = "Tue"
+role = "Text"
+type = "RoleText"
+rect = { x = 469.857, y = 620.000, w = 53.857, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "ToggleStrip::slot-label"
+label = "Wed"
+role = "Text"
+type = "RoleText"
+rect = { x = 563.714, y = 620.000, w = 58.857, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::inbox-chip"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 372.000, y = 8.000, w = 166.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::menu-button"
+label = ""
+role = "None"
+type = "IconButton"
+rect = { x = 952.000, y = 8.000, w = 32.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::pill-stop"
+label = "Stop tracking"
+role = "Button"
+type = "TouchArea"
+rect = { x = 774.000, y = 8.000, w = 166.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::title-text"
+label = "long run"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 8.000, w = 215.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::tracking-pill"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 550.000, y = 8.000, w = 224.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::view-switcher"
+label = "View"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 243.000, y = 8.000, w = 117.000, h = 48.000 }
+opacity = 1.000
