@@ -294,6 +294,17 @@ fn us74_s1_a_landing_left_of_the_viewport_seeks_the_row_right() {
     run_probe(&[500.0, 500.0, 500.0], |window| {
         support::driver::advance_probe_clock(0);
         let (content_left, _) = first_column_content_left(window);
+        // The viewport's window box at rest (the box is
+        // scroll-invariant — the gutter twin asserts exactly that):
+        // the bound's clip edges, the same oracle the #2052/#2066
+        // re-anchored siblings read.
+        let (viewport_x, _) = columns_viewport_box(window);
+        // Column 0's content-space left: the at-rest window x LESS the
+        // viewport origin (the window read carries the viewport's
+        // inset gutter; shedding it here keeps the seek bound
+        // viewport-relative instead of double-counting the origin —
+        // the #2066 recipe, us74_s1's turn).
+        let content_space_left = content_left - viewport_x;
 
         // Scroll right first: the right-clipped column's landing.
         land_column(window, 2);
@@ -313,9 +324,10 @@ fn us74_s1_a_landing_left_of_the_viewport_seeks_the_row_right() {
              (columns window x = {returned}, the pre-fix dead arm moved nothing)"
         );
         assert!(
-            content_left + returned >= 0.0,
+            content_space_left + returned >= viewport_x,
             "the landed column's left edge entered the viewport \
-             (content left = {content_left}, columns window x = {returned})"
+             (content left = {content_space_left}, columns window x = {returned}, \
+             viewport x = {viewport_x})"
         );
     });
 }
