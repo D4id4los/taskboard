@@ -427,9 +427,18 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     drop(state);
     a.habit_quota_draft = Some(crate::router::HabitQuotaDraft { habit, target });
     // The popover closes on commit (the create form's shape); the
-    // routed dispatch consumes the one-shot draft.
+    // routed dispatch consumes the one-shot draft. The commit close's
+    // settle follows the route (#2044's setter shape, #2102): the
+    // route's own pass performs the funnel's close-restore
+    // (`sync_focus_origin` — the quota is a census site), so the
+    // settle's hand-back half is the re-anchor no-op the take-over
+    // tail already accepts; the load-bearing half is
+    // `reset_editing_facts` — the walked-to/clicked steppers' census
+    // dies with the unmount firing no loss event, and a stuck count
+    // would defer every later bare Return/Space.
     window.set_habits_quota_open(false);
     a.route(&window, ActionId::HabitQuotaCommit);
+    a.settle_popover_disarm_facts(&window);
 
     });
     install_seam!(window: window.on_habits_quota_dismissed, adapter: adapter; // slint: habits-quota-dismissed

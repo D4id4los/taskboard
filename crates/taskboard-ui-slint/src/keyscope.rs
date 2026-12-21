@@ -507,20 +507,23 @@ pub fn due_tab_walks(edit_date_flow: bool, stroke: crate::keymap::Stroke) -> boo
         && stroke.named_name() == Some("Tab")
 }
 
-/// The timer setter's walk arm (#2090, the [`due_tab_walks`] twin):
-/// while the setter popover holds, the bare Tab pair is the panel's
-/// mask walk — Tab forwards, Shift+Tab backwards (the shift is the
-/// direction bit; every other modifier never arms). Consumed in the
+/// A masked popover's walk arm (#2090 the timer setter, #2102 the
+/// habit quota; the [`due_tab_walks`] twin): while the popover holds,
+/// the bare Tab pair is the panel's mask walk — Tab forwards,
+/// Shift+Tab backwards (the shift is the direction bit, read at the
+/// call site; every other modifier never arms). Consumed in the
 /// special-scope arms ahead of the resolver exactly like
-/// [`due_tab_walks`]: from a field the insert-mode chain binds no Tab
-/// (the native traversal would move, then leak out of the popover the
-/// moment a non-field stop flipped the mode — the clamp is the
-/// containment mechanism), and from the open grab the view chain's
-/// Tab would resolve a view verb over the panel. A `TimerSetter`
-/// masking *head* would retire every `ViNormal` verb over the open
-/// setter — the arm claims only the two strokes.
+/// [`due_tab_walks`], one arm per popover (the setter passes
+/// `timer_setter_open`, the quota `habits_quota_open`): from a field
+/// the insert-mode chain binds no Tab (the native traversal would
+/// move, then leak out of the popover the moment a non-field stop
+/// flipped the mode — the clamp is the containment mechanism), and
+/// from the open grab the view chain's Tab would resolve a view verb
+/// over the panel. A masking *head* would retire every `ViNormal`
+/// verb over the open panel (the setter letter) — the arms claim only
+/// the two strokes each.
 #[must_use]
-pub fn timer_setter_walks(open: bool, stroke: crate::keymap::Stroke) -> bool {
+pub fn popover_walks(open: bool, stroke: crate::keymap::Stroke) -> bool {
     open && !stroke.ctrl && !stroke.alt && !stroke.meta && stroke.named_name() == Some("Tab")
 }
 
@@ -528,8 +531,9 @@ pub fn timer_setter_walks(open: bool, stroke: crate::keymap::Stroke) -> bool {
 /// spelling): the next stop within `extent` from `cursor` — forwards,
 /// or backwards when `backwards`; the degenerate extent (≤ 1) stays
 /// on 0. ONE function states the arithmetic (#1034's one-statement
-/// law): the interpret walk tail and the setter's Tab arm both
-/// consume this verdict, so the clamp can never fork.
+/// law): the interpret walk tail and the masked popovers' Tab arms
+/// (the setter #2090, the quota #2102) all consume this verdict, so
+/// the clamp can never fork.
 #[must_use]
 pub fn mask_walk_next(extent: i32, cursor: i32, backwards: bool) -> i32 {
     if extent <= 1 {

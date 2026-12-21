@@ -16,8 +16,12 @@ use support::driver::JourneyDriver as _;
 use support::fixture;
 use support::harness::Harness;
 
+use crate::journeys_support::{
+    click_field_centre, current_view, mask_facts, step_shift_tab, step_tab,
+};
 use slint::ComponentHandle as _;
 use slint::Model as _;
+
 use taskboard_domain::{AppState, StateCommand};
 use taskboard_ui_slint::KeyboardState;
 use taskboard_ui_slint::UiSettings;
@@ -514,6 +518,391 @@ fn us4_s1_quota_key_routes_over_the_focused_row() {
             harness.handle.window().get_habits_quota_open(),
             "the key routes the same opener (click ≡ key)"
         );
+    });
+}
+
+// === The quota popover's keyboard walk (#2102, the #2090 setter
+// === walk's twin; the walk-containment law, widget_interactions.org
+// === law 4) ==========================================================
+
+/// Opens the quota popover over the fixture row (the family's setup
+/// shape: the opener seam) and asserts the mount.
+fn open_quota_popover(harness: &mut Harness) {
+    harness.driver.advance_time(0);
+    harness.handle.window().invoke_habits_quota_edit_asked(0);
+    harness.driver.advance_time(0);
+    assert!(
+        harness.handle.window().get_habits_quota_open(),
+        "the popover mounted"
+    );
+}
+
+/// Opens the popover and asserts the walk's starting posture — the
+/// mount grab ON stop 0 and the armed mask reading the panel's own
+/// extent. The starting asserts every WALK leg shares (the census
+/// legs open without it: their reds must stay independent of the
+/// walk fix — the pointer click arms the stepper census regardless).
+fn open_quota_popover_on_stop_zero(harness: &mut Harness) {
+    open_quota_popover(harness);
+    assert_eq!(
+        harness.driver.focused_label().as_deref(),
+        Some("One quota step fewer"),
+        "the mount grab"
+    );
+    let (armed, extent, cursor) = mask_facts(harness);
+    assert!(
+        armed && extent == 4 && cursor == 0,
+        "the armed host pushed the panel's own extent \
+         (armed={armed} extent={extent} cursor={cursor})"
+    );
+}
+
+/// Walks the three hops from the mount grab onto `Save quota`, every
+/// landing asserted (the two commit legs' shared route — they differ
+/// only in the commit stroke, so the route is defined once).
+fn walk_to_save_quota(harness: &mut Harness) {
+    for (stop, label) in [(1, "One quota step more"), (2, "2/day"), (3, "Save quota")] {
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some(label),
+            "the walk landed on stop {stop} ({label:?})"
+        );
+        assert_eq!(mask_facts(harness).2, stop, "the cursor sat on stop {stop}");
+    }
+}
+
+/// The walked commit's dispatch shape: exactly the one `UpdateHabit`
+/// (the seeded quota 2/day) and the closed popover (the two commit
+/// legs' shared terminal assert, defined once).
+fn assert_walked_commit(harness: &mut Harness, habit: taskboard_domain::HabitId) {
+    let expected = [StateCommand::UpdateHabit {
+        habit,
+        changes: taskboard_domain::messages::HabitChanges {
+            target: Some(taskboard_domain::HabitTarget::PerDay(
+                taskboard_domain::NonZeroCount::new(2).unwrap(),
+            )),
+            ..Default::default()
+        },
+    }];
+    harness.assert_commands(&expected);
+    assert!(
+        !harness.handle.window().get_habits_quota_open(),
+        "the popover closed on the walked commit"
+    );
+}
+
+/// US-4/S1 (#2102): the quota popover's keyboard walk stays inside
+/// the panel — the open grabs stop 0 (the minus stepper, the panel's
+/// init grab: this composition is born at its final height, so no
+/// post-mount height transition ever fires — the plan's §3.8
+/// correction), the armed mask reads the
+/// panel's own extent (the FOUR declared stops: minus, plus, the
+/// kind phrase, Save quota), and bare Tab steps the declared order,
+/// wrapping at the list's end INSIDE the popover — never leaking into
+/// the window behind. Each landing is asserted to be exactly that
+/// stop (the typed label) with the walk cursor following it.
+#[test]
+fn us4_s1_the_quota_walk_stays_inside_the_popover_and_wraps() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        open_quota_popover_on_stop_zero(harness);
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("One quota step more"),
+            "stop 1 is the plus stepper"
+        );
+        assert_eq!(mask_facts(harness).2, 1, "the cursor followed onto stop 1");
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("2/day"),
+            "stop 2 is the pushed kind phrase (disabled, still a tab stop)"
+        );
+        assert_eq!(mask_facts(harness).2, 2, "the cursor followed onto stop 2");
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Save quota"),
+            "stop 3 is the commit"
+        );
+        assert_eq!(mask_facts(harness).2, 3, "the cursor followed onto stop 3");
+        // The list's end wraps back onto stop 0 (4 % 4).
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("One quota step fewer"),
+            "the walk wrapped onto stop 0"
+        );
+        assert_eq!(mask_facts(harness).2, 0, "the cursor wrapped with the walk");
+    });
+}
+
+/// US-4/S1's backwards face (#2102): Shift+Tab from the mount grab
+/// wraps onto the walk's LAST stop (the commit) and steps back
+/// through the kind phrase and the plus onto stop 0 — the arm's
+/// shift bit is the direction.
+#[test]
+fn us4_s1_shift_tab_wraps_the_quota_walk_backwards() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        open_quota_popover_on_stop_zero(harness);
+        step_shift_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Save quota"),
+            "the backwards walk wrapped onto the commit stop"
+        );
+        assert_eq!(
+            mask_facts(harness).2,
+            3,
+            "the cursor wrapped to the last stop"
+        );
+        step_shift_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("2/day"),
+            "the backwards walk stepped onto the kind phrase"
+        );
+        assert_eq!(mask_facts(harness).2, 2, "the cursor stepped back a stop");
+        step_shift_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("One quota step more"),
+            "the backwards walk stepped onto the plus stepper"
+        );
+        assert_eq!(mask_facts(harness).2, 1, "the cursor stepped back a stop");
+        step_shift_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("One quota step fewer"),
+            "the backwards walk landed back on stop 0"
+        );
+        assert_eq!(mask_facts(harness).2, 0, "the cursor sat back on stop 0");
+    });
+}
+
+/// US-4/S2 (#2102): the WALKED-to `Save quota` commits on bare
+/// Return — the mask head binds no Return, the resolver answers
+/// Unhandled, and the focused `TextButton`'s raw-key half activates,
+/// routing the exact `UpdateHabit` (the seeded draft, untouched) and
+/// closing the popover. The walk itself delivers the focus: three
+/// asserted hops, never a seam invoke.
+#[test]
+fn us4_s2_the_walked_to_save_quota_commits_on_bare_return() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    let habit = state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        open_quota_popover_on_stop_zero(harness);
+        walk_to_save_quota(harness);
+        harness.stroke(parse("Return").expect("return"));
+        harness.driver.advance_time(0);
+        assert_walked_commit(harness, habit);
+    });
+}
+
+/// US-4/S2's Space face (#2102): the law treats Return and Space
+/// identically over the walked-to commit — the same Unhandled tail
+/// reaches the same raw-key half, and bare Space routes the exact
+/// `UpdateHabit` and closes.
+#[test]
+fn us4_s2_the_walked_to_save_quota_commits_on_bare_space() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    let habit = state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        open_quota_popover_on_stop_zero(harness);
+        walk_to_save_quota(harness);
+        harness.stroke(parse("Space").expect("space"));
+        harness.driver.advance_time(0);
+        assert_walked_commit(harness, habit);
+    });
+}
+
+/// US-4/S1 (#2102, #2065's quota row by necessity): Escape from a
+/// focused census member (the plus stepper, armed by the pointer
+/// click) closes the popover AND re-baselines the activation census —
+/// the panel's unmount fires no loss event, so only the disarm
+/// settle's reset could clear the count; a stuck count would defer
+/// EVERY later bare Return/Space. The keyboard survived: the menu
+/// chord resolves right after (the #1821 face, the m3b twin's
+/// assert).
+#[test]
+fn us4_s1_escape_from_a_walked_stop_rebaselines_the_census() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        open_quota_popover(harness);
+        // The census member takes focus by pointer (the established
+        // census-arm helper); the click also steps the draft (+1) —
+        // the census counts the focus either way.
+        click_field_centre(harness, "One quota step more");
+        assert_eq!(
+            harness.activation_focus_count(),
+            1,
+            "the focused stepper is the one counted stop"
+        );
+        harness.stroke(parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_quota_open(),
+            "the Escape closed the popover"
+        );
+        assert_eq!(
+            harness.activation_focus_count(),
+            0,
+            "the disarm settle re-baselined the activation count"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the disarm settle re-baselined the text count"
+        );
+        // The keyboard survived: the menu chord resolves right after
+        // the walked-stop dismissal (the #1821 face).
+        harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(harness).get_menu_open(),
+            "the menu chord resolves right after the walked-stop Escape"
+        );
+    });
+}
+
+/// US-4/S2's close face (#2102): the COMMIT close re-baselines the
+/// census too — the seam drops the flag with the stepper focused and
+/// the commit funnel's settle (the #2044 setter shape) resets the
+/// count the unmount could not. The commit route itself is covered
+/// by `us4_s2_quota_commit_routes_update_habit`; this leg's behavior
+/// is the close's settle.
+#[test]
+fn us4_s2_commit_close_rebaselines_the_census() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        open_quota_popover(harness);
+        click_field_centre(harness, "One quota step more");
+        assert_eq!(
+            harness.activation_focus_count(),
+            1,
+            "the focused stepper is the one counted stop"
+        );
+        harness.handle.window().invoke_habits_quota_committed();
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_quota_open(),
+            "the commit closed the popover"
+        );
+        assert_eq!(
+            harness.activation_focus_count(),
+            0,
+            "the commit close's settle re-baselined the activation count"
+        );
+    });
+}
+
+/// US-4/S2's inert-phrase face (#2102, the #2111 class pinned): from
+/// the walked kind-phrase stop (a DISABLED `TextButton`), bare Return
+/// and bare Space do NOTHING — the `HabitQuota` head leaves both
+/// unbound (the `habit_quota` truncation arm in `keyscope.rs` cuts the
+/// chain before the Today rows), the resolver answers Unhandled, and
+/// the button's raw-key half accepts without clicking (its gate is
+/// false). The popover stays open, the engine drains nothing, the view
+/// identity is unchanged, and focus sits still on the phrase stop.
+#[test]
+fn us4_s2_the_disabled_phrase_stop_swallows_bare_return_and_space() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        open_quota_popover_on_stop_zero(harness);
+        step_tab(harness);
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("2/day"),
+            "the walk landed on the kind phrase (stop 2)"
+        );
+        let view_before = current_view(harness);
+        harness.stroke(parse("Return").expect("return"));
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Space").expect("space"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert!(
+            harness.handle.window().get_habits_quota_open(),
+            "the popover stays open over the inert phrase strokes"
+        );
+        assert_eq!(
+            current_view(harness),
+            view_before,
+            "the view identity is unchanged beneath the popover"
+        );
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("2/day"),
+            "focus is still on the kind phrase stop"
+        );
+        assert_eq!(mask_facts(harness).2, 2, "the walk cursor did not move");
+    });
+}
+
+/// US-4/S2's stepper face (#2102): the walked steppers are fully
+/// keyboard-operable — bare Return on stop 0 steps the draft DOWN and
+/// bare Space on stop 1 steps it back UP, through the `IconButton`'s
+/// raw-key half (the resolver never binds the strokes here). The
+/// popover stays open and the engine drains nothing — stepping edits
+/// the ADAPTER-side draft; only `Save quota` routes the command.
+#[test]
+fn us4_s2_return_on_a_stepper_steps_the_count() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        open_quota_popover_on_stop_zero(harness);
+        assert_eq!(
+            harness.handle.window().get_habits_quota_count(),
+            2,
+            "the fixture opened the popover on the row's quota 2"
+        );
+        harness.stroke(parse("Return").expect("return"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_habits_quota_count(),
+            1,
+            "bare Return on the minus stepper stepped the draft down"
+        );
+        assert!(
+            harness.handle.window().get_habits_quota_open(),
+            "the popover stays open over the draft edit"
+        );
+        harness.assert_commands(&[]);
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("One quota step more"),
+            "the walk landed on the plus stepper"
+        );
+        harness.stroke(parse("Space").expect("space"));
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_habits_quota_count(),
+            2,
+            "bare Space on the plus stepper stepped the draft back up"
+        );
+        assert!(
+            harness.handle.window().get_habits_quota_open(),
+            "the popover stays open"
+        );
+        harness.assert_commands(&[]);
     });
 }
 

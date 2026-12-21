@@ -783,21 +783,14 @@ impl Adapter {
         // twin): while the panel holds, the bare Tab pair IS its mask
         // walk — consumed ahead of the resolver (the insert chain
         // binds no Tab, and the view chain's Tab would resolve a view
-        // verb over the panel) and dispatched as the same clamp the
-        // interpret walk tail runs — the shared `mask_walk_next`
-        // verdict through the one `dispatch_mask_focus` push site.
-        // The setter is an armed mask site while it holds, so the
-        // clamp is always this walk's shape; the panel's consumption
-        // edge grabs the mapped stop and the walk stays inside the
-        // popover.
-        if crate::keyscope::timer_setter_walks(window.get_timer_setter_open(), stroke) {
-            let facts = window.global::<crate::MaskWalkFacts>();
-            let next = crate::keyscope::mask_walk_next(
-                facts.get_extent(),
-                facts.get_cursor(),
-                stroke.shift,
-            );
-            Self::dispatch_mask_focus(window, next);
+        // verb over the panel) and dispatched through the shared
+        // clamp+push pair the interpret walk tail runs
+        // (`step_mask_walk`). The setter is an armed mask site while
+        // it holds, so the clamp is always this walk's shape; the
+        // panel's consumption edge grabs the mapped stop and the walk
+        // stays inside the popover.
+        if crate::keyscope::popover_walks(window.get_timer_setter_open(), stroke) {
+            Self::step_mask_walk(window, stroke.shift);
             return Some(true);
         }
         // The habit create form's dismissal arm (round-7 D-7.2, the
@@ -830,6 +823,21 @@ impl Adapter {
             if !self.exit_focus_handoff(window) {
                 window.invoke_refocus_view();
             }
+            return Some(true);
+        }
+        // The quota popover's walk arm (#2102, the setter walk arm's
+        // twin, placed by its dismissal neighbour): while the panel
+        // holds, the bare Tab pair IS its mask walk — consumed ahead
+        // of the resolver (the mask head binds no Tab, and the view
+        // chain's Tab would resolve a view verb over the panel) and
+        // dispatched through the same shared clamp+push pair
+        // (`step_mask_walk`). The quota is an armed mask site while
+        // it holds (its census row), so the clamp is always this
+        // walk's shape; the panel's consumption edge grabs the mapped
+        // stop (the four-stop ladder) and the walk stays inside the
+        // popover.
+        if crate::keyscope::popover_walks(window.get_habits_quota_open(), stroke) {
+            Self::step_mask_walk(window, stroke.shift);
             return Some(true);
         }
         // The due editor's Down arm (special case B, r2 D25, round-3
@@ -1199,11 +1207,20 @@ impl Adapter {
 
     /// The quota popover's disarm (the escape rungs' funnel): the
     /// window flag drops and the one-shot draft dies with it (the
-    /// buffers never outlive the flow).
+    /// buffers never outlive the flow). The disarm settle follows the
+    /// flag drop (#2102, #2065's quota row — by necessity: with the
+    /// walk fixed, focus sits INSIDE the panel at every close (the
+    /// walked stops, the pointer-clicked steppers) and the unmount
+    /// fires no loss event — a stuck `IconButton` census count would
+    /// defer every later bare Return/Space; the `disarm_habit_pause`
+    /// verbatim shape). NO `refresh_forced` — unlike the setter/pause,
+    /// the quota's draft is adapter-side and its flag write unmounts
+    /// directly; the callers' passes cover the push.
     pub(in crate::adapter) fn disarm_habit_quota(&mut self, window: &AppWindow) {
         window.set_habits_quota_open(false);
         self.habit_quota_draft = None;
         self.shell.habit_quota = false;
+        self.settle_popover_disarm_facts(window);
     }
 
     pub(in crate::adapter) fn set_feedback(window: &AppWindow, feedback: KeyFeedback) {
@@ -1924,6 +1941,9 @@ impl Adapter {
             }
             None => {}
         }
+        if window.get_habits_quota_open() {
+            return Some(FocusSeam::HabitQuota);
+        }
         if window.get_timer_setter_open() {
             return Some(FocusSeam::TimerSetter);
         }
@@ -1935,14 +1955,16 @@ impl Adapter {
 
     /// Whether the control walk clamps (US-2/W-2, D-W2): the masked
     /// host set is the census's modal hosts — the palette, capture,
-    /// timer setter, focus overlay, track entries, due editor,
-    /// scheduled editor (#1829: the due editor's twin field walks the
-    /// same unit), recur editor, labels overlay, and the board colour
-    /// strip (#1446: the #1745 mask context's surface — the walk's
-    /// masked landing is the only path to its entry field, which is not
-    /// a native tab stop, the #1203 grammar). The action menu and the
-    /// review walk own their key grammars outright (their row walks are
-    /// not the control walk), so they stay off this list.
+    /// timer setter, the habit quota popover (#2102: the setter's
+    /// twin — its four-stop ladder walks under the same clamp), focus
+    /// overlay, track entries, due editor, scheduled editor (#1829:
+    /// the due editor's twin field walks the same unit), recur
+    /// editor, labels overlay, and the board colour strip (#1446: the
+    /// #1745 mask context's surface — the walk's masked landing is
+    /// the only path to its entry field, which is not a native tab
+    /// stop, the #1203 grammar). The action menu and the review walk
+    /// own their key grammars outright (their row walks are not the
+    /// control walk), so they stay off this list.
     pub(in crate::adapter) fn mask_armed(&self, window: &AppWindow) -> bool {
         matches!(
             self.open_focus_site(window),
@@ -1950,6 +1972,7 @@ impl Adapter {
                 FocusSeam::Palette
                     | FocusSeam::Capture
                     | FocusSeam::TimerSetter
+                    | FocusSeam::HabitQuota
                     | FocusSeam::FocusOverlay
                     | FocusSeam::TrackEntries
                     | FocusSeam::DueEditor

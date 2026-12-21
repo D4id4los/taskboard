@@ -1475,9 +1475,11 @@ export component AppWindow inherits Window {
             viewport-width: root.width;
             viewport-floor: status.y;
             panel-preferred-width: Theme.panel-width-narrow;
-            walk-stops: 1;
+            // The #854 binding: the extent law lives on the panel
+            // (its four-stop ladder) and nowhere else (#2102).
+            walk-stops: quota-editor.watch-extent;
             dismissed => root.habits-quota-dismissed();
-            HabitQuotaEditor {
+            quota-editor := HabitQuotaEditor {
                 count: root.habits-quota-count;
                 valid: root.habits-quota-valid;
                 kind-phrase: root.habits-quota-kind-phrase;

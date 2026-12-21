@@ -531,6 +531,33 @@ pub(crate) fn tab_to(harness: &mut Harness, label: &str) {
     panic!("the walk never reached the stop {label:?}");
 }
 
+/// The `MaskWalkFacts` triple (armed, extent, cursor) — the walk
+/// clamp's typed oracle, shared by the walk families (the focus
+/// restore's and labels palette's file-local shape, promoted so the
+/// quota walk's legs (#2102) call ONE definition).
+pub(crate) fn mask_facts(harness: &Harness) -> (bool, i32, i32) {
+    let mask = harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::MaskWalkFacts>();
+    (mask.get_armed(), mask.get_extent(), mask.get_cursor())
+}
+
+/// One raw Tab hop plus its delivery tick (the walk legs' one-hop
+/// step — the quota ladder's order is the contract, so its legs
+/// assert every landing; [`tab_to`] is the unbounded reach form).
+pub(crate) fn step_tab(harness: &mut Harness) {
+    harness.stroke(parse("Tab").expect("tab"));
+    harness.driver.advance_time(0);
+}
+
+/// One raw Shift+Tab hop plus its delivery tick (the backwards face
+/// of [`step_tab`]).
+pub(crate) fn step_shift_tab(harness: &mut Harness) {
+    harness.stroke(parse("Shift+Tab").expect("shift+tab"));
+    harness.driver.advance_time(0);
+}
+
 #[allow(clippy::too_many_lines)] // one fixture builder, kept flat
 /// The walk fixtures' global Inbox board plus its triage stack,
 /// inserted into `state` — the shared substrate of `walk_fixture_state`

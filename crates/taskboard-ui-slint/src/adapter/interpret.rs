@@ -1425,18 +1425,13 @@ impl Adapter {
         // once (the old double `directional_control_step` call is
         // gone). #2090: the clamp step itself is the shared
         // `mask_walk_next` verdict, and the push crosses through the
-        // one [`Self::dispatch_mask_focus`] site — the setter's Tab
-        // arm hands its verdict to the same method, so the clamp and
-        // its dispatch can never fork.
+        // one [`Self::dispatch_mask_focus`] site — the masked
+        // popovers' Tab arms hand their verdicts to the same pair
+        // ([`Self::step_mask_walk`]), so the clamp and its dispatch
+        // can never fork.
         if let Some(backwards) = self.control_walk_step(&state, effect) {
             if self.mask_armed(window) {
-                let facts = window.global::<crate::MaskWalkFacts>();
-                let next = crate::keyscope::mask_walk_next(
-                    facts.get_extent(),
-                    facts.get_cursor(),
-                    backwards,
-                );
-                Self::dispatch_mask_focus(window, next);
+                Self::step_mask_walk(window, backwards);
             } else {
                 let flag = self.walk_reentry.clone();
                 Self::dispatch_traversal(window, &flag, backwards, &self.walk_timer);
@@ -1452,11 +1447,25 @@ impl Adapter {
     /// The mask walk's one push site (`mask_focus`'s exactly-once
     /// inventory law): the clamped stop crosses to the mounted host
     /// through this method alone — the interpret walk tail and the
-    /// timer setter's Tab arm (#2090) both hand their
-    /// `mask_walk_next` verdict here, so the clamp's dispatch can
-    /// never fork.
+    /// masked popovers' Tab arms both hand their `mask_walk_next`
+    /// verdict here, so the clamp's dispatch can never fork.
     pub(in crate::adapter) fn dispatch_mask_focus(window: &AppWindow, next: i32) {
         window.invoke_mask_focus(next);
+    }
+
+    /// The clamp+push pair the armed mask walk runs (the interpret
+    /// walk tail's body, extracted with #2102 so the masked popovers'
+    /// Tab arms consume the SAME pair): the shared `mask_walk_next`
+    /// verdict through the one [`Self::dispatch_mask_focus`] site.
+    /// The timer setter's arm (#2090) and the habit quota's arm
+    /// (#2102) call this with their stroke's shift bit; the tail calls
+    /// it with the control-walk's direction — one spelling of the
+    /// clamp, everywhere.
+    pub(in crate::adapter) fn step_mask_walk(window: &AppWindow, backwards: bool) {
+        let facts = window.global::<crate::MaskWalkFacts>();
+        let next =
+            crate::keyscope::mask_walk_next(facts.get_extent(), facts.get_cursor(), backwards);
+        Self::dispatch_mask_focus(window, next);
     }
 
     /// The scroll actions' container resolution (round-3 D26): the
