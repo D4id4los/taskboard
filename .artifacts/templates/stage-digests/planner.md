@@ -20,6 +20,10 @@ Rules:
   `file:line` citation you have actually read. Never invent an operator
   ruling; open user-visible decisions become numbered questions for the
   operator. [src: docs/agent_dispatch.org §5]
+- A chunk editing code byte-parallel across sibling arms plans a
+  shared helper with a per-arm distinguishing token, or states the
+  expected SonarCloud duplication-gate failure in the plan.
+  [src: docs/coding_guidelines.org §1]
 - Every stage prompt in the plan is complete and paste-ready, with the
   long-command discipline restated verbatim. [src: docs/agent_dispatch.org §5]
 - A user-visible capability needs a UX journey plan section (run
