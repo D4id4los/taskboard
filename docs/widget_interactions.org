@@ -595,8 +595,13 @@ exactly like the left click — on BOTH host families: the anchored
 dead spaces and, since Decision 54, the modal dialog's #1823
 panel-root dead space (=ModalDialogHost::deadspace=); the scrim keeps
 resolving the parent (child-first; the modal's scrim by kind,
-=accepted=/=dismissed=, child-first at the mount while a child
-holds), and Escape stays the keyboard twin. At depth three the child panel that parents a
+=accepted=/=dismissed=, child-first while a child holds — at each
+pair's ruled locus, which the B1 rule and its landed spellings below
+name: written at the mount where the host's dismissal seam is shared
+(=capture-host='s edit-kind =dismissed= arm), inside the dismissal
+seam's adapter funnel where the seam is the parent's own
+(=track-entries-dismiss-requested=, both track faces)), and Escape
+stays the keyboard twin. At depth three the child panel that parents a
 grandchild carries the same knob (#1822): while it holds, the panel
 mounts a dead-space TouchArea BELOW its own rows, so a click on the
 picker's empty space closes ONLY the quick list — the law's
