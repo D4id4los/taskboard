@@ -968,7 +968,10 @@ pub fn render_text_show(view: &TaskShowView) -> String {
 /// `presentation::tracked_total_phrase` — zero-leading segments drop,
 /// hours then minutes, seconds always) — mirrored with cite because the
 /// CLI text lane must not reach into the UI crate's presentation module
-/// for a phrase (chunk-1 D7); the consolidation home is backlog #1866.
+/// for a phrase (chunk-1 D7). The fold consolidated onto
+/// `taskboard_domain::tracked_total_seconds` (#1866); the phrase glue
+/// remains deliberately mirrored per chunk-1 D7 — a single phrase home
+/// would put UX copy in the domain crate, below the presentation layer.
 #[must_use]
 fn tracked_total_phrase(seconds: u64) -> String {
     let hours = seconds / 3600;
