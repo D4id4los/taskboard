@@ -19,7 +19,7 @@ include!(concat!(env!("OUT_DIR"), "/icon_probe.rs"));
 
 use slint::ComponentHandle as _;
 
-// The probe's cell-grid constants — mirrored by `tests/icon_probe.slint`
+// The probe's cell-grid constants — mirrored by `probes/icon_probe.slint`
 // (keep the two in step).
 const CELL: u32 = 44;
 const PITCH: u32 = 48;
@@ -28,7 +28,7 @@ const WINDOW_WIDTH: u32 = 392;
 const WINDOW_HEIGHT: u32 = 468;
 
 // The probe's expected tints and backgrounds — the theme palette
-// values `tests/icon_probe.slint` names (the tone map's outputs in
+// values `probes/icon_probe.slint` names (the tone map's outputs in
 // `Tone` order, the hover-lift pair on both surfaces, and the sizes
 // row's neutral tint).
 const TINTS_ROW_A: [[u8; 3]; 8] = [

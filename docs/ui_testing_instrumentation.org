@@ -47,27 +47,31 @@ on_slint_thread(|| {
   backend performs still does not happen. If a null-platform test
   passes both with and without the fix, the tier is wrong; move up.
 
-** Tier 2 — probe suites (in =tests/=, the testing backend)
+** Tier 2 — probe suites (probe .slint in =probes/=, tests in =tests/=, the testing backend)
 
 The hosting tier for layout, focus-walk, and constraint behavior. A
-*probe* is a small =.slint= window in =tests/<name>_probe.slint= that
+*probe* is a small =.slint= window in =probes/<name>_probe.slint= that
 mounts the real widget under controlled model state; its test suite
 lives as a member file =tests/probes/<name>_probe_tests.rs= inside one
 of the two grouped probe binaries — =probe_composition.rs= (the
 desktop-renderer probes, =headless_renderer: false=) and
 =probe_pixel.rs= (the software-renderer golden-compare probes,
 =headless_renderer: true=) — and drives it through
-=tests/support/driver.rs=.
+=tests/support/driver.rs=. The compiled probes live in the crate-root
+=probes/= directory (#1781) so that =build.rs='s watch covers exactly
+the compiled-probe set; the pure-visual demo fixtures stay in
+=tests/=.
 
 Mechanics (see any existing pair, e.g. =walk_probe*= or
 =window_max_probe*=):
 
-1. Place the probe at =tests/<stem>.slint= (no =build.rs= edit
-   required): =build.rs= derives the probe list from =tests/*.slint=
-   (#1362) and compiles every non-demo probe in parallel with element
+1. Place the probe at =probes/<stem>.slint= (no =build.rs= edit
+   required): =build.rs= derives the probe list from =probes/*.slint=
+   (#1362) and compiles every probe in parallel with element
    debug info into =OUT_DIR/<stem>.rs=. Pure-visual =*_demo_probe.slint=
-   fixtures (Tier 0 =slint-viewer= targets, #1641) are skipped by
-   =build.rs= (#1643) so they do not pay Rust codegen cost.
+   fixtures (Tier 0 =slint-viewer= targets, #1641) stay in =tests/= and
+   are never compiled by =build.rs= (#1643) so they do not pay Rust
+   codegen cost.
 2. The test file includes it:
    =include!(concat!(env!("OUT_DIR"), "/<stem>.rs"));=
 3. The job runs on the slint thread via
@@ -108,7 +112,8 @@ running the real =.slint= tree directly:
 #+begin_src sh
 scripts/ui-preview.sh check                 # full ~70-import compile check
 scripts/ui-preview.sh live                  # auto-reload window on app-window.slint
-scripts/ui-preview.sh shot tests/foo_probe.slint 800x600 shot.png
+scripts/ui-preview.sh shot probes/foo_probe.slint 800x600 shot.png        # a compiled probe
+scripts/ui-preview.sh shot tests/today_demo_probe.slint 800x600 shot.png  # a demo fixture (tests/)
 #+end_src
 
 Save → re-render is sub-second; =check= is the agent-side compile

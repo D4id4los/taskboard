@@ -20,7 +20,9 @@ location joins by construction — the scanner walks the whole tree):
    units). Pure arithmetic over other lengths carries no ``px`` literal
    and passes by construction.
 4. WARNING (reported, never fails the lint): a bare ``Text {`` element
-   instantiation inside a probe file (anything under ``tests/``) — a
+   instantiation inside a probe file (anything under ``tests/`` or
+   ``probes/`` — compiled probes live in ``probes/`` since #1781, the
+   pure-visual demo fixtures stay in ``tests/``) — a
    bare Text's font-size comes from the platform default and ignores
    ``Theme.base-scale``, silently pinning a mixed-scale frame into the
    layout atlas (#1880, ruling 2026-12-16). Probes use ``RoleText`` /
@@ -82,15 +84,18 @@ TOKEN_REF = re.compile(r"\b(?:Theme|Typography|Semantic)\s*\.")
 PROPORTIONAL = re.compile(r"%|\bfr\b")
 
 # Rule 4 (#1880, Decision 26.3): WARNING-class — a bare `Text {`
-# element instantiation inside a probe file (anything under tests/).
+# element instantiation inside a probe file (anything under tests/ or
+# probes/; the compiled probes moved to the crate-root probes/ dir in
+# #1781, the demo fixtures stayed in tests/ — both are probe homes).
 # A bare Text's font-size comes from the platform default and never
 # multiplies Theme.base-scale, so a probe that stages the scale still
 # renders a mixed-scale frame — and the layout atlas pixel-compares
 # whatever was recorded, blessing the garbage silently. Warning, not
 # error: soft rollout (ruling 2026-12-16); the doc note rides in the
 # message. The lookbehind keeps RoleText and every longer identifier
-# out of the net; scope is the tests/ prefix, never the production tree.
-PROBE_PREFIX = "tests/"
+# out of the net; scope is the probe-home prefixes, never the
+# production tree.
+PROBE_PREFIXES = ("tests/", "probes/")
 BARE_TEXT = re.compile(r"(?<![A-Za-z0-9_-])Text\s*\{")
 BARE_TEXT_MESSAGE = (
     "bare Text in a probe: a bare Text's font-size comes from the platform"
@@ -175,10 +180,11 @@ def scan_text_warnings(rel_path: str, text: str) -> list[tuple[int, str]]:
     """Returns (line, description) WARNINGs for one file's content.
 
     Warnings never fail the lint (exit 0) — rule 4's soft rollout.
-    Scope: probe files only (``tests/`` prefix of the scan-root-relative
-    path); the production tree is out of scope by ruling (#1880).
+    Scope: probe files only (a ``tests/`` or ``probes/`` prefix of the
+    scan-root-relative path, #1781); the production tree is out of
+    scope by ruling (#1880).
     """
-    if not rel_path.startswith(PROBE_PREFIX):
+    if not rel_path.startswith(PROBE_PREFIXES):
         return []
     stripped = strip_comments(text)
     normalised, offsets = normalise(stripped)
@@ -308,6 +314,10 @@ def _self_test() -> int:
     expect_warning_clean("rule4-comment-probe", "tests/widget_probe.slint",
                          "// Text { once\nrect {}")
     expect_warning_clean("rule4-ui-out-of-scope", "ui/other.slint", 'Text { text: "hi"; }')
+    # #1781: the compiled probes' new crate-root home is in scope too —
+    # a bare Text under probes/ warns exactly like one under tests/.
+    expect_warnings("rule4-bare-text-probes-dir", "probes/widget_probe.slint",
+                    'component P inherits Window {\n    Text {\n        text: "hi";\n    }\n}')
     # Severity separation: the bare-Text probe snippet leaves the ERROR
     # channel empty — rule 4 exists only in the warning channel.
     expect_clean("rule4-not-an-error", "tests/widget_probe.slint",

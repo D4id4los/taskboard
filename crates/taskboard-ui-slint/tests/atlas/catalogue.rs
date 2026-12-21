@@ -193,7 +193,7 @@ fn every_exported_widget_appears_in_the_catalogue_probe() {
         !exported.is_empty(),
         "the widget census finds exported components"
     );
-    let probe_source = include_str!("../widget_catalogue_probe.slint");
+    let probe_source = include_str!("../../probes/widget_catalogue_probe.slint");
     for name in &exported {
         assert!(
             probe_source.contains(name),

@@ -877,7 +877,7 @@ dependency hierarchies.
 | *Mutation Testing* | =cargo-mutants= | Weekly scheduled CI job plus manual =workflow_dispatch=. |
 | *Dependency Audit* | =cargo-deny= | Unified linter for =Cargo.lock=: RustSec vulnerabilities, license compliance, crate sources, duplicate versions. |
 | *Memory Safety* | =miri= | Weekly scheduled CI job scoped to =taskboard-domain= and =taskboard-state= (see =docs/testing_strategy.org=). |
-| *UI token lint* | =scripts/check_slint_tokens.py= | No literal colours, font attributes, or spacing dimensions outside the theme module (=ui/theme.slint=); runs in CI and the pre-commit hook; no suppression escape. Rule 4 (advisory, #1880 / Decision 26.3): a bare =Text= instantiation in a =tests/*.slint= probe warns — never fails the lint (probe scope only; the rationale rides in the warning message and =docs/testing_strategy.org= §7). (The WCAG contrast check rides nextest as an ordinary unit test.) |
+| *UI token lint* | =scripts/check_slint_tokens.py= | No literal colours, font attributes, or spacing dimensions outside the theme module (=ui/theme.slint=); runs in CI and the pre-commit hook; no suppression escape. Rule 4 (advisory, #1880 / Decision 26.3): a bare =Text= instantiation in a probe (=probes/*.slint= or the =tests/= demo fixtures) warns — never fails the lint (probe scope only; the rationale rides in the warning message and =docs/testing_strategy.org= §7). (The WCAG contrast check rides nextest as an ordinary unit test.) |
 
 * Versioning
 

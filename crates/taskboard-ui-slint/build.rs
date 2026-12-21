@@ -41,47 +41,40 @@ fn main() {
     write_breakpoint_bridge(&manifest, &out);
 
     // Phase 2 (serial, main thread): derived probe discovery (#1362).
-    // Every non-demo `tests/*.slint` file is a probe compiled into
-    // `OUT_DIR/<stem>.rs`; pure-visual `*_demo_probe.slint` fixtures
-    // (#1641, `slint-viewer` only) are skipped (#1643).
-    let tests_dir = manifest.join("tests");
-    let probes = discover_probes(&tests_dir);
+    // Every `probes/*.slint` file is a probe compiled into
+    // `OUT_DIR/<stem>.rs`. The directory holds ONLY compiled probes:
+    // the pure-visual `*_demo_probe.slint` fixtures (#1641,
+    // `slint-viewer` only) stay in `tests/` and never enter it — the
+    // layout split is pinned by `probe_layout_split_holds` (#1781).
+    let probes_dir = manifest.join("probes");
+    let probes = discover_probes(&probes_dir);
 
     // Phase 3 & 4: bounded parallel compilation of `ui/app-window.slint`
     // (on the main thread at t = 0) and all active probes via dynamic
     // work-stealing (#1643).
     let workers = probe_worker_count(probes.len() + 1);
-    compile_all(&tests_dir, &out, &probes, workers);
+    compile_all(&probes_dir, &out, &probes, workers);
 
     // Phase 5 (serial, main thread): emit `cargo:rerun-if-changed`
     // directives in deterministic sorted order after all jobs succeed.
-    emit_rerun_directives(&manifest, &tests_dir, &probes);
+    emit_rerun_directives(&manifest, &probes_dir, &probes);
 }
 
-/// Pure-visual `slint-viewer` demo fixtures (#1641) have no Rust test
-/// consumers and are skipped by `build.rs` (#1643).
-fn is_demo_probe(stem: &str) -> bool {
-    stem.ends_with("_demo_probe")
-}
-
-/// Discovers active probe stems under `tests_dir` in deterministic
-/// lexicographical order, excluding `*_demo_probe.slint` and guarding
-/// against `OUT_DIR/app-window.rs` output collisions.
-fn discover_probes(tests_dir: &Path) -> Vec<String> {
-    let mut probes: Vec<String> = std::fs::read_dir(tests_dir)
-        .unwrap_or_else(|err| panic!("tests dir readable ({}): {err}", tests_dir.display()))
+/// Discovers active probe stems under `probes_dir` in deterministic
+/// lexicographical order, guarding against `OUT_DIR/app-window.rs`
+/// output collisions.
+fn discover_probes(probes_dir: &Path) -> Vec<String> {
+    let mut probes: Vec<String> = std::fs::read_dir(probes_dir)
+        .unwrap_or_else(|err| panic!("probes dir readable ({}): {err}", probes_dir.display()))
         .filter_map(|entry| {
             let path = entry.ok()?.path();
             if path.extension()?.to_str()? != "slint" {
                 return None;
             }
             let stem = path.file_stem()?.to_str()?;
-            if is_demo_probe(stem) {
-                return None;
-            }
             assert_ne!(
                 stem, "app-window",
-                "tests/app-window.slint would collide with OUT_DIR/app-window.rs"
+                "probes/app-window.slint would collide with OUT_DIR/app-window.rs"
             );
             Some(stem.to_owned())
         })
@@ -122,7 +115,7 @@ fn probe_worker_count(total_jobs: usize) -> usize {
 /// `workers - 1` probe workers pulling from a shared dynamic queue,
 /// then joins the queue on the main thread. Any failure trips a
 /// fast-fail flag and is reported deterministically after joining.
-fn compile_all(tests_dir: &Path, out: &Path, probes: &[String], workers: usize) {
+fn compile_all(probes_dir: &Path, out: &Path, probes: &[String], workers: usize) {
     let next_idx = AtomicUsize::new(0);
     let failed = AtomicBool::new(false);
     let probe_errors: Mutex<Vec<(usize, String, String)>> = Mutex::new(Vec::new());
@@ -133,7 +126,7 @@ fn compile_all(tests_dir: &Path, out: &Path, probes: &[String], workers: usize) 
             let Some(name) = probes.get(idx) else {
                 break;
             };
-            let source = tests_dir.join(format!("{name}.slint"));
+            let source = probes_dir.join(format!("{name}.slint"));
             if let Err(err) = compile_probe(&source, name, out) {
                 failed.store(true, Ordering::Relaxed);
                 probe_errors
@@ -198,19 +191,22 @@ fn compile_all(tests_dir: &Path, out: &Path, probes: &[String], workers: usize) 
 
 /// Emits `cargo:rerun-if-changed` directives on the main thread in
 /// deterministic lexicographical order for every compiled probe, the
-/// `tests/` directory (for probe additions/removals), and icon assets.
-fn emit_rerun_directives(manifest: &Path, tests_dir: &Path, probes: &[String]) {
+/// `probes/` directory (for probe additions/removals), and icon assets.
+fn emit_rerun_directives(manifest: &Path, probes_dir: &Path, probes: &[String]) {
     for name in probes {
         println!(
             "cargo:rerun-if-changed={}",
-            tests_dir.join(format!("{name}.slint")).display()
+            probes_dir.join(format!("{name}.slint")).display()
         );
     }
-    // The rerun-if-changed on the tests dir itself: the derivation
+    // The rerun-if-changed on the probes dir itself: the derivation
     // reads it, so a new/removed probe file must rerun this script
-    // (#1362; Cargo walks watched directories recursively — isolating
-    // compiled probes into a dedicated directory is tracked in #1781).
-    println!("cargo:rerun-if-changed={}", tests_dir.display());
+    // (#1362). The watched tree is exactly the compiled-probe set
+    // (#1781): Cargo walks watched directories recursively, so the
+    // watch deliberately points at `probes/` and never at `tests/` —
+    // a Rust-test, golden, or demo-probe edit cannot invalidate the
+    // build script (the split is pinned by `probe_layout_split_holds`).
+    println!("cargo:rerun-if-changed={}", probes_dir.display());
     // The vendored icon assets: the icon probe (and any other icon
     // consumer) reruns when they change.
     println!(

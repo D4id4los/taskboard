@@ -7,11 +7,12 @@
 //! root — its root property block states
 //! `max-width: Theme.layout-severing-max-width` and its
 //! `<stem>_window_max_probe` twin exists (probe `.slint` — a member
-//! of the #1362 derived registry, which compiles every non-demo
-//! `tests/*.slint` verbatim; `*_demo_probe.slint` are pure-visual
-//! `slint-viewer` fixtures skipped by `build.rs`, #1643 — plus the
-//! asserted probe tests module) — or a witnessed exemption in
-//! `EXEMPTIONS`.
+//! of the #1362 derived registry, which compiles every `probes/*.slint`
+//! verbatim; the `probes/` directory holds ONLY compiled probes — the
+//! pure-visual `*_demo_probe.slint` `slint-viewer` fixtures (#1641)
+//! stay in `tests/`, and `probe_layout_split_holds` pins the split
+//! (#1781) — plus the asserted probe tests module) — or a witnessed
+//! exemption in `EXEMPTIONS`.
 //!
 //! The failure mode is a missing line of markup at the wrong depth
 //! (the #1197 class: a descendant's `max-width` does not satisfy the
@@ -150,14 +151,16 @@ fn sever_present(src: &Blanked, root: &ComponentDecl) -> bool {
 }
 
 /// The `*_window_max_probe` stems in the DERIVED probe registry
-/// (#1362): every non-demo `tests/*.slint` file is a compiled probe
-/// (`*_demo_probe.slint` are pure-visual `slint-viewer` fixtures
-/// skipped by `build.rs`, #1643) — `build.rs` compiles the `read_dir`
-/// enumeration verbatim, so the disk enumeration IS the registry. The
-/// census reads the same source of truth, not a stale literal array.
+/// (#1362): every `probes/*.slint` file is a compiled probe — the
+/// directory holds only compiled probes (`*_demo_probe.slint`
+/// `slint-viewer` fixtures stay in `tests/`; the split is pinned by
+/// `probe_layout_split_holds`, #1781) — and `build.rs` compiles the
+/// `read_dir` enumeration verbatim, so the disk enumeration IS the
+/// registry. The census reads the same source of truth, not a stale
+/// literal array.
 fn probe_registry(manifest: &std::path::Path) -> Vec<String> {
     let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(manifest.join("tests")) else {
+    let Ok(entries) = std::fs::read_dir(manifest.join("probes")) else {
         return out;
     };
     for entry in entries.flatten() {
@@ -390,13 +393,13 @@ fn every_exemption_carries_a_witness_reason() {
 
 // --- the real tree ---------------------------------------------------
 
-/// The twin names present on disk: a probe `.slint` in `tests/` with
-/// an asserted tests module in `tests/probes/`.
+/// The twin names present on disk: a probe `.slint` in `probes/`
+/// (#1781) with an asserted tests module in `tests/probes/`.
 fn present_twins(manifest: &std::path::Path) -> Vec<String> {
-    let tests = manifest.join("tests");
-    let probes = tests.join("probes");
+    let probes = manifest.join("probes");
+    let tests = manifest.join("tests").join("probes");
     let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(&tests) else {
+    let Ok(entries) = std::fs::read_dir(&probes) else {
         return out;
     };
     for entry in entries.flatten() {
@@ -408,7 +411,7 @@ fn present_twins(manifest: &std::path::Path) -> Vec<String> {
         else {
             continue;
         };
-        if probes.join(format!("{stem}_tests.rs")).exists() {
+        if tests.join(format!("{stem}_tests.rs")).exists() {
             out.push(stem);
         }
     }
@@ -450,5 +453,59 @@ fn every_view_root_is_severed_and_twinned() {
     assert!(
         violations.is_empty(),
         "the severing census found violations: {violations:#?}"
+    );
+}
+
+// --- the probe-layout split (#1781) -----------------------------------
+
+/// The `.slint` file names directly inside `dir` (flat `read_dir`, sorted;
+/// a missing directory yields an empty list so the layout verdict below is
+/// an assertion, not a panic).
+fn slint_names_in(dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            name.to_str()
+                .filter(|n| n.to_uppercase().ends_with(".SLINT"))
+                .map(str::to_owned)
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// The probe-layout split (#1781): `tests/` holds NO compiled probe —
+/// the only `.slint` files in its root are the pure-visual
+/// `*_demo_probe.slint` `slint-viewer` fixtures (#1641) — and `probes/`
+/// holds NO demo fixture. This invariant is what makes `build.rs`'s
+/// watched directory exactly the compiled-probe set: a `.slint` left in
+/// `tests/` would sit in the watched tree as an uncompiled bystander
+/// (a Rust-test/golden/demo edit paying the codegen tax for nothing),
+/// and a demo fixture in `probes/` would pay Rust codegen for a
+/// `slint-viewer`-only target (#1643). The reverse direction (a probe
+/// home with no compiled probes at all) is covered by the real-tree
+/// census above and by `build.rs` itself.
+#[test]
+fn probe_layout_split_holds() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let strays: Vec<String> = slint_names_in(&manifest.join("tests"))
+        .into_iter()
+        .filter(|name| !name.ends_with("_demo_probe.slint"))
+        .collect();
+    assert!(
+        strays.is_empty(),
+        "compiled probes live in probes/, not tests/ (#1781): {strays:#?}"
+    );
+    let demos: Vec<String> = slint_names_in(&manifest.join("probes"))
+        .into_iter()
+        .filter(|name| name.ends_with("_demo_probe.slint"))
+        .collect();
+    assert!(
+        demos.is_empty(),
+        "demo fixtures live in tests/, not probes/ (#1781): {demos:#?}"
     );
 }
