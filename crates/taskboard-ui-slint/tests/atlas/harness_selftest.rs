@@ -242,6 +242,14 @@ fn every_atlas_surface_cell_commits_a_reachable_sidecar_pair() {
             crate::surfaces::HABIT_HISTORY_CELLS,
         ),
         ("capture_stack_view_cell", crate::surfaces::STACK_VIEW_CELLS),
+        (
+            "capture_habit_edit_cells",
+            crate::surfaces::HABIT_EDIT_CELLS,
+        ),
+        (
+            "capture_habit_edit_readonly_cell",
+            crate::surfaces::HABIT_EDIT_READONLY_CELLS,
+        ),
         ("capture_catalogue_cells", crate::catalogue::CATALOGUE_CELLS),
     ]);
 }

@@ -711,3 +711,15 @@ name = "labels-form-open-light-1.0-1000"
 fixture = "golden_state_enriched_at(PINNED_NOW)"
 state = "labels create form open over the task detail: the enlarged picker pair, the colour×tone grid, the commit pair; the light palette (#1437 D7 subset; dark twin: labels-form-open-1.0-1000)"
 axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "habit-edit-readonly-1.0-1000"
+fixture = "golden_state() + one weekly habit"
+state = "habit editor; the single-board read-only posture — the picker unmounted, the board label"
+axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "habit-edit-1.0-1000"
+fixture = "today_overdue_enriched_at(PINNED_NOW) + one weekly habit on the first live board"
+state = "habit editor; the multi-board desktop posture — the Board row's picker mounted, current board selected"
+axes = { scale = 1.0, width = 1000, height = 900 }
