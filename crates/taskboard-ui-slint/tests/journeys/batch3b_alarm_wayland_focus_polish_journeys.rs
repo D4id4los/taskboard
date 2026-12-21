@@ -25,7 +25,7 @@ include!(concat!(env!("OUT_DIR"), "/focus_overlay_host_probe.rs"));
 use slint::Model as _;
 
 use crate::habit_surface_journeys::state_habit;
-use crate::journeys_support::{no_rows, settle_auto_lists};
+use crate::journeys_support::{connector_row, items, no_rows, settle_auto_lists};
 use crate::support;
 use support::driver::{DriverOptions, JourneyDriver as _};
 use support::fixture;
@@ -663,15 +663,18 @@ fn us61_s4_leaving_the_view_closes_through_the_counter_and_plain_passes_stay_sil
 // -- US-57: the OnRestart knob commit marks the outcome (#819) -------
 
 /// The journey hand-over's general snapshot: the editable lattice's
-/// fixture values with `reminders.sink`/`reminders.tick_secs` in the
-/// applies map (`reminders.sink` `OnRestart` — the registry's real
-/// verdict; `reminders.tick_secs` Live).
+/// fixture values with the registry's real verdicts — `files_sync.enabled`
+/// is the registry's `OnRestart` example (`settings_apply_registry` in
+/// `crates/taskboard-app/src/ui.rs`); the sink and the tick are `Live`.
 fn restart_marker_snapshot() -> SettingsSnapshot {
     let mut snapshot = SettingsSnapshot::default();
     snapshot.applies.insert(
-        "reminders.sink".to_owned(),
+        "files_sync.enabled".to_owned(),
         ApplySemantics::on_restart("fixture"),
     );
+    snapshot
+        .applies
+        .insert("reminders.sink".to_owned(), ApplySemantics::live());
     snapshot
         .applies
         .insert("reminders.tick_secs".to_owned(), ApplySemantics::live());
@@ -721,11 +724,13 @@ fn us57_s1_commit_sends_and_arms_the_busy_strip() {
 /// marker beside the Ok outcome; a Live key never does.
 #[test]
 fn us57_s2_on_restart_commit_marks_the_outcome() {
+    use taskboard_ui_slint::ConnectionItemKind as K;
     let (_fixture, state) = fixture::golden_state();
     support::harness::run_journey_with_settings(
         state,
         UiSettings {
             general: restart_marker_snapshot(),
+            connectors: vec![connector_row("work")],
             ..UiSettings::default()
         },
         move |harness| {
@@ -734,19 +739,26 @@ fn us57_s2_on_restart_commit_marks_the_outcome() {
             let window = harness.handle.window();
             let model = || window.global::<taskboard_ui_slint::SettingsModel>();
 
-            // The OnRestart knob: the sink pick commits through the
-            // segment seam; the reply carries the fresh snapshot whose
-            // applies map is the verdict authority.
-            window.invoke_settings_sink_picked(2);
+            // The OnRestart knob: `files_sync.enabled` commits through
+            // the Files toggle (the registry's genuinely-OnRestart
+            // key, the D-8.6 commit-on-pick seam); the reply carries
+            // the fresh snapshot whose applies map is the verdict
+            // authority.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+            let files_pick = items(&*harness)
+                .iter()
+                .position(|item| item.kind == K::Files)
+                .expect("the Files row renders") as i32;
+            window.invoke_settings_files_picked(files_pick, 0);
             let mut requests = harness.drain_requests();
-            let taskboard_ui_slint::requests::UiRequest::SetReminderSink { sink, reply } =
+            let taskboard_ui_slint::requests::UiRequest::SetFilesSyncEnabled { reply, .. } =
                 requests.remove(0)
             else {
-                panic!("the sink intent routed");
+                panic!("the files intent routed");
             };
-            assert_eq!(sink, taskboard_ui_slint::requests::ReminderSink::Desktop);
             let mut fresh = restart_marker_snapshot();
-            fresh.reminder_sink = taskboard_ui_slint::requests::ReminderSink::Desktop;
+            fresh.files_sync_enabled = true;
+            fresh.files_sync_anchor = Some("work".into());
             reply.send(Ok(fresh)).expect("the reply lane is alive");
             harness.handle.drain_setting_replies();
             assert_eq!(
@@ -789,11 +801,13 @@ fn us57_s2_on_restart_commit_marks_the_outcome() {
 /// commit renders the typed refusal and never arms the marker.
 #[test]
 fn us57_s3_next_send_clears_the_marker() {
+    use taskboard_ui_slint::ConnectionItemKind as K;
     let (_fixture, state) = fixture::golden_state();
     support::harness::run_journey_with_settings(
         state,
         UiSettings {
             general: restart_marker_snapshot(),
+            connectors: vec![connector_row("work")],
             ..UiSettings::default()
         },
         move |harness| {
@@ -803,13 +817,20 @@ fn us57_s3_next_send_clears_the_marker() {
             let model = || window.global::<taskboard_ui_slint::SettingsModel>();
 
             // Arm the marker with an OnRestart commit (the S2 leg,
-            // compressed to its reply).
-            window.invoke_settings_sink_picked(2);
+            // compressed to its reply): the Files toggle commits the
+            // registry's OnRestart key; the plain snapshot's verdict
+            // arms it.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+            let files_pick = items(&*harness)
+                .iter()
+                .position(|item| item.kind == K::Files)
+                .expect("the Files row renders") as i32;
+            window.invoke_settings_files_picked(files_pick, 0);
             let mut requests = harness.drain_requests();
-            let taskboard_ui_slint::requests::UiRequest::SetReminderSink { reply, .. } =
+            let taskboard_ui_slint::requests::UiRequest::SetFilesSyncEnabled { reply, .. } =
                 requests.remove(0)
             else {
-                panic!("the sink intent routed");
+                panic!("the files intent routed");
             };
             reply
                 .send(Ok(restart_marker_snapshot()))
