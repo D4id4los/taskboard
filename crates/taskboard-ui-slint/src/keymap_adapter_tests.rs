@@ -57,7 +57,7 @@ fn handover_vi() -> (UiHandle, mpsc::Receiver<StateCommand>) {
 /// one of them — a stroke injected without that turn tests a
 /// window shape no real backend ever shows.
 fn press(handle: &UiHandle, text: &str) {
-    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::ZERO);
+    crate::test_platform::advance_test_clock(0);
     handle
         .window
         .window()

@@ -16,6 +16,8 @@ mod support;
 
 #[path = "inventory/alarm_window_structural.rs"]
 mod alarm_window_structural;
+#[path = "inventory/backend_naming_inventory.rs"]
+mod backend_naming_inventory;
 #[path = "inventory/bench_fixture_contract.rs"]
 mod bench_fixture_contract;
 #[path = "inventory/colour_assembly_structural.rs"]

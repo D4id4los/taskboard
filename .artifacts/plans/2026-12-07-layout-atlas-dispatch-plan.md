@@ -126,7 +126,11 @@ Everything below was read at plan time on `origin/main` 473eb900.
 
 - `tests/support/driver.rs` is the only file naming
   `i_slint_backend_testing` (`driver.rs:1-7` module doc — the
-  churn-isolation seam). The `JourneyDriver` trait carries
+  churn-isolation seam) (amended 2026-12-21, #1869: the claim held
+  under `tests/` only — two `cfg(test)` modules under `src/` named
+  the backend directly; they now ride `src/test_platform.rs`'s clock
+  seam, and `tests/inventory/backend_naming_inventory.rs` pins the
+  crate-wide two-file set.). The `JourneyDriver` trait carries
   `set_window_size` (`:113-115`), `snapshot` (`:116-117`),
   `find_by_label` / `find_all_by_id` / `find_all_by_label`
   (`:118-125`); `Element` wraps `ElementHandle` with `label()`,

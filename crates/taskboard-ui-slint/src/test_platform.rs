@@ -170,6 +170,18 @@ impl Platform for NullPlatform {
     }
 }
 
+/// Advances the test clock by `ms` — the src-side spelling of the
+/// journey driver's `advance_probe_clock`
+/// (`tests/support/driver.rs`), the churn-isolation law's src half
+/// (#1869): the testing-backend API is named in exactly two files of
+/// this crate — this one and the driver — and
+/// `tests/inventory/backend_naming_inventory.rs` pins that set. The
+/// tick it advances is the same animation tick
+/// `NullPlatform::duration_since_start` anchors to above.
+pub(crate) fn advance_test_clock(ms: u64) {
+    i_slint_backend_testing::testing_backend::mock_elapsed_time(ms);
+}
+
 /// Registers the null platform as Slint's process-global platform and
 /// runs `f` on the dedicated slint test thread, returning its result.
 ///
