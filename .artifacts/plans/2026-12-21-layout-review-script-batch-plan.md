@@ -72,15 +72,21 @@
   --geometry` from a worktree root and hand-record the summary line in
   the plan's analyzer-oracle section (most recent exemplar:
   `.artifacts/plans/2026-12-20-fixture-bare-hex-label-colours-plan.md:170-181`).
-- **The recorded findings line — the dispatcher's "115 goldens: 3099
-  findings" is STALE.** Verified on this tree: the manifest bijects
-  with the PNGs (111 entries, 111 PNGs, no orphans), and today's run
-  prints **`analyzed 111 goldens: 2931 findings`**. No committed
-  artefact, CI job, threshold, or gate consumes the count (the
-  `.artifacts` reports are point-in-time records; nothing re-derives
-  them). The most recent committed record was 2939 (the 2026-12-20
-  bare-hex plan) — the count moves with corpus and code state, which is
-  exactly why each golden chunk records a fresh line.
+- **The recorded findings lines — which tree each figure belongs to.**
+  (Stage-2 correction, 2026-12-21, per the dispatcher: the original
+  wording called the 115/3099 figure "STALE" — a misattribution.) Two
+  figures circulate and both are real, of different trees:
+  **`analyzed 111 goldens: 2931 findings`** is THIS plan's tree
+  (main, `af8a49b39`) — verified here: the manifest bijects with the
+  PNGs (111 entries, 111 PNGs, no orphans). The "115 goldens: 3099
+  findings" figure is PR #2107's own post-change oracle on its stacked
+  branch (main's 111 goldens plus the four that PR adds), recorded in
+  that PR's body — it was never main's count. No committed artefact,
+  CI job, threshold, or gate consumes the count (the `.artifacts`
+  reports are point-in-time records; nothing re-derives them). The
+  most recent committed record was 2939 (the 2026-12-20 bare-hex plan)
+  — the count moves with corpus and code state, which is exactly why
+  each golden chunk records a fresh line.
 - **SonarCloud scope:** `sonar-project.properties` sets
   `sonar.sources=crates` — `scripts/layout_review.py` is **outside the
   scanner's analysis scope**. The no-copy/share-by-import discipline
@@ -557,7 +563,7 @@ You are the stage-3 REVIEW agent for the layout_review script batch (branch fix/
 Long-command discipline (binding, verbatim): the coverage trio NEVER runs inside a subagent — CI's Code Coverage job is the oracle. Your gate is the pre-commit hooks (automatic) plus, if you need a cargo test at all, `scripts/run-quality-gates.sh cargo nextest run --workspace` — this chunk needs NO cargo test (Python-only diff). Any command you expect over ~5 minutes runs backgrounded with short interleaved polls; commit all landed work BEFORE any wait. Flock deferral: contended lock + no other useful work = commit, report "gate deferred: lock held by <holder>", end the stage. Every cargo invocation routes through scripts/memory-gate.sh — never a bare cargo; never run scripts/run-quality-gates.sh bare; never the coverage trio; never cargo mutants; never a golden regen; never --no-verify. Your scope ENDS at PR-open: you push and open the PR, you do NOT watch CI — the dispatcher owns gh pr checks --watch, the mergeStateStatus CLEAN verification, the teardown, and the at-merge issue closures.
 
 1. Read AGENTS.md, docs/agent_dispatch.org, and the stage-1 plan .artifacts/plans/2026-12-21-layout-review-script-batch-plan.md (the code-quality mandate applies to you); then `git fetch origin --prune` and rebase the branch onto origin/main (AGENTS §8 rebase dance; drop already-merged duplicates; resolve only real conflicts; push --force-with-lease if history rewrote) BEFORE reviewing the full branch diff versus the post-rebase base in the worktree /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-layout-review-script-batch-2026-12-21.
-2. Functional focus — this chunk's specific traps: (a) `grade_for`'s new `design_width` parameter must reach BOTH forwarding call sites (`analyze_golden` AND `apply_host_edge_regrades` inside run()'s geometry branch — a missed forwarding silently re-introduces the #1836 misparse for host-edge re-grades); (b) the four commits are standalone: `python3 scripts/layout_review.py --self-test` must be green at EVERY commit (`git rebase -x` over the four or checkout-and-run each); (c) the diff touches ONLY scripts/layout_review.py — any byte under crates/taskboard-ui-slint/tests/goldens/ (PNG, .geometry.toml, manifest.toml) is a blocking finding; (d) no text assertions in the new pins (notes/rationales asserted by presence/structure only); (e) the #1892 fix uses isinstance checks, never a bare except; (f) `design_logical_width`'s filename parse survives as the documented fallback and the existing board-*/icon-probe-* fixture-noise pins are untouched; (g) `_geometry_fixture` gains only an optional defaulted keyword — its five existing call sites behave identically.
+2. Functional focus — this chunk's specific traps: (a) `grade_for`'s new `design_width` parameter must reach BOTH forwarding call sites (`analyze_golden` AND `apply_host_edge_regrades` inside run()'s geometry branch — a missed forwarding silently re-introduces the #1836 misparse for host-edge re-grades); (b) the four commits are standalone: `python3 scripts/layout_review.py --self-test` must be green at EVERY commit (`git rebase -x` over the four or checkout-and-run each); (c) the diff touches ONLY scripts/layout_review.py — any byte under crates/taskboard-ui-slint/tests/goldens/ (PNG, .geometry.toml, manifest.toml) is a blocking finding; (d) no text assertions in the new pins (notes/rationales asserted by presence/structure only); (e) the #1892 fix uses isinstance checks, never a bare except; (f) `design_logical_width`'s filename parse survives as the documented fallback and the existing board-*/icon-probe-* fixture-noise pins are untouched; (g) `_geometry_fixture` gains only an optional defaulted keyword — its thirteen existing call sites (fourteen matches of `_geometry_fixture(` including the definition; stage-2 correction 2026-12-21, §8's count confirmed) behave identically.
 3. Code-quality mandate: beyond functional review, evaluate (a) code quality: naming, comment discipline (comments state constraints, not narration), idiomatic use of the approved stack, no dead code or speculative generality, test quality per AGENTS §5; (b) the Single Responsibility Principle: the crate-role boundaries of AGENTS §2 are the SRP line — here the analogous line is the script's own layering (reader / detectors / rubric / emission); (c) a single level of abstraction per function body. The script is OUTSIDE SonarCloud's scope (sonar-project.properties sets sonar.sources=crates) — record that fact; the no-copy/share-by-import law still binds: new pins reuse `findings_of`/`_geometry_fixture`/`_sidecar_text` by call, never paste leg sequences.
 4. Re-run the gates yourself: `python3 scripts/layout_review.py --self-test` (exit 0), the corpus oracle `python3 -I scripts/layout_review.py crates/taskboard-ui-slint/tests/goldens --geometry` from the worktree root (expect the AFTER account: `analyzed 111 goldens: 2921 findings`, T1 510, no other family moved, zero new skip rows), and let the pre-commit hooks run on any fix commit. Any failure is a finding.
 5. Fix every issue directly on the branch (amend/reword — no duplicate-subject fixups); re-run the oracle if a fix could move a count.
