@@ -3595,6 +3595,49 @@ fn every_view_swapping_effect_dismisses_the_tooltip_and_every_preserving_effect_
     });
 }
 
+/// The subjectless arm's inertness (#1803): `UiEffect::ShowTracked`
+/// with NO open tracking entry resolves to zero outcomes (`interpret`'s
+/// `None => Vec::new()` half). The pair walk never reaches this arm —
+/// its precondition seeds an open entry so every walked cell has a
+/// subject — and the journey tier pins only the pill-click surface
+/// (always a subject by construction); this adapter-layer test is the
+/// arm's only witness. The presentation derivation's None half ("no
+/// entries, no chip") is unit-tested in `presentation`; what this pins
+/// is the adapter CONSUMING that None inertly: the command lane stays
+/// empty, and the mounted view identity and the armed flow are
+/// unchanged (the jump is a view intent — the view identity is the
+/// witness, the lane the second).
+#[test]
+fn show_tracked_with_no_open_entry_is_inert() {
+    on_slint_thread(|| {
+        let (state, _fx) = fixture();
+        let mut rig = rig(state);
+        let adapter = rig.adapter();
+        adapter.borrow_mut().test_reset();
+        let (view_before, flow_before) = {
+            let a = adapter.borrow();
+            (a.shell.view, a.view_state.flow().clone())
+        };
+        adapter
+            .borrow_mut()
+            .apply_effect_for_test(rig.handle.window(), UiEffect::ShowTracked);
+        let a = adapter.borrow();
+        assert!(
+            rig.commands_rx.try_recv().is_err(),
+            "the subjectless arm dispatches no command"
+        );
+        assert_eq!(
+            a.shell.view, view_before,
+            "the mounted view identity is unchanged"
+        );
+        assert_eq!(
+            a.view_state.flow(),
+            &flow_before,
+            "the armed flow is unchanged"
+        );
+    });
+}
+
 // -- the first-frame hint projection (r4 chunk 4, D15/E1) ----------------
 
 /// The Tier-4 harness (the F4 investigation's E1): at first frame the
