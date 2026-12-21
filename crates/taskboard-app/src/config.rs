@@ -2937,6 +2937,38 @@ mod tests {
         );
     }
 
+    /// The depth-1 guard's other half (#1887): a deeper collapse — a
+    /// nested table that itself skips at `None` (`kiosk.rotation`) —
+    /// diffs as the ONE whole leaf, the fact row's own key. The
+    /// explode must never fire at depth >= 2: shattering into
+    /// `kiosk.rotation.modes` / `kiosk.rotation.dwell_secs` would
+    /// reintroduce the collapsed-key bug one level down, where no
+    /// consumer contains-matches.
+    #[test]
+    fn a_deeper_collapse_stays_a_whole_leaf() {
+        let mut env = Dict::new();
+        env.insert(
+            "kiosk".into(),
+            Dict::from([(
+                "rotation".into(),
+                Dict::from([
+                    ("modes".into(), vec!["board", "today"].into()),
+                    ("dwell_secs".into(), 60.into()),
+                ])
+                .into(),
+            )])
+            .into(),
+        );
+        let keys = diff_keys(&file_only(), &effective_with(env));
+        assert_eq!(
+            keys,
+            ["kiosk.rotation".to_owned()]
+                .into_iter()
+                .collect::<BTreeSet<_>>(),
+            "the depth-2 collapse registers whole, never exploded"
+        );
+    }
+
     /// The default db fill diffs like any key (R3): an env override
     /// of `storage.db_path` surfaces per key.
     #[test]
