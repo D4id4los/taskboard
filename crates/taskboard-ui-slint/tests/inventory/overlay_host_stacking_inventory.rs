@@ -476,8 +476,9 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
         "habits-quota",
         "undo-picker",
         "ExclusiveByMask",
-        "the same total-mask truncation blocks AppUndoBranches; the \
-         picker's only opener is the chord, so no route exists",
+        "the same total-mask truncation blocks AppUndoBranches (and \
+         AppMenu, so the menu row that lists the picker never arms \
+         over the armed quota); no route exists",
     ),
     // The cascade confirm overlay's rows (#700 chunk 2): the same
     // total-mask shape as the quota — the overlay's arming head
@@ -497,8 +498,9 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
         "cascade-confirm",
         "undo-picker",
         "ExclusiveByMask",
-        "the same total-mask truncation blocks AppUndoBranches; the \
-         picker's only opener is the chord, so no route exists",
+        "the same total-mask truncation blocks AppUndoBranches (and \
+         AppMenu, so the menu row that lists the picker never arms \
+         over the cascade overlay); no route exists",
     ),
     // The export and habit-history dialogs (Decision 27, #1825): the
     // two modal outsiders STAY OUTSIDE the independent-overlay
