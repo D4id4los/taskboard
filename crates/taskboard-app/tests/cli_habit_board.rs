@@ -12,13 +12,13 @@ use taskboard_app::cli::{Cli, Command};
 use taskboard_app::commands::CommandError;
 use taskboard_app::commands::boards;
 use taskboard_app::commands::habits::{self, HabitsInvocation};
-use taskboard_app::commands::output::{HabitListView, HabitUpdateReceipt};
+use taskboard_app::commands::output::{HabitAddReceipt, HabitListView, HabitUpdateReceipt};
 use taskboard_app::config::AppConfig;
 
 #[path = "common/mod.rs"]
 mod common;
 
-use common::{forbidden_store, standalone_config, tempdir};
+use common::{disk_config, error_envelope, forbidden_store, standalone_config, tempdir, vec_io};
 
 /// Parses one `taskboard habits …` argv through the real clap surface
 /// and collapses it (the dispatch entry's own shape).
@@ -274,6 +274,53 @@ async fn cli_update_board_refuses_deleted_target_before_dispatch() {
     assert_not_live_refusal(&err, board_id(&second));
 
     assert_eq!(list_titles(&config, &first).await, vec!["water"]);
+}
+
+/// The refusal envelope's machine lane (#1978): the
+/// `habit-board-not-live` error body names the refused ids — `detail`
+/// is exactly `"<habit uuid> (board <board uuid>)"` (the
+/// `BoardAlreadyBound` arm's grammar, ADR 0009's structural detail),
+/// with the kind and the exit code unchanged.
+#[tokio::test]
+async fn cli_update_board_refusal_envelope_names_the_ids() {
+    // A well-formed uuid that names no board in this fresh db.
+    const ABSENT: &str = "0193b400-ffff-7c89-ab01-2345abcdef01";
+    let dir = tempdir();
+    let (config, config_path) = disk_config(dir.path(), "not-live-envelope.db");
+    let board = boards::create(config.clone(), forbidden_store(), "first", None)
+        .await
+        .expect("board create boots");
+    let added = run_one(
+        &config,
+        parse(&["habits", "add", "water", "--daily", "--board", &board.id]),
+    )
+    .await
+    .expect("habit add");
+    let habits::HabitOutcome::Added(HabitAddReceipt { habit: Some(row) }) = added else {
+        panic!("the add receipt: {added:?}");
+    };
+    let habit_uuid = row.habit_id;
+
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let mut io = vec_io(&mut out, &mut err);
+    let code = habits::habits_command(
+        &mut io,
+        Some(config_path),
+        parse(&["habits", "update", "water", "--board", ABSENT]),
+    )
+    .await;
+    assert_eq!(code, 1, "the placement refusal's typed exit code");
+    let envelope = error_envelope(&err);
+    assert_eq!(
+        envelope["error"]["kind"], "habit-board-not-live",
+        "the refusal's kind, unchanged"
+    );
+    assert_eq!(
+        envelope["error"]["detail"],
+        format!("{habit_uuid} (board {ABSENT})"),
+        "the envelope names the refused ids"
+    );
 }
 
 /// `--board <the habit's current board>` is the engine's unchanged
