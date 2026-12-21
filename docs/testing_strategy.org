@@ -769,7 +769,14 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
     this under =Unreleased=, not yet shipped in a release as of
     2026-12-02); (2) =$=-anchored =--re= patterns miss =FnValue=-genre
     mutants (=replace fn_name with ()= does not end with the function
-    name), so keep function-name patterns unanchored.
+    name), so keep function-name patterns unanchored; (3) =--re=
+    matches against the full output line INCLUDING the file path, and
+    the path contains =taskboard= — a generic word (=--re 'board'=)
+    selects every mutant in the file (verified on 27.1.0 by the
+    operator: =--re 'board'= = the unfiltered =--file= count; a
+    never-matching string = 0); the pattern must match the mutant
+    DESCRIPTION (function names — the =--re 'diff_baseline'= spelling
+    above), #1934.
   - *In-place constraints (#1942):* =--in-place= and =--jobs= are
     mutually exclusive in cargo-mutants 27.1.0 (the invocation errors
     out immediately; under =--in-place= the shard-size lever is only
@@ -788,6 +795,18 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
     =proptest-regressions/<mod>.txt= — verify the case passes on the
     clean tree, delete the file (regression files gain only genuinely
     discovered cases; automated audit: #2126).
+  - *Shard spellings (#1934):* the fast house mode =--in-place= is
+    single-threaded — for sub-hour slices use =--shard k/n --output
+    <dir>=, and pair the test phase with =--test-tool nextest=: the
+    default plain =cargo test= phase includes rustdoc doctest
+    compilation, which blows cargo-mutants' auto-set baseline timeout
+    on nearly every mutant (observed 197/202 TIMEOUT while the same
+    mutants all pass under nextest). A background shard killed at a
+    wall-clock cap leaves cargo's incremental state in the shared
+    CARGO_TARGET_DIR torn — the next suite run in that dir fails on
+    unrelated tests (observed: a stale-order assertion); wipe the
+    target dir (or at minimum =debug/incremental= plus the package's
+    fingerprints) after any killed mutants run.
 - *Benchmarks:* =criterion= tracks hot paths (currently the storage hot
   path, the sync mapping planner, and the UI refresh/draw — see the
   crates' =benches/=) in the =benchmark.yml= lane — every =main= push plus a weekly
