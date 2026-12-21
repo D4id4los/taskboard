@@ -1283,8 +1283,8 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 |entries: &Vec<_>| boards::render_text_list(entries),
-                move |config, store| async move {
-                    boards::list(&config, &store, connector.as_deref()).await
+                move |config, store| {
+                    boot(async move { boards::list(&config, &store, connector.as_deref()).await })
                 },
             )
             .await
@@ -1296,7 +1296,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 boards::render_text_roster,
-                move |config, store| async move { boards::roster(config, store).await },
+                move |config, store| boot(async move { boards::roster(config, store).await }),
             )
             .await
         }
@@ -1314,17 +1314,19 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 boards::render_text_select,
-                move |config, store| async move {
-                    boards::select(
-                        config,
-                        store,
-                        board,
-                        local_board,
-                        Duration::from_secs(timeout_secs),
-                        bind_local_board,
-                        connector.as_deref(),
-                    )
-                    .await
+                move |config, store| {
+                    boot(async move {
+                        boards::select(
+                            config,
+                            store,
+                            board,
+                            local_board,
+                            Duration::from_secs(timeout_secs),
+                            bind_local_board,
+                            connector.as_deref(),
+                        )
+                        .await
+                    })
                 },
             )
             .await
@@ -1338,26 +1340,28 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
         }
         Command::Boards {
             cmd: BoardsCmd::Create { title, color },
+        } => run_core(
+            &mut ctx.io,
+            ctx.config_path.clone(),
+            boards::render_text_create,
+            move |config, store| {
+                boot(async move { boards::create(config, store, &title, color.as_deref()).await })
+            },
+        )
+        .await,
+        Command::Boards {
+            cmd: BoardsCmd::Rename { board, title },
         } => {
             run_core(
                 &mut ctx.io,
                 ctx.config_path.clone(),
-                boards::render_text_create,
-                move |config, store| async move {
-                    boards::create(config, store, &title, color.as_deref()).await
+                boards::render_text_rename,
+                move |config, store| {
+                    boot(async move { boards::rename(config, store, board, &title).await })
                 },
             )
             .await
         }
-        Command::Boards {
-            cmd: BoardsCmd::Rename { board, title },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            boards::render_text_rename,
-            move |config, store| async move { boards::rename(config, store, board, &title).await },
-        )
-        .await,
         Command::Boards {
             cmd:
                 BoardsCmd::Publish {
@@ -1374,14 +1378,16 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                     &mut ctx.io,
                     ctx.config_path.clone(),
                     boards::render_text_files_publish,
-                    move |config, store| async move {
-                        boards::publish_to_files(
-                            config,
-                            store,
-                            board,
-                            Duration::from_secs(timeout_secs),
-                        )
-                        .await
+                    move |config, store| {
+                        boot(async move {
+                            boards::publish_to_files(
+                                config,
+                                store,
+                                board,
+                                Duration::from_secs(timeout_secs),
+                            )
+                            .await
+                        })
                     },
                 )
                 .await
@@ -1390,15 +1396,17 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                     &mut ctx.io,
                     ctx.config_path.clone(),
                     boards::render_text_select,
-                    move |config, store| async move {
-                        boards::publish(
-                            config,
-                            store,
-                            board,
-                            Duration::from_secs(timeout_secs),
-                            connector.as_deref(),
-                        )
-                        .await
+                    move |config, store| {
+                        boot(async move {
+                            boards::publish(
+                                config,
+                                store,
+                                board,
+                                Duration::from_secs(timeout_secs),
+                                connector.as_deref(),
+                            )
+                            .await
+                        })
                     },
                 )
                 .await
@@ -1411,48 +1419,67 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 boards::render_text_board_edit,
-                move |config, store| async move {
-                    boards::color(config, store, board, taskboard_domain::Color::new(&color)).await
+                move |config, store| {
+                    boot(async move {
+                        boards::color(config, store, board, taskboard_domain::Color::new(&color))
+                            .await
+                    })
                 },
             )
             .await
         }
         Command::Boards {
             cmd: BoardsCmd::Archive { board },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            boards::render_text_board_edit,
-            move |config, store| async move { boards::archive(config, store, board, true).await },
-        )
-        .await,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                boards::render_text_board_edit,
+                move |config, store| {
+                    boot(async move { boards::archive(config, store, board, true).await })
+                },
+            )
+            .await
+        }
         Command::Boards {
             cmd: BoardsCmd::Unarchive { board },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            boards::render_text_board_edit,
-            move |config, store| async move { boards::archive(config, store, board, false).await },
-        )
-        .await,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                boards::render_text_board_edit,
+                move |config, store| {
+                    boot(async move { boards::archive(config, store, board, false).await })
+                },
+            )
+            .await
+        }
         Command::Boards {
             cmd: BoardsCmd::Delete { board, confirm },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            boards::render_text_destruct,
-            move |config, store| async move { boards::delete(config, store, board, confirm).await },
-        )
-        .await,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                boards::render_text_destruct,
+                move |config, store| {
+                    boot(async move { boards::delete(config, store, board, confirm).await })
+                },
+            )
+            .await
+        }
         Command::Boards {
             cmd: BoardsCmd::Reset { board, confirm },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            boards::render_text_destruct,
-            move |config, store| async move { boards::reset(config, store, board, confirm).await },
-        )
-        .await,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                boards::render_text_destruct,
+                move |config, store| {
+                    boot(async move { boards::reset(config, store, board, confirm).await })
+                },
+            )
+            .await
+        }
         Command::Boards {
             cmd:
                 BoardsCmd::Move {
@@ -1474,18 +1501,26 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                     &mut ctx.io,
                     ctx.config_path.clone(),
                     crate::commands::boards::render_text_rebind,
-                    move |config, store| async move {
-                        let sink = crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
-                        let app =
-                            crate::bootstrap::bootstrap(config.clone(), Arc::clone(&store), sink, crate::ui::FrontendPosture::Headless)
-                                .await?;
-                        let result =
-                            crate::commands::boards::rebind_deck_to_deck(
+                    move |config, store| {
+                        boot(async move {
+                            let sink = crate::bootstrap::resolve_notifier_sink(
+                                &config,
+                                crate::ui::FrontendPosture::Headless,
+                            );
+                            let app = crate::bootstrap::bootstrap(
+                                config.clone(),
+                                Arc::clone(&store),
+                                sink,
+                                crate::ui::FrontendPosture::Headless,
+                            )
+                            .await?;
+                            let result = crate::commands::boards::rebind_deck_to_deck(
                                 &app, &config, board, &target,
                             )
                             .await;
-                        let _ = app.shutdown().await;
-                        result
+                            let _ = app.shutdown().await;
+                            result
+                        })
                     },
                 )
                 .await;
@@ -1503,35 +1538,50 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 crate::board_move_ceremony::render_text,
-                move |config, store| async move {
-                    let sink = crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::Headless);
-                    let app = crate::bootstrap::bootstrap(config.clone(), Arc::clone(&store), sink, crate::ui::FrontendPosture::Headless).await?;
-                    let device_json = crate::board_move_ceremony::default_device_json()?;
-                    let result = crate::board_move_ceremony::run_on(
-                        &app.engine,
-                        &config,
-                        &store,
-                        board,
-                        direction,
-                        &device_json,
-                        Duration::from_secs(timeout_secs),
-                    )
-                    .await;
-                    let _ = app.shutdown().await;
-                    result
+                move |config, store| {
+                    boot(async move {
+                        let sink = crate::bootstrap::resolve_notifier_sink(
+                            &config,
+                            crate::ui::FrontendPosture::Headless,
+                        );
+                        let app = crate::bootstrap::bootstrap(
+                            config.clone(),
+                            Arc::clone(&store),
+                            sink,
+                            crate::ui::FrontendPosture::Headless,
+                        )
+                        .await?;
+                        let device_json = crate::board_move_ceremony::default_device_json()?;
+                        let result = crate::board_move_ceremony::run_on(
+                            &app.engine,
+                            &config,
+                            &store,
+                            board,
+                            direction,
+                            &device_json,
+                            Duration::from_secs(timeout_secs),
+                        )
+                        .await;
+                        let _ = app.shutdown().await;
+                        result
+                    })
                 },
             )
             .await
         }
         Command::Boards {
             cmd: BoardsCmd::Unbind { board, confirm },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            boards::render_text_unbind,
-            move |config, store| async move { boards::unbind(config, store, board, confirm).await },
-        )
-        .await,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                boards::render_text_unbind,
+                move |config, store| {
+                    boot(async move { boards::unbind(config, store, board, confirm).await })
+                },
+            )
+            .await
+        }
         Command::Boards {
             cmd: BoardsCmd::Reconcile { board, confirm },
         } => {
@@ -1539,8 +1589,8 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 boards::render_text_reconcile,
-                move |config, store| async move {
-                    boards::reconcile(config, store, board, confirm).await
+                move |config, store| {
+                    boot(async move { boards::reconcile(config, store, board, confirm).await })
                 },
             )
             .await
@@ -1557,21 +1607,25 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 stacks::render_text_add,
-                move |config, store| async move {
-                    stacks::add(config, store, board, &title, order).await
+                move |config, store| {
+                    boot(async move { stacks::add(config, store, board, &title, order).await })
                 },
             )
             .await
         }
         Command::Stacks {
             cmd: StacksCmd::Rename { stack, title },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            stacks::render_text_add,
-            move |config, store| async move { stacks::rename(config, store, &stack, &title).await },
-        )
-        .await,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                stacks::render_text_add,
+                move |config, store| {
+                    boot(async move { stacks::rename(config, store, &stack, &title).await })
+                },
+            )
+            .await
+        }
         Command::Stacks {
             cmd: StacksCmd::Delete { stack },
         } => {
@@ -1579,19 +1633,25 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 stacks::render_text_delete,
-                move |config, store| async move { stacks::delete(config, store, &stack).await },
+                move |config, store| {
+                    boot(async move { stacks::delete(config, store, &stack).await })
+                },
             )
             .await
         }
         Command::Stacks {
             cmd: StacksCmd::Move { stack, order },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            stacks::render_text_add,
-            move |config, store| async move { stacks::move_(config, store, &stack, order).await },
-        )
-        .await,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                stacks::render_text_add,
+                move |config, store| {
+                    boot(async move { stacks::move_(config, store, &stack, order).await })
+                },
+            )
+            .await
+        }
         Command::Labels {
             cmd: LabelsCmd::List { board },
         } => {
@@ -1599,7 +1659,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 |rows: &Vec<_>| labels::render_text_list(rows),
-                |config, store| async move { labels::list(config, store, board).await },
+                |config, store| boot(async move { labels::list(config, store, board).await }),
             )
             .await
         }
@@ -1615,8 +1675,10 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 labels::render_text_receipt,
-                move |config, store| async move {
-                    labels::add(config, store, board, &title, color.as_deref()).await
+                move |config, store| {
+                    boot(async move {
+                        labels::add(config, store, board, &title, color.as_deref()).await
+                    })
                 },
             )
             .await
@@ -1632,8 +1694,8 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 labels::render_text_receipt,
-                move |config, store| async move {
-                    labels::edit(config, store, &label, title, color).await
+                move |config, store| {
+                    boot(async move { labels::edit(config, store, &label, title, color).await })
                 },
             )
             .await
@@ -1645,7 +1707,9 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 labels::render_text_receipt,
-                move |config, store| async move { labels::delete(config, store, &label).await },
+                move |config, store| {
+                    boot(async move { labels::delete(config, store, &label).await })
+                },
             )
             .await
         }
@@ -1656,7 +1720,9 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 labels::render_text_restore,
-                move |config, store| async move { labels::restore(config, store, &label).await },
+                move |config, store| {
+                    boot(async move { labels::restore(config, store, &label).await })
+                },
             )
             .await
         }
@@ -1669,7 +1735,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                     .is_empty();
                 emit_result(
                     &mut ctx.io,
-                    tasks::list(config, store, stack.as_deref()).await,
+                    boot(async move { tasks::list(config, store, stack.as_deref()).await }).await,
                     |list| tasks::render_text_list(list, standalone),
                 )
             }
@@ -1682,14 +1748,18 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 tasks::render_text_show,
-                move |config, store| async move { tasks::show(config, store, &task).await },
+                move |config, store| boot(async move { tasks::show(config, store, &task).await }),
             )
             .await
         }
         Command::Capture { title, board } => {
-            run_mutation(&mut ctx.io, ctx.config_path.clone(), move |config, store| async move {
-                capture::capture(config, store, title, board).await
-            })
+            run_mutation(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                move |config, store| {
+                    boot(async move { capture::capture(config, store, title, board).await })
+                },
+            )
             .await
         }
         Command::Tasks {
@@ -1698,8 +1768,8 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
             run_mutation(
                 &mut ctx.io,
                 ctx.config_path.clone(),
-                move |config, store| async move {
-                    tasks::add(config, store, &title, stack.as_deref()).await
+                move |config, store| {
+                    boot(async move { tasks::add(config, store, &title, stack.as_deref()).await })
                 },
             )
             .await
@@ -1710,35 +1780,40 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
             run_mutation(
                 &mut ctx.io,
                 ctx.config_path.clone(),
-                move |config, store| async move { tasks::done(config, store, &task, undo).await },
+                move |config, store| {
+                    boot(async move { tasks::done(config, store, &task, undo).await })
+                },
             )
             .await
         }
         Command::Tasks {
-            cmd: TasksCmd::Move {
-                task,
-                stack,
-                board,
-                order,
-                before,
-                after,
-            },
+            cmd:
+                TasksCmd::Move {
+                    task,
+                    stack,
+                    board,
+                    order,
+                    before,
+                    after,
+                },
         } => {
             run_mutation(
                 &mut ctx.io,
                 ctx.config_path.clone(),
-                move |config, store| async move {
-                    tasks::move_(
-                        config,
-                        store,
-                        &task,
-                        stack.as_deref(),
-                        board.as_deref(),
-                        order,
-                        before.as_deref(),
-                        after.as_deref(),
-                    )
-                    .await
+                move |config, store| {
+                    boot(async move {
+                        tasks::move_(
+                            config,
+                            store,
+                            &task,
+                            stack.as_deref(),
+                            board.as_deref(),
+                            order,
+                            before.as_deref(),
+                            after.as_deref(),
+                        )
+                        .await
+                    })
                 },
             )
             .await
@@ -1746,12 +1821,18 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
         Command::Tasks {
             cmd: TasksCmd::Edit { task, flags },
         } => {
-            run_mutation(&mut ctx.io, ctx.config_path.clone(), move |config, store| async move {
-                // The mint rides the execution seam: the config's day
-                // calendar is reachable exactly here (US-1/D-5).
-                let changes = task_changes(&flags, &config.resolved_day_calendar());
-                tasks::edit(config, store, &task, changes).await
-            })
+            run_mutation(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                move |config, store| {
+                    boot(async move {
+                        // The mint rides the execution seam: the config's day
+                        // calendar is reachable exactly here (US-1/D-5).
+                        let changes = task_changes(&flags, &config.resolved_day_calendar());
+                        tasks::edit(config, store, &task, changes).await
+                    })
+                },
+            )
             .await
         }
         Command::Tasks {
@@ -1763,7 +1844,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 |receipt: &output::TaskDeleteReceipt| {
                     format!("deleted \"{}\" ({})", receipt.title, receipt.id)
                 },
-                move |config, store| async move { tasks::delete(config, store, &task).await },
+                move |config, store| boot(async move { tasks::delete(config, store, &task).await }),
             )
             .await
         }
@@ -1776,10 +1857,9 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
             None => unreachable!("the outer match selected the Remind arm"),
         },
         Command::Tasks {
-            cmd:
-                TasksCmd::Rules {
-                    cmd: RulesCmd::Clear { task },
-                },
+            cmd: TasksCmd::Rules {
+                cmd: RulesCmd::Clear { task },
+            },
         } => {
             // The verb spelling (#1246): the same `ClearReminderRules`
             // dispatch through the flag grammar's own handler — one
@@ -1788,7 +1868,9 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 reminders::render_text_clear,
-                move |config, store| async move { reminders::clear(config, store, &task).await },
+                move |config, store| {
+                    boot(async move { reminders::clear(config, store, &task).await })
+                },
             )
             .await
         }
@@ -1802,49 +1884,60 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
         },
         Command::Tasks {
             cmd: TasksCmd::Undo { mode: None },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            tasks::render_text_undo,
-            move |config, store| async move { tasks::undo(config, store).await },
-        )
-        .await,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                tasks::render_text_undo,
+                move |config, store| boot(async move { tasks::undo(config, store).await }),
+            )
+            .await
+        }
         Command::Tasks {
             cmd:
                 TasksCmd::Undo {
                     mode: Some(crate::cli::JournalJump::To { id }),
                 },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            tasks::render_text_undo,
-            move |config, store| async move { tasks::undo_to(config, store, &id).await },
-        )
-        .await,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                tasks::render_text_undo,
+                move |config, store| boot(async move { tasks::undo_to(config, store, &id).await }),
+            )
+            .await
+        }
         Command::Tasks {
-            cmd: TasksCmd::Redo { mode: None, confirm },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            tasks::render_text_undo,
-            move |config, store| async move { tasks::redo(config, store, confirm).await },
-        )
-        .await,
+            cmd: TasksCmd::Redo {
+                mode: None,
+                confirm,
+            },
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                tasks::render_text_undo,
+                move |config, store| boot(async move { tasks::redo(config, store, confirm).await }),
+            )
+            .await
+        }
         Command::Tasks {
             cmd:
                 TasksCmd::Redo {
                     mode: Some(crate::cli::JournalJump::To { id }),
                     confirm,
                 },
-        } => run_core(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            tasks::render_text_undo,
-            move |config, store| async move {
-                tasks::redo_to(config, store, &id, confirm).await
-            },
-        )
-        .await,
+        } => {
+            run_core(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                tasks::render_text_undo,
+                move |config, store| {
+                    boot(async move { tasks::redo_to(config, store, &id, confirm).await })
+                },
+            )
+            .await
+        }
         Command::Tasks {
             cmd: TasksCmd::History { json },
         } => {
@@ -1856,21 +1949,17 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 tasks::render_text_history,
-                |config, store| async move { tasks::history(config, store).await },
+                |config, store| boot(async move { tasks::history(config, store).await }),
             )
             .await
         }
-        Command::Find {
-            query,
-            kind,
-            limit,
-        } => {
+        Command::Find { query, kind, limit } => {
             run_core(
                 &mut ctx.io,
                 ctx.config_path.clone(),
                 |rows: &Vec<_>| find::render_text_list(rows),
-                move |config, store| async move {
-                    find::find(config, store, &query, kind, limit).await
+                move |config, store| {
+                    boot(async move { find::find(config, store, &query, kind, limit).await })
                 },
             )
             .await
@@ -1908,23 +1997,15 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
             // Both verbs are pure reads off the booted snapshot (the
             // boards roster's shape): nothing dispatched, exit 0 on
             // every well-formed read including the typed empties. The
-            // boot futures ride a `Pin<Box<…>>` (not inline): the
-            // one-shot `dispatch` future is polled from the thread
-            // stack by the one-shot tier, and its inline-variant set
-            // already sits near the box's stack ceiling — a new inline
-            // core-boot arm overflows the routing end-to-end test
-            // (`core/dispatch_routing.rs`), so this arm's boot lives
-            // on the heap instead.
+            // boots ride the heap like every core boot (the law at
+            // `CoreBoot`/`boot` — this arm was the original workaround,
+            // #1899).
             ReviewCmd::Status => {
                 run_core(
                     &mut ctx.io,
                     ctx.config_path.clone(),
                     output::render_text_review_status,
-                    move |config, store| -> Pin<
-                        Box<dyn Future<Output = Result<output::ReviewStatusView, CommandError>> + Send>,
-                    > {
-                        Box::pin(review::status(config, store))
-                    },
+                    move |config, store| boot(review::status(config, store)),
                 )
                 .await
             }
@@ -1933,11 +2014,7 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
                     &mut ctx.io,
                     ctx.config_path.clone(),
                     output::render_text_review_stats,
-                    move |config, store| -> Pin<
-                        Box<dyn Future<Output = Result<output::ReviewStatsView, CommandError>> + Send>,
-                    > {
-                        Box::pin(review::stats(config, store))
-                    },
+                    move |config, store| boot(review::stats(config, store)),
                 )
                 .await
             }
@@ -1978,20 +2055,28 @@ pub async fn dispatch(command: Command, mut ctx: CommandCtx<'_>) -> u8 {
         }
         Command::Tasks {
             cmd: TasksCmd::Label { task, label },
-        } => run_mutation(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            move |config, store| async move { tasks::label(config, store, &task, &label).await },
-        )
-        .await,
+        } => {
+            run_mutation(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                move |config, store| {
+                    boot(async move { tasks::label(config, store, &task, &label).await })
+                },
+            )
+            .await
+        }
         Command::Tasks {
             cmd: TasksCmd::Unlabel { task, label },
-        } => run_mutation(
-            &mut ctx.io,
-            ctx.config_path.clone(),
-            move |config, store| async move { tasks::unlabel(config, store, &task, &label).await },
-        )
-        .await,
+        } => {
+            run_mutation(
+                &mut ctx.io,
+                ctx.config_path.clone(),
+                move |config, store| {
+                    boot(async move { tasks::unlabel(config, store, &task, &label).await })
+                },
+            )
+            .await
+        }
         Command::Sync {
             no_wait,
             timeout_secs,
@@ -2042,21 +2127,37 @@ fn emit_result<T: serde::Serialize>(
     }
 }
 
+/// The heap-resident core-boot future. The one-shot `dispatch` future
+/// is polled from the thread stack, and its inline-variant set sat
+/// near the box's stack ceiling: one more inline core-boot arm
+/// overflowed the routing test (#1899 — the `Review` arms' workaround,
+/// now the law). Every boot rides the heap through [`boot`]; an
+/// inline `async move` body no longer type-checks.
+type CoreBoot<T> = Pin<Box<dyn Future<Output = Result<T, CommandError>> + Send>>;
+
+/// Mints a [`CoreBoot`]: the single `Box::pin`, carrying the law
+/// above — the `Review` arms' former constraint comment, stated once
+/// at the mint.
+fn boot<T, F>(future: F) -> CoreBoot<T>
+where
+    F: Future<Output = Result<T, CommandError>> + Send + 'static,
+{
+    Box::pin(future)
+}
+
 /// The shared shape of the config-backed verbs: resolve `{config,
 /// store}`, run the verb, print the payload (or the error). `render`
 /// maps the payload to its human text; `body` owns the resolved pair
 /// for the duration of its future.
-async fn run_core<T, R, F, Fut>(
+async fn run_core<T, R>(
     io: &mut CommandIo<'_>,
     config_path: Option<PathBuf>,
     render: R,
-    body: F,
+    body: impl FnOnce(AppConfig, Arc<dyn CredentialStore>) -> CoreBoot<T>,
 ) -> u8
 where
     T: serde::Serialize,
     R: FnOnce(&T) -> String,
-    F: FnOnce(AppConfig, Arc<dyn CredentialStore>) -> Fut,
-    Fut: std::future::Future<Output = Result<T, CommandError>>,
 {
     match core_ctx(config_path) {
         Ok((config, store)) => emit_result(io, body(config, store).await, render),
@@ -3136,11 +3237,11 @@ pub fn verb_timeout_secs(command: &Command) -> Option<u64> {
 
 /// The shared shape of the mutation verbs: boot the core, run the verb,
 /// print the receipt (or the error).
-async fn run_mutation<F, Fut>(io: &mut CommandIo<'_>, config_path: Option<PathBuf>, body: F) -> u8
-where
-    F: FnOnce(AppConfig, Arc<dyn CredentialStore>) -> Fut,
-    Fut: std::future::Future<Output = Result<output::MutationReceipt, CommandError>>,
-{
+async fn run_mutation(
+    io: &mut CommandIo<'_>,
+    config_path: Option<PathBuf>,
+    body: impl FnOnce(AppConfig, Arc<dyn CredentialStore>) -> CoreBoot<output::MutationReceipt>,
+) -> u8 {
     match core_ctx(config_path) {
         Ok((config, store)) => match body(config, store).await {
             Ok(receipt) => {

@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use taskboard_domain::{AppState, BreakRuleId, CommandOutcome, StateCommand};
 
+use super::boot;
 use crate::commands::CommandError;
 use crate::commands::output::{BreakAddReceipt, BreakRemoveReceipt, BreakRuleRow, BreaksList};
 use crate::config::AppConfig;
@@ -325,21 +326,15 @@ pub async fn breaks_command(
 ) -> u8 {
     match invocation {
         BreaksInvocation::List => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_list,
-                |config, store| async move { list(config, store).await },
-            )
+            super::run_core(io, config_path, render_text_list, |config, store| {
+                boot(async move { list(config, store).await })
+            })
             .await
         }
         BreaksInvocation::Remove(selector) => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_remove,
-                move |config, store| async move { remove(config, store, &selector).await },
-            )
+            super::run_core(io, config_path, render_text_remove, move |config, store| {
+                boot(async move { remove(config, store, &selector).await })
+            })
             .await
         }
         BreaksInvocation::Add {
@@ -348,14 +343,9 @@ pub async fn breaks_command(
             insistence,
             board,
         } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_add,
-                move |config, store| async move {
-                    add(config, store, &label, threshold, insistence, board).await
-                },
-            )
+            super::run_core(io, config_path, render_text_add, move |config, store| {
+                boot(async move { add(config, store, &label, threshold, insistence, board).await })
+            })
             .await
         }
     }

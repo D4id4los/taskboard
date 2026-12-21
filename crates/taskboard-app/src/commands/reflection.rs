@@ -18,6 +18,7 @@ use chrono::NaiveDate;
 use taskboard_domain::reflection::{HealthFlag, ReviewCadence};
 use taskboard_domain::{AppState, CommandOutcome, DayCalendar, ReflectionId, StateCommand};
 
+use super::boot;
 use crate::commands::CommandError;
 use crate::commands::output::{
     ReflectionAddReceipt, ReflectionDeleteReceipt, ReflectionEditReceipt, ReflectionRow,
@@ -660,48 +661,33 @@ pub async fn reflection_command(
 ) -> u8 {
     match invocation {
         ReflectionInvocation::List { filters } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_list,
-                move |config, store| async move { list(config, store, filters).await },
-            )
+            super::run_core(io, config_path, render_text_list, move |config, store| {
+                boot(async move { list(config, store, filters).await })
+            })
             .await
         }
         ReflectionInvocation::Show(selector) => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_show,
-                move |config, store| async move { show(config, store, selector).await },
-            )
+            super::run_core(io, config_path, render_text_show, move |config, store| {
+                boot(async move { show(config, store, selector).await })
+            })
             .await
         }
         ReflectionInvocation::Delete(selector) => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_delete,
-                move |config, store| async move { delete(config, store, selector).await },
-            )
+            super::run_core(io, config_path, render_text_delete, move |config, store| {
+                boot(async move { delete(config, store, selector).await })
+            })
             .await
         }
         ReflectionInvocation::Edit { selector, mask } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_edit,
-                move |config, store| async move { edit(config, store, selector, mask).await },
-            )
+            super::run_core(io, config_path, render_text_edit, move |config, store| {
+                boot(async move { edit(config, store, selector, mask).await })
+            })
             .await
         }
         ReflectionInvocation::Add { .. } => {
-            super::run_core(
-                io,
-                config_path,
-                render_text_add,
-                |config, store| async move { add(config, store, invocation).await },
-            )
+            super::run_core(io, config_path, render_text_add, |config, store| {
+                boot(async move { add(config, store, invocation).await })
+            })
             .await
         }
     }
