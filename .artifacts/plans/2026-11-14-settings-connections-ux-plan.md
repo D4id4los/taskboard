@@ -273,9 +273,13 @@ re-argue them.)
 ### US-8 — Facts & env-override display
 
 - **Story**: As a desktop user I want to read the resolved settings
-  facts (with apply/on-restart badges) and see which knobs are
-  env-locked so that I know what the config file overrode.
-  (Display-only story.)
+  facts (with apply/on-restart badges) and see which knobs the
+  environment provides so that I know which settings an env variable
+  owns, whatever the config file says. (Display-only story.
+  Amended 2026-12-21, #2147 operator ruling: the env-locked badge
+  means "comes from the environment" — presence, regardless of
+  value — where the wording previously read as a value-diff, "what
+  the config file overrode".)
 - **Platforms**: desktop.
 - **Entry points**: the facts composition
   (`settings-view.slint:22,50-56`); the env-locked badge
@@ -286,6 +290,11 @@ re-argue them.)
   - AC-1: Given a snapshot, When the facts render, Then each fact
     row shows the dotted key, secret-free value, and its
     apply/on-restart badge (`requests.rs:332-341`).
+  - AC-2 (amended 2026-12-21, #2147): the env-locked badge rides the
+    set of keys the environment LAYER provides — presence,
+    regardless of the pinned value's relation to the config file; a
+    value-equal pin is still badged and its edits are still refused
+    (the app never silently ignores a write).
 
 ### US-9 — Connection / board rosters
 
@@ -359,7 +368,7 @@ re-argue them.)
 
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
-| US-8/S1 | facts composition (`settings-view.slint:22,50-56`) | — display only | — display only | each fact row shows key, secret-free value, apply/on-restart badge, and the env-locked badge where overridden | display only — no dispatch, no escape |
+| US-8/S1 | facts composition (`settings-view.slint:22,50-56`) | — display only | — display only | each fact row shows key, secret-free value, apply/on-restart badge, and the env-locked badge where the environment provides the key (presence, regardless of value — the #2147 ruling, 2026-12-21) | display only — no dispatch, no escape |
 
 ### US-9 — Connection / board rosters
 
