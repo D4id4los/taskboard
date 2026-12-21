@@ -10,13 +10,13 @@
 
 use std::ops::Range;
 
-/// A source blanked for structural scanning: line comments and every
-/// character inside string literals (including `\{…}` interpolations
-/// and escaped quotes) become spaces, so `//`-in-string and braces in
-/// labels cannot desync the scanner. `depth` is byte-indexed (one
-/// entry per byte of `text`, multi-byte characters included):
-/// `depth[i]` is the number of open braces strictly before byte
-/// offset `i`.
+/// A source blanked for structural scanning: line and block comments
+/// and every character inside string literals (including `\{…}`
+/// interpolations and escaped quotes) become spaces, so `//`-in-string
+/// and braces in labels cannot desync the scanner. `depth` is
+/// byte-indexed (one entry per byte of `text`, multi-byte characters
+/// included): `depth[i]` is the number of open braces strictly before
+/// byte offset `i`.
 pub(crate) struct Blanked {
     pub(crate) text: String,
     pub(crate) depth: Vec<usize>,
@@ -45,6 +45,30 @@ impl Blanked {
                     }
                     text.push(' ');
                     depth.push(d);
+                }
+                continue;
+            }
+            if c == '/' && chars.peek() == Some(&'*') {
+                // Block comment: blank to the closing `*/` (the first
+                // one; newlines kept) — a commented-out line must not
+                // vote any more than a line-commented one.
+                text.push(' ');
+                depth.push(d);
+                chars.next();
+                text.push(' ');
+                depth.push(d);
+                let mut prev = '*';
+                for n in chars.by_ref() {
+                    if n == '\n' {
+                        text.push('\n');
+                    } else {
+                        text.push(' ');
+                    }
+                    depth.push(d);
+                    if prev == '*' && n == '/' {
+                        break;
+                    }
+                    prev = n;
                 }
                 continue;
             }

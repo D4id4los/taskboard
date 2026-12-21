@@ -11,7 +11,7 @@
 //! precedent: a source assertion over the markup, whose failure mode
 //! is a missing (or a duplicated) line of markup.
 //!
-//! Three folds, each two-sided (`view_mount_inventory`'s honesty rule):
+//! Four folds, each two-sided (`view_mount_inventory`'s honesty rule):
 //! 1. the assembly is declared exactly once, in
 //!    `ui/widgets/colour-pickers.slint`, and its body owns the whole
 //!    colour section (the picker pair, the grid, the entry row);
@@ -21,10 +21,15 @@
 //! 3. outside the widget file, every colour-picking pattern hit in the
 //!    covered surface is covered by an explicit residue row — the
 //!    empty residue list is the steady state, so a new hand-rolled
-//!    picker fails until it mounts the assembly instead.
+//!    picker fails until it mounts the assembly instead;
+//! 4. the lone colour-echo net (#1827): outside the widget file (and
+//!    the chrome homes), every colour-valued `background:` fill is an
+//!    explicit sanctioned row — a bare coloured `Rectangle` (the lone
+//!    preview echo, no markable shape for fold 3's patterns) cannot
+//!    join unrecorded.
 
 use crate::source_scan::{Blanked, ComponentDecl, declared_components, is_exported};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 const ASSEMBLY: &str = "ColourPickerAssembly";
@@ -62,7 +67,8 @@ const SANCTIONED_RESIDUE: &[(&str, &str, usize)] = &[];
 /// low-contrast caption (its element name and its text). A hex field
 /// or caption hand-rolled without its companion markers still trips
 /// on its wording; a preview echo alone (a bare coloured `Rectangle`)
-/// has no markable shape and is covered only by the mount-site fold.
+/// has no markable shape in THESE patterns — the lone-echo fold
+/// (`no_lone_colour_echo_fill_outside_the_widget_file`) is its net.
 const PATTERNS: &[&str] = &[
     "Theme.picker-",
     "for swatch[index] in",
@@ -294,5 +300,148 @@ fn no_colour_picking_markup_outside_the_widget_file() {
     assert_eq!(
         live, sanctioned,
         "no colour-picking markup outside the widget file (mount the assembly; a tolerated residue needs a row)"
+    );
+}
+
+/// The lone colour-echo fills tolerated outside the widget file, each
+/// with its recorded cause: (ui/-relative file, the fill's token
+/// path). Measured steady state on the 2026-12-21 tree: exactly two
+/// rows, both data-colour swatches (a row's own data colour driving
+/// its fill — never a picker echo). A new colour-valued `background:`
+/// fill outside the widget file needs a row here — or the assembly
+/// mount (#1827).
+const SANCTIONED_ECHO_FILLS: &[(&str, &str)] = &[
+    ("compositions/board-bar.slint", "segment.color"),
+    ("compositions/labels-overlay.slint", "row.color"),
+];
+
+/// Whether `value` is one token path (`[A-Za-z0-9_.-]+`): a property
+/// read, not an expression. State conditionals carry operators and
+/// spaces and fall out on their own; `#hex` literals and function
+/// calls carry non-path characters the same way.
+fn is_token_path(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-')
+}
+
+/// Every colour-valued `background:` fill in the blanked source: the
+/// value between a FILL `background:` and its terminating `;` when
+/// that value is one token path — a colour-valued property read, the
+/// lone preview echo's only footprint (`Rectangle { background: …; }`).
+/// Two measured non-fill classes never vote (the 2026-12-21 tree):
+/// dash-named properties (`chip-background:`/`rest-background:` — 13
+/// live identifiers; the scan requires a word boundary before the
+/// name), and reads that are not element fills (the ternary true-arm
+/// `… ? Theme.background : fallback` — 3 live reads, whose colon is
+/// the ternary's — and `property <color> background:` declarations; a
+/// fill OPENS a statement, so the previous non-whitespace character is
+/// `{` or `;`). Comments and strings never vote (the blank); the
+/// chrome prefixes (`Theme.`, `Semantic.`) and the `transparent`
+/// literal are the palette's own vocabulary, not echoes.
+fn colour_echo_fills(src: &Blanked) -> Vec<String> {
+    let text = src.text.as_str();
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(found) = text[from..].find("background") {
+        let at = from + found;
+        let after = at + "background".len();
+        let prev = if at == 0 { b' ' } else { bytes[at - 1] };
+        let word_boundary = !prev.is_ascii_alphanumeric() && prev != b'_' && prev != b'-';
+        let head = text[..at].trim_end();
+        let opens_statement = head.ends_with('{') || head.ends_with(';');
+        from = after;
+        if !word_boundary || !opens_statement {
+            continue;
+        }
+        let tail = text[after..].trim_start();
+        if let Some(value) = tail.strip_prefix(':')
+            && let Some(semi) = value.find(';')
+        {
+            let value = value[..semi].trim();
+            if is_token_path(value)
+                && !value.starts_with("Theme.")
+                && !value.starts_with("Semantic.")
+                && value != "transparent"
+            {
+                out.push(value.to_owned());
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn no_lone_colour_echo_fill_outside_the_widget_file() {
+    let mut live: BTreeSet<(String, String)> = BTreeSet::new();
+    for (rel, src) in load_ui() {
+        let rel = ui_rel(&rel);
+        // The covered boundary: the widget file is the echo's
+        // sanctioned home; the theme and the widget directory (the
+        // widget-policy rule's primitives' home — the primitives may
+        // read any property) are chrome, outside the net.
+        if rel == WIDGET_FILE || rel == "theme.slint" || rel.starts_with("widgets/") {
+            continue;
+        }
+        for fill in colour_echo_fills(&src) {
+            live.insert((rel.clone(), fill));
+        }
+    }
+    let sanctioned: BTreeSet<(String, String)> = SANCTIONED_ECHO_FILLS
+        .iter()
+        .map(|(rel, fill)| ((*rel).to_string(), (*fill).to_string()))
+        .collect();
+    assert_eq!(
+        live, sanctioned,
+        "the lone colour-echo fold's steady state \
+         (a new colour-valued fill outside the widget file needs a sanctioned row \
+         — or the assembly mount)"
+    );
+}
+
+/// The classifier's counting contract: only a LIVE element fill votes.
+/// Constructed sources; the dash-named-property, `background`
+/// -declaration, ternary-read, and block-comment cases are RED under
+/// the pre-hardening scanner (#1827 review — the measured edge
+/// classes: 13 dash-named identifiers and 3 ternary reads on the
+/// 2026-12-21 tree).
+#[test]
+fn the_echo_classifier_counts_only_live_element_fills() {
+    let counts = |src: &str| colour_echo_fills(&Blanked::blank(src));
+    assert_eq!(
+        counts("Rectangle { background: root.alert; }"),
+        vec!["root.alert".to_string()],
+        "a live element fill is counted"
+    );
+    assert_eq!(
+        counts("Rectangle { background : root.alert; }"),
+        vec!["root.alert".to_string()],
+        "whitespace before the fill colon is tolerated"
+    );
+    assert!(
+        counts("property <color> chip-background: root.alert;").is_empty(),
+        "a dash-named property line is not a fill"
+    );
+    assert!(
+        counts("property <color> background: root.alert;").is_empty(),
+        "a `background` declaration paints nothing"
+    );
+    assert!(
+        counts("Rectangle { x: cond ? Theme.background : root.alert; }").is_empty(),
+        "a ternary true-arm read is not a fill"
+    );
+    assert!(
+        counts("// background: root.alert;\nRectangle { }").is_empty(),
+        "a line-commented fill is blanked"
+    );
+    assert!(
+        counts("/* background: root.alert; */ Rectangle { }").is_empty(),
+        "a block-commented fill is blanked"
+    );
+    assert!(
+        counts("RoleText { text: \"background: root.alert\"; }").is_empty(),
+        "a string literal is blanked"
     );
 }
