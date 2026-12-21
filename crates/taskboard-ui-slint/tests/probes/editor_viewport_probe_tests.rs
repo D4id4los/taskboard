@@ -282,3 +282,28 @@ fn p4c_the_scrollbar_appears_exactly_at_overflow() {
         );
     });
 }
+
+/// P5 (#2084): the view mount seeds its content-preferred fact at
+/// init — a static view text's preferred height is final on its first
+/// evaluation, so `changed preferred-height` alone never lands (the
+/// #1023 class) and the fact stayed at the declaration default (0)
+/// while the text's honest height is the body role's one-line measure.
+/// One clock pass, no content change: the seed must have landed.
+#[test]
+fn p5_the_view_mount_seeds_its_content_preferred_at_init() {
+    run_probe(|window| {
+        advance_probe_clock(0);
+        let preferred = window.get_view_content_preferred();
+        let line = window.get_line_height();
+        assert!(
+            preferred > 0.0,
+            "the view mount's content-preferred fact carries the text's \
+             height, got {preferred}"
+        );
+        assert_eq!(
+            preferred, line,
+            "the one-line fixture's preferred height is the body role's \
+             line measure ({preferred} vs {line})"
+        );
+    });
+}

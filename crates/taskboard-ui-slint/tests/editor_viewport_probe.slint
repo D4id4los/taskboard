@@ -15,6 +15,7 @@ export component EditorViewportProbeWindow inherits Window {
     // P-arms asserts, bound from the widget's public mirrors (the
     // counts ride the widget's callbacks — wired below).
     out property <length> input-preferred-height: probe.content-preferred;
+    out property <length> view-content-preferred: view-probe.content-preferred;
     out property <length> viewport-height: probe.content-extent;
     out property <length> viewport-y: probe.scroll-y;
     out property <length> inner-height: probe.viewport-inner;
@@ -59,6 +60,17 @@ export component EditorViewportProbeWindow inherits Window {
         focus-lost() => {
             root.focus-lost-count += 1;
         }
+    }
+    // The view-mode twin (the P5 arm): a static display mount beside
+    // the edit mount — same box shape, never flipped at runtime.
+    view-probe := MultiLineEditor {
+        editing: false;
+        text: "hello wrap world";
+        label: "view probe";
+        x: Theme.space-2;
+        y: Theme.space-15;
+        width: parent.width - 2 * Theme.space-2;
+        height: Theme.space-8;
     }
     // The focus-steal sibling (the P4 seam arm): a real FocusScope.
     sibling := FocusScope {

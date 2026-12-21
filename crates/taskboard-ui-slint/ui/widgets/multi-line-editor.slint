@@ -184,6 +184,15 @@ export component MultiLineEditor inherits Rectangle {
             height: self.preferred-height;
             wrap: word-wrap;
             text: root.text == "" ? root.placeholder : root.text;
+            // The content-preferred seed (the edit mount's :223 twin):
+            // a static view text's preferred height is final on its
+            // first evaluation, so the `changed` edge alone never
+            // lands (the #1023 changed-mirror class) and
+            // `content-preferred` stays at its declaration default —
+            // probe-observed 0 against the body role's line-height
+            // (the #2084 audit, §4). The `changed` edge still
+            // corrects later re-wraps (the P2 arm's law).
+            init => { root.content-preferred = self.preferred-height; }
             changed preferred-height => {
                 root.content-preferred = self.preferred-height;
             }
