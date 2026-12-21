@@ -11,14 +11,13 @@
 //!
 //! Stage A pins the CURRENT behavior where it is the sanctioned
 //! grammar; the table's `relation` column names today's mechanism,
-//! never the ruled contract. (The operator has since ruled R-1 —
-//! 2026-12-04, the hybrid — and stage B's chunks re-write the rows
-//! to the ruled relations; until each flip lands, this table stays
-//! the record of what actually runs.)
-//! The behavior halves live in the sibling journeys
-//! (`m3b_overlay_stacking_journeys`); the doc annex lives in
-//! `docs/widget_interactions.org` ("Stacked window-level overlay
-//! hosts", the stage-A record — the law text lands in chunk B4).
+//! never the ruled contract. The operator ruled R-1 (2026-12-04,
+//! the hybrid) and stage B has landed: the table's rows name the
+//! ruled relations. The law text lives in
+//! `docs/widget_interactions.org` ("The overlay stacking law" —
+//! the ruled contract; the stage-A record it supersedes is that
+//! section's provenance). The behavior halves live in the sibling
+//! journeys (`m3b_overlay_stacking_journeys`).
 //!
 //! Structural scanning only (no platform init) — `source_scan`'s
 //! blanked-source matcher, so comments and string literals never
@@ -282,17 +281,6 @@ fn every_window_level_host_mounts_in_the_swept_source_order() {
 ///   of its own: clicks on the parent panel reach it in one click,
 ///   and the parent's underlay/dead space close only the child
 ///   (child-first, C-4(a)).
-/// - `ReAnchored`: the newer host anchors on the older host's
-///   realized panel rect (the #1206 keep-alive) — the newer panel is
-///   disjoint from the older panel by construction (G-2), the newer
-///   UNDERLAY still consumes a raw click aimed at the older panel
-///   (two-click path), and the older panel's affordances act through
-///   the click-equivalence seam.
-/// - `AnchoredInsideOlder`: the newer host anchors at a rect INSIDE
-///   the older host's panel (it must sit there — no re-anchor can
-///   express the need); same two-click consumption shape. (Retired by
-///   M3b B2b: both live instances re-mounted as `NestedChild`; the
-///   vocabulary entry stands until chunk B4's law text retires it.)
 /// - `OrderSanctioned`: the newer host is deliberately mounted after
 ///   the older host's family (#813) so its panel hit-tests above the
 ///   older host's scrim; clicks on the newer panel act, clicks
@@ -307,16 +295,6 @@ fn every_window_level_host_mounts_in_the_swept_source_order() {
 /// - `ExclusiveByAdapter`: an adapter seam closes one host when the
 ///   other opens (the modal-takeover arms) — asserted against the
 ///   adapter source below.
-/// - `ExclusiveByPointerGrammar`: no adapter cross-close exists (the
-///   scans below prove its absence) and neither popover's OWN opener
-///   can run while the other is armed: every opener is a pointer
-///   click at a site OUTSIDE the other host's absorbing area, so the
-///   first host's underlay consumes the second opener's click (the
-///   light-dismiss law) before the second host can arm. Scoped to
-///   the direct opener face: a co-open may still arrive INDIRECTLY,
-///   through a chord-opened host interposed above both (see
-///   `StackedAccepted`; the stage-A quota vs timer-setter instance is
-///   retired by chunk B3's `ExclusiveByAdapter` arms).
 /// - `ExclusiveByMask` (the stage-3 revision's relation): the older
 ///   host's arming key head is a TOTAL mask (`presets.rs`'s masks
 ///   list) — the resolver's visible chain truncates at it
@@ -324,15 +302,6 @@ fn every_window_level_host_mounts_in_the_swept_source_order() {
 ///   resolves while it is armed, and the pointer route is
 ///   underlay-exclusive the same way: no co-open route exists at
 ///   all.
-/// - `StackedAccepted`: a co-open route exists — a chord (Global- or
-///   view-bound) resolving over the older host's chain (the host arms
-///   NO mask, so the chain keeps its tail contexts) — and the later
-///   host's underlay/scrim consumes clicks aimed at the older host's
-///   panel (two-click path) — today's grammar, the R-1 evidence. The
-///   route may also run INTERPOSED through the chord-opened host: the
-///   menu over the armed setter lists the quota row, whose arm re-arms
-///   the row subject for the one dispatch, so the quota arms while
-///   the setter stays.
 ///
 /// Single-host complements recorded by the sweep (not pair rows):
 /// the habit-pause host mounts `on-anchor` (its four light-dismiss
@@ -775,18 +744,14 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
-const RELATION_VOCABULARY: [&str; 11] = [
+const RELATION_VOCABULARY: [&str; 7] = [
     "NestedChild",
-    "ReAnchored",
-    "AnchoredInsideOlder",
     "OrderSanctioned",
     "SharedUnderlay",
     "ExclusiveByFlow",
     "ExclusiveByMountCondition",
     "ExclusiveByAdapter",
     "ExclusiveByMask",
-    "ExclusiveByPointerGrammar",
-    "StackedAccepted",
 ];
 
 #[test]
