@@ -150,11 +150,12 @@ async fn us4_s1_facts_rows_carry_key_value_apply() {
 /// an unpinned sibling stays unlocked; clearing the overrides clears
 /// the flag (the escape column), on a second read over the same file.
 ///
-/// The second pin deliberately rides the `[sync]` table (its timeout
-/// fields always serialize): a section whose whole table skips at its
-/// default (`web`/`ipc`) diffs as the collapsed parent key, so those
-/// rows' flags read false when the file lacks the table — the shared
-/// env truth's granularity, not this projection's (#1887).
+/// The second pin rides the `[sync]` table (its timeout fields always
+/// serialize), adding a second section to the pin set. The
+/// whole-table-skipped sections (`web`/`ipc`) used to diff as the
+/// collapsed parent key and hid their rows' flags — repaired per key
+/// in the shared producer (#1887) and pinned on a table-less section
+/// by US-4/S8 below.
 #[tokio::test]
 async fn us4_s2_env_overridden_row_carries_the_env_flag() {
     let _env = taskboard_env_lock();
@@ -204,6 +205,40 @@ async fn us4_s2_env_overridden_row_carries_the_env_flag() {
         cleared_mode["value"], "daemon",
         "the effective value follows the file layer back to its default"
     );
+}
+
+/// US-4/S8 (#1887): a pin on a whole-table-skipped section's key
+/// registers PER KEY — the `web.refresh_secs` row carries the flag
+/// (and the `web.enabled` deviation the table-presence artifact
+/// honestly reports), where the collapsed parent key used to hide
+/// both.
+#[tokio::test]
+async fn us4_s8_a_web_pin_registers_per_key_on_a_tableless_section() {
+    let _env = taskboard_env_lock();
+    let dir = tempdir();
+    let (_config, config_path) = disk_config(dir.path(), "us4s8.db");
+    let pinned;
+    {
+        let _web = EnvOverride::set("TASKBOARD_WEB__REFRESH_SECS", "15");
+        let (code, out, _err) = run_facts(&config_path).await;
+        assert_eq!(code, 0);
+        pinned = facts_of(&out);
+    }
+    let refresh = row_of(&pinned, "web.refresh_secs");
+    assert_eq!(refresh["env_locked"], true, "the pin registers per key");
+    assert_eq!(refresh["value"], "15", "the effective value");
+    let enabled = row_of(&pinned, "web.enabled");
+    assert_eq!(
+        enabled["env_locked"], true,
+        "the table-presence deviation is honest too"
+    );
+    assert_eq!(enabled["value"], "true", "the in-table default applied");
+    // The pin dropped: the flags clear (the escape column).
+    let (code, out, _err) = run_facts(&config_path).await;
+    assert_eq!(code, 0);
+    let cleared = facts_of(&out);
+    assert_eq!(row_of(&cleared, "web.refresh_secs")["env_locked"], false);
+    assert_eq!(row_of(&cleared, "web.enabled")["env_locked"], false);
 }
 
 /// US-4/S3: the `--json` lane is exactly one typed line — the global

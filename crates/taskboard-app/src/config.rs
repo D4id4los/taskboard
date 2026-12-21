@@ -2615,7 +2615,40 @@ fn collect_diffs(
         }
         _ => {
             if left != right {
-                keys.insert(path.join("."));
+                // The whole-table-skipped sections' collapse (#1887):
+                // the absent-table default's `skip_serializing_if`
+                // omits the table outright, so a section at its default
+                // on one side diffs as the collapsed parent key
+                // ("web"), which no per-key consumer contains-matches.
+                // Whole-table skips exist only on `AppConfig`'s own
+                // fields, so a depth-1 (object, absent) mismatch is
+                // exactly that class: re-diff against an empty object
+                // so the present side's serialized leaves register per
+                // key. Deeper collapses (`kiosk.rotation`,
+                // `ui.stack_widths`, `ui.window_geometry`,
+                // `ui.keymap.overrides`, `sync.connectors`) are
+                // themselves the fact keys — whole leaves, never
+                // exploded. Sound because every field of every
+                // table-skipped section skips exactly at its
+                // struct-default value, so a serialized leaf is exactly
+                // a deviation from the absent side's default.
+                match (left, right) {
+                    (serde_json::Value::Object(_), serde_json::Value::Null)
+                    | (serde_json::Value::Null, serde_json::Value::Object(_))
+                        if path.len() == 1 =>
+                    {
+                        let empty = serde_json::Value::Object(serde_json::Map::new());
+                        collect_diffs(
+                            if left.is_null() { &empty } else { left },
+                            if right.is_null() { &empty } else { right },
+                            path,
+                            keys,
+                        );
+                    }
+                    _ => {
+                        keys.insert(path.join("."));
+                    }
+                }
             }
         }
     }
@@ -2826,6 +2859,81 @@ mod tests {
                 .map(str::to_owned)
                 .collect::<BTreeSet<_>>(),
             "sorted and deduped by construction"
+        );
+
+        // The whole-table-skipped sections (#1887): the absent-table
+        // default skips the section outright, so a deviating pin used
+        // to collapse to the parent key — it registers per key.
+        let mut env = Dict::new();
+        env.insert(
+            "web".into(),
+            Dict::from([("refresh_secs".into(), 15.into())]).into(),
+        );
+        let keys = diff_keys(&file_only(), &effective_with(env));
+        assert_eq!(
+            keys,
+            ["web.enabled", "web.refresh_secs"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<BTreeSet<_>>(),
+            "the collapsed web section registers per key (the enabled \
+             deviation is the table-presence artifact, honestly reported)"
+        );
+
+        let mut env = Dict::new();
+        env.insert(
+            "ipc".into(),
+            Dict::from([("enabled".into(), false.into())]).into(),
+        );
+        let keys = diff_keys(&file_only(), &effective_with(env));
+        assert_eq!(
+            keys,
+            ["ipc.enabled".to_owned()].into_iter().collect(),
+            "the collapsed ipc section registers per key"
+        );
+
+        // A pin whose value equals the file layer's is not a diff (the
+        // pinned contract above, held for the collapsed class too;
+        // #2147 owns the presence-vs-deviation semantics question).
+        let mut env = Dict::new();
+        env.insert(
+            "web".into(),
+            Dict::from([("enabled".into(), false.into())]).into(),
+        );
+        let keys = diff_keys(&file_only(), &effective_with(env));
+        assert!(
+            keys.is_empty(),
+            "a value-equal pin over the skipped table is not a diff: {keys:?}"
+        );
+    }
+
+    /// A pin that returns a whole-table-skipped section to its default,
+    /// over a file whose table is non-default, reports the FILE side's
+    /// deviating leaves — the (present, absent) mirror of the truth
+    /// table's collapse rows (#1887).
+    #[test]
+    fn a_pin_back_to_the_default_reports_the_file_side_leaves() {
+        let seed = format!("{DIFF_SEED}[web]\nenabled = true\n");
+        let file = AppConfig::decode_file_only_str(&seed).expect("the file decodes");
+        let mut env = Dict::new();
+        env.insert(
+            "web".into(),
+            Dict::from([("enabled".into(), false.into())]).into(),
+        );
+        let mut effective: AppConfig = Figment::from(Serialized::defaults(AppConfig::default()))
+            .merge(Toml::string(&seed))
+            .merge(Serialized::defaults(env))
+            .extract()
+            .expect("the injected chain decodes");
+        if effective.storage.db_path.is_none() {
+            effective.storage.db_path = default_db_path();
+        }
+        let keys = diff_keys(&file, &effective);
+        assert_eq!(
+            keys,
+            ["web.enabled".to_owned()]
+                .into_iter()
+                .collect::<BTreeSet<_>>()
         );
     }
 
