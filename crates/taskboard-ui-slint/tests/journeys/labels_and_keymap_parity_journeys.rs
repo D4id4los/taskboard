@@ -3,8 +3,8 @@
 //! Importance/priority/urgency pickers and dropdowns, label manage/create/edit/delete/color, board color, board-select flyout, and keymap parity shortcut journeys.
 
 use crate::journeys_support::{
-    bar_facts, keyboard, label_journey_mount, label_journey_state, press_preset, state_board,
-    today_section_counts,
+    bar_facts, keyboard, label_journey_mount, label_journey_state, model_snapshot, press_preset,
+    right_click_by_label, state_board, today_section_counts,
 };
 use crate::support;
 use chrono::TimeDelta;
@@ -920,6 +920,48 @@ fn us6_s2_today_row_menu_and_preset_key_recommit() {
             );
         },
     );
+}
+
+/// The raw right-click face (#2092): a raw right-button press at a
+/// today `TaskCard`'s realized point opens the row's context menu —
+/// the ROUTING pin beside the seam twin above. `right_click_by_label`'s
+/// `point_of` idiom records the point before any overlay mounts; the
+/// menu-mount bit and the root level are the same typed reads the
+/// board twin asserts, and one action-id membership fact
+/// (`model_snapshot`) pins WHICH menu routed — a root-level
+/// `menu_open` bit alone cannot tell the row's context menu from any
+/// other root-level menu. The menu's full contents stay the seam
+/// journeys' pinned domain.
+#[test]
+fn the_raw_right_click_opens_the_today_row_context_menu() {
+    let (_fixture, mut state) = fixture::journey_state();
+    // Fixture hygiene (the walk fixtures' `entries.clear()` idiom):
+    // `journey_state`'s DR-5/4 substrate holds an OPEN tracking entry
+    // on task-1, and the tracked-today strip row it mounts shares the
+    // card's a11y label while owning no context menu (it is a
+    // PressableRow, not a TaskCard). The journey addresses the TASK
+    // CARD, so the strip seed is cleared before the mount — the
+    // label's first candidate is then the card's own surface.
+    state.tracking.entries.clear();
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        right_click_by_label(&mut *harness, "task-1");
+        assert!(
+            keyboard(&*harness).get_menu_open(),
+            "the raw right-click at the row's point opens the context menu"
+        );
+        assert_eq!(
+            keyboard(&*harness).get_menu_active_group(),
+            -1,
+            "the menu opens at root level"
+        );
+        assert!(
+            model_snapshot(&*harness)
+                .iter()
+                .any(|id| id == "task.due-today"),
+            "the opened menu is the row's own context menu"
+        );
+    });
 }
 
 // ---- keymap parity (ux-r8 chunk 1; keymap-parity plan §4) --------------

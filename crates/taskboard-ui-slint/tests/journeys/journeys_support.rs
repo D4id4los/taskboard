@@ -141,6 +141,36 @@ pub(crate) fn click_field_centre(harness: &mut Harness, label: &str) {
     harness.driver.advance_time(0);
 }
 
+/// The recorded point of a labelled element's clickable surface (the
+/// accessible-button match when a container shares the label),
+/// captured BEFORE a newer host mount can cover it — never
+/// element-query under a mounted overlay (#1023) — and after the
+/// settle pass (the fresh-mount layout delivery: a clock tick plus a
+/// parked hover, the menu-shell probe's recorded idiom).
+pub(crate) fn point_of(harness: &mut Harness, label: &str) -> (f32, f32) {
+    harness.driver.advance_time(0);
+    harness.driver.hover_at(1.0, 99_999.0);
+    harness.driver.advance_time(0);
+    let candidates = harness.driver.find_all_by_label(label);
+    let element = candidates
+        .iter()
+        .find(|e| e.is_accessible_button())
+        .or_else(|| candidates.first())
+        .unwrap_or_else(|| panic!("the element {label:?} is mounted"));
+    support::driver::centre(element)
+}
+
+/// The raw right-button click at a labelled element's recorded point
+/// (the right-route twin of the left-route helpers above): `point_of`
+/// captures the point, the raw `right_click_at` delivers the real
+/// right-button identity the widget's pointer arm reads (#2092), and
+/// the settle pass delivers the menu mount.
+pub(crate) fn right_click_by_label(harness: &mut Harness, label: &str) {
+    let (x, y) = point_of(harness, label);
+    harness.driver.right_click_at(x, y);
+    harness.driver.advance_time(0);
+}
+
 /// The appended legs' view read (the earlier journeys' local helper
 /// duplicated once for the chunk-10 block).
 pub(crate) fn current_view(harness: &Harness) -> View {

@@ -23,8 +23,8 @@
 use crate::board_drag_and_timers_journeys::{click_popover_label, click_popover_segment};
 use crate::habit_surface_journeys::{us7_habit_row_index, us7_open_palette};
 use crate::journeys_support::{
-    click_field_centre, local_midnight, open_setter, press_preset, state_habit, tab_to, walk_open,
-    window_end_utc,
+    click_field_centre, local_midnight, open_setter, point_of, press_preset, state_habit, tab_to,
+    walk_open, window_end_utc,
 };
 use crate::support;
 use slint::ComponentHandle as _;
@@ -35,25 +35,6 @@ use support::harness::Harness;
 
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::keymap::Preset;
-
-/// The recorded point of a labelled element's clickable surface (the
-/// accessible-button match when a container shares the label),
-/// captured BEFORE a newer host mount can cover it — never
-/// element-query under a mounted overlay (#1023) — and after the
-/// settle pass (the fresh-mount layout delivery: a clock tick plus a
-/// parked hover, the menu-shell probe's recorded idiom).
-fn point_of(harness: &mut Harness, label: &str) -> (f32, f32) {
-    harness.driver.advance_time(0);
-    harness.driver.hover_at(1.0, 99_999.0);
-    harness.driver.advance_time(0);
-    let candidates = harness.driver.find_all_by_label(label);
-    let element = candidates
-        .iter()
-        .find(|e| e.is_accessible_button())
-        .or_else(|| candidates.first())
-        .unwrap_or_else(|| panic!("the element {label:?} is mounted"));
-    support::driver::centre(element)
-}
 
 /// The `KeyboardState` menu mount bit (the `us4_s2` chord legs' read).
 fn menu_open(harness: &Harness) -> bool {
