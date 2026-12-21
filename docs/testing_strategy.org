@@ -792,11 +792,12 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
     notes, each observed live (the #1942 comment): a suite that
     compiled a mutant fails with phantom compile errors — =git restore
     <mutated file>= and re-run; a timeout-killed in-place shard leaves
-    the LAST mutant in the tree — restore-and-warn (automated audits
-    proposed: #2126); a proptest failure under a caught mutant writes
+    the LAST mutant in the tree — restore-and-warn (automated:
+    =scripts/mutants-gate.sh= reports it post-run, report-only,
+    #2126); a proptest failure under a caught mutant writes
     =proptest-regressions/<mod>.txt= — verify the case passes on the
     clean tree, delete the file (regression files gain only genuinely
-    discovered cases; automated audit: #2126).
+    discovered cases; automated the same way, #2126).
   - *Shard spellings (#1934):* the fast house mode =--in-place= is
     single-threaded — for sub-hour slices use =--shard k/n --output
     <dir>=, and pair the test phase with =--test-tool nextest=: the
@@ -808,7 +809,10 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
     CARGO_TARGET_DIR torn — the next suite run in that dir fails on
     unrelated tests (observed: a stale-order assertion); wipe the
     target dir (or at minimum =debug/incremental= plus the package's
-    fingerprints) after any killed mutants run.
+    fingerprints) after any killed mutants run. The mutants gate
+    audits the tree after an in-place run (#2126), but a gate itself
+    killed by an external =timeout= dies before the audits — recover
+    by hand per the recovery notes above (#2144).
   - *Accept-list line carries (#2055):* after a stage-3 review opens
     the PR and BEFORE it lands, the DISPATCHER carries
     =scripts/mutation-accepted.txt= rows whose files the chunk

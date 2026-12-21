@@ -16,7 +16,13 @@
 #      cargo-mutants-*-*.tmp scratch dirs — report-only (a non-fatal
 #      WARNING: the dirs cannot be attributed to this run vs a
 #      concurrent one, and removal is only safe once no mutants
-#      process is live).
+#      process is live);
+#   3. for `--in-place` runs (#2126), snapshots `git status --porcelain`
+#      before the run and compares after — a mutant left in the tree by
+#      a killed shard and proptest-regressions files written under
+#      caught mutants are REPORTED (report-only: findings never change
+#      the exit status, nothing is restored or deleted; a gate killed
+#      by an external `timeout` dies before any audit, #2144).
 #
 # Usage:
 #   scripts/mutants-gate.sh <cargo-mutants args…>
@@ -42,6 +48,10 @@ env:   MEMORY_GATE_MIN_AVAIL_MIB / MEMORY_GATE_TIMEOUT / MEMORY_GATE_POLL
        (see scripts/memory-gate.sh)
 in-place shards: `--in-place` forbids `--jobs`, and no other cargo
        command may run in this worktree while one runs (#1942)
+post-run for --in-place: the gate also audits the tree — a mutant
+       left in the tree and proptest-regressions files written under
+       caught mutants are reported (report-only; exit status preserved)
+       (#2126)
 EOF
 }
 
@@ -52,6 +62,43 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] || [[ "$#" -eq 0 ]]; then
 fi
 
 gate_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# In-place tree audit (#2126, report-only — see the header): gated on
+# the exact `--in-place` token (a copy-mode run never writes the source
+# tree). The snapshot is taken BEFORE the run so the post-run compare
+# can exclude pre-existing dirt — an entry byte-equal to a pre-run
+# entry is the agent's own WIP and is never flagged. The snapshot files
+# are minted under ${TMPDIR:-/tmp} — never inside the audited tree,
+# where they would be dirt the audit has to excuse and litter a killed
+# gate would leave behind. The toplevel is resolved once here and
+# reused post-run. Audit-machinery failure degrades to a WARNING; it
+# never fails the run (a broken audit must not turn a real mutants
+# verdict into a gate failure).
+in_place=0
+for arg in "$@"; do
+  if [[ "$arg" == "--in-place" ]]; then
+    in_place=1
+    break
+  fi
+done
+
+snap_pre=""
+snap_post=""
+toplevel=""
+if (( in_place )); then
+  trap '[[ -z "$snap_pre" ]] || rm -f -- "$snap_pre"; [[ -z "$snap_post" ]] || rm -f -- "$snap_post"' EXIT
+  if ! toplevel="$(git rev-parse --show-toplevel 2>/dev/null)"; then
+    echo "mutants-gate: in-place tree audit skipped (not a git worktree)" >&2
+    in_place=0
+  elif ! snap_pre="$(mktemp "${TMPDIR:-/tmp}/mutants-gate-audit-pre.XXXXXX")" \
+    || ! snap_post="$(mktemp "${TMPDIR:-/tmp}/mutants-gate-audit-post.XXXXXX")"; then
+    echo "mutants-gate: WARNING — in-place tree audit disabled (mktemp failed)" >&2
+    in_place=0
+  elif ! git -C "$toplevel" status --porcelain=v1 --untracked-files=all >"$snap_pre"; then
+    echo "mutants-gate: WARNING — in-place tree audit disabled (pre-run git status failed)" >&2
+    in_place=0
+  fi
+fi
 
 # Preflight never exec-fails the run below the floor silently: a nonzero
 # preflight exit means the box was starved — surface it as such (the
@@ -67,6 +114,52 @@ if (( ${#leftovers[@]} > 0 )); then
   echo "mutants-gate: WARNING — leftover cargo-mutants scratch on host /tmp (tmpfs; the #1043 leak shape):" >&2
   printf '  %s\n' "${leftovers[@]}" >&2
   echo "  (report-only: these may belong to a concurrent run — remove by hand once no mutants process is live)" >&2
+fi
+
+# Post-run in-place tree audit (#2126, report-only — see the header).
+# New entries (absent from the pre-run snapshot) are classified by path:
+# proptest-regressions/ → AUDIT-REGRESSION (a proptest failure under a
+# caught mutant writes the discovered seed into the tree), everything
+# else → AUDIT-DIRT (the #1942 killed-shard residue: a killed shard
+# leaves the LAST mutant swapped into the tree). cargo-mutants never
+# renames files, so the simple path suffix on the porcelain entry
+# covers every realistic finding; a rename-shaped entry would still be
+# flagged (as DIRT).
+if (( in_place )); then
+  if ! git -C "$toplevel" status --porcelain=v1 --untracked-files=all >"$snap_post"; then
+    echo "mutants-gate: WARNING — in-place post-run tree audit skipped (git status failed)" >&2
+  else
+    dirt_out=""
+    reg_out=""
+    dirt_n=0
+    reg_n=0
+    while IFS= read -r entry; do
+      [[ -n "$entry" ]] || continue
+      if grep -Fxq -- "$entry" "$snap_pre"; then
+        continue # byte-equal pre-run entry: the agent's own WIP
+      fi
+      if [[ "${entry:3}" == *proptest-regressions/* ]]; then
+        reg_out+="mutants-gate: AUDIT-REGRESSION $entry"$'\n'
+        reg_n=$((reg_n + 1))
+      else
+        dirt_out+="mutants-gate: AUDIT-DIRT $entry"$'\n'
+        dirt_n=$((dirt_n + 1))
+      fi
+    done <"$snap_post"
+    if (( dirt_n > 0 )); then
+      echo "mutants-gate: WARNING — worktree dirt after an in-place run (the #1942 killed-shard shape):" >&2
+      printf '%s' "$dirt_out" >&2
+      echo "  (report-only: tracked files → git restore <file>, untracked files → delete — after confirming they are not your own edits; fix or restore before the next cargo command in this worktree)" >&2
+    fi
+    if (( reg_n > 0 )); then
+      echo "mutants-gate: WARNING — new proptest-regressions files after an in-place run (a caught mutant's proptest failure writes its seed here):" >&2
+      printf '%s' "$reg_out" >&2
+      echo "  (report-only: verify the case passes on the clean tree, then delete the file — regression files gain only genuinely discovered cases)" >&2
+    fi
+    if (( dirt_n == 0 && reg_n == 0 )); then
+      echo "mutants-gate: in-place post-run tree audit: clean" >&2
+    fi
+  fi
 fi
 
 exit "$status"

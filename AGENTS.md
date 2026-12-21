@@ -531,7 +531,11 @@ A `cargo mutants` run uses `scripts/mutants-gate.sh <args…>` — the
 ONLY sanctioned spelling for mutants (#1650). The wrapper applies the memory gate's `--preflight`
 floor check + TMPDIR redirection (the two-mode law: a long self-capped
 shard never holds the gate lock) and audits `/tmp` for leftover
-`cargo-mutants-*.tmp` scratch afterwards. `scripts/run-quality-gates.sh`
+`cargo-mutants-*.tmp` scratch afterwards. After an `--in-place` run it
+also audits the worktree — a mutant left in the tree by a killed shard
+and `proptest-regressions/` files written under caught mutants are
+reported with their recovery (report-only; the exit status is
+preserved) (#2126). `scripts/run-quality-gates.sh`
 also redirects TMPDIR since #1650, but it is not the mutants spelling —
 its flock would serialize a multi-hour shard against the full suite.
 For scoped local runs on `cargo-mutants` 27.1.0, always pair
