@@ -1214,3 +1214,29 @@ Report: verdict, findings (functional + mandate), what you fixed, PR URL. Never 
 - **Follow-ups that open when this lands**: none new — #2128 waits on
   chunk 4's measurement comment; every other thread this batch touches
   (the #1869 claim, the #1866 consolidation note) is closed in place.
+
+## 14. Measurement (#1899)
+
+Measured on this branch (debug profile, x86_64 Linux dev box, the
+`scheme-D` per-branch target dir, `RUST_MIN_STACK` unset in the
+environment):
+
+- The one-shot `dispatch` future (`zz_throwaway_dispatch_future_size`,
+  constructed without polling, `size_of_val`): **11 776 bytes pre-fix
+  → 9 520 bytes post-fix** (−2 256). The remaining bulk is the
+  delegate futures `dispatch` still holds per delegating arm — the
+  per-family boots now ride the heap too, so the inline-variant set
+  that grew the union is gone.
+- The session `dispatch_line` future (same probe shape, best effort):
+  **5 504 bytes** — untouched by this chunk; recorded on backlog
+  #2128, which owns its fix.
+- The compile-time RED (`§7d`, measured as a throwaway on the fixed
+  tree): reverting the `ReviewCmd::Status` site to the inline spelling
+  fails `cargo check` with `error[E0308]: mismatched types` —
+  "expected `Pin<Box<dyn Future<Output = _> + Send>>`, found `async`
+  block" — the ceiling is a compile error, not a runtime abort.
+- The historical runtime RED (§7d) stays cited, not re-run: the
+  stage-3 comment on #1899 measured the inline revert aborting
+  `one_shot_core_verbs_route_success_end_to_end` with a stack
+  overflow (SIGABRT); boxed, the same test passes (~0.7 s — measured
+  again green on this branch).
