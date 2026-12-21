@@ -177,6 +177,13 @@ jobs:
         # and the --record-verdict non-circular exit contract.
         run: bash scripts/lane-watch.sh --self-test
 
+      - name: Toolchain-Freshness Self-Test
+        # Pins scripts/toolchain-freshness.sh (#2164): the version-token
+        # normalisation (fresh with and without the hash suffix), the
+        # behind verdict, the no-pin quiet exit, and
+        # could-not-check-is-never-behind (exit 2).
+        run: bash scripts/toolchain-freshness.sh --self-test
+
       - name: PR-Watch Fixture Test
         # Pins scripts/pr-watch.sh: the status exit-code contract (green /
         # failed / pending / behind), failed-log excerpts, wait's early

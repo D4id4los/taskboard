@@ -125,8 +125,12 @@ print(verdict, reason)
 PYEOF
 }
 
-fetch_runs() { # fetch_runs <workflow-file> — runs JSON on stdout, or fail
-  "${GH:-gh}" run list --workflow "$1" --limit 15 \
+fetch_runs() { # fetch_runs <workflow-file> — SCHEDULED runs JSON. The
+               # classifier reads only event == "schedule" rows, so fetch
+               # only those: the unfiltered window let main-push runs
+               # crowd a weekly lane's scheduled run out of --limit 15 —
+               # the #1683/#1949/#2160/#2163 false "red stale".
+  "${GH:-gh}" run list --workflow "$1" --event schedule --limit 15 \
     --json event,status,conclusion,createdAt,updatedAt
 }
 
@@ -215,19 +219,25 @@ self_test() {
   cat >"$tmp/fake-gh" <<FAKE
 #!/usr/bin/env bash
 if [[ \${1:-} == auth ]]; then exit 0; fi
-wf=""
+wf="" ev="" lim=""
 for ((i=1; i<=\$#; i++)); do
-  if [[ \${!i} == --workflow ]]; then
-    j=\$((i + 1))
-    wf="\${!j}"
-    break
-  fi
+  case \${!i} in
+    --workflow) j=\$((i + 1)); wf="\${!j}" ;;
+    --event) j=\$((i + 1)); ev="\${!j}" ;;
+    --limit) j=\$((i + 1)); lim="\${!j}" ;;
+  esac
 done
-if [[ -n \$wf && -f "$tmp/wf/\$wf.json" ]]; then
-  cat "$tmp/wf/\$wf.json"
-  exit 0
-fi
-cat "$tmp/fixture.json"
+f="$tmp/fixture.json"
+if [[ -n \$wf && -f "$tmp/wf/\$wf.json" ]]; then f="$tmp/wf/\$wf.json"; fi
+python3 - "\$ev" "\$lim" "\$f" <<'PY'
+import json, sys
+runs = json.load(open(sys.argv[3]))
+if sys.argv[1]:
+    runs = [r for r in runs if r.get("event") == sys.argv[1]]
+if sys.argv[2]:
+    runs = runs[:int(sys.argv[2])]
+print(json.dumps(runs))
+PY
 FAKE
   chmod +x "$tmp/fake-gh"
 
@@ -294,6 +304,27 @@ FAKE
     echo "self-test 15-record-verdict-tool-error-still-fails: PASS"
   else
     echo "self-test 15-record-verdict-tool-error-still-fails: FAIL (api=$code_api bad_json=$code_bad_json)"
+    fails=$((fails + 1))
+  fi
+
+  # 16. #2163: the fetch must be schedule-only — 15 newer push runs
+  # crowding a fresh scheduled run out of the window still read green
+  # fresh because the fetch filters before the window (the fake gh
+  # emulates gh's --event/--limit contract: filter, then truncate).
+  mkdir -p "$tmp/wf"
+  local crow_ts pushes i
+  crow_ts="$(d $((2 * 86400)))"
+  pushes=""
+  for ((i = 1; i <= 15; i++)); do
+    pushes+="$(printf '{"event":"push","status":"completed","conclusion":"success","createdAt":"%s","updatedAt":"%s"},' "$fresh_1d" "$fresh_1d")"
+  done
+  printf '[%s%s]\n' "$pushes" "$(ok "$crow_ts" "$crow_ts")" >"$tmp/wf/benchmark.yml.json"
+  cp "$tmp/green.json" "$tmp/fixture.json"
+  code=0; run_live --record-verdict "$tmp/verdict-crowded.txt" >/dev/null 2>&1 || code=$?
+  if (( code == 0 )) && grep -qx 'benchmark.yml green fresh' "$tmp/verdict-crowded.txt"; then
+    echo "self-test 16-crowded-window-schedule-only-fetch: PASS"
+  else
+    echo "self-test 16-crowded-window-schedule-only-fetch: FAIL (exit=$code row='$(grep '^benchmark\.yml' "$tmp/verdict-crowded.txt" 2>/dev/null || echo none)')"
     fails=$((fails + 1))
   fi
 
