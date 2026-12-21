@@ -12,23 +12,12 @@
 use crate::support;
 
 use support::focus_journey::{JourneyHarness, golden_state_journey};
+use support::harness::text_focus_count;
 
-use slint::ComponentHandle as _;
-use taskboard_ui_slint::EditingFacts;
 use taskboard_ui_slint::View;
 use taskboard_ui_slint::actions::ActionId;
 use taskboard_ui_slint::keymap::Preset;
 use taskboard_ui_slint::keymap::stroke::parse;
-
-/// The `EditingFacts` focus count (the text field's focus seam — the
-/// opener's observable).
-fn text_focus(harness: &JourneyHarness) -> i32 {
-    harness
-        .handle
-        .window()
-        .global::<EditingFacts>()
-        .get_text_focus_count()
-}
 
 /// A detail open over the fixture's first board card, through the
 /// preset's own rows (the shared directional-journey preamble's
@@ -195,11 +184,11 @@ fn the_keyboard_effort_open_focuses_and_never_spuriously_commits() {
         let preset = Preset::Standard;
         let mut harness = JourneyHarness::mount(state, preset);
         open_detail_first_card(&mut harness, preset);
-        let before = text_focus(&harness);
+        let before = text_focus_count(&harness.handle);
         harness.press_preset(preset, ActionId::TaskEffortEdit);
         harness.advance();
         assert!(
-            text_focus(&harness) > before,
+            text_focus_count(&harness.handle) > before,
             "the opener focused the effort field"
         );
 

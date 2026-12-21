@@ -31,7 +31,6 @@ use crate::undo_picker_journeys_support::{PickerHarness, picker_journey};
 use support::driver::JourneyDriver as _;
 use support::fixture;
 
-use slint::ComponentHandle as _;
 use slint::Model as _;
 use taskboard_domain::ids::{BoardId, HabitId, JournalId};
 use taskboard_domain::{
@@ -420,7 +419,7 @@ fn us84_s2_task_view_if_mounts_preserve_control_ladder_and_chords() {
 
         // The mount is focus-silent.
         assert_eq!(
-            text_focus(harness),
+            harness.text_focus_count(),
             0,
             "neither the effort field nor the rule list's custom field steals focus on mount"
         );
@@ -434,7 +433,7 @@ fn us84_s2_task_view_if_mounts_preserve_control_ladder_and_chords() {
             "the title edit arms"
         );
         assert_eq!(
-            text_focus(harness),
+            harness.text_focus_count(),
             1,
             "the title field's autofocus opt-in holds the one focus"
         );
@@ -444,7 +443,7 @@ fn us84_s2_task_view_if_mounts_preserve_control_ladder_and_chords() {
             !harness.handle.window().get_task_model().edit_open,
             "Escape discards the title edit"
         );
-        assert_eq!(text_focus(harness), 0);
+        assert_eq!(harness.text_focus_count(), 0);
         harness.assert_commands(&[]);
 
         // The rule cursor: the vertical arms at row 0, the disarm
@@ -474,7 +473,7 @@ fn us84_s2_task_view_if_mounts_preserve_control_ladder_and_chords() {
             "the chord opens the pause editor"
         );
         assert_eq!(
-            text_focus(harness),
+            harness.text_focus_count(),
             1,
             "the pause field's autofocus opt-in holds the focus"
         );
@@ -505,7 +504,7 @@ fn us84_s2_task_view_if_mounts_preserve_control_ladder_and_chords() {
         harness.driver.advance_time(0);
         assert!(harness.handle.window().get_recur_editor_open());
         assert_eq!(
-            text_focus(harness),
+            harness.text_focus_count(),
             0,
             "none of the multi-field TippedFields steals focus on open"
         );
@@ -524,7 +523,7 @@ fn us84_s2_task_view_if_mounts_preserve_control_ladder_and_chords() {
         harness.driver.advance_time(0);
         assert!(harness.handle.window().get_export_dialog_mounted());
         assert_eq!(
-            text_focus(harness),
+            harness.text_focus_count(),
             0,
             "none of the filter/destination TippedFields steals focus on open"
         );
@@ -533,16 +532,6 @@ fn us84_s2_task_view_if_mounts_preserve_control_ladder_and_chords() {
         assert!(!harness.handle.window().get_export_dialog_mounted());
         harness.assert_commands(&[]);
     });
-}
-
-/// The `EditingFacts` focus count (the text field's focus seam — the
-/// mount posture's observable).
-fn text_focus(harness: &support::harness::Harness) -> i32 {
-    harness
-        .handle
-        .window()
-        .global::<taskboard_ui_slint::EditingFacts>()
-        .get_text_focus_count()
 }
 
 /// The rule list's first row (the projection the cursor's emphasis

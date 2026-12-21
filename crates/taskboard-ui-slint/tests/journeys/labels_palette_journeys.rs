@@ -337,17 +337,6 @@ fn us40_s5_the_host_walk_tracks_the_panel_extent_through_the_form_flip() {
 
 // -- the colour field's typed-keystroke law (#1845) -------------------
 
-/// The colour field's typed focus fact (the m3b twin's
-/// `field_holds_focus` shape, local to this member): the count the
-/// `TextField` publication latch publishes on every landing.
-fn text_focus_count(harness: &Harness) -> i32 {
-    harness
-        .handle
-        .window()
-        .global::<taskboard_ui_slint::EditingFacts>()
-        .get_text_focus_count()
-}
-
 /// The form's pushed draft hex (the colour field's display text — the
 /// typed oracle's data read).
 fn form_colour(harness: &Harness) -> String {
@@ -387,6 +376,7 @@ fn sorted_chars(text: &str) -> Vec<char> {
 /// assertions here are the publication law, disjoint from that extent
 /// law.
 #[test]
+#[allow(clippy::too_many_lines)] // the walk's re-landing ceremony, kept flat
 fn the_labels_colour_field_typed_keystrokes_ride_the_walk_re_landing() {
     let (_fx, state) = fixture::golden_state();
     support::harness::run_journey(state, move |harness: &mut Harness| {
@@ -400,7 +390,11 @@ fn the_labels_colour_field_typed_keystrokes_ride_the_walk_re_landing() {
             (true, 9, 0),
             "the form flip arms the walk at the form extent"
         );
-        assert_eq!(text_focus_count(harness), 0, "the flip lands no text focus");
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the flip lands no text focus"
+        );
         let seed = form_colour(harness);
 
         // The direct landing: stop 1 (the title field), stop 2 (the
@@ -408,12 +402,15 @@ fn the_labels_colour_field_typed_keystrokes_ride_the_walk_re_landing() {
         harness.stroke(stroke::parse("Tab").expect("Tab parses"));
         harness.driver.advance_time(0);
         assert_eq!(mask_facts(&*harness).2, 1, "stop 1 is the title field");
-        assert!(text_focus_count(harness) > 0, "the title landing publishes");
+        assert!(
+            harness.text_focus_count() > 0,
+            "the title landing publishes"
+        );
         harness.stroke(stroke::parse("Tab").expect("Tab parses"));
         harness.driver.advance_time(0);
         assert_eq!(mask_facts(&*harness).2, 2, "stop 2 is the colour field");
         assert!(
-            text_focus_count(harness) > 0,
+            harness.text_focus_count() > 0,
             "the direct landing publishes the count"
         );
         assert_eq!(
@@ -428,7 +425,7 @@ fn the_labels_colour_field_typed_keystrokes_ride_the_walk_re_landing() {
         harness.driver.advance_time(0);
         assert_eq!(mask_facts(&*harness).2, 3, "stop 3 is the SV scope");
         assert_eq!(
-            text_focus_count(harness),
+            harness.text_focus_count(),
             0,
             "the field's loss publishes the decrement"
         );
@@ -440,7 +437,7 @@ fn the_labels_colour_field_typed_keystrokes_ride_the_walk_re_landing() {
             "the hop re-lands the colour field"
         );
         assert!(
-            text_focus_count(harness) > 0,
+            harness.text_focus_count() > 0,
             "the hop re-landing publishes the count"
         );
 
@@ -484,7 +481,7 @@ fn the_labels_colour_field_typed_keystrokes_ride_the_walk_re_landing() {
             "the wrap re-lands the colour field"
         );
         assert!(
-            text_focus_count(harness) > 0,
+            harness.text_focus_count() > 0,
             "the wrap re-landing publishes the count"
         );
 

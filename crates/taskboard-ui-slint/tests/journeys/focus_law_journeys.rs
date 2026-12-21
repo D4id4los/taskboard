@@ -12,6 +12,7 @@
 use crate::support;
 
 use support::focus_journey::{JourneyHarness, golden_state_journey};
+use support::harness::text_focus_count;
 
 use slint::ComponentHandle as _;
 use slint::Model as _;
@@ -33,14 +34,6 @@ fn emphasized_card(harness: &JourneyHarness) -> Option<(usize, usize)> {
         }
     }
     None
-}
-
-fn text_focus(harness: &JourneyHarness) -> i32 {
-    harness
-        .handle
-        .window()
-        .global::<taskboard_ui_slint::EditingFacts>()
-        .get_text_focus_count()
 }
 
 /// The task view's walk-stop fact, read back through the generated
@@ -211,11 +204,14 @@ fn the_text_entry_guards_own_the_directional_keys() {
         open_detail_first_card(&mut harness, preset);
         harness.press_preset(preset, ActionId::TaskTitleEdit);
         harness.advance();
-        assert!(text_focus(&harness) > 0, "the title editor holds focus");
+        assert!(
+            text_focus_count(&harness.handle) > 0,
+            "the title editor holds focus"
+        );
         harness.stroke(parse("Ctrl+n").expect("Ctrl+n"));
         harness.advance();
         assert!(
-            text_focus(&harness) > 0,
+            text_focus_count(&harness.handle) > 0,
             "C-n stays in the field (the guard owns it)"
         );
         assert_eq!(
@@ -233,13 +229,16 @@ fn the_text_entry_guards_own_the_directional_keys() {
         open_detail_first_card(&mut harness, preset);
         harness.press_preset(preset, ActionId::TaskTitleEdit);
         harness.advance();
-        assert!(text_focus(&harness) > 0, "the title editor holds focus");
+        assert!(
+            text_focus_count(&harness.handle) > 0,
+            "the title editor holds focus"
+        );
         harness.stroke(parse("Down").expect("Down"));
         harness.advance();
         harness.stroke(parse("Up").expect("Up"));
         harness.advance();
         assert!(
-            text_focus(&harness) > 0,
+            text_focus_count(&harness.handle) > 0,
             "the arrows stay in the field (the guard owns them)"
         );
         harness.assert_commands(&[]);
