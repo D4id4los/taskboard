@@ -209,6 +209,94 @@ fn us51_s4_capture_escape_and_vanished_board_reset_to_inbox() {
     });
 }
 
+/// US-51/S5 (#2114): the capture commit-and-continue repaints the
+/// field empty — the committed thought stops masquerading as a pending
+/// draft, so the next keystroke captures only the new text (the
+/// duplicate-capture hazard's paint half; the model half of the
+/// keep-open+clear is pinned by
+/// `commit_capture_to_routes_target_board_and_keeps_capture_open`).
+#[test]
+fn us51_s5_capture_commit_repaints_the_field_empty() {
+    let (state, _board_a, board_b, board_b_idx) = crate::journeys_support::two_board_state_pinned();
+    support::harness::run_journey_no_escape_with_settings(state, pinned_settings(), move |h| {
+        h.driver.advance_time(0);
+        h.handle.dispatch_action(ActionId::CaptureQuick);
+        h.driver.advance_time(0);
+        assert!(h.handle.window().get_capture_open());
+        let field = h
+            .driver
+            .find_by_label("Capture")
+            .filter(support::driver::Element::is_text_input)
+            .expect("the capture field is addressable");
+        // The fresh-open mount face (site 1's latent face, pinned):
+        assert_eq!(
+            field.value().as_deref(),
+            Some(""),
+            "a fresh capture paints empty"
+        );
+
+        h.handle.window().invoke_capture_target_picked(board_b_idx);
+        let (x, y) = support::driver::centre(&field);
+        h.driver.click_at(x, y);
+        h.driver.advance_time(0);
+        h.type_text("buy milk");
+        h.driver.advance_time(0);
+        assert_eq!(
+            field.value().as_deref(),
+            Some("buy milk"),
+            "the typed draft paints"
+        );
+
+        h.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        h.driver.advance_time(0);
+        match h.engine.drain().as_slice() {
+            [
+                StateCommand::CaptureTask {
+                    title,
+                    board: Some(target),
+                },
+            ] => {
+                assert_eq!(title.as_str(), "buy milk");
+                assert_eq!(*target, board_b);
+            }
+            other => panic!("the first commit routed one capture, got {other:?}"),
+        }
+        assert!(
+            h.handle.window().get_capture_open(),
+            "the commit keeps the overlay open"
+        );
+
+        // THE FACE: the model cleared; the field must follow.
+        assert_eq!(
+            field.value().as_deref(),
+            Some(""),
+            "the commit-and-continue repaints the field empty"
+        );
+
+        // The hazard's typed fact: the next capture carries only the
+        // new text.
+        h.type_text("x");
+        h.driver.advance_time(0);
+        h.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        h.driver.advance_time(0);
+        match h.engine.drain().as_slice() {
+            [
+                StateCommand::CaptureTask {
+                    title,
+                    board: Some(_),
+                },
+            ] => {
+                assert_eq!(
+                    title.as_str(),
+                    "x",
+                    "the second commit captures only the new text"
+                );
+            }
+            other => panic!("the second commit routed one capture, got {other:?}"),
+        }
+    });
+}
+
 #[test]
 fn us52_s1_habit_create_single_board_hides_picker_and_uses_d4_default() {
     let (_fx, state) = fixture::journey_state_at(fixture::PINNED_NOW);

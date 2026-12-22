@@ -3392,6 +3392,111 @@ fn us4_s2_the_remaining_global_openers_close_the_armed_vm_modal() {
     });
 }
 
+/// Arms the enabled-focus settings onto a journey state (the
+/// `us4_s2` fixture staging, parameterized for the #2114 focus-note
+/// leg — the duplication gate's helper): the focus overlay mounts
+/// live only over enabled focus settings (the batch3b fixture's gate
+/// — `models.rs` mirrors the flow live only when the timing exists).
+fn with_enabled_focus(
+    mut state: taskboard_domain::AppState,
+    timing: taskboard_domain::focus::FocusTiming,
+) -> taskboard_domain::AppState {
+    state.settings = taskboard_domain::SettingsSnapshot {
+        focus_enabled: true,
+        focus: Some(timing),
+        ..taskboard_domain::SettingsSnapshot::default()
+    };
+    state
+}
+
+/// (#2114, site 2): the focus note's rapid-fire commit repaints the
+/// field empty — the accept seam clears the shared buffer and KEEPS
+/// the overlay open, and the painted note must follow the clear (the
+/// duplicate-capture hazard: the next keystroke re-captures the first
+/// note verbatim). The typing is the real pointer path (the painted
+/// buffer is the user's), but the commit is driven through the
+/// window's accept seam: the focus-mode grammar owns Return
+/// (`MenuInvoke` — the switcher's start stroke, `keymap/presets.rs`),
+/// so a Return never reaches the note field's `accepted` while the
+/// overlay holds — the same journey idiom as the capture commits'
+/// `invoke_capture_accepted` (the model half of the funnel is the
+/// seam's own).
+#[test]
+fn the_focus_note_commit_repaints_the_field_empty() {
+    let (_fx, state) = fixture::journey_state();
+    let timing = taskboard_domain::focus::FocusTiming::try_new(
+        chrono::TimeDelta::minutes(25),
+        chrono::TimeDelta::minutes(5),
+        chrono::TimeDelta::minutes(15),
+        4,
+    )
+    .expect("positive timings");
+    let state = with_enabled_focus(state, timing);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::FocusModeToggle);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_focus_overlay_open());
+
+        let field = harness
+            .driver
+            .find_by_label("Note")
+            .filter(support::driver::Element::is_text_input)
+            .expect("the focus note field is addressable");
+        assert_eq!(
+            field.value().as_deref(),
+            Some(""),
+            "a fresh note paints empty"
+        );
+
+        let (x, y) = support::driver::centre(&field);
+        harness.driver.click_at(x, y);
+        harness.driver.advance_time(0);
+        harness.type_text("buy milk");
+        harness.driver.advance_time(0);
+        assert_eq!(
+            field.value().as_deref(),
+            Some("buy milk"),
+            "the typed draft paints"
+        );
+
+        harness.handle.window().invoke_focus_note_accepted();
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [taskboard_domain::StateCommand::CaptureTask { title, board: None }] => {
+                assert_eq!(title.as_str(), "buy milk");
+            }
+            other => panic!("the note commit routed one inbox capture, got {other:?}"),
+        }
+        assert!(
+            harness.handle.window().get_focus_overlay_open(),
+            "the commit keeps the overlay open"
+        );
+
+        // THE FACE: the seam cleared the buffer; the field must follow.
+        assert_eq!(
+            field.value().as_deref(),
+            Some(""),
+            "the note commit repaints the field empty"
+        );
+
+        harness.type_text("x");
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_focus_note_accepted();
+        harness.driver.advance_time(0);
+        match harness.engine.drain().as_slice() {
+            [taskboard_domain::StateCommand::CaptureTask { title, board: None }] => {
+                assert_eq!(
+                    title.as_str(),
+                    "x",
+                    "the second commit captures only the new note"
+                );
+            }
+            other => panic!("the second commit routed one capture, got {other:?}"),
+        }
+    });
+}
+
 /// The `us4_s4` legs' flyout arming: the target-free `BoardSelect`
 /// dispatch (`router.rs`'s `OpenBoardBarFlyout` route — the `press`
 /// binding is Board-scoped) arms the request-driven switcher flyout

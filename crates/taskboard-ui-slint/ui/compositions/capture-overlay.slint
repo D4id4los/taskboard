@@ -11,8 +11,12 @@ import { Dropdown, DropdownConsumer, DropdownRow } from "../widgets/dropdown.sli
 import { MaskWalkFacts } from "../mask-walk-facts.slint";
 
 export component CaptureOverlay inherits Rectangle {
-    // The buffer mirror seeds the field at init (the rename-field
-    // rule); commits route through `accepted`.
+    // The buffer mirror is the field's paint channel (the #2118
+    // mirror law): the mount seed paints the staged buffer, and every
+    // post-mount mirror move re-seeds the field through the widget's
+    // `changed initial-text` handler — the commit-clear repaints,
+    // while the seams' verbatim echoes are equal-value no-ops that
+    // never disturb the caret. Commits route through `accepted`.
     in property <string> initial-text;
     in property <[DropdownRow]> target-rows: [];
     in property <int> target-index: 0;
@@ -41,7 +45,7 @@ export component CaptureOverlay inherits Rectangle {
         capture-field := TextField {
             placeholder: "Capture a thought…";
             label: "Capture";
-            text: root.initial-text;
+            initial-text: root.initial-text;
             edited(text) => root.capture-edited(text);
             accepted() => root.capture_accepted();
         }

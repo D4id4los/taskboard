@@ -532,7 +532,7 @@ export component ReviewView inherits FocusScope {
                             reflection-text-field := TextField {
                                 horizontal-stretch: 1;
                                 label: "Journal entry text (empty = clear)";
-                                text: root.reflection-editor-text-echo;
+                                initial-text: root.reflection-editor-text-echo;
                                 autofocus: false;
                                 edited(text) => { root.reflection-editor-text-edited(text); }
                             }

@@ -580,12 +580,23 @@ pub(in crate::adapter) fn install_stack_seams(window: &AppWindow, adapter: &Rc<R
     // (`commit_capture`'s empty-buffer arm closes without commit —
     // the W1 proof-mount's discard-and-close outside click retired);
     // Escape stays the explicit discard seam below.
-    install_seam!(window: window.on_capture_text_edited, adapter: adapter; [bare_mut] // slint: capture-text-edited
-    bind mut (a), args (text), {        a.view_state.set_buffer(text.to_string());
+    install_seam!(window: window.on_capture_text_edited, adapter: adapter; // slint: capture-text-edited
+    bind mut (a, window), args (text), {        a.view_state.set_buffer(text.to_string());
+    // The verbatim mirror echo (#2114): the field's mirror tracks the
+    // buffer synchronously (single-threaded dispatch), so a later
+    // clear arrives as a genuine property move; while typing the
+    // equal-value push is a no-op under the #2118 re-seed law.
+
+        window.set_capture_initial_text(text);
 
     });
     install_seam!(window: window.on_capture_accepted, adapter: adapter; // slint callback: capture-accepted (the Return commit AND the #976 edit-kind outside-click accept, US-1)
     bind mut (a, window), args (), {        let outcomes = a.commit_capture();
+    // The commit-clear as a genuine mirror move (#2114): the explicit
+    // synchronous push fires before the outcomes' pass so the repaint
+    // does not depend on the pass machinery (the four mirror write
+    // points stay uniform).
+    window.set_capture_initial_text("".into());
     a.apply_outcomes(&window, &outcomes);
     a.finish_mutation(&window);
 

@@ -500,6 +500,39 @@ fn the_date_pick_commits_parseable_input_only() {
     });
 }
 
+/// (#2114, site 4 — the pin): the typed pick date paints in the pick
+/// field's buffer. The pick field's model channel is a constant empty
+/// (`models.rs` pushes `date_text: SharedString::new()` every pass),
+/// so the typed path is the only path — this pin holds it while the
+/// sibling sites flip channels.
+#[test]
+fn the_typed_pick_date_paints_in_the_pick_field() {
+    let (_fixture, state, _stack, _inbox_ids) = walk_fixture_state();
+    support::harness::run_journey(state, move |harness| {
+        open_walk(&mut *harness);
+        walk_step(harness, ActionId::ReviewWalkAdvance);
+        for _ in 0..2 {
+            walk_step(harness, ActionId::ReviewInboxKeep);
+        }
+        walk_step(harness, ActionId::ReviewCarryPickDate);
+        let field = harness
+            .driver
+            .find_by_label("Pick a date…")
+            .filter(support::driver::Element::is_text_input)
+            .expect("the pick field is addressable (the TextButton shares the label; the filter disambiguates)");
+        let (x, y) = support::driver::centre(&field);
+        harness.driver.click_at(x, y);
+        harness.driver.advance_time(0);
+        harness.type_text("2030-03-01");
+        harness.driver.advance_time(0);
+        assert_eq!(
+            field.value().as_deref(),
+            Some("2030-03-01"),
+            "the typed date paints in the pick field"
+        );
+    });
+}
+
 /// J14 — Record with two answers: exactly one `RecordReflection` with
 /// the reference's cadence/day/window; after the entry lands in the
 /// published state the card is gone.

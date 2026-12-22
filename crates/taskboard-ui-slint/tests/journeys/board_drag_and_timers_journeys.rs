@@ -1372,6 +1372,39 @@ fn us9_s4_the_staged_delete_confirms_the_tombstone() {
     });
 }
 
+/// US-9/S6 (#2114, site 3): activating a stored journal row paints the
+/// stored text in the editor's field — the a11y value seam reads the
+/// paint; the model half (the echo == the stored row verbatim) is
+/// already pinned by `us9_s2`. The window is sized before the row
+/// activation (the geometry journeys' idiom): the a11y traversal
+/// visits visible items only, so the editor's field below the ledger
+/// must sit inside the window to be addressable.
+#[test]
+fn us9_s6_the_stored_journal_text_paints_in_the_editor_field() {
+    let (_id, state) = journal_ledger_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.driver.set_window_size(1000, 900);
+        harness.press(ActionId::NavPrevView);
+        harness.driver.advance_time(0);
+        harness.press(ActionId::NavPrevView);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        window.invoke_reflection_row_activated(0);
+        harness.driver.advance_time(0);
+        assert!(window.get_reflection_editor_open(), "the editor opened");
+        let field = harness
+            .driver
+            .find_by_label("Journal entry text (empty = clear)")
+            .filter(support::driver::Element::is_text_input)
+            .expect("the editor's text field is addressable");
+        assert_eq!(
+            field.value().as_deref(),
+            Some("steady day"),
+            "the stored text paints in the editor's field"
+        );
+    });
+}
+
 // -- T-14 (#797): the break-rule roster in the timers composition --------
 
 // -- T-14 (#797): the break-rule roster in the timers composition --------

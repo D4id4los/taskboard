@@ -48,7 +48,12 @@ export component FocusOverlay inherits Rectangle {
     // the flow's cursor.
     in property <[FocusRowModel]> rows;
     in property <int> selected-index;
-    // The quick-note buffer mirror (the shared view-state buffer).
+    // The quick-note buffer mirror (the shared view-state buffer):
+    // the field's paint channel under the #2118 mirror law — the
+    // mount seed paints the staged buffer, the accept seam's clear
+    // arrives as a genuine mirror move and repaints, and the seams'
+    // verbatim echoes are equal-value no-ops that never disturb the
+    // caret.
     in property <string> note-initial-text;
     // The session's verbs and the note's commit funnel.
     callback note-edited(string);
@@ -176,7 +181,7 @@ export component FocusOverlay inherits Rectangle {
             vertical-stretch: 0;
             placeholder: "Quick note…";
             label: "Note";
-            text: root.note-initial-text;
+            initial-text: root.note-initial-text;
             edited(text) => root.note-edited(text);
             accepted() => root.note-accepted();
         }
