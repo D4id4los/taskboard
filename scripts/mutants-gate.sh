@@ -23,6 +23,12 @@
 #      caught mutants are REPORTED (report-only: findings never change
 #      the exit status, nothing is restored or deleted; a gate killed
 #      by an external `timeout` dies before any audit, #2144).
+#   4. `--wall-clock SECS -- <args…>` (#2144): caps the INNER cargo
+#      mutants run with `timeout` while THIS gate bash stays alive,
+#      so the post-run audits still fire when the cap hits (exit
+#      124). The external spelling `timeout 900 scripts/mutants-gate.sh
+#      …` signals the gate's exec-chain instead — no gate bash
+#      survives to audit — and is never the sanctioned cap.
 #
 # Usage:
 #   scripts/mutants-gate.sh <cargo-mutants args…>
@@ -44,6 +50,13 @@ usage: scripts/mutants-gate.sh <cargo-mutants args…>
        routes `cargo mutants <args…>` through the memory gate's
        --preflight mode (floor check + TMPDIR off tmpfs) and audits
        /tmp for leftover cargo-mutants scratch afterwards.
+usage: scripts/mutants-gate.sh --wall-clock SECS -- <cargo-mutants args…>
+       the same, with an inner wall-clock cap: SECS elapsed, the
+       gate's own `timeout` kills the INNER run (TERM, KILL after
+       30s more) while the gate survives to run the post-run
+       audits; gate exit 124 = the cap fired (#2144 — an external
+       `timeout` wrapped around this script bypasses the audits
+       instead: never do that).
 env:   MEMORY_GATE_MIN_AVAIL_MIB / MEMORY_GATE_TIMEOUT / MEMORY_GATE_POLL
        (see scripts/memory-gate.sh)
 in-place shards: `--in-place` forbids `--jobs`, and no other cargo
@@ -59,6 +72,23 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] || [[ "$#" -eq 0 ]]; then
   usage
   [[ "$#" -eq 0 ]] && exit 1
   exit 0
+fi
+
+# The gate's own wall-clock cap (#2144): parsed BEFORE any "$@" scan
+# so the flag never reaches the in-place detector or cargo itself.
+# The mandatory ` -- ` keeps the gate-flag namespace unambiguous.
+wall_secs=""
+if [[ "${1:-}" == "--wall-clock" ]]; then
+  if (( $# < 3 )) || [[ "$3" != "--" ]]; then
+    echo "mutants-gate: --wall-clock requires <secs> and ' -- ' before the cargo-mutants args" >&2
+    exit 2
+  fi
+  if [[ ! "$2" =~ ^[1-9][0-9]*$ ]]; then
+    echo "mutants-gate: --wall-clock wants a positive integer seconds value, got '$2'" >&2
+    exit 2
+  fi
+  wall_secs="$2"
+  shift 3
 fi
 
 gate_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -103,8 +133,17 @@ fi
 # Preflight never exec-fails the run below the floor silently: a nonzero
 # preflight exit means the box was starved — surface it as such (the
 # memory gate already prints the reading).
+# The optional wall-clock cap wraps the INNER run (#2144): timeout
+# sits between the gate bash and cargo mutants inside the exec
+# chain, so a cap hit returns control to THIS bash (exit 124) and
+# the post-run audits below still run — the whole point vs the
+# external `timeout`-around-the-gate spelling.
+inner=(cargo mutants "$@")
+if [[ -n "$wall_secs" ]]; then
+  inner=(timeout --signal=TERM --kill-after=30 "$wall_secs" "${inner[@]}")
+fi
 status=0
-"$gate_dir/memory-gate.sh" --preflight -- cargo mutants "$@" || status=$?
+"$gate_dir/memory-gate.sh" --preflight -- "${inner[@]}" || status=$?
 
 # Post-run leftover audit (#1650, report-only — see the header).
 shopt -s nullglob

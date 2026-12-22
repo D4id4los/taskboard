@@ -24,6 +24,12 @@
 #   5 clean_run_reports_clean
 #   6 copy_mode_no_tree_audit          (pin — audits gated on the token)
 #   7 non_git_cwd_skips_audit
+#   8 wall_clock_cap_hit_still_audits  (#2144: cap kills the INNER run,
+#     gate survives, AUDIT-DIRT still reported, gate exit 124)
+#   9 wall_clock_uncapped_passthrough  (#2144: cap set, not hit — run's
+#     own exit status passes through, audit clean)
+#  10 wall_clock_grammar_errors        (#2144: bad spellings exit 2,
+#     cargo never invoked)
 #
 # Usage: bash tests/scripts/mutants-gate-test.sh   (repo root or anywhere)
 set -euo pipefail
@@ -67,6 +73,9 @@ if [[ -n "${MUTANTS_FAKE_REGRESSION:-}" ]]; then
 fi
 if [[ -n "${MUTANTS_FAKE_APPEND:-}" ]]; then
   printf 'discovered seed\n' >>"$MUTANTS_FAKE_APPEND"
+fi
+if [[ -n "${MUTANTS_FAKE_SLEEP:-}" ]]; then
+  sleep "$MUTANTS_FAKE_SLEEP"
 fi
 exit "${MUTANTS_FAKE_EXIT:-0}"
 FAKE
@@ -234,9 +243,66 @@ if grep -qF 'AUDIT-DIRT' "$scratch/out/c7.stderr" || grep -qF 'AUDIT-REGRESSION'
 fi
 (( fail_count == pre )) && echo "ok $n - $name"
 
+# --- case 8 (#2144): the cap kills the INNER run while the gate
+# survives — the audits still fire and the gate exits 124. The fake
+# dirties the tree, then sleeps well past the cap (the workload the
+# cap exists to bound; the sleep IS the subject under test, not a
+# wait-for-state). RED on the pre-flag gate: `--wall-clock 1` went to
+# cargo, whose fake exited 0 immediately — no dirt, no cap, exit 0.
+n=8
+name=wall_clock_cap_hit_still_audits
+pre="$fail_count"
+repo="$scratch/repo-8"
+new_repo "$repo"
+export MUTANTS_FAKE_DIRTY="src/lib.rs" MUTANTS_FAKE_SLEEP="30" MUTANTS_FAKE_EXIT="0"
+run_gate "$repo" c8 --wall-clock 1 -- --in-place
+unset MUTANTS_FAKE_DIRTY MUTANTS_FAKE_SLEEP MUTANTS_FAKE_EXIT
+expect_status "$n" "$name" "$(cat "$scratch/out/c8.status")" "124"
+grep -Eq '^mutants-gate: AUDIT-DIRT .*src/lib\.rs$' "$scratch/out/c8.stderr" \
+  || fail_case "$n" "$name" "no AUDIT-DIRT line naming src/lib.rs despite the cap"
+(( fail_count == pre )) && echo "ok $n - $name"
+
+# --- case 9 (#2144): cap set but never hit — the run's own exit
+# status passes through (timeout is transparent) and the audit stays
+# part of the contract.
+n=9
+name=wall_clock_uncapped_passthrough
+pre="$fail_count"
+repo="$scratch/repo-9"
+new_repo "$repo"
+export MUTANTS_FAKE_EXIT="7"
+run_gate "$repo" c9 --wall-clock 60 -- --in-place
+unset MUTANTS_FAKE_EXIT
+expect_status "$n" "$name" "$(cat "$scratch/out/c9.status")" "7"
+grep -Fq 'mutants-gate: in-place post-run tree audit: clean' "$scratch/out/c9.stderr" \
+  || fail_case "$n" "$name" "no clean-audit line under an unhit cap"
+(( fail_count == pre )) && echo "ok $n - $name"
+
+# --- case 10 (#2144): bad spellings are gate usage errors (exit 2),
+# never cargo args: missing ' -- ', non-numeric secs, nothing after
+# the value. RED on the pre-flag gate: everything was forwarded to
+# cargo and the gate exited 0.
+n=10
+name=wall_clock_grammar_errors
+pre="$fail_count"
+repo="$scratch/repo-10"
+new_repo "$repo"
+run_gate "$repo" c10a --wall-clock 60 --in-place
+expect_status "$n" "$name missing-separator" "$(cat "$scratch/out/c10a.status")" "2"
+run_gate "$repo" c10b --wall-clock zero -- --in-place
+expect_status "$n" "$name non-numeric" "$(cat "$scratch/out/c10b.status")" "2"
+run_gate "$repo" c10c --wall-clock 60
+expect_status "$n" "$name missing-args" "$(cat "$scratch/out/c10c.status")" "2"
+for tag in c10a c10b c10c; do
+  if grep -Eq "AUDIT-(DIRT|REGRESSION)|tree audit" "$scratch/out/$tag.stderr"; then
+    fail_case "$n" "$name" "$tag: audit machinery ran on a usage error"
+  fi
+done
+(( fail_count == pre )) && echo "ok $n - $name"
+
 if (( fail_count == 0 )); then
-  echo "mutants-gate fixture: 7/7 ok"
+  echo "mutants-gate fixture: 10/10 ok"
 else
-  echo "mutants-gate fixture: $((7 - fail_count))/7 ok" >&2
+  echo "mutants-gate fixture: $((10 - fail_count))/10 ok" >&2
   exit 1
 fi
