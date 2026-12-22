@@ -163,6 +163,10 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <length> button-border-width: probe-button.border-width;
     out property <color> button-border-color: probe-button.border-color;
     out property <color> button-label-color: probe-button.label-color-out;
+    // The label's preferred width (#2204): the min-width law's operand —
+    // the inset pin reads the sizing arithmetic off the mounted widget.
+    out property <length> button-label-preferred-width: probe-button.label-preferred-width-out;
+    out property <length> button-min-width: probe-button.min-width;
     // The CheckBox seams: the out properties (the view-side facts
     // mirroring consumes exactly these) plus the rendered check bit.
     out property <bool> check-focused: probe-check.focused;
@@ -257,6 +261,7 @@ export component WidgetFrameworkProbeWindow inherits Window {
     out property <color> theme-surface-sunken: Theme.surface-sunken;
     out property <color> theme-selection-fill: Theme.selection-fill;
     out property <color> theme-surface-hover: Theme.surface-hover;
+    out property <length> theme-space-2: Theme.space-2;
     out property <length> theme-focus-ring-width: Theme.focus-ring-width;
     out property <length> theme-radius-small: Theme.radius-small;
     out property <color> semantic-focus-ring: Semantic.focus-ring;

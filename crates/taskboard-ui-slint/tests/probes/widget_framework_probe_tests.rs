@@ -2325,3 +2325,48 @@ fn the_compact_posture_is_unchanged() {
         );
     });
 }
+
+/// (#2204): a regular `TextButton`'s min-width carries the horizontal
+/// inset — the always-on rest border (Decision 26.4) must not sit
+/// against the label ink. The pin reads the min-width law off the
+/// `button-min-width` seam (§3b): the absolutely positioned mount
+/// fills the window (§2b clause iii — measured 1024), so realized
+/// width is not the law's oracle; the realized-inset proof is the
+/// golden ledger (§7). The label's preferred width rides
+/// the #1674-style observation seam.
+#[test]
+fn the_content_sized_regular_button_carries_its_horizontal_inset() {
+    run_probe(|window| {
+        advance_probe_clock(0);
+        let inset = 2.0 * window.get_theme_space_2();
+        let label = window.get_button_label_preferred_width();
+        let width = window.get_button_min_width();
+        assert!(
+            width + 0.5 >= label + inset,
+            "the regular button's min-width ({width}) must carry the \
+             horizontal inset ({inset}) over its label ({label})"
+        );
+    });
+}
+
+/// (#2204): the inset is posture-independent — disabling a regular
+/// button (the settings rows' `busy` gates) must not change its
+/// width, or every enable/disable toggle would shift the row. The
+/// pin reads the same `button-min-width` seam; it is a green-
+/// MECHANISM pin: green before the fix, after the fix and through
+/// the bite-proof (the min-width binding carries no `enabled`
+/// term) — never present it as a RED.
+#[test]
+fn the_regular_button_width_does_not_jump_on_disable() {
+    run_probe(|window| {
+        advance_probe_clock(0);
+        let enabled_width = window.get_button_min_width();
+        window.set_probe_button_enabled(false);
+        advance_probe_clock(0);
+        assert_eq!(
+            window.get_button_min_width(),
+            enabled_width,
+            "the disabled regular button keeps the enabled width (no layout jump on toggle)"
+        );
+    });
+}
