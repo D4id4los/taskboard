@@ -388,8 +388,8 @@ pub async fn spawn_engine_with_user_data(
     )
 }
 
-/// Polls `predicate` against the shared state with a (paused-time)
-/// deadline — never a fixed sleep.
+/// Polls `predicate` against the shared state, stepping paused time in
+/// 5 ms `advance` turns under the virtual deadline — never a fixed sleep.
 pub async fn eventually(handle: &EngineHandle, pred: impl Fn(&AppState) -> bool) {
     let deadline = std::time::Duration::from_secs(60);
     tokio::time::timeout(deadline, async {
@@ -397,7 +397,7 @@ pub async fn eventually(handle: &EngineHandle, pred: impl Fn(&AppState) -> bool)
             if pred(&handle.shared_state().load_full()) {
                 return;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            tokio::time::advance(std::time::Duration::from_millis(5)).await;
         }
     })
     .await

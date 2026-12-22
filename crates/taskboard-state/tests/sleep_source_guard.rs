@@ -72,9 +72,6 @@ type Row = (&'static str, &'static str, usize);
 ///   `app/tests/services/files_sync_convergence.rs` tokio 5 — paused-clock waits; chunk 2 (I2) → zero
 ///   `app/tests/services/ipc.rs` tokio 1 — boot-settle poll; chunk 5 (I4)
 ///   `app/tests/services/web_dashboard.rs` tokio 1 — port-close poll; chunk 5 (I4)
-///   `state/tests/common/mod.rs` tokio 1 — the suite-wide eventually helper's yield; chunk 1 (this dispatch) migrates it to advance and drops this row in this chunk's next commit
-///   `state/tests/snapshots.rs` tokio 7 — paused-clock waits; chunk 1 (this dispatch) migrates to advance and drops this row in this chunk's next commit
-///   `state/tests/suite/engine.rs` tokio 7 — paused-clock waits; chunk 1 (this dispatch) migrates to advance and drops this row in this chunk's next commit
 ///   `storage-sqlite/src/connect.rs` tokio 1 — pool-size probe (cfg(test), mutant-world); chunk 3 (`yield_now`) → zero
 ///   `sync-files-nextcloud/tests/common/mod.rs` tokio 1 — the backoff registered forever
 ///   `sync-nextcloud/tests/common/mod.rs` tokio 3 — two chunk-6 polls; the backoff registered forever
@@ -95,9 +92,6 @@ const ROWS: &[Row] = &[
     ("app/tests/services/files_sync_convergence.rs", "tokio", 5),
     ("app/tests/services/ipc.rs", "tokio", 1),
     ("app/tests/services/web_dashboard.rs", "tokio", 1),
-    ("state/tests/common/mod.rs", "tokio", 1),
-    ("state/tests/snapshots.rs", "tokio", 7),
-    ("state/tests/suite/engine.rs", "tokio", 7),
     ("storage-sqlite/src/connect.rs", "tokio", 1),
     ("sync-files-nextcloud/tests/common/mod.rs", "tokio", 1),
     ("sync-nextcloud/tests/common/mod.rs", "tokio", 3),
