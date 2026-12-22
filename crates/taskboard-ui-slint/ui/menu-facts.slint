@@ -73,4 +73,12 @@ export global HabitPauseFacts {
     in-out property <length> anchor-y;
     in-out property <length> anchor-width;
     in-out property <length> anchor-height;
+    // The pause editor's walk extent (#2150, the panel-half conduit):
+    // the editor publishes its declared stop-ladder count here (the
+    // geometry publish's own facts channel) so the window-level
+    // overlay host can bind its `walk-stops` to it — the #2074
+    // lesson: the degenerate host arm must never win the init race.
+    // The default IS the ladder (four stops), so the host's arm()
+    // reads the real extent even on the very first mount tick.
+    in-out property <int> walk-extent: 4;
 }

@@ -1772,6 +1772,16 @@ mod tests {
                     // like `HabitQuota` — while the panel holds, no
                     // key reaches the view beneath it.
                     ContextId::TimerSetter,
+                    // The habit pause editor (#2150, operator ruling
+                    // 2026-12-21 option 1): non-flow modal masking
+                    // like `TimerSetter` — while the editor holds, no
+                    // key reaches the view beneath it.
+                    ContextId::HabitPause,
+                    // The habit create form (#2150, operator ruling
+                    // 2026-12-21 option 1): non-flow modal masking
+                    // like `TimerSetter` — while the form holds, no
+                    // key reaches the view beneath it.
+                    ContextId::HabitCreate,
                     // The full habit editor (#1780): non-flow modal
                     // masking like `HabitHistory` / `HabitQuota`.
                     ContextId::HabitEditor,

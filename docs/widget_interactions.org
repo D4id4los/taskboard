@@ -1133,11 +1133,14 @@ copy is registered and structurally enforced by
    panel holds =property <int> watch-mask-nonce: MaskWalkFacts.nonce;=
    and a =changed watch-mask-nonce= handler gated on
    =MaskWalkFacts.armed=, dispatching
-   =root.grab-mask-control(MaskWalkFacts.focus-index)=. Never a
-   blanket panel-scope re-grab (the degenerate clamp lands every
-   walked Tab on the scope and makes the commit stop unreachable —
-   the #2090 setter fix); never ungated (an unarmed nonce edge steals
-   focus).
+   =root.grab-mask-control(MaskWalkFacts.focus-index)= — or, in the
+   inline-map spelling, mapping =MaskWalkFacts.focus-index= to the
+   stop grabs in the edge's own index branches (no function; the
+   census's law-2 needle for an inline row is the armed-gated
+   opening). Never a blanket panel-scope re-grab (the degenerate
+   clamp lands every walked Tab on the scope and makes the commit
+   stop unreachable — the #2090 setter fix); never ungated (an
+   unarmed nonce edge steals focus).
 3. *Every walk stop publishes its own cursor* — in-element =changed
    focused= or a derived watch proxy writing the =MaskWalkFacts.cursor=
    its focus gain means — so the walk arithmetic reads the control
@@ -1153,9 +1156,14 @@ copy is registered and structurally enforced by
    =function grab-mask-control= definition, or the inline-map shape
    (a component declaring its own =out property <int> watch-extent=
    while carrying a =changed watch-mask-nonce= edge, with the stop
-   map spelled inline). The census reddens on an unregistered copy —
-   judged per component, so a sibling popover in an
-   already-registered file registers too.
+   map spelled inline). One row PER COPY: a component carrying
+   several copies registers one row each (the law checks are per
+   copy), and the exhaustiveness scan counts the copies per
+   component — one extent declaration per copy (law 1), the map
+   functions their own count — against the registered rows per kind,
+   so a second copy cannot ride a registered sibling's row. The
+   census reddens on an unregistered copy — judged per component, so
+   a sibling popover in an already-registered file registers too.
 
 Not the idiom (each with its own pins, deliberately outside the
 census): the generic host clamp (=AnchoredOverlayHost= /

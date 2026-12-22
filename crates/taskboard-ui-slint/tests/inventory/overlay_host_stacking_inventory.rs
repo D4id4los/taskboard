@@ -589,8 +589,10 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          ExclusiveByMask by the #2111 option-B ruling)",
     ),
     // The modality rule's pairwise arms B3 adds (no stage-A row: the
-    // direct openers are pointer-exclusive and neither popover arms a
-    // key mask, so no chord route ran over them).
+    // direct openers are pointer-exclusive; the #2150 option-1
+    // ruling later armed the pause editor's own total mask, so its
+    // chord-route rows below re-verdict ExclusiveByMask — these two
+    // direct-opener rows stay ExclusiveByAdapter).
     (
         "timer-setter",
         "habits-pause",
@@ -613,25 +615,28 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     (
         "habits-pause",
         "menu-host",
-        "ExclusiveByAdapter",
-        "chunk B3: the pause editor arms no key mask (the setter's \
-         shape), so the chord resolves over it — the OpenMenu \
-         takeover's settle disarms it before the menu mounts (the \
-         us4_s2 journey pins both halves)",
+        "ExclusiveByMask",
+        "the #2150 option-1 ruling (2026-12-21): the editor's arming \
+         head HabitPause is a total mask (presets' masks list; \
+         visible_chain truncates to [HabitPause]) — AppMenu's Global \
+         chord never resolves; the pointer route is underlay-exclusive \
+         the same way (the us4_s2 journey pins the inertness)",
     ),
     (
         "habits-pause",
         "undo-picker",
-        "ExclusiveByAdapter",
-        "chunk B3: the same mask-less chord route — the \
-         UndoBranchesOpen takeover's settle disarms the pause editor \
-         (the us4_s2 journey pins both halves)",
+        "ExclusiveByMask",
+        "the same total-mask truncation (the #2150 option-1 ruling) \
+         blocks AppUndoBranches (and AppMenu, so the menu row that \
+         lists the picker never arms over the editor); no route exists",
     ),
     // The B3b remainder (the operator's ruling Q28(a): NO exceptions —
     // every independent overlay opener closes any armed VM modal): the
-    // armed timer-setter and pause editor carry no key mask, so every
-    // other Global-bound opener rides the same route the two rows
-    // above closed — and each of those openers now settles the armed
+    // #2150 option-1 ruling armed the pause editor's own total mask
+    // (its chord-route rows re-verdict ExclusiveByMask below), so on
+    // this tier only the SETTER's rows keep the settle face — every
+    // other Global-bound opener rides the same route the rows above
+    // closed — and each of those openers now settles the armed
     // popover before it arms itself.
     (
         "timer-setter",
@@ -664,11 +669,12 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     (
         "habits-pause",
         "other Global-bound openers (palette, export, flow chords)",
-        "ExclusiveByAdapter",
-        "chunk B3b: the pause editor is mask-less like the setter — \
-         the same five opener arms (palette, export dialog, capture, \
-         focus overlay, review walk) settle it away before mounting \
-         (the us4_s2 journey pins the legs)",
+        "ExclusiveByMask",
+        "the #2150 option-1 ruling: the editor's HabitPause total \
+         mask truncates the chain to the head — the same five Global \
+         openers (palette, export dialog, capture, focus overlay, \
+         review walk) never resolve over the armed editor (the \
+         us4_s2 journey pins the inertness)",
     ),
     // The popover × dialog pairs: Decision 27 (#1825) tabulated the
     // export dialog's settled pair (the B3b family above) and, per
@@ -679,13 +685,11 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     (
         "habits-pause",
         "export-dialog",
-        "ExclusiveByAdapter",
-        "chunk B3b: the dialog's arming arm runs \
-         settle_sibling_popovers before the dialog mounts (the pause \
-         editor is mask-less like the setter; the menu route never \
-         gets there either — the OpenMenu settle has already closed \
-         the pause before the menu that carries the Export row can \
-         mount)",
+        "ExclusiveByMask",
+        "the #2150 option-1 ruling: the HabitPause total mask keeps \
+         the editor exclusive with the dialog (its Global chord never \
+         resolves; the dialog's own arming mask is the newer face — \
+         the pointer route is underlay-exclusive the same way)",
     ),
     (
         "timer-setter",
@@ -705,15 +709,13 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
     (
         "habits-pause",
         "habit-history",
-        "ExclusiveByAdapter",
-        "Decision 28 (#1990): the same settle over the mask-less \
-         pause editor — the armed through-field's autofocus holds \
-         the D20 insert phase (the chain tail drops Today, so the \
-         chord starves there) until focus walks off the fields (the \
-         row's IconButtons are tab stops), the pause's own arming \
-         seam seeds focused_habit so the subject resolves, and the \
-         opener's settle closes the editor before the dialog mounts \
-         (the us4_s3 journey pins the leg)",
+        "ExclusiveByMask",
+        "the #2150 option-1 ruling: the HabitPause total mask \
+         truncates the chain to the head — the Today-bound \
+         Ctrl+Shift+i chord (Decision 28's route) never resolves over \
+         the armed editor, mask or no walk phase (the us4_s3 journey \
+         pins the inertness; the opener's settle stays for the \
+         direct-route faces)",
     ),
     (
         "track-entries-host",
@@ -2138,30 +2140,33 @@ fn the_dialog_arming_heads_are_total_masks_excluding_the_chord_hosts() {
 }
 
 /// The Decision 28 history-dialog rows' basis (#1990, superseding
-/// Decision 27's honest `StackedAccepted` tabulation): the chord route
-/// is live by CHAIN MECHANICS — the pause editor arms no mask (the
-/// setter's shape: keyscope's walk carries no `HabitPause` token and
-/// the masks list names no `HabitPause` context) and the binding is
-/// Today-bound (it rides the plain chain the mask-less popovers
-/// keep). The route resolves; the class is `ExclusiveByAdapter` and
-/// NOT `ExclusiveByMask` because it is the OPENER's settle
-/// (`settle_sibling_popovers` inside `open_habit_history_from_subject`,
-/// whose membership and before-the-mount order the family scan pins)
-/// that forecloses the co-open. The palette's id-exact habit commit
-/// is the dialog's second route (#2006): it settles through
+/// Decision 27's honest `StackedAccepted` tabulation; the PAUSE
+/// half re-pinned by the 2026-12-21 #2150 option-1 ruling): the
+/// chord route over the armed SETTER stays live by CHAIN MECHANICS
+/// (the setter's plain chain — the Decision 28 record, the settle
+/// keeping the direct-route faces), while the pause editor now arms
+/// the `HabitPause` TOTAL mask — keyscope's walk carries the token,
+/// the masks list names the context, `visible_chain` truncates at
+/// it, and the Today-bound binding never resolves over the armed
+/// editor (the route's class over the pause is `ExclusiveByMask`).
+/// The opener's settle (`settle_sibling_popovers` inside
+/// `open_habit_history_from_subject`, whose membership and
+/// before-the-mount order the family scan pins) remains the
+/// foreclosure for the setter face. The palette's id-exact habit
+/// commit is the dialog's second route (#2006): it settles through
 /// `settle_palette_target` and mounts by id, outside this
 /// subject-chain basis.
 #[test]
 fn the_history_chord_route_is_chain_live_and_settled_by_the_opener() {
-    // The pause editor arms no key mask: no scope arm reads it, no
-    // mask context carries it (the setter's half is pinned by
-    // `the_setter_arms_no_key_mask_so_the_global_chords_resolve`).
+    // The pause editor arms its total mask: the scope arm reads the
+    // flag and the masks list names the context (the #2150 option-1
+    // ruling — the setter's half is pinned by
+    // `the_setter_arms_its_total_mask_so_the_global_chords_starve`).
     let keyscope = blanked_rust("keyscope.rs");
-    assert_eq!(
-        count(&keyscope, "HabitPause"),
-        0,
-        "keyscope carries no HabitPause token (the pause editor arms \
-         no masking key head)"
+    assert!(
+        count(&keyscope, "HabitPause") > 0,
+        "keyscope carries the HabitPause token (the pause editor \
+         arms its masking head — the #2150 option-1 ruling)"
     );
     let presets = blanked_rust("keymap/presets.rs");
     let masks_at = presets
@@ -2170,12 +2175,13 @@ fn the_history_chord_route_is_chain_live_and_settled_by_the_opener() {
         .expect("the presets' masks list exists");
     let masks_body = block_after(&presets, masks_at);
     assert!(
-        !presets.text[masks_body.0..masks_body.1].contains("HabitPause"),
-        "the presets' masks list names no HabitPause context"
+        presets.text[masks_body.0..masks_body.1].contains("HabitPause"),
+        "the presets' masks list names the HabitPause context (the \
+         pause editor's arming head is a total mask)"
     );
-    // The history chord rides the plain chain: the binding row is
-    // Today-bound (the view context the mask-less popover's chain
-    // retains while no text field holds the insert phase).
+    // The history chord stays Today-bound (the binding the mask
+    // truncation retires over the armed editor; the setter's plain
+    // chain keeps it live — the Decision 28 route).
     assert!(
         presets
             .text

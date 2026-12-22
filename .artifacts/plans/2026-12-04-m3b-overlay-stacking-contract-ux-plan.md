@@ -339,7 +339,11 @@ B.
     StackedAccepted rows — stage-3 erratum: the rows are the
     mask-less SETTER routes; the habit-quota's own arming head is a
     TOTAL mask whose truncation already blocks the chords, so its
-    rows read ExclusiveByMask and need no settle): Given a mask-less
+    rows read ExclusiveByMask and need no settle. Re-extended
+    2026-12-21 (#2150 option 1): the habit PAUSE EDITOR arms the
+    `HabitPause` total mask the same way — its chord-route rows
+    convert to ExclusiveByMask too; the SETTER's settle rows remain
+    the only mask-less tier): Given a mask-less
     independent popover armed (timer-setter) and the menu or
     undo-picker chord fired, Then the arming effect closes the
     popover before mounting (the takeover trio extended to the VM
@@ -399,7 +403,7 @@ B.
 | Step | Surface & affordance | User action | Dispatches | System response | Escape / failure |
 |---|---|---|---|---|---|
 | US-4/S1 | Timer row popover armed, the quota opener | fire it | the opener's existing seam | the ruled rule (closes-the-other, decided from the adapter code in chunk B3): the armed sibling popover closes; no dead zone exists (pointer grammar already excludes the twins pairwise per the sweep; the adapter cross-close is the structural invariant) | Escape closes the armed popover |
-| US-4/S2 | Timer-setter popover armed (stage-3 erratum: the mask-less route — the habit-quota's total mask already blocks the chords), the menu chord (`Ctrl+Shift+m`) or undo-picker chord (`Ctrl+Shift+e`) | fire the chord | the `OpenMenu` / `UndoBranchesOpen` effect (existing) | re-pinned 2026-12-21 (#2111 option B): the TimerSetter total mask truncates the visible chain to the head — the chords are inert, the popover keeps the keyboard, Escape dismisses it first; journeys `us4_s2_bare_return_over_the_armed_setter_never_opens_the_beneath_editor` / `us4_s2_bare_space_over_the_armed_setter_never_logs_the_beneath_habit` + the amended chord legs (`us4_s2_chord_takeover_closes_armed_vm_modal`, `us4_s3_habit_history_takeover_closes_armed_popovers`, `us4_s5_row_menu_chord_takeover_closes_armed_popovers`) | Escape dismisses the armed popover first |
+| US-4/S2 | Timer-setter popover armed (stage-3 erratum: the mask-less route — the habit-quota's total mask already blocks the chords), the menu chord (`Ctrl+Shift+m`) or undo-picker chord (`Ctrl+Shift+e`) | fire the chord | the `OpenMenu` / `UndoBranchesOpen` effect (existing) | re-pinned 2026-12-21 (#2111 option B): the TimerSetter total mask truncates the visible chain to the head — the chords are inert, the popover keeps the keyboard, Escape dismisses it first. Extended 2026-12-21 (#2150 option 1): the habit PAUSE EDITOR arms the `HabitPause` total mask the same way — the same chords are inert over it, Escape dismisses it first, and the pause chord legs re-pin to the mask face; journeys `us4_s2_bare_return_over_the_armed_setter_never_opens_the_beneath_editor` / `us4_s2_bare_space_over_the_armed_setter_never_logs_the_beneath_habit` / `us4_s2_the_pause_walk_stays_inside_the_editor` / `us4_s2_the_create_walk_stays_inside_the_form` + the amended chord legs (`us4_s2_chord_takeover_closes_armed_vm_modal`, `us4_s3_habit_history_takeover_closes_armed_popovers`, `us4_s5_row_menu_chord_takeover_closes_armed_popovers`) | Escape dismisses the armed popover first |
 
 ### US-5 — the menu fly-out's C-4 face (the P5 delta)
 
