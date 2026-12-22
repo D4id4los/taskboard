@@ -10,9 +10,9 @@
 // single-line caption reference (the wrap witness's baseline).
 
 import { Theme, RoleText, Typography } from "../ui/theme.slint";
-import { TaskView, TaskDetailModel, HabitDetailModel, HabitCaptionFacts } from "../ui/views/task-view.slint";
+import { TaskView, TaskDetailModel, HabitDetailModel, HabitCaptionFacts, RuleListFacts } from "../ui/views/task-view.slint";
 
-export { Theme, HabitCaptionFacts }
+export { Theme, HabitCaptionFacts, RuleListFacts }
 
 export component TaskDetailFitProbe inherits Window {
     in property <TaskDetailModel> task;
@@ -30,6 +30,8 @@ export component TaskDetailFitProbe inherits Window {
     // re-exposed window-side for the Rust reads).
     out property <length> page-height: detail.detail-page-height;
     out property <length> page-content-height: detail.detail-page-content-height;
+    out property <length> rule-list-height: detail.rule-list-height;
+    out property <length> rule-list-content-height: detail.rule-list-content-height;
     out property <length> description-bottom: detail.description-rect-y + detail.description-rect-height;
     // The habit caption-row seams (#1483) ride the exported
     // HabitCaptionFacts global (the rows publish through it).

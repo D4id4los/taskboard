@@ -118,3 +118,17 @@ the detail's verbs, badges and fields are untouched; S-steps that
 assert on-screen presence of below-fold content now assert
 scroll-then-visible. Coverage: no W-row changes; the geometry probe
 T2 is the wiring evidence.
+
+## 6. Journey amendment (2026-12-21, the task-view rule-list-overflow chunk, plan D5)
+
+R-x (2026-12-21, #1884): the task detail's rule list gains the
+workspace's bounded-viewport law (MultiLineEditor viewport class):
+content-sized while fitting, floor-and-cap bound with an internal
+scroll when the window is tighter than the body. New affordance
+locus: an oversized rule list scrolls within the list (wheel/drag);
+the detail page itself stops scrolling when only the rule body
+overflows. Journey impact: no story step changes — the rule verbs,
+presets, clear-all and unmute are untouched; S-steps asserting
+below-fold rule content assert scroll-then-visible within the list.
+Coverage: no W-row changes; the migrated fit-probe arm is the wiring
+evidence.

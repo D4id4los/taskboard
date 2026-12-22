@@ -3,7 +3,7 @@ name = "task-view-0.5-600-700"
 axes = { scale = 0.5, width = 600, height = 700 }
 window = { logical-width = 1200.0, logical-height = 1400.0 }
 reachable = true
-capture = "2026-12-14"
+capture = "2026-12-22"
 
 [[element]]
 id = ""
@@ -51,14 +51,6 @@ label = "No reminder rules to clear"
 role = "Text"
 type = "RoleText"
 rect = { x = 4.000, y = 222.000, w = 572.000, h = 16.000 }
-opacity = 1.000
-
-[[element]]
-id = ""
-label = "Reminders"
-role = "Text"
-type = "RoleText"
-rect = { x = 4.000, y = 197.000, w = 592.000, h = 8.000 }
 opacity = 1.000
 
 [[element]]
@@ -430,6 +422,22 @@ rect = { x = 8.000, y = 459.500, w = 584.000, h = 9.000 }
 opacity = 1.000
 
 [[element]]
+id = "RuleList::body-viewport"
+label = ""
+role = "None"
+type = "Flickable"
+rect = { x = 4.000, y = 205.000, w = 592.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "RuleList::caption-text"
+label = "Reminders"
+role = "Text"
+type = "RoleText"
+rect = { x = 4.000, y = 197.000, w = 592.000, h = 8.000 }
+opacity = 1.000
+
+[[element]]
 id = "RuleList::custom-field"
 label = ""
 role = "None"
@@ -467,6 +475,14 @@ label = ""
 role = "None"
 type = "ActionChip"
 rect = { x = 92.000, y = 205.000, w = 28.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "RuleList::presets-row"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 4.000, y = 205.000, w = 592.000, h = 17.000 }
 opacity = 1.000
 
 [[element]]

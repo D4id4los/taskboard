@@ -91,6 +91,41 @@ fn run_mounted(
     );
 }
 
+/// #1884's pin (the chunk plan §4 T1): at the tight cell the
+/// rule-list's realized rect stays inside the window. RED before the
+/// fix (the uncapped list rendered whole and its bottom crossed the
+/// floor); GREEN under the bounded-viewport law (the list is
+/// floor-and-cap bound through `RuleListFacts`). The probe's
+/// chrome-less `TaskView` makes the window the page viewport, so the
+/// arm sizes the window into the cap-winning band — the viewport sits
+/// strictly between the composition's floor (caption + presets row)
+/// and the full demand, the posture the corpus's tight cell hosts
+/// (there the floor-bound rect reaches into the status-bar band, which
+/// the probe does not render; the plan's literal 450-height window
+/// cannot host that class: the floor-bound rect crosses it). Measured
+/// frame at base-scale 2.0 (rule-less fixture): list-top 443, demand
+/// 160, floor 96 px → window 570 sits mid-band [539, 603) with ±31 px
+/// to the edges, four times the observed cross-machine font swing.
+/// Typed geometry over the view's out seams; no pixel oracles, no
+/// text oracles.
+#[test]
+fn the_rule_list_stays_inside_the_window_at_the_tight_cell() {
+    run_at(2.0, 500.0, 570.0, 0, |window| {
+        let facts = window.global::<RuleListFacts>();
+        let window_height = window
+            .window()
+            .size()
+            .to_logical(window.window().scale_factor())
+            .height;
+        let bottom = facts.get_list_top() + window.get_rule_list_height();
+        assert!(
+            bottom <= window_height,
+            "the rule-list rect must stay inside the window \
+             (bottom {bottom} vs window {window_height})"
+        );
+    });
+}
+
 /// The weekly-habit editor mount (the anchor row's variant gate:
 /// kind 1 mounts the 7-slot weekday strip, the schedule picker rides
 /// `schedule-visible`).
@@ -135,29 +170,34 @@ fn the_description_section_stops_at_its_content_at_a_loose_fit() {
     });
 }
 
-/// The scroll affordance exists exactly when needed: at the tight
-/// fit the page's content extent exceeds the viewport (the page
-/// scrolls); at a loose fit the viewport absorbs and the content
-/// extent stays within it (nothing scrolls).
+/// The scroll affordance exists exactly when needed — at its
+/// content's locus. MIGRATED (#1884, the task-view rule-list-overflow
+/// plan §4 T3): the rule list is now the workspace's
+/// bounded-viewport law (floor-and-cap bound with an inner
+/// Flickable), so the 12 seeded rows' demand moved OFF the page and
+/// INTO the list — the page-level read flips to ~0 at this cell and
+/// asserting it would pin the old uncapped geometry, not the intent.
+/// The same metric-robust floor now reads the demand at its new
+/// locus: the list's content extent minus its realized (capped)
+/// height. The loose arm below is untouched: at a loose fit the page
+/// viewport absorbs and the content extent stays within it (nothing
+/// scrolls).
 #[test]
 fn the_page_scroll_affordance_tracks_the_content_demand() {
     run_at(1.5, 667.0, 600.0, TIGHT_FIT_RULE_ROWS, |window| {
-        let overflow = window.get_page_content_height() - window.get_page_height();
-        // A FLOOR on the overflow, not a boundary-equal pair: the bare
-        // fixture's demand at this cell sits within single-digit px of
-        // the viewport (608 vs 600 on the dev box) — inside the
-        // cross-machine font-metric swing, so the strict `>` read an
-        // exact equality on the CI runner (content == viewport == 600:
-        // a Flickable stretches a non-demanding content to the
-        // viewport). Each seeded rule row is one token-height row plus
-        // its caption (~53 px, Theme token floors — not text
-        // metrics), so twelve rows hold the overflow above 100 px even
-        // under the smallest plausible line height — an order of
-        // magnitude above the observed swing, and the floor keeps the
-        // assertion a fixture-contract, not a boundary read.
+        let overflow = window.get_rule_list_content_height() - window.get_rule_list_height();
+        // A FLOOR on the overflow, not a boundary-equal pair (the
+        // fixture-robustness law this arm has always carried): each
+        // seeded rule row is one token-height row plus its caption
+        // (~53 px, Theme token floors — not text metrics), so twelve
+        // rows hold the demand far above the list's capped viewport
+        // even under the smallest plausible line height — an order of
+        // magnitude above the observed cross-machine font swing, and
+        // the floor keeps the assertion a fixture-contract, not a
+        // boundary read.
         assert!(
             overflow >= TIGHT_FIT_OVERFLOW_FLOOR,
-            "the tight fit demands the page scroll by a metric-robust margin \
+            "the tight fit demands the rule-list scroll by a metric-robust margin \
              (overflow {overflow}, floor {TIGHT_FIT_OVERFLOW_FLOOR})"
         );
     });

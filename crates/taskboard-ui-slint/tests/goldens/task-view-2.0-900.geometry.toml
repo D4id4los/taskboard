@@ -3,7 +3,7 @@ name = "task-view-2.0-900"
 axes = { scale = 2.0, width = 1000, height = 900 }
 window = { logical-width = 500.0, logical-height = 450.0 }
 reachable = true
-capture = "2026-12-14"
+capture = "2026-12-22"
 
 [[element]]
 id = ""
@@ -35,14 +35,6 @@ label = "Labels"
 role = "Text"
 type = "RoleText"
 rect = { x = 16.000, y = 514.000, w = 888.000, h = 64.000 }
-opacity = 1.000
-
-[[element]]
-id = ""
-label = "Reminders"
-role = "Text"
-type = "RoleText"
-rect = { x = 16.000, y = 778.000, w = 968.000, h = 30.000 }
 opacity = 1.000
 
 [[element]]
@@ -430,6 +422,22 @@ rect = { x = 208.000, y = 144.000, w = 672.000, h = 64.000 }
 opacity = 1.000
 
 [[element]]
+id = "RuleList::body-viewport"
+label = ""
+role = "None"
+type = "Flickable"
+rect = { x = 16.000, y = 808.000, w = 968.000, h = 66.000 }
+opacity = 1.000
+
+[[element]]
+id = "RuleList::caption-text"
+label = "Reminders"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 778.000, w = 968.000, h = 30.000 }
+opacity = 1.000
+
+[[element]]
 id = "RuleList::custom-field"
 label = ""
 role = "None"
@@ -554,7 +562,7 @@ id = "TaskView::rule-list"
 label = ""
 role = "None"
 type = "RuleList"
-rect = { x = 16.000, y = 778.000, w = 968.000, h = 160.000 }
+rect = { x = 16.000, y = 778.000, w = 968.000, h = 96.000 }
 opacity = 1.000
 
 [[element]]
