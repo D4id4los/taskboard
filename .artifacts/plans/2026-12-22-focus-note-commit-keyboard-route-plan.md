@@ -78,6 +78,39 @@ No premise was invented; every citation above was opened and read at
 the rebased tip (`c94a24af1`, worktree HEAD `263549278` at read time)
 in this worktree.
 
+### 1b. Premise correction (2026-12-22, measured by stage 2; verified by stage 3 by reading — no probe needed)
+
+The plan's §3 D5 note 1 and §4 R1/R3 originally assumed **the overlay's
+OPEN focuses the stop button** (citing `focus-overlay.slint:34-40`).
+Measured, that citation is a `changed watch-mask-nonce` arm: it fires
+only when the interpret walk's clamp pushes through the mask-focus
+seam (`dispatch_mask_focus`, `interpret.rs:1452-1453` →
+`app-window.slint:2965`), which never happens on open. What actually
+holds focus after `FocusModeToggle` is the overlay's own note field:
+the `TextField` widget's `autofocus: true` default grabs focus in
+`init` (`text-field.slint:180-185`), so
+`EditingFacts.text-focus-count == 1` in BOTH pool states.
+
+**The decided semantics are unchanged** ("Return with NO field focused
+starts the selected row" — D5's letter); only the tests' ARRANGEMENT
+moved: R1/R3 establish the no-field-focus precondition explicitly
+through the markup's own hand-off — `invoke_mask_focus(0)` (the host's
+real `mask-focus` seam, the #1502 `focus_scope` idiom the colour
+journeys use), asserted as a typed fact (`text_focus_count() == 0`).
+R3's first RED run failed on the refuted premise (it asserted
+`text_focus == 0` straight after open — measured 1); the arrangement
+was fixed, production untouched, no `.slint` byte changed. The fact is
+reported on #2239 (comment 7964905093).
+
+**The no-field-focus state is user-reachable** (stage 3, by reading):
+the stop button's click handler focuses it and the stop seam KEEPS the
+overlay open (`seams/focus.rs:80-84`, `focus-overlay.slint:161-166`) —
+click "Stop session", then Return starts the selected row. Tab is
+unbound under the `FocusMode` chain and `stop-focus` opts into native
+tab traversal (`focus-on-tab-navigation: true`,
+`focus-overlay.slint:144`) — that keyboard path is the operator's
+keyboard-review item (the PR is HELD, §11).
+
 ## 2. Measured reality — the full mechanism at the rebased tip
 
 **The scope stack.** `keyscope::scope_stack` (`keyscope.rs:274`)
@@ -384,8 +417,9 @@ bind mut (a, window), args (index), {        let selected = usize::try_from(inde
 
 ### D5 — the deliberate no-change notes (review-facing, each cites its evidence)
 
-1. **The stop button focused** (the overlay's open arms it —
-   `focus-overlay.slint:34-40`): `text_focus == 0` → the decline arm
+1. **The stop button focused** (user-reachable: the stop click focuses
+   it and the overlay stays open; the open itself leaves the note
+   field focused — §1b): `text_focus == 0` → the decline arm
    declines nothing → the head consumes → the effect arm starts the
    selected row. This is the ruling's letter ("no field focused:
    Return starts that row's task" — the stop button is not a field).
@@ -477,7 +511,9 @@ keyboard-review law).
   read the cursor: `get_focus_switcher_selected()` and the selected
   row's title off the model (`row_data(selected).text` — premise 12)
   → `driver.press_stroke(parse("Return"))` with NO field focused (the
-  overlay's open focuses the stop button — `focus-overlay.slint:34-40`)
+  open itself leaves the note field focused — §1b; the test hands
+  focus to the stop button through the markup's mask-focus hand-off
+  `invoke_mask_focus(0)`, asserted `text_focus_count() == 0`)
   → `advance_time(0)` twice (the step idiom) → drain EXACTLY one
   command (`assert_commands`-style slice match): `StartTracking { .. }`
   with `kind == TimeEntryKind::Work` → resolve the command's task via
@@ -538,7 +574,9 @@ ruling's third bullet.
   focus settings ON — the `entry_states` gate is configuration-only —
   plus every task marked done before mount so
   `focus_switcher_rows` is empty; NO running entry needed) → toggle
-  the overlay open → assert `row_count == 0` and
+  the overlay open → hand focus to the stop button through the
+  mask-focus hand-off (`invoke_mask_focus(0)` — §1b; the open itself
+  leaves the note field focused) → assert `row_count == 0` and
   `mounted.text_focus_count() == 0` (the preconditions, as typed
   facts) → `press_stroke(parse("Return"))` → `advance_time(0)` twice
   → `assert_commands(&[])` → assert `get_focus_overlay_open()`.
