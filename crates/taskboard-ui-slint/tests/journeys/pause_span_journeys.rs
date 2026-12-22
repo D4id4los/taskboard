@@ -10,7 +10,7 @@
 //! The render clock is frozen (`UiSettings::clock`), so every
 //! clock-derived seed and expectation derives from the pin.
 
-use crate::journeys_support::{pinned_today, run_series_pause_journey};
+use crate::journeys_support::{keyboard, pinned_today, run_series_pause_journey};
 use crate::support;
 
 use support::driver::JourneyDriver as _;
@@ -21,6 +21,8 @@ use slint::Model as _;
 use taskboard_domain::{AppState, StateCommand};
 use taskboard_ui_slint::HabitPausePosture;
 use taskboard_ui_slint::UiSettings;
+use taskboard_ui_slint::actions::ActionId;
+use taskboard_ui_slint::keymap::stroke::parse;
 
 /// The fixture habit (the habit-family journeys' shape, quota 2, daily).
 fn state_habit(
@@ -776,4 +778,92 @@ fn the_habit_pause_disarm_resets_the_editing_facts() {
             );
         },
     );
+}
+
+// -- #2065: the accept's and the subject death's census re-baselines --
+
+/// US-5/S4's close face (#2065 row 1): the accept's commit close
+/// re-baselines the census. The THROUGH field holds slint focus when
+/// the accept drops the flag and routes `SeriesPauseCommit`, and the
+/// field unmounts at the outcome pass firing no loss event — so only
+/// the commit seam's disarm settle (the #2044 placement) could clear
+/// the count; a stuck count defers every later bare Return/Space (the
+/// strand bite). The accept's own route is
+/// `the_series_pause_future_through_still_dispatches_and_closes`'s
+/// pin; this leg's behavior is the close's settle.
+#[test]
+fn us5_s4_series_pause_accept_close_rebaselines_the_census() {
+    run_series_pause_journey(move |harness| {
+        let window = harness.handle.window();
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the THROUGH field's autofocus opt-in holds the focus"
+        );
+        let through = pinned_today() + chrono::Duration::days(9);
+        window.invoke_task_recur_pause_accepted(through.to_string().into());
+        harness.driver.advance_time(0);
+        // The close lands on the pushed model with the engine's
+        // round-trip (the commit seam drops the flag, the apply's
+        // refresh pushes it — the future-through pin's settle shape).
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        assert!(
+            !window.get_task_model().recur_pause_open,
+            "the accept closed the editor"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the commit close's settle re-baselined the text count"
+        );
+        // The keyboard survived: the menu chord resolves right after
+        // the accept close (the #1821 face).
+        harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(harness).get_menu_open(),
+            "the menu chord resolves right after the accept close"
+        );
+    });
+}
+
+/// US-5/S7's absorb face (#2065 row 5): the subject's death mid-editor
+/// absorbs the armed editor on the derive pass — the flags drop there
+/// and the dying field fires no loss event, so only the absorb's
+/// settle, guarded on the flag flip, could re-baseline the census (an
+/// unconditional settle would fire a spurious reset on every
+/// subject-less derive pass). The death rides the single-task delete
+/// dispatch (`DeleteTask` — the pinned-menu leg's shape), the settle
+/// applies it, and the pass absorbs.
+#[test]
+fn us5_s7_series_pause_subject_death_rebaselines_the_census() {
+    run_series_pause_journey(move |harness| {
+        let window = harness.handle.window();
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the THROUGH field's autofocus opt-in holds the focus"
+        );
+        harness.handle.dispatch_action(ActionId::TaskDelete);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        assert!(
+            !window.get_task_model().recur_pause_open,
+            "the subject death absorbed the editor"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the absorb's guarded settle re-baselined the text count"
+        );
+        // The keyboard survived the mid-editor death (the #1821 face).
+        harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(harness).get_menu_open(),
+            "the menu chord resolves right after the subject death"
+        );
+    });
 }

@@ -5226,3 +5226,73 @@ fn us4_s7_palette_holds_block_the_family_arming_routes() {
         );
     });
 }
+
+/// `us4_s5`, the scrim's walked-stop variant (#2065 row 4): the
+/// seam-side dismissal (`timer-setter-dismiss-requested` — the host
+/// underlay's scrim click's route) dismisses WHILE a walked-to
+/// activation stop holds focus. The seam's close path is the one
+/// funnel-less dismissal left on this surface: the Escape arm rides
+/// `disarm_timer_setter`'s settle (#2090), the commit seam runs its
+/// own (#2044), and the scrim seam carried an inline handback pair
+/// with NO reset — the walked stop's census count would stick and
+/// defer every later bare Return/Space. The row replaces the inline
+/// pair with the funnel, whose reset this leg pins (the walked-stop
+/// staging is `us4_s1_escape_from_a_walked_stop_rebaselines_the_census`'s).
+#[test]
+fn us4_s5_setter_scrim_dismissal_rebaselines_the_census() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        assert!(harness.handle.window().get_timer_setter_open());
+
+        // The walk reaches the commit stop — an activation-census
+        // member, so the count climbs.
+        tab_to(harness, "Set timer");
+        assert_eq!(
+            harness.activation_focus_count(),
+            1,
+            "the walked-to commit is the one counted stop"
+        );
+
+        // The scrim dismissal (the seam invoke — the underlay click's
+        // route) dismisses it with the stop focused.
+        harness
+            .handle
+            .window()
+            .invoke_timer_setter_dismiss_requested();
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the scrim dismissal dismissed the setter"
+        );
+
+        // The funnel's settle re-baselined both counts: the activation
+        // count did NOT stick at 1 (the unmount fired no loss event —
+        // only the reset could clear it), and the text count stayed
+        // re-baselined with it.
+        assert_eq!(
+            harness.activation_focus_count(),
+            0,
+            "the scrim seam's funnel re-baselined the activation count"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the scrim seam's funnel re-baselined the text count"
+        );
+
+        // The keyboard survived: the menu chord resolves right after
+        // the scrim dismissal (the #1821 face).
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            menu_open(harness),
+            "the menu chord resolves right after the scrim dismissal"
+        );
+    });
+}

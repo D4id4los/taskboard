@@ -407,6 +407,10 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
                 if title_change.is_none() && color_change.is_none() {
                     a.label_form = None;
                     a.refresh_forced(&window);
+                    // The D20 census law (#2065 row 9): the no-op edit's
+                    // form close is the commit close's twin — the same
+                    // unmount law, the same direct reset.
+                    Adapter::reset_editing_facts(&window);
                     return true;
                 }
                 StateCommand::UpdateLabel {
@@ -424,12 +428,22 @@ pub(in crate::adapter) fn install_task_seam(window: &AppWindow, adapter: &Rc<Ref
             return false;
         }
         a.finish_mutation(&window);
+        // The D20 census law (#2065 row 9): the form close unmounts the
+        // focused title field with no loss event and the overlay stays
+        // open (the flow-end funnel is skipped) — the direct reset
+        // only; the labels panel's changed-height grab is the restore.
+        Adapter::reset_editing_facts(&window);
         true
 
     });
     install_seam!(window: window.on_labels_overlay_form_cancelled, adapter: adapter; // slint: labels-overlay-form-cancelled
     bind mut (a, window), args (), {        if a.label_form.take().is_some() {
             a.refresh_forced(&window);
+            // The D20 census law (#2065 row 10): the form cancel
+            // unmounts the focused title field with no loss event and
+            // the overlay stays open — the direct reset only (row 9's
+            // twin).
+            Adapter::reset_editing_facts(&window);
         }
 
     });

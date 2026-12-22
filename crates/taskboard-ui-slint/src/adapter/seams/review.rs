@@ -184,6 +184,11 @@ pub(in crate::adapter) fn install_review_ledger_seams(
         a.reflection_flags_add.clear();
         a.reflection_flags_remove.clear();
         a.refresh_forced(&window);
+        // The D20 census law (#2065 row 11): the commit close unmounts
+        // the focused text field with no loss event — the whole editor
+        // closes, the review view has no height-edge grab, so the
+        // settle's view-scope refocus is the restore.
+        a.settle_popover_disarm_facts(&window);
 
     });
     install_seam!(window: window.on_reflection_editor_cancelled, adapter: adapter; // slint: reflection-editor-cancelled
@@ -194,6 +199,9 @@ pub(in crate::adapter) fn install_review_ledger_seams(
             a.reflection_flags_add.clear();
             a.reflection_flags_remove.clear();
             a.refresh_forced(&window);
+            // The D20 census law (#2065 row 12): the cancel close is
+            // the commit close's twin (row 11) — the settle spelling.
+            a.settle_popover_disarm_facts(&window);
         }
 
     });

@@ -1017,6 +1017,11 @@ impl Adapter {
         }
         window.set_habits_create_open(false);
         self.refresh_forced(window);
+        // The D20 census law (#2065 row 2): every entry of this funnel
+        // (the Escape arm, the Cancel seam, the toggle's discard)
+        // unmounts the focused title field with no loss event — the
+        // settle tail is the `disarm_habit_pause` shape verbatim.
+        self.settle_popover_disarm_facts(window);
     }
 
     /// The pause editor's disarm funnel (HF1, W-3): one path — the

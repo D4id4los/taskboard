@@ -352,6 +352,10 @@ pub(in crate::adapter) fn install_habit_seams(window: &AppWindow, adapter: &Rc<R
     }
     window.set_habits_create_open(false);
     a.route(&window, ActionId::HabitCreateCommit);
+    // The D20 census law (#2065 row 3): the commit close unmounts the
+    // focused title field with no loss event — the settle runs after
+    // the route (#2044's placement).
+    a.settle_popover_disarm_facts(&window);
     true
 
     });

@@ -1651,3 +1651,175 @@ fn kiosk_history_dialog_is_absent_and_the_badge_renders() {
         },
     );
 }
+
+// -- #2065: the create form's closes' and the pause absorb's census ---
+// legs. The census counts are the oracle (the #1846 caveat: never
+// `focused_label()` on text inputs).
+
+/// US-2/S3's disarm face (#2065 row 2): the create form's Escape arm
+/// funnels through `disarm_habit_create` — one path for the Escape
+/// arm, the Cancel seam, and the toggle's discard — and the focused
+/// title field unmounts firing no loss event, so only the funnel's
+/// settle tail could re-baseline the census. The disarm route itself
+/// is covered by `us1_s3_create_target_pick_shows_via_selected_index`'s
+/// Escape tail; this leg's behavior is the close's settle.
+#[test]
+fn us2_s3_create_disarm_escape_rebaselines_the_census() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.set_window_size(1000, 900);
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_habits_create_asked();
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habits_create_open(),
+            "the form armed"
+        );
+        let field = harness
+            .driver
+            .find_by_label("Habit title")
+            .filter(support::driver::Element::is_text_input)
+            .expect("the armed form's title field is addressable");
+        let (x, y) = support::driver::centre(&field);
+        harness.driver.click_at(x, y);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the clicked title field is the one counted stop"
+        );
+        harness.stroke(parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_create_open(),
+            "the Escape disarmed the form"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the disarm funnel's settle re-baselined the text count"
+        );
+        // The keyboard survived: the menu chord resolves right after
+        // the disarm (the #1821 face).
+        harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(harness).get_menu_open(),
+            "the menu chord resolves right after the create disarm"
+        );
+    });
+}
+
+/// US-2/S3's commit face (#2065 row 3): the create form's commit close
+/// (the `us1_s2` Return route) drops the flag and dispatches with the
+/// title field focused — the field unmounts at the outcome pass firing
+/// no loss event, so only the commit seam's settle (the #2044
+/// placement) could re-baseline the census. The commit's own command
+/// is `us1_s2_create_title_draft_echoes_and_commits_on_return`'s pin;
+/// this leg's behavior is the close's settle.
+#[test]
+fn us2_s3_create_commit_close_rebaselines_the_census() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.set_window_size(1000, 900);
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_habits_create_asked();
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_habits_create_open(),
+            "the form armed"
+        );
+        let field = harness
+            .driver
+            .find_by_label("Habit title")
+            .filter(support::driver::Element::is_text_input)
+            .expect("the armed form's title field is addressable");
+        let (x, y) = support::driver::centre(&field);
+        harness.driver.click_at(x, y);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the clicked title field is the one counted stop"
+        );
+        harness.type_text("Chamomile");
+        harness.driver.advance_time(0);
+        harness.stroke(parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_create_open(),
+            "the commit closed the form"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the commit close's settle re-baselined the text count"
+        );
+        // The keyboard survived the commit close (the #1821 face).
+        harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(harness).get_menu_open(),
+            "the menu chord resolves right after the create commit"
+        );
+    });
+}
+
+/// US-2/S1's absorb face (#2065 row 6): the habit's death mid-editor
+/// absorbs the armed pause editor on the derive pass — the THROUGH
+/// field dies with no loss event, so only the absorb's settle, guarded
+/// on the flag flip, could re-baseline the census (an unconditional
+/// settle would fire a spurious reset on every subject-less derive
+/// pass). The death rides the fake's fold (the reopen legs' sync-fold
+/// shape): the remove grammar's confirm reaches the boundary (the
+/// `h4_remove` pin) but the fake's ledger applies no `DeleteHabit` arm,
+/// so the tombstone applies through the state fold — the derive pass
+/// absorbs the dead subject identically, with the editor held open
+/// across the death (the context-menu opener route is also unusable:
+/// its sibling settle would close the editor through the funnel,
+/// pre-empting the absorb under test).
+#[test]
+fn us2_s1_habit_pause_subject_death_rebaselines_the_census() {
+    let (_fixture, mut state) = fixture::journey_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    let habit = state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        window.invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert!(window.get_habits_pause_open(), "the editor mounted");
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the THROUGH field's autofocus opt-in holds the focus"
+        );
+        // The death: the habit tombstones under the open editor (the
+        // remove grammar's apply face — the log outlives).
+        let mut changed = harness.engine.snapshot().as_ref().clone();
+        changed
+            .habits
+            .habits
+            .get_mut(&habit)
+            .expect("fixture habit")
+            .deleted = true;
+        harness.engine.replace_state(changed, &harness.handle);
+        harness.driver.advance_time(0);
+        assert!(
+            !window.get_habits_pause_open(),
+            "the subject death absorbed the editor"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the absorb's guarded settle re-baselined the text count"
+        );
+        // The keyboard survived the mid-editor death (the #1821 face).
+        harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(harness).get_menu_open(),
+            "the menu chord resolves right after the subject death"
+        );
+    });
+}
