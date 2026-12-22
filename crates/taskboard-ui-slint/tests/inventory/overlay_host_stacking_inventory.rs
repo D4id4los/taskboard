@@ -545,6 +545,31 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          AppMenu, so the menu row that lists the picker never arms \
          over the dialog); no route exists",
     ),
+    // The capture dialog's rows (#2157, the fielded-popover type
+    // rule's fourth member): the dialog's arming head CaptureDialog
+    // is a total mask (the presets' masks list; keyscope's walk
+    // returns the mask head + ViInsert + Global over the armed
+    // dialog), so the menu-over-capture and undo-picker-over-capture
+    // chord routes the #2157 plan measured are retired — the rows
+    // mirror the export-dialog twin's wording.
+    (
+        "capture-host",
+        "menu-host",
+        "ExclusiveByMask",
+        "the dialog's arming head CaptureDialog is a total mask (#2157; \
+         presets' masks list; visible_chain truncates to \
+         [CaptureDialog]) — AppMenu's Global chord never resolves, and \
+         the pointer route eats the hamburger click (the dialog's \
+         scrim)",
+    ),
+    (
+        "capture-host",
+        "undo-picker",
+        "ExclusiveByMask",
+        "the same total-mask truncation (#2157) blocks AppUndoBranches \
+         (and AppMenu, so the menu row that lists the picker never \
+         arms over the armed dialog); no route exists",
+    ),
     // The chord route over the SETTER (re-verdicted by the 2026-12-21
     // #2111 option-B ruling): the setter arms the `TimerSetter` total
     // mask, so the same Global chords CANNOT resolve over it — the

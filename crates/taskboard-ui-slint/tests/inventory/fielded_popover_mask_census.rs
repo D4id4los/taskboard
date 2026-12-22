@@ -24,8 +24,9 @@
 //! head token `surfaces.rs`'s `FlowTag::scope_head` carries). A
 //! fielded host with NO arming fact — the leak net — REDs (this is
 //! the row that would have caught the capture dialog and the
-//! due/scheduled editors, #2157/#2158, whose declared-empty heads
-//! carry their filed issues until their chunks land).
+//! due/scheduled editors, #2157/#2158 — the capture dialog flipped
+//! with #2157's mask; the editors' declared-empty head carries their
+//! filed issue until that chunk lands).
 //!
 //! Structural scanning only (no platform init) — `source_scan`'s
 //! blanked-source matcher, so comments and string literals never
@@ -110,6 +111,13 @@ const MASKED_FLAGS: &[FlagRow] = &[
     FlagRow {
         flag: "series_pause",
         context: ContextId::SeriesPause,
+    },
+    // The capture dialog (#2157, the type rule's fourth member): the
+    // flow-backed member — the fallback boolean mirrors the chain
+    // truth (`chain_has_flow`), the declared head is the mask.
+    FlagRow {
+        flag: "capture_dialog",
+        context: ContextId::CaptureDialog,
     },
     // The full habit editor (#1780): the TaskDetail-root variant's
     // modal context — fielded, masked.
@@ -296,6 +304,7 @@ fn shell_with(flag: &str) -> KeymapShell {
         "habit_pause" => shell.habit_pause = true,
         "habit_create" => shell.habit_create = true,
         "series_pause" => shell.series_pause = true,
+        "capture_dialog" => shell.capture_dialog = true,
         "habit_editor" => shell.habit_editor = true,
         "undo_picker" => shell.undo_picker = true,
         "cascade_confirm" => shell.cascade_confirm = true,
@@ -315,8 +324,9 @@ fn shell_with(flag: &str) -> KeymapShell {
 /// source) and its classification. `Fielded` rows name the arming
 /// fact: the Side-A flag (`Arming::Flag`) or the declared flow tag
 /// (`Arming::Head` — `FlowTag::scope_head`'s token; a declared-EMPTY
-/// head is the #2157/#2158 shape, their filed issues carry). A
-/// fielded row with neither — the leak net — REDs.
+/// head is the #2158 shape, its filed issue carries — `Capture`'s
+/// flipped with #2157's mask). A fielded row with neither — the leak
+/// net — REDs.
 struct HostRow {
     key: &'static str,
     fielded: bool,
@@ -389,9 +399,10 @@ const HOST_ROWS: &[HostRow] = &[
         key: "if (KeyboardState.undo-picker-open)",
         fielded: false,
     },
-    // The capture dialog (#2157's work): fielded (the title field +
-    // the target rows), armed by the DECLARED `Flow::Capture` head
-    // (empty today — the mask + the raw-Tab arm are that chunk's).
+    // The capture dialog (#2157): fielded (the title field + the
+    // target rows), armed by the DECLARED `Flow::Capture` head (the
+    // #2154 type rule's fourth member — the mask + the raw-Tab walk
+    // arm are that chunk's).
     HostRow {
         key: "capture-host :=",
         fielded: true,
@@ -457,10 +468,10 @@ const CHILD_PANEL_MOUNTS: usize = 8;
 /// `scope_head` enumeration (a deleted flow fails the census at
 /// compile time via the enum; a retired declaration REDs this
 /// scan), and its head context — when the declaration is non-empty —
-/// sits in every preset's masks list. The declared-EMPTY heads
-/// (`Capture`, `EditDate`) pin their current truth: still empty (the
-/// #2157/#2158 chunks flip these rows' classification when they
-/// land their masks).
+/// sits in every preset's masks list. The declared-EMPTY head
+/// (`EditDate`) pins its current truth: still empty (the #2158 chunk
+/// flips that row's classification when it lands its mask; `Capture`
+/// flipped with #2157's mask).
 const HEAD_ROWS: &[(&str, FlowHead)] = &[
     ("Labels", FlowHead::Masked(ContextId::Labels)),
     ("RecurEditor", FlowHead::Masked(ContextId::RecurEditor)),
@@ -472,7 +483,7 @@ const HEAD_ROWS: &[(&str, FlowHead)] = &[
     ("ReviewWalk", FlowHead::Masked(ContextId::ReviewWalk)),
     ("TrackEntries", FlowHead::Masked(ContextId::TrackEntries)),
     ("FocusMode", FlowHead::Masked(ContextId::FocusMode)),
-    ("Capture", FlowHead::DeclaredEmpty),
+    ("Capture", FlowHead::Masked(ContextId::CaptureDialog)),
     ("EditDate", FlowHead::DeclaredEmpty),
 ];
 
@@ -679,9 +690,10 @@ fn fielded_popover_census_side_b_verifies_every_fielded_hosts_arming() {
                         );
                     }
                 }
-                // DeclaredEmpty: the type rule's known unscheduled
-                // members (#2157/#2158) — their filed issues carry;
-                // the row's classification IS the pin.
+                // DeclaredEmpty: the type rule's remaining unscheduled
+                // member (#2158 — `EditDate`; `Capture` flipped with
+                // #2157's mask) — its filed issue carries; the row's
+                // classification IS the pin.
             }
         }
     }

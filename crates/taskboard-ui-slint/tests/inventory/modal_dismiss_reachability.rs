@@ -85,9 +85,13 @@ const fn classify_flow_tag(tag: FlowTag) -> FlowSurfaceClass {
         | FlowTag::ReviewPlanner
         | FlowTag::Labels
         | FlowTag::EditRecur
-        | FlowTag::BoardColorPick => FlowSurfaceClass::MaskingModal,
+        | FlowTag::BoardColorPick
+        // The capture dialog masks (#2157, the fielded-popover type
+        // rule's fourth member): the declared head truncates the
+        // chain while the dialog holds.
+        | FlowTag::Capture => FlowSurfaceClass::MaskingModal,
 
-        FlowTag::Capture | FlowTag::EditDate => FlowSurfaceClass::NonMaskingOverlay,
+        FlowTag::EditDate => FlowSurfaceClass::NonMaskingOverlay,
 
         FlowTag::None
         | FlowTag::Create
@@ -360,6 +364,11 @@ impl ModalSurface {
             }
             Self::Capture => {
                 shell.mode = Mode::Insert;
+                // #2157: the boolean fallback arm serves the same
+                // head — the oracle exercises the fallback too (the
+                // chain walk returns the declared head either way,
+                // byte-equal).
+                shell.capture_dialog = true;
                 &[FlowTag::Capture]
             }
             Self::DueEditor => {

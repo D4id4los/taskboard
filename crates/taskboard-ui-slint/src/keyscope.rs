@@ -312,6 +312,15 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
         // #638).
         return crate::surfaces::FlowTag::ReviewWalk.scope_head().to_vec();
     }
+    if shell.capture_dialog {
+        // The capture dialog's mask (#2157, the fielded-popover type
+        // rule's fourth member): the flow-mirrored twin's fallback
+        // arm — it serves the legacy synthetic states the chain facts
+        // don't describe (the T-S1 checklist pattern); every real
+        // state rides the DECLARED `FlowTag::Capture` head through
+        // the chain walk above, byte-equal either way.
+        return crate::surfaces::FlowTag::Capture.scope_head().to_vec();
+    }
     if shell.notification_surface {
         // The notification surface's ENGAGED mask (US-6/W-6, D-N1):
         // the r5 alarm letter at engagement — the grammar owns the
@@ -1638,6 +1647,57 @@ mod tests {
             scope_stack(&i),
             vec![
                 ContextId::SeriesPause,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    /// #2157 — the capture dialog's mask (the #2154 type rule's
+    /// fourth member): the boolean mirror's fallback arm serves the
+    /// legacy synthetic states (the T-S1 checklist pattern), and the
+    /// arming head is the DECLARED `Flow::Capture` head's triple.
+    #[test]
+    fn capture_dialog_arms_its_masking_scope_head() {
+        let shell = KeymapShell {
+            capture_dialog: true,
+            view: Some(ContextId::Today),
+            ..KeymapShell::default()
+        };
+        let no_flow = Flow::None;
+        let i = inputs(&shell, &no_flow, false, false);
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::CaptureDialog,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    /// #2157 — the chain form: the declared `FlowTag::Capture` head
+    /// alone (default shell, no boolean) arms the same triple through
+    /// the chain walk — every real state rides this arm; the boolean
+    /// is the fallback only.
+    #[test]
+    fn the_capture_chain_declares_its_masking_head() {
+        use crate::surfaces::FlowTag;
+        let capture_flow = Flow::Capture;
+        let i = ScopeInputs {
+            shell: &KeymapShell::default(),
+            picker_open: false,
+            editor_focus: false,
+            flow: &capture_flow,
+            chain: &[FlowTag::Capture],
+            stroke: None,
+            at_key_doorway: false,
+            preset: crate::keymap::Preset::Standard,
+        };
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::CaptureDialog,
                 ContextId::ViInsert,
                 ContextId::Global,
             ]

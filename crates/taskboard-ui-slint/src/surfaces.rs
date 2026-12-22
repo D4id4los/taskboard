@@ -530,6 +530,16 @@ impl FlowTag {
                 ContextId::ViInsert,
                 ContextId::Global,
             ],
+            // The capture dialog's mask (#2157, the fielded-popover
+            // type rule's fourth member): the flow-backed member —
+            // the declared head serves every real state through the
+            // chain walk (`keyscope::scope_stack`), the boolean
+            // mirror is the fallback arm only.
+            FlowTag::Capture => &[
+                ContextId::CaptureDialog,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ],
             _ => &[],
         }
     }
@@ -1124,11 +1134,20 @@ mod tests {
                 ContextId::Global,
             ]
         );
-        // The date editor is a non-masking flow (its picker grid rides
-        // the DatePicker context, non-masking by D25); the recur
-        // editor masks, like the entries overlay.
+        // The capture dialog masks (the #2157 member: the declared
+        // head is the flow-modal idiom's triple); the date editor is
+        // a non-masking flow (its picker grid rides the DatePicker
+        // context, non-masking by D25); the recur editor masks, like
+        // the entries overlay.
+        assert_eq!(
+            FlowTag::Capture.scope_head(),
+            &[
+                ContextId::CaptureDialog,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
         assert_eq!(FlowTag::EditDate.scope_head(), &[]);
-        assert_eq!(FlowTag::Capture.scope_head(), &[]);
         assert_eq!(FlowTag::None.scope_head(), &[]);
     }
 }

@@ -799,6 +799,15 @@ impl Adapter {
             // own field (#2154 — no window getter exists, the
             // `export_dialog` mirror precedent).
             self.recur_pause_open,
+            // The capture dialog's walk pair (#2157): the bare Tab
+            // pair IS the dialog's mask walk — claimed ahead of the
+            // resolver (the mask head binds no Tab, and the unbound
+            // Tab would otherwise traverse natively out of the dialog
+            // into the view beneath — the #668 face) and dispatched
+            // through the shared `step_mask_walk` clamp (#2090's law:
+            // the clamp is the containment mechanism — the mask
+            // alone does NOT close the Tab face).
+            window.get_capture_open(),
         ] {
             if crate::keyscope::popover_walks(open, stroke) {
                 Self::step_mask_walk(window, stroke.shift);
@@ -2459,6 +2468,13 @@ impl Adapter {
         // `export_dialog` adapter-truth precedent — no window getter
         // exists and none is added).
         self.shell.series_pause = self.recur_pause_open;
+        // The capture dialog's mirror (#2157, operator ruling
+        // 2026-12-21 — the fielded-popover type rule's fourth
+        // member): the chain-wide truth (the palette precedent — a
+        // child level on the chain top must not unmask the dialog).
+        self.shell.capture_dialog = self
+            .view_state
+            .chain_has_flow(|flow| matches!(flow, crate::view_state::Flow::Capture));
         // The full habit editor's mirror (#1780): the `habit_history`
         // mirror's exact twin — the variant is mounted exactly while
         // the TaskDetail root seats a habit subject.

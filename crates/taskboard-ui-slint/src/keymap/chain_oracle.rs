@@ -43,7 +43,7 @@ const VIEW_CONTEXTS: [ContextId; 8] = [
 ];
 
 /// Every `FlowTag` whose `scope_head()` returns a non-empty modal chain.
-const MODAL_FLOW_TAGS: [FlowTag; 7] = [
+const MODAL_FLOW_TAGS: [FlowTag; 8] = [
     FlowTag::Palette,
     FlowTag::FocusMode,
     FlowTag::TrackEntries,
@@ -51,6 +51,9 @@ const MODAL_FLOW_TAGS: [FlowTag; 7] = [
     FlowTag::Labels,
     FlowTag::EditRecur,
     FlowTag::BoardColorPick,
+    // The capture dialog (#2157, the fielded-popover type rule's
+    // fourth member): the flow-backed masked member.
+    FlowTag::Capture,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

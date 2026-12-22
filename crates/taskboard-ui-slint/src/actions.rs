@@ -122,6 +122,21 @@ pub enum ContextId {
     /// nothing — every stroke the editor's own arms/stops do not
     /// claim starves behind the mask.
     SeriesPause,
+    /// The capture dialog is open (#2157, operator ruling 2026-12-21
+    /// — the #2154 fielded-popover type rule's fourth member: "every
+    /// fielded popover takes the keyboard over while it is open — no
+    /// key reaches the surface underneath; only the popover's own keys
+    /// work"): a total mask like `HabitQuota` — the modal context
+    /// while the quick-capture dialog holds. The flow-backed member:
+    /// the scope head is the DECLARED `FlowTag::Capture` head (the
+    /// boolean mirror is the fallback for the legacy synthetic
+    /// states), and the dialog's dismissal rides the shared
+    /// `MODAL_DISMISS_ROWS` head row (`ModeNormal` → the funnel's
+    /// `close_capture`) — the head binds nothing, so every stroke the
+    /// dialog's own grammar does not claim (the title field's
+    /// monopoly, the commit-and-continue Return, the 2-stop walk
+    /// pair, the target dropdown's ladder) starves behind the mask.
+    CaptureDialog,
     /// The full habit editor (#1780): a total mask like `HabitHistory` —
     /// the modal context while the habit variant mounts as the
     /// `TaskDetail` root (`subject_habit` holds); raw Escape / Emacs
@@ -206,6 +221,7 @@ impl ContextId {
             Self::HabitPause => "habit-pause",
             Self::HabitCreate => "habit-create",
             Self::SeriesPause => "series-pause",
+            Self::CaptureDialog => "capture-dialog",
             Self::HabitEditor => "habit-editor",
             Self::BoardColorPick => "board-color-pick",
             Self::UndoPicker => "undo-picker",

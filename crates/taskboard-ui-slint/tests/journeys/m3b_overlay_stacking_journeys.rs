@@ -2012,6 +2012,169 @@ fn us4_s2_the_series_pause_walk_stays_inside_the_editor() {
     });
 }
 
+/// `us4_s2` (operator ruling 2026-12-21, #2154 — the fielded-popover
+/// type rule's fourth member, #2157): while the capture dialog holds,
+/// NO key resolves against the surface beneath it. The menu chord that
+/// today resolves over the armed dialog's insert chain (the field's
+/// monopoly claims only unmodified printables — `[ViInsert, Global]`
+/// retains every Global row) must be inert: nothing mounts, the dialog
+/// keeps the keyboard, and its own Escape dismissal still closes it.
+#[test]
+fn us4_s2_the_menu_chord_over_the_armed_capture_is_inert() {
+    let (_fx, state) = fixture::journey_state();
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // The keyboard open (the sibling recipe): the chord arms the
+        // dialog and the focus seam seats the field.
+        harness.handle.dispatch_action(ActionId::CaptureQuick);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_capture_open());
+
+        // The beneath-facing chord: inert under the mask.
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "the menu chord never resolves over the armed capture \
+             dialog (the CaptureDialog total mask truncates the chain \
+             — the #2154 ruling)"
+        );
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "the dialog stays armed (the chord did not close it)"
+        );
+        harness.assert_commands(&[]);
+
+        // The dialog's own dismissal grammar is untouched.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_capture_open(),
+            "bare Escape still discards the armed capture dialog"
+        );
+    });
+}
+
+/// `us4_s2` (#2157, the raw-Tab face): the raw Tab pair over the armed
+/// capture dialog is the dialog's MASK WALK (the contained clamp, the
+/// setter/quota idiom) — however many bare hops, focus never leaves
+/// the dialog's own two stops (the field, the capture-target toggle),
+/// and the beneath-facing Space after the walk never reaches the
+/// surface underneath: no engine command drains, the dialog still
+/// holds, the view never flips. Today the dialog arms NO mask and no
+/// walk arm: the first hop lands on the capture-target toggle and the
+/// second walks OUT of the dialog into the key root and the view
+/// beneath (the #668 record) — the beneath-facing stroke then reaches
+/// the beneath surface and kills the armed dialog (the measured RED:
+/// the Space closed the open dialog). The beneath KEYMAP verbs cannot
+/// resolve beneath capture (the flow holds the mode at Insert — the
+/// D20 disengage pull is flowless-only), so the leak's face is the
+/// focus walk, not a resolved verb.
+#[test]
+fn us4_s2_bare_space_after_a_raw_tab_over_the_armed_capture_never_completes_the_beneath_task() {
+    let (_fx, state) = fixture::journey_state();
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // The measurement's recipe: the walk cursor seats on the last
+        // Today row (a task — the plain journey fixture), the keyboard
+        // open arms the dialog, five raw hops must stay inside the
+        // dialog's own stops.
+        harness.press(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::CaptureQuick);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_capture_open());
+        for hop in 1..=5 {
+            step_tab(harness);
+            let on_dialog_stop = harness.text_focus_count() == 1
+                || harness.driver.focused_label().as_deref() == Some("Capture target");
+            assert!(
+                on_dialog_stop,
+                "raw hop {hop} never leaves the armed capture dialog's \
+                 own stops (the mask walk contains the Tab pair — the \
+                 #2154 ruling)"
+            );
+        }
+
+        // The beneath-facing stroke: inert under the mask.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Space").expect("Space parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "the dialog still holds (the bare Space never reached the \
+             view beneath it)"
+        );
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "the bare Space never completes the walk-seated task \
+             beneath the open capture dialog"
+        );
+    });
+}
+
+/// `us4_s2` (#2157, the raw-Tab Return twin): the same walk over a
+/// walk-seated habit row — however many bare hops, focus stays inside
+/// the dialog's own stops, and the beneath-facing Return never opens
+/// the beneath habit editor: no engine command drains, the view never
+/// flips. The Return reaches the dialog's OWN focused stop (the mask
+/// walk's field landing) — the field's accept grammar takes it, and
+/// the empty draft never reaches the commit (the pause twin's shape:
+/// the editor's own control consumes the beneath-facing stroke).
+#[test]
+fn us4_s2_bare_return_after_a_raw_tab_over_the_armed_capture_never_opens_the_beneath_editor() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // The measurement's recipe: the walk cursor seats on the habit
+        // row, the keyboard open arms the dialog, five raw hops must
+        // stay inside the dialog's own stops.
+        harness.press(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::CaptureQuick);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_capture_open());
+        for hop in 1..=5 {
+            step_tab(harness);
+            let on_dialog_stop = harness.text_focus_count() == 1
+                || harness.driver.focused_label().as_deref() == Some("Capture target");
+            assert!(
+                on_dialog_stop,
+                "raw hop {hop} never leaves the armed capture dialog's \
+                 own stops (the mask walk contains the Tab pair — the \
+                 #2154 ruling)"
+            );
+        }
+
+        // The beneath-facing stroke: the mask walk's containment puts
+        // it on the dialog's own field — the beneath editor never
+        // opens (the view never flips) and no command drains.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "the bare Return never opens the walk-seated habit's \
+             editor beneath the open capture dialog"
+        );
+        assert!(
+            !harness.handle.window().get_capture_open(),
+            "the dialog's own accept took the Return (the empty draft \
+             never reaches the commit) — the walk stayed inside; the \
+             beneath editor never opened"
+        );
+    });
+}
+
 /// `us4_s2` (the stage-A record of the CHORD ROUTES over armed
 /// independent popovers — the stage-3 review's sweep revision, the
 /// journey oracle that refuted the original sweep's quota claim):
