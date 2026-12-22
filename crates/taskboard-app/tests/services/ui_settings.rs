@@ -1012,6 +1012,7 @@ async fn bind_directly(app: &App, board: taskboard_domain::BoardId, connector: &
             board,
             remote: RemoteBoardId::deck(remote),
             connector: taskboard_domain::ConnectorId::from(connector.to_owned()),
+            upload_local: false,
         })
         .await
         .expect("the fixture bind is accepted");
@@ -2195,6 +2196,7 @@ async fn bind_files_directly(app: &App, board: taskboard_domain::BoardId) {
             board,
             remote: RemoteBoardId::files(uuid::Uuid::new_v4()),
             connector: taskboard_domain::ConnectorId::from("files-sync"),
+            upload_local: false,
         })
         .await
         .expect("the fixture files bind is accepted");
@@ -2610,6 +2612,7 @@ async fn us4_s2_publish_guards_refuse_deck_bound() {
             board: deck_bound,
             remote: taskboard_domain::RemoteBoardId::deck(7),
             connector: taskboard_domain::ConnectorId::from("work"),
+            upload_local: false,
         })
         .await
         .expect("deck bind lands");
@@ -2618,6 +2621,7 @@ async fn us4_s2_publish_guards_refuse_deck_bound() {
             board: files_bound,
             remote: taskboard_domain::RemoteBoardId::files(uuid::Uuid::now_v7()),
             connector: taskboard_domain::ConnectorId::from("files-sync"),
+            upload_local: false,
         })
         .await
         .expect("files bind lands");
@@ -2819,6 +2823,7 @@ async fn current_connections_fills_bound_channel_structurally() {
                 // Deliberately a Deck-card-shaped name for BOTH
                 // bindings: the channel must not key on it (D-BF4).
                 connector: taskboard_domain::ConnectorId::from("work"),
+                upload_local: false,
             })
             .await
             .expect("bind lands");
@@ -2869,6 +2874,7 @@ async fn us2_s2_stop_sync_guards_refuse_typed() {
             board: deck_bound,
             remote: RemoteBoardId::deck(7),
             connector: taskboard_domain::ConnectorId::from("work"),
+            upload_local: false,
         })
         .await
         .expect("deck bind lands");
@@ -2909,6 +2915,7 @@ async fn stop_board_files_sync_sends_exact_unbind_command() {
             board,
             remote: taskboard_domain::RemoteBoardId::files(uuid::Uuid::now_v7()),
             connector: taskboard_domain::ConnectorId::from("files-sync"),
+            upload_local: false,
         })
         .await
         .expect("files bind lands");

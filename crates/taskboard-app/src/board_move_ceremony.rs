@@ -504,6 +504,7 @@ impl MoveWorld for AppWorld<'_> {
                 board: self.board,
                 remote: RemoteBoardId::files(self.remote()),
                 connector: self.files_connector.clone(),
+                upload_local: false,
             })
             .await
             .map(|_| ())
@@ -526,6 +527,7 @@ impl MoveWorld for AppWorld<'_> {
                 board: self.board,
                 remote,
                 connector,
+                upload_local: false,
             })
             .await
             .map(|_| ())

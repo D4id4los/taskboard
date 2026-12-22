@@ -165,6 +165,10 @@ pub fn state_command_strategy() -> impl Strategy<Value = crate::messages::StateC
                 board,
                 remote,
                 connector: crate::ids::ConnectorId::from(connector),
+                // `false`: the generator's state space never depended on
+                // bind-side enqueues; the `true` path's property
+                // coverage lives in the planner tests (#1770).
+                upload_local: false,
             }),
         // 2: reminder commands
         (

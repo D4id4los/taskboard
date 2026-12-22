@@ -1681,6 +1681,7 @@ async fn a15_bind_board_sets_the_remote_binding() {
             board: h.board_id(),
             remote: RemoteBoardId::deck(42),
             connector: taskboard_domain::test_support::test_connector(),
+            upload_local: false,
         })
         .await
         .expect("accepted");
@@ -4441,6 +4442,7 @@ async fn second_claim_on_an_owned_remote_is_a_typed_refusal() {
             board: holder_id,
             remote: RemoteBoardId::deck(42),
             connector: connector.clone(),
+            upload_local: false,
         })
         .await
         .expect("the first claim binds");
@@ -4452,6 +4454,7 @@ async fn second_claim_on_an_owned_remote_is_a_typed_refusal() {
             board: claimant_id,
             remote: RemoteBoardId::deck(42),
             connector,
+            upload_local: false,
         })
         .await
         .expect_err("the second claim refuses");

@@ -820,6 +820,7 @@ pub(crate) async fn publish_on(
             board: board_id,
             remote: RemoteBoardId::deck(created.id),
             connector: connector.clone(),
+            upload_local: false,
         })
         .await?;
     let wiped_refs = match outcome {
@@ -934,6 +935,7 @@ async fn sweep_publish_orphans(
                 board: board_id,
                 remote: RemoteBoardId::deck(oldest.id),
                 connector: connector.clone(),
+                upload_local: false,
             })
             .await?;
         *bound_remote = RemoteBoardId::deck(oldest.id);
@@ -1131,6 +1133,7 @@ pub(crate) async fn files_bind_on(
                 crate::bootstrap::FILES_SYNC_CONNECTOR_NAME,
             )
             .expect("FILES_SYNC_CONNECTOR_NAME is kebab"),
+            upload_local: false,
         })
         .await?;
     match outcome {
@@ -1333,6 +1336,7 @@ pub async fn select_on(
             board: board_id,
             remote,
             connector: connector.clone(),
+            upload_local: false,
         })
         .await?;
     match outcome {

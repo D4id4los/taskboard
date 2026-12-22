@@ -163,6 +163,7 @@ journal:
           board: 00000000-0000-0000-0000-000000000001
           remote: 77
           connector: nextcloud
+          upload_local: false
       facts:
         NotUndoable: BoardCeremony
       ops: []
