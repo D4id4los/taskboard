@@ -415,7 +415,7 @@ Commands column carries the request-lane tokens the gate checks. -->
 | W-5 | ui/views/settings-view.slint (pickers 672-696 + general fields) | knob pickers and fields | — | on_settings_preset_picked family (adapter.rs:10373-10480); general fields commit (adapter.rs:10416-10434) | — | UiRequest::SetKeymapPreset; UiRequest::SetScale; UiRequest::SetDayStart; UiRequest::SetRemindersEnabled; UiRequest::SetReminderTick; UiRequest::SetReminderBefore; UiRequest::SetReminderSink; UiRequest::SetPollInterval; UiRequest::SetBackoffInitial; UiRequest::SetBackoffMax; UiRequest::SetDueSoonDays; UiRequest::SetFocusEnabled; UiRequest::SetFocusWorkMins; UiRequest::SetFocusBreakMins; UiRequest::SetFocusChain; UiRequest::SetFocusLongBreakMins; UiRequest::SetFocusLongBreakEvery; UiRequest::SetFocusNotify | the knob's request variant | US-7/S1-US-7/S2 | — |
 | W-6 | ui/views/settings-view.slint (facts 22,50-56) | facts + env-override display | — | — (display only; the snapshot push) | — | — | per-fact render | US-8/S1 | — |
 | W-7 | ui/views/settings-view.slint (rosters 92-133,1012) | connections + board rosters | — | — (display only; roster push adapter.rs:5155) | — | — | per-card render | US-9/S1 | — (the roster journeys' bare step tokens were ambiguous post-R4; the display evidence is §8's bound-test mapping for US-9/S1) |
-| W-8 | ui/app-window.slint / menu | settings opener (AppSettings GLOBAL; back closes 643) | — | on_menu_settings / the open seam (adapter.rs:8284-8309) | ActionId::AppSettings | — | — (view-level) | — (US-1..US-9's entry) | — |
+| W-8 | ui/app-window.slint / menu | settings opener (AppSettings GLOBAL; back closes 643) | — | on_menu_settings / the open seam (adapter.rs:8284-8309) | ActionId::AppSettings | — | — (view-level) | the entry of US-1..US-9: every settings journey starts from the view this seam opens (pure navigation; no dedicated step) | — |
 | W-CLI (T-18, 2026-11-15) | crates/taskboard-app/src/commands/config.rs | `config set`/`unset` verbs (the knob table `ConfigKey::from_dotted` — the GUI's dotted-key vocabulary; figment-respecting, env never touched) | — | — (a pre-core command handler, not a UI seam) | — | — | the CLI's typed refusal classes (ConfigSetError::EnvLocked / UnknownKey / BadValue — the app crate's own error taxonomy); the atomic overlay write (`write_config_atomic` in `crate::config`) | US-10/S1, US-10/S2 (the journeys live in the app crate's own test module — outside this plan's default Test-root; the recorded posture, the same lib-root note the timers plan carries) | us10_s1_config_set_writes_the_toml_layer_and_rereads; us10_s2_config_unset_removes_the_key; an_env_overridden_key_refuses_typed_without_writing; unknown_keys_and_malformed_values_refuse_typed_without_writing |
 
 ## 7. Command-contract delta
@@ -661,3 +661,13 @@ classification is the triage's.
   step tokens have no step-ID tests; the pilot's own journey tests
   resolve for the rows they cover). No wiring row MISSING, no plan
   defect surfaced.
+- *(2026-12-22, #2201)* W-8's journey-steps cell read `— (US-1..US-9's
+  entry)`. The gate reads a cell that starts with an em dash as absent
+  and then requires the reason the framework law asks for
+  (`docs/ux_planning.org` §2.1 item 6 and §2.3: a row with no command
+  variant carries its reason in the journey-steps column) — the one
+  steady MISSING every settings chunk re-recorded. The cell now states
+  the reason: W-8 is pure navigation, the entry of US-1..US-9, and no
+  journey spec carries a dedicated "open settings" step. Measured on
+  this tree: `checks: 73, FOUND: 56, MISSING: 0, AMBIGUOUS: 0, BOUND: 17, INVENTORY-MISS: 0, WAIVED: 0, UNNOMINATED: 0`, gate exit 0 (before the edit: `checks: 73, FOUND: 55, MISSING: 1`,
+  exit 1).
