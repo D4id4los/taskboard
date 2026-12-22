@@ -607,6 +607,44 @@ impl Adapter {
         if self.menu_kind == MenuKind::Object && self.menu_subject_dead(&state) {
             self.apply_close_menu(window);
         }
+        // The Today-bound popovers' view-binding belt (decisions 16
+        // and 17, #1905/#2234): the three independent popovers are
+        // born on Today (their only openers are the Today view's row
+        // and header affordances), so a root swap away from Today
+        // disarms any armed one on this same reconciliation pass —
+        // the third belt of this kind beside the two above (the
+        // push-side kiosk belt, the pinned object menu's disarm),
+        // placed before the derive/push tail so the pass's own pause
+        // push and models re-derive over the disarmed state. The
+        // masks own the keyboard route (no flip chord resolves while
+        // a popover holds), so the belt covers exactly the routes the
+        // masks cannot see — the direct/automation seam and every
+        // future opener. Each leg is its funnel's body MINUS the
+        // nested `refresh_forced` (this pass IS the refresh — the
+        // menu-disarm twin's no-re-entrant-refresh shape); the quota
+        // leg calls the whole funnel because it already takes no
+        // refresh; ONE settle carries the disarm facts for the pass.
+        if self.view_state.view() != crate::view_state::ViewId::Today {
+            let mut closed = false;
+            if window.get_timer_setter_open() {
+                self.clear_timer_setter(window);
+                window.set_timer_setter_open(false);
+                closed = true;
+            }
+            if self.shell.habit_quota {
+                self.disarm_habit_quota(window);
+                closed = true;
+            }
+            if self.habit_pause_open {
+                self.habit_pause_open = false;
+                self.habit_pause_target = None;
+                window.set_habits_pause_open(false);
+                closed = true;
+            }
+            if closed {
+                self.settle_popover_disarm_facts(window);
+            }
+        }
         // The walk's refresh-time normalization (J4 D-3): the cursor
         // clamps against the pushed row count, an emptied stage
         // advances through the symmetric skip law, a dead candidate
