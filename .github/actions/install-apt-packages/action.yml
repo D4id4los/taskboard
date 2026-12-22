@@ -10,12 +10,23 @@ description: >-
   by a strict install pass, and one bounded retry of the whole command.
   Real failures stay loud (the strict trailing install and the retry's
   failure both fail the step).
+  An optional probe input (#2207) adds skip-when-shipped: a shell
+  command string run through `bash -c`; exit 0 skips the install
+  entirely, an empty input keeps the install unconditional (the
+  minimal legs' contract, unchanged).
 
 inputs:
   packages:
     description: >-
       Space-separated apt packages to install in one invocation.
     required: true
+  probe:
+    description: >-
+      Optional shell command string; exit 0 skips the install (packages
+      already present). Empty = unconditional install. The string owns
+      its own redirections, e.g. "python3 -c 'import yaml' 2>/dev/null".
+    required: false
+    default: ''
 
 runs:
   using: 'composite'
@@ -24,8 +35,18 @@ runs:
       shell: bash
       env:
         PACKAGES: ${{ inputs.packages }}
+        PROBE: ${{ inputs.probe }}
       run: |
         set -euo pipefail
+        # #2207: the caller's probe string owns skip-when-shipped. Empty
+        # (the 13 minimal-leg callers' shape) short-circuits the guard and
+        # the install below runs exactly as before. bash -c keeps quoted
+        # args intact ('import numpy, PIL'); the caller's own redirections
+        # apply — the composite adds none.
+        if [[ -n "${PROBE:-}" ]] && bash -c "${PROBE}"; then
+          echo "probe exited 0 — packages already present, skipping install"
+          exit 0
+        fi
         read -r -a pkgs <<< "${PACKAGES:?packages input is required}"
         apt_opts=(
           -o Acquire::Retries=5
