@@ -243,6 +243,14 @@ suite proves *this application's* presentation layer.
   (#2182); any regen expected to reach more than one capture test
   carries the flag. An unfiltered compare-only run (no env var)
   verifies the corpus green afterwards.
+- *Walked subjects (#2098).* A =NavFirstItem= walk's subject is
+  computed by =state_first_task= (=tests/journeys/golden_visuals.rs=),
+  never minted from =fx.task0=: the enriched fixture's fixed-UUID dev
+  stack sorts first, so the walk lands on a task the fixture handle's
+  =task0= is not, and staging on =task0= silently edits a row the walk
+  never visits. The premise is pinned by
+  =the_enriched_fixture_walk_lands_off_task0=; stage walk subjects
+  through the helper and gate the typed landing before the snapshot.
 - *Tier 4 — Harness smoke.* The dev-gated =slint/mcp= feature gets a
   CI job that boots headless-with-renderer, captures one screenshot,
   and asserts it is non-empty and changes after interaction; the
