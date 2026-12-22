@@ -450,6 +450,27 @@ impl Adapter {
                 return false;
             }
         }
+        // The concentration overlay's note-commit yield (#2190, decision
+        // 12-B): while the overlay holds and its note field (the only text
+        // field it mounts) holds slint focus, bare Return belongs to the
+        // field — declined ahead of the resolver, whose FocusMode head
+        // would otherwise consume the stroke as `MenuInvoke`. The intercept
+        // rejects, so Slint delivers the key to the focused field's own
+        // `accepted` (the seam commits the note and keeps the overlay
+        // open). Prefix-pending strokes stay the resolver's (the monopoly's
+        // clause, keyscope.rs:453-456).
+        {
+            let facts = window.global::<crate::EditingFacts>();
+            if crate::keyscope::focus_note_return_yields(
+                matches!(self.view_state.flow(), Flow::FocusMode { .. }),
+                usize::try_from(facts.get_text_focus_count()).unwrap_or(usize::MAX),
+                self.resolver.has_pending(),
+                stroke,
+            ) {
+                Self::set_feedback(window, KeyFeedback::None);
+                return false;
+            }
+        }
         // The armed editor's Normal arm (M3b-3c, #691, R-1(a)
         // 2026-12-04): the first bare Escape inside the armed vi
         // description editor arms editor-Normal — the mode flips in

@@ -711,6 +711,28 @@ pub fn activation_reserved(
         && is_bare(stroke)
 }
 
+/// The concentration overlay's note-commit yield (#2190, decision
+/// 12-B): while the overlay holds and its note field (the only text
+/// field it mounts) holds slint focus, bare Return belongs to the
+/// focused field — declined ahead of the resolver, whose `FocusMode`
+/// head would otherwise consume the stroke as `MenuInvoke`, so the
+/// field's own `accepted` commits the note (the ruling's field leg).
+/// The `activation_reserved` Return half's twin, keyed on the text
+/// focus instead of the activation stops; mode-independent by
+/// declaration (the focus-conditional is the ruling's semantics, and
+/// the mode-flip arm has already flipped Insert by the time the call
+/// site runs). A pending keymap prefix owns the next stroke (the
+/// monopoly's clause), so the field never sees a prefix follower.
+#[must_use]
+pub fn focus_note_return_yields(
+    focus_overlay: bool,
+    text_focus: usize,
+    prefix_pending: bool,
+    stroke: crate::keymap::Stroke,
+) -> bool {
+    focus_overlay && text_focus > 0 && !prefix_pending && stroke.key == '\n' && is_bare(stroke)
+}
+
 /// One editor-scope command (D-KS3): what the adapter performs on the
 /// focused editor target through the seam. The command model is
 /// motion/surgery-neutral — the adapter computes the new text and

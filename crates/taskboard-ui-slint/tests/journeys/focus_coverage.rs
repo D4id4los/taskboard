@@ -689,6 +689,42 @@ fn focus_overlay_fixture() -> Mounted {
     mounted
 }
 
+/// The ruling's empty leg (issue #2190, decision 12-B): the overlay's
+/// precondition (focus configured ON — the `entry_states` gate is
+/// configuration-only) plus every task done before mount, so the
+/// switcher pool is empty. The open leaves the overlay's note field
+/// focused (the measured Slint delivery, shared with the standard
+/// fixture); the tests hand focus to the stop button through the
+/// mask-focus nonce hand-off when their arrangement needs no field
+/// focus.
+fn focus_overlay_empty_switcher_fixture() -> Mounted {
+    let timing = taskboard_domain::focus::FocusTiming::try_new(
+        chrono::TimeDelta::minutes(25),
+        chrono::TimeDelta::minutes(5),
+        chrono::TimeDelta::minutes(15),
+        4,
+    )
+    .expect("positive timings");
+    let (_fx, mut state, _) = fixture::today_overdue_state();
+    let now = chrono::Utc::now();
+    for task in state.tasks.values_mut() {
+        if task.done.is_none() {
+            task.done = Some(now);
+        }
+    }
+    state.settings = taskboard_domain::SettingsSnapshot {
+        focus_enabled: true,
+        focus: Some(timing),
+        ..taskboard_domain::SettingsSnapshot::default()
+    };
+    let mut mounted = mount(state, UiSettings::default(), TALL);
+    press_all(&mut mounted, &[ActionId::ViewToday]);
+    assert_view(&mounted, View::Today);
+    press_all(&mut mounted, &[ActionId::FocusModeToggle]);
+    assert!(mounted.handle.window().get_focus_overlay_open());
+    mounted
+}
+
 fn track_entries_fixture() -> Mounted {
     let mut mounted = task_view_fixture();
     press_all(&mut mounted, &[ActionId::TaskTrackEntries]);
@@ -1864,6 +1900,159 @@ fn focus_overlay_item_walk_visits_every_row() {
             Step::Key("Up"),
             &focus_switcher_selection,
             count,
+        );
+    });
+}
+
+// The overlay's Return grammar (issue #2190, decision 12-B): with no
+// field focused bare Return starts the selected switcher row; with the
+// note field focused it is the field's own commit; with an empty pool
+// and no field focus it is inert.
+
+#[test]
+fn focus_overlay_return_starts_the_selected_switcher_row() {
+    run(|| {
+        let mut mounted = focus_overlay_fixture();
+        // The arrangement: NO field holds focus while the stroke runs.
+        // The overlay's open leaves its own note field focused (the
+        // measured Slint delivery — the composition mounts a TextField
+        // and the window's initial focus lands on it), so the test
+        // hands focus to the overlay's one declared walk stop (the
+        // stop button, `walk-stops: 1`) through the markup's
+        // mask-focus nonce hand-off — the same seam the interpret
+        // walk's clamp drives (the #1502 focus_scope idiom).
+        mounted.focus_scope(|window| window.invoke_mask_focus(0), "Stop session");
+        assert_eq!(
+            mounted.text_focus_count(),
+            0,
+            "no text field holds focus (the arrangement)"
+        );
+        // The cursor and its row read off the published mirror (the
+        // walk's model read): the row title read BEFORE the stroke is
+        // the cursor-exactness expectation.
+        let model = mounted.handle.window().get_focus_switcher_model();
+        assert!(
+            model.row_count() > 0,
+            "the switcher pool is published non-empty"
+        );
+        let selected = usize::try_from(mounted.handle.window().get_focus_switcher_selected())
+            .expect("the cursor is non-negative");
+        let expected_title = model
+            .row_data(selected)
+            .expect("the cursor names a row")
+            .text
+            .to_string();
+        // Bare Return belongs to the switcher's selected row.
+        mounted
+            .driver
+            .press_stroke(parse("Return").expect("a Return stroke"));
+        mounted.driver.advance_time(0);
+        mounted.driver.advance_time(0);
+        let drained = mounted.engine.drain();
+        let [
+            taskboard_domain::StateCommand::StartTracking {
+                task,
+                kind: taskboard_domain::TimeEntryKind::Work,
+            },
+        ] = drained.as_slice()
+        else {
+            panic!("Return starts the selected switcher row, got {drained:?}");
+        };
+        let started = mounted
+            .engine
+            .snapshot()
+            .tasks
+            .get(task)
+            .expect("the started task exists")
+            .title
+            .clone();
+        assert_eq!(
+            started, expected_title,
+            "the stroke started the selected row's task"
+        );
+        assert!(
+            mounted.handle.window().get_focus_overlay_open(),
+            "the invoke keeps the overlay open"
+        );
+    });
+}
+
+#[test]
+fn focus_overlay_return_with_focused_note_field_commits_and_keeps_overlay_open() {
+    run(|| {
+        let mut mounted = focus_overlay_fixture();
+        let field = mounted
+            .driver
+            .find_by_label("Note")
+            .filter(support::driver::Element::is_text_input)
+            .expect("the focus note field is addressable");
+        let (x, y) = support::driver::centre(&field);
+        mounted.driver.click_at(x, y);
+        mounted.driver.advance_time(0);
+        mounted.type_text("buy milk");
+        mounted.driver.advance_time(0);
+        assert_eq!(
+            field.value().as_deref(),
+            Some("buy milk"),
+            "the typed draft paints"
+        );
+        // The field owns Return while it holds focus: the stroke is
+        // the note field's own commit, never the switcher's start.
+        mounted
+            .driver
+            .press_stroke(parse("Return").expect("a Return stroke"));
+        mounted.driver.advance_time(0);
+        mounted.driver.advance_time(0);
+        // Exactly these commands: a StartTracking in the drain fails
+        // here too — the NOT-started half of the ruling rides the
+        // same assertion.
+        mounted.assert_commands(&[taskboard_domain::StateCommand::CaptureTask {
+            title: "buy milk".into(),
+            board: None,
+        }]);
+        assert!(
+            mounted.handle.window().get_focus_overlay_open(),
+            "the commit keeps the overlay open"
+        );
+        assert_eq!(
+            field.value().as_deref(),
+            Some(""),
+            "the commit repaints the field empty"
+        );
+    });
+}
+
+#[test]
+fn focus_overlay_return_without_rows_or_field_focus_is_inert() {
+    run(|| {
+        let mut mounted = focus_overlay_empty_switcher_fixture();
+        // The arrangement's other half: NO field holds focus. The
+        // open leaves the note field focused (the measured Slint
+        // delivery), so the test hands focus to the overlay's one
+        // declared walk stop through the mask-focus nonce hand-off
+        // (the R1 arrangement; the #1502 idiom).
+        mounted.focus_scope(|window| window.invoke_mask_focus(0), "Stop session");
+        // The preconditions as typed facts (the ruling's third bullet:
+        // nothing selected, no field focused).
+        assert_eq!(
+            mounted
+                .handle
+                .window()
+                .get_focus_switcher_model()
+                .row_count(),
+            0,
+            "the switcher pool is empty"
+        );
+        assert_eq!(mounted.text_focus_count(), 0, "no text field holds focus");
+        mounted
+            .driver
+            .press_stroke(parse("Return").expect("a Return stroke"));
+        mounted.driver.advance_time(0);
+        mounted.driver.advance_time(0);
+        mounted.assert_commands(&[]);
+        assert!(
+            mounted.handle.window().get_focus_overlay_open(),
+            "the inert stroke leaves the overlay open"
         );
     });
 }

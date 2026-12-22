@@ -165,6 +165,13 @@ impl Adapter {
                     // (D16); the close itself lives in `invoke_entry`
                     // so the mouse path shares it (round-1 D3).
                     self.invoke_entry(window, index);
+                } else if self.shell.focus_overlay {
+                    // The concentration overlay's switcher (#2190,
+                    // decision 12-B): the flow cursor's row starts via
+                    // the SAME helper the click seam runs — invoke ≡
+                    // click, byte-identical dispatch (US-4/AC-2). A
+                    // stale cursor past the pool is inert.
+                    self.apply_focus_switcher_invoke(window);
                 } else {
                     self.apply_close_menu(window);
                 }
