@@ -78,12 +78,12 @@ grep -q '^REMOVE' <<<"$decisions" || {
 git worktree add -q -b unique-agent "$scratch/WT-unique-agent" 2>/dev/null
 git -C "$scratch/WT-unique-agent" commit -q --allow-empty -m wip
 decisions="$(run_doctor 0)"
-grep -qF "$scratch/WT-unique-agent" <<<"$decisions" \
-  && grep -q '^KEEP' <<<"$decisions" || {
+if ! { grep -qF "$scratch/WT-unique-agent" <<<"$decisions" \
+    && grep -q '^KEEP' <<<"$decisions"; }; then
   echo "FAIL: unique-commit branch was removed:" >&2
   echo "$decisions" >&2
   exit 1
-}
+fi
 
 # 4. #1277 locale sort: a case-mixed + non-ASCII WT-suffix pair must not
 #    make comm spew `not in sorted order` under a UTF-8 collation. The
@@ -92,7 +92,7 @@ grep -qF "$scratch/WT-unique-agent" <<<"$decisions" \
 pick_utf8_locale() { # first available UTF-8 locale that collates non-byte-order
   local l
   for l in en_US.UTF-8 en_US.utf8 de_AT.UTF-8; do
-    locale -a 2>/dev/null | grep -qiF "$l" && { echo "$l"; return 0; }
+    grep -qiF "$l" < <(locale -a 2>/dev/null) && { echo "$l"; return 0; }
   done
   return 1
 }
@@ -176,12 +176,12 @@ symlink_out="$scratch/doctor-symlink.out"
    WORKTREE_DOCTOR_TARGET_MIN_FREE_G=0 \
    WORKTREE_DOCTOR_GRACE_HOURS=0 \
    bash "$doctor") >"$symlink_out" 2>/dev/null
-if grep "^WARN" "$symlink_out" | grep -qF "$scratch/repo-WT-unique-agent"; then
+if grep -qF "$scratch/repo-WT-unique-agent" < <(grep "^WARN" "$symlink_out"); then
   echo "FAIL: registered worktree reported unregistered through the symlinked root:" >&2
   grep '^WARN' "$symlink_out" >&2
   exit 1
 fi
-grep "^WARN" "$symlink_out" | grep -qF "$scratch/repo-WT-symlink-orphan" || {
+grep -qF "$scratch/repo-WT-symlink-orphan" < <(grep "^WARN" "$symlink_out") || {
   echo "FAIL: genuine unregistered sibling no longer warned about:" >&2
   grep '^WARN' "$symlink_out" >&2
   exit 1

@@ -49,6 +49,12 @@ fi
 if command -v shellcheck >/dev/null 2>&1; then
   echo "[pre-commit] shellcheck scripts/*.sh"
   shellcheck -x scripts/*.sh
+  # Guarded like the template/digest blocks above: the trimmed
+  # fixture repos carry no tests/ dir (#2145).
+  if [ -d tests/scripts ]; then
+    echo "[pre-commit] shellcheck tests/scripts/*.sh"
+    shellcheck -x tests/scripts/*.sh
+  fi
 else
   echo "[pre-commit] shellcheck not installed — skipped (CI runs it)"
 fi

@@ -43,7 +43,7 @@ block="$(awk '
 [[ -n "$block" ]] || fail "could not extract the bare block (marker line missing?)"
 
 # (b) no coverage machinery inside the bare block.
-if printf '%s\n' "$block" | grep -Eq 'llvm-cov|lcov|coverage-quarantine'; then
+if grep -Eq 'llvm-cov|lcov|coverage-quarantine' <<<"$block"; then
   fail "the bare block contains coverage machinery (llvm-cov/lcov/coverage-quarantine):
 $(printf '%s\n' "$block" | grep -E 'llvm-cov|lcov|coverage-quarantine' | sed 's/^/    /')"
 fi
@@ -58,7 +58,7 @@ for cmd in \
   'cargo nextest run --workspace' \
   'cargo test --doc --workspace' \
   'cargo deny check'; do
-  printf '%s\n' "$stripped" | grep -Fqx "$cmd" \
+  grep -Fqx "$cmd" <<<"$stripped" \
     || fail "the bare block no longer carries the documented §10 command: $cmd"
 done
 echo "ok 3 - bare block: all five documented §10 commands present"

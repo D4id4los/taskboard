@@ -109,6 +109,8 @@ jobs:
         # installed), so a red script must not sit unnoticed. `-x`
         # follows source statements; scripts/*.sh covers every
         # gate/harness script, .githooks/pre-commit the hook itself.
+        # tests/scripts/*.sh lints the #1675 fixture scripts — they RUN in
+        # this job, so they lint in the same step (#2145).
         # Install carries the #1671 apt retry discipline.
         run: |
           set -euo pipefail
@@ -124,7 +126,7 @@ jobs:
             install_once
           fi
           shellcheck --version
-          shellcheck -x scripts/*.sh .githooks/*
+          shellcheck -x scripts/*.sh tests/scripts/*.sh .githooks/*
 
       - name: Workflow & Composite-Action Lint
         # Guards every .github/workflows/*.yml and .github/actions/*/action.yml

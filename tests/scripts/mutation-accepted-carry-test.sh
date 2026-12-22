@@ -240,7 +240,7 @@ numstat="$(git -C "$repo" diff --numstat -- "$LIST_REL")"
 [ "$(awk '{print $1}' <<<"$numstat")" = "3" ] && \
   [ "$(awk '{print $2}' <<<"$numstat")" = "3" ] || \
   fail "case 9: numstat not 3 added / 3 deleted: $numstat"
-grep -cF "; $NOTE" "$repo/$LIST_REL" | grep -q '^3$' || fail "case 9: note suffix count wrong"
+[[ "$(grep -cF "; $NOTE" "$repo/$LIST_REL")" == 3 ]] || fail "case 9: note suffix count wrong"
 echo "mutation-accepted-carry fixture: 9/10 ok (3-for-3 byte-level rewrite, noise lines preserved)"
 
 # ---------------------------------------------------------------------------
